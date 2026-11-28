@@ -128,7 +128,26 @@ type colPlan struct {
 	// blankReadLevel is the deepest blankLevel among the column itself and the
 	// columns its formula reads: the level the column's cells start at.
 	blankReadLevel int
+	// tone is the column's tone condition (Column.Tone) as an internal hidden
+	// column of the plan (toneColumns): computed on every row kind as any
+	// column is, and read by cells into <id>@tone. nil for no tone.
+	tone *colPlan
+	// toneOf is, on such an internal column, the column it tones.
+	toneOf *colPlan
 }
+
+// formulaAt is where a problem of the column's formula is reported: its
+// formula, or for a tone's internal column the tone's when.
+func (cp *colPlan) formulaAt() string {
+	if cp.toneOf != nil {
+		return cp.at + ".when"
+	}
+	return cp.at + ".formula"
+}
+
+// toneColumnID names the internal column of the column at index i's tone. A
+// spec column's id starts with a letter, so it never takes the name.
+func toneColumnID(i int) string { return fmt.Sprintf("@tone%d", i) }
 
 type groupPlan struct {
 	group *Group
@@ -229,11 +248,13 @@ func bind(app core.App, spec *Spec) (*plan, *SpecError) {
 	b.emptyText(spec)
 	b.optionSources(p)
 	b.columns(p)
+	b.toneColumns(p)
 	b.derivedColumns(p)
 	b.lookups(p)
 	b.formulaSizes(p)
 	b.nestChain(p)
 	b.nestLabelBlanks(p)
+	b.nestTones(p)
 	b.sorts(p)
 	b.groupsAndPivot(p)
 	b.blankAbove(p)
@@ -381,7 +402,16 @@ func (b *binder) columns(p *plan) {
 		if c.Hidden && i == 0 {
 			b.bad(at+".hidden", "the first column labels the rows, so it is shown")
 		}
-		if (c.Path == nil) == (c.Formula == nil) {
+		b.showWhen(p.spec, i)
+		b.toneOf(p.spec, i)
+		if c.WriteIn {
+			// A write-in column has no value to read: it compiles as a blank
+			// number (writeInFormula), on a copy, so the spec stays as given.
+			b.writeIn(p, i)
+			blank := *c
+			blank.Path, blank.Formula = nil, writeInFormula()
+			cp.col = &blank
+		} else if (c.Path == nil) == (c.Formula == nil) {
 			b.bad(at, "a column has a path or a formula")
 		}
 		p.cols = append(p.cols, cp)
@@ -422,6 +452,144 @@ func (b *binder) detailBlank(spec *Spec, i int) {
 		b.bad(at, "a pivot report has no detail rows")
 	case c.ID != "" && c.ID == detailLabelColumn(spec):
 		b.bad(at, "this column labels the detail rows, so it cannot be blank on them")
+	}
+}
+
+// writeInFormula is the formula a write-in column compiles as: a blank
+// number on every row (compileNode), which cells sends on detail rows only.
+func writeInFormula() *Node { return &Node{writeIn: true} }
+
+// writeIn refuses what a write-in column (Column.WriteIn) cannot have: it has
+// no value, so no path, formula, aggregate, total, rollup or drill, and it is
+// no sort or group key; it is a cell of a detail row to write on, so it is
+// shown, on detail rows, in a report that has them, and it is not the first
+// column, which labels the rows.
+func (b *binder) writeIn(p *plan, i int) {
+	spec := p.spec
+	c := &spec.Columns[i]
+	at := fmt.Sprintf("columns.%d.writeIn", i)
+	sorted := slices.ContainsFunc(spec.Sort, func(s SortKey) bool { return s.Col == c.ID })
+	grouped := slices.ContainsFunc(spec.Groups, func(g Group) bool { return g.Col == c.ID })
+	switch {
+	case i == 0:
+		b.bad(at, "the first column labels the rows, so it is not a write-in column")
+	case c.Path != nil || c.Formula != nil:
+		b.bad(at, "a write-in column has no path and no formula")
+	case c.Aggregate != "":
+		b.bad(at, "a write-in column has no aggregate")
+	case c.Total != "" || c.Rollup != nil:
+		b.bad(at, "a write-in column has no total")
+	case c.Drill != nil:
+		b.bad(at, "a write-in column has no figure to drill")
+	case c.Hidden:
+		b.bad(at, "a write-in column is written on, so it is shown")
+	case c.Detail != "":
+		b.bad(at, "a write-in column is written on detail rows, so it is not blank on them")
+	case spec.Pivot != nil:
+		b.bad(at, "a pivot report has no detail rows to write on, so it has no write-in column")
+	case sorted:
+		b.bad(at, "a write-in column is blank, so it is not a sort key")
+	case grouped:
+		b.bad(at, "a write-in column is blank, so it is not a group's column")
+	}
+}
+
+// showWhen refuses a column's showWhen (Column.ShowWhen) on the first
+// column, which labels the rows, and one that reads more than params and
+// values: it is worked out once for the run, as a heading is. That it is a
+// condition is checked where it compiles (compiler.showWhens).
+func (b *binder) showWhen(spec *Spec, i int) {
+	c := &spec.Columns[i]
+	if c.ShowWhen == nil {
+		return
+	}
+	at := fmt.Sprintf("columns.%d.showWhen", i)
+	switch {
+	case i == 0:
+		b.bad(at, "the first column labels the rows, so it is always shown and has no showWhen")
+	case !readsParamsAndValues(c.ShowWhen):
+		b.bad(at, "a column's showWhen reads params and values only")
+	case spec.Pivot != nil && spec.Pivot.Cell == c.ID:
+		b.bad(at, "a pivot's cell column shows as the pivot's columns, so it has no showWhen")
+	}
+}
+
+// readsParamsAndValues is true for a formula of params, values and scalar
+// operators only: one value for the whole run.
+func readsParamsAndValues(n *Node) bool {
+	if n == nil {
+		return true
+	}
+	if n.Col != "" || n.Path != nil || n.Record != "" || n.Subtotal != "" || n.Outer != nil || n.Link != nil ||
+		n.Where != nil || n.Source != "" || n.GroupKey != "" || n.PivotBound != "" {
+		return false
+	}
+	if n.Op == "lookup" || n.Op == "exists" || n.Op == "notExists" || aggregateOp(n) || windowOp(n) {
+		return false
+	}
+	for _, a := range n.Args {
+		if !readsParamsAndValues(a) {
+			return false
+		}
+	}
+	return true
+}
+
+// toneOf refuses a column's tone (Column.Tone) with an unknown name or no
+// condition, a tone on a column the result never shows, and a tone on a
+// write-in column, whose cells are blank (assemble.go cells skips them before
+// toneCell). That the condition is a condition is checked where it compiles
+// (detailSelect).
+func (b *binder) toneOf(spec *Spec, i int) {
+	c := &spec.Columns[i]
+	t := c.Tone
+	if t == nil {
+		return
+	}
+	at := fmt.Sprintf("columns.%d.tone", i)
+	switch {
+	case c.Hidden:
+		b.bad(at, "a hidden column is never shown, so it has no tone")
+	case c.WriteIn:
+		b.bad(at, "a write-in column is blank, so it has no tone")
+	case spec.Pivot != nil && spec.Pivot.Cell == c.ID:
+		b.bad(at, "a pivot's cell column shows as the pivot's columns, so it has no tone")
+	}
+	if t.Tone != ToneWarning && t.Tone != ToneDanger && t.Tone != ToneMuted {
+		b.bad(at+".tone", "a tone is warning, danger or muted")
+	}
+	if t.When == nil {
+		b.bad(at+".when", "a tone has a when: a condition")
+	}
+}
+
+// toneColumns adds each column's tone condition to the plan as an internal
+// hidden column (colPlan.tone): its formula is the condition, so it is a
+// value of every row kind, computed on the row's level as a column with no
+// aggregate is (a condition that reads a row's field is blank on the rows
+// above the detail rows), and read by cells only.
+func (b *binder) toneColumns(p *plan) {
+	for i := range p.spec.Columns {
+		c := &p.spec.Columns[i]
+		cp := p.byID[c.ID]
+		if c.Tone == nil || c.Tone.When == nil || cp == nil || cp.col.ID != c.ID {
+			continue
+		}
+		tc := &colPlan{col: &Column{ID: toneColumnID(i), Formula: c.Tone.When, Hidden: true}, at: fmt.Sprintf("columns.%d.tone", i), tm: -1, toneOf: cp}
+		cp.tone = tc
+		p.cols = append(p.cols, tc)
+		p.byID[tc.col.ID] = tc
+	}
+}
+
+// nestTones refuses a tone on a child row column: its cells are read with
+// the child rows, which carry no tone. It runs after nestChain, which marks
+// the child row columns.
+func (b *binder) nestTones(p *plan) {
+	for _, cp := range p.cols {
+		if cp.tone != nil && cp.nest > 0 {
+			b.bad(cp.at+".tone", "a child row column has no tone")
+		}
 	}
 }
 
@@ -1105,6 +1273,8 @@ func (b *binder) opening(p *plan, op *Opening, at string) {
 			b.bad(cellAt, "a child row column has no opening cell")
 		case cp.col.Hidden:
 			b.bad(cellAt, "a hidden column is never shown, so its opening cell would not show")
+		case cp.col.WriteIn:
+			b.bad(cellAt, "a write-in column has a cell on detail rows only, so it has no opening cell")
 		}
 	}
 }
@@ -1137,6 +1307,8 @@ func (b *binder) layoutCells(p *plan, at string, item *LayoutItem) {
 			b.bad(cellAt, "the row's label fills the first column")
 		case p.spec.Pivot != nil && p.spec.Pivot.Cell == id:
 			b.bad(cellAt, "a pivot's cell column is filled by the row's formula")
+		case cp.col.WriteIn:
+			b.bad(cellAt, "a write-in column has a cell on detail rows only, so a computed row fills no cell of it")
 		}
 	}
 }

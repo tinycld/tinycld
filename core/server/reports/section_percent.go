@@ -146,6 +146,9 @@ func walkSpecFormulas(p *plan, visit func(n *Node, at string, columnRoot bool)) 
 		walk(c.Formula, at+".formula", true)
 		walk(c.Rollup, at+".rollup", false)
 		walk(c.Heading, at+".heading", false)
+		if c.Tone != nil {
+			walk(c.Tone.When, at+".tone.when", false)
+		}
 	}
 	for i := range s.Sort {
 		walk(s.Sort[i].Formula, fmt.Sprintf("sort.%d.formula", i), false)

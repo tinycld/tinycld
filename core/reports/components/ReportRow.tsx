@@ -393,6 +393,7 @@ export function cellBoxStyle(width: number | undefined, minHeight: number) {
 
 const FIGURE_TONE: Record<FigureTone, string> = {
     danger: 'text-danger',
+    warning: 'text-warning',
     muted: 'text-muted-foreground',
     normal: 'text-foreground',
 }
@@ -401,10 +402,11 @@ function cellTextClass(
     display: CellDisplay,
     justify: Justify,
     row: ResultRow,
+    column: ResultColumn,
     isFigure: boolean,
     breakWords: boolean
 ): string {
-    const tone = FIGURE_TONE[figureTone(row, display)]
+    const tone = FIGURE_TONE[figureTone(row, display, column)]
     const digits = isFigure ? 'tabular-nums' : ''
     const words = wordsClass(breakWords)
     return `text-sm ${words} ${TEXT_ALIGN[justify]} ${digits} ${tone} ${ROW_WEIGHT[row.kind]}`
@@ -448,7 +450,7 @@ export function RowCell({
     const isFigure = isFigureColumn(column)
     // A figure is never wrapped (column-measure.ts wholeMeasure): a time keeps its colon whole.
     const shown = isFigure ? display.text : wrappedText(display.text, lines)
-    const textClass = cellTextClass(display, justify, row, isFigure, breakWords)
+    const textClass = cellTextClass(display, justify, row, column, isFigure, breakWords)
     const testID = `${isCopy ? 'report-sticky-cell' : 'report-cell'}-${column.id}-${row.id}`
     const style = cellBoxStyle(width, minHeight)
     // A figure whose column drills, on a row with a @drill cell, opens the rows

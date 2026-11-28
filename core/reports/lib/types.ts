@@ -60,6 +60,10 @@ export const PARAM_TYPES = [
 ] as const
 export type ParamType = (typeof PARAM_TYPES)[number]
 
+/** The tones a column's cell may take (spec.go ToneWarning, ToneDanger, ToneMuted). */
+export const CELL_TONES = ['warning', 'danger', 'muted'] as const
+export type CellTone = (typeof CELL_TONES)[number]
+
 export interface SelectOption {
     value: string
     label: string
@@ -119,6 +123,11 @@ export interface ResultColumn {
      * subtotal row does not carry it.
      */
     groupOnly?: boolean
+    /**
+     * A write-in column (spec `writeIn`): each detail cell is null and kept as a blank
+     * place to write in, so a wrapped row keeps its line (table-lines.ts detailLines).
+     */
+    writeIn?: boolean
 }
 
 export interface ResultRow {

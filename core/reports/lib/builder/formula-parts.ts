@@ -49,7 +49,7 @@ const LOGIC = [
     'case',
     'coalesce',
 ] as const
-const TEXT = ['concat', 'upper', 'lower', 'contains', 'startsWith'] as const
+const TEXT = ['concat', 'upper', 'lower', 'contains', 'startsWith', 'natural'] as const
 const DATES = [
     'year',
     'quarter',
@@ -136,6 +136,7 @@ export const ARITY: Readonly<Record<string, Arity>> = {
     lower: [1, 1],
     contains: [2, 2],
     startsWith: [2, 2],
+    natural: [1, 1],
     year: [1, 1],
     quarter: [1, 1],
     month: [1, 1],
@@ -197,6 +198,7 @@ export const PART_LABELS: Record<ReportPart, string> = {
     lower: 'Lower case',
     contains: 'Contains',
     startsWith: 'Starts with',
+    natural: 'Natural order key (A-2 before A-10)',
     year: 'Year of',
     quarter: 'Quarter of',
     month: 'Month of',

@@ -291,7 +291,35 @@ type Column struct {
 	// figures on group and subtotal rows, filtered to the rows behind each
 	// figure (D1).
 	Drill *Drill `json:"drill,omitempty"`
+	// Tone draws the column's cell in a tone on the rows where its condition
+	// holds: the row's cell <id>@tone is the tone's name. The condition is on
+	// the row's level, as a group's having is, so a condition that reads a
+	// row field holds on detail rows only.
+	Tone *ColumnTone `json:"tone,omitempty"`
+	// ShowWhen is a condition over params and values, worked out once per
+	// run (as Heading is): when it is false, the run leaves the column out of
+	// the result as Hidden does. A sort, filter, formula or drill that reads
+	// the column still works, and a viewer sort on it is dropped for the run.
+	ShowWhen *Node `json:"showWhen,omitempty"`
+	// WriteIn is a column with no path and no formula: a blank Number cell on
+	// each detail row for the reader to write on (a rule in the PDF, an empty
+	// cell in CSV and Excel), and no cell on the rows above them. It is not a
+	// sort key, a group key or a total.
+	WriteIn bool `json:"writeIn,omitempty"`
 }
+
+// ColumnTone is a column's tone: Tone on the rows where When holds.
+type ColumnTone struct {
+	When *Node  `json:"when"`
+	Tone string `json:"tone"`
+}
+
+// ColumnTone.Tone values.
+const (
+	ToneWarning = "warning"
+	ToneDanger  = "danger"
+	ToneMuted   = "muted"
+)
 
 // DetailBlank is the one Column.Detail value.
 const DetailBlank = "blank"
@@ -336,6 +364,9 @@ type Node struct {
 	// PivotBound reads, in a drill's pivotCells only, the first ("from") or
 	// last ("to") day of the pivot cell's bucket, cut to the pivot's range.
 	PivotBound string `json:"pivotBound,omitempty"`
+	// writeIn marks the formula a write-in column compiles as (bind's
+	// writeInFormula): a blank number. No spec can set it.
+	writeIn bool
 }
 
 // SortKey sorts by a column or by a formula ("asc" by default). On a group

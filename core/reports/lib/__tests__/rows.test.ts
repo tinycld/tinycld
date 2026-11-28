@@ -851,21 +851,50 @@ describe('figureTone', () => {
     })
     const muted = group('g:mo', ['mo', 'USD'], { muted: true })
     const plain = group('g:leo', ['leo', 'USD'])
+    const cost = { id: 'cost' }
 
     it('keeps red and error figures danger on a muted row', () => {
-        expect(figureTone(muted, display(true, false))).toBe('danger')
-        expect(figureTone(muted, display(false, true))).toBe('danger')
+        expect(figureTone(muted, display(true, false), cost)).toBe('danger')
+        expect(figureTone(muted, display(false, true), cost)).toBe('danger')
     })
 
     it('mutes another figure of a muted group row', () => {
-        expect(figureTone(muted, display(false, false))).toBe('muted')
+        expect(figureTone(muted, display(false, false), cost)).toBe('muted')
     })
 
     it('draws a row without muted as before', () => {
-        expect(figureTone(plain, display(false, false))).toBe('normal')
-        expect(figureTone(plain, display(true, false))).toBe('danger')
-        expect(figureTone(plain, display(false, true))).toBe('danger')
-        expect(figureTone(subtotal('s:mo', 'g:mo'), display(false, false))).toBe('normal')
+        expect(figureTone(plain, display(false, false), cost)).toBe('normal')
+        expect(figureTone(plain, display(true, false), cost)).toBe('danger')
+        expect(figureTone(plain, display(false, true), cost)).toBe('danger')
+        expect(figureTone(subtotal('s:mo', 'g:mo'), display(false, false), cost)).toBe('normal')
+    })
+
+    // Core change 1: a cell's own tone (<id>@tone) draws it; a red or error
+    // figure is danger over it.
+    const warned: ResultRow = { ...detail('d:low'), cells: { cost: 50, 'cost@tone': 'warning' } }
+
+    it('draws a warning tone cell in the warning tone', () => {
+        expect(figureTone(warned, display(false, false), cost)).toBe('warning')
+    })
+
+    it('keeps a red figure danger over a warning tone', () => {
+        expect(figureTone(warned, display(true, false), cost)).toBe('danger')
+        expect(figureTone(warned, display(false, true), cost)).toBe('danger')
+    })
+
+    it('reads only the cell of its own column', () => {
+        expect(figureTone(warned, display(false, false), { id: 'other' })).toBe('normal')
+    })
+
+    it('keeps a muted group with no tone muted', () => {
+        expect(figureTone(muted, display(false, false), { id: 'other' })).toBe('muted')
+    })
+
+    it('draws the danger and muted tones of a cell', () => {
+        const danger: ResultRow = { ...detail('d:d'), cells: { cost: 5, 'cost@tone': 'danger' } }
+        const quiet: ResultRow = { ...detail('d:m'), cells: { cost: 5, 'cost@tone': 'muted' } }
+        expect(figureTone(danger, display(false, false), cost)).toBe('danger')
+        expect(figureTone(quiet, display(false, false), cost)).toBe('muted')
     })
 })
 

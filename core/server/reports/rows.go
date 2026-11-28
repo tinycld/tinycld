@@ -424,7 +424,7 @@ func (r *rowsCTE) valueCurrencies() {
 	}
 	// A "rows" column adds its cells up, so it is a total too.
 	for _, cp := range r.c.p.cols {
-		walk(cp.col.Formula, cp.at+".formula", cp.col.Aggregate != "" || cp.col.Total == TotalRows)
+		walk(cp.col.Formula, cp.formulaAt(), cp.col.Aggregate != "" || cp.col.Total == TotalRows)
 	}
 	for _, g := range r.c.p.groups {
 		walk(g.group.Label, g.at+".label", false)
@@ -643,7 +643,7 @@ func (r *rowsCTE) rowValue(cp *colPlan, at string, visiting map[string]bool) (ex
 	}
 	j := r.join(false)
 	j.visiting = visiting
-	return compileFormula(j, cp.col.Formula, cp.at+".formula")
+	return compileFormula(j, cp.col.Formula, cp.formulaAt())
 }
 
 func (r *rowsCTE) join(filter bool) *joinCtx {

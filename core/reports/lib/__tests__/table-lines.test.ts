@@ -1696,3 +1696,120 @@ describe('a wrapping column that breaks long words keeps its arrangement on a ph
         expect(fitAt(360, recordFit)).toBe('auto')
     })
 })
+
+// Core change 2: a write-in column (writeIn) and a column a param leaves out of
+// the result (showWhen) in a wrapped arrangement.
+describe('a count sheet arrangement', () => {
+    const COUNT: ResultColumn[] = [
+        { id: 'item', label: 'Item', type: 'text' },
+        { id: 'bin', label: 'Bin', type: 'text' },
+        { id: 'in_bin', label: 'In bin', type: 'number' },
+        { id: 'counted', label: 'Counted', type: 'number', writeIn: true, sortable: false },
+    ]
+    const PHONE_COUNT = {
+        width: 'mobile' as const,
+        tracks: 2,
+        cells: [
+            { col: 'item', line: 1, span: 2 },
+            { col: 'bin', line: 2, span: 2 },
+            { col: 'in_bin', line: 3 },
+            { col: 'counted', line: 4, span: 2 },
+        ],
+    }
+    const countLayout = (columns: readonly ResultColumn[]) =>
+        tableLines({
+            columns,
+            width: 390,
+            layouts: [PHONE_COUNT],
+            measures: uniform(columns, 110),
+        })
+    const item = (kind: ResultRow['kind'], cells: Record<string, CellValue>): VisibleRow => ({
+        row: { id: `${kind}:1`, kind, depth: 0, label: 'Widget', cells },
+        cells,
+        isToggle: false,
+        isOpen: false,
+        isPending: false,
+    })
+    const linesOf = (layout: LineLayout) => {
+        if (layout.kind !== 'blocks' || layout.root.kind !== 'stack')
+            throw new Error('expected lines')
+        return layout.root.parts
+    }
+
+    it('keeps the line of a detail row that holds only a write-in column, its cell blank', () => {
+        const layout = countLayout(COUNT)
+        expect(linesOf(layout)).toHaveLength(4)
+        const row = rowLayout(
+            item('detail', { item: 'Widget', bin: 'A-2', in_bin: 8 }),
+            layout,
+            'item',
+            0
+        )
+        const lines = linesOf(row)
+        expect(lines).toHaveLength(4)
+        expect(lines.at(-1)).toEqual({ kind: 'cell', col: 'counted', justify: 'end' })
+        // The rule is the write-in's: the same line of a plain number column goes.
+        const plain = COUNT.map(c => (c.id === 'counted' ? { ...c, writeIn: undefined } : c))
+        const plainRow = rowLayout(
+            item('detail', { item: 'Widget', bin: 'A-2', in_bin: 8 }),
+            countLayout(plain),
+            'item',
+            0
+        )
+        expect(linesOf(plainRow)).toHaveLength(3)
+    })
+
+    it('keeps the write-in line when the other figures of the row are blank', () => {
+        const row = rowLayout(
+            item('detail', { item: 'Widget', bin: 'A-2' }),
+            countLayout(COUNT),
+            'item',
+            0
+        )
+        const lines = linesOf(row)
+        // Line 3 (In bin, blank) goes; the Counted line stays.
+        expect(lines).toHaveLength(3)
+        expect(lines.at(-1)).toEqual({ kind: 'cell', col: 'counted', justify: 'end' })
+    })
+
+    it('drops a line whose columns are all out of the result from the heading and every row', () => {
+        // Line 4 (Status, Vendor) holds only columns a param leaves out of this run.
+        const withOut = {
+            ...PHONE_COUNT,
+            cells: [
+                { col: 'item', line: 1, span: 2 },
+                { col: 'bin', line: 2, span: 2 },
+                { col: 'in_bin', line: 3 },
+                { col: 'status', line: 4 },
+                { col: 'vendor', line: 4 },
+                { col: 'counted', line: 5, span: 2 },
+            ],
+        }
+        const layout = tableLines({
+            columns: COUNT,
+            width: 390,
+            layouts: [withOut],
+            measures: uniform(COUNT, 110),
+        })
+        const isEmptyLine = (line: Block) =>
+            line.kind === 'gap' ||
+            (line.kind === 'side' && line.parts.every(part => part.block.kind === 'gap'))
+        // The heading draws the table's own lines.
+        const lines = linesOf(layout)
+        expect(lines).toHaveLength(4)
+        expect(lines.some(isEmptyLine)).toBe(false)
+        expect(lines.at(-1)).toEqual({ kind: 'cell', col: 'counted', justify: 'end' })
+        const detail = rowLayout(
+            item('detail', { item: 'Widget', bin: 'A-2', in_bin: 8 }),
+            layout,
+            'item',
+            0
+        )
+        expect(linesOf(detail)).toHaveLength(4)
+        expect(linesOf(detail).some(isEmptyLine)).toBe(false)
+        const total = rowLayout(item('total', { in_bin: 8 }), layout, 'item', 0)
+        if (total.kind !== 'blocks') throw new Error('expected blocks')
+        const totalLines = total.root.kind === 'stack' ? total.root.parts : [total.root]
+        expect(totalLines.some(isEmptyLine)).toBe(false)
+    })
+})

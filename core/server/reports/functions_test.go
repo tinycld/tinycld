@@ -191,3 +191,26 @@ func TestAddMonthsHoldsTheMonthEnd(t *testing.T) {
 		}
 	}
 }
+
+// tc_natural is NaturalKey in SQL: NULL in, NULL out.
+func TestNaturalInSQLIsNaturalKey(t *testing.T) {
+	app := newPlainApp(t)
+	cases := []struct {
+		text any
+		want any
+	}{
+		{nil, nil},
+		{"A-02", NaturalKey("A-2")},
+		{"Bin 007x", NaturalKey("bin 7X")},
+		{"", ""},
+	}
+	for _, c := range cases {
+		got, err := sqlValue(t, app, "tc_natural({:x})", dbx.Params{"x": c.text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != c.want {
+			t.Errorf("tc_natural(%#v) = %#v, want %#v", c.text, got, c.want)
+		}
+	}
+}

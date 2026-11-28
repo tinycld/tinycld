@@ -120,6 +120,8 @@ To group by a linked record (for example each team of a sale), add the link as a
 
 To sort, open **Group and sort**, select **Add sort**, and pick the field. To sort groups by a field of their record, pick it by name (for example **Team › Name**). To sort by anything else, pick **Formula…**. A sort formula that reads a row's fields sorts the detail rows only. Group levels skip it.
 
+To sort names that hold numbers in number order, so "A-2" comes before "A-10", sort by a formula: pick **Formula…**, then **Natural order key (A-2 before A-10)**, and pick the field. The key does not look at upper and lower case, and leading zeros do not count: "A-02" and "A-2" sort together. A sort from a column's heading stays in plain text order, where "A-10" comes before "A-2".
+
 ## Sort a report
 
 To sort the rows by a column while you read, select the column's heading. The first press sorts from low to high, the next press from high to low, and the third press puts the report's own order back. An arrow beside the heading shows the order. The rows sort inside their groups; the groups keep their order. A running value, such as a running balance, keeps the report's own order, so its figures do not change. A column that shows a running value or a percent has no sort control, and neither does a column of child rows (**Show as child rows**). A pivot report has no sort control. **Copy link** keeps the sort. If a link sorts by a column that the report no longer has, the report shows why and a **Clear sort** button; select it to show the report in its own order.

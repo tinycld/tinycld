@@ -584,6 +584,84 @@ func TestPDFFollowsTheReadersSort(t *testing.T) {
 	}
 }
 
+// cellClassesOf is the class names of each <td> of a row's markup, in order:
+// the label cell first.
+func cellClassesOf(markup string) []map[string]bool {
+	var out []map[string]bool
+	for _, td := range regexp.MustCompile(`<td\b[^>]*>`).FindAllString(markup, -1) {
+		out = append(out, classesOf(td))
+	}
+	return out
+}
+
+// tonedPDFExport is pdfExport with a write-in column "Counted" last and a
+// tone on cells of the detail rows: Hay's Amount warning and its Share muted,
+// Clover's Amount danger.
+func tonedPDFExport(t *testing.T) *exportData {
+	t.Helper()
+	d := pdfExport(t)
+	d.Columns = append(d.Columns, ResultColumn{ID: "counted", Label: "Counted", Type: Number, WriteIn: true})
+	for _, r := range d.Rows {
+		switch r.Row.Label {
+		case pdfDetail:
+			r.Cells["amount@tone"] = ToneWarning
+			r.Cells["share@tone"] = ToneMuted
+			r.Cells["counted"] = nil
+		case pdfDeep:
+			r.Cells["amount@tone"] = ToneDanger
+			r.Cells["counted"] = nil
+		}
+	}
+	return d
+}
+
+// A cell with a tone has the tone's class; a write-in cell has the class
+// write-in, and the page's style draws a bottom rule under it.
+func TestPDFHTMLDrawsTonesAndWriteInCells(t *testing.T) {
+	page := pdfHTML(t, tonedPDFExport(t))
+	// Cells: label, Amount, Share, Counted.
+	hay := cellClassesOf(rowMarkup(t, page, pdfDetail))
+	if len(hay) != 4 {
+		t.Fatalf("Hay has %d cells, want 4:\n%s", len(hay), rowMarkup(t, page, pdfDetail))
+	}
+	if !hay[1]["tone-warning"] || !hay[2]["tone-muted"] {
+		t.Fatalf("Hay's Amount and Share cells have classes %v and %v, want tone-warning and tone-muted", hay[1], hay[2])
+	}
+	if !hay[3]["write-in"] {
+		t.Fatalf("Hay's Counted cell has classes %v, want write-in", hay[3])
+	}
+	if clover := cellClassesOf(rowMarkup(t, page, pdfDeep)); !clover[1]["tone-danger"] || !clover[3]["write-in"] {
+		t.Fatalf("Clover's cells have classes %v, want tone-danger on Amount and write-in on Counted", clover)
+	}
+	for _, label := range []string{pdfGroup, pdfSubtotal, pdfTotal} {
+		for i, c := range cellClassesOf(rowMarkup(t, page, label)) {
+			for name := range c {
+				if strings.HasPrefix(name, "tone-") || name == "write-in" {
+					t.Fatalf("the row %q cell %d has the class %s", label, i, name)
+				}
+			}
+		}
+	}
+	if !regexp.MustCompile(`\.write-in\b[^{]*\{[^}]*border-bottom\s*:`).MatchString(styleOf(t, page)) {
+		t.Fatalf("the page's style gives .write-in no bottom rule:\n%s", styleOf(t, page))
+	}
+}
+
+// A column that showWhen leaves out is not in the PDF of that view.
+func TestPDFLeavesOutAColumnTheViewLeavesOut(t *testing.T) {
+	s := newSavedZoo(t)
+	hermeticExportFonts(t)
+	rep := s.saved(t, "grams", "ann", "Feed by view", gramsInB, false)
+	shown, _ := pdfTextOf(t, buildExportAs(t, s, "ann", rep.Id, "pdf", `{"view":"b"}`, `{"expandAll":true,"today":"2026-11-16"}`).Bytes)
+	if !strings.Contains(shown, "Grams") {
+		t.Fatalf("view b: the Grams heading is not in the PDF:\n%s", shown)
+	}
+	out, _ := pdfTextOf(t, buildExportAs(t, s, "ann", rep.Id, "pdf", `{"view":"a"}`, `{"expandAll":true,"today":"2026-11-16"}`).Bytes)
+	if strings.Contains(out, "Grams") {
+		t.Fatalf("view a: the Grams column is in the PDF:\n%s", out)
+	}
+}
+
 // A hidden column's heading is not in the PDF.
 func TestPDFLeavesOutHiddenColumns(t *testing.T) {
 	s := newSavedZoo(t)

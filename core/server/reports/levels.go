@@ -1196,7 +1196,7 @@ func (lc *levelCtx) recompute(cp *colPlan, at string) (expr, error) {
 		// that reads it does not make its conditions on an unset param match,
 		// as a filter that reads a column does not (rowValue).
 		wheres := len(lv.wheres)
-		e, err := compileFormula(&levelCtx{lv: lv, visiting: lc.visiting, rows: lc.rows}, cp.col.Formula, cp.at+".formula")
+		e, err := compileFormula(&levelCtx{lv: lv, visiting: lc.visiting, rows: lc.rows}, cp.col.Formula, cp.formulaAt())
 		if err != nil {
 			return expr{}, err
 		}
@@ -1208,14 +1208,14 @@ func (lc *levelCtx) recompute(cp *colPlan, at string) (expr, error) {
 		return e, nil
 	}
 	inner := &rowsCtx{r: lv.r, inAggregate: true, visiting: lc.visiting}
-	e, err := compileFormula(inner, cp.col.Formula, cp.at+".formula")
+	e, err := compileFormula(inner, cp.col.Formula, cp.formulaAt())
 	if err != nil {
 		return expr{}, err
 	}
 	if err := checkAggregate(cp.col.Aggregate, e.typ, cp.scale, cp.at+".aggregate"); err != nil {
 		return expr{}, err
 	}
-	totalCur, err := lv.c.totalCurrency(e, cp.at+".formula")
+	totalCur, err := lv.c.totalCurrency(e, cp.formulaAt())
 	if err != nil {
 		return expr{}, err
 	}

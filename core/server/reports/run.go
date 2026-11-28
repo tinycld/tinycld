@@ -171,6 +171,9 @@ type ResultColumn struct {
 	// group, so its cell shows on the group row, also when the group's subtotal
 	// row follows, and the subtotal row does not carry it.
 	GroupOnly bool `json:"groupOnly,omitempty"`
+	// WriteIn: a write-in column (Column.WriteIn). Each detail row's cell is
+	// null, for the reader to write on; no other row has the cell.
+	WriteIn bool `json:"writeIn,omitempty"`
 }
 
 // DrillTarget is the report a drilled column opens, as the reader sees it.
@@ -371,6 +374,10 @@ type runner struct {
 	// openingLabels are the run's opening label values by group level
 	// (readHeadings); a level whose value is blank on this run has none.
 	openingLabels map[int]*ColumnHeading
+	// outOfRun are the columns, by id, whose showWhen (Column.ShowWhen) is
+	// false this run (readHeadings): the result leaves them out as it leaves
+	// out a hidden column.
+	outOfRun map[string]bool
 	// A run that pages its group rows (pagedGroups) reads its cursor into
 	// groupCur, with each level's order terms (groupShape), the detail sort
 	// keys (groupKeys) and the fingerprint its cursors carry (groupFP).
@@ -560,6 +567,12 @@ func (rn *runner) run() error {
 	if err := rn.resolveDrills(); err != nil {
 		return err
 	}
+	// First: the showWhen answers decide which viewer sort keys the detail
+	// order takes.
+	if err := rn.readHeadings(); err != nil {
+		return err
+	}
+	rn.dropViewSortOutOfRun()
 	// A pivot report has no detail rows to page.
 	if rn.c.p.pivot != nil && rn.opts.Cursor != "" {
 		return badCursor()
@@ -617,9 +630,6 @@ func (rn *runner) run() error {
 	}
 	nested, err := rn.nestPass(details)
 	if err != nil {
-		return err
-	}
-	if err := rn.readHeadings(); err != nil {
 		return err
 	}
 	// Before the topics below, so a live run follows what a header line's
@@ -1305,6 +1315,15 @@ func (rn *runner) capLevelRows(rows []map[string]any) []map[string]any {
 	return out
 }
 
+// dropViewSortOutOfRun drops each viewer sort key on a column that showWhen
+// leaves out of this run: the reader sorted by a column the run does not
+// show (a link kept across a view change), so the spec's own order shows.
+func (rn *runner) dropViewSortOutOfRun() {
+	rn.c.viewSort = slices.DeleteFunc(rn.c.viewSort, func(s sortPlan) bool {
+		return s.col != nil && rn.outOfRun[s.col.col.ID]
+	})
+}
+
 func notASortKey(at string) error {
 	return invalid(at, "a running value or a percent is not a sort key")
 }
@@ -1344,6 +1363,12 @@ func viewSortPlans(c *compiler, keys []ViewSort) ([]sortPlan, error) {
 			return nil, invalid(at+".col", "a child row column is not a sort key")
 		}
 		seen[k.Col] = true
+		// A write-in column is blank on every row: nothing to sort by, so
+		// the key is dropped, as one on a column out of the run is
+		// (dropViewSortOutOfRun).
+		if cp.col.WriteIn {
+			continue
+		}
 		s := sortPlan{col: cp, at: at + ".col", desc: k.Dir == "desc"}
 		if byLabel {
 			s = sortPlan{formula: d.Label, at: at + ".col", desc: s.desc}
@@ -2254,6 +2279,9 @@ func (c *compiler) detailSelect(r *rowsCTE, table string) (string, []sortKey, er
 		if err != nil {
 			return "", nil, err
 		}
+		if cp.toneOf != nil && e.typ != Bool && e.typ != "" {
+			return "", nil, invalid(cp.formulaAt(), "a tone's when is a condition")
+		}
 		if err := c.checkLabelField(cp, e.target); err != nil {
 			return "", nil, err
 		}
@@ -2769,6 +2797,9 @@ func (c *compiler) compileAll() error {
 		return err
 	}
 	if _, err := c.headings(s); err != nil {
+		return err
+	}
+	if _, err := c.showWhens(s); err != nil {
 		return err
 	}
 	if _, err := c.openingLabels(s); err != nil {

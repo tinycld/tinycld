@@ -50,6 +50,8 @@ export type Block =
  * `lines`: the columns whose text wraps, and to how many lines (absent: one).
  * `breakWords`: the wrapping columns whose text breaks a word wider than its line
  * (overflowWrap "anywhere"; absent: words are kept whole).
+ * `writeIn`: the write-in columns (ResultColumn.writeIn), whose blank detail cell
+ * keeps its line (rowLayout); absent: none.
  */
 export type LineLayout =
     | {
@@ -57,6 +59,7 @@ export type LineLayout =
           widths: Record<string, number>
           lines?: Record<string, number>
           breakWords?: Record<string, true>
+          writeIn?: Record<string, true>
       }
     | {
           kind: 'blocks'
@@ -65,6 +68,7 @@ export type LineLayout =
           notice?: string
           lines?: Record<string, number>
           breakWords?: Record<string, true>
+          writeIn?: Record<string, true>
       }
 /** Which rule laid the rows out: one line, an author arrangement, or automatic lines. */
 export type LayoutSource = 'one-line' | DisplayWidth | 'auto'
@@ -317,6 +321,31 @@ function totalFollowsPivots(columns: readonly ResultColumn[], cell: string): boo
 
 type Authored = { kind: 'tree'; root: Block } | { kind: 'refused'; notice?: string }
 
+// The gaps a block holds; null when it holds a cell.
+function gapsOf(block: Block): Block[] | null {
+    if (block.kind === 'cell') return null
+    if (block.kind === 'gap') return [block]
+    const inner = block.kind === 'stack' ? block.parts : block.parts.map(part => part.block)
+    const gaps: Block[] = []
+    for (const part of inner) {
+        const found = gapsOf(part)
+        if (!found) return null
+        gaps.push(...found)
+    }
+    return gaps
+}
+
+// A line of the root stack whose placed columns are all out of the columns the
+// table gets (left out by showWhen or hidden by the reader) goes, in the heading
+// and in each row, so neither draws an empty line. An out column on a line that
+// also shows a column keeps its place as a gap; a line the author left empty stays.
+function withoutOutLines(root: Block, outGaps: ReadonlySet<Block>): Block {
+    if (root.kind !== 'stack' || outGaps.size === 0) return root
+    const isOut = (line: Block) => gapsOf(line)?.some(gap => outGaps.has(gap)) === true
+    const kept = root.parts.filter(line => !isOut(line))
+    return kept.length === root.parts.length || kept.length === 0 ? root : stackOf(kept)
+}
+
 // An arrangement's tree, without widths; or its refusal, so the choice moves on.
 function authoredLines(layout: DisplayLayout, columns: readonly ResultColumn[]): Authored {
     const arranged = placeCells(layout.tracks, layout.cells)
@@ -332,17 +361,23 @@ function authoredLines(layout: DisplayLayout, columns: readonly ResultColumn[]):
     const pieces = result.placed.map(pieceOf)
     const lines = Math.max(1, ...pieces.map(p => p.y1))
     const labelId = columns[0]?.id
+    const outGaps = new Set<Block>()
     const cellOf = (index: number): Block => {
         const cell = cells[index]
-        // A placed column the run does not show (hidden by the reader, or a pivot
-        // with no columns) keeps its place and its lines, so the others do not move.
-        if (!cell || !columns.some(c => c.id === cell.col))
-            return { kind: 'gap', lines: result.placed[index]?.lines ?? 1 }
+        // A placed column the run does not show (hidden by the reader, a pivot with
+        // no columns, or a showWhen column out of this run) keeps its place and its
+        // lines, so the others do not move.
+        if (!cell || !columns.some(c => c.id === cell.col)) {
+            const gap: Block = { kind: 'gap', lines: result.placed[index]?.lines ?? 1 }
+            outGaps.add(gap)
+            return gap
+        }
         // The label column starts at the left, whatever its type, as in one line.
         const justify = cell.justify ?? defaultJustify(columns, cell.col)
         return { kind: 'cell', col: cell.col, justify }
     }
-    const tree = build(pieces, { x0: 0, x1: layout.tracks, y0: 0, y1: lines }, cellOf)
+    const built = build(pieces, { x0: 0, x1: layout.tracks, y0: 0, y1: lines }, cellOf)
+    const tree = withoutOutLines(built, outGaps)
     // An arrangement that leaves out the label column puts the label on a line of
     // its own above it: a row is never without its label.
     if (labelId && !cells.some(c => c.col === labelId)) {
@@ -625,6 +660,12 @@ function breakWordsOf(measures: ColumnMeasures): Record<string, true> | undefine
     return breaking.length > 0 ? Object.fromEntries(breaking) : undefined
 }
 
+// The write-in columns of the result; carried as `lines` is.
+function writeInOf(columns: readonly ResultColumn[]): Record<string, true> | undefined {
+    const ids = columns.flatMap(c => (c.writeIn ? [[c.id, true] as const] : []))
+    return ids.length > 0 ? Object.fromEntries(ids) : undefined
+}
+
 // The indents an authored arrangement is tried at: the full continuation indent,
 // then one group level fewer at a time down to none, then 0. A phone that cannot
 // give the figures line its full indent draws the author's lines a little less
@@ -653,8 +694,11 @@ export function fitTable(input: FitTableInput): { layout: LineLayout; source: La
         input.measures ?? measureColumns({ columns, rows: [], format: DEFAULT_DISPLAY, levels })
     const lines = linesOf(measures)
     const breakWords = breakWordsOf(measures)
+    const writeIn = writeInOf(columns)
+    const withWriteIn = <T extends LineLayout>(layout: T): T =>
+        writeIn ? { ...layout, writeIn } : layout
     const withLines = <T extends LineLayout>(layout: T): T =>
-        lines ? { ...layout, lines, ...(breakWords ? { breakWords } : {}) } : layout
+        withWriteIn(lines ? { ...layout, lines, ...(breakWords ? { breakWords } : {}) } : layout)
     const isOneLineWidth = width >= gateOf(input.oneLine?.minWidth)
     const widths = isOneLineWidth ? fitOneLine(columns, width, measuresAt(measures, width)) : null
     if (widths) return { layout: withLines({ kind: 'one-line', widths }), source: 'one-line' }
@@ -771,7 +815,7 @@ function labelOntoFigures(root: Block, labelId: string, need: number, indent: nu
 }
 
 // A detail row's lines without each line whose cells all have no value and that
-// does not hold the label; the lines it keeps are unchanged, so a field keeps its
+// holds neither the label nor a write-in column; the lines it keeps are unchanged, so a field keeps its
 // track. The same layout when no line goes.
 function detailLines(
     layout: Extract<LineLayout, { kind: 'blocks' }>,
@@ -809,7 +853,9 @@ export function rowLayout(
             ...(layout.breakWords ? { breakWords: layout.breakWords } : {}),
         }
     const keeps = (col: string) => col === labelId || hasValue(item.cells[col])
-    if (item.row.kind === 'detail') return detailLines(layout, keeps)
+    // A write-in cell is blank on purpose: its line is the place to write in.
+    const keepsDetail = (col: string) => keeps(col) || layout.writeIn?.[col] === true
+    if (item.row.kind === 'detail') return detailLines(layout, keepsDetail)
     if (blockColumns(layout.root).every(keeps)) return layout
     const root = pruned(layout.root, keeps, labelId) ?? labelOnly
     return { ...layout, root: labelOntoFigures(root, labelId, need, layout.indent) }

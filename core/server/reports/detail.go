@@ -251,7 +251,7 @@ func (rc *rowsCtx) col(id, at string) (expr, error) {
 		return expr{}, err
 	}
 	defer done()
-	return rc.formula(cp.col.Formula, cp.at+".formula")
+	return rc.formula(cp.col.Formula, cp.formulaAt())
 }
 
 // formula compiles n on a detail row once for the frame: a column, a sort

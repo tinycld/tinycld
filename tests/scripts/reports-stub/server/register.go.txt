@@ -476,6 +476,44 @@ func Register(_ core.App) error {
 			"detail": {"label": {"path": [{"field": "created"}]}, "open": PANEL_OPEN}
 		}`, "PANEL_OPEN", panelOpen)),
 	})
+	// A published report with a cell tone, a view that swaps columns and a
+	// natural order key (tests/e2e/reports-tone-writein.spec.ts): an amount below
+	// zero is in the warning tone; View = Count sheet leaves Amount and Cost out
+	// (showWhen) and shows Counted, a write-in column; Order = Natural sorts the
+	// customers by their natural order key ("A-2" before "A-10").
+	reports.RegisterShipped(reports.Shipped{
+		Key: "salesstub.stock_count", Title: "Stub stock count", Revision: 1,
+		Description: "Each sale with its amount in a tone, or a count sheet.",
+		Spec: json.RawMessage(`{
+			"version": 4,
+			"source": "salesstub.sales",
+			"params": [
+				{"id": "period", "type": "dateRange", "label": "Period", "default": {"preset": "thisCalendarYear"}},
+				{"id": "view", "type": "choice", "label": "View", "default": "status",
+					"options": [{"value": "status", "label": "Stock status"}, {"value": "count", "label": "Count sheet"}]},
+				{"id": "order", "type": "choice", "label": "Order", "default": "text",
+					"options": [{"value": "text", "label": "As text"}, {"value": "natural", "label": "Natural"}]}
+			],
+			"columns": [
+				{"id": "customer", "label": "Customer", "path": [{"field": "customer"}]},
+				{"id": "amount", "label": "Amount", "path": [{"field": "amount"}],
+				 "tone": {"when": {"op": "lt", "args": [{"path": [{"field": "amount"}]}, {"value": 0}]}, "tone": "warning"},
+				 "showWhen": {"op": "ne", "args": [{"param": "view"}, {"value": "count"}]}},
+				{"id": "cost", "label": "Cost", "path": [{"field": "cost"}],
+				 "showWhen": {"op": "ne", "args": [{"param": "view"}, {"value": "count"}]}},
+				{"id": "counted", "label": "Counted", "writeIn": true,
+				 "showWhen": {"op": "eq", "args": [{"param": "view"}, {"value": "count"}]}}
+			],
+			"filter": {"op": "between", "args": [{"path": [{"field": "day"}]}, {"param": "period"}]},
+			"sort": [{"formula": {"op": "if", "args": [
+				{"op": "eq", "args": [{"param": "order"}, {"value": "natural"}]},
+				{"op": "natural", "args": [{"path": [{"field": "customer"}]}]},
+				{"path": [{"field": "customer"}]}]}}],
+			"display": {"oneLine": {"minWidth": "600px"}, "layouts": [{"width": "mobile", "tracks": 2, "cells": [
+				{"col": "customer", "line": 1, "span": 2}, {"col": "amount", "line": 2}, {"col": "cost", "line": 2},
+				{"col": "counted", "line": 3, "span": 2}]}]}
+		}`),
+	})
 	return nil
 }
 

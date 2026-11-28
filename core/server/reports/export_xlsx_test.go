@@ -2,6 +2,7 @@ package reports
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -387,6 +388,82 @@ func TestXLSXOfAnEmptyReport(t *testing.T) {
 	}
 	if len(sheet.Cells) > 7 {
 		t.Fatalf("the sheet has %d rows, want 7", len(sheet.Cells))
+	}
+}
+
+// typedWriteInExport is typedExport with a write-in column "Counted" last;
+// with toned, the Fees row's Amount is warning and Deep's Share muted.
+func typedWriteInExport(toned bool) *exportData {
+	d := typedExport()
+	d.Columns = append(d.Columns, ResultColumn{ID: "counted", Label: "Counted", Type: Number, WriteIn: true})
+	for _, r := range d.Rows {
+		if r.Row.Kind == KindDetail {
+			r.Cells["counted"] = nil
+		}
+		if !toned {
+			continue
+		}
+		switch r.Row.Label {
+		case "Fees":
+			r.Cells["amount@tone"] = ToneWarning
+		case "Deep":
+			r.Cells["share@tone"] = ToneMuted
+		}
+	}
+	return d
+}
+
+// A write-in cell is an empty cell; a tone adds no column and no style.
+func TestXLSXWritesAWriteInCellEmptyAndNoTone(t *testing.T) {
+	toned := writeTypedXLSX(t, typedWriteInExport(true))
+	plain := writeTypedXLSX(t, typedWriteInExport(false))
+	counted := headingColumn(t, toned, "Counted")
+	if width := len(toned.Cells[5]); counted != width {
+		t.Fatalf("Counted is column %d of %d, want the last", counted, width)
+	}
+	// Rows 8 to 10 are the detail rows Fees, Deep and -Refund.
+	for row := 8; row <= 10; row++ {
+		if c := sheetCell(toned, row, counted); c.Value.Kind != xlsx.KindEmpty && (c.Value.Kind != xlsx.KindString || c.Value.S != "") {
+			t.Fatalf("cell %s (Counted) = kind %d %q, want empty", xlsx.CellRef(row, counted), c.Value.Kind, c.Text)
+		}
+	}
+	if len(toned.Cells) != len(plain.Cells) {
+		t.Fatalf("a tone changes the row count: %d, want %d", len(toned.Cells), len(plain.Cells))
+	}
+	for row := range toned.Cells {
+		if len(toned.Cells[row]) != len(plain.Cells[row]) {
+			t.Fatalf("a tone changes row %d's width: %d, want %d", row+1, len(toned.Cells[row]), len(plain.Cells[row]))
+		}
+		for col := range toned.Cells[row] {
+			a, b := toned.Cells[row][col], plain.Cells[row][col]
+			if a.Value != b.Value || !reflect.DeepEqual(a.Style, b.Style) {
+				t.Fatalf("a tone changes cell %s: %+v %+v, want %+v %+v", xlsx.CellRef(row+1, col+1), a.Value, a.Style, b.Value, b.Style)
+			}
+		}
+	}
+}
+
+// A column that showWhen leaves out is not in the Excel file of that view.
+func TestXLSXLeavesOutAColumnTheViewLeavesOut(t *testing.T) {
+	s := newSavedZoo(t)
+	rep := s.saved(t, "grams", "ann", "Feed by view", gramsInB, false)
+	in := sheetOf(t, buildExportAs(t, s, "ann", rep.Id, "xlsx", `{"view":"b"}`, `{"today":"2026-11-16","timeZone":"UTC"}`).Bytes)
+	out := sheetOf(t, buildExportAs(t, s, "ann", rep.Id, "xlsx", `{"view":"a"}`, `{"today":"2026-11-16","timeZone":"UTC"}`).Bytes)
+	hasGrams := func(sheet xlsx.Sheet) bool {
+		for _, row := range sheet.Cells {
+			for _, c := range row {
+				if c.Value.Kind == xlsx.KindString && c.Value.S == "Grams" {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if !hasGrams(in) {
+		t.Fatal("view b: the Excel file has no Grams heading")
+	}
+	if hasGrams(out) {
+		t.Fatal("view a: the Grams column is in the Excel file")
 	}
 }
 

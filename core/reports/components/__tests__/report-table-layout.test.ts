@@ -47,4 +47,18 @@ describe('columnAlign', () => {
         expect(columnAlign(text, 1)).toBe('left')
         expect(columnAlign({ ...text, totalType: 'number' }, 2)).toBe('right')
     })
+
+    // The engine types a write-in column as a blank number (ResultColumn.writeIn):
+    // its cell is a figure to write on, set at the right as the numbers are.
+    it('sets a write-in column right, as a number', () => {
+        const counted: ResultColumn = {
+            id: 'counted',
+            label: 'Counted',
+            type: 'number',
+            writeIn: true,
+        }
+        expect(isFigureColumn(counted)).toBe(true)
+        expect(columnAlign(counted, 3)).toBe('right')
+        expect(columnAlign(counted, 0)).toBe('left')
+    })
 })

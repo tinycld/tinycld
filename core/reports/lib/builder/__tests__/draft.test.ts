@@ -95,6 +95,55 @@ describe('draftFromSpec and specFromDraft', () => {
         expect(specFromDraft(draft, CATALOG)).toEqual(RICH)
     })
 
+    it('keeps a column’s tone, showWhen and writeIn through a saved copy', () => {
+        const countSheet: ReportSpec = {
+            version: CURRENT_SPEC_VERSION,
+            source: SALES_KEY,
+            params: [
+                {
+                    id: 'view',
+                    type: 'choice',
+                    label: 'View',
+                    default: 'status',
+                    options: [
+                        { value: 'status', label: 'Stock status' },
+                        { value: 'count', label: 'Count sheet' },
+                    ],
+                },
+            ],
+            columns: [
+                { id: 'customer', label: 'Customer', path: [{ field: 'customer' }] },
+                {
+                    id: 'amount',
+                    label: 'Amount',
+                    path: [{ field: 'amount' }],
+                    aggregate: 'sum',
+                    tone: {
+                        when: { op: 'lt', args: [{ path: [{ field: 'amount' }] }, { value: 0 }] },
+                        tone: 'warning',
+                    },
+                    showWhen: { op: 'ne', args: [{ param: 'view' }, { value: 'count' }] },
+                },
+                {
+                    id: 'counted',
+                    label: 'Counted',
+                    writeIn: true,
+                    showWhen: { op: 'eq', args: [{ param: 'view' }, { value: 'count' }] },
+                },
+            ],
+        }
+        const draft = draftFromSpec(countSheet, { title: 'Count', description: '' }, CATALOG)
+        const saved = specFromDraft({ ...draft, title: 'Count copy' }, CATALOG)
+        expect(saved).toEqual(countSheet)
+        expect(saved.columns[1]?.tone).toEqual({
+            when: { op: 'lt', args: [{ path: [{ field: 'amount' }] }, { value: 0 }] },
+            tone: 'warning',
+        })
+        expect(saved.columns[2]?.writeIn).toBe(true)
+        // The view param stays: only the showWhen formulas read it.
+        expect(saved.params?.map(p => p.id)).toEqual(['view'])
+    })
+
     it('keeps parts the builder cannot edit unchanged', () => {
         const shipped: ReportSpec = {
             version: CURRENT_SPEC_VERSION,

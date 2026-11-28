@@ -27,6 +27,9 @@ func resolveAliases(spec *Spec) []Alias {
 	for i := range spec.Columns {
 		a.node(base, spec.Columns[i].Formula)
 		a.node(base, spec.Columns[i].Rollup)
+		if t := spec.Columns[i].Tone; t != nil {
+			a.node(base, t.When)
+		}
 	}
 	a.node(base, spec.Filter)
 	for i := range spec.Groups {

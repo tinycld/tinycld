@@ -1,5 +1,5 @@
 import { z } from '@tinycld/core/ui/form'
-import { AGGREGATES, PARAM_TYPES, type Problem, type RunResult } from './types'
+import { AGGREGATES, CELL_TONES, PARAM_TYPES, type Problem, type RunResult } from './types'
 
 // The report spec as core/server/reports/spec.go reads it. A stored spec was
 // decoded strictly and saved as the engine re-encodes it, so this schema is strict
@@ -159,6 +159,12 @@ export const specDrillSchema = z.strictObject({
 })
 export type SpecDrill = z.infer<typeof specDrillSchema>
 
+export const specColumnToneSchema = z.strictObject({
+    when: specNodeSchema,
+    tone: z.enum(CELL_TONES),
+})
+export type SpecColumnTone = z.infer<typeof specColumnToneSchema>
+
 export const specColumnSchema = z.strictObject({
     id: z.string(),
     label: z.string().optional(),
@@ -190,6 +196,15 @@ export const specColumnSchema = z.strictObject({
     blankAbove: z.string().optional(),
     // The shipped report the column's figures open, filtered to each figure's rows.
     drill: specDrillSchema.optional(),
+    // A cell tone (spec.go ColumnTone): a row whose condition holds has the cell
+    // `<id>@tone` with the tone name, and the table draws the cell in that tone.
+    tone: specColumnToneSchema.optional(),
+    // A formula over params and values worked out once for each run: false leaves the
+    // column out of the result as `hidden` does; a sort, filter or drill on it still runs.
+    showWhen: specNodeSchema.optional(),
+    // A column with no path and no formula: a blank Number cell on each detail row to
+    // write in (a count sheet's Counted); no sort key, no total.
+    writeIn: z.boolean().optional(),
 })
 export type SpecColumn = z.infer<typeof specColumnSchema>
 

@@ -1,5 +1,13 @@
 import type { CellDisplay } from './format'
-import type { CellValue, Notice, ResultColumn, ResultRow, RunResult } from './types'
+import {
+    CELL_TONES,
+    type CellTone,
+    type CellValue,
+    type Notice,
+    type ResultColumn,
+    type ResultRow,
+    type RunResult,
+} from './types'
 
 // The rows of a run as the table draws them. Groups load lazily on the server
 // (options.expand), so a closed group's children are simply not in the result:
@@ -259,17 +267,24 @@ export function expansionOptions(expansion: Expansion): {
     return { ...expand, collapse }
 }
 
-export type FigureTone = 'muted' | 'danger' | 'normal'
+export type FigureTone = CellTone | 'normal'
+
+const isCellTone = (value: unknown): value is CellTone =>
+    typeof value === 'string' && (CELL_TONES as readonly string[]).includes(value)
 
 /**
  * The tone a cell is drawn in: a red or error figure keeps its danger tone on any
- * row; another figure of a muted group row is muted (R2).
+ * row; then the cell's own tone (`<id>@tone`, spec `columns[].tone`); then another
+ * figure of a muted group row is muted (R2).
  */
 export function figureTone(
-    row: Pick<ResultRow, 'kind' | 'muted'>,
-    display: Pick<CellDisplay, 'isRed' | 'isError'>
+    row: Pick<ResultRow, 'kind' | 'muted' | 'cells'>,
+    display: Pick<CellDisplay, 'isRed' | 'isError'>,
+    column: Pick<ResultColumn, 'id'>
 ): FigureTone {
     if (display.isRed || display.isError) return 'danger'
+    const tone = row.cells[`${column.id}@tone`]
+    if (isCellTone(tone)) return tone
     return isMutedGroup(row) ? 'muted' : 'normal'
 }
 

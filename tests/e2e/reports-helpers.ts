@@ -25,6 +25,8 @@ export {
 // drilled sales" and "Stub drilled by month", whose Amount opens the unpublished
 // "Stub sales by team" (only the shipped owner may open it). The published "Stub
 // sales by time" shows `created` and opens each row in the stub's record panel (path `panel`).
+// The published "Stub stock count" has a cell tone, a view param that leaves columns
+// out (showWhen), a write-in column and a natural order key.
 // salesstub.floors ("Stub floors") holds one row that every signed-in user reads,
 // and the published "Stub calendar year" opens on This calendar year and prints
 // that row's floor in its spec header line.

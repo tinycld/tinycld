@@ -170,6 +170,7 @@ export function formulaType(node: SpecNode, types: FormulaTypes): FormulaType {
         case 'concat':
         case 'upper':
         case 'lower':
+        case 'natural':
             return 'text'
         case 'if':
             return commonType(args.slice(1))

@@ -147,6 +147,8 @@ function rowValueReader(draft: LevelDraft, catalog: Catalog, index: number) {
         // A path reads a row's value, unless it totals a to-many link per row.
         if (column.kind === 'path')
             return describePath(catalog, draft.source, column.path)?.mode !== 'aggregate'
+        // A write-in cell is on detail rows only: no level has its value.
+        if (column.kind === 'writeIn') return true
         if (draft.groups.some(g => g.col === id)) return true
         const known = memo.get(id)
         if (known !== undefined) return known
@@ -233,6 +235,8 @@ export function columnTypes(draft: ColumnsOf, catalog: Catalog): ReadonlyMap<str
             const info = describePath(catalog, draft.source, column.path)
             return info ? aggregateResultType(column.aggregate, info.field.type) : 'text'
         }
+        // The engine types a write-in column as a number (ResultColumn.writeIn).
+        if (column.kind === 'writeIn') return 'number'
         return aggregateResultType(column.aggregate, formulaType(column.formula.node, formulaTypes))
     }
     for (const column of draft.columns) typeOf(column)
@@ -274,9 +278,11 @@ export function rowsTotalColumns(
     columns: readonly ColumnDraft[]
 ): ReadonlySet<string> {
     const windows = windowColumns(columns)
-    return new Set(
-        choices.filter(c => c.isNumeric && !c.isNested && !windows.has(c.key)).map(c => c.key)
-    )
+    // A write-in column has no total (bind.go writeIn).
+    const writeIns = new Set(columns.filter(c => c.kind === 'writeIn').map(c => c.id))
+    const adds = (c: ColumnChoice) =>
+        c.isNumeric && !c.isNested && !windows.has(c.key) && !writeIns.has(c.key)
+    return new Set(choices.filter(adds).map(c => c.key))
 }
 
 /** What a column's record is read from: the columns, and the groups a record leaf names. */
@@ -328,12 +334,15 @@ function targetReader(draft: TargetDraft, catalog: Catalog) {
     const ofColumn = (column: ColumnDraft): CatalogSource | undefined => {
         if (visiting.has(column.id)) return undefined
         visiting.add(column.id)
-        const target =
-            column.kind === 'path'
-                ? pathTarget(catalog, draft.source, column.path)
-                : ofNode(draft.source, column.formula.node)
+        const target = ofColumnRead(column)
         visiting.delete(column.id)
         return target
+    }
+    // A write-in column reads nothing, so it points nowhere.
+    const ofColumnRead = (column: ColumnDraft): CatalogSource | undefined => {
+        if (column.kind === 'path') return pathTarget(catalog, draft.source, column.path)
+        if (column.kind === 'formula') return ofNode(draft.source, column.formula.node)
+        return undefined
     }
     // A bucketed date has no record (rows.go reads a target only unbucketed); with
     // two groups of one id the first counts, as in the compiler.

@@ -37,6 +37,11 @@ describe('describeNode', () => {
     it('names a part it cannot show', () => {
         expect(describeNode(CTX, { op: 'shout', args: [] })).toBe('a part the editor cannot show')
     })
+    it('says the natural order key of a value', () => {
+        expect(describeNode(CTX, { op: 'natural', args: [{ col: 'amount' }] })).toMatch(
+            /^natural order key of Amount$/
+        )
+    })
 })
 
 describe('describeNode for the v3 parts', () => {

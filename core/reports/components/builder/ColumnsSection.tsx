@@ -59,6 +59,8 @@ function offeredAggregates(builder: ReportBuilder, column: ColumnDraft): Aggrega
     if (column.kind === 'formula') {
         return column.formula.node.op === 'percentOfSection' ? [] : FORMULA_AGGREGATES
     }
+    // A write-in column has no total (bind.go writeIn).
+    if (column.kind === 'writeIn') return []
     const info = describePath(builder.catalog, builder.base.key, column.path)
     return info ? aggregatesFor(info.field, info.viaToMany) : []
 }
@@ -73,6 +75,7 @@ function aggregateOptions(builder: ReportBuilder, column: ColumnDraft) {
 
 function columnSummary(builder: ReportBuilder, column: ColumnDraft): string {
     if (column.kind === 'formula') return 'Formula'
+    if (column.kind === 'writeIn') return 'Write-in column'
     const info = describePath(builder.catalog, builder.base.key, column.path)
     if (!info) return 'A field that is no longer offered'
     if (info.mode === 'nest') return `${pathLabel(info)} · child rows`
@@ -87,6 +90,7 @@ function isNumberColumn(
     numericIds: ReadonlySet<string>
 ): boolean {
     if (column.kind === 'formula') return numericIds.has(column.id)
+    if (column.kind === 'writeIn') return false
     return describePath(builder.catalog, builder.base.key, column.path)?.field.type === 'number'
 }
 
