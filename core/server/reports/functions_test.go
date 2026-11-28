@@ -124,6 +124,32 @@ func TestRoundKeepsIntegersAndRoundsReals(t *testing.T) {
 	}
 }
 
+// A report formula round(1.005, 2) shows the value the export rounding of
+// 1.005 at 2 places shows, so the screen and its export agree.
+func TestRoundFormulaAgreesWithTheExportRounding(t *testing.T) {
+	app := newPlainApp(t)
+	c := formulaCase{
+		Types:   map[string]FieldType{"a": Number},
+		Values:  map[string]any{"a": 1.005},
+		Formula: &Node{Op: "round", Args: []*Node{{Col: "a"}}, Scale: ptr(2)},
+	}
+	got, err := runFormulaCase(t, app, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rounded, ok := got.(float64)
+	if !ok {
+		t.Fatalf("round(1.005, 2) = %#v, want a float", got)
+	}
+	export := formatReportPercent(1.005, 2)
+	if export != "1.01%" {
+		t.Fatalf("export rounding of 1.005 at 2 = %q, want 1.01%%", export)
+	}
+	if shown := formatReportPercent(rounded, 2); shown != export {
+		t.Fatalf("round(1.005, 2) = %v shows %q, export shows %q", rounded, shown, export)
+	}
+}
+
 func TestScaleOutOfRangeIsAnError(t *testing.T) {
 	app := newPlainApp(t)
 	for _, expr := range []string{"tc_div(1, 2, 7)", "tc_round(1.5, -1)", "tc_pct(1, 2, 'x')"} {

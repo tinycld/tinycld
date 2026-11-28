@@ -4,12 +4,6 @@ import { log } from '@tinycld/core/lib/logger'
 // to 2^53-1, so a larger amount cannot be shown truthfully.
 export const MAX_STORED_AMOUNT = Number.MAX_SAFE_INTEGER
 
-// The epsilon nudge makes 1000.4999999999999 (10.005 * 100) round as a person
-// reading the decimal expects.
-export function roundHalfAwayFromZero(value: number): number {
-    return Math.sign(value) * Math.round(Math.abs(value) * (1 + Number.EPSILON))
-}
-
 export function groupDigits(magnitude: number): string {
     return String(magnitude).replace(/\B(?=(\d{3})+$)/g, ',')
 }

@@ -407,8 +407,8 @@ func TestFormulaCasesCarryFormsWhenTheFormsEngineHasTheOperators(t *testing.T) {
 		}
 	}
 	// Keep equal to the count in the forms Go and TS tests.
-	if withForms != 27 {
-		t.Fatalf("%d cases carry forms, want 27", withForms)
+	if withForms != 33 {
+		t.Fatalf("%d cases carry forms, want 33", withForms)
 	}
 }
 

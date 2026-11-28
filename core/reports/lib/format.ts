@@ -1,6 +1,7 @@
+import { roundHalfAwayToWhole } from '@tinycld/core/lib/forms/expression'
 import { dateTimeText, timeZoneWords } from './date-time'
 import { bucketWords, isIsoDay, shortDay } from './dates'
-import { formatMoney, groupDigits, MAX_STORED_AMOUNT, roundHalfAwayFromZero } from './money'
+import { formatMoney, groupDigits, MAX_STORED_AMOUNT } from './money'
 import { LABEL_VALUE_TOKEN } from './spec'
 import {
     type CellValue,
@@ -61,7 +62,7 @@ function displayUnits(cents: number, format: NumberFormat): number | null {
     const divisor = (format.divideBy1000 ? 1000 : 1) * centsPerUnit
     const rounded = Number.isInteger(cents)
         ? roundedQuotient(cents, divisor)
-        : roundHalfAwayFromZero(cents / divisor)
+        : roundHalfAwayToWhole(cents / divisor)
     return rounded * centsPerUnit
 }
 
@@ -100,7 +101,7 @@ export function formatReportAmount(
 export function formatReportPercent(value: number, places = 1): string {
     if (!Number.isFinite(value)) return ''
     const factor = 10 ** places
-    return `${(roundHalfAwayFromZero(value * factor) / factor).toFixed(places)}%`
+    return `${(roundHalfAwayToWhole(value * factor) / factor).toFixed(places)}%`
 }
 
 export function formatNumber(value: number): string {

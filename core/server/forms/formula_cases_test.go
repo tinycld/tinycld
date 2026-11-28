@@ -64,7 +64,7 @@ func TestSharedFormulaCases_FormsEngine(t *testing.T) {
 		})
 	}
 	// Keep equal to the count in the TS test and to the reports rule test.
-	if shared != 27 {
-		t.Fatalf("%d cases carry forms, want 27", shared)
+	if shared != 33 {
+		t.Fatalf("%d cases carry forms, want 33", shared)
 	}
 }

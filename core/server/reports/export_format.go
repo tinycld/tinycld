@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"tinycld.org/core/forms"
 )
 
 // The text of an exported report: a cell, a row label, a column heading, the
@@ -164,19 +166,6 @@ func isSafeInteger(n float64) bool {
 	return !math.IsInf(n, 0) && n == math.Trunc(n) && math.Abs(n) <= maxSafeAmount
 }
 
-// roundHalfAwayFromZero (money.ts): the epsilon nudge makes
-// 1000.4999999999999 round as a person reading the decimal expects.
-func roundHalfAwayFromZero(v float64) float64 {
-	r := math.Floor(math.Abs(v)*(1+epsilon) + 0.5)
-	if v < 0 {
-		return -r
-	}
-	return r
-}
-
-// epsilon is Number.EPSILON.
-const epsilon = 2.220446049250313e-16
-
 // groupDigits (money.ts) writes a whole magnitude with a comma every three
 // digits.
 func groupDigits(digits string) string {
@@ -234,7 +223,7 @@ func (f *exportFormatter) displayUnits(cents float64) (int64, bool) {
 	if cents == math.Trunc(cents) {
 		rounded = roundedQuotient(int64(cents), divisor)
 	} else {
-		rounded = int64(roundHalfAwayFromZero(cents / float64(divisor)))
+		rounded = int64(forms.RoundHalfAwayToWhole(cents / float64(divisor)))
 	}
 	return rounded * centsPerUnit, true
 }
@@ -350,7 +339,7 @@ func formatReportPercent(value float64, places int) string {
 		return ""
 	}
 	factor := math.Pow(10, float64(places))
-	r := roundHalfAwayFromZero(value*factor) / factor
+	r := forms.RoundHalfAwayToWhole(value*factor) / factor
 	if r == 0 {
 		r = 0 // toFixed writes -0 as 0
 	}
@@ -986,7 +975,7 @@ func rawCents(cents float64) (string, bool) {
 	if math.IsNaN(cents) || math.IsInf(cents, 0) || math.Abs(cents) > maxSafeAmount {
 		return "", false
 	}
-	whole := int64(roundHalfAwayFromZero(cents))
+	whole := int64(forms.RoundHalfAwayToWhole(cents))
 	if whole == 0 {
 		return "0.00", true
 	}

@@ -39,23 +39,63 @@ func rowsOf(v any) []map[string]any {
 	return rows
 }
 
-// RoundHalfAway rounds half away from zero at the given decimals. Never -0.
-// A value that is not finite, or overflows when scaled, becomes 0: every
-// computed value passes through here, and JSON cannot hold Inf or NaN (a
-// record whose JSON column fails to marshal is stored as null).
+// RoundHalfAway rounds half away from zero at the given decimals, with the
+// nudge of RoundHalfAwayToWhole, so 1.005 at 2 decimals is 1.01 here, in the
+// report export and in the report view, core/reports/lib/format.ts (one rule). Never -0. A value that is not finite, or
+// overflows when scaled, becomes 0: every computed value passes through here,
+// and JSON cannot hold Inf or NaN (a record whose JSON column fails to marshal
+// is stored as null).
 func RoundHalfAway(x float64, decimals int) float64 {
 	if math.IsNaN(x) || math.IsInf(x, 0) {
 		return 0
 	}
 	p := math.Pow10(decimals)
-	r := math.Round(math.Abs(x)*p) / p
-	if r == 0 || math.IsInf(r, 0) {
+	r := RoundHalfAwayToWhole(math.Abs(x)*p) / p
+	if r == 0 || math.IsInf(r, 0) || math.IsNaN(r) {
 		return 0
 	}
 	if x < 0 {
 		return -r
 	}
 	return r
+}
+
+// RoundHalfAwayToWhole rounds to a whole number, half away from zero, as
+// roundHalfAwayToWhole of core/lib/forms/expression.ts (which the report view,
+// core/reports/lib/format.ts, uses).
+// The nudge is the one the export and money.ts had: a fraction rounds up
+// when floor(|v|*(1+EPSILON)+0.5) is above floor(|v|), because a decimal half
+// is often stored a little under it (1.005*100 is 100.49999999999999, and
+// 5*1.001*100 is 500.4999999999999, 2 ulp under). So a fraction 1 ulp of |v|
+// under one half rounds up at every magnitude, and about 2 ulp under often
+// does. As the ulp grows with |v|, so does the fraction that rounds up: at
+// 1.2e14 (ulp 0.015625) 0.484375 does, and from 2^50 0.25 does.
+// No amount in cents of an ordinary book gets there. A whole number is
+// returned as it is, so whole cents stay exact up to 2^53-1 (from 2^51 the
+// nudge is 0.5 or more and would move it). The nudge moves any other value
+// by at most one step: 4503599627370494.5 is 4503599627370495 and not 496.
+// Unlike RoundHalfAway it keeps Inf and NaN, and a negative value that
+// rounds to 0 gives -0.
+func RoundHalfAwayToWhole(v float64) float64 {
+	a := math.Abs(v)
+	r := math.Floor(a)
+	if f := a - r; f > 0 && (f >= 0.5 || math.Floor(nudged(a)+0.5) > r) {
+		r++
+	}
+	if v < 0 {
+		return -r
+	}
+	return r
+}
+
+// epsilon is Number.EPSILON.
+const epsilon = 2.220446049250313e-16
+
+// nudged is a*(1+epsilon), rounded to float64 before the caller adds 0.5:
+// the conversion stops Go fusing the multiply and the add into one FMA (as
+// it may on arm64), which JavaScript never does, so both sides agree.
+func nudged(a float64) float64 {
+	return float64(a * (1 + epsilon))
 }
 
 // evalCompute evaluates a formula that already passed parseExpr. Malformed

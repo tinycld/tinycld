@@ -78,14 +78,43 @@ function rowsOf(v: unknown): Record<string, unknown>[] {
 }
 
 /**
- * Rounds half away from zero at `decimals` places. Never returns -0. A value
- * that is not finite, or overflows when scaled, becomes 0: every computed
- * value passes through here, and Infinity or NaN cannot be stored as JSON.
+ * Rounds to a whole number, half away from zero; Go forms.RoundHalfAwayToWhole
+ * is the same rule, and the report view (core/reports/lib/format.ts) uses
+ * this one. The nudge is the one the
+ * export and money.ts had: a fraction rounds up when
+ * floor(|value| * (1 + EPSILON) + 0.5) is above floor(|value|), because a
+ * decimal half is often stored a little under it (1.005 * 100 is
+ * 100.49999999999999, and 5 * 1.001 * 100 is 500.4999999999999, 2 ulp under).
+ * So a fraction 1 ulp of |value| under one half rounds up at every magnitude,
+ * and about 2 ulp under often does. As the ulp grows with |value|, so does
+ * the fraction that rounds up: at 1.2e14 (ulp 0.015625) 0.484375 does, and
+ * from 2^50 0.25 does. No amount in cents of an ordinary book gets
+ * there. A whole number is returned as it is, so whole cents stay exact up
+ * to 2^53-1 (from 2^51 the nudge is 0.5 or more and would move it). The
+ * nudge moves any other value by at most one step: 4503599627370494.5 is
+ * 4503599627370495 and not 496. Keeps Infinity and NaN; a negative value
+ * that rounds to 0 gives -0.
+ */
+export function roundHalfAwayToWhole(value: number): number {
+    const a = Math.abs(value)
+    const whole = Math.floor(a)
+    const f = a - whole
+    const roundsUp = f > 0 && (f >= 0.5 || Math.floor(a * (1 + Number.EPSILON) + 0.5) > whole)
+    const r = roundsUp ? whole + 1 : whole
+    return value < 0 ? -r : r
+}
+
+/**
+ * Rounds half away from zero at `decimals` places with the rule of
+ * roundHalfAwayToWhole, as Go forms.RoundHalfAway does, so 1.005 at 2
+ * decimals is 1.01. Never returns -0. A value that is not finite, or overflows
+ * when scaled, becomes 0: every computed value passes through here, and
+ * Infinity or NaN cannot be stored as JSON.
  */
 export function roundHalfAway(x: number, decimals: number): number {
     if (!Number.isFinite(x)) return 0
     const p = 10 ** decimals
-    const r = Math.round(Math.abs(x) * p) / p
+    const r = roundHalfAwayToWhole(Math.abs(x) * p) / p
     if (r === 0 || !Number.isFinite(r)) return 0
     return x < 0 ? -r : r
 }
