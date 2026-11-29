@@ -183,6 +183,8 @@ const columnFields = {
     tone: specColumnToneSchema.optional(),
     /** The column's show condition over params (spec `showWhen`), kept as the spec says it. */
     showWhen: specNodeSchema.optional(),
+    /** A heading sort on the column in natural order, "A-2" before "A-10" (spec `natural`). */
+    natural: z.boolean().optional(),
 }
 export const columnDraftSchema = z.union([
     z.object({
@@ -1292,6 +1294,7 @@ function columnDraft(
         ...(column.drill ? { drill: column.drill } : {}),
         ...(column.tone ? { tone: column.tone } : {}),
         ...(column.showWhen ? { showWhen: column.showWhen } : {}),
+        ...(column.natural ? { natural: true } : {}),
     } as const
     if (column.writeIn) {
         return { kind: 'writeIn', ...common, label: column.label ?? column.id }
@@ -1497,6 +1500,7 @@ function specColumns(draft: BuilderDraft, catalog: Catalog, types: Types): SpecC
         if (column.drill) out.drill = column.drill
         if (column.tone) out.tone = column.tone
         if (column.showWhen) out.showWhen = column.showWhen
+        if (column.natural) out.natural = true
         return out
     })
 }

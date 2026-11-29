@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { type Download, expect, type Locator, type Page, test } from '@playwright/test'
-import { login, skipWithoutReportsStub } from './helpers'
+import { inStatement, login, skipWithoutReportsStub } from './helpers'
 import { downloadReport } from './report-view-helpers'
 import {
     addSale,
@@ -26,11 +26,15 @@ import {
  * - sort: the customer, or its natural key when order is `natural`;
  * - a mobile layout of 2 tracks: customer on line 1, amount and cost on line 2,
  *   counted on line 3.
+ * The stub's published "Stub natural order" (register.go.txt `salesstub.natural_order`)
+ * has a natural column (`customer`, `natural: true`) and a natural option list (the
+ * `teams` param, `optionsFrom.natural: true`); its own sort is by amount.
  * The stub has no seed: each test adds its own team and sales through the stub's
  * screen, on days of March 2041, which no other spec uses.
  */
 
 const TITLE = 'Stub stock count'
+const NATURAL_TITLE = 'Stub natural order'
 const FROM = '2041-03-01'
 const TO = '2041-03-31'
 const DESKTOP = { width: 1280, height: 900 }
@@ -51,10 +55,10 @@ async function seedSales(
     }
 }
 
-/** Opens the report on March 2041 and waits for the row of `customer`. */
-async function openOnPeriod(page: Page, customer: string) {
+/** Opens the report `title` on March 2041 and waits for the row of `customer`. */
+async function openOnPeriod(page: Page, customer: string, title = TITLE) {
     await page.setViewportSize(DESKTOP)
-    await openDrilled(page, TITLE)
+    await openDrilled(page, title)
     await setPeriod(page, FROM, TO)
     await expect(rowOf(page, customer)).toBeVisible()
 }
@@ -207,5 +211,58 @@ test.describe('reports: report tone, count view and natural order', () => {
         await expect
             .poll(async () => (await yOf(rowOf(page, two))) < (await yOf(rowOf(page, ten))))
             .toBe(true)
+    })
+
+    // The rows are read as the test above reads them (yOf of each row).
+    test('a sort from the heading of a natural column lists A-2 before A-10', async ({ page }) => {
+        const stem = uniqueName('Heading')
+        const ten = `${stem} A-10`
+        const two = `${stem} A-2`
+        // The report's own sort (amount) puts A-10 first.
+        await seedSales(page, 'Heading', [
+            { customer: ten, amount: 100 },
+            { customer: two, amount: 200 },
+        ])
+        await openOnPeriod(page, two, NATURAL_TITLE)
+        await expect
+            .poll(async () => (await yOf(rowOf(page, ten))) < (await yOf(rowOf(page, two))))
+            .toBe(true)
+
+        const sorted = page.waitForResponse(
+            response =>
+                response.url().includes('/api/reports/run') &&
+                response.request().postDataJSON()?.options?.sort?.[0]?.col === 'customer'
+        )
+        await page.getByTestId('report-sort-customer').click()
+        expect((await sorted).status(), 'the run sorted by the customer').toBe(200)
+        await expect.poll(() => new URL(page.url()).searchParams.get('s')).toBe('customer:asc')
+        await expect(page.getByTestId('report-updating')).toHaveCount(0)
+        await expect
+            .poll(async () => (await yOf(rowOf(page, two))) < (await yOf(rowOf(page, ten))))
+            .toBe(true)
+    })
+
+    test('a natural option list shows A-2 before A-10', async ({ page }) => {
+        const stem = uniqueName('Teams')
+        const ten = `${stem} A-10`
+        const two = `${stem} A-2`
+        await login(page)
+        await openReportStub(page)
+        await addTeam(page, ten)
+        await addTeam(page, two)
+        await page.setViewportSize(DESKTOP)
+        await openDrilled(page, NATURAL_TITLE)
+
+        // The opening steps of chooseParamOption (report-view-helpers.ts), for a
+        // param that is not set yet.
+        await inStatement(page, 'report-add-filter').click()
+        await page.getByTestId('report-add-filter-teams').click()
+        const picker = page.getByTestId('report-filter-picker')
+        await expect(picker).toBeVisible()
+        await picker.getByTestId('report-filter-search').fill(stem)
+        await expect(picker.locator('[data-testid^="report-filter-option-"]')).toHaveText([
+            two,
+            ten,
+        ])
     })
 })

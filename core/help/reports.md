@@ -120,7 +120,9 @@ To group by a linked record (for example each team of a sale), add the link as a
 
 To sort, open **Group and sort**, select **Add sort**, and pick the field. To sort groups by a field of their record, pick it by name (for example **Team › Name**). To sort by anything else, pick **Formula…**. A sort formula that reads a row's fields sorts the detail rows only. Group levels skip it.
 
-To sort names that hold numbers in number order, so "A-2" comes before "A-10", sort by a formula: pick **Formula…**, then **Natural order key (A-2 before A-10)**, and pick the field. The key does not look at upper and lower case, and leading zeros do not count: "A-02" and "A-2" sort together. A sort from a column's heading stays in plain text order, where "A-10" comes before "A-2".
+To sort names that hold numbers in number order, so "A-2" comes before "A-10", sort by a formula: pick **Formula…**, then **Natural order key (A-2 before A-10)**, and pick the field. The key does not look at upper and lower case, and leading zeros do not count: "A-02" and "A-2" sort together.
+
+A sort from a column's heading uses plain text order, where "A-10" comes before "A-2". To sort a text column in number order when the reader selects its heading (or picks it in the **Sort** chip), turn on **Sort numbers in the text by value (A-2 before A-10)** for the column in **Columns**. This choice shows only for a text or choice-list column that a reader can sort from its heading: not for a column that is only used to group or sort, and not for a column of child rows unless it is the first column of a report whose opened rows have a label formula. Rows with the same key, such as "A-02" and "A-2", sort by their text. An empty cell sorts first from low to high, and a cell with no value (no linked record) sorts last in both directions, as in plain order. Exports keep the order.
 
 ## Sort a report
 
@@ -157,6 +159,8 @@ To change the order of the groups, use **Order the groups by**:
 - **A field** lists the groups by a field that you choose. Each group takes the smallest value of that field among its records, and the smallest comes first. A group with no value comes last. For example, choose a sort number that each record has.
 
 Records with no group always show first. In each group, the records show by name.
+
+To list names that hold numbers in number order, so "A-2" comes before "A-10", turn on **List numbers in the names by value (A-2 before A-10)**. A record with no name, shown as "(none)", still shows first. This choice shows only when the list shows a text name.
 
 Some reports name your picks in a line under the report's period, for example "Teams: North 1, All East teams". The line names the records you picked, then each whole group. When you clear the chip, the line goes away.
 

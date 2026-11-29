@@ -101,7 +101,8 @@ export type GroupOrderBy = GroupOrder['by']
  * a tie: by label), `group` how it groups them, `groupOrder` the order of the groups
  * (absent: by label), `groupLabel` the text of a whole-group pick (`GROUP_LABEL_TOKEN`
  * stands for the group's label; absent or empty: "All {group}"), `where` which rows
- * count. The server labels and orders the options; the client shows them as sent.
+ * count, `natural` the labels in natural order ("A-2" before "A-10"; a text label
+ * only; a blank label still first). The server labels and orders the options; the client shows them as sent.
  */
 export const optionsFromSchema = z
     .strictObject({
@@ -114,6 +115,7 @@ export const optionsFromSchema = z
         groupOrder: groupOrderSchema.optional(),
         groupLabel: z.string().optional(),
         where: specNodeSchema.optional(),
+        natural: z.boolean().optional(),
     })
     .refine(from => (from.label === undefined) !== (from.labelFormula === undefined), {
         message: 'options are labelled by a label path or a labelFormula: one of the two',
@@ -205,6 +207,9 @@ export const specColumnSchema = z.strictObject({
     // A column with no path and no formula: a blank Number cell on each detail row to
     // write in (a count sheet's Counted); no sort key, no total.
     writeIn: z.boolean().optional(),
+    // A text column only: a heading or Sort chip sort on it orders by the natural key
+    // of the shown text ("A-2" before "A-10"); blanks sort as without it.
+    natural: z.boolean().optional(),
 })
 export type SpecColumn = z.infer<typeof specColumnSchema>
 

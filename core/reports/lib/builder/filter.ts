@@ -346,7 +346,8 @@ export function groupOrderChoices(catalog: Catalog, from: OptionsFrom): readonly
 /**
  * A param as a save writes it: optionsFrom's keys in the spec's order (spec.go
  * OptionsFrom), so a save writes what the engine reads back, and an empty group
- * pick text (a cleared field, which means "All <group>") left out.
+ * pick text (a cleared field, which means "All <group>") and a false natural flag
+ * left out.
  */
 export function tidyParam(param: ParamDef): ParamDef {
     const from = param.optionsFrom
@@ -361,6 +362,7 @@ export function tidyParam(param: ParamDef): ParamDef {
         ...(from.groupOrder ? { groupOrder: tidyGroupOrder(from.groupOrder) } : {}),
         ...(from.groupLabel ? { groupLabel: from.groupLabel } : {}),
         ...(from.where ? { where: from.where } : {}),
+        ...(from.natural ? { natural: true } : {}),
     }
     return { ...param, optionsFrom }
 }

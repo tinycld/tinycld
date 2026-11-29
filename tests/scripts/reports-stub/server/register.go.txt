@@ -514,6 +514,35 @@ func Register(_ core.App) error {
 				{"col": "counted", "line": 3, "span": 2}]}]}
 		}`),
 	})
+	// A published report with a natural column and a natural option list
+	// (tests/e2e/reports-tone-writein.spec.ts): a sort from the Customer heading
+	// and the Teams filter's options both go in natural order ("A-2" before
+	// "A-10"). Its own sort is by amount, so the heading sort is what orders the
+	// customers.
+	reports.RegisterShipped(reports.Shipped{
+		Key: "salesstub.natural_order", Title: "Stub natural order", Revision: 1,
+		Description: "Each sale, with a natural customer sort and team list.",
+		Spec: json.RawMessage(`{
+			"version": 4,
+			"source": "salesstub.sales",
+			"params": [
+				{"id": "period", "type": "dateRange", "label": "Period", "default": {"preset": "thisCalendarYear"}},
+				{"id": "teams", "type": "choice", "label": "Teams", "multiple": true,
+				 "optionsFrom": {"source": "salesstub.teams", "value": [{"field": "id"}], "label": [{"field": "name"}], "natural": true}}
+			],
+			"columns": [
+				{"id": "customer", "label": "Customer", "path": [{"field": "customer"}], "natural": true},
+				{"id": "team", "label": "Team", "path": [{"link": "team"}, {"field": "name"}]},
+				{"id": "amount", "label": "Amount", "path": [{"field": "amount"}]}
+			],
+			"filter": {"op": "and", "args": [
+				{"op": "between", "args": [{"path": [{"field": "day"}]}, {"param": "period"}]},
+				{"op": "in", "args": [{"path": [{"link": "team"}]}, {"param": "teams"}]}
+			]},
+			"sort": [{"col": "amount"}],
+			"display": {"oneLine": {"minWidth": "600px"}}
+		}`),
+	})
 	// A published report whose Team column is capped by a cell maxWidth in the
 	// tablet arrangement only (tests/e2e/reports-column-fit.spec.ts): one line from
 	// 1200 px, the desktop arrangement from 900 px and the phone arrangement place

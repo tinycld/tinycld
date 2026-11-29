@@ -1183,6 +1183,65 @@ describe('a no-op save keeps what the spec says', () => {
         expect(JSON.stringify(specFromDraft(again, CATALOG))).toBe(JSON.stringify(kept))
     })
 
+    // spec.go Column.Natural and OptionsFrom.Natural: a saved or copied report keeps
+    // the natural order of a column's heading sort and of a param's option list.
+    it('keeps a natural column and a natural option list, as the spec says them', () => {
+        const spec: ReportSpec = {
+            version: CURRENT_SPEC_VERSION,
+            source: SALES_KEY,
+            params: [
+                {
+                    id: 'teams',
+                    type: 'choice',
+                    label: 'Teams',
+                    optionsFrom: {
+                        source: TEAMS_KEY,
+                        value: [{ field: 'id' }],
+                        label: [{ field: 'name' }],
+                        natural: true,
+                    },
+                    multiple: true,
+                },
+            ],
+            columns: [
+                { id: 'customer', label: 'Customer', path: [{ field: 'customer' }], natural: true },
+                { id: 'team', label: 'Team › Name', path: [{ link: 'team' }, { field: 'name' }] },
+            ],
+            filter: { op: 'in', args: [{ path: [{ link: 'team' }] }, { param: 'teams' }] },
+        }
+        const draft = draftFromSpec(spec, META, CATALOG)
+        expect(draft.columns[0]?.natural).toBe(true)
+        expect(draft.columns[1]?.natural).toBeFalsy()
+        const copy = specFromDraft({ ...draft, title: 'Sales copy' }, CATALOG)
+        expect(copy).toEqual(spec)
+        expect(JSON.stringify(copy)).toBe(JSON.stringify(spec))
+    })
+
+    // The column settings' natural control sets the draft's flag; off, a save writes none.
+    it('saves the natural flag a column edit sets, and none when it is cleared', () => {
+        const spec: ReportSpec = {
+            version: CURRENT_SPEC_VERSION,
+            source: SALES_KEY,
+            columns: [
+                { id: 'customer', label: 'Customer', path: [{ field: 'customer' }] },
+                { id: 'team', label: 'Team › Name', path: [{ link: 'team' }, { field: 'name' }] },
+            ],
+        }
+        const draft = draftFromSpec(spec, META, CATALOG)
+        const [customer, team] = draft.columns
+        if (!customer || !team) throw new Error('expected two columns')
+        const on = specFromDraft(
+            { ...draft, columns: [customer, { ...team, natural: true }] },
+            CATALOG
+        )
+        expect(on.columns[1]).toEqual({ ...spec.columns[1], natural: true })
+        const off = specFromDraft(
+            { ...draft, columns: [customer, { ...team, natural: false }] },
+            CATALOG
+        )
+        expect(off.columns[1]).toEqual(spec.columns[1])
+    })
+
     it('keeps defaults the spec spells out', () => {
         const spec: ReportSpec = {
             version: CURRENT_SPEC_VERSION,

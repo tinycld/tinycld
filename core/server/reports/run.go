@@ -1369,9 +1369,9 @@ func viewSortPlans(c *compiler, keys []ViewSort) ([]sortPlan, error) {
 		if cp.col.WriteIn {
 			continue
 		}
-		s := sortPlan{col: cp, at: at + ".col", desc: k.Dir == "desc"}
+		s := sortPlan{col: cp, at: at + ".col", desc: k.Dir == "desc", natural: cp.col.Natural}
 		if byLabel {
-			s = sortPlan{formula: d.Label, at: at + ".col", desc: s.desc}
+			s = sortPlan{formula: d.Label, at: at + ".col", desc: s.desc, natural: s.natural}
 		}
 		out = append(out, s)
 	}
@@ -2163,6 +2163,26 @@ func detailSortValue(ctx *rowsCtx, s sortPlan) (expr, string, error) {
 	return e, key, nil
 }
 
+// checkNatural refuses Column.Natural on a column whose detail value (of
+// type typ) is not text: a select shows its option's text, so it is text.
+// The flag orders a viewer sort only, so it is refused too on a column that
+// viewSortPlans refuses a viewer sort for: a hidden column, and a child row
+// column that is not the first column of a report with a detail label.
+func (c *compiler) checkNatural(cp *colPlan, typ FieldType) error {
+	if !cp.col.Natural {
+		return nil
+	}
+	if typ != Text && typ != Select {
+		return invalid(cp.at+".natural", "natural order is for a text column")
+	}
+	d := c.p.spec.Detail
+	byLabel := cp == c.p.cols[0] && d != nil && d.Label != nil
+	if cp.col.Hidden || (cp.nest > 0 && !byLabel) {
+		return invalid(cp.at+".natural", "natural order is for a column a reader can sort")
+	}
+	return nil
+}
+
 // detailSelect is the select of detail rows over table (w, or ws: w's rows
 // under shown groups) and their sort keys. table is read as w.
 func (c *compiler) detailSelect(r *rowsCTE, table string) (string, []sortKey, error) {
@@ -2210,8 +2230,20 @@ func (c *compiler) detailSelect(r *rowsCTE, table string) (string, []sortKey, er
 		// A record sorts by its label's typed value, then by its id so equal
 		// labels keep one order. A label key holds a value of the label
 		// field's type or a no-name record's text, so its cursor value may be
-		// either (typ "").
-		if ref, ok := c.sortLabel(labels, s, e); ok {
+		// either (typ ""). A natural key (a viewer key only) sorts by the
+		// natural key of the text the row shows, then by the value: an empty
+		// text is the empty key and NULL stays NULL, so blanks sort as they
+		// do without it, and the cursor carries the key.
+		if s.natural {
+			text := showSQL(r.s.bind, e)
+			if ref, ok := c.sortLabel(labels, s, e); ok {
+				text = labelOrder(r.s, ref.value)
+			}
+			key := "tc_natural(" + text + ")"
+			before(key, name)
+			order = append(order, sortKey{name: name, desc: s.desc, col: col + "@natural", typ: Text})
+			name = name + "_value"
+		} else if ref, ok := c.sortLabel(labels, s, e); ok {
 			key := labelOrder(r.s, ref.value)
 			before(key, name)
 			order = append(order, sortKey{name: name, desc: s.desc, col: col + "@label"})
@@ -2257,6 +2289,9 @@ func (c *compiler) detailSelect(r *rowsCTE, table string) (string, []sortKey, er
 			}
 			sel = append(sel, fmt.Sprintf("NULL AS v%d", idx), noCarriedCell(idx), noMixedCell(idx))
 			sel = append(sel, labelRef{}.cells(idx)...)
+			if err := c.checkNatural(cp, cp.path.field.Type); err != nil {
+				return "", nil, err
+			}
 			c.detailTypes[cp.col.ID] = cp.path.field.Type
 			continue
 		}
@@ -2293,6 +2328,9 @@ func (c *compiler) detailSelect(r *rowsCTE, table string) (string, []sortKey, er
 			ref, _ := c.columnLabel(labels, cp, e)
 			sel = append(sel, fmt.Sprintf("%s AS v%d", cellSQL(e), idx), c.carriedCell(r.s, cp, e, idx), mixedCell(e, idx))
 			sel = append(sel, ref.cells(idx)...)
+		}
+		if err := c.checkNatural(cp, e.typ); err != nil {
+			return "", nil, err
 		}
 		c.detailTypes[cp.col.ID] = e.typ
 		c.sortable[cp.col.ID] = !e.win

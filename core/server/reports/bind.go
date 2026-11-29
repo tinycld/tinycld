@@ -163,12 +163,14 @@ type pivotPlan struct {
 }
 
 // sortPlan is a sort key: a column (col) or a formula; at is where its
-// errors are reported.
+// errors are reported. natural (a viewer key on a Column.Natural column)
+// sorts by the natural key of the shown text first.
 type sortPlan struct {
 	col     *colPlan
 	formula *Node
 	at      string
 	desc    bool
+	natural bool
 }
 
 // nestLevel is one level of nested child rows: the hops from its parent's
@@ -348,6 +350,10 @@ func (b *binder) optionSources(p *plan) {
 		}
 		if op.group != nil && of.GroupOrder != nil {
 			b.groupOrder(src, op, of.GroupOrder, at+".groupOrder")
+		}
+		// A label formula gives text (optionLabelSQL refuses any other).
+		if of.Natural && op.label != nil && op.labelType() != Text {
+			b.bad(at+".natural", "natural order is for a text label")
 		}
 		if op.value != nil && labelled {
 			p.options[d.ID] = op

@@ -722,3 +722,50 @@ describe('a value that is the key of the group above', () => {
         expect(conditionProblems(group, CATALOG, TEAMS_KEY, undefined, above)).toEqual([])
     })
 })
+
+// spec.go OptionsFrom.Natural: the options in natural order. A save writes it last,
+// after where (the spec's key order), and leaves out a false one, which the engine
+// reads back as absent (omitempty).
+describe('a listed param in natural order', () => {
+    const where: SpecNode = { value: true }
+    const natural: ParamDef = {
+        id: 'teams',
+        type: 'choice',
+        optionsFrom: {
+            natural: true,
+            source: TEAMS_KEY,
+            value: [{ field: 'id' }],
+            label: [{ field: 'name' }],
+            group: [{ field: 'region' }],
+            where,
+        },
+    }
+
+    it('keeps the flag through a save, in the spec’s key order', () => {
+        const tidied = tidyParam(natural).optionsFrom
+        expect(tidied?.natural).toBe(true)
+        expect(Object.keys(tidied ?? {})).toEqual([
+            'source',
+            'value',
+            'label',
+            'group',
+            'where',
+            'natural',
+        ])
+    })
+
+    it('leaves a false flag out of the save', () => {
+        const off: ParamDef = {
+            ...natural,
+            optionsFrom: { ...(natural.optionsFrom as OptionsFrom), natural: false },
+        }
+        expect(Object.keys(tidyParam(off).optionsFrom ?? {})).not.toContain('natural')
+    })
+
+    it('keeps the flag when the list is grouped again or ungrouped', () => {
+        expect(withOptionsGroup(natural, [{ field: 'name' }], CATALOG).optionsFrom?.natural).toBe(
+            true
+        )
+        expect(withOptionsGroup(natural, null, CATALOG).optionsFrom?.natural).toBe(true)
+    })
+})

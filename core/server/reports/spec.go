@@ -312,6 +312,14 @@ type Column struct {
 	// cell in CSV and Excel), and no cell on the rows above them. It is not a
 	// sort key, a group key or a total.
 	WriteIn bool `json:"writeIn,omitempty"`
+	// Natural sorts a viewer sort on the column (a heading or Sort chip sort,
+	// options.sort) by the natural key of the text the cell shows
+	// (tc_natural, NaturalKey), so "A-2" comes before "A-10"; equal keys go
+	// by the cell's own value, then the row. An empty text is the empty key
+	// and a missing value sorts last, as without the flag. A text column
+	// only. The spec's own sort is not changed: it sorts by a natural()
+	// formula.
+	Natural bool `json:"natural,omitempty"`
 }
 
 // ColumnTone is a column's tone: Tone on the rows where When holds.
@@ -532,7 +540,10 @@ const HeaderLabelToken = "{label}"
 // source's paths (and params) that labels each option, so a label can join
 // fields ("1000 Business Checking"). Order (optional) is a to-one path whose
 // value orders the options (inside each group): a blank value comes after
-// the others, and a tie, or no Order, goes by label, then value.
+// the others, and a tie, or no Order, goes by label, then value. Natural
+// orders the labels by their natural key (tc_natural, NaturalKey), so "A-2"
+// comes before "A-10"; a blank label ("(none)") still comes first. A text
+// label only.
 type OptionsFrom struct {
 	Source       string      `json:"source"`
 	Value        Path        `json:"value"`
@@ -543,6 +554,7 @@ type OptionsFrom struct {
 	GroupOrder   *GroupOrder `json:"groupOrder,omitempty"`
 	GroupLabel   string      `json:"groupLabel,omitempty"`
 	Where        *Node       `json:"where,omitempty"`
+	Natural      bool        `json:"natural,omitempty"`
 }
 
 // GroupLabelToken stands for the group's label in OptionsFrom.GroupLabel.
