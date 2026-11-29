@@ -11,7 +11,11 @@ const IGNORED_ERROR_KEYS = new Set(['type', 'ref', 'message', 'types'])
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null
 
-const flattenErrorValue = (value: unknown, keyPath: string): ErrorEntry[] => {
+// A field may be named like a FieldError key ('type', 'message', 'types'); a
+// value that is itself a field error is that field, not the record's metadata.
+const isFieldError = (value: unknown) => isRecord(value) && typeof value.message === 'string'
+
+const flattenErrorValue =(value: unknown, keyPath: string): ErrorEntry[] => {
     if (!value) return []
 
     if (Array.isArray(value)) {
@@ -34,14 +38,14 @@ const flattenRecordErrors = (record: Record<string, unknown>, keyPath: string): 
     const message = typeof record.message === 'string' ? record.message : null
     if (message) entries.push({ key: currentKey, message })
 
-    if (isRecord(record.types)) {
+    if (isRecord(record.types) && !isFieldError(record.types)) {
         for (const val of Object.values(record.types)) {
             if (typeof val === 'string') entries.push({ key: currentKey, message: val })
         }
     }
 
     for (const [nestedKey, nestedValue] of Object.entries(record)) {
-        if (IGNORED_ERROR_KEYS.has(nestedKey)) continue
+        if (IGNORED_ERROR_KEYS.has(nestedKey) && !isFieldError(nestedValue)) continue
         const nextKey = keyPath ? `${keyPath}.${nestedKey}` : nestedKey
         entries.push(...flattenErrorValue(nestedValue, nextKey))
     }
