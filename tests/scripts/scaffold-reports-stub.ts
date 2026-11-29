@@ -30,6 +30,13 @@
  *     re-writes the stub's files from the templates before it builds the server
  *     (scripts/e2e-serve.ts → refreshReportsStub), so a changed template reaches
  *     the next local run.
+ *   - Remove: `pnpm exec tsx tinycld/tests/scripts/scaffold-reports-stub.ts --remove`
+ *     from the workspace root deletes salesstub/ and its
+ *     node_modules/@tinycld/salesstub link, takes it out of the root
+ *     package.json `workspaces` and the pnpm-workspace.yaml `packages:` block,
+ *     then runs `pnpm install` and `packages:generate` (removeReportsStub). With
+ *     no stub installed it says so, installs nothing and runs only
+ *     `packages:generate`, which clears output a stopped remove left behind.
  *
  * Idempotent: re-running re-emits the sources and installs only when the stub is
  * not yet a workspace member.
@@ -38,7 +45,16 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import {
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    readFileSync,
+    renameSync,
+    rmSync,
+    unlinkSync,
+    writeFileSync,
+} from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -206,44 +222,74 @@ function ensureMember(wsRoot: string): boolean {
     return ensurePnpmMember(join(wsRoot, 'pnpm-workspace.yaml')) || missing
 }
 
-// Reads the `packages:` block of pnpm-workspace.yaml: whether the stub is listed,
-// and the line of its last entry. null when the file has no such block.
-function packagesBlock(lines: string[]): { listed: boolean; lastEntry: number } | null {
+// Reads the `packages:` block of pnpm-workspace.yaml: the line of the stub's
+// entry (-1 when it is not listed) and the line of its last entry before the
+// stub. null when the file has no such block.
+function packagesBlock(lines: string[]): { stubLine: number; lastEntry: number } | null {
     const pkgIdx = lines.findIndex(l => /^packages:\s*$/.test(l))
     if (pkgIdx === -1) return null
     let lastEntry = pkgIdx
     for (let i = pkgIdx + 1; i < lines.length; i++) {
         const line = lines[i] ?? ''
-        if (line.trim() === `- ${STUB_DIR}`) return { listed: true, lastEntry }
+        if (line.trim() === `- ${STUB_DIR}`) return { stubLine: i, lastEntry }
         if (/^\s+-\s+/.test(line)) lastEntry = i
         else if (line.trim() !== '' && !line.startsWith(' ')) break
     }
-    return { listed: false, lastEntry }
+    return { stubLine: -1, lastEntry }
 }
 
 export function isPnpmMember(workspaceYaml: string): boolean {
-    return packagesBlock(workspaceYaml.split('\n'))?.listed ?? false
+    return (packagesBlock(workspaceYaml.split('\n'))?.stubLine ?? -1) !== -1
+}
+
+/**
+ * The pnpm-workspace.yaml text without the stub's line of the `packages:` block.
+ * A stub name in another block stays. Returns the text as it is when the stub
+ * is not listed or the file has no `packages:` block.
+ */
+export function withoutPnpmMember(workspaceYaml: string): string {
+    const lines = workspaceYaml.split('\n')
+    const stubLine = packagesBlock(lines)?.stubLine ?? -1
+    if (stubLine === -1) return workspaceYaml
+    lines.splice(stubLine, 1)
+    return lines.join('\n')
+}
+
+/**
+ * The root package.json text without the stub in `workspaces`. The other
+ * entries keep their order; the file is written as ensureMember writes it
+ * (4-space indent, trailing newline). Returns the text as it is when the stub
+ * is not listed or the file has no `workspaces`.
+ */
+export function withoutWorkspaceMember(packageJson: string): string {
+    const pkg = JSON.parse(packageJson)
+    if (!Array.isArray(pkg.workspaces) || !pkg.workspaces.includes(STUB_DIR)) return packageJson
+    pkg.workspaces = pkg.workspaces.filter((entry: unknown) => entry !== STUB_DIR)
+    return `${JSON.stringify(pkg, null, 4)}\n`
 }
 
 function ensurePnpmMember(yamlPath: string): boolean {
     const lines = readFileSync(yamlPath, 'utf8').split('\n')
     const block = packagesBlock(lines)
     if (!block) throw new Error(`no packages: block in ${yamlPath}`)
-    if (block.listed) return false
+    if (block.stubLine !== -1) return false
     const indent = (lines[block.lastEntry] ?? '').match(/^\s*/)?.[0] ?? '  '
     lines.splice(block.lastEntry + 1, 0, `${indent}- ${STUB_DIR}`)
     writeFileSync(yamlPath, lines.join('\n'))
     return true
 }
 
-function run(cmd: string, args: string[], cwd: string, what: string): void {
+const SCAFFOLD_FAILED = 'the reports stub will not load'
+const REMOVE_FAILED = 'the workspace is half-updated; run --remove again'
+
+// `consequence` says what a failure leaves behind, which differs between
+// scaffold() and removeReportsStub().
+function run(cmd: string, args: string[], cwd: string, what: string, consequence: string): void {
     const env = { ...process.env, COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' }
     const r = spawnSync(cmd, args, { cwd, stdio: 'inherit', timeout: SUBPROCESS_TIMEOUT_MS, env })
     if (r.status !== 0) {
         const cause = r.error ? `: ${r.error.message}` : ''
-        throw new Error(
-            `${what} failed (status ${r.status})${cause}; the reports stub will not load`
-        )
+        throw new Error(`${what} failed (status ${r.status})${cause}; ${consequence}`)
     }
 }
 
@@ -274,21 +320,76 @@ export function refreshReportsStub(wsRoot: string = workspaceRoot()): boolean {
     return true
 }
 
+function install(wsRoot: string, consequence: string): void {
+    spawnSync('corepack', ['enable'], {
+        cwd: wsRoot,
+        stdio: 'inherit',
+        timeout: SUBPROCESS_TIMEOUT_MS,
+    })
+    run('pnpm', ['install', '--no-frozen-lockfile'], wsRoot, 'pnpm install', consequence)
+}
+
+function generate(wsRoot: string, consequence: string): void {
+    run(
+        'pnpm',
+        ['run', 'packages:generate'],
+        join(wsRoot, 'tinycld'),
+        'packages:generate',
+        consequence
+    )
+}
+
+function scaffold(wsRoot: string): void {
+    const stubDir = writeStubFiles(wsRoot)
+    if (ensureMember(wsRoot)) install(wsRoot, SCAFFOLD_FAILED)
+    // Links the stub's routes, migration, collections and Go module into the app.
+    generate(wsRoot, SCAFFOLD_FAILED)
+    console.log(`[scaffold-reports-stub] done — ${STUB_DIR}/ ready at ${stubDir}`)
+}
+
+// lstat, so a link whose target is gone still counts and is never followed.
+function isSymlink(path: string): boolean {
+    return lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false
+}
+
+/**
+ * Undoes scaffold(): deletes the stub's directory and its
+ * node_modules/@tinycld/salesstub link (scripts/link-members.ts never prunes a
+ * link, and a hoisted `pnpm install` leaves it dangling), takes the stub out of
+ * the two workspace files, runs `pnpm install` when the directory or a file
+ * changed, and always runs `packages:generate`. A remove that stopped after the
+ * install still left generated output naming the stub; generate is idempotent,
+ * so running it again on an absent stub clears that output.
+ */
+export function removeReportsStub(wsRoot: string = workspaceRoot()): void {
+    const stubDir = join(wsRoot, STUB_DIR)
+    const stubLink = join(wsRoot, 'node_modules', STUB_PACKAGE)
+    const pkgPath = join(wsRoot, 'package.json')
+    const yamlPath = join(wsRoot, 'pnpm-workspace.yaml')
+    const pkgText = readFileSync(pkgPath, 'utf8')
+    const yamlText = existsSync(yamlPath) ? readFileSync(yamlPath, 'utf8') : ''
+    const pkgAfter = withoutWorkspaceMember(pkgText)
+    const yamlAfter = withoutPnpmMember(yamlText)
+    const hasDir = existsSync(stubDir)
+    const hasLink = isSymlink(stubLink)
+    const listed = pkgAfter !== pkgText || yamlAfter !== yamlText
+    if (!hasDir && !hasLink && !listed)
+        console.log(`[scaffold-reports-stub] ${STUB_DIR} is not installed; generating only`)
+    if (hasDir) rmSync(stubDir, { recursive: true, force: true })
+    if (hasLink) unlinkSync(stubLink)
+    if (pkgAfter !== pkgText) writeFileSync(pkgPath, pkgAfter)
+    if (yamlAfter !== yamlText) writeFileSync(yamlPath, yamlAfter)
+    if (hasDir || listed) install(wsRoot, REMOVE_FAILED)
+    // Drops the stub's routes, migration, collections and Go module from the app.
+    generate(wsRoot, REMOVE_FAILED)
+    console.log(`[scaffold-reports-stub] done — ${STUB_DIR}/ removed from ${wsRoot}`)
+}
+
 function main(): void {
     const wsRoot = workspaceRoot()
     console.log(`[scaffold-reports-stub] workspace root: ${wsRoot}`)
-    const stubDir = writeStubFiles(wsRoot)
-    if (ensureMember(wsRoot)) {
-        spawnSync('corepack', ['enable'], {
-            cwd: wsRoot,
-            stdio: 'inherit',
-            timeout: SUBPROCESS_TIMEOUT_MS,
-        })
-        run('pnpm', ['install', '--no-frozen-lockfile'], wsRoot, 'pnpm install')
-    }
-    // Links the stub's routes, migration, collections and Go module into the app.
-    run('pnpm', ['run', 'packages:generate'], join(wsRoot, 'tinycld'), 'packages:generate')
-    console.log(`[scaffold-reports-stub] done — ${STUB_DIR}/ ready at ${stubDir}`)
+    if (process.argv.includes('--remove')) removeReportsStub(wsRoot)
+    else scaffold(wsRoot)
 }
 
 // scripts/e2e-serve.ts and the unit test import this module; only a direct run scaffolds.
