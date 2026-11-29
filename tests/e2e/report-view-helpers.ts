@@ -11,14 +11,19 @@ export function hubRow(page: Page, title: string): Locator {
     return page.locator('[data-testid^="reports-hub-row-"]').filter({ hasText: title })
 }
 
-// Present in a fitted toolbar row: drawn (no box around it at opacity 0, which is
-// how the row measures), inside the window, and every item of its row inside
-// the row (a row still fitted to an earlier width runs past its edge).
+// Present in a fitted toolbar row: the row's data-fit-width equals its drawn
+// width (a row still fitted to an earlier width, narrower or wider, has the old
+// one: after a widening the old fit's items lie inside the row too), drawn (no
+// box around it at opacity 0, which is how the row measures), inside the
+// window, and every item of its row inside the row.
 function isInFittedRow(locator: Locator): Promise<boolean> {
     return locator.evaluateAll(elements =>
         elements.some(element => {
-            const row = element.closest('[data-testid="toolbar-row"]')
-            if (!row) return false
+            const row = element.closest<HTMLElement>('[data-testid="toolbar-row"]')
+            if (!row || row.dataset.fitWidth === undefined) return false
+            const isCurrentFit =
+                Math.abs(row.getBoundingClientRect().width - Number(row.dataset.fitWidth)) < 1
+            if (!isCurrentFit) return false
             for (let node: Element | null = element; node; node = node.parentElement) {
                 if (getComputedStyle(node).opacity === '0') return false
             }

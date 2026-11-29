@@ -18,7 +18,15 @@ import {
     slotLabel,
     withPart,
 } from '../formula-ops'
-import { boundChoices, LOOKUP_PICKS, partOf, REPORT_TREE } from '../formula-parts'
+import {
+    ARITY,
+    boundChoices,
+    LOOKUP_PICKS,
+    PART_LABELS,
+    partOf,
+    REPORT_PARTS,
+    REPORT_TREE,
+} from '../formula-parts'
 import { SALES_KEY, TEAMS_KEY } from './catalog-fixture'
 import {
     CTX,
@@ -576,5 +584,25 @@ describe("Percent of a section's total", () => {
             args: [{ col: 'qty' }],
         })
         expect(settleScales(WITH_SECTIONS, SHARE)).toEqual(SHARE)
+    })
+})
+
+// Core change 3: the natural order key is a text function of one value.
+describe('Natural order key', () => {
+    const natural: SpecNode = { op: 'natural', args: [{ path: [{ field: 'customer' }] }] }
+
+    it('is a text function of one value with its label', () => {
+        const at = REPORT_PARTS.indexOf('natural')
+        expect(at).toBeGreaterThan(REPORT_PARTS.indexOf('concat'))
+        expect(at).toBeLessThan(REPORT_PARTS.indexOf('year'))
+        expect(ARITY.natural).toEqual([1, 1])
+        expect(PART_LABELS.natural).toBe('Natural order key (A-2 before A-10)')
+    })
+
+    it('is offered in a column formula and a sort formula, and edits', () => {
+        expect(partsAt(CTX, { value: 0 }, [])).toContain('natural')
+        expect(isEditableNode(natural, PARAMS)).toBe(true)
+        expect(partOf(natural)).toBe('natural')
+        expect(isEditableNode({ op: 'natural', args: [] }, PARAMS)).toBe(false)
     })
 })

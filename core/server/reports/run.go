@@ -171,6 +171,9 @@ type ResultColumn struct {
 	// group, so its cell shows on the group row, also when the group's subtotal
 	// row follows, and the subtotal row does not carry it.
 	GroupOnly bool `json:"groupOnly,omitempty"`
+	// WriteIn: a write-in column (Column.WriteIn). Each detail row's cell is
+	// null, for the reader to write on; no other row has the cell.
+	WriteIn bool `json:"writeIn,omitempty"`
 }
 
 // DrillTarget is the report a drilled column opens, as the reader sees it.
@@ -371,6 +374,10 @@ type runner struct {
 	// openingLabels are the run's opening label values by group level
 	// (readHeadings); a level whose value is blank on this run has none.
 	openingLabels map[int]*ColumnHeading
+	// outOfRun are the columns, by id, whose showWhen (Column.ShowWhen) is
+	// false this run (readHeadings): the result leaves them out as it leaves
+	// out a hidden column.
+	outOfRun map[string]bool
 	// A run that pages its group rows (pagedGroups) reads its cursor into
 	// groupCur, with each level's order terms (groupShape), the detail sort
 	// keys (groupKeys) and the fingerprint its cursors carry (groupFP).
@@ -560,6 +567,12 @@ func (rn *runner) run() error {
 	if err := rn.resolveDrills(); err != nil {
 		return err
 	}
+	// First: the showWhen answers decide which viewer sort keys the detail
+	// order takes.
+	if err := rn.readHeadings(); err != nil {
+		return err
+	}
+	rn.dropViewSortOutOfRun()
 	// A pivot report has no detail rows to page.
 	if rn.c.p.pivot != nil && rn.opts.Cursor != "" {
 		return badCursor()
@@ -617,9 +630,6 @@ func (rn *runner) run() error {
 	}
 	nested, err := rn.nestPass(details)
 	if err != nil {
-		return err
-	}
-	if err := rn.readHeadings(); err != nil {
 		return err
 	}
 	// Before the topics below, so a live run follows what a header line's
@@ -1305,6 +1315,15 @@ func (rn *runner) capLevelRows(rows []map[string]any) []map[string]any {
 	return out
 }
 
+// dropViewSortOutOfRun drops each viewer sort key on a column that showWhen
+// leaves out of this run: the reader sorted by a column the run does not
+// show (a link kept across a view change), so the spec's own order shows.
+func (rn *runner) dropViewSortOutOfRun() {
+	rn.c.viewSort = slices.DeleteFunc(rn.c.viewSort, func(s sortPlan) bool {
+		return s.col != nil && rn.outOfRun[s.col.col.ID]
+	})
+}
+
 func notASortKey(at string) error {
 	return invalid(at, "a running value or a percent is not a sort key")
 }
@@ -1344,9 +1363,15 @@ func viewSortPlans(c *compiler, keys []ViewSort) ([]sortPlan, error) {
 			return nil, invalid(at+".col", "a child row column is not a sort key")
 		}
 		seen[k.Col] = true
-		s := sortPlan{col: cp, at: at + ".col", desc: k.Dir == "desc"}
+		// A write-in column is blank on every row: nothing to sort by, so
+		// the key is dropped, as one on a column out of the run is
+		// (dropViewSortOutOfRun).
+		if cp.col.WriteIn {
+			continue
+		}
+		s := sortPlan{col: cp, at: at + ".col", desc: k.Dir == "desc", natural: cp.col.Natural}
 		if byLabel {
-			s = sortPlan{formula: d.Label, at: at + ".col", desc: s.desc}
+			s = sortPlan{formula: d.Label, at: at + ".col", desc: s.desc, natural: s.natural}
 		}
 		out = append(out, s)
 	}
@@ -1484,7 +1509,23 @@ func (c *compiler) compileLevels(s *stmt, r *rowsCTE, expand *expansion, pivot [
 			compiled(n)
 		}
 	}
+	if err := c.checkBlankTexts(); err != nil {
+		return nil, err
+	}
 	return levels, nil
+}
+
+// checkBlankTexts refuses Column.BlankText on a column blank on detail rows
+// that is not group-only (a figure): it has only total cells, which never
+// show the text (blankCell). It runs once the level types, which
+// groupOnly reads, are known.
+func (c *compiler) checkBlankTexts() error {
+	for _, cp := range c.p.cols {
+		if cp.col.BlankText != nil && cp.col.Detail == DetailBlank && !c.groupOnly(cp) {
+			return invalid(cp.at+".blankText", "a column blank on detail rows has a blank text only when it names the group")
+		}
+	}
+	return nil
 }
 
 // unreadCells are the helper cells no leg of a statement over levels and the
@@ -2138,6 +2179,26 @@ func detailSortValue(ctx *rowsCtx, s sortPlan) (expr, string, error) {
 	return e, key, nil
 }
 
+// checkNatural refuses Column.Natural on a column whose detail value (of
+// type typ) is not text: a select shows its option's text, so it is text.
+// The flag orders a viewer sort only, so it is refused too on a column that
+// viewSortPlans refuses a viewer sort for: a hidden column, and a child row
+// column that is not the first column of a report with a detail label.
+func (c *compiler) checkNatural(cp *colPlan, typ FieldType) error {
+	if !cp.col.Natural {
+		return nil
+	}
+	if typ != Text && typ != Select {
+		return invalid(cp.at+".natural", "natural order is for a text column")
+	}
+	d := c.p.spec.Detail
+	byLabel := cp == c.p.cols[0] && d != nil && d.Label != nil
+	if cp.col.Hidden || (cp.nest > 0 && !byLabel) {
+		return invalid(cp.at+".natural", "natural order is for a column a reader can sort")
+	}
+	return nil
+}
+
 // detailSelect is the select of detail rows over table (w, or ws: w's rows
 // under shown groups) and their sort keys. table is read as w.
 func (c *compiler) detailSelect(r *rowsCTE, table string) (string, []sortKey, error) {
@@ -2185,8 +2246,20 @@ func (c *compiler) detailSelect(r *rowsCTE, table string) (string, []sortKey, er
 		// A record sorts by its label's typed value, then by its id so equal
 		// labels keep one order. A label key holds a value of the label
 		// field's type or a no-name record's text, so its cursor value may be
-		// either (typ "").
-		if ref, ok := c.sortLabel(labels, s, e); ok {
+		// either (typ ""). A natural key (a viewer key only) sorts by the
+		// natural key of the text the row shows, then by the value: an empty
+		// text is the empty key and NULL stays NULL, so blanks sort as they
+		// do without it, and the cursor carries the key.
+		if s.natural {
+			text := showSQL(r.s.bind, e)
+			if ref, ok := c.sortLabel(labels, s, e); ok {
+				text = labelOrder(r.s, ref.value)
+			}
+			key := "tc_natural(" + text + ")"
+			before(key, name)
+			order = append(order, sortKey{name: name, desc: s.desc, col: col + "@natural", typ: Text})
+			name = name + "_value"
+		} else if ref, ok := c.sortLabel(labels, s, e); ok {
 			key := labelOrder(r.s, ref.value)
 			before(key, name)
 			order = append(order, sortKey{name: name, desc: s.desc, col: col + "@label"})
@@ -2232,6 +2305,9 @@ func (c *compiler) detailSelect(r *rowsCTE, table string) (string, []sortKey, er
 			}
 			sel = append(sel, fmt.Sprintf("NULL AS v%d", idx), noCarriedCell(idx), noMixedCell(idx))
 			sel = append(sel, labelRef{}.cells(idx)...)
+			if err := c.checkNatural(cp, cp.path.field.Type); err != nil {
+				return "", nil, err
+			}
 			c.detailTypes[cp.col.ID] = cp.path.field.Type
 			continue
 		}
@@ -2254,6 +2330,9 @@ func (c *compiler) detailSelect(r *rowsCTE, table string) (string, []sortKey, er
 		if err != nil {
 			return "", nil, err
 		}
+		if cp.toneOf != nil && e.typ != Bool && e.typ != "" {
+			return "", nil, invalid(cp.formulaAt(), "a tone's when is a condition")
+		}
 		if err := c.checkLabelField(cp, e.target); err != nil {
 			return "", nil, err
 		}
@@ -2265,6 +2344,9 @@ func (c *compiler) detailSelect(r *rowsCTE, table string) (string, []sortKey, er
 			ref, _ := c.columnLabel(labels, cp, e)
 			sel = append(sel, fmt.Sprintf("%s AS v%d", cellSQL(e), idx), c.carriedCell(r.s, cp, e, idx), mixedCell(e, idx))
 			sel = append(sel, ref.cells(idx)...)
+		}
+		if err := c.checkNatural(cp, e.typ); err != nil {
+			return "", nil, err
 		}
 		c.detailTypes[cp.col.ID] = e.typ
 		c.sortable[cp.col.ID] = !e.win
@@ -2769,6 +2851,9 @@ func (c *compiler) compileAll() error {
 		return err
 	}
 	if _, err := c.headings(s); err != nil {
+		return err
+	}
+	if _, err := c.showWhens(s); err != nil {
 		return err
 	}
 	if _, err := c.openingLabels(s); err != nil {

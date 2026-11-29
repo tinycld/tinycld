@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"strings"
 	"time"
 
 	"golang.org/x/text/cases"
@@ -26,6 +27,58 @@ func init() {
 	sqlite.MustRegisterDeterministicScalarFunction("tc_fiscal_period", 2, sqlFiscalPeriod)
 	sqlite.MustRegisterDeterministicScalarFunction("tc_add_months", 2, sqlAddMonths)
 	sqlite.MustRegisterDeterministicScalarFunction("tc_fold", 1, sqlFold)
+	sqlite.MustRegisterDeterministicScalarFunction("tc_natural", 1, sqlNatural)
+}
+
+// maxNaturalDigits is the most digits of one run NaturalKey keeps: its length
+// is written in two digits.
+const maxNaturalDigits = 99
+
+// NaturalKey is the natural sort key of a text: the text case-folded as
+// tc_fold folds it, with each run of ASCII digits written without its leading
+// zeros as a two-digit length and then the digits (a run of more than 99
+// digits keeps its first 99). Plain text order of the keys is then number
+// order of the digit runs ("A-2" before "A-10"), and "A-02" and "a-2" give
+// one key. A text with no digit is its folded form. A package may store the
+// key to sort by it as the report engine's natural() does.
+func NaturalKey(text string) string {
+	folded := cases.Fold().String(text)
+	var b strings.Builder
+	b.Grow(len(folded) + 4)
+	for i := 0; i < len(folded); {
+		if !isASCIIDigit(folded[i]) {
+			b.WriteByte(folded[i])
+			i++
+			continue
+		}
+		end := i
+		for end < len(folded) && isASCIIDigit(folded[end]) {
+			end++
+		}
+		run := strings.TrimLeft(folded[i:end], "0")
+		if len(run) > maxNaturalDigits {
+			run = run[:maxNaturalDigits]
+		}
+		fmt.Fprintf(&b, "%02d%s", len(run), run)
+		i = end
+	}
+	return b.String()
+}
+
+func isASCIIDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+// sqlNatural is tc_natural(text): NaturalKey of the text. NULL in, NULL out;
+// a value that is not text keys as its text.
+func sqlNatural(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+	switch x := args[0].(type) {
+	case nil:
+		return nil, nil
+	case string:
+		return NaturalKey(x), nil
+	case []byte:
+		return NaturalKey(string(x)), nil
+	}
+	return NaturalKey(fmt.Sprint(args[0])), nil
 }
 
 // sqlFold is tc_fold(text): text case-folded for a caseless match, by the

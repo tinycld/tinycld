@@ -171,29 +171,39 @@ func pdfSets(sets [][]int, headings []pdfCell, rows []pdfTableRow) []pdfSet {
 }
 
 // pdfCellOf is one cell as the view shows it: its text, right aligned when
-// it is a figure, red when the view draws it red. A cell the row does not
-// have is empty.
+// it is a figure, red when the view draws it red, in its tone (<id>@tone)
+// when it has one. A cell the row does not have is empty. A write-in
+// column's cell (on a detail row) is empty with a rule to write on.
 func pdfCellOf(f *exportFormatter, col ResultColumn, r exportRow) pdfCell {
 	cell := pdfCell{Num: isFigureColumn(col)}
 	value, ok := r.Cells[col.ID]
-	if !ok {
-		cell.Class = figureClass(cell.Num, false)
-		return cell
+	switch {
+	case !ok:
+		cell.Class = figureClass(cell.Num, false, "")
+	case col.WriteIn:
+		cell.Class = strings.TrimSpace(figureClass(cell.Num, false, "") + " write-in")
+	default:
+		text := f.CellText(col, r.Row, value)
+		cell.Text = text.Text
+		tone, _ := r.Cells[col.ID+"@tone"].(string)
+		cell.Class = figureClass(cell.Num, text.IsRed, tone)
 	}
-	text := f.CellText(col, r.Row, value)
-	cell.Text = text.Text
-	cell.Class = figureClass(cell.Num, text.IsRed)
 	return cell
 }
 
-// figureClass is a cell's class: num for a figure, red for a red figure.
-func figureClass(num, red bool) string {
+// figureClass is a cell's class: num for a figure, red for a red figure,
+// tone-<tone> for a cell in a tone (Column.Tone: warning, danger or muted).
+func figureClass(num, red bool, tone string) string {
 	classes := []string{}
 	if num {
 		classes = append(classes, "num")
 	}
 	if red {
 		classes = append(classes, "red")
+	}
+	switch tone {
+	case ToneWarning, ToneDanger, ToneMuted:
+		classes = append(classes, "tone-"+tone)
 	}
 	return strings.Join(classes, " ")
 }

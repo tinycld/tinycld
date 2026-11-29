@@ -72,7 +72,7 @@ func (j *joinCtx) col(id, at string) (expr, error) {
 	if j.records && cp.path == nil && cp.nest == 0 && cp.col.Aggregate == "" {
 		inner := j.r.join(false)
 		inner.visiting, inner.records = j.visiting, true
-		return compileFormula(inner, cp.col.Formula, cp.at+".formula")
+		return compileFormula(inner, cp.col.Formula, cp.formulaAt())
 	}
 	return j.r.rowValue(cp, at, j.visiting)
 }

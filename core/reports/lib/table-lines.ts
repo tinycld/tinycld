@@ -4,10 +4,11 @@ import {
     type ColumnMeasure,
     type ColumnMeasures,
     FLAT_LEVELS,
+    labelChrome,
     measureColumns,
     type RowLevels,
 } from './column-measure'
-import { DEFAULT_DISPLAY, isRightAligned } from './format'
+import { cellShowsSomething, DEFAULT_DISPLAY, isRightAligned } from './format'
 import type { VisibleRow } from './rows'
 import {
     type DisplayCell,
@@ -16,7 +17,7 @@ import {
     type DisplayWidth,
     parseFitLength,
 } from './spec'
-import type { CellValue, ResultColumn } from './types'
+import type { ResultColumn } from './types'
 
 export { FLAT_LEVELS, isFigureColumn, type RowLevels, rowLevelsOf } from './column-measure'
 
@@ -50,6 +51,8 @@ export type Block =
  * `lines`: the columns whose text wraps, and to how many lines (absent: one).
  * `breakWords`: the wrapping columns whose text breaks a word wider than its line
  * (overflowWrap "anywhere"; absent: words are kept whole).
+ * `writeIn`: the write-in columns (ResultColumn.writeIn), whose blank detail cell
+ * keeps its line (rowLayout); absent: none.
  */
 export type LineLayout =
     | {
@@ -57,6 +60,7 @@ export type LineLayout =
           widths: Record<string, number>
           lines?: Record<string, number>
           breakWords?: Record<string, true>
+          writeIn?: Record<string, true>
       }
     | {
           kind: 'blocks'
@@ -65,6 +69,7 @@ export type LineLayout =
           notice?: string
           lines?: Record<string, number>
           breakWords?: Record<string, true>
+          writeIn?: Record<string, true>
       }
 /** Which rule laid the rows out: one line, an author arrangement, or automatic lines. */
 export type LayoutSource = 'one-line' | DisplayWidth | 'auto'
@@ -277,7 +282,11 @@ function autoLines(
         })),
     })
     const root = stackOf(lines.map(sideOf))
-    return { kind: 'blocks', root: fitRoot(root, width, measures, indent, true) ?? root, indent }
+    return {
+        kind: 'blocks',
+        root: fitRoot(root, width, measures, indent, NO_CELL_CAPS, true) ?? root,
+        indent,
+    }
 }
 
 // A pivot cell column's entry stands for all its pivot columns, each as wide
@@ -305,7 +314,12 @@ function expandPivots(
             }
             const start = track + 1
             track += at.span
-            return { col, line, start, span: at.span, lines: at.lines, justify: cell.justify }
+            const placedCell = { col, line, start, span: at.span, lines: at.lines }
+            return {
+                ...placedCell,
+                justify: cell.justify,
+                ...(cell.maxWidth === undefined ? {} : { maxWidth: cell.maxWidth }),
+            }
         })
     })
 }
@@ -315,7 +329,45 @@ function totalFollowsPivots(columns: readonly ResultColumn[], cell: string): boo
     return at > 0 && columns[at - 1]?.pivot?.cell === cell
 }
 
-type Authored = { kind: 'tree'; root: Block } | { kind: 'refused'; notice?: string }
+// `caps`: the text room (px) a cell's maxWidth gives its column in this
+// arrangement, by column.
+type Authored =
+    | { kind: 'tree'; root: Block; caps: Record<string, number> }
+    | { kind: 'refused'; notice?: string }
+
+function capsOf(cells: readonly DisplayCell[]): Record<string, number> {
+    return Object.fromEntries(
+        cells.flatMap(cell => {
+            const px = cell.maxWidth ? parseFitLength(cell.maxWidth)?.value : undefined
+            return px === undefined ? [] : [[cell.col, px] as const]
+        })
+    )
+}
+
+// The gaps a block holds; null when it holds a cell.
+function gapsOf(block: Block): Block[] | null {
+    if (block.kind === 'cell') return null
+    if (block.kind === 'gap') return [block]
+    const inner = block.kind === 'stack' ? block.parts : block.parts.map(part => part.block)
+    const gaps: Block[] = []
+    for (const part of inner) {
+        const found = gapsOf(part)
+        if (!found) return null
+        gaps.push(...found)
+    }
+    return gaps
+}
+
+// A line of the root stack whose placed columns are all out of the columns the
+// table gets (left out by showWhen or hidden by the reader) goes, in the heading
+// and in each row, so neither draws an empty line. An out column on a line that
+// also shows a column keeps its place as a gap; a line the author left empty stays.
+function withoutOutLines(root: Block, outGaps: ReadonlySet<Block>): Block {
+    if (root.kind !== 'stack' || outGaps.size === 0) return root
+    const isOut = (line: Block) => gapsOf(line)?.some(gap => outGaps.has(gap)) === true
+    const kept = root.parts.filter(line => !isOut(line))
+    return kept.length === root.parts.length || kept.length === 0 ? root : stackOf(kept)
+}
 
 // An arrangement's tree, without widths; or its refusal, so the choice moves on.
 function authoredLines(layout: DisplayLayout, columns: readonly ResultColumn[]): Authored {
@@ -332,24 +384,52 @@ function authoredLines(layout: DisplayLayout, columns: readonly ResultColumn[]):
     const pieces = result.placed.map(pieceOf)
     const lines = Math.max(1, ...pieces.map(p => p.y1))
     const labelId = columns[0]?.id
+    const outGaps = new Set<Block>()
     const cellOf = (index: number): Block => {
         const cell = cells[index]
-        // A placed column the run does not show (hidden by the reader, or a pivot
-        // with no columns) keeps its place and its lines, so the others do not move.
-        if (!cell || !columns.some(c => c.id === cell.col))
-            return { kind: 'gap', lines: result.placed[index]?.lines ?? 1 }
+        // A placed column the run does not show (hidden by the reader, a pivot with
+        // no columns, or a showWhen column out of this run) keeps its place and its
+        // lines, so the others do not move.
+        if (!cell || !columns.some(c => c.id === cell.col)) {
+            const gap: Block = { kind: 'gap', lines: result.placed[index]?.lines ?? 1 }
+            outGaps.add(gap)
+            return gap
+        }
         // The label column starts at the left, whatever its type, as in one line.
         const justify = cell.justify ?? defaultJustify(columns, cell.col)
         return { kind: 'cell', col: cell.col, justify }
     }
-    const tree = build(pieces, { x0: 0, x1: layout.tracks, y0: 0, y1: lines }, cellOf)
+    const built = build(pieces, { x0: 0, x1: layout.tracks, y0: 0, y1: lines }, cellOf)
+    const tree = withoutOutLines(built, outGaps)
+    const caps = capsOf(cells)
     // An arrangement that leaves out the label column puts the label on a line of
     // its own above it: a row is never without its label.
     if (labelId && !cells.some(c => c.col === labelId)) {
         const label: Block = { kind: 'cell', col: labelId, justify: 'start' }
-        return { kind: 'tree', root: stackOf([label, tree]) }
+        return { kind: 'tree', root: stackOf([label, tree]), caps }
     }
-    return { kind: 'tree', root: tree }
+    return { kind: 'tree', root: tree, caps }
+}
+
+/**
+ * The measures in one arrangement: each column its cells cap (`caps`, text room)
+ * gets that cap plus its padding as its most, as a column fit maxWidth does
+ * (column-measure.ts applyMax): never under its least width, so a figure keeps its
+ * whole value. The same object when no cell has a maxWidth.
+ */
+function cappedMeasures(
+    measures: ColumnMeasures,
+    caps: Readonly<Record<string, number>>,
+    padOf: (col: string) => number
+): ColumnMeasures {
+    const capped = Object.entries(caps).flatMap(([col, px]) => {
+        const m = measures[col]
+        if (!m) return []
+        const cap = Math.max(m.min, Math.ceil(px) + padOf(col))
+        const max = m.max === undefined ? cap : Math.min(m.max, cap)
+        return [[col, { ...m, max, natural: Math.min(m.natural, max) }] as const]
+    })
+    return capped.length > 0 ? { ...measures, ...Object.fromEntries(capped) } : measures
 }
 
 const NO_MEASURE: ColumnMeasure = { natural: 0, min: 0, grow: 0 }
@@ -497,22 +577,53 @@ export function fitOneLine(
 
 type Extent = { min: number; natural: number; max?: number }
 
+// The columns that a cell maxWidth caps in this arrangement (capsOf).
+type CellCapped = ReadonlySet<string>
+
+const NO_CELL_CAPS: CellCapped = new Set()
+
+const innerOf = (block: Extract<Block, { kind: 'stack' | 'side' }>): readonly Block[] =>
+    block.kind === 'stack' ? block.parts : block.parts.map(part => part.block)
+
+// The parts that decide a block's most: in a stack a gap is left out (it takes
+// no width of its own, so the line's capped cells keep their cap when a reader
+// hides one of them); in a side block a gap holds its tracks, so it counts.
+const countedOf = (block: Extract<Block, { kind: 'stack' | 'side' }>): readonly Block[] =>
+    block.kind === 'stack' ? block.parts.filter(part => part.kind !== 'gap') : innerOf(block)
+
+// True when the block has at least one counted part (countedOf) and each counted
+// cell under it has a cell maxWidth in this arrangement. A gap counted in a side
+// block is uncapped, so its tracks keep their room; a block with no counted part
+// is uncapped.
+function isAllCellCapped(block: Block, capped: CellCapped): boolean {
+    if (block.kind === 'cell') return capped.has(block.col)
+    if (block.kind === 'gap') return false
+    const counted = countedOf(block)
+    return counted.length > 0 && counted.every(part => isAllCellCapped(part, capped))
+}
+
 // What a block needs: a cell its column's measure, a gap nothing, a stack its
-// widest part, a side block its parts side by side.
-function extentOf(block: Block, measures: ColumnMeasures): Extent {
+// widest part, a side block its parts side by side. A stack or a side block has a
+// most (the largest counted part's most, or the sum of its parts' mosts) only when
+// isAllCellCapped: a cap does not narrow a track that the capped cell shares with
+// an uncapped cell, and a column fit maxWidth alone caps only the column's own cell.
+function extentOf(block: Block, measures: ColumnMeasures, capped: CellCapped): Extent {
     if (block.kind === 'cell') {
         const { min, natural, max } = measureOf(measures, block.col)
         return { min, natural, ...(max === undefined ? {} : { max }) }
     }
     if (block.kind === 'gap') return { min: 0, natural: 0 }
-    const extents =
-        block.kind === 'stack'
-            ? block.parts.map(part => extentOf(part, measures))
-            : block.parts.map(part => extentOf(part.block, measures))
+    const extents = innerOf(block).map(part => extentOf(part, measures, capped))
     const pick = block.kind === 'stack' ? Math.max : (...n: number[]) => sum(n)
+    const counted = new Set(countedOf(block))
+    const maxes = innerOf(block)
+        .map((part, i) => (counted.has(part) ? extents[i]?.max : 0))
+        .map(max => max ?? Number.POSITIVE_INFINITY)
+    const max = isAllCellCapped(block, capped) ? pick(0, ...maxes) : Number.POSITIVE_INFINITY
     return {
         min: pick(0, ...extents.map(e => e.min)),
         natural: pick(0, ...extents.map(e => e.natural)),
+        ...(Number.isFinite(max) ? { max } : {}),
     }
 }
 
@@ -528,13 +639,15 @@ function clampedWidths(parts: readonly Extent[], width: number): number[] {
 /**
  * The block at this width with px widths on every side part (D5): each side block
  * shares its width by content, a part's tracks being its share of the spare room.
- * Null when a part's min does not fit. `clamp` gives a lone cell wider than its
- * width the width it has (automatic lines), so it is cut rather than refused.
+ * Null when a part's min does not fit. `capped`: the columns a cell maxWidth caps
+ * (extentOf). `clamp` gives a lone cell wider than its width the width it has
+ * (automatic lines), so it is cut rather than refused.
  */
 function fitBlock(
     block: Block,
     width: number,
     measures: ColumnMeasures,
+    capped: CellCapped,
     clamp = false
 ): Block | null {
     if (block.kind === 'cell')
@@ -543,14 +656,14 @@ function fitBlock(
     if (block.kind === 'stack') {
         const parts: Block[] = []
         for (const part of block.parts) {
-            const fitted = fitBlock(part, width, measures, clamp)
+            const fitted = fitBlock(part, width, measures, capped, clamp)
             if (!fitted) return null
             parts.push(fitted)
         }
         return { ...block, parts }
     }
     const shares = block.parts.map(part => ({
-        ...extentOf(part.block, measures),
+        ...extentOf(part.block, measures, capped),
         grow: part.tracks,
     }))
     const widths = shareWidth(shares, width) ?? (clamp ? clampedWidths(shares, width) : null)
@@ -558,7 +671,7 @@ function fitBlock(
     const parts: SidePart[] = []
     for (const [i, part] of block.parts.entries()) {
         const partWidth = widths[i] ?? 0
-        const fitted = fitBlock(part.block, partWidth, measures, clamp)
+        const fitted = fitBlock(part.block, partWidth, measures, capped, clamp)
         if (!fitted) return null
         parts.push({ ...part, block: fitted, width: partWidth })
     }
@@ -577,13 +690,15 @@ function fitRoot(
     width: number,
     measures: ColumnMeasures,
     indent: number,
+    capped: CellCapped,
     clamp = false
 ): Block | null {
-    if (root.kind !== 'stack') return fitBlock(root, width, measuresAt(measures, width), clamp)
+    if (root.kind !== 'stack')
+        return fitBlock(root, width, measuresAt(measures, width), capped, clamp)
     const parts: Block[] = []
     for (const [i, part] of root.parts.entries()) {
         const lineWidth = i === 0 ? width : Math.max(0, width - indent)
-        const fitted = fitBlock(part, lineWidth, measuresAt(measures, lineWidth), clamp)
+        const fitted = fitBlock(part, lineWidth, measuresAt(measures, lineWidth), capped, clamp)
         if (!fitted) return null
         parts.push(fitted)
     }
@@ -625,6 +740,12 @@ function breakWordsOf(measures: ColumnMeasures): Record<string, true> | undefine
     return breaking.length > 0 ? Object.fromEntries(breaking) : undefined
 }
 
+// The write-in columns of the result; carried as `lines` is.
+function writeInOf(columns: readonly ResultColumn[]): Record<string, true> | undefined {
+    const ids = columns.flatMap(c => (c.writeIn ? [[c.id, true] as const] : []))
+    return ids.length > 0 ? Object.fromEntries(ids) : undefined
+}
+
 // The indents an authored arrangement is tried at: the full continuation indent,
 // then one group level fewer at a time down to none, then 0. A phone that cannot
 // give the figures line its full indent draws the author's lines a little less
@@ -653,12 +774,18 @@ export function fitTable(input: FitTableInput): { layout: LineLayout; source: La
         input.measures ?? measureColumns({ columns, rows: [], format: DEFAULT_DISPLAY, levels })
     const lines = linesOf(measures)
     const breakWords = breakWordsOf(measures)
+    const writeIn = writeInOf(columns)
+    const withWriteIn = <T extends LineLayout>(layout: T): T =>
+        writeIn ? { ...layout, writeIn } : layout
     const withLines = <T extends LineLayout>(layout: T): T =>
-        lines ? { ...layout, lines, ...(breakWords ? { breakWords } : {}) } : layout
+        withWriteIn(lines ? { ...layout, lines, ...(breakWords ? { breakWords } : {}) } : layout)
     const isOneLineWidth = width >= gateOf(input.oneLine?.minWidth)
     const widths = isOneLineWidth ? fitOneLine(columns, width, measuresAt(measures, width)) : null
     if (widths) return { layout: withLines({ kind: 'one-line', widths }), source: 'one-line' }
     const indent = continuationIndent(levels)
+    // A cell's padding, as the measure adds it: the label's chrome, else px-3 twice.
+    const labelPad = labelChrome(levels)
+    const padOf = (col: string) => (col === columns[0]?.id ? labelPad : CELL_PADDING)
     let notice: string | undefined
     for (const name of WIDTH_ORDER) {
         const layout = layouts.find(l => l.width === name)
@@ -669,8 +796,10 @@ export function fitTable(input: FitTableInput): { layout: LineLayout; source: La
             notice = notice ?? authored.notice
             continue
         }
+        const arranged = cappedMeasures(measures, authored.caps, padOf)
+        const capped: CellCapped = new Set(Object.keys(authored.caps))
         for (const at of indentsToTry(levels)) {
-            const root = fitRoot(authored.root, width, measures, at)
+            const root = fitRoot(authored.root, width, arranged, at, capped)
             if (root)
                 return { layout: withLines({ kind: 'blocks', root, indent: at }), source: name }
         }
@@ -683,7 +812,6 @@ export function tableLines(input: FitTableInput): LineLayout {
     return fitTable(input).layout
 }
 
-const hasValue = (value: CellValue | undefined) => value !== undefined && value !== null
 const LINE_GAP: Block = { kind: 'gap', lines: 1 }
 
 function hasCell(block: Block): boolean {
@@ -770,8 +898,9 @@ function labelOntoFigures(root: Block, labelId: string, need: number, indent: nu
     return rest.length === 0 ? line : stackOf([line, ...rest])
 }
 
-// A detail row's lines without each line whose cells all have no value and that
-// does not hold the label; the lines it keeps are unchanged, so a field keeps its
+// A detail row's lines without each line whose cells all show nothing (no value and
+// no blank text) and that
+// holds neither the label nor a write-in column; the lines it keeps are unchanged, so a field keeps its
 // track. The same layout when no line goes.
 function detailLines(
     layout: Extract<LineLayout, { kind: 'blocks' }>,
@@ -790,7 +919,8 @@ function detailLines(
  * subtotal, total, computed) draws only the columns it has a value in, so a phone
  * opening row is its label line, then its figures line (R14); a detail row drops
  * only a line with no value in any of its cells, so a field sits at the same place on each
- * line it keeps.
+ * line it keeps. A NULL cell that shows its column's blank text counts as a value
+ * (cellShowsSomething).
  */
 export function rowLayout(
     item: VisibleRow,
@@ -808,8 +938,11 @@ export function rowLayout(
             ...(layout.lines ? { lines: layout.lines } : {}),
             ...(layout.breakWords ? { breakWords: layout.breakWords } : {}),
         }
-    const keeps = (col: string) => col === labelId || hasValue(item.cells[col])
-    if (item.row.kind === 'detail') return detailLines(layout, keeps)
+    // A NULL cell with its column's blank text shows that text, so it stays.
+    const keeps = (col: string) => col === labelId || cellShowsSomething(item.cells, col)
+    // A write-in cell is blank on purpose: its line is the place to write in.
+    const keepsDetail = (col: string) => keeps(col) || layout.writeIn?.[col] === true
+    if (item.row.kind === 'detail') return detailLines(layout, keepsDetail)
     if (blockColumns(layout.root).every(keeps)) return layout
     const root = pruned(layout.root, keeps, labelId) ?? labelOnly
     return { ...layout, root: labelOntoFigures(root, labelId, need, layout.indent) }
@@ -818,12 +951,13 @@ export function rowLayout(
 /**
  * How many columns after the label a row's label spans on one line: a non-detail
  * row (group, opening, subtotal, computed, total) spans its empty cells up to its
- * first value, every column when it has none; a detail row spans none, so its label
+ * first value (or blank text, cellShowsSomething), every column when it has none; a
+ * detail row spans none, so its label
  * ends in "…" at the label column's width and every cell keeps its column.
  */
 export function oneLineLabelSpan(item: VisibleRow, columnIds: readonly string[]): number {
     if (item.row.kind === 'detail') return 0
-    const first = columnIds.findIndex(id => hasValue(item.cells[id]))
+    const first = columnIds.findIndex(id => cellShowsSomething(item.cells, id))
     return first === -1 ? columnIds.length : first
 }
 

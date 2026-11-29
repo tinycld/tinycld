@@ -72,6 +72,9 @@ func (b *binder) lookups(p *plan) {
 	for i, c := range p.spec.Columns {
 		walk(c.Formula, fmt.Sprintf("columns.%d.formula", i))
 		walk(c.Rollup, fmt.Sprintf("columns.%d.rollup", i))
+		if c.Tone != nil {
+			walk(c.Tone.When, fmt.Sprintf("columns.%d.tone.when", i))
+		}
 	}
 	walk(p.spec.Filter, "filter")
 	for i, g := range p.spec.Groups {
@@ -895,7 +898,7 @@ var rowFreeOps = map[string]bool{
 	"add": true, "sub": true, "mul": true, "div": true, "round": true,
 	"eq": true, "ne": true, "lt": true, "lte": true, "gt": true, "gte": true,
 	"between": true, "in": true, "and": true, "or": true, "not": true,
-	"concat": true, "upper": true, "lower": true, "contains": true, "startsWith": true,
+	"concat": true, "upper": true, "lower": true, "natural": true, "contains": true, "startsWith": true,
 	"year": true, "quarter": true, "month": true, "fiscalYear": true, "fiscalPeriod": true,
 	"addDays": true, "addMonths": true, "diffDays": true, "startOfMonth": true,
 	"if": true, "case": true, "coalesce": true, "isEmpty": true,

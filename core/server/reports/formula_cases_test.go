@@ -407,8 +407,47 @@ func TestFormulaCasesCarryFormsWhenTheFormsEngineHasTheOperators(t *testing.T) {
 		}
 	}
 	// Keep equal to the count in the forms Go and TS tests.
-	if withForms != 27 {
-		t.Fatalf("%d cases carry forms, want 27", withForms)
+	if withForms != 33 {
+		t.Fatalf("%d cases carry forms, want 33", withForms)
+	}
+}
+
+// natural is a report function the forms engine does not have, so its cases
+// stay here, out of the shared table.
+func TestFormulaCasesNatural(t *testing.T) {
+	app := newPlainApp(t)
+	text := map[string]FieldType{"a": Text}
+	natural := func(args string) *Node {
+		var n Node
+		if err := json.Unmarshal([]byte(`{"op":"natural","args":`+args+`}`), &n); err != nil {
+			t.Fatal(err)
+		}
+		return &n
+	}
+	cases := []formulaCase{
+		{Name: "natural of text", Types: text, Values: map[string]any{"a": "Shelf A-02"}, Formula: natural(`[{"col":"a"}]`), Expect: NaturalKey("shelf a-2")},
+		{Name: "natural of a blank", Types: text, Values: map[string]any{"a": nil}, Formula: natural(`[{"col":"a"}]`), Expect: nil},
+		{Name: "natural of no digits", Types: text, Values: map[string]any{"a": "North"}, Formula: natural(`[{"col":"a"}]`), Expect: "north"},
+	}
+	for _, c := range cases {
+		t.Run(c.Name, func(t *testing.T) {
+			got, err := runFormulaCase(t, app, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !sameValue(got, c.Expect) {
+				t.Fatalf("got %#v, want %#v", got, c.Expect)
+			}
+		})
+	}
+	for name, args := range map[string]string{"no value": `[]`, "two values": `[{"col":"a"},{"value":"x"}]`} {
+		t.Run(name, func(t *testing.T) {
+			ctx := &tableCtx{types: text, params: dbx.Params{}}
+			_, err := compileFormula(ctx, natural(args), "formula")
+			if err == nil || !strings.Contains(err.Error(), "natural takes 1 values") {
+				t.Fatalf("err = %v, want natural takes 1 values", err)
+			}
+		})
 	}
 }
 

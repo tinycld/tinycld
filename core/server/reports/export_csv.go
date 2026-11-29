@@ -57,10 +57,11 @@ func writeCSV(_ context.Context, d *exportData) ([]byte, error) {
 }
 
 // csvCell is one cell of a row: its raw value, a text guarded; empty for a
-// cell the row does not have.
+// cell the row does not have and for a write-in column's cell. A cell's tone
+// (<id>@tone) is not written.
 func csvCell(f *exportFormatter, col ResultColumn, r exportRow) string {
 	value, ok := r.Cells[col.ID]
-	if !ok {
+	if !ok || col.WriteIn {
 		return ""
 	}
 	raw := f.RawCell(col, r.Row, value)

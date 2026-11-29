@@ -35,6 +35,7 @@ const WORDS: Partial<Record<string, string>> = {
     runningSum: 'running sum of',
     upper: 'upper case of',
     lower: 'lower case of',
+    natural: 'natural order key of',
     year: 'year of',
     quarter: 'quarter of',
     month: 'month of',

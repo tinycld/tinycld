@@ -136,7 +136,7 @@ func (rn *runner) nestedRows(t *tree, level int, parentKey any, parentID, sectio
 		id := fmt.Sprintf("%s/%v", parentID, row["__id"])
 		cells := map[string]any{}
 		for _, cp := range cols {
-			if cp.col.Hidden {
+			if !rn.shows(cp) {
 				continue
 			}
 			cells[cp.col.ID] = rn.cellValue(cp, row[fmt.Sprintf("v%d", rn.c.p.index(cp))], false)
@@ -144,8 +144,10 @@ func (rn *runner) nestedRows(t *tree, level int, parentKey any, parentID, sectio
 				cells[cp.col.ID+"@currency"] = row[cur.key]
 			}
 			rn.labelCell(cells, cp, row)
+			blankCell(cells, cp)
 		}
 		label := rn.firstLabel(cols, row)
+		label.text = blankLabelText(label.text, cols[0].col.ID, cells)
 		rn.push(Row{
 			ID: id, Kind: KindDetail, Depth: depth, Label: label.text, LabelColumn: cols[0].col.ID, Section: section, Parent: parentID, Cells: rn.detailCells(cells),
 			LabelType: label.typ, LabelValue: label.value, LabelCurrency: label.currency,

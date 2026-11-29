@@ -2,6 +2,7 @@ package reports
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -214,6 +215,50 @@ func TestCSVNamesTheCurrencyOfAMixedColumn(t *testing.T) {
 	}
 	if strings.Contains(string(file.Bytes), "different currencies") {
 		t.Fatal("the run's notice is in the file")
+	}
+}
+
+// withoutTones is d with every <id>@tone cell taken out.
+func withoutTones(d *exportData) *exportData {
+	for _, r := range d.Rows {
+		for key := range r.Cells {
+			if strings.HasSuffix(key, "@tone") {
+				delete(r.Cells, key)
+			}
+		}
+	}
+	return d
+}
+
+// A write-in cell is the empty text; a tone adds no column and changes no
+// byte of the file.
+func TestCSVWritesAWriteInCellEmptyAndNoTone(t *testing.T) {
+	toned, err := writeCSV(context.Background(), tonedPDFExport(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := writeCSV(context.Background(), withoutTones(tonedPDFExport(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(toned) != string(plain) {
+		t.Fatalf("a tone changes the CSV\nwith  %q\nwithout %q", toned, plain)
+	}
+	records := csvRecords(t, toned)
+	if want := []string{"Feed", "Amount", "Share", "Counted"}; !slices.Equal(records[0], want) {
+		t.Fatalf("headings = %q, want %q", records[0], want)
+	}
+	details := 0
+	for _, r := range records[1:] {
+		if label := strings.TrimSpace(r[0]); label == pdfDetail || label == pdfDeep {
+			details++
+			if r[3] != "" {
+				t.Fatalf("the %s row's Counted cell = %q, want empty", label, r[3])
+			}
+		}
+	}
+	if details != 2 {
+		t.Fatalf("%d detail rows in %q, want Hay and Clover", details, records)
 	}
 }
 

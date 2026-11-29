@@ -147,6 +147,9 @@ export function ResponsiveToolbar({
 
     const shown = fit ? fit.visible : keyed
     const showMore = fit ? fit.showMore : true
+    // E2E marker: the row width this fit was made for, so a test can tell a
+    // fit to an earlier width from the current one.
+    const rowDataSet = fit && measured.row !== null ? { fitWidth: String(measured.row) } : undefined
 
     return (
         <View
@@ -159,6 +162,7 @@ export function ResponsiveToolbar({
         >
             <View
                 testID="toolbar-row"
+                dataSet={rowDataSet}
                 onLayout={onRowLayout}
                 style={{
                     flex: 1,

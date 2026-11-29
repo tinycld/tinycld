@@ -22,7 +22,7 @@ func (rn *runner) columns() []ResultColumn {
 		if before && cp == c.p.pivot.cell {
 			out = append(out, pivots...)
 		}
-		if cp.col.Hidden {
+		if !rn.shows(cp) {
 			continue
 		}
 		rc := ResultColumn{ID: cp.col.ID, Label: labelOf(cp), Aggregate: cp.col.Aggregate, Format: cp.col.Format, Scale: percentScale(cp.col)}
@@ -38,7 +38,8 @@ func (rn *runner) columns() []ResultColumn {
 				rc.LabelCurrencyCell = cp.col.ID + "@labelCurrency"
 			}
 		}
-		rc.Sortable = c.p.pivot == nil && c.sortable[cp.col.ID]
+		rc.Sortable = c.p.pivot == nil && c.sortable[cp.col.ID] && !cp.col.WriteIn
+		rc.WriteIn = cp.col.WriteIn
 		rc.BlankAbove = cp.blankReadLevel > 0
 		rc.Heading = rn.headings[cp.col.ID]
 		rc.Drill = rn.drillTargets[cp.col.ID]
@@ -147,7 +148,7 @@ func (rn *runner) markMixedLookups() {
 	}
 	var cols []string
 	for _, cp := range rn.c.p.cols {
-		if shown[cp.col.ID] {
+		if shown[cp.col.ID] && !rn.outOfRun[cp.col.ID] {
 			cols = append(cols, cp.col.ID)
 		}
 	}
@@ -279,6 +280,15 @@ func toInt(v any) int64 {
 		return int64(x)
 	}
 	return 0
+}
+
+// holds is true for a condition's value that holds: SQLite's 1, or true. A
+// blank condition does not hold.
+func holds(v any) bool {
+	if b, ok := v.(bool); ok {
+		return b
+	}
+	return v != nil && toInt(v) != 0
 }
 
 // tree indexes the group statement's rows for assembly.
@@ -652,6 +662,12 @@ func (rn *runner) group(t *tree, row map[string]any, n, depth int, section strin
 	if g.group.Label != nil || rn.c.groupTargets[n-1] != nil {
 		label = rn.groupLabel(row, rn.c.labels[n-1])
 	}
+	// The group of a NULL key is the group column's own NULL value: a column
+	// with a blank text names it with that text, in place of (none), and its
+	// subtotal "Total <text>". The key stays NULL.
+	if raw == nil && g.col.col.BlankText != nil {
+		label = rowLabel{text: *g.col.col.BlankText}
+	}
 	rn.groupWithLabel(t, row, n, depth, section, id, label, key, g.group.Subtotals, nil)
 }
 
@@ -798,6 +814,13 @@ func (rn *runner) groupWithLabel(t *tree, row map[string]any, n, depth int, sect
 		rn.rawGroups[id] = row
 	}
 	cells := rn.cells(row)
+	for _, cp := range p.cols {
+		// A group-only column's group cell is its own value (it names the
+		// group); any other column's group cell is a total.
+		if rn.c.groupOnly(cp) {
+			blankCell(cells, cp)
+		}
+	}
 	rn.drillCellsOf(row, n, cells)
 	rn.push(Row{
 		ID: id, Kind: KindGroup, Depth: depth, Level: n, Label: label.text, Section: section, GroupKey: key, Expanded: expanded, CanExpand: canOpen, Cells: cells,
@@ -889,8 +912,17 @@ func (rn *runner) detail(t *tree, row map[string]any, section string, depth int)
 	if lp := rn.c.detailLabel; lp != nil {
 		label, labelColumn = rn.groupLabel(row, *lp), repeatedColumn(rn.c.p.spec.Detail.Label)
 	}
+	cells := rn.detailCells(rn.cells(row))
+	for _, cp := range rn.c.p.cols {
+		// A child row column's cell on its parent row is no value of its own:
+		// its child rows show it (nestedRows).
+		if cp.nest == 0 {
+			blankCell(cells, cp)
+		}
+	}
+	label.text = blankLabelText(label.text, labelColumn, cells)
 	rn.push(Row{
-		ID: id, Kind: KindDetail, Depth: depth, Label: label.text, LabelColumn: labelColumn, Section: section, Cells: rn.detailCells(rn.cells(row)),
+		ID: id, Kind: KindDetail, Depth: depth, Label: label.text, LabelColumn: labelColumn, Section: section, Cells: cells,
 		LabelType: label.typ, LabelValue: label.value, LabelCurrency: label.currency, Open: rn.openOf(row),
 	}, row)
 	if len(t.nested) > 0 {
@@ -917,7 +949,8 @@ func (rn *runner) openOf(row map[string]any) string {
 }
 
 // detailCells is a detail row's cells without those of the columns blank on
-// detail rows (Column.Detail): their value, currency and record label.
+// detail rows (Column.Detail): their value, currency, record label, tone and
+// blank text.
 func (rn *runner) detailCells(cells map[string]any) map[string]any {
 	for _, cp := range rn.c.p.cols {
 		if cp.col.Detail != DetailBlank {
@@ -928,8 +961,53 @@ func (rn *runner) detailCells(cells map[string]any) map[string]any {
 		delete(cells, id+"@currency")
 		delete(cells, id+"@label")
 		delete(cells, id+"@labelCurrency")
+		delete(cells, id+"@tone")
+		delete(cells, id+"@blank")
 	}
 	return cells
+}
+
+// blankCell puts a column's blank text (Column.BlankText) in <id>@blank when
+// the row has the column's cell and its value is NULL. The value stays NULL.
+// The caller calls it only for a cell that is the column's own value: a
+// detail or child row's cell, or a group-only column's group row cell.
+func blankCell(cells map[string]any, cp *colPlan) {
+	if cp.col.BlankText == nil {
+		return
+	}
+	if v, ok := cells[cp.col.ID]; ok && v == nil {
+		cells[cp.col.ID+"@blank"] = *cp.col.BlankText
+	}
+}
+
+// blankLabelText is a detail row's label: the blank text of the column that
+// labels the row (Row.LabelColumn) when that cell has one, else label.
+func blankLabelText(label, labelColumn string, cells map[string]any) string {
+	if labelColumn == "" {
+		return label
+	}
+	if text, ok := cells[labelColumn+"@blank"].(string); ok {
+		return text
+	}
+	return label
+}
+
+// toneCell puts a column's tone (Column.Tone) in <id>@tone on a row where the
+// tone's condition holds: its internal column's value on the row is true. A
+// row whose condition is blank or false has no such cell.
+func (rn *runner) toneCell(out map[string]any, cp *colPlan, row map[string]any) {
+	if cp.tone == nil {
+		return
+	}
+	if holds(row[fmt.Sprintf("v%d", rn.c.p.index(cp.tone))]) {
+		out[cp.col.ID+"@tone"] = cp.col.Tone.Tone
+	}
+}
+
+// shows is true for a column the run's result shows: not hidden, and not
+// left out of this run by its showWhen (runner.outOfRun).
+func (rn *runner) shows(cp *colPlan) bool {
+	return !cp.col.Hidden && !rn.outOfRun[cp.col.ID]
 }
 
 // repeatedColumn is the column a detail label of exactly {col} repeats: the
@@ -949,7 +1027,15 @@ func (rn *runner) cells(row map[string]any) map[string]any {
 	level, grouped := row["__level"]
 	out := map[string]any{}
 	for idx, cp := range rn.c.p.cols {
-		if cp.col.Hidden {
+		if !rn.shows(cp) {
+			continue
+		}
+		// A write-in column has a blank cell on detail rows, to write on, and
+		// none on the rows above them.
+		if cp.col.WriteIn {
+			if !grouped {
+				out[cp.col.ID] = nil
+			}
 			continue
 		}
 		// A column blank above its level, or reading one that is, sends no cell,
@@ -976,9 +1062,10 @@ func (rn *runner) cells(row map[string]any) map[string]any {
 			rn.currencyCell(out, cp, row, row[fmt.Sprintf("vcur%d", idx)])
 		}
 		rn.labelCell(out, cp, row)
+		rn.toneCell(out, cp, row)
 	}
 	for id, sp := range rn.c.p.percents {
-		if sp.col.col.Hidden {
+		if !rn.shows(sp.col) {
 			continue
 		}
 		if grouped && toInt(level) < int64(sp.col.blankReadLevel) {
@@ -1021,7 +1108,7 @@ func (rn *runner) currencyCell(out map[string]any, cp *colPlan, row map[string]a
 func (rn *runner) openingCells(row map[string]any, opening *Opening) map[string]any {
 	out := map[string]any{}
 	for idx, cp := range rn.c.p.cols {
-		if opening.Cells[cp.col.ID] == nil {
+		if opening.Cells[cp.col.ID] == nil || !rn.shows(cp) {
 			continue
 		}
 		out[cp.col.ID] = rn.cellValue(cp, row[fmt.Sprintf("op%d", idx)], false)

@@ -1,6 +1,7 @@
+import { roundHalfAwayToWhole } from '@tinycld/core/lib/forms/expression'
 import { dateTimeText, timeZoneWords } from './date-time'
 import { bucketWords, isIsoDay, shortDay } from './dates'
-import { formatMoney, groupDigits, MAX_STORED_AMOUNT, roundHalfAwayFromZero } from './money'
+import { formatMoney, groupDigits, MAX_STORED_AMOUNT } from './money'
 import { LABEL_VALUE_TOKEN } from './spec'
 import {
     type CellValue,
@@ -61,7 +62,7 @@ function displayUnits(cents: number, format: NumberFormat): number | null {
     const divisor = (format.divideBy1000 ? 1000 : 1) * centsPerUnit
     const rounded = Number.isInteger(cents)
         ? roundedQuotient(cents, divisor)
-        : roundHalfAwayFromZero(cents / divisor)
+        : roundHalfAwayToWhole(cents / divisor)
     return rounded * centsPerUnit
 }
 
@@ -100,7 +101,7 @@ export function formatReportAmount(
 export function formatReportPercent(value: number, places = 1): string {
     if (!Number.isFinite(value)) return ''
     const factor = 10 ** places
-    return `${(roundHalfAwayFromZero(value * factor) / factor).toFixed(places)}%`
+    return `${(roundHalfAwayToWhole(value * factor) / factor).toFixed(places)}%`
 }
 
 export function formatNumber(value: number): string {
@@ -185,6 +186,28 @@ function linkDisplay(
     return { ...cellDisplay(labelColumn, row, label, format), align: 'left' }
 }
 
+// The column's blank text (spec `blankText`) that a NULL cell shows in place of
+// nothing (or of (none) for a link): the row's `<id>@blank` cell, which the engine
+// sends only beside a NULL value of the column's own (Go blankCell). The value stays
+// NULL. Go export_format.go blankTextOf is the same rule for the exports.
+function blankTextOf(column: ResultColumn, row: ResultRow, value: CellValue): string | undefined {
+    if (value !== null) return undefined
+    const text = row.cells[`${column.id}@blank`]
+    return typeof text === 'string' ? text : undefined
+}
+
+/**
+ * True when the row's cell of column `id` shows something: a value, or a NULL value
+ * with the column's blank text beside it (`<id>@blank`, blankTextOf). The row lines
+ * (table-lines.ts rowLayout, oneLineLabelSpan) and the label measure
+ * (column-measure.ts spansNothing) keep such a cell, so the text is drawn.
+ */
+export function cellShowsSomething(cells: Readonly<Record<string, CellValue>>, id: string) {
+    const value = cells[id]
+    if (value !== undefined && value !== null) return true
+    return value === null && typeof cells[`${id}@blank`] === 'string'
+}
+
 export function cellDisplay(
     column: ResultColumn,
     row: ResultRow,
@@ -194,6 +217,8 @@ export function cellDisplay(
     const type = cellType(column, row)
     const align = RIGHT_TYPES.includes(type) ? 'right' : 'left'
     if (value === undefined) return plainDisplay('', align)
+    const blankText = blankTextOf(column, row, value)
+    if (blankText !== undefined) return plainDisplay(blankText, align)
     if (column.labelCell && type === 'relation') {
         return linkDisplay(column, column.labelCell, row, value, format)
     }

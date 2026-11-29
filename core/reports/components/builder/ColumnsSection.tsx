@@ -24,12 +24,13 @@ import {
     formulaDraft,
     offersBlankAbove,
     offersDetailBlank,
+    showsBlankText,
     showsDetailLabel,
     showsHeading,
     showsHidden,
     withBlankAbove,
 } from '../../lib/builder/draft'
-import { linkTarget, rowsTotalColumns } from '../../lib/builder/formula-context'
+import { type ColumnChoice, linkTarget, rowsTotalColumns } from '../../lib/builder/formula-context'
 import { isFigureType } from '../../lib/column-measure'
 import type { ParamDef, SpecHop } from '../../lib/spec'
 import type { Aggregate, Problem, ResultColumn } from '../../lib/types'
@@ -59,6 +60,8 @@ function offeredAggregates(builder: ReportBuilder, column: ColumnDraft): Aggrega
     if (column.kind === 'formula') {
         return column.formula.node.op === 'percentOfSection' ? [] : FORMULA_AGGREGATES
     }
+    // A write-in column has no total (bind.go writeIn).
+    if (column.kind === 'writeIn') return []
     const info = describePath(builder.catalog, builder.base.key, column.path)
     return info ? aggregatesFor(info.field, info.viaToMany) : []
 }
@@ -73,6 +76,7 @@ function aggregateOptions(builder: ReportBuilder, column: ColumnDraft) {
 
 function columnSummary(builder: ReportBuilder, column: ColumnDraft): string {
     if (column.kind === 'formula') return 'Formula'
+    if (column.kind === 'writeIn') return 'Write-in column'
     const info = describePath(builder.catalog, builder.base.key, column.path)
     if (!info) return 'A field that is no longer offered'
     if (info.mode === 'nest') return `${pathLabel(info)} · child rows`
@@ -87,7 +91,27 @@ function isNumberColumn(
     numericIds: ReadonlySet<string>
 ): boolean {
     if (column.kind === 'formula') return numericIds.has(column.id)
+    if (column.kind === 'writeIn') return false
     return describePath(builder.catalog, builder.base.key, column.path)?.field.type === 'number'
+}
+
+// The columns where run.go checkNatural allows a natural sort: the detail cell is text
+// or a select, never a write-in column (a blank number), and a reader can sort the
+// column from its heading (viewSortPlans): not a hidden column, and not a child row
+// column unless it is the first column of a report with a row label.
+function naturalColumns(
+    choices: readonly ColumnChoice[],
+    columns: readonly ColumnDraft[],
+    hasDetailLabel: boolean
+): ReadonlySet<string> {
+    const writeIns = new Set(columns.filter(c => c.kind === 'writeIn').map(c => c.id))
+    const hidden = new Set(columns.filter(c => c.hidden === true).map(c => c.id))
+    const firstId = columns[0]?.id
+    const isSortable = (c: ColumnChoice) =>
+        !hidden.has(c.key) && (!c.isNested || (c.key === firstId && hasDetailLabel))
+    const isOffered = (c: ColumnChoice) =>
+        (c.type === 'text' || c.type === 'select') && !writeIns.has(c.key) && isSortable(c)
+    return new Set(choices.filter(isOffered).map(c => c.key))
 }
 
 interface ColumnRowProps {
@@ -100,6 +124,8 @@ interface ColumnRowProps {
     rowsTotalIds: ReadonlySet<string>
     /** The columns that are never cut (numbers, amounts, percents, dates, yes/no). */
     figureIds: ReadonlySet<string>
+    /** The text (or select) columns a reader can sort: a natural sort is offered there. */
+    naturalIds: ReadonlySet<string>
     /** The run's columns: the drill note names the drilled report's title from them. */
     resultColumns: readonly ResultColumn[]
 }
@@ -134,6 +160,7 @@ function ColumnRow({
     numericIds,
     rowsTotalIds,
     figureIds,
+    naturalIds,
     resultColumns,
 }: ColumnRowProps) {
     const source = useWatch({ control: builder.form.control, name: 'source' })
@@ -203,6 +230,18 @@ function ColumnRow({
             <DetailField builder={builder} columns={columns} index={index} />
             <HeadingField builder={builder} columns={columns} index={index} />
             <HiddenField builder={builder} columns={columns} index={index} />
+            <NaturalField
+                builder={builder}
+                columns={columns}
+                index={index}
+                isOffered={naturalIds.has(column.id)}
+            />
+            <BlankTextField
+                builder={builder}
+                columns={columns}
+                index={index}
+                numericIds={numericIds}
+            />
             <LinkLabelField builder={builder} columns={columns} index={index} source={source} />
             <ColumnFormula builder={builder} columns={columns} index={index} />
             <DrillNote column={column} index={index} resultColumns={resultColumns} />
@@ -521,6 +560,77 @@ function HeadingField({ builder, columns, index }: Omit<ColumnPartProps, 'source
     )
 }
 
+const NATURAL_LABEL = 'Sort numbers in the text by value (A-2 before A-10)'
+
+/**
+ * "Sort numbers in the text by value" (spec `natural`): a heading or Sort chip sort
+ * on the column orders by the natural key of its text (run.go detailSelect). Offered
+ * on a text or select column that a reader can sort from its heading (naturalColumns;
+ * run.go checkNatural refuses any other); turned on before the column stopped being
+ * one (it became hidden, a child row column, or not text), it stays in view with its
+ * refusal, so it can be turned off.
+ */
+function NaturalField({
+    builder,
+    columns,
+    index,
+    isOffered,
+}: Omit<ColumnPartProps, 'source'> & { isOffered: boolean }) {
+    const column = columns[index]
+    const isOn = column?.natural === true
+    if (!column || (!isOffered && !isOn)) return null
+    const testID = `report-builder-column-${index}-natural`
+    const state = builder.form.getFieldState(`columns.${index}.natural`, builder.form.formState)
+    const setNatural = (natural: boolean) =>
+        builder.setColumns(columns.map((c, i) => (i === index ? { ...c, natural } : c)))
+    return (
+        <View className="gap-1">
+            <View className="flex-row items-center gap-2">
+                <Switch
+                    value={isOn}
+                    onValueChange={setNatural}
+                    accessibilityLabel={NATURAL_LABEL}
+                    testID={testID}
+                />
+                <Text className="flex-1 text-sm text-foreground">{NATURAL_LABEL}</Text>
+            </View>
+            <FieldError message={state.error?.message} testID={`${testID}-error`} />
+        </View>
+    )
+}
+
+const BLANK_TEXT_LABEL = 'Text for a cell with no value'
+const BLANK_TEXT_HINT =
+    'Shown where the cell has no value (for example no linked record). The cell still sorts last.'
+
+/**
+ * "Text for a cell with no value" (spec `blankText`): the text a NULL cell shows
+ * (Go blankCell, format.ts cellDisplay). Not offered where blankTextRefusal refuses
+ * it (a write-in or hidden column, the pivot's cell column, a figure left blank on
+ * detail rows; binder.blankText and checkBlankTexts refuse it there too); set before
+ * the column became one, it stays in view with its refusal, so it can be cleared
+ * (showsBlankText).
+ */
+function BlankTextField({
+    builder,
+    columns,
+    index,
+    numericIds,
+}: Omit<ColumnPartProps, 'source'> & { numericIds: ReadonlySet<string> }) {
+    const pivot = useWatch({ control: builder.form.control, name: 'pivot' })
+    if (!showsBlankText({ columns, pivot }, index, numericIds)) return null
+    return (
+        <TextInput
+            name={`columns.${index}.blankText`}
+            control={builder.form.control}
+            label={BLANK_TEXT_LABEL}
+            hint={BLANK_TEXT_HINT}
+            placeholder="None"
+            testID={`report-builder-column-${index}-blank-text`}
+        />
+    )
+}
+
 const HIDDEN_LABEL = 'Use only to group or sort (do not show)'
 
 /**
@@ -702,6 +812,8 @@ export function ColumnsSection({
         choices.filter(choice => isFigureType(choice.type)).map(choice => choice.key)
     )
     const rowsTotalIds = rowsTotalColumns(choices, columns)
+    const detailLabel = useWatch({ control: builder.form.control, name: 'detailLabel' })
+    const naturalIds = naturalColumns(choices, columns, detailLabel !== null)
     const onPick = (path: SpecHop[]) => {
         const info = describePath(builder.catalog, builder.base.key, path)
         if (!info) return
@@ -752,6 +864,7 @@ export function ColumnsSection({
             numericIds={numericIds}
             rowsTotalIds={rowsTotalIds}
             figureIds={figureIds}
+            naturalIds={naturalIds}
             resultColumns={resultColumns}
         />
     ))

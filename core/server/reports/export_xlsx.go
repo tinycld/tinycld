@@ -219,10 +219,13 @@ func xlsxRuleOf(kind string) string {
 
 // writeXLSXCell writes one cell of a row at (n, col) by its raw kind, and
 // returns its text (for the column's width) and the number format it needs.
-// A cell the row does not have stays empty.
+// A cell the row does not have stays empty, as does a write-in column's
+// cell and a NULL cell with no blank text (<id>@blank, written as a string).
+// A cell's tone (<id>@tone) adds no style.
 func writeXLSXCell(se *xlsx.SheetEdit, f *exportFormatter, c xlsxColumn, n, col int, r exportRow) (string, string, error) {
 	value, ok := r.Cells[c.Col.ID]
-	if !ok || value == nil {
+	_, hasBlankText := blankTextOf(c.Col, r.Row, value)
+	if !ok || (value == nil && !hasBlankText) || c.Col.WriteIn {
 		return "", "", nil
 	}
 	if c.Currency {

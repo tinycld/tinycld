@@ -398,6 +398,9 @@ func compileNode(c fctx, n *Node, at string, depth int, count *int) (expr, error
 	if depth > maxFormulaDepth || *count > maxFormulaNodes {
 		return expr{}, invalid(at, fmt.Sprintf("a formula has at most %d levels and %d nodes", maxFormulaDepth, maxFormulaNodes))
 	}
+	if n.writeIn {
+		return expr{sql: "NULL", typ: Number}, nil
+	}
 	if t, ok := c.(leafTracker); ok {
 		t.compiled(n)
 	}
@@ -1004,6 +1007,13 @@ func operatorExpr(c fctx, n *Node, args []expr, at string) (expr, error) {
 			return expr{}, err
 		}
 		return expr{sql: n.Op + "(" + asText(c, args[0]) + ")", typ: Text}, nil
+	case "natural":
+		// The text's natural sort key (NaturalKey): a sort key formula that
+		// calls it sorts "A-2" before "A-10".
+		if err := argc(1, 1); err != nil {
+			return expr{}, err
+		}
+		return expr{sql: "tc_natural(" + asText(c, args[0]) + ")", typ: Text}, nil
 	case "contains", "startsWith":
 		if err := argc(2, 2); err != nil {
 			return expr{}, err

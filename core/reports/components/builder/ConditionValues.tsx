@@ -553,6 +553,50 @@ function GroupPickField({ ctx, item, path }: ValueProps) {
     )
 }
 
+const NATURAL_OPTIONS_LABEL = 'List numbers in the names by value (A-2 before A-10)'
+
+// A list's label is text (a label formula always is): bind.go optionSources refuses
+// a natural order on any other.
+function hasTextLabel(ctx: FilterContext, from: OptionsFrom): boolean {
+    if (from.labelFormula) return true
+    const type = from.label ? describePath(ctx.catalog, from.source, from.label)?.field.type : null
+    return type === 'text' || type === 'select'
+}
+
+// The list's options in natural order (spec.go OptionsFrom.Natural): options.go
+// orders them by the natural key of their label, a blank one still first. Offered
+// on a text label; turned on before the label stopped being text, it stays in view
+// with its refusal, so it can be turned off.
+function OptionsNatural({ ctx, item, path }: ValueProps) {
+    const index = ctx.params.findIndex(p => p.id === item.param)
+    const param = ctx.params[index]
+    const from = param?.optionsFrom
+    if (!param || !from) return null
+    const isOn = from.natural === true
+    if (!isOn && !hasTextLabel(ctx, from)) return null
+    const testID = `${itemTestId(ctx, path)}-options-natural`
+    const field = `params.${index}.optionsFrom.natural` as const
+    const error = ctx.builder.form.getFieldState(field, ctx.builder.form.formState).error
+    const setNatural = (natural: boolean) => {
+        const next = tidyParam({ ...param, optionsFrom: { ...from, natural } })
+        ctx.builder.setParams(ctx.params.map(p => (p.id === param.id ? next : p)))
+    }
+    return (
+        <View className="basis-full gap-1">
+            <View className="flex-row items-center gap-2">
+                <Switch
+                    value={isOn}
+                    onValueChange={setNatural}
+                    accessibilityLabel={NATURAL_OPTIONS_LABEL}
+                    testID={testID}
+                />
+                <Text className="flex-1 text-sm text-foreground">{NATURAL_OPTIONS_LABEL}</Text>
+            </View>
+            <FieldError message={error?.message} testID={`${testID}-error`} />
+        </View>
+    )
+}
+
 // "Ask when run" turns the value into a param the reader sets from a chip (R16); a
 // range of numbers or amounts asks both ends (F18). Yes/no cannot be asked. A
 // read-back condition that already asks stays switchable off even when its
@@ -597,6 +641,7 @@ export function AskToggle(props: ValueProps) {
             <OptionsGroup {...props} />
             <OptionsGroupOrder {...props} />
             <GroupPickField {...props} />
+            <OptionsNatural {...props} />
         </View>
     )
 }

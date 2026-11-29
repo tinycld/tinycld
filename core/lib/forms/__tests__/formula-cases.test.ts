@@ -24,7 +24,7 @@ const shared = z
 describe('the shared formula table in the forms engine', () => {
     // Keep equal to the count in the Go forms test and the reports rule test.
     it('shares every case the forms engine can express', () => {
-        expect(shared.length).toBe(27)
+        expect(shared.length).toBe(33)
     })
 
     for (const c of shared) {

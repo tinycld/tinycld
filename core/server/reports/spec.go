@@ -63,6 +63,42 @@ func (b *binder) emptyText(spec *Spec) {
 	}
 }
 
+// maxBlankTextLen is the most characters (code points) of a column's blank
+// text (Column.BlankText); the client's specColumnSchema and builderSchema
+// have the same bound and the same ends rule.
+const maxBlankTextLen = 40
+
+// blankText refuses a column's blank text (Column.BlankText) that is empty or
+// only spaces, has a space at either end or is longer than maxBlankTextLen
+// code points, and a blank text on a column whose NULL cell never shows it: a
+// write-in column (its NULL cell is the space the reader writes on, and a
+// text would fill it), a hidden column (it has no cell) and a pivot's cell
+// column (its cells are the pivot's columns). A column blank on
+// detail rows that is not group-only (a figure, with total cells only) is
+// refused where its group cell's type is known (compiler.checkBlankTexts).
+func (b *binder) blankText(spec *Spec, i int) {
+	c := &spec.Columns[i]
+	if c.BlankText == nil {
+		return
+	}
+	at := fmt.Sprintf("columns.%d.blankText", i)
+	text := *c.BlankText
+	switch {
+	case strings.TrimFunc(text, isTrimmedSpace) == "":
+		b.bad(at, "a blank text is not empty")
+	case strings.TrimFunc(text, isTrimmedSpace) != text:
+		b.bad(at, "a blank text has no space at its start or end")
+	case characters(text) > maxBlankTextLen:
+		b.bad(at, fmt.Sprintf("a blank text has at most %d characters", maxBlankTextLen))
+	case c.WriteIn:
+		b.bad(at, "a write-in column has no blank text")
+	case c.Hidden:
+		b.bad(at, "a hidden column has no blank text")
+	case spec.Pivot != nil && spec.Pivot.Cell == c.ID:
+		b.bad(at, "a pivot's cell column shows as the pivot's columns, so it has no blank text")
+	}
+}
+
 // isTrimmedSpace is a character that JavaScript's String.prototype.trim
 // removes, so the client's schema and this check refuse the same texts: Go's
 // white space with U+FEFF, without U+0085, which trim keeps.
@@ -128,13 +164,19 @@ type DisplayLayout struct {
 
 // DisplayCell puts a column on Line (from 1), at Start (0 places it in the
 // first free tracks), Span tracks wide (1) and Lines lines tall (1).
+// MaxWidth (px, the text room like a column fit length) caps the column in
+// this layout only. The view caps the tracks of the cell only: not tracks it
+// shares with an uncapped cell, not a cell alone on its line, and not the first
+// part of a line whose other parts are all capped (a row is always filled); a
+// column with a % width keeps its share.
 type DisplayCell struct {
-	Col     string `json:"col"`
-	Line    int    `json:"line"`
-	Start   int    `json:"start,omitempty"`
-	Span    int    `json:"span,omitempty"`
-	Lines   int    `json:"lines,omitempty"`
-	Justify string `json:"justify,omitempty"`
+	Col      string `json:"col"`
+	Line     int    `json:"line"`
+	Start    int    `json:"start,omitempty"`
+	Span     int    `json:"span,omitempty"`
+	Lines    int    `json:"lines,omitempty"`
+	Justify  string `json:"justify,omitempty"`
+	MaxWidth string `json:"maxWidth,omitempty"`
 }
 
 // Detail shapes detail rows: Label is a formula on a detail row that labels
@@ -291,7 +333,57 @@ type Column struct {
 	// figures on group and subtotal rows, filtered to the rows behind each
 	// figure (D1).
 	Drill *Drill `json:"drill,omitempty"`
+	// Tone draws the column's cell in a tone on the rows where its condition
+	// holds: the row's cell <id>@tone is the tone's name. The condition is on
+	// the row's level, as a group's having is, so a condition that reads a
+	// row field holds on detail rows only.
+	Tone *ColumnTone `json:"tone,omitempty"`
+	// ShowWhen is a condition over params and values, worked out once per
+	// run (as Heading is): when it is false, the run leaves the column out of
+	// the result as Hidden does. A sort, filter, formula or drill that reads
+	// the column still works, and a viewer sort on it is dropped for the run.
+	ShowWhen *Node `json:"showWhen,omitempty"`
+	// WriteIn is a column with no path and no formula: a blank Number cell on
+	// each detail row for the reader to write on (a rule in the PDF, an empty
+	// cell in CSV and Excel), and no cell on the rows above them. It is not a
+	// sort key, a group key or a total.
+	WriteIn bool `json:"writeIn,omitempty"`
+	// Natural sorts a viewer sort on the column (a heading or Sort chip sort,
+	// options.sort) by the natural key of the text the cell shows
+	// (tc_natural, NaturalKey), so "A-2" comes before "A-10"; equal keys go
+	// by the cell's own value, then the row. An empty text is the empty key
+	// and a missing value sorts last, as without the flag. A text column
+	// only. The spec's own sort is not changed: it sorts by a natural()
+	// formula.
+	Natural bool `json:"natural,omitempty"`
+	// BlankText is the text a cell of the column shows where the column's own
+	// value is NULL: a detail row's cell (a child row's too), and the group
+	// row cell of a group-only column (its value names the group). The run
+	// keeps the NULL value in <id> and sends the text in <id>@blank
+	// (blankCell, assemble.go); the value, the sort key and the page cursor stay
+	// NULL, so a NULL sorts last as without it. When the column labels a
+	// detail row, the row's label is the text. A group by the column labels
+	// the group of its NULL key with the text in place of (none), and that
+	// group's subtotal "Total <text>"; the group key stays NULL (group,
+	// assemble.go). A subtotal, total, computed or
+	// opening row, and a group row's total, never show it. An empty text ("")
+	// is not a NULL value and shows as it is. A pointer, so that "" is told
+	// apart from no field and refused (binder.blankText).
+	BlankText *string `json:"blankText,omitempty"`
 }
+
+// ColumnTone is a column's tone: Tone on the rows where When holds.
+type ColumnTone struct {
+	When *Node  `json:"when"`
+	Tone string `json:"tone"`
+}
+
+// ColumnTone.Tone values.
+const (
+	ToneWarning = "warning"
+	ToneDanger  = "danger"
+	ToneMuted   = "muted"
+)
 
 // DetailBlank is the one Column.Detail value.
 const DetailBlank = "blank"
@@ -336,6 +428,9 @@ type Node struct {
 	// PivotBound reads, in a drill's pivotCells only, the first ("from") or
 	// last ("to") day of the pivot cell's bucket, cut to the pivot's range.
 	PivotBound string `json:"pivotBound,omitempty"`
+	// writeIn marks the formula a write-in column compiles as (bind's
+	// writeInFormula): a blank number. No spec can set it.
+	writeIn bool
 }
 
 // SortKey sorts by a column or by a formula ("asc" by default). On a group
@@ -495,7 +590,10 @@ const HeaderLabelToken = "{label}"
 // source's paths (and params) that labels each option, so a label can join
 // fields ("1000 Business Checking"). Order (optional) is a to-one path whose
 // value orders the options (inside each group): a blank value comes after
-// the others, and a tie, or no Order, goes by label, then value.
+// the others, and a tie, or no Order, goes by label, then value. Natural
+// orders the labels by their natural key (tc_natural, NaturalKey), so "A-2"
+// comes before "A-10"; a blank label ("(none)") still comes first. A text
+// label only.
 type OptionsFrom struct {
 	Source       string      `json:"source"`
 	Value        Path        `json:"value"`
@@ -506,6 +604,7 @@ type OptionsFrom struct {
 	GroupOrder   *GroupOrder `json:"groupOrder,omitempty"`
 	GroupLabel   string      `json:"groupLabel,omitempty"`
 	Where        *Node       `json:"where,omitempty"`
+	Natural      bool        `json:"natural,omitempty"`
 }
 
 // GroupLabelToken stands for the group's label in OptionsFrom.GroupLabel.

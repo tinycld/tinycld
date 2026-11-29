@@ -5,11 +5,13 @@ import {
     canCopyReport,
     displayFitOf,
     headerLinesOf,
+    type OptionsFrom,
     paramDefSchema,
     parseBroken,
     parseFitLength,
     parseSpec,
     reportSpecSchema,
+    type SpecColumn,
 } from '../spec'
 import type { RunResult } from '../types'
 
@@ -655,6 +657,28 @@ describe('column fit (spec version 4)', () => {
         expect(withNote({ whiteSpace: 'nowrap', ...ANYWHERE })).toBeNull()
     })
 
+    it('reads a cell maxWidth in px on one arrangement, and refuses one not in px', () => {
+        const withCell = (cell: unknown) =>
+            parseSpec({
+                ...FEEDINGS,
+                display: {
+                    layouts: [
+                        { width: 'tablet', tracks: 2, cells: [cell] },
+                        { width: 'mobile', tracks: 1, cells: [{ col: 'note', line: 1 }] },
+                    ],
+                },
+            })
+        const capped = { col: 'note', line: 1, maxWidth: '93px' }
+        expect(withCell(capped)?.display?.layouts?.[0]?.cells[0]).toEqual(capped)
+        expect(withCell(capped)?.display?.layouts?.[1]?.cells[0]).toEqual({ col: 'note', line: 1 })
+        expect(withCell({ ...capped, maxWidth: '92.5px' })).not.toBeNull()
+        expect(withCell({ ...capped, maxWidth: '20ch' })).toBeNull()
+        expect(withCell({ ...capped, maxWidth: '50%' })).toBeNull()
+        expect(withCell({ ...capped, maxWidth: 'none' })).toBeNull()
+        expect(withCell({ ...capped, maxWidth: '93' })).toBeNull()
+        expect(withCell({ ...capped, maxWidth: 93 })).toBeNull()
+    })
+
     it('refuses overflowWrap on a column of one line, which never breaks a word', () => {
         const withNote = (note: unknown) =>
             parseSpec({ ...FEEDINGS, display: { columns: { note } } })
@@ -1011,5 +1035,76 @@ describe('a spec header line with a value the run reads (E2)', () => {
             { id: 'basis', text: 'Cash basis' },
             { id: 'header-0', text: 'Floor: $2,000.00' },
         ])
+    })
+})
+
+// spec.go Column.Natural and OptionsFrom.Natural: a heading sort on the column, and
+// the param's option list, go in natural order ("A-2" before "A-10").
+describe('the natural order flags', () => {
+    const SITES = {
+        version: 4,
+        source: 'zoo.animals',
+        params: [
+            {
+                id: 'sites',
+                type: 'choice',
+                multiple: true,
+                optionsFrom: {
+                    source: 'zoo.sites',
+                    value: [{ field: 'id' }],
+                    label: [{ field: 'name' }],
+                    natural: true,
+                },
+            },
+        ],
+        columns: [
+            { id: 'name', path: [{ field: 'name' }] },
+            { id: 'site', path: [{ link: 'site' }, { field: 'name' }], natural: true },
+        ],
+        filter: { op: 'in', args: [{ path: [{ link: 'site' }] }, { param: 'sites' }] },
+    }
+
+    it('reads both flags as they are stored', () => {
+        const spec = parseSpec(SITES)
+        expect(spec).toEqual(SITES)
+        expect(spec?.columns[1]?.natural).toBe(true)
+        expect(spec?.params?.[0]?.optionsFrom?.natural).toBe(true)
+        expect(paramDefSchema.safeParse(SITES.params[0]).success).toBe(true)
+    })
+
+    it('reads a spec without them as having none', () => {
+        const { natural: _column, ...plainColumn } = SITES.columns[1] ?? {}
+        const { natural: _from, ...plainFrom } = SITES.params[0]?.optionsFrom ?? {}
+        const spec = parseSpec({
+            ...SITES,
+            columns: [SITES.columns[0], plainColumn],
+            params: [{ ...SITES.params[0], optionsFrom: plainFrom }],
+        })
+        expect(spec).not.toBeNull()
+        expect(spec?.columns[1]?.natural).toBeUndefined()
+        expect(spec?.params?.[0]?.optionsFrom?.natural).toBeUndefined()
+    })
+
+    it('refuses a flag that is not a boolean', () => {
+        const badColumn = { ...SITES.columns[1], natural: 'yes' }
+        expect(parseSpec({ ...SITES, columns: [SITES.columns[0], badColumn] })).toBeNull()
+        const badFrom = { ...SITES.params[0]?.optionsFrom, natural: 1 }
+        expect(
+            parseSpec({ ...SITES, params: [{ ...SITES.params[0], optionsFrom: badFrom }] })
+        ).toBeNull()
+    })
+
+    it('types both flags on the spec types', () => {
+        const column: SpecColumn = { id: 'site', path: [{ field: 'name' }], natural: true }
+        const from: OptionsFrom = {
+            source: 'zoo.sites',
+            value: [{ field: 'id' }],
+            label: [{ field: 'name' }],
+            natural: true,
+        }
+        expect(reportSpecSchema.safeParse({ ...SITES, columns: [column] }).success).toBe(true)
+        expect(paramDefSchema.safeParse({ ...SITES.params[0], optionsFrom: from }).success).toBe(
+            true
+        )
     })
 })

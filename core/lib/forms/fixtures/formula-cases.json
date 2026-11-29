@@ -123,6 +123,62 @@
             "expect": -3
         },
         {
+            "name": "round a decimal half stored a little under it up",
+            "types": { "a": "number" },
+            "values": { "a": 1.005 },
+            "formula": { "op": "round", "args": [{ "col": "a" }], "scale": 2 },
+            "forms": { "round": [{ "var": "a" }, 2] },
+            "expect": 1.01
+        },
+        {
+            "name": "round a negative decimal half stored a little under it away from zero",
+            "types": { "a": "number" },
+            "values": { "a": -1.005 },
+            "formula": { "op": "round", "args": [{ "col": "a" }], "scale": 2 },
+            "forms": { "round": [{ "var": "a" }, 2] },
+            "expect": -1.01
+        },
+        {
+            "name": "round a value under a decimal half down",
+            "types": { "a": "number" },
+            "values": { "a": 1.004 },
+            "formula": { "op": "round", "args": [{ "col": "a" }], "scale": 2 },
+            "forms": { "round": [{ "var": "a" }, 2] },
+            "expect": 1
+        },
+        {
+            "name": "round a computed decimal half up",
+            "types": { "a": "number", "b": "number" },
+            "values": { "a": 1, "b": 0.005 },
+            "formula": {
+                "op": "round",
+                "args": [{ "op": "add", "args": [{ "col": "a" }, { "col": "b" }] }],
+                "scale": 2
+            },
+            "forms": { "round": [{ "add": [{ "var": "a" }, { "var": "b" }] }, 2] },
+            "expect": 1.01
+        },
+        {
+            "name": "round a product 2 ulp under a decimal half up",
+            "types": { "a": "number", "b": "number" },
+            "values": { "a": 5, "b": 1.001 },
+            "formula": {
+                "op": "round",
+                "args": [{ "op": "mul", "args": [{ "col": "a" }, { "col": "b" }] }],
+                "scale": 2
+            },
+            "forms": { "round": [{ "mul": [{ "var": "a" }, { "var": "b" }] }, 2] },
+            "expect": 5.01
+        },
+        {
+            "name": "div gives a decimal half that rounds up",
+            "types": { "a": "number", "b": "number" },
+            "values": { "a": 2.01, "b": 2 },
+            "formula": { "op": "div", "args": [{ "col": "a" }, { "col": "b" }], "scale": 2 },
+            "forms": { "round": [{ "div": [{ "var": "a" }, { "var": "b" }] }, 2] },
+            "expect": 1.01
+        },
+        {
             "name": "min of values",
             "types": { "a": "number", "b": "number", "c": "number" },
             "values": { "a": 3, "b": 1.5, "c": 2 },

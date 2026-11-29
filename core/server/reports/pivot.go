@@ -328,7 +328,7 @@ func (lv *level) cellArg(cp *colPlan) (expr, error) {
 		return expr{sql: fmt.Sprintf("w.c%d", lv.c.p.index(cp)), typ: cp.path.field.Type}, nil
 	}
 	inner := &rowsCtx{r: lv.r, inAggregate: true, visiting: map[string]bool{}}
-	return compileFormula(inner, cp.col.Formula, cp.at+".formula")
+	return compileFormula(inner, cp.col.Formula, cp.formulaAt())
 }
 
 // pivotLabel is the j-th pivot value as a column label: a record's typed

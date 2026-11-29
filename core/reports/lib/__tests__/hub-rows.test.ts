@@ -80,9 +80,9 @@ const report = (id: string, title: string, source: string, updated: string) => (
     updated,
 })
 
-const ledger = report('r1', 'Trial Balance', 'books.journal_lines', '2026-11-01 10:00:00.000Z')
-const sales = report('r2', 'Sales by month', 'books.invoices', '2026-11-03 10:00:00.000Z')
-const aged = report('r3', 'Aged receivables', 'books.invoices', '2026-11-02 10:00:00.000Z')
+const ledger = report('r1', 'Trial Balance', 'acme.journal_lines', '2026-11-01 10:00:00.000Z')
+const sales = report('r2', 'Sales by month', 'acme.invoices', '2026-11-03 10:00:00.000Z')
+const aged = report('r3', 'Aged receivables', 'acme.invoices', '2026-11-02 10:00:00.000Z')
 const other = report('r4', 'Animals', 'zoo.animals', '2026-11-04 10:00:00.000Z')
 
 describe('sharedReports', () => {
@@ -103,7 +103,7 @@ describe('sharedReports', () => {
 describe('packageReports', () => {
     it('lists every readable report of the package once, by title', () => {
         const rows = packageReports({
-            prefix: 'books.',
+            prefix: 'acme.',
             mine: [sales],
             shared: [ledger, sales, other],
             published: [ledger, aged, other],
@@ -116,9 +116,9 @@ describe('packageReports', () => {
     })
 
     it('reads the package from the source key, not a look-alike', () => {
-        const lookAlike = report('r5', 'Bookshelf', 'bookshelf.items', '2026-11-04 10:00:00.000Z')
+        const lookAlike = report('r5', 'Acme shop', 'acmeshop.items', '2026-11-04 10:00:00.000Z')
         const rows = packageReports({
-            prefix: 'books.',
+            prefix: 'acme.',
             mine: [lookAlike],
             shared: [],
             published: [],
@@ -127,9 +127,9 @@ describe('packageReports', () => {
     })
 
     it('orders equal titles by id, so the list does not reshuffle', () => {
-        const a = report('b', 'Same', 'books.a', '2026-11-01 10:00:00.000Z')
-        const b = report('a', 'Same', 'books.b', '2026-11-02 10:00:00.000Z')
-        const rows = packageReports({ prefix: 'books.', mine: [a], shared: [], published: [b] })
+        const a = report('b', 'Same', 'acme.a', '2026-11-01 10:00:00.000Z')
+        const b = report('a', 'Same', 'acme.b', '2026-11-02 10:00:00.000Z')
+        const rows = packageReports({ prefix: 'acme.', mine: [a], shared: [], published: [b] })
         expect(rows.map(r => r.id)).toEqual(['a', 'b'])
     })
 })

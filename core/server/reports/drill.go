@@ -566,7 +566,8 @@ func amountJSON(raw json.RawMessage) json.RawMessage {
 func (rn *runner) drillCellsOf(row map[string]any, n int, out map[string]any) {
 	for _, dp := range rn.c.p.drills {
 		parts, ok := dp.levels[n]
-		if !ok || rn.drillTargets[dp.col.col.ID] == nil {
+		// A column out of the run (showWhen) has no cell to open from.
+		if !ok || rn.drillTargets[dp.col.col.ID] == nil || rn.outOfRun[dp.col.col.ID] {
 			continue
 		}
 		values, ok := rn.drillParams(parts, func(k int) any { return row[fmt.Sprintf("dv%d_%d_%d", dp.idx, n, k)] })

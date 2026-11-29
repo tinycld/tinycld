@@ -425,7 +425,7 @@ func (c *compiler) optionsPage(ctx context.Context, op *optionsPlan, req Options
 		// cursor carries these keys as it carries the group's.
 		keys = append(keys, "o.ok IS NULL", "COALESCE(o.ok, '')")
 	}
-	typ := op.labelType()
+	typ, natural := op.labelType(), op.def.OptionsFrom.Natural
 	conds := optionConds(s, req.Search, req.Group)
 	switch {
 	case len(req.Values) > 0:
@@ -444,15 +444,15 @@ func (c *compiler) optionsPage(ctx context.Context, op *optionsPlan, req Options
 			bound = append(bound, s.bind(k))
 		}
 		l := s.bind(label)
-		bound = append(bound, l+" <> ''", orderKey(typ, l), s.bind(value))
-		conds = append(conds, fmt.Sprintf("(%s) > (%s)", strings.Join(optionOrder(keys, typ), ", "), strings.Join(bound, ", ")))
+		bound = append(bound, l+" <> ''", labelKey(typ, natural, l), s.bind(value))
+		conds = append(conds, fmt.Sprintf("(%s) > (%s)", strings.Join(optionOrder(keys, typ, natural), ", "), strings.Join(bound, ", ")))
 	}
 	cols := ""
 	for i, k := range keys {
 		cols += fmt.Sprintf(", %s AS k%d", k, i)
 	}
 	body := fmt.Sprintf("SELECT o.v AS v, o.l AS l, o.lc AS lc, o.g AS g%s FROM (%s) o\nWHERE %s\nORDER BY %s LIMIT %s",
-		cols, ranked, strings.Join(conds, " AND "), strings.Join(optionOrder(keys, typ), ", "), limitSQL(int64(limit+1)))
+		cols, ranked, strings.Join(conds, " AND "), strings.Join(optionOrder(keys, typ, natural), ", "), limitSQL(int64(limit+1)))
 	rows, _, err := readRows(ctx, c.app, c.app.DB(), s, nil, body, nil, answers)
 	c.noteReads(s)
 	if err != nil {
@@ -490,10 +490,20 @@ func (c *compiler) readerStmt(ctx context.Context) (*stmt, map[string]bool) {
 }
 
 // optionOrder is the options page's order over o: the group keys and the
-// order path's keys, then the label (a blank one last, a number by its
-// value), then the value.
-func optionOrder(keys []string, typ FieldType) []string {
-	return append(slices.Clone(keys), "o.l <> ''", orderKey(typ, "o.l"), "o.v")
+// order path's keys, then the label (a blank one first, a number by its
+// value, a natural list by its natural key), then the value.
+func optionOrder(keys []string, typ FieldType, natural bool) []string {
+	return append(slices.Clone(keys), "o.l <> ''", labelKey(typ, natural, "o.l"), "o.v")
+}
+
+// labelKey is an option label's sort key: its natural key (tc_natural) for
+// a list in natural order (OptionsFrom.Natural, a text label only), else
+// orderKey's.
+func labelKey(typ FieldType, natural bool, label string) string {
+	if natural {
+		return "tc_natural(" + label + ")"
+	}
+	return orderKey(typ, label)
 }
 
 // optionGroups reads into res the groups of the options that match search,

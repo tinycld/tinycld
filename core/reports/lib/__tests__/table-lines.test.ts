@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { CARET_ROOM } from '../../components/report-table-layout'
 import {
+    CELL_PADDING,
     type ColumnMeasure,
     type ColumnMeasures,
     deepestLabelStart,
@@ -1694,5 +1695,431 @@ describe('a wrapping column that breaks long words keeps its arrangement on a ph
     it('falls to the automatic lines when Record keeps its words whole (the defect)', () => {
         expect(fitAt(375, recordFit)).toBe('auto')
         expect(fitAt(360, recordFit)).toBe('auto')
+    })
+})
+
+// Core change 2: a write-in column (writeIn) and a column a param leaves out of
+// the result (showWhen) in a wrapped arrangement.
+describe('a count sheet arrangement', () => {
+    const COUNT: ResultColumn[] = [
+        { id: 'item', label: 'Item', type: 'text' },
+        { id: 'bin', label: 'Bin', type: 'text' },
+        { id: 'in_bin', label: 'In bin', type: 'number' },
+        { id: 'counted', label: 'Counted', type: 'number', writeIn: true, sortable: false },
+    ]
+    const PHONE_COUNT = {
+        width: 'mobile' as const,
+        tracks: 2,
+        cells: [
+            { col: 'item', line: 1, span: 2 },
+            { col: 'bin', line: 2, span: 2 },
+            { col: 'in_bin', line: 3 },
+            { col: 'counted', line: 4, span: 2 },
+        ],
+    }
+    const countLayout = (columns: readonly ResultColumn[]) =>
+        tableLines({
+            columns,
+            width: 390,
+            layouts: [PHONE_COUNT],
+            measures: uniform(columns, 110),
+        })
+    const item = (kind: ResultRow['kind'], cells: Record<string, CellValue>): VisibleRow => ({
+        row: { id: `${kind}:1`, kind, depth: 0, label: 'Widget', cells },
+        cells,
+        isToggle: false,
+        isOpen: false,
+        isPending: false,
+    })
+    const linesOf = (layout: LineLayout) => {
+        if (layout.kind !== 'blocks' || layout.root.kind !== 'stack')
+            throw new Error('expected lines')
+        return layout.root.parts
+    }
+
+    it('keeps the line of a detail row that holds only a write-in column, its cell blank', () => {
+        const layout = countLayout(COUNT)
+        expect(linesOf(layout)).toHaveLength(4)
+        const row = rowLayout(
+            item('detail', { item: 'Widget', bin: 'A-2', in_bin: 8 }),
+            layout,
+            'item',
+            0
+        )
+        const lines = linesOf(row)
+        expect(lines).toHaveLength(4)
+        expect(lines.at(-1)).toEqual({ kind: 'cell', col: 'counted', justify: 'end' })
+        // The rule is the write-in's: the same line of a plain number column goes.
+        const plain = COUNT.map(c => (c.id === 'counted' ? { ...c, writeIn: undefined } : c))
+        const plainRow = rowLayout(
+            item('detail', { item: 'Widget', bin: 'A-2', in_bin: 8 }),
+            countLayout(plain),
+            'item',
+            0
+        )
+        expect(linesOf(plainRow)).toHaveLength(3)
+    })
+
+    it('keeps the write-in line when the other figures of the row are blank', () => {
+        const row = rowLayout(
+            item('detail', { item: 'Widget', bin: 'A-2' }),
+            countLayout(COUNT),
+            'item',
+            0
+        )
+        const lines = linesOf(row)
+        // Line 3 (In bin, blank) goes; the Counted line stays.
+        expect(lines).toHaveLength(3)
+        expect(lines.at(-1)).toEqual({ kind: 'cell', col: 'counted', justify: 'end' })
+    })
+
+    it('drops a line whose columns are all out of the result from the heading and every row', () => {
+        // Line 4 (Status, Vendor) holds only columns a param leaves out of this run.
+        const withOut = {
+            ...PHONE_COUNT,
+            cells: [
+                { col: 'item', line: 1, span: 2 },
+                { col: 'bin', line: 2, span: 2 },
+                { col: 'in_bin', line: 3 },
+                { col: 'status', line: 4 },
+                { col: 'vendor', line: 4 },
+                { col: 'counted', line: 5, span: 2 },
+            ],
+        }
+        const layout = tableLines({
+            columns: COUNT,
+            width: 390,
+            layouts: [withOut],
+            measures: uniform(COUNT, 110),
+        })
+        const isEmptyLine = (line: Block) =>
+            line.kind === 'gap' ||
+            (line.kind === 'side' && line.parts.every(part => part.block.kind === 'gap'))
+        // The heading draws the table's own lines.
+        const lines = linesOf(layout)
+        expect(lines).toHaveLength(4)
+        expect(lines.some(isEmptyLine)).toBe(false)
+        expect(lines.at(-1)).toEqual({ kind: 'cell', col: 'counted', justify: 'end' })
+        const detail = rowLayout(
+            item('detail', { item: 'Widget', bin: 'A-2', in_bin: 8 }),
+            layout,
+            'item',
+            0
+        )
+        expect(linesOf(detail)).toHaveLength(4)
+        expect(linesOf(detail).some(isEmptyLine)).toBe(false)
+        const total = rowLayout(item('total', { in_bin: 8 }), layout, 'item', 0)
+        if (total.kind !== 'blocks') throw new Error('expected blocks')
+        const totalLines = total.root.kind === 'stack' ? total.root.parts : [total.root]
+        expect(totalLines.some(isEmptyLine)).toBe(false)
+    })
+})
+
+// spec.go Column.BlankText: a NULL cell with an `<id>@blank` text shows that text
+// (cellDisplay), so the row lines treat it as a cell that shows something: a
+// one-line label does not span over it, and a wrapped row keeps its line.
+describe('a NULL cell with a blank text in the row lines', () => {
+    const STOCK: ResultColumn[] = [
+        { id: 'item', label: 'Item', type: 'text' },
+        { id: 'bin', label: 'Bin', type: 'text' },
+        { id: 'in_bin', label: 'In bin', type: 'number' },
+    ]
+    // The phone arrangement: the bin column alone on line 2.
+    const PHONE_STOCK = {
+        width: 'mobile' as const,
+        tracks: 2,
+        cells: [
+            { col: 'item', line: 1, span: 2 },
+            { col: 'bin', line: 2, span: 2 },
+            { col: 'in_bin', line: 3, span: 2 },
+        ],
+    }
+    const layout = tableLines({
+        columns: STOCK,
+        width: 390,
+        layouts: [PHONE_STOCK],
+        // At 150 each the three columns (450) do not fit one 390 px line, so the rows wrap.
+        measures: uniform(STOCK, 150),
+    })
+    const item = (kind: ResultRow['kind'], cells: Record<string, CellValue>): VisibleRow => ({
+        row: { id: `${kind}:1`, kind, depth: 0, label: 'Widget', cells },
+        cells,
+        isToggle: kind === 'group',
+        isOpen: false,
+        isPending: false,
+    })
+    const columnsOf = (block: Block): string[] => {
+        if (block.kind === 'cell') return [block.col]
+        if (block.kind === 'stack') return block.parts.flatMap(columnsOf)
+        if (block.kind === 'side') return block.parts.flatMap(part => columnsOf(part.block))
+        return []
+    }
+    const binLine = { kind: 'cell', col: 'bin', justify: 'start' }
+
+    it('ends a one-line group row’s label span at a NULL cell that shows its blank text', () => {
+        const others = ['number', 'debit', 'credit']
+        const blank = { number: null, 'number@blank': 'No site', debit: 12 }
+        expect(oneLineLabelSpan(item('group', blank), others)).toBe(0)
+        // The same NULL cell with no text is empty, and the label spans it.
+        expect(oneLineLabelSpan(item('group', { number: null, debit: 12 }), others)).toBe(1)
+        // No cell has a value or a text: the label spans every column.
+        expect(oneLineLabelSpan(item('subtotal', { number: null }), others)).toBe(3)
+    })
+
+    it('keeps a detail row’s line that holds only a NULL cell with a blank text', () => {
+        if (layout.kind !== 'blocks' || layout.root.kind !== 'stack')
+            throw new Error('expected lines')
+        expect(layout.root.parts).toHaveLength(3)
+        expect(layout.root.parts[1]).toEqual(binLine)
+        const blank = { item: 'Widget', bin: null, 'bin@blank': 'No bin', in_bin: 8 }
+        expect(rowLayout(item('detail', blank), layout, 'item', 0)).toBe(layout)
+        // With no text the line has nothing to show, and goes.
+        const plain = rowLayout(
+            item('detail', { item: 'Widget', bin: null, in_bin: 8 }),
+            layout,
+            'item',
+            0
+        )
+        if (plain.kind !== 'blocks' || plain.root.kind !== 'stack')
+            throw new Error('expected lines')
+        expect(plain.root.parts).toHaveLength(2)
+        expect(columnsOf(plain.root)).not.toContain('bin')
+    })
+
+    it('keeps a wrapped group row’s NULL cell that shows its blank text', () => {
+        const blank = { bin: null, 'bin@blank': 'No site', in_bin: 8 }
+        const row = rowLayout(item('group', blank), layout, 'item', 0)
+        if (row.kind !== 'blocks') throw new Error('expected blocks')
+        expect(columnsOf(row.root)).toEqual(['item', 'bin', 'in_bin'])
+        // With no text the group row draws only the columns it has a value in.
+        const plain = rowLayout(item('group', { bin: null, in_bin: 8 }), layout, 'item', 0)
+        if (plain.kind !== 'blocks') throw new Error('expected blocks')
+        expect(columnsOf(plain.root)).not.toContain('bin')
+    })
+})
+
+// A cell maxWidth caps a column in one arrangement only (a long text column is
+// held on the tablet line 1, and keeps its whole value on one line and on the
+// phone). Like a column fit length it is the text room: the cell adds its padding.
+describe('a cell maxWidth caps its column in that arrangement only', () => {
+    const STOCK: ResultColumn[] = [
+        { id: 'item', label: 'Item', type: 'text' },
+        { id: 'bin', label: 'Bin', type: 'text' },
+        { id: 'vendor', label: 'Vendor', type: 'text' },
+    ]
+    // A long bin name: Bin's natural width is far past its cap.
+    const measures: ColumnMeasures = {
+        item: m(100, 300, 1),
+        bin: m(60, 400, 1),
+        vendor: m(80, 120, 1),
+    }
+    const tablet = (bin: DisplayCell): DisplayLayout => ({
+        width: 'tablet',
+        minWidth: '600px',
+        tracks: 12,
+        cells: [{ col: 'item', line: 1, span: 6 }, bin, { col: 'vendor', line: 1, span: 4 }],
+    })
+    const BIN: DisplayCell = { col: 'bin', line: 1, span: 2 }
+    const CAPPED: DisplayCell = { ...BIN, maxWidth: '93px' }
+    const MOBILE: DisplayLayout = {
+        width: 'mobile',
+        tracks: 6,
+        cells: [
+            { col: 'item', line: 1, span: 6 },
+            { col: 'bin', line: 2, span: 3 },
+            { col: 'vendor', line: 2, span: 3 },
+        ],
+    }
+    // One line from 900 px (the Count sheet at 956); below it the arrangements.
+    const fitAt = (width: number, bin: DisplayCell) =>
+        fitTable({
+            columns: STOCK,
+            width,
+            layouts: [tablet(bin), MOBILE],
+            measures,
+            oneLine: { minWidth: '900px' },
+        })
+    // The px widths of the side parts on the line that holds `col`.
+    const lineWidths = (layout: LineLayout, col: string): Record<string, number> => {
+        if (layout.kind !== 'blocks') throw new Error('expected lines')
+        const lines = layout.root.kind === 'stack' ? layout.root.parts : [layout.root]
+        const line = lines.find(
+            l =>
+                l.kind === 'side' &&
+                l.parts.some(p => p.block.kind === 'cell' && p.block.col === col)
+        )
+        if (line?.kind !== 'side') throw new Error(`no side line holds ${col}`)
+        return Object.fromEntries(
+            line.parts.flatMap(p => (p.block.kind === 'cell' ? [[p.block.col, p.width ?? 0]] : []))
+        )
+    }
+
+    it('holds the capped cell at its maxWidth and gives the rest of the line to the others', () => {
+        const { layout, source } = fitAt(700, CAPPED)
+        expect(source).toBe('tablet')
+        const widths = lineWidths(layout, 'bin')
+        expect(widths.bin).toBe(93 + CELL_PADDING)
+        expect((widths.item ?? 0) + (widths.vendor ?? 0)).toBe(700 - (93 + CELL_PADDING))
+        expect(widths.item).toBeGreaterThan(300)
+        expect(widths.vendor).toBeGreaterThan(120)
+    })
+
+    it('never cuts the same column in an arrangement whose cell has no maxWidth', () => {
+        const capped = fitAt(390, CAPPED)
+        expect(capped.source).toBe('mobile')
+        expect(capped).toEqual(fitAt(390, BIN))
+        expect(lineWidths(capped.layout, 'bin').bin).toBeGreaterThan(93 + CELL_PADDING)
+    })
+
+    it('leaves one line to the column fit: a cell maxWidth does not reach it', () => {
+        const capped = fitAt(956, CAPPED)
+        expect(capped.source).toBe('one-line')
+        expect(capped).toEqual(fitAt(956, BIN))
+        if (capped.layout.kind !== 'one-line') throw new Error('expected one line')
+        expect(capped.layout.widths.bin).toBeGreaterThan(93 + CELL_PADDING)
+    })
+
+    it('gives the old widths when no cell has a maxWidth', () => {
+        // Mins 240, the 460 spare shared by what each lacks of its natural width
+        // (200, 340, 40 of 580); the rounding remainder goes to the label.
+        expect(lineWidths(fitAt(700, BIN).layout, 'bin')).toEqual({
+            item: 260,
+            bin: 329,
+            vendor: 111,
+        })
+    })
+
+    // Item spans two lines on the left; on the right Bin (line 1) and Vendor
+    // (line 2) share tracks 7-12, so they sit in one stack beside Item.
+    const stacked = (bin: DisplayCell, vendor: DisplayCell): DisplayLayout => ({
+        width: 'tablet',
+        minWidth: '600px',
+        tracks: 12,
+        cells: [{ col: 'item', line: 1, span: 6, lines: 2 }, bin, vendor],
+    })
+    const STACKED_BIN: DisplayCell = { col: 'bin', line: 1, start: 7, span: 6 }
+    const STACKED_VENDOR: DisplayCell = { col: 'vendor', line: 2, start: 7, span: 6 }
+    const fitStacked = (layout: DisplayLayout, at: ColumnMeasures = measures) =>
+        fitTable({
+            columns: STOCK,
+            width: 700,
+            layouts: [layout, MOBILE],
+            measures: at,
+            oneLine: { minWidth: '900px' },
+        })
+    // The px widths of the root side parts, each named by the columns it holds.
+    const sideWidths = (layout: LineLayout): Record<string, number> => {
+        if (layout.kind !== 'blocks' || layout.root.kind !== 'side')
+            throw new Error('expected a side root')
+        const colsOf = (block: Block): string[] => {
+            if (block.kind === 'cell') return [block.col]
+            if (block.kind === 'gap') return []
+            if (block.kind === 'stack') return block.parts.flatMap(colsOf)
+            return block.parts.flatMap(p => colsOf(p.block))
+        }
+        return Object.fromEntries(
+            layout.root.parts.map(p => [colsOf(p.block).join('+'), p.width ?? 0])
+        )
+    }
+
+    it('holds a stack whose every cell is capped at its widest cap, in that arrangement', () => {
+        const { layout, source } = fitStacked(
+            stacked({ ...STACKED_BIN, maxWidth: '93px' }, { ...STACKED_VENDOR, maxWidth: '80px' })
+        )
+        expect(source).toBe('tablet')
+        // Bin's cap (93 + padding) is the wider; Vendor's (80 + padding) fits under it.
+        expect(sideWidths(layout)).toEqual({
+            item: 700 - (93 + CELL_PADDING),
+            'bin+vendor': 93 + CELL_PADDING,
+        })
+    })
+
+    it('lets a stack with an uncapped cell take the spare room: the cap does not narrow a shared track', () => {
+        const { layout, source } = fitStacked(
+            stacked({ ...STACKED_BIN, maxWidth: '93px' }, STACKED_VENDOR)
+        )
+        expect(source).toBe('tablet')
+        const widths = sideWidths(layout)
+        expect(widths['bin+vendor']).toBeGreaterThan(93 + CELL_PADDING)
+        expect(widths).toEqual({ item: 440, 'bin+vendor': 260 })
+    })
+
+    it('gives a capped cell alone on its line the whole line: a row is always filled', () => {
+        const { layout, source } = fitAt(700, { col: 'bin', line: 2, span: 12, maxWidth: '93px' })
+        expect(source).toBe('tablet')
+        if (layout.kind !== 'blocks' || layout.root.kind !== 'stack')
+            throw new Error('expected a stack root')
+        const binLine = layout.root.parts.find(p => p.kind === 'cell' && p.col === 'bin')
+        // A stack line has no px width of its own: it is drawn the whole line wide.
+        expect(binLine).toEqual({ kind: 'cell', col: 'bin', justify: 'start' })
+    })
+
+    it('leaves a stack capped only by its columns’ fit maxWidth as it is today', () => {
+        // display.columns.bin/vendor.maxWidth "93px": the measure's max (applyMax),
+        // its natural held at it. No cell has a maxWidth.
+        const columnCapped: ColumnMeasures = {
+            ...measures,
+            bin: { ...m(60, 117, 1), max: 93 + CELL_PADDING },
+            vendor: { ...m(80, 117, 1), max: 93 + CELL_PADDING },
+        }
+        const { layout, source } = fitStacked(stacked(STACKED_BIN, STACKED_VENDOR), columnCapped)
+        expect(source).toBe('tablet')
+        // Mins 180; each part first gets what it lacks (Item 200, the stack 37),
+        // then the 283 left by tracks 6:6, the remainder to Item. The stack holds
+        // no max, so it takes room past 117.
+        expect(sideWidths(layout)).toEqual({ item: 442, 'bin+vendor': 258 })
+    })
+
+    it('keeps an all-capped stack held at its cap when the reader hides one of its columns', () => {
+        // Vendor is not among the columns the table gets: its place is a gap, and
+        // a gap is not a cell, so Bin's cap still holds the stack.
+        const { layout, source } = fitTable({
+            columns: STOCK.filter(c => c.id !== 'vendor'),
+            width: 700,
+            layouts: [
+                stacked(
+                    { ...STACKED_BIN, maxWidth: '93px' },
+                    { ...STACKED_VENDOR, maxWidth: '80px' }
+                ),
+                MOBILE,
+            ],
+            measures,
+            oneLine: { minWidth: '900px' },
+        })
+        expect(source).toBe('tablet')
+        expect(sideWidths(layout)).toEqual({
+            item: 700 - (93 + CELL_PADDING),
+            bin: 93 + CELL_PADDING,
+        })
+    })
+
+    it('leaves a side block that holds a gap unbounded: the gap keeps its tracks’ room', () => {
+        // Line 1 of the right stack is Bin (capped) beside Note (hidden, a gap);
+        // line 2 is Vendor (capped). The side block of Bin and the gap has no most,
+        // so the stack beside Item takes the spare room.
+        const { layout, source } = fitTable({
+            columns: STOCK,
+            width: 700,
+            layouts: [
+                {
+                    width: 'tablet',
+                    minWidth: '600px',
+                    tracks: 12,
+                    cells: [
+                        { col: 'item', line: 1, span: 6, lines: 2 },
+                        { col: 'bin', line: 1, start: 7, span: 3, maxWidth: '93px' },
+                        { col: 'note', line: 1, start: 10, span: 3 },
+                        { ...STACKED_VENDOR, maxWidth: '80px' },
+                    ],
+                },
+                MOBILE,
+            ],
+            measures: { ...measures, note: m(50, 100, 1) },
+            oneLine: { minWidth: '900px' },
+        })
+        expect(source).toBe('tablet')
+        const widths = sideWidths(layout)
+        expect(widths['bin+vendor']).toBeGreaterThan(93 + CELL_PADDING)
+        expect((widths.item ?? 0) + (widths['bin+vendor'] ?? 0)).toBe(700)
     })
 })

@@ -126,3 +126,12 @@ describe('a percent of a section', () => {
         expect(formulaType(SHARE, typesOf(WITH_SECTIONS))).toBe('percent')
     })
 })
+
+describe('natural', () => {
+    it('types to text, of text or of a number', () => {
+        const types = typesOf(CTX)
+        const ofText = { op: 'natural', args: [{ path: [{ field: 'customer' }] }] }
+        expect(formulaType(ofText, types)).toBe('text')
+        expect(formulaType({ op: 'natural', args: [{ col: 'qty' }] }, types)).toBe('text')
+    })
+})

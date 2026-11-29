@@ -87,6 +87,67 @@ func TestRoundHalfAway(t *testing.T) {
 	}
 }
 
+// The export (forms.RoundHalfAwayToWhole) and money.ts nudge by Number.EPSILON, so
+// a decimal half such as 1.005, stored a little under it, still rounds up.
+func TestRoundHalfAway_DecimalHalvesMatchTheExport(t *testing.T) {
+	cases := []struct {
+		x        float64
+		decimals int
+		want     float64
+	}{
+		{1.005, 2, 1.01},
+		{-1.005, 2, -1.01},
+		{2.675, 2, 2.68},
+		{0.125, 2, 0.13},
+		{1.5, 0, 2},
+		{-2.5, 0, -3},
+		{1.004, 2, 1.00},
+		{123456789.125, 2, 123456789.13},
+	}
+	for _, c := range cases {
+		if got := RoundHalfAway(c.x, c.decimals); got != c.want {
+			t.Errorf("round(%v,%d) = %v, want %v", c.x, c.decimals, got, c.want)
+		}
+	}
+}
+
+// Money is exact for whole numbers up to 2^53-1: the epsilon nudge must never
+// move a whole value, and a half near 2^52 moves one step only.
+func TestRoundHalfAwayToWhole_LargeValuesStayExact(t *testing.T) {
+	cases := []struct {
+		v    float64
+		want float64
+	}{
+		{4503599627370495, 4503599627370495},
+		{-4503599627370495, -4503599627370495},
+		{9007199254740991, 9007199254740991},
+		{4503599627370494.5, 4503599627370495},
+		{-4503599627370494.5, -4503599627370495},
+	}
+	for _, c := range cases {
+		if got := RoundHalfAwayToWhole(c.v); got != c.want {
+			t.Errorf("RoundHalfAwayToWhole(%.1f) = %.1f, want %.1f", c.v, got, c.want)
+		}
+	}
+}
+
+// The export and money.ts nudge was floor(|v|*(1+EPSILON)+0.5): it rounds up a
+// value 2 ulp under a half too. qty 5 x price 1.001 is 5.004999999999999, and
+// x100 is 500.4999999999999 (2 ulp under the half); a person expects 5.01.
+func TestRoundHalfAway_TwoUlpUnderAHalfRoundsUp(t *testing.T) {
+	if got := RoundHalfAwayToWhole(500.4999999999999); got != 501 {
+		t.Errorf("RoundHalfAwayToWhole(500.4999999999999) = %v, want 501", got)
+	}
+	if got := RoundHalfAwayToWhole(-500.4999999999999); got != -501 {
+		t.Errorf("RoundHalfAwayToWhole(-500.4999999999999) = %v, want -501", got)
+	}
+	// Variables, so the product is float64 math at run time, not an exact constant.
+	qty, price := 5.0, 1.001
+	if got := RoundHalfAway(qty*price, 2); got != 5.01 {
+		t.Errorf("RoundHalfAway(5*1.001, 2) = %v, want 5.01", got)
+	}
+}
+
 func TestRoundHalfAway_NonFiniteIsZero(t *testing.T) {
 	cases := []struct {
 		x        float64

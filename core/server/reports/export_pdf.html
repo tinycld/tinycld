@@ -30,7 +30,14 @@ tr { break-inside: avoid; }
 tr.semibold td { font-weight: bold; }
 tr.rule td { border-top: 0.5pt solid #1a1a1a; }
 tr.rule-heavy td { border-top: 1.5pt solid #1a1a1a; }
+/* A cell's tone (columns[].tone); a red figure stays red over it, as on
+   screen. */
+td.tone-warning { color: #9a5b00; }
+td.tone-danger { color: #c62828; }
+td.tone-muted { color: #666666; }
 td.red { color: #c62828; }
+/* A write-in cell (columns[].writeIn) is a rule to write on. */
+td.write-in { border-bottom: 0.5pt solid #1a1a1a; }
 </style>
 </head>
 <body>

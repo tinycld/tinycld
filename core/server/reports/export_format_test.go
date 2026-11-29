@@ -298,6 +298,45 @@ func TestExportFormatterParamsLineJoinsEveryParamButThePeriod(t *testing.T) {
 	}
 }
 
+// A money cell whose cents come from float64 math can sit a little under a
+// half cent: 1.005*100 is 100.49999999999999 (1 ulp under), 5*1.001*100 is
+// 500.4999999999999 (2 ulp under). The export's cents text (displayUnits) and
+// raw cents (rawCents) round both up, away from zero, as money.ts does.
+func TestExportFormatterMoneyHalfCentStoredUnderItRoundsUp(t *testing.T) {
+	usd := ResultColumn{ID: "amt", Label: "Amount", Type: Money, Currency: "USD"}
+	detail := Row{ID: "d:1", Kind: KindDetail, Cells: map[string]any{}}
+	// Variables, so the products are float64 math at run time, not exact constants.
+	price, qty, unitPrice := 1.005, 5.0, 1.001
+	oneUlp := price * 100
+	twoUlp := qty * unitPrice * 100
+	if oneUlp >= 100.5 || twoUlp >= 500.5 {
+		t.Fatalf("inputs are not under the half: %v, %v", oneUlp, twoUlp)
+	}
+	shown := newExportFormatter(defaultDisplay, "UTC", false)
+	raw := newExportFormatter(exportDisplay{DivideBy1000: true, WithoutCents: true, Negative: "parens", NegativeRed: true}, "UTC", false)
+	for _, tc := range []struct {
+		name  string
+		cents float64
+		text  string
+		raw   string
+	}{
+		// A detail row's money text has no currency symbol (only a total does).
+		{"1 ulp under a half cent", oneUlp, "1.01", "1.01"},
+		{"1 ulp under a half cent, negative", -oneUlp, "-1.01", "-1.01"},
+		{"2 ulp under a half cent", twoUlp, "5.01", "5.01"},
+		{"2 ulp under a half cent, negative", -twoUlp, "-5.01", "-5.01"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shown.CellText(usd, detail, tc.cents); got.Text != tc.text {
+				t.Errorf("CellText(%v) = %q, want %q", tc.cents, got.Text, tc.text)
+			}
+			if got := raw.RawCell(usd, detail, tc.cents); got.Text != tc.raw || got.Kind != "money" {
+				t.Errorf("RawCell(%v) = {%q %q}, want {%q money}", tc.cents, got.Text, got.Kind, tc.raw)
+			}
+		})
+	}
+}
+
 // The CSV's values are raw: no symbol, no grouping, no number format option,
 // a day as YYYY-MM-DD, a date-time on the reader's 24-hour wall clock. RawCell
 // never adds the CSV's apostrophe (the CSV writer does, D15).

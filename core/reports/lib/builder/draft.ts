@@ -2,6 +2,7 @@ import { z } from '@tinycld/core/ui/form'
 import { utf8Length } from '../params'
 import {
     BUCKETS,
+    blankTextBoundsSchema,
     type ColumnFit,
     CURRENT_SPEC_VERSION,
     columnFitSchema,
@@ -19,6 +20,7 @@ import {
     type SpecGroup,
     type SpecNode,
     type SpecSortKey,
+    specColumnToneSchema,
     specDrillSchema,
     specHeaderLineSchema,
     specHopSchema,
@@ -178,6 +180,14 @@ const columnFields = {
     blankAbove: z.string().optional(),
     /** The column's drill, kept as the spec says it: the builder shows it, never edits it (Q10). */
     drill: specDrillSchema.optional(),
+    /** The cell tone (spec `tone`), kept as the spec says it: the builder never edits it. */
+    tone: specColumnToneSchema.optional(),
+    /** The column's show condition over params (spec `showWhen`), kept as the spec says it. */
+    showWhen: specNodeSchema.optional(),
+    /** A heading sort on the column in natural order, "A-2" before "A-10" (spec `natural`). */
+    natural: z.boolean().optional(),
+    /** The text a NULL cell shows (spec `blankText`); '' or absent: none (blankTextIssues). */
+    blankText: z.string().optional(),
 }
 export const columnDraftSchema = z.union([
     z.object({
@@ -189,6 +199,8 @@ export const columnDraftSchema = z.union([
             .max(MAX_HOPS + 1),
     }),
     z.object({ kind: z.literal('formula'), ...columnFields, formula: formulaDraftSchema }),
+    // A write-in column (spec `writeIn`): no path and no formula, a blank cell to write in.
+    z.object({ kind: z.literal('writeIn'), ...columnFields }),
 ])
 export type ColumnDraft = z.infer<typeof columnDraftSchema>
 
@@ -240,7 +252,7 @@ export const groupLevelSchema = z.object({
     fill: z.object({ on: z.boolean(), where: filterGroupSchema }),
     /** The row that starts each opened group of this level (F5); none when null or absent. */
     opening: openingDraftSchema.nullable().optional(),
-    /** Rows with no key: a '(none)' group, or directly under the group above. */
+    /** Rows with no key: a '(none)' group (or the column's blank text), or directly under the group above. */
     blank: z.enum(['group', 'skip']).optional(),
     /** Hide a group when every row in it is hidden (G5). */
     hideEmpty: z.boolean().optional(),
@@ -698,6 +710,100 @@ function hiddenIssues(draft: BuilderDraft): Issue[] {
     })
 }
 
+export const BLANK_TEXT_WRITE_IN = 'A write-in column has no blank text'
+export const BLANK_TEXT_HIDDEN = 'A hidden column has no blank text'
+export const BLANK_TEXT_PIVOT_CELL =
+    "A pivot's cell column shows as the pivot's columns, so it has no blank text"
+export const BLANK_TEXT_FIGURE_BLANK =
+    'A column blank on detail rows has a blank text only when it names the group'
+
+type BlankTextDraft = Pick<BuilderDraft, 'columns' | 'pivot'>
+
+/**
+ * Why a column has no blank text, or undefined: a write-in or hidden column and the
+ * pivot's cell column (spec.go binder.blankText), and a number, amount or percent
+ * column left blank on detail rows, which is not group-only (run.go checkBlankTexts,
+ * assemble.go groupOnly). `numericIds` holds the columns whose cells are numbers,
+ * amounts or percents (columnTypes).
+ */
+export function blankTextRefusal(
+    draft: BlankTextDraft,
+    index: number,
+    numericIds: ReadonlySet<string>
+): string | undefined {
+    const column = draft.columns[index]
+    if (!column) return undefined
+    if (column.kind === 'writeIn') return BLANK_TEXT_WRITE_IN
+    if (column.hidden) return BLANK_TEXT_HIDDEN
+    if (draft.pivot.on && draft.pivot.cell === column.id) return BLANK_TEXT_PIVOT_CELL
+    if (column.detail === 'blank' && numericIds.has(column.id)) return BLANK_TEXT_FIGURE_BLANK
+    return undefined
+}
+
+/** The blank text control shows where it is offered, or where a text is set, so it can be cleared. */
+export function showsBlankText(
+    draft: BlankTextDraft,
+    index: number,
+    numericIds: ReadonlySet<string>
+): boolean {
+    const column = draft.columns[index]
+    if (!column) return false
+    return Boolean(column.blankText) || blankTextRefusal(draft, index, numericIds) === undefined
+}
+
+/** The ids of the columns whose cells are numbers, amounts or percents. */
+export function numericColumnIds(types: ReadonlyMap<string, FieldType>): ReadonlySet<string> {
+    return new Set([...types].flatMap(([id, type]) => (isNumericType(type) ? [id] : [])))
+}
+
+// spec.go binder.blankText: a blank text has no space at either end and at most
+// MAX_BLANK_TEXT characters (blankTextBoundsSchema), and a column blankTextRefusal
+// names has none. '' is no blank text, so a save writes none.
+function blankTextIssues(draft: BuilderDraft, catalog: Catalog): Issue[] {
+    const numericIds = numericColumnIds(columnTypes(draft, catalog))
+    return draft.columns.flatMap((column, i): Issue[] => {
+        if (!column.blankText) return []
+        const path = ['columns', i, 'blankText']
+        const bounds = blankTextBoundsSchema.safeParse(column.blankText)
+        if (!bounds.success) return [{ path, message: bounds.error.issues[0]?.message ?? '' }]
+        const refusal = blankTextRefusal(draft, i, numericIds)
+        return refusal ? [{ path, message: refusal }] : []
+    })
+}
+
+export const WRITE_IN_FIRST = 'A write-in column cannot be the first column'
+export const WRITE_IN_TOTAL = 'A write-in column has no total'
+export const WRITE_IN_HIDDEN = 'A write-in column cannot be hidden'
+export const WRITE_IN_KEY = 'A write-in column cannot be a sort key or a group'
+
+// bind.go writeIn: a write-in column is blank on purpose, so it labels no row,
+// totals nothing, is shown, and neither sorts nor groups the rows.
+function writeInIssues(draft: BuilderDraft): Issue[] {
+    const writeIns = new Set(draft.columns.filter(c => c.kind === 'writeIn').map(c => c.id))
+    if (writeIns.size === 0) return []
+    const columnIssues = draft.columns.flatMap((column, i): Issue[] => {
+        if (column.kind !== 'writeIn') return []
+        const issues: Issue[] = []
+        if (i === 0) issues.push({ path: ['columns', i, 'label'], message: WRITE_IN_FIRST })
+        if (column.aggregate !== '')
+            issues.push({ path: ['columns', i, 'aggregate'], message: WRITE_IN_TOTAL })
+        if (column.total === 'rows')
+            issues.push({ path: ['columns', i, 'total'], message: WRITE_IN_TOTAL })
+        if (column.rollup) issues.push({ path: ['columns', i, 'rollup'], message: WRITE_IN_TOTAL })
+        if (column.hidden) issues.push({ path: ['columns', i, 'hidden'], message: WRITE_IN_HIDDEN })
+        return issues
+    })
+    const sortIssues = draft.sort.flatMap((key, i): Issue[] =>
+        key.kind === 'col' && writeIns.has(key.col)
+            ? [{ path: ['sort', i, 'col'], message: WRITE_IN_KEY }]
+            : []
+    )
+    const groupIssues = draft.groups.flatMap((group, i): Issue[] =>
+        writeIns.has(group.col) ? [{ path: ['groups', i, 'col'], message: WRITE_IN_KEY }] : []
+    )
+    return [...columnIssues, ...sortIssues, ...groupIssues]
+}
+
 // bind.go layoutCells and layout.go computedLeg: a row's cells only in the columns
 // "This column: …" offers.
 function cellIssues(draft: BuilderDraft, catalog: Catalog): Issue[] {
@@ -1071,6 +1177,8 @@ export function draftIssues(draft: BuilderDraft, catalog: Catalog): Issue[] {
         ...blankReadIssues(draft),
         ...openingIssues(draft),
         ...hiddenIssues(draft),
+        ...blankTextIssues(draft, catalog),
+        ...writeInIssues(draft),
         ...levelFieldIssues(draft),
         ...cellIssues(draft, catalog),
         ...groupingIssues(draft, catalog),
@@ -1249,7 +1357,14 @@ function columnDraft(
         ...(column.hidden ? { hidden: true } : {}),
         ...(column.blankAbove ? { blankAbove: column.blankAbove } : {}),
         ...(column.drill ? { drill: column.drill } : {}),
+        ...(column.tone ? { tone: column.tone } : {}),
+        ...(column.showWhen ? { showWhen: column.showWhen } : {}),
+        ...(column.natural ? { natural: true } : {}),
+        ...(column.blankText ? { blankText: column.blankText } : {}),
     } as const
+    if (column.writeIn) {
+        return { kind: 'writeIn', ...common, label: column.label ?? column.id }
+    }
     if (column.formula) {
         return {
             kind: 'formula',
@@ -1433,7 +1548,8 @@ function specColumns(draft: BuilderDraft, catalog: Catalog, types: Types): SpecC
     return draft.columns.map(column => {
         const out: SpecColumn = { id: column.id, label: column.label }
         if (column.kind === 'path') out.path = column.path
-        else out.formula = specFormula(column.formula, ctx)
+        else if (column.kind === 'formula') out.formula = specFormula(column.formula, ctx)
+        else out.writeIn = true
         if (column.aggregate !== '') out.aggregate = column.aggregate
         if (column.aggregate === 'avg') {
             out.scale = column.scale ?? avgScaleFor(types.get(column.id) ?? 'number')
@@ -1448,6 +1564,10 @@ function specColumns(draft: BuilderDraft, catalog: Catalog, types: Types): SpecC
         if (column.hidden) out.hidden = true
         if (column.blankAbove) out.blankAbove = column.blankAbove
         if (column.drill) out.drill = column.drill
+        if (column.tone) out.tone = column.tone
+        if (column.showWhen) out.showWhen = column.showWhen
+        if (column.natural) out.natural = true
+        if (column.blankText) out.blankText = column.blankText
         return out
     })
 }
@@ -1456,7 +1576,7 @@ function specColumns(draft: BuilderDraft, catalog: Catalog, types: Types): SpecC
 // now gives text or a date saves no format it no longer shows. A fixed formula is
 // kept as it was read (R17).
 function showsFormat(column: ColumnDraft, types: Types): boolean {
-    if (column.kind === 'path' || column.formula.kind === 'fixed') return true
+    if (column.kind !== 'formula' || column.formula.kind === 'fixed') return true
     return isNumericType(types.get(column.id) ?? 'text')
 }
 
@@ -1572,6 +1692,8 @@ export function keptParams(draft: BuilderDraft, ...added: ParamDef[]): ParamDef[
         if (column.kind === 'formula') node(column.formula.node)
         node(column.rollup?.node)
         node(column.heading?.node)
+        node(column.showWhen)
+        node(column.tone?.when)
         paramsInDrill(column.drill, read)
     }
     for (const group of draft.groups) {

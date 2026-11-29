@@ -159,6 +159,29 @@ describe('ResponsiveToolbar', () => {
         expect(q(container, 'toolbar-more')).toBeNull()
     })
 
+    // e2e tells a row fitted to the width it has now from one still fitted to an
+    // earlier width by this marker: after a widening, the old fit's items lie
+    // inside the row as well.
+    it('marks the row with the width it was fitted to, only once it is fitted', () => {
+        const { container } = render(
+            <ResponsiveToolbar items={[button('a'), button('b'), button('c'), button('d')]} />
+        )
+        const row = () => q(container, 'toolbar-row') as HTMLElement
+        expect(row().getAttribute('data-fit-width')).toBeNull()
+
+        // The row alone is not a fit: the items have no width yet.
+        fireLayout(row(), 200)
+        expect(row().getAttribute('data-fit-width')).toBeNull()
+
+        for (const key of ['a', 'b', 'c', 'd']) fireLayout(q(container, `toolbar-item-${key}`), 40)
+        fireLayout(q(container, 'toolbar-more'), 34)
+        expect(row().style.opacity).toBe('1')
+        expect(row().getAttribute('data-fit-width')).toBe('200')
+
+        fireLayout(row(), 600)
+        expect(row().getAttribute('data-fit-width')).toBe('600')
+    })
+
     it('lists a folded item’s own rows at the top level of the More menu', () => {
         const onPdf = vi.fn()
         const onCsv = vi.fn()

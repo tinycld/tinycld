@@ -1,14 +1,18 @@
 import type { Locator, Page } from '@playwright/test'
-import { skipWithoutReportsStub, waitForTableFit } from './helpers'
+import { login, skipWithoutReportsStub, waitForTableFit } from './helpers'
 import { expect, test } from './member-fixtures'
 import {
     addColumn,
+    cellOf,
     chooseOption,
+    openDrilled,
     openReportsHub,
     pressToolbar,
+    rowOf,
     SALES_SOURCE,
     saveNewReport,
     seedStub,
+    setPeriod,
     startReport,
     uniqueName,
 } from './reports-helpers'
@@ -349,5 +353,128 @@ test.describe('report column fit', () => {
         await expect
             .poll(lines)
             .toEqual({ splitWords: [], colonWithWordBefore: true, afterOnNextLine: true })
+    })
+})
+
+/**
+ * A cell maxWidth caps a column in one arrangement only, on the stub's published
+ * "Stub cell cap" (register.go.txt `salesstub.cell_cap`): columns customer (the
+ * label), team (the team's name, wrapping to 2 lines with an ellipsis) and amount;
+ * one line from 1200 px; a desktop arrangement from 900 px, a tablet one from 600 px
+ * whose Team cell has `maxWidth: "93px"`, and a phone one with Team on its own line.
+ * Rows on /a/reports are the window less the 64 px rail: 1280 → 1216 (one line),
+ * 1024 → 960 (desktop), 956 → 892 and 768 → about 704 (tablet); a phone has no rail.
+ * Each test adds its own team and one sale on 12 May 2042, a month no other spec uses.
+ */
+const CELL_CAP_TITLE = 'Stub cell cap'
+// The cap is the text room: the cell adds its 24 px of padding (column-measure CELL_PADDING).
+const CAPPED_CELL = 93 + 24
+
+/** Signs in, adds a team with a long name and one sale, and opens the report on May 2042. */
+async function openCellCap(page: Page, prefix: string) {
+    const named = uniqueName('Back stockroom top shelf by the loading door').split(' ')
+    // A wrapping column never narrows under its longest word, so the unique tag is cut
+    // into 4-character words, narrower than "stockroom" and the 93 px cap at any tag value.
+    const tag = named.pop() ?? ''
+    const team = [...named, ...(tag.match(/.{1,4}/g) ?? [])].join(' ')
+    const customer = uniqueName(prefix)
+    await login(page)
+    await seedStub(page, {
+        teams: [{ name: team }],
+        sales: [{ team, customer, amount: 12345, cost: 100, day: '2042-05-12' }],
+    })
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await openDrilled(page, CELL_CAP_TITLE)
+    await setPeriod(page, '2042-05-01', '2042-05-31')
+    await expect(rowOf(page, customer)).toBeVisible()
+    return { team, customer }
+}
+
+/**
+ * The drawn width of the Team cell of `customer`'s row, whether its text is cut
+ * (clipped past its box), and the cut cells and sideways scroll of the rest.
+ */
+async function teamFit(page: Page, customer: string, width: number) {
+    const team = await cellOf(page, 'team', customer)
+    const amount = await cellOf(page, 'amount', customer)
+    const label = rowOf(page, customer).locator('div[dir="auto"]').first()
+    const cut = (locator: Locator) =>
+        locator.evaluate(
+            el => el.scrollWidth > el.clientWidth + 0.5 || el.scrollHeight > el.clientHeight + 0.5
+        )
+    return {
+        width: Math.round((await team.boundingBox())?.width ?? 0),
+        teamCut: await cut(team.locator('div[dir="auto"]')),
+        labelCut: await cut(label),
+        amountCut: await cut(amount.locator('div[dir="auto"]')),
+        scrollsSideways: (await page.evaluate(() => document.documentElement.scrollWidth)) > width,
+    }
+}
+
+test.describe('reports: a cell maxWidth caps its column in one arrangement only', () => {
+    test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
+
+    test('the tablet arrangement holds Team at its cell maxWidth at 956 and 768', async ({
+        page,
+    }) => {
+        const { customer, team } = await openCellCap(page, 'Capco tablet')
+        for (const size of [
+            { width: 956, height: 800 },
+            { width: 768, height: 1024 },
+        ]) {
+            await page.setViewportSize(size)
+            expect(await waitForTableFit(page)).toBe('tablet')
+            await expect(rowOf(page, customer)).toBeVisible()
+            await expect
+                .poll(
+                    async () => {
+                        const { width, ...rest } = await teamFit(page, customer, size.width)
+                        return { isAtTheCap: Math.abs(width - CAPPED_CELL) <= 1, ...rest }
+                    },
+                    { message: `at ${size.width}` }
+                )
+                .toEqual({
+                    isAtTheCap: true,
+                    // The long name does not fit two lines of 93 px: the cap cuts it.
+                    teamCut: true,
+                    labelCut: false,
+                    amountCut: false,
+                    scrollsSideways: false,
+                })
+        }
+        // The cut name is still the whole name in the cell's text.
+        await expect((await cellOf(page, 'team', customer)).locator('div[dir="auto"]')).toHaveText(
+            team
+        )
+    })
+
+    test('Team keeps its whole name where the arrangement has no cap: 1280, 1024 and a phone', async ({
+        page,
+    }) => {
+        const { customer } = await openCellCap(page, 'Capco whole')
+        for (const [size, source] of [
+            [{ width: 1280, height: 900 }, 'one-line'],
+            [{ width: 1024, height: 800 }, 'desktop'],
+            [{ width: 390, height: 844 }, 'mobile'],
+        ] as const) {
+            await page.setViewportSize(size)
+            expect(await waitForTableFit(page)).toBe(source)
+            await expect(rowOf(page, customer)).toBeVisible()
+            await expect
+                .poll(
+                    async () => {
+                        const { width, ...rest } = await teamFit(page, customer, size.width)
+                        return { isWiderThanTheCap: width > CAPPED_CELL + 1, ...rest }
+                    },
+                    { message: `at ${size.width}` }
+                )
+                .toEqual({
+                    isWiderThanTheCap: true,
+                    teamCut: false,
+                    labelCut: false,
+                    amountCut: false,
+                    scrollsSideways: false,
+                })
+        }
     })
 })

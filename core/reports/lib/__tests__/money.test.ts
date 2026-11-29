@@ -1,11 +1,6 @@
+import { roundHalfAwayToWhole } from '@tinycld/core/lib/forms/expression'
 import { describe, expect, it } from 'vitest'
-import {
-    centsFromText,
-    formatMoney,
-    MAX_STORED_AMOUNT,
-    roundHalfAwayFromZero,
-    textFromCents,
-} from '../money'
+import { centsFromText, formatMoney, MAX_STORED_AMOUNT, textFromCents } from '../money'
 
 describe('amount text', () => {
     it('reads and writes whole cents exactly', () => {
@@ -42,11 +37,37 @@ describe('formatMoney', () => {
     })
 })
 
-describe('roundHalfAwayFromZero', () => {
+describe('roundHalfAwayToWhole', () => {
     it('rounds halves away from zero', () => {
-        expect(roundHalfAwayFromZero(2.5)).toBe(3)
-        expect(roundHalfAwayFromZero(-2.5)).toBe(-3)
+        expect(roundHalfAwayToWhole(2.5)).toBe(3)
+        expect(roundHalfAwayToWhole(-2.5)).toBe(-3)
         // 10.005 * 100 is 1000.4999999999999 in float64; a person reading 10.005 expects 1001.
-        expect(roundHalfAwayFromZero(10.005 * 100)).toBe(1001)
+        expect(roundHalfAwayToWhole(10.005 * 100)).toBe(1001)
+    })
+
+    it('rounds 1.005 at 2 decimals to 1.01, as the export (forms.RoundHalfAwayToWhole) does', () => {
+        expect((roundHalfAwayToWhole(1.005 * 100) / 100).toFixed(2)).toBe('1.01')
+        expect((roundHalfAwayToWhole(-1.005 * 100) / 100).toFixed(2)).toBe('-1.01')
+    })
+
+    // The old money.ts nudge, Math.round(|v| * (1 + EPSILON)), rounds up a value
+    // 2 ulp under a half too: 5 * 1.001 * 100 is 500.4999999999999.
+    it('rounds a value 2 ulp under a half up, as the old money.ts nudge did', () => {
+        expect(5 * 1.001 * 100).toBe(500.4999999999999)
+        expect(roundHalfAwayToWhole(500.4999999999999)).toBe(501)
+        expect(roundHalfAwayToWhole(-500.4999999999999)).toBe(-501)
+    })
+
+    // Near 2^52 the nudge |v| * EPSILON is about one step: a half there
+    // rounds one step away from zero, never two, as the Go export does.
+    it('rounds a half near 2^52 one step away from zero', () => {
+        expect(roundHalfAwayToWhole(4503599627370494.5)).toBe(4503599627370495)
+        expect(roundHalfAwayToWhole(-4503599627370494.5)).toBe(-4503599627370495)
+    })
+
+    // Whole cents are exact up to 2^53-1, so the nudge must not move one.
+    it('keeps a whole number near 2^52 as it is', () => {
+        expect(roundHalfAwayToWhole(4503599627370495)).toBe(4503599627370495)
+        expect(roundHalfAwayToWhole(-4503599627370495)).toBe(-4503599627370495)
     })
 })
