@@ -514,6 +514,43 @@ func Register(_ core.App) error {
 				{"col": "counted", "line": 3, "span": 2}]}]}
 		}`),
 	})
+	// A published report whose Team column is capped by a cell maxWidth in the
+	// tablet arrangement only (tests/e2e/reports-column-fit.spec.ts): one line from
+	// 1200 px, the desktop arrangement from 900 px and the phone arrangement place
+	// the same column with no cap, so a long team name shows whole there.
+	reports.RegisterShipped(reports.Shipped{
+		Key: "salesstub.cell_cap", Title: "Stub cell cap", Revision: 1,
+		Description: "Each sale with its team, capped on a tablet only.",
+		Spec: json.RawMessage(`{
+			"version": 4,
+			"source": "salesstub.sales",
+			"params": [
+				{"id": "period", "type": "dateRange", "label": "Period", "default": {"preset": "thisCalendarYear"}}
+			],
+			"columns": [
+				{"id": "customer", "label": "Customer", "path": [{"field": "customer"}]},
+				{"id": "team", "label": "Team", "path": [{"link": "team"}, {"field": "name"}]},
+				{"id": "amount", "label": "Amount", "path": [{"field": "amount"}]}
+			],
+			"filter": {"op": "between", "args": [{"path": [{"field": "day"}]}, {"param": "period"}]},
+			"sort": [{"col": "customer"}],
+			"display": {
+				"oneLine": {"minWidth": "1200px"},
+				"columns": {"team": {"whiteSpace": "normal", "lineClamp": 2, "textOverflow": "ellipsis"}},
+				"layouts": [
+					{"width": "desktop", "minWidth": "900px", "tracks": 12, "cells": [
+						{"col": "customer", "line": 1, "span": 6}, {"col": "team", "line": 1, "span": 4},
+						{"col": "amount", "line": 1, "span": 2}]},
+					{"width": "tablet", "minWidth": "600px", "tracks": 12, "cells": [
+						{"col": "customer", "line": 1, "span": 6}, {"col": "team", "line": 1, "span": 2, "maxWidth": "93px"},
+						{"col": "amount", "line": 1, "span": 4}]},
+					{"width": "mobile", "tracks": 2, "cells": [
+						{"col": "customer", "line": 1, "span": 2}, {"col": "team", "line": 2, "span": 2},
+						{"col": "amount", "line": 3, "span": 2}]}
+				]
+			}
+		}`),
+	})
 	return nil
 }
 

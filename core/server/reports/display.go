@@ -61,6 +61,11 @@ func (b *binder) display(p *plan) {
 			if cell.Justify != "" && cell.Justify != "start" && cell.Justify != "center" && cell.Justify != "end" {
 				b.bad(cat+".justify", "justify is start, center or end")
 			}
+			if cell.MaxWidth != "" {
+				if msg := fitLengthProblem(cell.MaxWidth, cellMaxRule); msg != "" {
+					b.bad(cat+".maxWidth", msg)
+				}
+			}
 			if msg := cellRangeProblem(l.Tracks, cell); msg != "" {
 				b.bad(cat, msg)
 			}

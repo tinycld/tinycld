@@ -35,6 +35,7 @@ var (
 	minWidthRule = lengthRule{name: "minWidth", keywords: []string{"auto", "min-content", "max-content"}, units: allUnits}
 	maxWidthRule = lengthRule{name: "maxWidth", keywords: []string{"none"}, units: allUnits}
 	pxRule       = lengthRule{name: "minWidth", units: []string{"px"}}
+	cellMaxRule  = lengthRule{name: "maxWidth", units: []string{"px"}}
 )
 
 // fitLength reads a length: its value and unit; false when s is not one.

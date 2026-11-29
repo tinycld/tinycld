@@ -256,18 +256,6 @@ export type SpecGroup = z.infer<typeof specGroupSchema>
 export const DISPLAY_WIDTHS = ['mobile', 'tablet', 'desktop'] as const
 export type DisplayWidth = (typeof DISPLAY_WIDTHS)[number]
 
-// A column on `line` (from 1), at `start` (absent: the first free tracks), `span`
-// tracks wide and `lines` lines tall (both 1 when absent).
-export const displayCellSchema = z.strictObject({
-    col: z.string(),
-    line: z.number().int(),
-    start: z.number().int().optional(),
-    span: z.number().int().optional(),
-    lines: z.number().int().optional(),
-    justify: z.enum(['start', 'center', 'end']).optional(),
-})
-export type DisplayCell = z.infer<typeof displayCellSchema>
-
 // A column fit length (core/server/reports/fit.go fitLength): a number of 1 to 4
 // digits, with decimals, in ch (the width of "0"), px or % (of the line).
 export const FIT_LENGTH = /^(\d{1,4}(?:\.\d+)?)(ch|px|%)$/
@@ -285,6 +273,29 @@ export function parseFitLength(s: string): FitLength | null {
 
 const fitLength = z.string().regex(FIT_LENGTH)
 const pxLength = z.string().regex(PX_LENGTH)
+
+// A column on `line` (from 1), at `start` (absent: the first free tracks), `span`
+// tracks wide and `lines` lines tall (both 1 when absent). `maxWidth` (px, the
+// text room as a column fit length) caps the column in this arrangement only
+// (table-lines.ts cappedMeasures), never under its least width. The cap limits
+// the tracks of the cell only (table-lines.ts extentOf): not tracks it shares with
+// an uncapped cell, not a cell alone on its line, and not the first part of a line
+// whose other parts are all capped (a row is always filled); a column with a %
+// width keeps its share. 1 to 4000 px, as fit.go fitUnitRange.
+const cellMaxWidth = pxLength.refine(s => {
+    const px = parseFitLength(s)?.value ?? 0
+    return px >= 1 && px <= 4000
+}, 'a length in px is 1 to 4000')
+export const displayCellSchema = z.strictObject({
+    col: z.string(),
+    line: z.number().int(),
+    start: z.number().int().optional(),
+    span: z.number().int().optional(),
+    lines: z.number().int().optional(),
+    justify: z.enum(['start', 'center', 'end']).optional(),
+    maxWidth: cellMaxWidth.optional(),
+})
+export type DisplayCell = z.infer<typeof displayCellSchema>
 
 // One column's fit, after CSS (design §3.2). Every column type takes every setting:
 // a figure keeps its whole value (column-measure.ts wholeMeasure holds width and

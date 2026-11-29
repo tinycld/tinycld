@@ -128,13 +128,19 @@ type DisplayLayout struct {
 
 // DisplayCell puts a column on Line (from 1), at Start (0 places it in the
 // first free tracks), Span tracks wide (1) and Lines lines tall (1).
+// MaxWidth (px, the text room like a column fit length) caps the column in
+// this layout only. The view caps the tracks of the cell only: not tracks it
+// shares with an uncapped cell, not a cell alone on its line, and not the first
+// part of a line whose other parts are all capped (a row is always filled); a
+// column with a % width keeps its share.
 type DisplayCell struct {
-	Col     string `json:"col"`
-	Line    int    `json:"line"`
-	Start   int    `json:"start,omitempty"`
-	Span    int    `json:"span,omitempty"`
-	Lines   int    `json:"lines,omitempty"`
-	Justify string `json:"justify,omitempty"`
+	Col      string `json:"col"`
+	Line     int    `json:"line"`
+	Start    int    `json:"start,omitempty"`
+	Span     int    `json:"span,omitempty"`
+	Lines    int    `json:"lines,omitempty"`
+	Justify  string `json:"justify,omitempty"`
+	MaxWidth string `json:"maxWidth,omitempty"`
 }
 
 // Detail shapes detail rows: Label is a formula on a detail row that labels

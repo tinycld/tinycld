@@ -655,6 +655,28 @@ describe('column fit (spec version 4)', () => {
         expect(withNote({ whiteSpace: 'nowrap', ...ANYWHERE })).toBeNull()
     })
 
+    it('reads a cell maxWidth in px on one arrangement, and refuses one not in px', () => {
+        const withCell = (cell: unknown) =>
+            parseSpec({
+                ...FEEDINGS,
+                display: {
+                    layouts: [
+                        { width: 'tablet', tracks: 2, cells: [cell] },
+                        { width: 'mobile', tracks: 1, cells: [{ col: 'note', line: 1 }] },
+                    ],
+                },
+            })
+        const capped = { col: 'note', line: 1, maxWidth: '93px' }
+        expect(withCell(capped)?.display?.layouts?.[0]?.cells[0]).toEqual(capped)
+        expect(withCell(capped)?.display?.layouts?.[1]?.cells[0]).toEqual({ col: 'note', line: 1 })
+        expect(withCell({ ...capped, maxWidth: '92.5px' })).not.toBeNull()
+        expect(withCell({ ...capped, maxWidth: '20ch' })).toBeNull()
+        expect(withCell({ ...capped, maxWidth: '50%' })).toBeNull()
+        expect(withCell({ ...capped, maxWidth: 'none' })).toBeNull()
+        expect(withCell({ ...capped, maxWidth: '93' })).toBeNull()
+        expect(withCell({ ...capped, maxWidth: 93 })).toBeNull()
+    })
+
     it('refuses overflowWrap on a column of one line, which never breaks a word', () => {
         const withNote = (note: unknown) =>
             parseSpec({ ...FEEDINGS, display: { columns: { note } } })

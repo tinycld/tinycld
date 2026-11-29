@@ -698,7 +698,7 @@ describe('a column that is blank above a group level', () => {
     })
 
     // A money column whose currency is a row cell (assemble.go currencyOfColumn:
-    // `<id>@currency`), as Books money columns come out: no fixed `currency`.
+    // `<id>@currency`), as a package's money columns come out: no fixed `currency`.
     const rowCost: ResultColumn = {
         id: 'cost',
         label: 'Cost',
