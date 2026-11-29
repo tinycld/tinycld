@@ -15,7 +15,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 // value that is itself a field error is that field, not the record's metadata.
 const isFieldError = (value: unknown) => isRecord(value) && typeof value.message === 'string'
 
-const flattenErrorValue =(value: unknown, keyPath: string): ErrorEntry[] => {
+const flattenErrorValue = (value: unknown, keyPath: string): ErrorEntry[] => {
     if (!value) return []
 
     if (Array.isArray(value)) {

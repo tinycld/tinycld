@@ -53,7 +53,9 @@ describe('FormErrorSummary', () => {
 
     it('shows the error of a field whose name is a key of a field error', () => {
         const { result } = renderHook(() => {
-            const form = useForm({ defaultValues: { mapping: { type: '', message: '', types: '' } } })
+            const form = useForm({
+                defaultValues: { mapping: { type: '', message: '', types: '' } },
+            })
             return { form, errors: form.formState.errors }
         })
         act(() => {
