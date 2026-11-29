@@ -2,6 +2,7 @@ import { CARET_ROOM, INDENT } from '../components/report-table-layout'
 import { shortDay } from './dates'
 import {
     cellDisplay,
+    cellShowsSomething,
     formatReportPercent,
     headingText,
     type NumberFormat,
@@ -242,8 +243,6 @@ function headingWidths(column: ResultColumn, format: NumberFormat): Widths {
     }
 }
 
-const hasValue = (value: unknown) => value !== undefined && value !== null
-
 // The widest shown value of a column, with its type's worst case when it has any
 // value; 0 when every cell is blank (D3: it is then as wide as its heading). A
 // column that is blank above a group level (blankAbove) always keeps its blank
@@ -272,10 +271,11 @@ function widestCell(column: ResultColumn, rows: readonly VisibleRow[], format: N
 }
 
 // A non-detail row spans the empty cells after its label (Task 6), so its label
-// sizes the label column only when the first other cell has a value.
+// sizes the label column only when the first other cell has a value (or shows its
+// blank text, cellShowsSomething, as oneLineLabelSpan reads it).
 function spansNothing(item: VisibleRow, others: readonly ResultColumn[]) {
     const [first] = others
-    return first !== undefined && hasValue(item.cells[first.id])
+    return first !== undefined && cellShowsSomething(item.cells, first.id)
 }
 
 const TYPED_LABELS: ReadonlySet<FieldType> = new Set(['date', 'datetime', 'number', 'money'])

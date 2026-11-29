@@ -148,6 +148,11 @@ export interface ResultRow {
     groupKey?: unknown[]
     expanded?: boolean
     canExpand?: boolean
+    /**
+     * Each column's cell by id, with its helper cells: `<id>@currency`, `<id>@label`,
+     * `<id>@tone`, and `<id>@blank`, the column's blank text (spec `blankText`) beside
+     * a NULL value of its own (format.ts cellDisplay shows it; the value stays NULL).
+     */
     cells: Record<string, CellValue>
     /**
      * Set when a group row's label (and its subtotal's), or a detail row's record

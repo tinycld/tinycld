@@ -24,6 +24,7 @@ import {
     formulaDraft,
     offersBlankAbove,
     offersDetailBlank,
+    showsBlankText,
     showsDetailLabel,
     showsHeading,
     showsHidden,
@@ -234,6 +235,12 @@ function ColumnRow({
                 columns={columns}
                 index={index}
                 isOffered={naturalIds.has(column.id)}
+            />
+            <BlankTextField
+                builder={builder}
+                columns={columns}
+                index={index}
+                numericIds={numericIds}
             />
             <LinkLabelField builder={builder} columns={columns} index={index} source={source} />
             <ColumnFormula builder={builder} columns={columns} index={index} />
@@ -589,6 +596,38 @@ function NaturalField({
             </View>
             <FieldError message={state.error?.message} testID={`${testID}-error`} />
         </View>
+    )
+}
+
+const BLANK_TEXT_LABEL = 'Text for a cell with no value'
+const BLANK_TEXT_HINT =
+    'Shown where the cell has no value (for example no linked record). The cell still sorts last.'
+
+/**
+ * "Text for a cell with no value" (spec `blankText`): the text a NULL cell shows
+ * (Go blankCell, format.ts cellDisplay). Not offered where blankTextRefusal refuses
+ * it (a write-in or hidden column, the pivot's cell column, a figure left blank on
+ * detail rows; binder.blankText and checkBlankTexts refuse it there too); set before
+ * the column became one, it stays in view with its refusal, so it can be cleared
+ * (showsBlankText).
+ */
+function BlankTextField({
+    builder,
+    columns,
+    index,
+    numericIds,
+}: Omit<ColumnPartProps, 'source'> & { numericIds: ReadonlySet<string> }) {
+    const pivot = useWatch({ control: builder.form.control, name: 'pivot' })
+    if (!showsBlankText({ columns, pivot }, index, numericIds)) return null
+    return (
+        <TextInput
+            name={`columns.${index}.blankText`}
+            control={builder.form.control}
+            label={BLANK_TEXT_LABEL}
+            hint={BLANK_TEXT_HINT}
+            placeholder="None"
+            testID={`report-builder-column-${index}-blank-text`}
+        />
     )
 }
 

@@ -662,6 +662,12 @@ func (rn *runner) group(t *tree, row map[string]any, n, depth int, section strin
 	if g.group.Label != nil || rn.c.groupTargets[n-1] != nil {
 		label = rn.groupLabel(row, rn.c.labels[n-1])
 	}
+	// The group of a NULL key is the group column's own NULL value: a column
+	// with a blank text names it with that text, in place of (none), and its
+	// subtotal "Total <text>". The key stays NULL.
+	if raw == nil && g.col.col.BlankText != nil {
+		label = rowLabel{text: *g.col.col.BlankText}
+	}
 	rn.groupWithLabel(t, row, n, depth, section, id, label, key, g.group.Subtotals, nil)
 }
 
@@ -808,6 +814,13 @@ func (rn *runner) groupWithLabel(t *tree, row map[string]any, n, depth int, sect
 		rn.rawGroups[id] = row
 	}
 	cells := rn.cells(row)
+	for _, cp := range p.cols {
+		// A group-only column's group cell is its own value (it names the
+		// group); any other column's group cell is a total.
+		if rn.c.groupOnly(cp) {
+			blankCell(cells, cp)
+		}
+	}
 	rn.drillCellsOf(row, n, cells)
 	rn.push(Row{
 		ID: id, Kind: KindGroup, Depth: depth, Level: n, Label: label.text, Section: section, GroupKey: key, Expanded: expanded, CanExpand: canOpen, Cells: cells,
@@ -899,8 +912,17 @@ func (rn *runner) detail(t *tree, row map[string]any, section string, depth int)
 	if lp := rn.c.detailLabel; lp != nil {
 		label, labelColumn = rn.groupLabel(row, *lp), repeatedColumn(rn.c.p.spec.Detail.Label)
 	}
+	cells := rn.detailCells(rn.cells(row))
+	for _, cp := range rn.c.p.cols {
+		// A child row column's cell on its parent row is no value of its own:
+		// its child rows show it (nestedRows).
+		if cp.nest == 0 {
+			blankCell(cells, cp)
+		}
+	}
+	label.text = blankLabelText(label.text, labelColumn, cells)
 	rn.push(Row{
-		ID: id, Kind: KindDetail, Depth: depth, Label: label.text, LabelColumn: labelColumn, Section: section, Cells: rn.detailCells(rn.cells(row)),
+		ID: id, Kind: KindDetail, Depth: depth, Label: label.text, LabelColumn: labelColumn, Section: section, Cells: cells,
 		LabelType: label.typ, LabelValue: label.value, LabelCurrency: label.currency, Open: rn.openOf(row),
 	}, row)
 	if len(t.nested) > 0 {
@@ -927,7 +949,8 @@ func (rn *runner) openOf(row map[string]any) string {
 }
 
 // detailCells is a detail row's cells without those of the columns blank on
-// detail rows (Column.Detail): their value, currency and record label.
+// detail rows (Column.Detail): their value, currency, record label, tone and
+// blank text.
 func (rn *runner) detailCells(cells map[string]any) map[string]any {
 	for _, cp := range rn.c.p.cols {
 		if cp.col.Detail != DetailBlank {
@@ -939,8 +962,34 @@ func (rn *runner) detailCells(cells map[string]any) map[string]any {
 		delete(cells, id+"@label")
 		delete(cells, id+"@labelCurrency")
 		delete(cells, id+"@tone")
+		delete(cells, id+"@blank")
 	}
 	return cells
+}
+
+// blankCell puts a column's blank text (Column.BlankText) in <id>@blank when
+// the row has the column's cell and its value is NULL. The value stays NULL.
+// The caller calls it only for a cell that is the column's own value: a
+// detail or child row's cell, or a group-only column's group row cell.
+func blankCell(cells map[string]any, cp *colPlan) {
+	if cp.col.BlankText == nil {
+		return
+	}
+	if v, ok := cells[cp.col.ID]; ok && v == nil {
+		cells[cp.col.ID+"@blank"] = *cp.col.BlankText
+	}
+}
+
+// blankLabelText is a detail row's label: the blank text of the column that
+// labels the row (Row.LabelColumn) when that cell has one, else label.
+func blankLabelText(label, labelColumn string, cells map[string]any) string {
+	if labelColumn == "" {
+		return label
+	}
+	if text, ok := cells[labelColumn+"@blank"].(string); ok {
+		return text
+	}
+	return label
 }
 
 // toneCell puts a column's tone (Column.Tone) in <id>@tone on a row where the

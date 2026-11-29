@@ -1815,6 +1815,89 @@ describe('a count sheet arrangement', () => {
     })
 })
 
+// spec.go Column.BlankText: a NULL cell with an `<id>@blank` text shows that text
+// (cellDisplay), so the row lines treat it as a cell that shows something: a
+// one-line label does not span over it, and a wrapped row keeps its line.
+describe('a NULL cell with a blank text in the row lines', () => {
+    const STOCK: ResultColumn[] = [
+        { id: 'item', label: 'Item', type: 'text' },
+        { id: 'bin', label: 'Bin', type: 'text' },
+        { id: 'in_bin', label: 'In bin', type: 'number' },
+    ]
+    // The phone arrangement: the bin column alone on line 2.
+    const PHONE_STOCK = {
+        width: 'mobile' as const,
+        tracks: 2,
+        cells: [
+            { col: 'item', line: 1, span: 2 },
+            { col: 'bin', line: 2, span: 2 },
+            { col: 'in_bin', line: 3, span: 2 },
+        ],
+    }
+    const layout = tableLines({
+        columns: STOCK,
+        width: 390,
+        layouts: [PHONE_STOCK],
+        // At 150 each the three columns (450) do not fit one 390 px line, so the rows wrap.
+        measures: uniform(STOCK, 150),
+    })
+    const item = (kind: ResultRow['kind'], cells: Record<string, CellValue>): VisibleRow => ({
+        row: { id: `${kind}:1`, kind, depth: 0, label: 'Widget', cells },
+        cells,
+        isToggle: kind === 'group',
+        isOpen: false,
+        isPending: false,
+    })
+    const columnsOf = (block: Block): string[] => {
+        if (block.kind === 'cell') return [block.col]
+        if (block.kind === 'stack') return block.parts.flatMap(columnsOf)
+        if (block.kind === 'side') return block.parts.flatMap(part => columnsOf(part.block))
+        return []
+    }
+    const binLine = { kind: 'cell', col: 'bin', justify: 'start' }
+
+    it('ends a one-line group row’s label span at a NULL cell that shows its blank text', () => {
+        const others = ['number', 'debit', 'credit']
+        const blank = { number: null, 'number@blank': 'No site', debit: 12 }
+        expect(oneLineLabelSpan(item('group', blank), others)).toBe(0)
+        // The same NULL cell with no text is empty, and the label spans it.
+        expect(oneLineLabelSpan(item('group', { number: null, debit: 12 }), others)).toBe(1)
+        // No cell has a value or a text: the label spans every column.
+        expect(oneLineLabelSpan(item('subtotal', { number: null }), others)).toBe(3)
+    })
+
+    it('keeps a detail row’s line that holds only a NULL cell with a blank text', () => {
+        if (layout.kind !== 'blocks' || layout.root.kind !== 'stack')
+            throw new Error('expected lines')
+        expect(layout.root.parts).toHaveLength(3)
+        expect(layout.root.parts[1]).toEqual(binLine)
+        const blank = { item: 'Widget', bin: null, 'bin@blank': 'No bin', in_bin: 8 }
+        expect(rowLayout(item('detail', blank), layout, 'item', 0)).toBe(layout)
+        // With no text the line has nothing to show, and goes.
+        const plain = rowLayout(
+            item('detail', { item: 'Widget', bin: null, in_bin: 8 }),
+            layout,
+            'item',
+            0
+        )
+        if (plain.kind !== 'blocks' || plain.root.kind !== 'stack')
+            throw new Error('expected lines')
+        expect(plain.root.parts).toHaveLength(2)
+        expect(columnsOf(plain.root)).not.toContain('bin')
+    })
+
+    it('keeps a wrapped group row’s NULL cell that shows its blank text', () => {
+        const blank = { bin: null, 'bin@blank': 'No site', in_bin: 8 }
+        const row = rowLayout(item('group', blank), layout, 'item', 0)
+        if (row.kind !== 'blocks') throw new Error('expected blocks')
+        expect(columnsOf(row.root)).toEqual(['item', 'bin', 'in_bin'])
+        // With no text the group row draws only the columns it has a value in.
+        const plain = rowLayout(item('group', { bin: null, in_bin: 8 }), layout, 'item', 0)
+        if (plain.kind !== 'blocks') throw new Error('expected blocks')
+        expect(columnsOf(plain.root)).not.toContain('bin')
+    })
+})
+
 // A cell maxWidth caps a column in one arrangement only (a long text column is
 // held on the tablet line 1, and keeps its whole value on one line and on the
 // phone). Like a column fit length it is the text room: the cell adds its padding.

@@ -543,6 +543,37 @@ func Register(_ core.App) error {
 			"display": {"oneLine": {"minWidth": "600px"}}
 		}`),
 	})
+	// A published report with a blank text on a natural column
+	// (tests/e2e/reports-tone-writein.spec.ts): Bin is the customer for a sale
+	// with a quantity, and NULL (shown "No bin") for a sale of quantity 0. A
+	// sort from the Bin heading goes in natural order ("A-2" before "A-10"), the
+	// "No bin" rows last in either direction. Its own sort is by amount. Its
+	// mobile layout puts Bin alone on line 2, so a phone row's Bin line holds only
+	// the blank text cell.
+	reports.RegisterShipped(reports.Shipped{
+		Key: "salesstub.blank_bin", Title: "Stub blank bin", Revision: 1,
+		Description: "Each sale with its bin, or No bin.",
+		Spec: json.RawMessage(`{
+			"version": 4,
+			"source": "salesstub.sales",
+			"params": [
+				{"id": "period", "type": "dateRange", "label": "Period", "default": {"preset": "thisCalendarYear"}}
+			],
+			"columns": [
+				{"id": "customer", "label": "Customer", "path": [{"field": "customer"}]},
+				{"id": "bin", "label": "Bin", "natural": true, "blankText": "No bin",
+				 "formula": {"op": "if", "args": [
+					{"op": "gt", "args": [{"path": [{"field": "quantity"}]}, {"value": 0}]},
+					{"path": [{"field": "customer"}]}, {"value": null}]}},
+				{"id": "amount", "label": "Amount", "path": [{"field": "amount"}]}
+			],
+			"filter": {"op": "between", "args": [{"path": [{"field": "day"}]}, {"param": "period"}]},
+			"sort": [{"col": "amount"}],
+			"display": {"oneLine": {"minWidth": "600px"}, "layouts": [{"width": "mobile", "tracks": 2, "cells": [
+				{"col": "customer", "line": 1, "span": 2}, {"col": "bin", "line": 2, "span": 2},
+				{"col": "amount", "line": 3, "span": 2}]}]}
+		}`),
+	})
 	// A published report whose Team column is capped by a cell maxWidth in the
 	// tablet arrangement only (tests/e2e/reports-column-fit.spec.ts): one line from
 	// 1200 px, the desktop arrangement from 900 px and the phone arrangement place

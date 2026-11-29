@@ -186,6 +186,28 @@ function linkDisplay(
     return { ...cellDisplay(labelColumn, row, label, format), align: 'left' }
 }
 
+// The column's blank text (spec `blankText`) that a NULL cell shows in place of
+// nothing (or of (none) for a link): the row's `<id>@blank` cell, which the engine
+// sends only beside a NULL value of the column's own (Go blankCell). The value stays
+// NULL. Go export_format.go blankTextOf is the same rule for the exports.
+function blankTextOf(column: ResultColumn, row: ResultRow, value: CellValue): string | undefined {
+    if (value !== null) return undefined
+    const text = row.cells[`${column.id}@blank`]
+    return typeof text === 'string' ? text : undefined
+}
+
+/**
+ * True when the row's cell of column `id` shows something: a value, or a NULL value
+ * with the column's blank text beside it (`<id>@blank`, blankTextOf). The row lines
+ * (table-lines.ts rowLayout, oneLineLabelSpan) and the label measure
+ * (column-measure.ts spansNothing) keep such a cell, so the text is drawn.
+ */
+export function cellShowsSomething(cells: Readonly<Record<string, CellValue>>, id: string) {
+    const value = cells[id]
+    if (value !== undefined && value !== null) return true
+    return value === null && typeof cells[`${id}@blank`] === 'string'
+}
+
 export function cellDisplay(
     column: ResultColumn,
     row: ResultRow,
@@ -195,6 +217,8 @@ export function cellDisplay(
     const type = cellType(column, row)
     const align = RIGHT_TYPES.includes(type) ? 'right' : 'left'
     if (value === undefined) return plainDisplay('', align)
+    const blankText = blankTextOf(column, row, value)
+    if (blankText !== undefined) return plainDisplay(blankText, align)
     if (column.labelCell && type === 'relation') {
         return linkDisplay(column, column.labelCell, row, value, format)
     }

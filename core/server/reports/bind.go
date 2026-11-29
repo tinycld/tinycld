@@ -410,6 +410,7 @@ func (b *binder) columns(p *plan) {
 		}
 		b.showWhen(p.spec, i)
 		b.toneOf(p.spec, i)
+		b.blankText(p.spec, i)
 		if c.WriteIn {
 			// A write-in column has no value to read: it compiles as a blank
 			// number (writeInFormula), on a copy, so the spec stays as given.

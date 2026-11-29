@@ -29,12 +29,17 @@ import {
  * The stub's published "Stub natural order" (register.go.txt `salesstub.natural_order`)
  * has a natural column (`customer`, `natural: true`) and a natural option list (the
  * `teams` param, `optionsFrom.natural: true`); its own sort is by amount.
+ * The stub's published "Stub blank bin" (register.go.txt `salesstub.blank_bin`) has a
+ * natural column `bin` with the blank text "No bin": the customer for a sale with a
+ * quantity, NULL for a sale of quantity 0; its own sort is by amount; a mobile layout
+ * of 2 tracks: customer on line 1, bin alone on line 2, amount on line 3.
  * The stub has no seed: each test adds its own team and sales through the stub's
  * screen, on days of March 2041, which no other spec uses.
  */
 
 const TITLE = 'Stub stock count'
 const NATURAL_TITLE = 'Stub natural order'
+const BLANK_TITLE = 'Stub blank bin'
 const FROM = '2041-03-01'
 const TO = '2041-03-31'
 const DESKTOP = { width: 1280, height: 900 }
@@ -44,7 +49,7 @@ const PHONE = { width: 390, height: 844 }
 async function seedSales(
     page: Page,
     prefix: string,
-    sales: { customer: string; amount: number }[]
+    sales: { customer: string; amount: number; quantity?: number }[]
 ) {
     await login(page)
     await openReportStub(page)
@@ -239,6 +244,88 @@ test.describe('reports: report tone, count view and natural order', () => {
         await expect(page.getByTestId('report-updating')).toHaveCount(0)
         await expect
             .poll(async () => (await yOf(rowOf(page, two))) < (await yOf(rowOf(page, ten))))
+            .toBe(true)
+    })
+
+    // Each heading press copies the press of the test above: wait for the sorted run,
+    // the URL's sort, then the end of "Updating…", before the rows are read.
+    test('a blank bin shows its text and stays last after a heading sort in each direction', async ({
+        page,
+    }) => {
+        const stem = uniqueName('Blank')
+        const ten = `${stem} A-10`
+        const two = `${stem} A-2`
+        const none = `${stem} none`
+        // The report's own sort (amount) puts the blank row first.
+        await seedSales(page, 'Blank', [
+            { customer: none, amount: 100, quantity: 0 },
+            { customer: ten, amount: 200, quantity: 1 },
+            { customer: two, amount: 300, quantity: 1 },
+        ])
+        await openOnPeriod(page, two, BLANK_TITLE)
+        await expect(await cellOf(page, 'bin', none)).toHaveText('No bin')
+        await expect(await cellOf(page, 'bin', ten)).toHaveText(ten)
+        await expect
+            .poll(async () => (await yOf(rowOf(page, none))) < (await yOf(rowOf(page, ten))))
+            .toBe(true)
+
+        const pressBin = async (dir: 'asc' | 'desc') => {
+            const sorted = page.waitForResponse(response => {
+                if (!response.url().includes('/api/reports/run')) return false
+                const key = response.request().postDataJSON()?.options?.sort?.[0]
+                return key?.col === 'bin' && (key.dir === 'desc') === (dir === 'desc')
+            })
+            await page.getByTestId('report-sort-bin').click()
+            expect((await sorted).status(), `the run sorted by the bin, ${dir}`).toBe(200)
+            await expect.poll(() => new URL(page.url()).searchParams.get('s')).toBe(`bin:${dir}`)
+            await expect(page.getByTestId('report-updating')).toHaveCount(0)
+        }
+
+        await pressBin('asc')
+        await expect
+            .poll(async () => {
+                const [a2, a10, blank] = await Promise.all(
+                    [two, ten, none].map(c => yOf(rowOf(page, c)))
+                )
+                return a2 < a10 && a10 < blank
+            }, 'A-2, then A-10, then No bin')
+            .toBe(true)
+        await expect(await cellOf(page, 'bin', none)).toHaveText('No bin')
+
+        await pressBin('desc')
+        await expect
+            .poll(async () => {
+                const [a10, a2, blank] = await Promise.all(
+                    [ten, two, none].map(c => yOf(rowOf(page, c)))
+                )
+                return a10 < a2 && a2 < blank
+            }, 'A-10, then A-2, then No bin')
+            .toBe(true)
+        await expect(await cellOf(page, 'bin', none)).toHaveText('No bin')
+
+        // On a phone the stub's mobile layout puts Bin alone on line 2 (the wrapped row
+        // lines, a different code path): the blank row keeps that line and its text, and
+        // stays last. A resize changes no param, so no run starts.
+        await page.setViewportSize(PHONE)
+        await expect(page.getByTestId('report-heading-bin')).toBeVisible()
+        await expect
+            .poll(async () => {
+                const [a10, a2, blank] = await Promise.all(
+                    [ten, two, none].map(c => yOf(rowOf(page, c)))
+                )
+                return a10 < a2 && a2 < blank
+            }, 'on a phone: A-10, then A-2, then No bin')
+            .toBe(true)
+        await expect(await cellOf(page, 'bin', two)).toHaveText(two)
+        const blankBin = await cellOf(page, 'bin', none)
+        await expect(blankBin).toHaveText('No bin')
+        // The text sits on its own line, under the row's label.
+        await expect
+            .poll(
+                async () =>
+                    (await yOf(blankBin)) >=
+                    (await bottomOf(rowOf(page, none).getByText(none, { exact: true }))) - 1
+            )
             .toBe(true)
     })
 

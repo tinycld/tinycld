@@ -8,7 +8,7 @@ import {
     measureColumns,
     type RowLevels,
 } from './column-measure'
-import { DEFAULT_DISPLAY, isRightAligned } from './format'
+import { cellShowsSomething, DEFAULT_DISPLAY, isRightAligned } from './format'
 import type { VisibleRow } from './rows'
 import {
     type DisplayCell,
@@ -17,7 +17,7 @@ import {
     type DisplayWidth,
     parseFitLength,
 } from './spec'
-import type { CellValue, ResultColumn } from './types'
+import type { ResultColumn } from './types'
 
 export { FLAT_LEVELS, isFigureColumn, type RowLevels, rowLevelsOf } from './column-measure'
 
@@ -812,7 +812,6 @@ export function tableLines(input: FitTableInput): LineLayout {
     return fitTable(input).layout
 }
 
-const hasValue = (value: CellValue | undefined) => value !== undefined && value !== null
 const LINE_GAP: Block = { kind: 'gap', lines: 1 }
 
 function hasCell(block: Block): boolean {
@@ -899,7 +898,8 @@ function labelOntoFigures(root: Block, labelId: string, need: number, indent: nu
     return rest.length === 0 ? line : stackOf([line, ...rest])
 }
 
-// A detail row's lines without each line whose cells all have no value and that
+// A detail row's lines without each line whose cells all show nothing (no value and
+// no blank text) and that
 // holds neither the label nor a write-in column; the lines it keeps are unchanged, so a field keeps its
 // track. The same layout when no line goes.
 function detailLines(
@@ -919,7 +919,8 @@ function detailLines(
  * subtotal, total, computed) draws only the columns it has a value in, so a phone
  * opening row is its label line, then its figures line (R14); a detail row drops
  * only a line with no value in any of its cells, so a field sits at the same place on each
- * line it keeps.
+ * line it keeps. A NULL cell that shows its column's blank text counts as a value
+ * (cellShowsSomething).
  */
 export function rowLayout(
     item: VisibleRow,
@@ -937,7 +938,8 @@ export function rowLayout(
             ...(layout.lines ? { lines: layout.lines } : {}),
             ...(layout.breakWords ? { breakWords: layout.breakWords } : {}),
         }
-    const keeps = (col: string) => col === labelId || hasValue(item.cells[col])
+    // A NULL cell with its column's blank text shows that text, so it stays.
+    const keeps = (col: string) => col === labelId || cellShowsSomething(item.cells, col)
     // A write-in cell is blank on purpose: its line is the place to write in.
     const keepsDetail = (col: string) => keeps(col) || layout.writeIn?.[col] === true
     if (item.row.kind === 'detail') return detailLines(layout, keepsDetail)
@@ -949,12 +951,13 @@ export function rowLayout(
 /**
  * How many columns after the label a row's label spans on one line: a non-detail
  * row (group, opening, subtotal, computed, total) spans its empty cells up to its
- * first value, every column when it has none; a detail row spans none, so its label
+ * first value (or blank text, cellShowsSomething), every column when it has none; a
+ * detail row spans none, so its label
  * ends in "…" at the label column's width and every cell keeps its column.
  */
 export function oneLineLabelSpan(item: VisibleRow, columnIds: readonly string[]): number {
     if (item.row.kind === 'detail') return 0
-    const first = columnIds.findIndex(id => hasValue(item.cells[id]))
+    const first = columnIds.findIndex(id => cellShowsSomething(item.cells, id))
     return first === -1 ? columnIds.length : first
 }
 

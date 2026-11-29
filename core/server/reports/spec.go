@@ -63,6 +63,42 @@ func (b *binder) emptyText(spec *Spec) {
 	}
 }
 
+// maxBlankTextLen is the most characters (code points) of a column's blank
+// text (Column.BlankText); the client's specColumnSchema and builderSchema
+// have the same bound and the same ends rule.
+const maxBlankTextLen = 40
+
+// blankText refuses a column's blank text (Column.BlankText) that is empty or
+// only spaces, has a space at either end or is longer than maxBlankTextLen
+// code points, and a blank text on a column whose NULL cell never shows it: a
+// write-in column (its NULL cell is the space the reader writes on, and a
+// text would fill it), a hidden column (it has no cell) and a pivot's cell
+// column (its cells are the pivot's columns). A column blank on
+// detail rows that is not group-only (a figure, with total cells only) is
+// refused where its group cell's type is known (compiler.checkBlankTexts).
+func (b *binder) blankText(spec *Spec, i int) {
+	c := &spec.Columns[i]
+	if c.BlankText == nil {
+		return
+	}
+	at := fmt.Sprintf("columns.%d.blankText", i)
+	text := *c.BlankText
+	switch {
+	case strings.TrimFunc(text, isTrimmedSpace) == "":
+		b.bad(at, "a blank text is not empty")
+	case strings.TrimFunc(text, isTrimmedSpace) != text:
+		b.bad(at, "a blank text has no space at its start or end")
+	case characters(text) > maxBlankTextLen:
+		b.bad(at, fmt.Sprintf("a blank text has at most %d characters", maxBlankTextLen))
+	case c.WriteIn:
+		b.bad(at, "a write-in column has no blank text")
+	case c.Hidden:
+		b.bad(at, "a hidden column has no blank text")
+	case spec.Pivot != nil && spec.Pivot.Cell == c.ID:
+		b.bad(at, "a pivot's cell column shows as the pivot's columns, so it has no blank text")
+	}
+}
+
 // isTrimmedSpace is a character that JavaScript's String.prototype.trim
 // removes, so the client's schema and this check refuse the same texts: Go's
 // white space with U+FEFF, without U+0085, which trim keeps.
@@ -320,6 +356,20 @@ type Column struct {
 	// only. The spec's own sort is not changed: it sorts by a natural()
 	// formula.
 	Natural bool `json:"natural,omitempty"`
+	// BlankText is the text a cell of the column shows where the column's own
+	// value is NULL: a detail row's cell (a child row's too), and the group
+	// row cell of a group-only column (its value names the group). The run
+	// keeps the NULL value in <id> and sends the text in <id>@blank
+	// (blankCell, assemble.go); the value, the sort key and the page cursor stay
+	// NULL, so a NULL sorts last as without it. When the column labels a
+	// detail row, the row's label is the text. A group by the column labels
+	// the group of its NULL key with the text in place of (none), and that
+	// group's subtotal "Total <text>"; the group key stays NULL (group,
+	// assemble.go). A subtotal, total, computed or
+	// opening row, and a group row's total, never show it. An empty text ("")
+	// is not a NULL value and shows as it is. A pointer, so that "" is told
+	// apart from no field and refused (binder.blankText).
+	BlankText *string `json:"blankText,omitempty"`
 }
 
 // ColumnTone is a column's tone: Tone on the rows where When holds.

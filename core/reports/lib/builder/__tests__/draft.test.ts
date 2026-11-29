@@ -1242,6 +1242,160 @@ describe('a no-op save keeps what the spec says', () => {
         expect(off.columns[1]).toEqual(spec.columns[1])
     })
 
+    // spec.go Column.BlankText: a saved or copied report keeps the text a NULL cell shows.
+    it('keeps a column’s blank text, as the spec says it', () => {
+        const spec: ReportSpec = {
+            version: CURRENT_SPEC_VERSION,
+            source: SALES_KEY,
+            columns: [
+                { id: 'customer', label: 'Customer', path: [{ field: 'customer' }] },
+                {
+                    id: 'team',
+                    label: 'Team › Name',
+                    path: [{ link: 'team' }, { field: 'name' }],
+                    natural: true,
+                    blankText: 'No team',
+                },
+            ],
+        }
+        expect(specColumnSchema.safeParse(spec.columns[1]).success).toBe(true)
+        const draft = draftFromSpec(spec, META, CATALOG)
+        expect(draft.columns[1]?.blankText).toBe('No team')
+        expect(draft.columns[0]?.blankText).toBeFalsy()
+        const copy = specFromDraft({ ...draft, title: 'Sales copy' }, CATALOG)
+        expect(copy).toEqual(spec)
+        expect(JSON.stringify(copy)).toBe(JSON.stringify(spec))
+    })
+
+    // The column settings' blank text control sets the draft's text; emptied, a save
+    // writes none.
+    it('saves the blank text a column edit sets, and none when it is emptied', () => {
+        const spec: ReportSpec = {
+            version: CURRENT_SPEC_VERSION,
+            source: SALES_KEY,
+            columns: [
+                { id: 'customer', label: 'Customer', path: [{ field: 'customer' }] },
+                { id: 'team', label: 'Team › Name', path: [{ link: 'team' }, { field: 'name' }] },
+            ],
+        }
+        const draft = draftFromSpec(spec, META, CATALOG)
+        const [customer, team] = draft.columns
+        if (!customer || !team) throw new Error('expected two columns')
+        const on = specFromDraft(
+            { ...draft, columns: [customer, { ...team, blankText: 'No team' }] },
+            CATALOG
+        )
+        expect(on.columns[1]).toEqual({ ...spec.columns[1], blankText: 'No team' })
+        const off = specFromDraft(
+            { ...draft, columns: [customer, { ...team, blankText: '' }] },
+            CATALOG
+        )
+        expect(off.columns[1]).toEqual(spec.columns[1])
+    })
+
+    // check.go: the builder refuses the blank texts the engine refuses, at the column's
+    // blankText.
+    it('refuses a blank text with a space at an end or of more than 40 characters', () => {
+        const spec: ReportSpec = {
+            version: CURRENT_SPEC_VERSION,
+            source: SALES_KEY,
+            columns: [
+                { id: 'customer', label: 'Customer', path: [{ field: 'customer' }] },
+                { id: 'team', label: 'Team › Name', path: [{ link: 'team' }, { field: 'name' }] },
+            ],
+        }
+        const draft = draftFromSpec(spec, META, CATALOG)
+        const [customer, team] = draft.columns
+        if (!customer || !team) throw new Error('expected two columns')
+        const schema = builderSchema(CATALOG)
+        const pathsOf = (blankText: string) => {
+            const parsed = schema.safeParse({
+                ...draft,
+                columns: [customer, { ...team, blankText }],
+            })
+            return parsed.success ? [] : parsed.error.issues.map(issue => issue.path.join('.'))
+        }
+        expect(pathsOf('No team')).toEqual([])
+        expect(pathsOf('x'.repeat(40))).toEqual([])
+        expect(pathsOf(' No team')).toEqual(['columns.1.blankText'])
+        expect(pathsOf('No team ')).toEqual(['columns.1.blankText'])
+        expect(pathsOf('x'.repeat(41))).toEqual(['columns.1.blankText'])
+    })
+
+    // spec.go binder.blankText and run.go checkBlankTexts: the builder refuses, at the
+    // column's blankText and with the engine's words, a blank text on the pivot's cell
+    // column and on a figure left blank on opened rows; a group-only column keeps it.
+    const blankTextIssuesOf = (spec: ReportSpec) =>
+        draftIssues(draftFromSpec(spec, META, CATALOG), CATALOG)
+            .filter(issue => issue.path.at(-1) === 'blankText')
+            .map(issue => ({ path: issue.path.join('.'), message: issue.message }))
+
+    it('refuses a blank text on a pivot’s cell column', () => {
+        const spec: ReportSpec = {
+            version: CURRENT_SPEC_VERSION,
+            source: SALES_KEY,
+            columns: [
+                { id: 'status', label: 'Status', path: [{ field: 'status' }] },
+                {
+                    id: 'amount',
+                    label: 'Amount',
+                    path: [{ field: 'amount' }],
+                    aggregate: 'sum',
+                    blankText: 'None',
+                },
+            ],
+            groups: [{ id: 'byStatus', col: 'status' }],
+            pivot: { path: [{ field: 'day' }], bucket: 'month', cell: 'amount' },
+        }
+        expect(blankTextIssuesOf(spec)).toEqual([
+            {
+                path: 'columns.1.blankText',
+                message:
+                    "A pivot's cell column shows as the pivot's columns, so it has no blank text",
+            },
+        ])
+        // Not the pivot's cell column: the same blank text is kept.
+        expect(blankTextIssuesOf({ ...spec, pivot: undefined })).toEqual([])
+    })
+
+    it('refuses a blank text on a figure left blank on opened rows, not on a group-only column', () => {
+        const spec: ReportSpec = {
+            version: CURRENT_SPEC_VERSION,
+            source: SALES_KEY,
+            columns: [
+                { id: 'status', label: 'Status', path: [{ field: 'status' }] },
+                {
+                    id: 'amount',
+                    label: 'Amount',
+                    path: [{ field: 'amount' }],
+                    aggregate: 'sum',
+                    detail: 'blank',
+                    blankText: 'None',
+                },
+                {
+                    id: 'team',
+                    label: 'Team › Name',
+                    path: [{ link: 'team' }, { field: 'name' }],
+                    detail: 'blank',
+                    blankText: 'No team',
+                },
+            ],
+            groups: [{ id: 'byStatus', col: 'status' }],
+        }
+        expect(blankTextIssuesOf(spec)).toEqual([
+            {
+                path: 'columns.1.blankText',
+                message:
+                    'A column blank on detail rows has a blank text only when it names the group',
+            },
+        ])
+        // Shown on opened rows, the figure's NULL cell shows its blank text.
+        const [status, amount, team] = spec.columns
+        if (!status || !amount || !team) throw new Error('expected three columns')
+        const shown = { ...amount, detail: undefined }
+        expect(blankTextIssuesOf({ ...spec, columns: [status, shown, team] })).toEqual([])
+    })
+
     it('keeps defaults the spec spells out', () => {
         const spec: ReportSpec = {
             version: CURRENT_SPEC_VERSION,

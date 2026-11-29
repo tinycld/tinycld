@@ -144,8 +144,10 @@ func (rn *runner) nestedRows(t *tree, level int, parentKey any, parentID, sectio
 				cells[cp.col.ID+"@currency"] = row[cur.key]
 			}
 			rn.labelCell(cells, cp, row)
+			blankCell(cells, cp)
 		}
 		label := rn.firstLabel(cols, row)
+		label.text = blankLabelText(label.text, cols[0].col.ID, cells)
 		rn.push(Row{
 			ID: id, Kind: KindDetail, Depth: depth, Label: label.text, LabelColumn: cols[0].col.ID, Section: section, Parent: parentID, Cells: rn.detailCells(cells),
 			LabelType: label.typ, LabelValue: label.value, LabelCurrency: label.currency,

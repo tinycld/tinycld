@@ -167,6 +167,23 @@ export const specColumnToneSchema = z.strictObject({
 })
 export type SpecColumnTone = z.infer<typeof specColumnToneSchema>
 
+/** The most characters (code points) of a column's blank text: Go `maxBlankTextLen`. */
+export const MAX_BLANK_TEXT = 40
+
+/**
+ * A column's blank text with no space at either end and at most MAX_BLANK_TEXT code
+ * points, as Go binder.blankText (server/reports/spec.go) checks it. The spec's schema
+ * adds that it is not empty; the builder's draft keeps '' for "none".
+ */
+export const blankTextBoundsSchema = z
+    .string()
+    .refine(text => text.trim() === text, {
+        message: 'A blank text has no space at its start or end',
+    })
+    .refine(text => [...text].length <= MAX_BLANK_TEXT, {
+        message: `A blank text has at most ${MAX_BLANK_TEXT} characters`,
+    })
+
 export const specColumnSchema = z.strictObject({
     id: z.string(),
     label: z.string().optional(),
@@ -210,6 +227,10 @@ export const specColumnSchema = z.strictObject({
     // A text column only: a heading or Sort chip sort on it orders by the natural key
     // of the shown text ("A-2" before "A-10"); blanks sort as without it.
     natural: z.boolean().optional(),
+    // The text a NULL cell of the column shows (spec.go Column.BlankText): the engine
+    // keeps the NULL value, and sorts it as NULL, and sends the text in `<id>@blank`
+    // (format.ts cellDisplay shows it). Not empty; see blankTextBoundsSchema.
+    blankText: blankTextBoundsSchema.pipe(z.string().min(1)).optional(),
 })
 export type SpecColumn = z.infer<typeof specColumnSchema>
 

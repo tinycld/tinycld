@@ -466,10 +466,24 @@ func blankLinkText(row Row, value any) string {
 	return blankLinkLabel
 }
 
+// blankTextOf (cellDisplay's blank text, format.ts) is the column's blank text
+// (Column.BlankText) a NULL cell shows: the row's <id>@blank cell, which the
+// run sends only beside a NULL value of the column's own (blankCell).
+func blankTextOf(col ResultColumn, row Row, value any) (string, bool) {
+	if value != nil {
+		return "", false
+	}
+	text, ok := row.Cells[col.ID+"@blank"].(string)
+	return text, ok
+}
+
 // CellText is cellDisplay (format.ts), a date-time through formatDateTime
 // in the reader's zone and hour cycle. A nil value is the cell's null; a
 // writer does not ask for a cell the row does not have.
 func (f *exportFormatter) CellText(col ResultColumn, row Row, value any) cellText {
+	if text, ok := blankTextOf(col, row, value); ok {
+		return cellText{Text: text}
+	}
 	t := cellType(col, row)
 	if col.LabelCell != "" && t == Relation {
 		label := row.Cells[col.LabelCell]
@@ -1003,6 +1017,9 @@ func plainNumber(n float64) string {
 // Excel writer. A text comes back unchanged: the CSV's formula guard is the
 // CSV writer's (csvGuard). A nil value is an empty text.
 func (f *exportFormatter) RawCell(col ResultColumn, row Row, value any) rawCell {
+	if text, ok := blankTextOf(col, row, value); ok {
+		return rawCell{Text: text, Kind: rawText}
+	}
 	t := cellType(col, row)
 	if col.LabelCell != "" && t == Relation {
 		label := row.Cells[col.LabelCell]

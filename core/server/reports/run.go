@@ -1509,7 +1509,23 @@ func (c *compiler) compileLevels(s *stmt, r *rowsCTE, expand *expansion, pivot [
 			compiled(n)
 		}
 	}
+	if err := c.checkBlankTexts(); err != nil {
+		return nil, err
+	}
 	return levels, nil
+}
+
+// checkBlankTexts refuses Column.BlankText on a column blank on detail rows
+// that is not group-only (a figure): it has only total cells, which never
+// show the text (blankCell). It runs once the level types, which
+// groupOnly reads, are known.
+func (c *compiler) checkBlankTexts() error {
+	for _, cp := range c.p.cols {
+		if cp.col.BlankText != nil && cp.col.Detail == DetailBlank && !c.groupOnly(cp) {
+			return invalid(cp.at+".blankText", "a column blank on detail rows has a blank text only when it names the group")
+		}
+	}
+	return nil
 }
 
 // unreadCells are the helper cells no leg of a statement over levels and the

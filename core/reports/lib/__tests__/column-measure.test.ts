@@ -170,6 +170,22 @@ describe('measureColumns', () => {
         expect(measure([closed]).account.natural).toBe(labelNeed(closed, DEFAULT_DISPLAY))
     })
 
+    // spec.go Column.BlankText: a NULL cell with its `<id>@blank` text shows the text,
+    // so the label does not span it, and the row sizes the label column.
+    it('counts a non-detail row whose first other cell shows its blank text: it spans nothing', () => {
+        const blank = item(
+            'group',
+            '1000 Business Checking',
+            { number: null, 'number@blank': 'No number' },
+            { depth: 0 },
+            true
+        )
+        expect(measure([blank]).account.natural).toBe(labelNeed(blank, DEFAULT_DISPLAY))
+        // With no text the cell is empty: the label spans it and does not size the column.
+        const plain = item('group', '1000 Business Checking', { number: null }, { depth: 0 }, true)
+        expect(measure([plain]).account.natural).toBeLessThan(labelNeed(plain, DEFAULT_DISPLAY))
+    })
+
     it('lets a text label narrow to its chrome and eight characters', () => {
         const text = item('detail', 'Harbor Lane Design LLC, Accounts receivable', {})
         const m = measure([text])
