@@ -60,7 +60,7 @@
         "ios": {
             "bundleIdentifier": "org.tinycld.app",
             "supportsTablet": true,
-            "associatedDomains": ["applinks:tinycld.org"],
+            "associatedDomains": ["applinks:demo.tinycld.org"],
             "infoPlist": {
                 "ITSAppUsesNonExemptEncryption": false,
                 "NSPhotoLibraryAddUsageDescription": "Allow TinyCld to save downloaded images to your Photos library."
@@ -75,7 +75,7 @@
                     "data": [
                         {
                             "scheme": "https",
-                            "host": "tinycld.org",
+                            "host": "demo.tinycld.org",
                             "pathPrefix": "/demo"
                         }
                     ],

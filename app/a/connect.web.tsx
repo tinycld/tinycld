@@ -18,7 +18,7 @@ import { ChevronDown, Globe, Server } from 'lucide-react-native'
 import { useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 
-const FALLBACK_DEFAULT_SERVER = 'https://tinycld.org'
+const FALLBACK_DEFAULT_SERVER = 'https://demo.tinycld.org'
 
 const urlSchema = z.object({
     url: z.string().trim().min(1, 'Enter a server address.'),
@@ -33,7 +33,7 @@ export default function ConnectWeb() {
     const config = getCoreConfigOptional()
     const brandName = config?.brandName ?? 'TinyCld'
     const defaultServer = config?.defaultServer ?? FALLBACK_DEFAULT_SERVER
-    const defaultServerLabel = hostLabel(defaultServer) ?? 'tinycld.org'
+    const defaultServerLabel = hostLabel(defaultServer) ?? 'demo.tinycld.org'
 
     // In add mode the address field is the whole point, so it starts open.
     const [expanded, setExpanded] = useState(isAddMode)

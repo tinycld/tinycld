@@ -1,0 +1,12 @@
+[
+    {
+        "relation": ["delegate_permission/common.handle_all_urls"],
+        "target": {
+            "namespace": "android_app",
+            "package_name": "org.tinycld.app",
+            "sha256_cert_fingerprints": [
+                "FB:B4:BE:F4:A9:F2:9B:99:2B:5E:DC:6D:10:F3:5A:1B:E6:1D:0F:6E:0C:A2:F3:C8:D2:95:6A:AE:50:95:39:95"
+            ]
+        }
+    }
+]
