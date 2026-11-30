@@ -61,11 +61,11 @@ Copy this verbatim into App Store Connect → App Review Information → Notes w
     app to their own PocketBase server. For review, we provide a hosted demo
     server and a pre-seeded demo account:
 
-        Demo server URL: https://tinycld.org
+        Demo server URL: https://demo.tinycld.org
         Username:        appreview
         Password:        <FILL IN FROM 1PASSWORD>
 
-    On the first screen, tap "Use tinycld.org" to connect to the demo
+    On the first screen, tap "Use demo.tinycld.org" to connect to the demo
     server, then sign in with the credentials above. The demo account is
     reseeded nightly, so Mail, Calendar, Contacts, and Drive are always
     populated.

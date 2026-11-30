@@ -87,7 +87,7 @@ in 1Password, entry "App Review demo password"). Provide these instructions verb
     All functionality requires sign-in. TinyCld is self-hosted: users normally connect the app
     to their own PocketBase server. For review, use the hosted demo server and pre-seeded account:
 
-        Demo server URL: https://tinycld.org
+        Demo server URL: https://demo.tinycld.org
         Username:        appreview
         Password:        <FILL IN FROM 1PASSWORD>
 
@@ -193,8 +193,8 @@ Build a `preview` APK for device testing (an AAB can't be `adb install`ed direct
 - Settings → Servers → Disconnect → returns to `/connect`, credentials cleared.
 - Sign back in → Delete account → type email → confirm → returns to `/connect` and old email can
   no longer sign in.
-- **Deep link:** opening `https://tinycld.org/demo` launches the app directly (not a chooser).
-  Requires `https://tinycld.org/.well-known/assetlinks.json` to be served with the **Play App
+- **Deep link:** opening `https://demo.tinycld.org/demo` launches the app directly (not a chooser).
+  Requires `https://demo.tinycld.org/.well-known/assetlinks.json` (from `public/.well-known/`) to be served with the **Play App
   Signing** SHA-256 fingerprint (copy it from Play Console → Setup → App signing). Until that file
   is published, `autoVerify` falls back to the chooser — a server-side prerequisite, not an app bug.
 - Force a test crash → Sentry receives the event with scrubbed PII.
