@@ -11,6 +11,8 @@ import (
 
 	"ganigeorgiev.com/pocketbase/pocketbase"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+
+	"tinycld.org/core/demoreset"
 )
 
 // Defaults for the nightly demo reset job. Override via env vars at runtime —
@@ -121,6 +123,13 @@ func runDemoReset(app *pocketbase.PocketBase) {
 	resetURLMu.RUnlock()
 	if url == "" {
 		srvLog.Error("demo reset skipped: server not yet serving (resetURL empty)")
+		return
+	}
+
+	// Package resets first (demoreset): they clear data the script cannot
+	// reach through the API, so the seeds below start from an empty table.
+	if err := demoreset.Run(app); err != nil {
+		srvLog.Error("demo reset failed", "err", err)
 		return
 	}
 
