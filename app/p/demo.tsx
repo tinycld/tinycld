@@ -1,20 +1,34 @@
 import { DocumentTitle } from '@tinycld/core/components/DocumentTitle'
-import { DEMO_SERVER, setResolvedAddress } from '@tinycld/core/lib/server-address'
+import {
+    DEMO_SERVER,
+    getResolvedAddress,
+    setResolvedAddress,
+} from '@tinycld/core/lib/server-address'
 import { setActiveServer } from '@tinycld/core/lib/servers'
 import { useAuthStore } from '@tinycld/core/lib/stores/auth-store'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { router } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Linking, Pressable, Text, View } from 'react-native'
+import { ActivityIndicator, Linking, Platform, Pressable, Text, View } from 'react-native'
 
 // A demo tap on tinycld.org (universal/app link) lands here on devices with the
-// app installed — the AASA/assetlinks claim tinycld.org/demo, which +native-intent
-// rewrites to this pre-auth public route (/p/demo). We always pin the public
-// production server (DEMO_SERVER): browsing the marketing site signals wanting the
-// hosted demo, not any self-hosted server the user may have configured. __DEV__
-// keeps whatever dev server is already resolved so local testing of `tinycld://p/demo`
-// hits localhost. The server-address gate seeds the same DEMO_SERVER synchronously
+// app installed — the AASA/assetlinks on demo.tinycld.org claim /demo, which
+// +native-intent rewrites to this pre-auth public route (/p/demo). On native we
+// always pin the public production server (DEMO_SERVER): the demo link signals
+// wanting the hosted demo, not any self-hosted server the user may have
+// configured. The server-address gate seeds the same DEMO_SERVER synchronously
 // for /p/demo so this screen mounts inside the provider tree on a fresh install.
+//
+// On web the page runs against the server that served it (app/demo.tsx sends
+// /demo here), so the demo is that server's. __DEV__ keeps whatever dev server
+// is already resolved so local testing of `tinycld://p/demo` hits localhost.
+
+// pinnedDemoServer is the server to switch to before the demo starts, or null to
+// stay on the resolved one.
+function pinnedDemoServer(): string | null {
+    if (__DEV__ || Platform.OS === 'web') return null
+    return DEMO_SERVER
+}
 
 type DemoState = { status: 'starting' } | { status: 'error'; message: string }
 
@@ -28,7 +42,7 @@ function useStartDemo() {
         started.current = true
         setState({ status: 'starting' })
 
-        const server = __DEV__ ? null : DEMO_SERVER
+        const server = pinnedDemoServer()
         if (server) {
             setResolvedAddress(server)
             // Via setActiveServer, not writeCached: a raw cache write would make
@@ -37,7 +51,7 @@ function useStartDemo() {
             await setActiveServer(server)
         }
 
-        const target = server ?? DEMO_SERVER
+        const target = server ?? getResolvedAddress() ?? DEMO_SERVER
         const { error } = await startDemo(target)
         if (error) {
             started.current = false

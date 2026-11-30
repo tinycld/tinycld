@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 // address seeded synchronously — otherwise a universal-link demo open on a fresh
 // install blank-screens /p/demo before it can log in. These tests guard both.
 
-const DEMO_SERVER = 'https://tinycld.org'
+const DEMO_SERVER = 'https://demo.tinycld.org'
 
 // The gate guards the demo-server seed with !__DEV__ (see the hook). Pin it false
 // so these tests exercise the production universal-link path.
@@ -22,7 +22,7 @@ vi.mock('expo-router', () => ({ router: { replace: (...a: unknown[]) => replace(
 // with the vi.mock factory, so the literal is inlined here rather than referenced.
 const state = vi.hoisted(() => ({ resolved: null as string | null, cached: null as string | null }))
 vi.mock('@tinycld/core/lib/server-address', () => ({
-    DEMO_SERVER: 'https://tinycld.org',
+    DEMO_SERVER: 'https://demo.tinycld.org',
     resolveEnvAddress: () => null,
     getResolvedAddress: () => state.resolved,
     setResolvedAddress: (a: string | null) => {
