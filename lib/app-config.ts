@@ -85,7 +85,7 @@ export const appConfig: CoreConfig = {
     // configureCore() module-init — before any screen renders.
     webShortcut: () =>
         Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : null,
-    defaultServer: __DEV__ ? devDefaultServer() : 'https://tinycld.org',
+    defaultServer: __DEV__ ? devDefaultServer() : 'https://demo.tinycld.org',
     sentryDsn: resolveSentryDsn(),
     vapidPublicKey: resolveVapidPublicKey(),
     privacyUrl: 'https://tinycld.org/privacy',

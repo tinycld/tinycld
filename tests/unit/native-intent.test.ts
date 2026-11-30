@@ -14,13 +14,13 @@ describe('redirectSystemPath', () => {
 
     it('rewrites the public /demo contract to the in-app /p/demo route', () => {
         expect(redirectSystemPath({ path: '/demo', initial: false })).toBe('/p/demo')
-        expect(redirectSystemPath({ path: 'https://tinycld.org/demo', initial: true })).toBe(
+        expect(redirectSystemPath({ path: 'https://demo.tinycld.org/demo', initial: true })).toBe(
             '/p/demo'
         )
         expect(redirectSystemPath({ path: 'tinycld:///demo', initial: true })).toBe('/p/demo')
-        expect(redirectSystemPath({ path: 'https://tinycld.org/demo/foo', initial: true })).toBe(
-            '/p/demo'
-        )
+        expect(
+            redirectSystemPath({ path: 'https://demo.tinycld.org/demo/foo', initial: true })
+        ).toBe('/p/demo')
     })
 
     it('rewrites legacy unprefixed app links to the current prefix', () => {
@@ -28,13 +28,19 @@ describe('redirectSystemPath', () => {
         // invite and reset links opened on a phone — must still resolve.
         expect(redirectSystemPath({ path: '/connect', initial: false })).toBe('/a/connect')
         expect(
-            redirectSystemPath({ path: 'https://tinycld.org/accept-invite/tok', initial: true })
+            redirectSystemPath({
+                path: 'https://demo.tinycld.org/accept-invite/tok',
+                initial: true,
+            })
         ).toBe('/a/accept-invite/tok')
     })
 
     it('preserves the query string when rewriting a universal link', () => {
         expect(
-            redirectSystemPath({ path: 'https://tinycld.org/settings?tab=account', initial: true })
+            redirectSystemPath({
+                path: 'https://demo.tinycld.org/settings?tab=account',
+                initial: true,
+            })
         ).toBe('/a/settings?tab=account')
     })
 
@@ -44,6 +50,6 @@ describe('redirectSystemPath', () => {
     })
 
     it('normalizes a universal-link root to /', () => {
-        expect(redirectSystemPath({ path: 'https://tinycld.org/', initial: true })).toBe('/')
+        expect(redirectSystemPath({ path: 'https://demo.tinycld.org/', initial: true })).toBe('/')
     })
 })

@@ -64,7 +64,7 @@ vi.mock('@tinycld/core/lib/store', () => ({
 }))
 
 describe('auth-store startDemo', () => {
-    const demoServer = 'https://tinycld.org'
+    const demoServer = 'https://demo.tinycld.org'
     const fakeRecord = {
         id: 'user_demo',
         name: 'Demo Tour',
@@ -119,7 +119,7 @@ describe('auth-store startDemo', () => {
         await startDemo(demoServer)
 
         expect(fetchMock).toHaveBeenCalledWith(
-            'https://tinycld.org/api/demo/start',
+            'https://demo.tinycld.org/api/demo/start',
             expect.objectContaining({ method: 'POST' })
         )
     })

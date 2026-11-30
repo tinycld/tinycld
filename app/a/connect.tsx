@@ -14,7 +14,7 @@ import { useState } from 'react'
 import { KeyboardAvoidingView, Modal, Platform, Pressable, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
-const FALLBACK_DEFAULT_SERVER = 'https://tinycld.org'
+const FALLBACK_DEFAULT_SERVER = 'https://demo.tinycld.org'
 
 const urlSchema = z.object({
     url: z.string().min(1, 'Enter a server address.'),
@@ -64,7 +64,7 @@ export default function Connect() {
     const config = getCoreConfigOptional()
     const brandName = config?.brandName ?? 'TinyCld'
     const defaultServer = config?.defaultServer ?? FALLBACK_DEFAULT_SERVER
-    const defaultServerLabel = hostLabel(defaultServer) ?? 'tinycld.org'
+    const defaultServerLabel = hostLabel(defaultServer) ?? 'demo.tinycld.org'
     const copy = screenCopy(isAddMode, brandName)
 
     const [sheetOpen, setSheetOpen] = useState(false)

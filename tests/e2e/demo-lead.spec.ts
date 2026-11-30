@@ -43,6 +43,30 @@ async function enterDemo(page: Page) {
     await page.goto('/')
 }
 
+// The marketing site's demo button links to /demo on the demo server. In a
+// browser that URL is the whole entry point, so the spec loads it directly:
+// it must start a demo against the server that served the page.
+test('the /demo link starts a demo in the browser', async ({ page }) => {
+    await page.goto('/demo')
+
+    await appShell(page).waitFor({ state: 'visible' })
+    await expect(page.getByText("You're in the demo workspace")).toBeVisible()
+})
+
+// iOS and Android verify the demo link domain from these files, and the demo
+// server has no website to serve them from. iOS ignores the file unless it is
+// application/json.
+test('the server serves the universal-link files', async ({ page }) => {
+    const aasa = await page.request.get(`${PB_TEST_URL}/.well-known/apple-app-site-association`)
+    expect(aasa.ok()).toBe(true)
+    expect(aasa.headers()['content-type']).toContain('application/json')
+    expect(JSON.stringify(await aasa.json())).toContain('org.tinycld.app')
+
+    const assetLinks = await page.request.get(`${PB_TEST_URL}/.well-known/assetlinks.json`)
+    expect(assetLinks.ok()).toBe(true)
+    expect(JSON.stringify(await assetLinks.json())).toContain('org.tinycld.app')
+})
+
 test.describe('demo lead capture', () => {
     test('submits via the welcome modal on first arrival', async ({ page }) => {
         await enterDemo(page)
