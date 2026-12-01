@@ -5,8 +5,8 @@ import (
 	"regexp"
 	"sort"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // safeIdent guards the identifiers interpolated into the SUM queries. Collection

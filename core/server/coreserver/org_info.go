@@ -3,7 +3,7 @@ package coreserver
 import (
 	"net/http"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"tinycld.org/core/mailhost"
 	"tinycld.org/core/syscfg"

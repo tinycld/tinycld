@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // fallbackCurrency is the fixed currency the animals' source gives a reader

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"tinycld.org/core/autoupgrade"
 	"tinycld.org/core/installjob"
 	"tinycld.org/core/readonly"

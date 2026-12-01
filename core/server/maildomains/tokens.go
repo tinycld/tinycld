@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/mrz1836/postmark"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // ErrAmbiguousServer means the account has several servers and none was

@@ -3,7 +3,7 @@ package coreserver
 import (
 	"testing"
 
-	"github.com/pocketbase/pocketbase/tests"
+	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 )
 
 func TestEmbeddedContext_RoundTripAndAbsence(t *testing.T) {

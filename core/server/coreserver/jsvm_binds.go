@@ -3,8 +3,8 @@ package coreserver
 import (
 	"sync"
 
+	"ganigeorgiev.com/pocketbase/pocketbase"
 	"github.com/grafana/sobek"
-	"github.com/pocketbase/pocketbase"
 )
 
 // The core→TS binding seam.

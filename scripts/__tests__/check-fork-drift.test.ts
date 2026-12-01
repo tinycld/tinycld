@@ -26,9 +26,9 @@ describe('findGoForks', () => {
     it('finds a replace that points at a vendored local directory', () => {
         const { forks } = findGoForks({
             'server/go.mod':
-                'replace github.com/pocketbase/pocketbase => ../third_party/pocketbase\n',
+                'replace ganigeorgiev.com/pocketbase/pocketbase => ../third_party/pocketbase\n',
         })
-        expect(forks.map(f => f.name)).toEqual(['github.com/pocketbase/pocketbase'])
+        expect(forks.map(f => f.name)).toEqual(['ganigeorgiev.com/pocketbase/pocketbase'])
         expect(forks[0].pinnedAt).toBe('../third_party/pocketbase')
     })
 
@@ -210,7 +210,7 @@ describe('readReviewWindows errors', () => {
 
 describe('staleForks', () => {
     const fork = {
-        name: 'github.com/pocketbase/pocketbase',
+        name: 'ganigeorgiev.com/pocketbase/pocketbase',
         upstream: 'x',
         pinnedAt: 'y',
         kind: 'go' as const,
@@ -242,8 +242,8 @@ describe('staleForks', () => {
 
 describe('staleForks with exemptions', () => {
     const vendored = {
-        name: 'github.com/pocketbase/pocketbase',
-        upstream: 'github.com/pocketbase/pocketbase',
+        name: 'ganigeorgiev.com/pocketbase/pocketbase',
+        upstream: 'ganigeorgiev.com/pocketbase/pocketbase',
         pinnedAt: '../third_party/pocketbase',
         kind: 'go' as const,
     }
@@ -277,7 +277,7 @@ describe('staleForks with exemptions', () => {
 })
 
 describe('parseForkExemptions', () => {
-    const fork = 'github.com/pocketbase/pocketbase'
+    const fork = 'ganigeorgiev.com/pocketbase/pocketbase'
     const reason = 'Vendored in third_party/pocketbase; upgraded per FORK.md.'
 
     it('accepts an entry with a fork and a reason', () => {
@@ -347,7 +347,7 @@ describe('the real security-ignores.yml', () => {
         forkReviews?: { fork: string; reviewed: string; days: number }[]
         forkExemptions?: unknown
     }
-    const pocketbase = 'github.com/pocketbase/pocketbase'
+    const pocketbase = 'ganigeorgiev.com/pocketbase/pocketbase'
 
     it('exempts the vendored PocketBase with a reason instead of a review window', () => {
         const windows = (parsed.forkReviews ?? []).map(w => ({

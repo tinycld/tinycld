@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 func monthKey(now time.Time) string { return now.UTC().Format("2006-01") }

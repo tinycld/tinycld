@@ -1,8 +1,8 @@
 package fts
 
 import (
+	"ganigeorgiev.com/pocketbase/pocketbase"
 	"github.com/grafana/sobek"
-	"github.com/pocketbase/pocketbase"
 )
 
 // JSVMBinder installs the `$fts` namespace onto a JS VM. It is exported so

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-ical"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // pbTimeFormat is PocketBase's stored datetime layout.

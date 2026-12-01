@@ -3,8 +3,8 @@ package reports
 import (
 	"fmt"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	validation "github.com/pocketbase/ozzo-validation/v4"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // bindValuePath binds a filter's or formula's path: to-one links, then a

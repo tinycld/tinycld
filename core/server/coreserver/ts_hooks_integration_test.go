@@ -5,10 +5,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm"
+	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 	"github.com/grafana/sobek"
-	"github.com/pocketbase/pocketbase"
-	"github.com/pocketbase/pocketbase/plugins/jsvm"
-	"github.com/pocketbase/pocketbase/tests"
 )
 
 // End-to-end proof of the Go→TS seam: a real .pb.ts file on disk registers a

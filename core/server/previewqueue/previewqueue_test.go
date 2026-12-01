@@ -3,7 +3,7 @@ package previewqueue
 import (
 	"testing"
 
-	"github.com/pocketbase/pocketbase/tests"
+	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 )
 
 func newQueueApp(t *testing.T) *tests.TestApp {

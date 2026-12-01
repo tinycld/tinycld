@@ -67,7 +67,7 @@
 #
 # Sources copied: tinycld/core/server plus the vendored PocketBase fork it
 # `replace`s to. core/server/go.mod carries
-# `replace github.com/pocketbase/pocketbase => ../../third_party/pocketbase`
+# `replace ganigeorgiev.com/pocketbase/pocketbase => ../../third_party/pocketbase`
 # (core's jsvm registration needs the fork-only jsvm.Config.OnInit), which from
 # /src/core/server resolves to /src/third_party/pocketbase — so the fork must be
 # staged at that exact path or the build fails with "replacement directory ...

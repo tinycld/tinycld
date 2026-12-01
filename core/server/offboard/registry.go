@@ -32,7 +32,7 @@ package offboard
 import (
 	"sync"
 
-	"github.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase"
 )
 
 // Register is retained as a no-op wiring point so callers (coreserver) don't

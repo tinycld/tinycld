@@ -3,7 +3,7 @@ package webdav
 import (
 	"os"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"tinycld.org/core/pkgaccess"
 )

@@ -15,8 +15,8 @@ import (
 	"tinycld.org/core/apierr"
 	"tinycld.org/core/approutes"
 
-	"github.com/pocketbase/pocketbase"
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"tinycld.org/core/background"
 	"tinycld.org/core/notify"
 	"tinycld.org/core/offboard"

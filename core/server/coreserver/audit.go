@@ -1,7 +1,7 @@
 package coreserver
 
 import (
-	"github.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase"
 	"tinycld.org/core/audit"
 	"tinycld.org/core/pkgterms"
 )

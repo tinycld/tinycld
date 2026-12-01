@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tests"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 	"tinycld.org/core/classifier"
 	"tinycld.org/core/classifier/classifiertest"
 	"tinycld.org/core/classifier/fakeprovider"

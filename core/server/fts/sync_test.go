@@ -3,8 +3,8 @@ package fts
 import (
 	"testing"
 
-	"github.com/pocketbase/pocketbase"
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 func newSyncTestApp(t *testing.T) *pocketbase.PocketBase {

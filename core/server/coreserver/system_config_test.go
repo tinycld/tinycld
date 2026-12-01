@@ -6,8 +6,8 @@ import (
 	"testing"
 	"tinycld.org/core/syscfg"
 
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tests"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 )
 
 // createSystemSettingsCollection mirrors the runtime shape of

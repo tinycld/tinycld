@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/list"
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/tools/list"
 )
 
 const StoreKeyCachedCollections = "pbAppCachedCollections"

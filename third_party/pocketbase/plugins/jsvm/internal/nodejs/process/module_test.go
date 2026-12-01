@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/require"
 	"github.com/grafana/sobek"
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/require"
 )
 
 func TestProcessEnvStructure(t *testing.T) {

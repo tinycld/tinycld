@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/plugins/jsvm"
-	"github.com/pocketbase/pocketbase/tools/list"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/list"
 	"github.com/pocketbase/tygoja"
 )
 
@@ -1289,19 +1289,19 @@ func main() {
 
 	gen := tygoja.New(tygoja.Config{
 		Packages: map[string][]string{
-			"github.com/pocketbase/ozzo-validation/v4":          {"Error"},
-			"github.com/pocketbase/dbx":                         {"*"},
-			"github.com/pocketbase/pocketbase/tools/security":   {"*"},
-			"github.com/pocketbase/pocketbase/tools/filesystem": {"*"},
-			"github.com/pocketbase/pocketbase/tools/template":   {"*"},
-			"github.com/pocketbase/pocketbase/mails":            {"*"},
-			"github.com/pocketbase/pocketbase/apis":             {"*"},
-			"github.com/pocketbase/pocketbase/core":             {"*"},
-			"github.com/pocketbase/pocketbase/forms":            {"*"},
-			"github.com/pocketbase/pocketbase":                  {"*"},
-			"path/filepath":                                     {"*"},
-			"os":                                                {"*"},
-			"os/exec":                                           {"Command"},
+			"github.com/pocketbase/ozzo-validation/v4":                {"Error"},
+			"github.com/pocketbase/dbx":                               {"*"},
+			"ganigeorgiev.com/pocketbase/pocketbase/tools/security":   {"*"},
+			"ganigeorgiev.com/pocketbase/pocketbase/tools/filesystem": {"*"},
+			"ganigeorgiev.com/pocketbase/pocketbase/tools/template":   {"*"},
+			"ganigeorgiev.com/pocketbase/pocketbase/mails":            {"*"},
+			"ganigeorgiev.com/pocketbase/pocketbase/apis":             {"*"},
+			"ganigeorgiev.com/pocketbase/pocketbase/core":             {"*"},
+			"ganigeorgiev.com/pocketbase/pocketbase/forms":            {"*"},
+			"ganigeorgiev.com/pocketbase/pocketbase":                  {"*"},
+			"path/filepath":                                           {"*"},
+			"os":                                                      {"*"},
+			"os/exec":                                                 {"Command"},
 		},
 		FieldNameFormatter: func(s string) string {
 			return mapper.FieldName(nil, reflect.StructField{Name: s})

@@ -3,8 +3,8 @@ package goutil
 import (
 	"math/big"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/errors"
 	"github.com/grafana/sobek"
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/errors"
 )
 
 func RequiredIntegerArgument(r *sobek.Runtime, call sobek.FunctionCall, name string, argIndex int) int64 {

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // touchInterval throttles last_used_at writes. Without it every authenticated

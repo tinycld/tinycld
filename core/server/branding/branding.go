@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/gabriel-vasile/mimetype"
-	"github.com/pocketbase/pocketbase/core"
 
 	"tinycld.org/core/logging"
 	"tinycld.org/core/mailer"

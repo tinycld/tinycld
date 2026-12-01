@@ -5,9 +5,9 @@ import (
 	"strings"
 	"sync"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/apis"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/mrz1836/postmark"
-	"github.com/pocketbase/pocketbase/apis"
-	"github.com/pocketbase/pocketbase/core"
 
 	"tinycld.org/core/appstate"
 	"tinycld.org/core/maildomains"

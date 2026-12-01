@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"sort"
 
-	"github.com/pocketbase/pocketbase/apis"
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/apis"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // CustomKinds lists the kinds a custom field may use, sorted: every kind the

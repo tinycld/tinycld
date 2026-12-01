@@ -38,7 +38,7 @@ package caldav
 import (
 	"context"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // CalendarUpdate carries the calendar properties a PROPPATCH asks to change.

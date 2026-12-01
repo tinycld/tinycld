@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-imap/v2/imapserver"
 	"github.com/emersion/go-smtp"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // In DEV, the implicit-TLS listener is a convenience and the plain one is what

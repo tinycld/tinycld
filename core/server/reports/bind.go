@@ -6,8 +6,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	validation "github.com/pocketbase/ozzo-validation/v4"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // Spec limits. A spec past one of them is refused before it is compiled.

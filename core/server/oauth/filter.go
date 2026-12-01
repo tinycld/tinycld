@@ -4,9 +4,9 @@ import (
 	"net/url"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/search"
 	"github.com/ganigeorgiev/fexpr"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/search"
 )
 
 // A list request may filter and sort by a field of a related collection

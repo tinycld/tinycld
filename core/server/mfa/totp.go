@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
 

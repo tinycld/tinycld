@@ -3,7 +3,7 @@ package realtime
 import (
 	"context"
 	"errors"
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"io"
 	"log/slog"
 	"sync"

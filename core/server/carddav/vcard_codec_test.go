@@ -3,8 +3,8 @@ package carddav
 import (
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-vcard"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // contactsVCardMap mirrors the field map contacts declares in its manifest — the

@@ -9,8 +9,8 @@ import (
 	"tinycld.org/core/background"
 	"tinycld.org/core/readonly"
 
-	"github.com/pocketbase/pocketbase"
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // commentCollectionSuffix is the naming convention every comment table

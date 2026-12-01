@@ -1,7 +1,7 @@
 package notify
 
 import (
-	"github.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase"
 )
 
 // Register is retained as a no-op extension point. The notify package

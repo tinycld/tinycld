@@ -56,7 +56,7 @@ forkReviews:
 # from upstream: the code is vendored in-tree and upgraded on purpose. Each
 # entry needs a reason. A fork listed here must not also be in forkReviews.
 forkExemptions:
-    - fork: github.com/pocketbase/pocketbase
+    - fork: ganigeorgiev.com/pocketbase/pocketbase
       reason: >-
           Vendored in third_party/pocketbase and upgraded from pristine
           upstream releases on the vendor/pocketbase branch (see

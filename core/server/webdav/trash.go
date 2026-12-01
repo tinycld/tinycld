@@ -5,7 +5,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // Soft-delete support. When the Source carries a TrashConfig, a DAV DELETE

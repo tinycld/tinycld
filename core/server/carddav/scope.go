@@ -1,7 +1,7 @@
 package carddav
 
 import (
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // OrgScope resolves which address books a user sees and, per request, the owner

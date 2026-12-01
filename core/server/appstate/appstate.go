@@ -10,7 +10,7 @@ import (
 	"encoding/hex"
 	"path/filepath"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 const prefix = "appstate:"

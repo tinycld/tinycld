@@ -3,7 +3,7 @@ package davauth
 import (
 	"testing"
 
-	"github.com/pocketbase/pocketbase/tests"
+	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 )
 
 func newThrottleApp(t *testing.T) *tests.TestApp {

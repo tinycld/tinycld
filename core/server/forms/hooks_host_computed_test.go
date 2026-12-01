@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 const invoiceFieldsJSON = `{"key":"tax_pct","kind":"number","page":"main","label":"Tax","width":"full","required":false,"hidden":false},

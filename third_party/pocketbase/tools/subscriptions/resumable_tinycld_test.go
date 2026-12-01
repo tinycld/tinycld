@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pocketbase/pocketbase/tools/subscriptions"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/subscriptions"
 )
 
 func receive(t *testing.T, ch chan subscriptions.Message) subscriptions.Message {

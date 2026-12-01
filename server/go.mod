@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/getsentry/sentry-go v0.44.1
-	github.com/pocketbase/pocketbase v0.40.4
+	ganigeorgiev.com/pocketbase/pocketbase v0.40.4
 	tinycld.org/core v0.0.0
 )
 
@@ -17,7 +17,7 @@ replace tinycld.org/core/backup/format => ../core/server/backup/format
 // BuildServeMux seams. Same module path and base tag (v0.39.8) as upstream, so no
 // version skew — the app links the fork's jsvm so package `.pb.ts` hooks and
 // core's OnInit $-bindings are available.
-replace github.com/pocketbase/pocketbase => ../third_party/pocketbase
+replace ganigeorgiev.com/pocketbase/pocketbase => ../third_party/pocketbase
 
 require (
 	github.com/Masterminds/semver/v3 v3.5.0 // indirect

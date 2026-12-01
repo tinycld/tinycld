@@ -25,7 +25,7 @@ package maildomains
 import (
 	"context"
 	"errors"
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"sync"
 	"tinycld.org/core/appstate"
 )

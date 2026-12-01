@@ -2,7 +2,7 @@ package realtime
 
 import (
 	"errors"
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"time"
 )
 

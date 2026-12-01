@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // The opt-in TS hook points.

@@ -6,7 +6,7 @@ package classifiertest
 import (
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // CreateCollections saves classifier_labels, classifications and

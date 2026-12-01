@@ -13,9 +13,9 @@ import (
 	"fmt"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm"
 	"github.com/grafana/sobek"
-	"github.com/pocketbase/pocketbase"
-	"github.com/pocketbase/pocketbase/plugins/jsvm"
 )
 
 // TSHookPoint is the subset of coreserver.HookPoint the protocol packages

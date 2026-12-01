@@ -2,7 +2,7 @@ package installjob
 
 import (
 	"encoding/json"
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"strings"
 	"sync"
 	"testing"

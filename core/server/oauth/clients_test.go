@@ -3,7 +3,7 @@ package oauth
 import (
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // seedConfidentialClient registers a confidential client holding the hash of

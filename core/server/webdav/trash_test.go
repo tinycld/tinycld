@@ -5,8 +5,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tests"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 )
 
 // trash_test.go pins DELETE-goes-to-trash. Drive's own UI never destroys on

@@ -3,7 +3,7 @@ package offboard
 import (
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 func TestIsOffboarded_NilIsFalse(t *testing.T) {

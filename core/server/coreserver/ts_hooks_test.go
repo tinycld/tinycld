@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/pocketbase/pocketbase/plugins/jsvm"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm"
 )
 
 func TestHookPointDisabledUntilHandlerAdded(t *testing.T) {
