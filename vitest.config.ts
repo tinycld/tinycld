@@ -209,6 +209,12 @@ export default defineConfig({
     },
     test: {
         environment: 'node',
+        // Node 25 and later define a `localStorage` global that prints an
+        // ExperimentalWarning on each read when no --localstorage-file is
+        // given. lib0 and zustand probe the global at import. The unit tests
+        // use no web storage, so the workers run without the global, as they
+        // did before Node 25.
+        execArgv: ['--no-experimental-webstorage'],
         // Core is nested at tinycld/core/ and ships WITH the app shell (it's not a
         // separately-releasable member, and tinycld-pkg's --all discovery only sees
         // workspace-root dirs, so core is never its own target). Its tests must

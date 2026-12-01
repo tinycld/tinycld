@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 
 // Single writer of every workspace-root coordination file. Two callers:
 //   1. @tinycld/bootstrap, right after cloning, via bare `node <this file>`
-//      (Node >=24 native type stripping) — so the FIRST `pnpm install`
+//      (Node >=26 native type stripping) — so the FIRST `pnpm install`
 //      resolves with correct version pins.
 //   2. scripts/generate.ts (every install's postinstall) — so `git pull` +
 //      `pnpm install` self-heals root files without re-running bootstrap.
