@@ -392,7 +392,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";' > /etc/apt/apt.conf.d/keep-cache \
     && apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends ca-certificates libffi8 libcap2-bin curl git sqlite3 gosu tini \
+    && apt-get install -y --no-install-recommends ca-certificates libffi8 libcap2-bin curl git sqlite3 gosu tini libatomic1 \
     && apt-get autoremove -y
 
 # Node comes from the official image of the same Debian release, not from the
@@ -401,6 +401,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # and it put a third-party script on the build path. The image carries node,
 # npm and npx. Node 25 and later do not bundle corepack, so npm installs it
 # below (corepack is used later to prepare pnpm).
+# The node binary of Node 25 and later links libatomic.so.1, which the Node
+# image has and this base image does not, so apt installs libatomic1 above.
 COPY --from=node:26-trixie-slim /usr/local/bin/node /usr/local/bin/node
 COPY --from=node:26-trixie-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
