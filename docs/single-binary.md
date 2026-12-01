@@ -105,3 +105,62 @@ automatically at startup. Back up the data directory first.
   file to change and no auto-restart.
 - **Everything is one process.** There is no separate build or release
   directory to manage.
+
+## Building your own binary
+
+The binary is not a stock PocketBase binary, and a stock or separately built
+PocketBase binary cannot replace it. PocketBase is compiled in as a Go library,
+together with the TinyCld server, the web interface and the feature packages.
+To change any of these, build the binary yourself.
+
+You need Go (the version in `.go-version`), Node (the version in
+`.node-version`) and pnpm (through corepack).
+
+```sh
+mkdir tinycld-build && cd tinycld-build
+npx @tinycld/bootstrap@latest --assemble-only --with mail --with drive   # the packages you want
+pnpm install
+
+cd tinycld
+pnpm exec expo export --platform web --source-maps external
+pnpm run stage:embed
+
+cd server
+CGO_ENABLED=0 go build -tags embedassets -trimpath -ldflags="-s -w" -o tinycld .
+./tinycld serve
+```
+
+`pnpm install` runs the generator, which links each package's Go code into the
+server. `stage:embed` copies the web export, the migrations and the hooks to
+`server/embedded_assets`, and the `embedassets` build tag compiles them in. To
+build for a different platform, set `GOOS` and `GOARCH`. The release workflow
+(`.github/workflows/release-binaries.yml`) runs these same steps.
+
+### A newer PocketBase
+
+TinyCld does not build against upstream PocketBase directly. It builds against
+a patched copy in `third_party/pocketbase`, and it needs the patches: without
+them the server does not compile and realtime sync is not correct.
+[`FORK.md`](../third_party/pocketbase/FORK.md) lists each patch and gives the
+upgrade procedure. In short:
+
+1. In the `tinycld` checkout, run `scripts/pocketbase-vendor.sh <tag>`. It
+   imports the upstream release onto the `vendor/pocketbase` branch.
+2. Run `git merge vendor/pocketbase` and resolve the conflicts. The patches
+   stay.
+3. Run `go mod tidy` in `third_party/pocketbase`, `core/server` and `server`,
+   then `go test ./...` in `third_party/pocketbase`.
+4. Build the binary as above.
+
+A PocketBase release that TinyCld has not moved to yet can change behavior that
+TinyCld relies on. Run the test suites before you use such a build with real
+data.
+
+### Your own Go code, hooks or migrations
+
+Do not put your code in PocketBase or in the TinyCld server. Put it in a
+package: a directory with a `manifest.ts` and, as necessary, a `server/` Go
+module with a `Register(app)` function, `pb-hooks/` and `pb-migrations/`. The
+generator links every package in the workspace into the binary, so your code
+survives a TinyCld upgrade without a merge. See [hooks.md](hooks.md) and
+[packages.md](packages.md).
