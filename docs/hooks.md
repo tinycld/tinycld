@@ -57,8 +57,8 @@ plus an on-disk `server/` dir is enough. `main.go` passes
 so **core never imports a feature** and still builds with zero packages linked.
 
 A member's `server/go.work` (gitignored, generated) replaces `tinycld.org/core`
-with the local copy and — when the PocketBase fork is checked out at
-`<workspace>/pocketbase` — the fork too, so a standalone `go build`/`go test` from
+with the local copy, and PocketBase with the fork in
+`tinycld/third_party/pocketbase`, so a standalone `go build`/`go test` from
 `<member>/server` resolves the same sobek-forked core the assembled build uses.
 
 ### Reusable core helpers a package's Go calls
