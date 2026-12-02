@@ -139,7 +139,7 @@ function goVersions(wsRoot: string): GoVersions {
     const modPath = join(wsRoot, 'tinycld', 'core', 'server', 'go.mod')
     const mod = readFileSync(modPath, 'utf8')
     const go = mod.match(/^go\s+(\S+)/m)?.[1]
-    const pocketbase = mod.match(/github\.com\/pocketbase\/pocketbase\s+(v\S+)/)?.[1]
+    const pocketbase = mod.match(/ganigeorgiev\.com\/pocketbase\/pocketbase\s+(v\S+)/)?.[1]
     if (!go || !pocketbase) {
         throw new Error(`could not read go/pocketbase versions from ${modPath}`)
     }
@@ -332,7 +332,7 @@ function writeGoServer(stubDir: string, stub: StubSpec, versions: GoVersions): v
 go ${versions.go}
 
 require (
-	github.com/pocketbase/pocketbase ${versions.pocketbase}
+	ganigeorgiev.com/pocketbase/pocketbase ${versions.pocketbase}
 	tinycld.org/core v0.0.0
 )
 `
@@ -358,7 +358,7 @@ package stub
 import (
 	"strings"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"tinycld.org/core/search"
 )

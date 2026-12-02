@@ -12,10 +12,10 @@ import (
 	"regexp"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/require"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/template"
 	"github.com/grafana/sobek"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/require"
-	"github.com/pocketbase/pocketbase/tools/template"
 )
 
 // defaultSandboxExecTimeout is generous for real package code — hook farms

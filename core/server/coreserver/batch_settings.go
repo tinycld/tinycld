@@ -3,7 +3,7 @@ package coreserver
 import (
 	"fmt"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // The batch API runs several record writes in one database transaction; the

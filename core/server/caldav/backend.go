@@ -8,11 +8,11 @@ import (
 	"net/http"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-ical"
 	"github.com/emersion/go-webdav"
 	"github.com/emersion/go-webdav/caldav"
 	"github.com/google/uuid"
-	"github.com/pocketbase/pocketbase/core"
 
 	"tinycld.org/core/davcond"
 	"tinycld.org/core/logging"

@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-webdav/carddav"
-	"github.com/pocketbase/pocketbase"
-	"github.com/pocketbase/pocketbase/core"
 
 	"tinycld.org/core/davauth"
 	"tinycld.org/core/davprefix"

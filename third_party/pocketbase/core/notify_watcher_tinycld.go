@@ -5,8 +5,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
 	"github.com/fsnotify/fsnotify"
-	"github.com/pocketbase/pocketbase/tools/hook"
 )
 
 // touchNotifyFile signals the other instances watching the notify dir that a

@@ -3,7 +3,7 @@ package automation
 import (
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // A second app's Register repeats the registration; the guard must still run

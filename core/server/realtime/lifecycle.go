@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
 	"github.com/coder/websocket"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/hook"
 
 	"tinycld.org/core/drainhooks"
 	"tinycld.org/core/readonly"

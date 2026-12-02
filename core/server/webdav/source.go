@@ -32,7 +32,7 @@
 package webdav
 
 import (
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // Source describes one feature collection served as a WebDAV file tree.

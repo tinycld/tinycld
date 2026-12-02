@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"reflect"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 	validation "github.com/pocketbase/ozzo-validation/v4"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/types"
 )
 
 // maxSpecBytes bounds a saved spec. It is the size of a draft run's whole

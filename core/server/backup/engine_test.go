@@ -18,8 +18,8 @@ import (
 	"unicode/utf8"
 
 	"filippo.io/age"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/types"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 	_ "modernc.org/sqlite"
 
 	"tinycld.org/core/backup/archive"

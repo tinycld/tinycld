@@ -10,7 +10,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // ActionRequest is what a native action handler receives. Params are already

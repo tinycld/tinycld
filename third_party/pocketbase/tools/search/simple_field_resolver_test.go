@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/search"
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/tools/search"
 )
 
 func TestSimpleFieldResolverUpdateQuery(t *testing.T) {

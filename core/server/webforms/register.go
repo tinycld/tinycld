@@ -1,6 +1,6 @@
 package webforms
 
-import "github.com/pocketbase/pocketbase/core"
+import "ganigeorgiev.com/pocketbase/pocketbase/core"
 
 // Register binds the publication hooks, the public routes and the embed
 // policy. Called from coreserver.RegisterSharedCore.

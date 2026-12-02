@@ -3,7 +3,7 @@ package coreserver
 import (
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"tinycld.org/core/pkgterms"
 	"tinycld.org/core/rlstest"

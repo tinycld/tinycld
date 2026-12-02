@@ -5,8 +5,8 @@ import (
 	"sync"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 	"github.com/grafana/sobek"
-	"github.com/pocketbase/pocketbase/tests"
 )
 
 // newTestCompiler builds a plugin + pool wired the way registerHooks does, and

@@ -3,8 +3,8 @@ package oauth
 import (
 	"net/http"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // AdminClientView is the projection the admin screen receives. Built by hand

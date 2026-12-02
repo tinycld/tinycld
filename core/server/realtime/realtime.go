@@ -31,7 +31,7 @@
 package realtime
 
 import (
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"sync"
 	"sync/atomic"
 	"time"

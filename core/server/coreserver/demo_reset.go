@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pocketbase/pocketbase"
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // Defaults for the nightly demo reset job. Override via env vars at runtime —

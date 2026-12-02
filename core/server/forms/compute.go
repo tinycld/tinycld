@@ -4,7 +4,7 @@ import (
 	"math"
 	"reflect"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // Mirror of core/lib/forms/expression.ts (evaluation) and compute.ts. The

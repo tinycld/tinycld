@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // defaultDefinition mirrors defaultDefinitionFor in core/lib/forms/host.ts:

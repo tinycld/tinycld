@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	gopbs "github.com/osshield/gopbs/pbs"
 

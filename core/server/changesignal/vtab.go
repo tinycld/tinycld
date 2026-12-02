@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // schema is what the check reads from the schema tables: the main

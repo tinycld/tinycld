@@ -3,7 +3,7 @@ package oauth
 import (
 	"net/http"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // handleRevokeGrantByID implements POST /oauth/grants/{id}/revoke.

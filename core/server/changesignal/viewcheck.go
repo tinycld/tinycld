@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // CheckViews compiles every registered view with SQLite's EXPLAIN and fails

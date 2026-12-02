@@ -2,7 +2,7 @@ package backup
 
 import (
 	"encoding/json"
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"os"
 	"path/filepath"
 	"testing"

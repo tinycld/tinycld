@@ -24,8 +24,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/security"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/security"
 	"tinycld.org/core/authfactor"
 	"tinycld.org/core/mailer"
 	"tinycld.org/core/usernames"

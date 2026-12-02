@@ -904,7 +904,7 @@ Two Go module boundaries, one binary:
 package main
 
 import (
-    "github.com/pocketbase/pocketbase"
+    "ganigeorgiev.com/pocketbase/pocketbase"
     contacts "tinycld.org/packages/contacts"
     mail "tinycld.org/packages/mail"
     // …one import per server-bearing sibling

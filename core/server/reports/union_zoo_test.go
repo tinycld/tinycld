@@ -3,7 +3,7 @@ package reports
 import (
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // The zoo's union: zoo_treats has the shape of zoo_feedings with other column

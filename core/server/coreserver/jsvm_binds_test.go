@@ -3,8 +3,8 @@ package coreserver
 import (
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase"
 	"github.com/grafana/sobek"
-	"github.com/pocketbase/pocketbase"
 )
 
 // resetBinders clears the package-global binder registry so tests don't leak

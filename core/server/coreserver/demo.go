@@ -1,7 +1,7 @@
 package coreserver
 
 import (
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // IsDemoUser returns true when the given user has the is_demo flag set.

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core/validators"
 	validation "github.com/pocketbase/ozzo-validation/v4"
-	"github.com/pocketbase/pocketbase/core/validators"
 )
 
 func TestJoinValidationErrors(t *testing.T) {

@@ -9,7 +9,7 @@ set -euo pipefail
 tag="${1:?usage: $0 <upstream tag>}"
 branch="vendor/pocketbase"
 prefix="third_party/pocketbase"
-upstream="https://github.com/pocketbase/pocketbase.git"
+upstream="https://ganigeorgiev.com/git/pocketbase/pocketbase"
 
 repo="$(git rev-parse --show-toplevel)"
 cd "$repo"

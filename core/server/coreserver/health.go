@@ -3,8 +3,8 @@ package coreserver
 import (
 	"net/http"
 
-	"github.com/pocketbase/pocketbase"
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 func RegisterHealthEndpoint(app *pocketbase.PocketBase) {

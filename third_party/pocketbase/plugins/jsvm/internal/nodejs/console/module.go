@@ -1,9 +1,9 @@
 package console
 
 import (
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/require"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/util"
 	"github.com/grafana/sobek"
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/require"
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/util"
 )
 
 const ModuleName = "console"

@@ -132,7 +132,7 @@ func buildServer() (string, error) {
 	ext := filepath.Join(dir, "package_extensions.go")
 	if err := os.WriteFile(ext, []byte(`package main
 
-import "github.com/pocketbase/pocketbase"
+import "ganigeorgiev.com/pocketbase/pocketbase"
 
 func registerPackageExtensions(_ *pocketbase.PocketBase) {}
 `), 0o644); err != nil {

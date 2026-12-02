@@ -1,7 +1,7 @@
 package oauth
 
 import (
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // Register wires the OAuth authorization server into an app.

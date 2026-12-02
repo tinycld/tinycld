@@ -6,8 +6,8 @@ import (
 	"tinycld.org/core/mailhost"
 	"tinycld.org/core/syscfg"
 
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tests"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 )
 
 // /api/org-info is the client's one branding source (useOrgInfo → document

@@ -5,7 +5,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase"
 
 	"tinycld.org/core/logging"
 	"tinycld.org/core/quota"

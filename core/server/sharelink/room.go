@@ -1,7 +1,7 @@
 package sharelink
 
 import (
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"tinycld.org/core/driveshare"
 	"tinycld.org/core/realtime"

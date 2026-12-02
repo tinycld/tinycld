@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	gomail "github.com/emersion/go-message/mail"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // SMTPConfig is the outbound configuration for the self-hosted SMTP sender —

@@ -37,7 +37,7 @@ beforeEach(() => {
     wsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'reports-stub-'))
     writeFile(
         'tinycld/core/server/go.mod',
-        'module tinycld.org/core\n\ngo 1.27.3\n\nrequire github.com/pocketbase/pocketbase v0.40.4\n'
+        'module tinycld.org/core\n\ngo 1.27.3\n\nrequire ganigeorgiev.com/pocketbase/pocketbase v0.40.4\n'
     )
     vi.mocked(spawnSync).mockClear()
 })
@@ -163,7 +163,9 @@ describe('refreshReportsStub', () => {
             '{Key: "created", Label: "Created", Type: reports.DateTime, Aggregates: reports.MinMax}'
         )
         expect(readStub('manifest.ts')).toContain("slug: 'salesstub'")
-        expect(readStub('server/go.mod')).toContain('github.com/pocketbase/pocketbase v0.40.4')
+        expect(readStub('server/go.mod')).toContain(
+            'ganigeorgiev.com/pocketbase/pocketbase v0.40.4'
+        )
         expect(spawnSync).not.toHaveBeenCalled()
         expect(fs.readFileSync(path.join(wsRoot, 'pnpm-workspace.yaml'), 'utf8')).toBe(MEMBER_YAML)
     })

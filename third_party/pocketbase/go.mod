@@ -1,4 +1,4 @@
-module github.com/pocketbase/pocketbase
+module ganigeorgiev.com/pocketbase/pocketbase
 
 go 1.27
 

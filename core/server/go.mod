@@ -8,7 +8,7 @@ go 1.27.4
 // must resolve the fork too. Same module path + base tag (v0.40.4) as upstream —
 // no version skew. Drop this once the fork seams are upstreamed. The app
 // (tinycld/server) carries the matching replace for the assembled build.
-replace github.com/pocketbase/pocketbase => ../../third_party/pocketbase
+replace ganigeorgiev.com/pocketbase/pocketbase => ../../third_party/pocketbase
 
 // The archive format is a nested module so the CLI can read backup archives
 // without depending on core (or the PocketBase fork).
@@ -16,6 +16,7 @@ replace tinycld.org/core/backup/format => ./backup/format
 
 require (
 	filippo.io/age v1.3.2
+	ganigeorgiev.com/pocketbase/pocketbase v0.40.4
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/coder/websocket v1.8.14
@@ -41,7 +42,6 @@ require (
 	github.com/osshield/gopbs v0.0.0-00010101000000-000000000000
 	github.com/pocketbase/dbx v1.12.0
 	github.com/pocketbase/ozzo-validation/v4 v4.3.0
-	github.com/pocketbase/pocketbase v0.40.4
 	github.com/pquerna/otp v1.5.0
 	github.com/skyterra/y-crdt v0.0.0-20260224023949-c0cb10d3f33e
 	github.com/spf13/cast v1.10.0

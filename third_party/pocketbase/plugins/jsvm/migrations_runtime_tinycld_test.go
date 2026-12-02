@@ -9,9 +9,9 @@ import (
 	"testing"
 	"weak"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 	"github.com/grafana/sobek"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tests"
 )
 
 // liveRuntimes records a weak pointer to every runtime the plugin builds,

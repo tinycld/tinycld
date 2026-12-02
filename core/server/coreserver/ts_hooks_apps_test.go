@@ -3,9 +3,9 @@ package coreserver
 import (
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm"
 	"github.com/grafana/sobek"
-	"github.com/pocketbase/pocketbase"
-	"github.com/pocketbase/pocketbase/plugins/jsvm"
 )
 
 // newHookTestApp returns an app that is never bootstrapped: the hook registry

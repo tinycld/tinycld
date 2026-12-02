@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 var placeholderRe = regexp.MustCompile(`\{\{\s*((?:fields\.)?[a-zA-Z0-9_]+)\s*\}\}`)

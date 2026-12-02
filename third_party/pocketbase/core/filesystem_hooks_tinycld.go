@@ -1,6 +1,6 @@
 package core
 
-import "github.com/pocketbase/pocketbase/tools/hook"
+import "ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
 
 // OnFilesystemDelete exposes the internal hook that app.NewFilesystem() binds
 // to every storage delete. A handler that returns without calling e.Next()

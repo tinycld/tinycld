@@ -1,6 +1,6 @@
 package automation
 
-import "github.com/pocketbase/pocketbase/core"
+import "ganigeorgiev.com/pocketbase/pocketbase/core"
 
 // RunObserver sees each run the engine logs for a trigger, after the run row
 // is written. Web forms use it to tell admins a destination failed.

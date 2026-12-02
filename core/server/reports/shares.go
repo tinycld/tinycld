@@ -3,8 +3,8 @@ package reports
 import (
 	"fmt"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // shareCap bounds the shares one report holds: direct shares and group
