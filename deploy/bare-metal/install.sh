@@ -57,7 +57,7 @@ STATE_DIR="${STATE_DIR:-/workspace}"
 BAKED_DIR="${BAKED_DIR:-/opt/tinycld-baked}"
 
 GO_VERSION="${GO_VERSION:-1.27.3}"
-NODE_MAJOR="${NODE_MAJOR:-22}"
+NODE_MAJOR="${NODE_MAJOR:-26}"
 UNPRIV_PORT_START="${UNPRIV_PORT_START:-80}"
 
 ENV_FILE=/etc/tinycld/tinycld.env
@@ -91,7 +91,9 @@ if ! command -v node >/dev/null 2>&1 || [ "$(node -v | cut -c2- | cut -d. -f1)" 
     curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash -
     apt-get install -y --no-install-recommends nodejs
 fi
-corepack enable || true
+# Node 25 and later do not bundle corepack.
+command -v corepack >/dev/null 2>&1 || npm install -g corepack@latest
+corepack enable
 
 if [ ! -x /usr/local/go/bin/go ] || ! /usr/local/go/bin/go version | grep -q "go${GO_VERSION}"; then
     log "installing Go ${GO_VERSION}"

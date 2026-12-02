@@ -14,9 +14,9 @@ replace tinycld.org/core/backup/format => ../core/server/backup/format
 
 // Build against the PocketBase fork, vendored at
 // tinycld/third_party/pocketbase: sobek engine + jsvm ProgramSource/OnInit +
-// BuildServeMux seams. Same module path and base tag (v0.39.8) as upstream, so no
-// version skew — the app links the fork's jsvm so package `.pb.ts` hooks and
-// core's OnInit $-bindings are available.
+// BuildServeMux seams. Same module path as upstream; the base tag is the top
+// entry of the fork's CHANGELOG.md. The app links the fork's jsvm so package
+// `.pb.ts` hooks and core's OnInit $-bindings are available.
 replace ganigeorgiev.com/pocketbase/pocketbase => ../third_party/pocketbase
 
 require (
