@@ -114,6 +114,16 @@ describe('FormsList', () => {
         expect(q(several.container, 'forms-host-heading')?.textContent).toBe('Widgets')
         hosts.list = []
     })
+    it('makes another form the default from its menu', async () => {
+        const { container, getByTestId } = render(
+            <FormsList hostKey="gizmos:widget" onOpen={() => {}} />
+        )
+        fireEvent.click(q(container, 'forms-menu-f2') as HTMLElement)
+        await act(async () => {
+            fireEvent.click(getByTestId('forms-default-f2'))
+        })
+        await waitFor(() => expect(admin.setDefault.mutateAsync).toHaveBeenCalledWith('f2'))
+    })
     it('creates a form from the New form dialog', async () => {
         const { container, getByText } = render(
             <FormsList hostKey="gizmos:widget" onOpen={() => {}} />
