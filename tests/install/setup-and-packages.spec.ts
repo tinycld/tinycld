@@ -82,7 +82,7 @@ async function loginAsOwner(page: Page) {
 
     await identifier.fill(OWNER_USERNAME)
     await page.getByPlaceholder('Password').fill(SUPERUSER_PASSWORD)
-    await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.getByTestId('login-submit').click()
     await expect(page.getByText('System', { exact: true })).toBeVisible()
 }
 
