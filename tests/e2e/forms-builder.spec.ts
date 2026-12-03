@@ -388,7 +388,8 @@ test.describe('Forms builder', () => {
     test('builds a table with a calculated column and a calculated total, saves, reloads and previews it', async ({
         page,
     }) => {
-        await createForm(page, 'Quote')
+        // Its own name: copies running at once derive the same slug from a shared one, which the server refuses.
+        await createForm(page, `Quote ${test.info().workerIndex}-${Date.now()}`)
         const [firstPage] = await pageKeys(page)
 
         // A table: it starts with an Item column; add Qty, Price and a calculated Total.
@@ -445,6 +446,8 @@ test.describe('Forms builder', () => {
             .first()
             .getAttribute('data-testid')
         const row = (rowTestId ?? '').replace('form-table-parts-row-', '')
+        // A new row focuses its first cell on the next frame; typing before that lands there.
+        await expect(dialog.getByTestId(`form-table-parts-${row}-item`)).toBeFocused()
         await dialog.getByTestId(`form-table-parts-${row}-qty`).fill('3')
         await dialog.getByTestId(`form-table-parts-${row}-price`).fill('2.5')
         await expect(dialog.getByTestId(`form-table-parts-${row}-total`)).toHaveText('7.50')
