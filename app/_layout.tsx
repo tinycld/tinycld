@@ -18,6 +18,7 @@ import { EditorSingletonProvider } from '@tinycld/core/lib/editor/warm'
 import { installFatalRollbackHandler } from '@tinycld/core/lib/install-fatal-rollback'
 import { CONNECT_HREF } from '@tinycld/core/lib/org-routes'
 import { usePackageProviders } from '@tinycld/core/lib/packages/provider-loader'
+import { ReaderPressCapture } from '@tinycld/core/lib/reader-press'
 import { initSentry } from '@tinycld/core/lib/sentry'
 import { acceptServerHandoff } from '@tinycld/core/lib/server-handoff'
 import { useAppUpdates } from '@tinycld/core/lib/use-app-updates'
@@ -78,7 +79,9 @@ export default function Layout() {
                 calls useEditorNeeded(), so an app whose user never opens an
                 editing package pays nothing for this. */}
             <EditorSingletonProvider>
-                <ReadySlot />
+                <ReaderPressCapture>
+                    <ReadySlot />
+                </ReaderPressCapture>
             </EditorSingletonProvider>
             <NewVersionToast />
         </Providers>

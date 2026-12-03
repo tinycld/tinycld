@@ -10,12 +10,11 @@
 // rendering second, removes the fallbacks without changing what is bundled:
 // each route stays its own chunk, fetched only when its URL is about to show.
 
-import { log } from '@tinycld/core/lib/logger'
-import { appHref } from '@tinycld/core/lib/org-routes'
-import { packageSidebars } from '@tinycld/core/lib/packages/derive-components'
-import { routeKeysFor } from '@tinycld/core/lib/route-keys'
-import { ctx } from 'expo-router/_ctx'
 import { useMemo, useSyncExternalStore } from 'react'
+import { log } from './logger'
+import { appHref } from './org-routes'
+import { packageSidebars } from './packages/derive-components'
+import { routeKeysFor } from './route-keys'
 
 // Expo Router only wraps routes in React.lazy in this mode; otherwise ctx(key)
 // is a plain synchronous require and there is nothing to fetch ahead. The
@@ -60,7 +59,15 @@ function load(id: string, loader: Loader): Promise<void> {
     return pending
 }
 
+// The app's route context, read only when routes are lazy: a static import
+// would pull the bundler-built context into every module graph that reaches
+// this file, unit tests included.
+function routeContext(): typeof import('expo-router/_ctx').ctx {
+    return require('expo-router/_ctx').ctx
+}
+
 function routeLoaders(pathname: string): [string, Loader][] {
+    const ctx = routeContext()
     return routeKeysFor(pathname, ctx.keys()).map(key => [key, () => ctx(key)])
 }
 
@@ -94,6 +101,30 @@ export function usePackagePrefetch(slug: string | null): boolean {
     const loaders = useMemo(
         () => (slug && LAZY_ROUTES ? [...routeLoaders(appHref(slug)), ...sidebarLoader(slug)] : []),
         [slug]
+    )
+    const subscribeAndLoad = useMemo(
+        () => (listener: () => void) => {
+            const unsubscribe = subscribe(listener)
+            for (const [id, loader] of loaders) load(id, loader)
+            return unsubscribe
+        },
+        [loaders]
+    )
+    return useSyncExternalStore(
+        subscribeAndLoad,
+        () => loaders.every(([id]) => settled.has(id)),
+        () => true
+    )
+}
+
+/**
+ * True once the route chunks for `pathname` are loaded, so a navigation to it
+ * commits at once instead of suspending. A null pathname waits for nothing.
+ */
+export function useRoutePrefetch(pathname: string | null): boolean {
+    const loaders = useMemo(
+        () => (pathname && LAZY_ROUTES ? routeLoaders(pathname) : []),
+        [pathname]
     )
     const subscribeAndLoad = useMemo(
         () => (listener: () => void) => {
