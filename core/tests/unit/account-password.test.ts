@@ -153,4 +153,28 @@ describe('confirmPasswordReset', () => {
         confirmPasswordReset.mockRejectedValueOnce(new Error('invalid token'))
         await expect(fn('bad', 'pw12345678', 'pw12345678')).rejects.toThrow('invalid token')
     })
+
+    // An expired or used link is the user's case, which the screen explains;
+    // only an unexpected failure is an error report (TINYCLD-4S).
+    it('does not report a refused token or password', async () => {
+        const { confirmPasswordReset: fn } = await import('@tinycld/core/lib/account-password')
+        confirmPasswordReset.mockRejectedValueOnce(
+            new ClientResponseError({
+                status: 400,
+                response: { message: 'An error occurred while validating the submitted data.' },
+            })
+        )
+        await expect(fn('expired', 'pw12345678', 'pw12345678')).rejects.toBeInstanceOf(
+            ClientResponseError
+        )
+        expect(captureException).not.toHaveBeenCalled()
+    })
+
+    it('reports an unexpected failure', async () => {
+        const { confirmPasswordReset: fn } = await import('@tinycld/core/lib/account-password')
+        const failure = new ClientResponseError({ status: 500, response: {} })
+        confirmPasswordReset.mockRejectedValueOnce(failure)
+        await expect(fn('tok-1', 'pw12345678', 'pw12345678')).rejects.toBe(failure)
+        expect(captureException).toHaveBeenCalledWith('account.confirmPasswordReset', failure)
+    })
 })

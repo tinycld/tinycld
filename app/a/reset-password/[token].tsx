@@ -1,6 +1,5 @@
 import { DocumentTitle } from '@tinycld/core/components/DocumentTitle'
 import { confirmPasswordReset } from '@tinycld/core/lib/account-password'
-import { captureException } from '@tinycld/core/lib/errors'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { FormErrorSummary, TextInput, useForm, z, zodResolver } from '@tinycld/core/ui/form'
 import { useLocalSearchParams, useRouter } from 'expo-router'
@@ -72,8 +71,7 @@ function ResetForm({ token }: { token: string }) {
             try {
                 await confirmPasswordReset(token, data.password, data.confirmPassword)
                 router.replace('/')
-            } catch (err) {
-                captureException('account.confirmPasswordReset', err)
+            } catch {
                 setError('root', {
                     type: 'server',
                     message:
