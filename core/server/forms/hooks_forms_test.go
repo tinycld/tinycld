@@ -413,3 +413,30 @@ func (e *env) withBuiltins(t *testing.T, builtins []Builtin, step func()) {
 	defer func() { e.host.Builtins = saved }()
 	step()
 }
+
+func TestFormsHook_CreateGivesATakenSlugASuffix(t *testing.T) {
+	e := newTestEnv(t)
+	e.newForm(t, "widget", widgetDefault, true)
+	e.newForm(t, "quote", widgetDefault, false)
+	// A second client that had not seen the first "quote" sends the same slug.
+	second := e.newForm(t, "quote", widgetDefault, false)
+	if got := second.GetString("slug"); got != "quote_2" {
+		t.Fatalf("slug = %q, want quote_2", got)
+	}
+	third := e.newForm(t, "quote", widgetDefault, false)
+	if got := third.GetString("slug"); got != "quote_3" {
+		t.Fatalf("slug = %q, want quote_3", got)
+	}
+}
+
+func TestFormsHook_UpdateKeepsItsOwnSlug(t *testing.T) {
+	e := newTestEnv(t)
+	form := e.newForm(t, "widget", widgetDefault, true)
+	form.Set("name", "Renamed")
+	if err := e.app.Save(form); err != nil {
+		t.Fatal(err)
+	}
+	if got := form.GetString("slug"); got != "widget" {
+		t.Fatalf("slug = %q, want widget", got)
+	}
+}
