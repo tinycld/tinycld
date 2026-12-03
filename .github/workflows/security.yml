@@ -12,6 +12,11 @@ on:
     schedule:
         - cron: '17 6 * * 1'
 
+env:
+    # A proxy that fails mid-download (a stream error, not a 404) falls through
+    # to the module's own repository instead of failing the job.
+    GOPROXY: https://proxy.golang.org|direct
+
 jobs:
     npm-audit:
         name: npm audit (production deps)

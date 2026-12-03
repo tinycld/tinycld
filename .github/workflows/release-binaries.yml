@@ -18,6 +18,11 @@ concurrency:
   group: release-binaries-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # A proxy that fails mid-download (a stream error, not a 404) falls through
+  # to the module's own repository instead of failing the job.
+  GOPROXY: https://proxy.golang.org|direct
+
 jobs:
   build:
     name: Build single binary
