@@ -155,13 +155,18 @@ jobs:
           npm install --ignore-scripts "@playwright/test@${PW_VER}"
           ls -la node_modules/.bin/playwright
           # Self-contained tsconfig so playwright's TS loader doesn't walk
-          # up to the (unreachable, expo-extending) app/tsconfig.json.
+          # up to the (unreachable, expo-extending) app/tsconfig.json. The
+          # paths entry resolves the @tinycld/core import of the setup helpers.
           cat > tsconfig.json <<'TSCFG'
-          { "compilerOptions": { "target": "es2022", "module": "commonjs", "moduleResolution": "node", "esModuleInterop": true, "strict": false, "skipLibCheck": true } }
+          { "compilerOptions": { "target": "es2022", "module": "commonjs", "moduleResolution": "node", "esModuleInterop": true, "strict": false, "skipLibCheck": true, "baseUrl": ".", "paths": { "@tinycld/core/*": ["core/*"] } } }
           TSCFG
-          # Copy the spec in. The config's testDir: '.' resolves to PW_ROOT,
-          # matching the local spec layout.
-          cp ${{ github.workspace }}/tests/install/setup-and-packages.spec.ts .
+          # Copy the spec and the setup helpers it imports, at their repo
+          # paths so the spec's relative import resolves. The config's
+          # testDir: '.' resolves to PW_ROOT.
+          mkdir -p tests/install core/lib/setup
+          cp ${{ github.workspace }}/tests/install/setup-and-packages.spec.ts tests/install/
+          cp ${{ github.workspace }}/core/e2e-setup-helpers.ts core/
+          cp ${{ github.workspace }}/core/lib/setup/step-ids.ts core/lib/setup/
           # Copy the config, but STRIP the local-only `.env` loader block. That
           # block uses `import.meta.url` + `createRequire('@tinycld/core/...')`,
           # which only resolves inside the workspace; in this isolated CJS sandbox
