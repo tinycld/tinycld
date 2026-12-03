@@ -101,7 +101,15 @@ jobs:
         id: code
         run: |
           set -eu
-          code=$(docker logs tinycld-smoke 2>&1 | grep -oE 'code=[A-Z0-9]{8}' | head -1 | cut -d= -f2)
+          # PocketBase runs the installer (which prints the code) in a
+          # goroutine after the listener is up, so /api/health can pass
+          # before the code is in the logs. Wait for the code itself.
+          code=""
+          for _ in $(seq 1 30); do
+            code=$(docker logs tinycld-smoke 2>&1 | grep -oE 'code=[A-Z0-9]{8}' | head -1 | cut -d= -f2)
+            [ -n "$code" ] && break
+            sleep 1
+          done
           if [ -z "$code" ]; then
             echo "::error::no setup code printed in logs"
             docker logs tinycld-smoke
