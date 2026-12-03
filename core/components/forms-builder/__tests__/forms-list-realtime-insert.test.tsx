@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// Repro for tinycld#544: a Delete on form A sent DELETE for form B, which
-// another session created at the same time and which arrived over realtime.
+// tinycld#544: a Delete on form A sent DELETE for form B, which another
+// session created at the same time and which arrived over realtime.
 import {
     act,
     cleanup,
@@ -15,20 +15,6 @@ import { widgetHost } from '../../../lib/forms/__tests__/fixtures'
 import { defaultDefinitionFor } from '../../../lib/forms/host'
 import { OverlayProvider } from '../../../ui/overlay'
 import { FormsList } from '../FormsList'
-
-// The shared drax stub keys rows by id. The real useSortableList returns a
-// stableKeyExtractor of `__drax_${index}` (react-native-drax 1.1.0,
-// src/hooks/useSortableList.ts:28-30), so this file keys rows the same way.
-vi.mock('react-native-drax', async importOriginal => {
-    const stub = await importOriginal<typeof import('react-native-drax')>()
-    return {
-        ...stub,
-        useSortableList: ({ data }: { data: unknown[] }) => ({
-            data,
-            stableKeyExtractor: (_item: unknown, index: number) => `__drax_${index}`,
-        }),
-    }
-})
 
 const wrap = (ui: ReactElement) => <OverlayProvider>{ui}</OverlayProvider>
 
