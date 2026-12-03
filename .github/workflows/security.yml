@@ -162,6 +162,7 @@ jobs:
                   scan-type: image
                   image-ref: tinycld-runtime-base:scan
                   severity: HIGH,CRITICAL
+                  trivyignores: .trivyignore
                   # A Debian CVE with no fixed package available cannot be
                   # actioned from this repo: there is no version to move to.
                   # Blocking every PR on one is how a check stops being a
