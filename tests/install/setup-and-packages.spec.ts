@@ -30,12 +30,11 @@ import {
 
 const SETUP_CODE = process.env.PW_SETUP_CODE
 
-// Adjust this list when the public-CI default LINKED_PACKAGES set changes.
-// The names match `app/server/bundled-packages.json::name` (capitalized
-// labels), which is what PackageManager renders on the dashboard. Calc +
-// Text were added to the default bundle alongside drive's share-dialog
-// work; keep this in sync with that JSON.
+// The labels PackageManager renders for the packages the Dockerfile bakes into
+// the image. Keep this in sync with the package list in the Dockerfile.
 const EXPECTED_BUNDLED = [
+    'Boards',
+    'Books',
     'Calc',
     'Calendar',
     'Contacts',
