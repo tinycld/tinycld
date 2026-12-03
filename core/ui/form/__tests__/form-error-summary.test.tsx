@@ -51,6 +51,28 @@ describe('FormErrorSummary', () => {
         expect(getByText('Rate limited')).not.toBeNull()
     })
 
+    it('shows the error of a field whose name is a key of a field error', () => {
+        const { result } = renderHook(() => {
+            const form = useForm({
+                defaultValues: { mapping: { type: '', message: '', types: '' } },
+            })
+            return { form, errors: form.formState.errors }
+        })
+        act(() => {
+            const { setError } = result.current.form
+            setError('mapping.type', { type: 'custom', message: 'Needs a column' })
+            setError('mapping.message', { type: 'custom', message: 'Too long' })
+            setError('mapping.types', { type: 'custom', message: 'Pick one' })
+        })
+        const { getAllByText, queryByText } = render(
+            <FormErrorSummary isEnabled errors={result.current.errors} />
+        )
+        expect(getAllByText('mapping.type: Needs a column')).toHaveLength(1)
+        expect(getAllByText('mapping.message: Too long')).toHaveLength(1)
+        expect(getAllByText('mapping.types: Pick one')).toHaveLength(1)
+        expect(queryByText(/custom/)).toBeNull()
+    })
+
     it('hides the title when title is null and keeps the default title otherwise', () => {
         const { result } = renderHook(useErrors)
         act(() => result.current.form.setError('name', { type: 'server', message: 'Required' }))
