@@ -4,6 +4,7 @@ import {
     completeSetupBySkipping,
     continueSetupSteps,
     expectSetupStep,
+    setupWorkspaceName,
 } from '../../core/e2e-setup-helpers'
 
 // Smoke-tests for the first-run wizard + /admin flow. Split into three tests
@@ -130,8 +131,9 @@ test.describe('first-run install', () => {
         // first step.
         await expect(page.getByText('Your organization', { exact: true })).toBeVisible()
 
-        // Continue past the organization step to reach the apps step, where
-        // automatic updates are offered and on by default.
+        // Name the organization (the step requires it) and continue to the
+        // apps step, where automatic updates are offered and on by default.
+        await setupWorkspaceName(page).fill('Smoke Org')
         await continueSetupSteps(page, [CORE_STEP_IDS.workspace])
         await expectSetupStep(page, CORE_STEP_IDS.apps)
         await expect(page.getByTestId('setup-autoupgrade')).toHaveAttribute('aria-checked', 'true')
