@@ -49,12 +49,12 @@ import './lib/capture-server-handoff'
 // render. Expo Router wraps each route in React.lazy; a chunk that is already
 // loaded resolves synchronously and mounts with no Suspense fallback, which is
 // what skips React's 300ms fallback throttle per nested layout. See
-// lib/route-prefetch.ts. `@expo/metro-runtime` must stay the first of these
+// core/lib/route-prefetch.ts. `@expo/metro-runtime` must stay the first of these
 // imports (Fast Refresh on web).
 import '@expo/metro-runtime'
+import { prefetchBootRoutes } from '@tinycld/core/lib/route-prefetch'
 import { App } from 'expo-router/build/qualified-entry'
 import { renderRootComponent } from 'expo-router/build/renderRootComponent'
-import { prefetchBootRoutes } from './lib/route-prefetch'
 
 // Native registers the root synchronously, during bundle evaluation; only the
 // web prefetch returns a promise to wait on.

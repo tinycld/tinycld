@@ -1,8 +1,8 @@
 // Which files of an Expo Router `app/` tree mount for a URL. Used to fetch the
 // route chunks for a pathname before the router asks for them, so each lazy
-// route resolves synchronously on its first render (see lib/route-prefetch.ts
-// in the app shell). A spare match costs one small chunk; a miss costs a
-// Suspense fallback plus React's 300ms throttle, so matching errs wide.
+// route resolves synchronously on its first render (see core/lib/route-prefetch.ts).
+// A spare match costs one small chunk; a miss costs a Suspense fallback plus
+// React's 300ms throttle, so matching errs wide.
 
 const GROUP_SEGMENT = /^\(.*\)$/
 const ROUTE_FILE_SUFFIX = /(\.(web|android|ios|native))?\.[tj]sx?$/

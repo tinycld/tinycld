@@ -94,7 +94,7 @@ pnpm run ssl:generate
   polyfills first (`./lib/diagnose-regexp`, `./lib/polyfill-dom-shim`, `./lib/polyfill-crypto`),
   then `./lib/capture-server-handoff` (before expo-router reads the URL on web). It then inlines
   `expo-router/entry` through `expo-router/build/qualified-entry` and `renderRootComponent`. On
-  web, it awaits `prefetchBootRoutes()` (`./lib/route-prefetch`) before the first render.
+  web, it awaits `prefetchBootRoutes()` (`core/lib/route-prefetch.ts`) before the first render.
 - **`app/`** — Expo Router route tree. `_layout.tsx` imports `~/lib/configure-core` first (which
   calls `configureCore(appConfig)` at module-init), then mounts the server-address gate, which
   loads core's Providers with a dynamic import once a server address resolves. The polyfills are deliberately not imported here — see the comment at the top of `index.js`.

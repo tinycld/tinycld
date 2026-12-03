@@ -80,6 +80,26 @@ export const useNavigationContainerRef = () => ({
     addListener: () => noop,
 })
 export const useFocusEffect = (_cb: () => void) => {}
+
+/** Whether a navigation is queued or landing; a test sets it with `setNavigating`. */
+let navigating = false
+const navigatingListeners = new Set<() => void>()
+export function setNavigating(value: boolean) {
+    navigating = value
+    for (const listener of navigatingListeners) listener()
+}
+function subscribeToNavigating(listener: () => void) {
+    navigatingListeners.add(listener)
+    return () => {
+        navigatingListeners.delete(listener)
+    }
+}
+export const unstable_useIsNavigating = () =>
+    useSyncExternalStore(
+        subscribeToNavigating,
+        () => navigating,
+        () => navigating
+    )
 export const useNavigation = () => useContext(ScreenStubContext)?.navigation ?? {}
 export const useRootNavigationState = () => ({ key: 'test' })
 export const Href = undefined
