@@ -2,12 +2,13 @@ import { AuthGate } from '@tinycld/core/components/workspace/AuthGate'
 import { SkeletonLayout } from '@tinycld/core/components/workspace/SkeletonLayout'
 import { useAuth } from '@tinycld/core/lib/auth'
 import { trace } from '@tinycld/core/lib/debug-trace'
+import { useLandingRedirect } from '@tinycld/core/lib/landing-redirect'
 import { CONNECT_HREF, useOrgHref } from '@tinycld/core/lib/org-routes'
+import { usePackagePrefetch } from '@tinycld/core/lib/route-prefetch'
 import { getResolvedAddress } from '@tinycld/core/lib/server-address'
 import { useSortedPackagesResult } from '@tinycld/core/lib/use-sorted-packages'
-import { Redirect, router } from 'expo-router'
+import { router } from 'expo-router'
 import { useEffect } from 'react'
-import { usePackagePrefetch } from '~/lib/route-prefetch'
 import { useLaunchTermsPrompt } from '~/lib/use-launch-terms-prompt'
 
 export default function Index() {
@@ -23,7 +24,7 @@ export default function Index() {
 
     useEffect(() => {
         // Only the no-server case needs an imperative nav. The logged-in landing
-        // is a declarative <Redirect> in LandingRedirect below — NOT an
+        // is useLandingRedirect in LandingRedirect below — NOT an
         // imperative push to '/': pushing it from here (already at '/')
         // re-entered this same route and drove React Navigation into an
         // infinite setState loop (React #185).
@@ -56,7 +57,7 @@ export default function Index() {
 // Waits for isReady so the default-deny empty window doesn't bounce to settings
 // before the real package list arrives, and then for the landing package's
 // route chunks and sidebar, so they mount without a Suspense fallback (see
-// lib/route-prefetch.ts). An owner with undecided package terms is sent to
+// core/lib/route-prefetch.ts). An owner with undecided package terms is sent to
 // them first, as from the org root.
 function LandingRedirect() {
     const { packages: sorted, isReady } = useSortedPackagesResult()
@@ -64,7 +65,7 @@ function LandingRedirect() {
     const orgHref = useOrgHref()
     const landing = isReady ? (sorted[0]?.slug ?? 'settings') : null
     const landingLoaded = usePackagePrefetch(landing)
-    if (!landing || !landingLoaded || !termsPrompt.isReady) return <SkeletonLayout />
-    if (termsPrompt.href) return <Redirect href={termsPrompt.href} />
-    return <Redirect href={orgHref(landing as never)} />
+    const isReadyToLand = landing !== null && landingLoaded && termsPrompt.isReady
+    useLandingRedirect('/', isReadyToLand ? (termsPrompt.href ?? orgHref(landing as never)) : null)
+    return <SkeletonLayout />
 }

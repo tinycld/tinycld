@@ -143,6 +143,22 @@ async function startTrackedSession(page: Page) {
 //
 // `landed` replaces the app shell as the sign that the sign-in is done, for a
 // `startAt` route that renders outside the shell (the setup guide's steps).
+/**
+ * Wait until the post-sign-in landing has left '/' and the org root. The shell
+ * mounts while the root still holds its <Redirect> to the first package; a
+ * click made before that redirect lands is covered by the package it lands on.
+ */
+async function waitForLanding(page: Page) {
+    const guestEmpty = page.getByTestId('guest-empty-state')
+    await expect
+        .poll(async () => {
+            const { pathname } = new URL(page.url())
+            const atRoot = pathname === '/' || pathname.replace(/\/$/, '') === APP_PREFIX
+            return !atRoot || (await guestEmpty.count()) > 0
+        })
+        .toBe(true)
+}
+
 export async function login(page: Page, options: { startAt?: string; landed?: Locator } = {}) {
     await startTrackedSession(page)
     await page.goto(options.startAt ?? '/')
@@ -164,7 +180,10 @@ export async function login(page: Page, options: { startAt?: string; landed?: Lo
             .then(() => 'shell' as const)
             .catch(() => 'neither' as const),
     ])
-    if (landed === 'shell') return
+    if (landed === 'shell') {
+        await waitForLanding(page)
+        return
+    }
 
     await identifierField.fill(TEST_USER_USERNAME)
     await page.getByPlaceholder('Password').fill(TEST_USER_PASSWORD)
@@ -207,7 +226,10 @@ export async function login(page: Page, options: { startAt?: string; landed?: Lo
                 .then(() => 'error' as const)
                 .catch(() => 'timeout' as const),
         ])
-        if (outcome === 'ok') return
+        if (outcome === 'ok') {
+            await waitForLanding(page)
+            return
+        }
         if (outcome === 'error' && attempt < maxAttempts) {
             // Wait out the visible error before re-clicking. It stays on screen
             // after a failed attempt, so an immediate retry would race the
@@ -219,6 +241,7 @@ export async function login(page: Page, options: { startAt?: string; landed?: Lo
         // Timed out with no shell and no error banner, or exhausted retries: one
         // last direct wait so the failure surfaces with a clear message + screenshot.
         await shellReady.waitFor({ state: 'visible', timeout: 15_000 })
+        await waitForLanding(page)
         return
     }
 }
@@ -435,6 +458,7 @@ export async function loginAs(
     await page.getByPlaceholder('Password').fill(password)
     await page.getByText('Sign in', { exact: true }).last().click()
     await appShell(page).waitFor({ state: 'visible', timeout: 15_000 })
+    await waitForLanding(page)
 }
 
 // True when `target` is the top-most thing at its own position, i.e. no other
