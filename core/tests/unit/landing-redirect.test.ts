@@ -20,7 +20,9 @@ describe('useLandingRedirect', () => {
         })
         expect(router.replace).not.toHaveBeenCalled()
         rerender({ href: '/a/boards/HOME' })
-        expect(router.replace).toHaveBeenCalledExactlyOnceWith('/a/boards/HOME', { inTransition: false })
+        expect(router.replace).toHaveBeenCalledExactlyOnceWith('/a/boards/HOME', {
+            inTransition: false,
+        })
     })
 
     it('is cancelled by a navigation the reader starts before it lands', () => {
@@ -45,7 +47,9 @@ describe('useLandingRedirect', () => {
         renderHook(() => useLandingRedirect('/a/boards', '/a/boards/HOME'))
         expect(router.replace).not.toHaveBeenCalled()
         act(() => setRouterPathname('/a/boards'))
-        expect(router.replace).toHaveBeenCalledExactlyOnceWith('/a/boards/HOME', { inTransition: false })
+        expect(router.replace).toHaveBeenCalledExactlyOnceWith('/a/boards/HOME', {
+            inTransition: false,
+        })
     })
 
     it('is cancelled by any press after the landing started, even one that does not navigate', () => {
@@ -72,6 +76,8 @@ describe('useLandingRedirect', () => {
     it('is not cancelled by a press made before the landing started', () => {
         noteReaderPress()
         renderHook(() => useLandingRedirect('/a/boards', '/a/boards/HOME'))
-        expect(router.replace).toHaveBeenCalledExactlyOnceWith('/a/boards/HOME', { inTransition: false })
+        expect(router.replace).toHaveBeenCalledExactlyOnceWith('/a/boards/HOME', {
+            inTransition: false,
+        })
     })
 })
