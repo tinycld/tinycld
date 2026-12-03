@@ -1011,6 +1011,7 @@ runtime. The registries that exist:
 | which authorship FKs to reassign on offboarding | `offboard.RegisterReassignable` |
 | how to move ownership a flat FK rewrite cannot settle on offboarding | `offboard.RegisterHandler` |
 | which collections to audit-log | `audit.RegisterCollection` |
+| how to clear its data before the nightly demo reset seeds again, for data the reset script cannot delete through the API (no owner, or records that refuse a delete). Runs in one transaction before the seeds, only where `DEMO_RESET_ENABLED` is set. A seed reads `SeedContext.mode` (`'demo'` or `'test'`) to set the demo up differently | `demoreset.Register` |
 | which view collections stay live, and the collections their SQL reads | `changesignal.RegisterView` |
 | which collections a stored virtual table holds (a full-text index), so a report or a view may read it | `changesignal.RegisterVirtualTable` (`fts.RegisterSync` calls it for each index) |
 | which of its collections reports may read, with their fields and links (see "Report sources" below) | `reports.RegisterSource` |
