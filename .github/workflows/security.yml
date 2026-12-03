@@ -12,6 +12,11 @@ on:
     schedule:
         - cron: '17 6 * * 1'
 
+env:
+    # A proxy that fails mid-download (a stream error, not a 404) falls through
+    # to the module's own repository instead of failing the job.
+    GOPROXY: https://proxy.golang.org|direct
+
 jobs:
     npm-audit:
         name: npm audit (production deps)
@@ -162,6 +167,7 @@ jobs:
                   scan-type: image
                   image-ref: tinycld-runtime-base:scan
                   severity: HIGH,CRITICAL
+                  trivyignores: .trivyignore
                   # A Debian CVE with no fixed package available cannot be
                   # actioned from this repo: there is no version to move to.
                   # Blocking every PR on one is how a check stops being a

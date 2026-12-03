@@ -7,8 +7,9 @@ const React = require('react')
 
 const passthrough = ({ children }) => React.createElement(React.Fragment, null, children)
 
-function useSortableList({ data, keyExtractor }) {
-    return { data, stableKeyExtractor: keyExtractor }
+// Index keys, as the real stableKeyExtractor returns (useSortableList.ts).
+function useSortableList({ data }) {
+    return { data, stableKeyExtractor: (_item, index) => `__drax_${index}` }
 }
 
 module.exports = {

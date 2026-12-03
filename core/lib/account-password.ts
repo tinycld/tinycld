@@ -2,6 +2,7 @@ import { captureException } from '@tinycld/core/lib/errors'
 import { pb } from '@tinycld/core/lib/pocketbase'
 import { signInStepFromError } from '@tinycld/core/lib/sign-in-step'
 import { useSignInStepStore } from '@tinycld/core/lib/stores/sign-in-step-store'
+import { ClientResponseError } from 'pocketbase'
 
 interface ChangePasswordArgs {
     oldPassword: string
@@ -78,12 +79,20 @@ export async function requestPasswordReset(email: string): Promise<void> {
 /**
  * Complete a password reset using the token from the emailed link. Errors here
  * (invalid/expired token, weak password) ARE surfaced so the confirm screen can
- * show them to the user.
+ * show them to the user. PocketBase refuses those with a 400, which is the
+ * user's case and not reported.
  */
 export async function confirmPasswordReset(
     token: string,
     password: string,
     passwordConfirm: string
 ): Promise<void> {
-    await pb.collection('users').confirmPasswordReset(token, password, passwordConfirm)
+    try {
+        await pb.collection('users').confirmPasswordReset(token, password, passwordConfirm)
+    } catch (err) {
+        if (!(err instanceof ClientResponseError && err.status === 400)) {
+            captureException('account.confirmPasswordReset', err)
+        }
+        throw err
+    }
 }
