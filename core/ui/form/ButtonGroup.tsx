@@ -29,6 +29,8 @@ export type ButtonGroupProps<T extends FieldValues = Record<string, unknown>> = 
     hideError?: boolean
     horizontal?: boolean
     disabled?: boolean
+    /** `lg` makes each option 44 px high, a touch target for a choice that a phone user taps. */
+    size?: 'md' | 'lg'
     /** Called after the form value changes to a different option, so a caller can clear dependent fields in the change event itself. */
     onValueChange?: (value: string) => void
     wrapperProps?: ViewProps
@@ -48,6 +50,7 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
     hideError = false,
     horizontal = false,
     disabled = false,
+    size = 'md',
     onValueChange,
     wrapperProps = {},
     onFocus,
@@ -59,6 +62,8 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
     } = useController({ name, control })
 
     const hasError = !!error
+    const optionSize = size === 'lg' ? 'min-h-11 justify-center' : ''
+    const textSize = size === 'lg' ? 'text-base' : 'text-sm'
 
     const choose = (value: string) => {
         const changed = field.value !== value
@@ -92,14 +97,14 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
                             accessibilityState={{ checked: isSelected, disabled }}
                             aria-checked={isSelected}
                             aria-disabled={disabled}
-                            className={`border rounded-lg py-2 px-4 items-center ${isSelected ? 'border-primary bg-primary' : 'border-border bg-transparent'}`}
+                            className={`border rounded-lg py-2 px-4 items-center ${optionSize} ${isSelected ? 'border-primary bg-primary' : 'border-border bg-transparent'}`}
                             style={{
                                 flex: horizontal ? 1 : undefined,
                                 minWidth: horizontal ? 80 : undefined,
                             }}
                         >
                             <Text
-                                className={`text-sm font-medium ${isSelected ? 'text-primary-foreground' : 'text-foreground'}`}
+                                className={`${textSize} font-medium ${isSelected ? 'text-primary-foreground' : 'text-foreground'}`}
                             >
                                 {option.label}
                             </Text>
