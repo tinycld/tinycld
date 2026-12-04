@@ -29,7 +29,10 @@ export type ButtonGroupProps<T extends FieldValues = Record<string, unknown>> = 
     hideError?: boolean
     horizontal?: boolean
     disabled?: boolean
-    /** `lg` makes each option 44 px high, a touch target for a choice that a phone user taps. */
+    /**
+     * `lg` makes each option 44 px high, a touch target for a choice that a phone user taps.
+     * Unlike Button `lg` (min-h-10, 40 px), which is a button, this is a choice among options.
+     */
     size?: 'md' | 'lg'
     /** Called after the form value changes to a different option, so a caller can clear dependent fields in the change event itself. */
     onValueChange?: (value: string) => void
@@ -39,6 +42,11 @@ export type ButtonGroupProps<T extends FieldValues = Record<string, unknown>> = 
     /** Called when an option loses focus (a table forgets the row the keyboard left). */
     onBlur?: () => void
 }
+
+const SIZE_CLASSES = {
+    md: { option: '', text: 'text-sm' },
+    lg: { option: 'min-h-11 justify-center', text: 'text-base' },
+} as const
 
 export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
     name,
@@ -62,8 +70,7 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
     } = useController({ name, control })
 
     const hasError = !!error
-    const optionSize = size === 'lg' ? 'min-h-11 justify-center' : ''
-    const textSize = size === 'lg' ? 'text-base' : 'text-sm'
+    const sizeClasses = SIZE_CLASSES[size]
 
     const choose = (value: string) => {
         const changed = field.value !== value
@@ -97,14 +104,14 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
                             accessibilityState={{ checked: isSelected, disabled }}
                             aria-checked={isSelected}
                             aria-disabled={disabled}
-                            className={`border rounded-lg py-2 px-4 items-center ${optionSize} ${isSelected ? 'border-primary bg-primary' : 'border-border bg-transparent'}`}
+                            className={`border rounded-lg py-2 px-4 items-center ${sizeClasses.option} ${isSelected ? 'border-primary bg-primary' : 'border-border bg-transparent'}`}
                             style={{
                                 flex: horizontal ? 1 : undefined,
                                 minWidth: horizontal ? 80 : undefined,
                             }}
                         >
                             <Text
-                                className={`${textSize} font-medium ${isSelected ? 'text-primary-foreground' : 'text-foreground'}`}
+                                className={`${sizeClasses.text} font-medium ${isSelected ? 'text-primary-foreground' : 'text-foreground'}`}
                             >
                                 {option.label}
                             </Text>
