@@ -268,7 +268,7 @@ export default manifest
 | Field | Effect when present |
 |---|---|
 | `name` / `slug` / `version` / `description` | Required identifiers. `slug` is the URL segment and collection-name prefix. |
-| `routes.directory` | Each file becomes an authenticated route under `app/a/(app)/<slug>/`. |
+| `routes.directory` | Each file becomes an authenticated route under `app/a/(app)/<slug>/`. A package with `routes` needs `<directory>/_layout.tsx` (a Stack), or its deep links fail after sign-in. |
 | `publicRoutes.directory` | Each file becomes a public top-level route under `app/<path>` (outside the authenticated `app/a/(app)/` group — e.g. drive's share routes). |
 | `nav` | Adds a nav-rail entry. `shortcut` registers a `t <letter>` jump and must be unique (validated at generate time). |
 | `migrations.directory` | `*.js` migrations symlinked into `server/pb_migrations/`. |
