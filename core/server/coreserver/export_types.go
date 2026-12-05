@@ -3,8 +3,8 @@ package coreserver
 import (
 	"fmt"
 
-	"github.com/pocketbase/pocketbase"
-	"github.com/pocketbase/pocketbase/plugins/jsvm"
+	"ganigeorgiev.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm"
 	"github.com/spf13/cobra"
 )
 

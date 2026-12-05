@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-ical"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // testEventMap is the field map the calendar package ships, used by every codec

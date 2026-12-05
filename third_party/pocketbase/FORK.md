@@ -1,8 +1,15 @@
 # PocketBase fork
 
-This directory is a vendored copy of [PocketBase](https://github.com/pocketbase/pocketbase)
+This directory is a vendored copy of [PocketBase](https://ganigeorgiev.com/pocketbase/pocketbase)
 with tinycld changes on top. The upstream release it is based on is the top
 entry of `CHANGELOG.md`.
+
+The module path is `ganigeorgiev.com/pocketbase/pocketbase`. Upstream moved to
+that path in v0.41.0 and archived the GitHub repository. The fork took the new
+path while its code was still v0.40.4, so its `go.mod` line and its import
+lines already agree with upstream from v0.41.0 on. The dependencies that moved
+with it (`dbx`, `ozzo-validation`, `tygoja`, `fexpr`) keep their `github.com`
+paths here until the merge of a release that requires the new ones.
 
 ## Upgrading to a new upstream release
 

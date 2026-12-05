@@ -85,6 +85,8 @@ echo "[build] bootstrap --assemble-only --with tinycld@${VERSION} ${WITH_ARGS}"
 npx -y @tinycld/bootstrap@latest --assemble-only --with tinycld@"${VERSION}" ${WITH_ARGS}
 
 echo "[build] activating pnpm@${PNPM_VERSION}"
+# Node 25 and later do not bundle corepack.
+command -v corepack >/dev/null 2>&1 || npm install -g corepack@latest
 corepack enable
 corepack prepare "pnpm@${PNPM_VERSION}" --activate
 

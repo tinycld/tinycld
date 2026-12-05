@@ -67,7 +67,7 @@
 #
 # Sources copied: tinycld/core/server plus the vendored PocketBase fork it
 # `replace`s to. core/server/go.mod carries
-# `replace github.com/pocketbase/pocketbase => ../../third_party/pocketbase`
+# `replace ganigeorgiev.com/pocketbase/pocketbase => ../../third_party/pocketbase`
 # (core's jsvm registration needs the fork-only jsvm.Config.OnInit), which from
 # /src/core/server resolves to /src/third_party/pocketbase — so the fork must be
 # staged at that exact path or the build fails with "replacement directory ...
@@ -88,7 +88,7 @@ RUN --mount=type=cache,target=/root/go/pkg/mod,sharing=locked \
     CGO_ENABLED=0 go build -o /out/export-payload-types ./cmd/export-payload-types/
 
 # Node stage: install the workspace (runs the generator), build the web app.
-FROM node:24-trixie-slim AS web-builder
+FROM node:26-trixie-slim AS web-builder
 
 WORKDIR /ws
 
@@ -198,7 +198,7 @@ RUN printf 'fetchTimeout: 60000\nfetchRetries: 2\nfetchRetryMaxtimeout: 30000\n'
 ENV CI=true
 
 RUN --mount=type=cache,target=/root/.cache/pnpm,sharing=locked \
-    corepack enable && pnpm install --frozen-lockfile
+    npm install -g corepack@latest && corepack enable && pnpm install --frozen-lockfile
 
 # Stage a tree containing only Go module manifests (go.mod / go.sum / go.work),
 # directory structure preserved. The go-builder stage copies just this tree to
@@ -392,28 +392,30 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";' > /etc/apt/apt.conf.d/keep-cache \
     && apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends ca-certificates libffi8 libcap2-bin curl git sqlite3 gosu tini \
+    && apt-get install -y --no-install-recommends ca-certificates libffi8 libcap2-bin curl git sqlite3 gosu tini libatomic1 \
     && apt-get autoremove -y
 
 # Node comes from the official image of the same Debian release, not from the
 # NodeSource `curl | bash` installer: that script exited 0 when its key
 # download failed, so the build broke later at `npm` with no sign of the cause,
 # and it put a third-party script on the build path. The image carries node,
-# npm, npx and corepack (corepack is used below to prepare pnpm).
-COPY --from=node:24-trixie-slim /usr/local/bin/node /usr/local/bin/node
-COPY --from=node:24-trixie-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
+# npm and npx. Node 25 and later do not bundle corepack, so npm installs it
+# below (corepack is used later to prepare pnpm).
+# The node binary of Node 25 and later links libatomic.so.1, which the Node
+# image has and this base image does not, so apt installs libatomic1 above.
+COPY --from=node:26-trixie-slim /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:26-trixie-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
-    && ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack \
-    && node --version && npm --version && corepack --version
+    && node --version && npm --version
 
 # The runtime only runs `npm pack` (the in-app package installer). Track the
 # npm 11 line, not the exact npm the Node image bundles, so each rebuild takes
 # its latest security fixes, as the apt upgrade above does. The cache mount
 # keeps npm's download cache out of the layer.
 RUN --mount=type=cache,target=/root/.npm,sharing=locked \
-    npm install -g npm@11 \
-    && npm --version
+    npm install -g npm@11 corepack@latest \
+    && npm --version && corepack --version
 
 # Final runtime stage
 FROM runtime-base AS runtime
@@ -447,8 +449,8 @@ ENV PUBLIC_SCHEME=""
 ENV NODE_OPTIONS="--max-old-space-size=4096"
 
 # Make `pnpm` available on PATH for the in-app package installer, which runs
-# `pnpm install` at the workspace root (step 7 of the install pipeline). Node
-# ships corepack; `corepack enable` only creates a SHIM that lazily downloads
+# `pnpm install` at the workspace root (step 7 of the install pipeline). npm
+# installed corepack above; `corepack enable` only creates a SHIM that lazily downloads
 # pnpm on first use AND prompts for confirmation — which fails non-interactively
 # inside the installer ("! Corepack is about to download …pnpm-12.9.1.tgz",
 # exit 1). So we `corepack prepare … --activate` here to actually fetch + cache

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // The balance-shaped report (balance_shape_test.go) over a chart of many

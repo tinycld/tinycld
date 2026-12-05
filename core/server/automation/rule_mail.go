@@ -3,7 +3,7 @@ package automation
 import (
 	"net/url"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // The headers every rule send carries, core's and a package's alike, so one

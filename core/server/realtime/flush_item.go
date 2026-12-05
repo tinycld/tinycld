@@ -3,7 +3,7 @@ package realtime
 import (
 	"fmt"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // FlushItem persists the live state of every room open for id in app, across

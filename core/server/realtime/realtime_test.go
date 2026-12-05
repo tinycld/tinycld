@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/coder/websocket"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // dialOpts bundles a running test server's url with its server handle.

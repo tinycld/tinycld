@@ -6,9 +6,9 @@ import (
 	"errors"
 	"fmt"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/dbx"
 	validation "github.com/pocketbase/ozzo-validation/v4"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 const formsCollection = "forms"
@@ -47,9 +47,14 @@ func bindFormsHooks(app core.App, defs *Defs) {
 	}
 	// The save and the clearing of the siblings' default flag commit together,
 	// so a failed clear never leaves two defaults or a half-saved form.
-	saveAndSettle := func(e *core.RecordEvent) error {
+	saveAndSettle := func(e *core.RecordEvent, prepare func(core.App) error) error {
 		return e.App.RunInTransaction(func(txApp core.App) error {
 			e.App = txApp
+			if prepare != nil {
+				if err := prepare(txApp); err != nil {
+					return err
+				}
+			}
 			if err := e.Next(); err != nil {
 				return err
 			}
@@ -60,7 +65,7 @@ func bindFormsHooks(app core.App, defs *Defs) {
 		if err := validate(e); err != nil {
 			return err
 		}
-		return saveAndSettle(e)
+		return saveAndSettle(e, func(txApp core.App) error { return claimSlug(txApp, e.Record) })
 	})
 	app.OnRecordUpdate(formsCollection).BindFunc(func(e *core.RecordEvent) error {
 		// A settling save only clears is_default on a sibling; the sibling's
@@ -83,7 +88,7 @@ func bindFormsHooks(app core.App, defs *Defs) {
 		if orig.GetBool("is_default") && !e.Record.GetBool("is_default") {
 			return fieldErr("is_default", "validation_default_required", "Set another form as the default first.")
 		}
-		return saveAndSettle(e)
+		return saveAndSettle(e, nil)
 	})
 	app.OnRecordDelete(formsCollection).BindFunc(func(e *core.RecordEvent) error {
 		if e.Record.GetBool("is_default") {
@@ -129,5 +134,35 @@ func settleDefault(ctx context.Context, app core.App, saved *core.Record) error 
 			return err
 		}
 	}
+	return nil
+}
+
+// slugMax is the slug field's max length in the forms collection.
+const slugMax = 60
+
+// claimSlug gives a new form a slug no other form of its host has. The client
+// picks one from the forms it has loaded, so two creates of the same name at
+// once picked the same slug and the unique index refused the second. Inside the
+// create's transaction the check and the insert cannot interleave.
+func claimSlug(app core.App, rec *core.Record) error {
+	base := rec.GetString("slug")
+	if base == "" {
+		base = slugOf(rec.GetString("name"))
+	}
+	siblings, err := app.FindRecordsByFilter(formsCollection, "host = {:host} && id != {:id}", "", 0, 0,
+		dbx.Params{"host": rec.GetString("host"), "id": rec.Id})
+	if err != nil {
+		return fmt.Errorf("forms: read sibling slugs: %w", err)
+	}
+	taken := make(map[string]bool, len(siblings))
+	for _, s := range siblings {
+		taken[s.GetString("slug")] = true
+	}
+	slug := base
+	for n := 2; taken[slug]; n++ {
+		suffix := fmt.Sprintf("_%d", n)
+		slug = base[:min(len(base), slugMax-len(suffix))] + suffix
+	}
+	rec.Set("slug", slug)
 	return nil
 }

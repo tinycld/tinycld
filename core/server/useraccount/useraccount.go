@@ -9,7 +9,7 @@
 package useraccount
 
 import (
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // usersCollection is the auth collection every account lives in.

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-imap/v2/imapserver"
 	"github.com/emersion/go-smtp"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // loginSession accepts LOGIN for a user of the app it was built for, and

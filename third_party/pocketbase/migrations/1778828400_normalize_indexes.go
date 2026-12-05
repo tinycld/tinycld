@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/dbutils"
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/dbutils"
 )
 
 // see https://github.com/pocketbase/pocketbase/issues/7689

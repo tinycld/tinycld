@@ -5,9 +5,9 @@ import (
 	"net"
 	"sync"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-sasl"
 	"github.com/emersion/go-smtp"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // errSMTPShuttingDown refuses new work while the server shuts down. A 4xx

@@ -6,7 +6,7 @@ package apis
 import (
 	"errors"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // checkUnprotectedFileAccess evaluates the collection's viewRule for a file

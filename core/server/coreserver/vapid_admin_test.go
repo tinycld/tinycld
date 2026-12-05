@@ -7,8 +7,8 @@ import (
 	"testing"
 	"tinycld.org/core/syscfg"
 
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tests"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 )
 
 // handleGenerateVapid mints a keypair, persists BOTH keys to system_settings, and

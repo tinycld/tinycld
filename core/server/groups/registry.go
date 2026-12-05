@@ -35,7 +35,7 @@ package groups
 import (
 	"sync"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // GrantTable declares a package membership table that carries optional `user`

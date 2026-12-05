@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"sync"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 	validation "github.com/pocketbase/ozzo-validation/v4"
-	"github.com/pocketbase/pocketbase/tools/types"
 )
 
 // contextKey is an alias type to prevent collisions with other log context keys.

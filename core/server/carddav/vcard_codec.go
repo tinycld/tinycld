@@ -3,8 +3,8 @@ package carddav
 import (
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-vcard"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // pbTimeLayout is PocketBase's stored datetime format (used for updated/REV).

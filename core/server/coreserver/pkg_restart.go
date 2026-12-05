@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"tinycld.org/core/installjob"
 	"tinycld.org/core/listeners"
 	"tinycld.org/core/readonly"

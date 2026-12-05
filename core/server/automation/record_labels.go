@@ -13,7 +13,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // RecordLabelDecl mirrors label.ts's RecordLabelDecl. The generator copies

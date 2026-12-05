@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // Grant type identifiers. OAuth 2.1 removes `password` and `implicit`; we

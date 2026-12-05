@@ -6,8 +6,8 @@ import (
 	"os"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/emersion/go-smtp"
-	"github.com/pocketbase/pocketbase/core"
 	"golang.org/x/crypto/acme/autocert"
 )
 

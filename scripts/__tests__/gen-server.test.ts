@@ -92,7 +92,7 @@ describe('buildMemberGoWork', () => {
             forkedReplaceLines
         )
         expect(work).toContain(
-            'replace github.com/pocketbase/pocketbase => ../../tinycld/third_party/pocketbase'
+            'replace ganigeorgiev.com/pocketbase/pocketbase => ../../tinycld/third_party/pocketbase'
         )
     })
 

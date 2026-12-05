@@ -4,6 +4,7 @@ import {
     completeSetupBySkipping,
     continueSetupSteps,
     expectSetupStep,
+    setupWorkspaceName,
 } from '../../core/e2e-setup-helpers'
 
 // Smoke-tests for the first-run wizard + /admin flow. Split into three tests
@@ -29,12 +30,11 @@ import {
 
 const SETUP_CODE = process.env.PW_SETUP_CODE
 
-// Adjust this list when the public-CI default LINKED_PACKAGES set changes.
-// The names match `app/server/bundled-packages.json::name` (capitalized
-// labels), which is what PackageManager renders on the dashboard. Calc +
-// Text were added to the default bundle alongside drive's share-dialog
-// work; keep this in sync with that JSON.
+// The labels PackageManager renders for the packages the Dockerfile bakes into
+// the image. Keep this in sync with the package list in the Dockerfile.
 const EXPECTED_BUNDLED = [
+    'Boards',
+    'Books',
     'Calc',
     'Calendar',
     'Contacts',
@@ -82,7 +82,7 @@ async function loginAsOwner(page: Page) {
 
     await identifier.fill(OWNER_USERNAME)
     await page.getByPlaceholder('Password').fill(SUPERUSER_PASSWORD)
-    await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.getByTestId('login-submit').click()
     await expect(page.getByText('System', { exact: true })).toBeVisible()
 }
 
@@ -130,8 +130,9 @@ test.describe('first-run install', () => {
         // first step.
         await expect(page.getByText('Your organization', { exact: true })).toBeVisible()
 
-        // Continue past the organization step to reach the apps step, where
-        // automatic updates are offered and on by default.
+        // Name the organization (the step requires it) and continue to the
+        // apps step, where automatic updates are offered and on by default.
+        await setupWorkspaceName(page).fill('Smoke Org')
         await continueSetupSteps(page, [CORE_STEP_IDS.workspace])
         await expectSetupStep(page, CORE_STEP_IDS.apps)
         await expect(page.getByTestId('setup-autoupgrade')).toHaveAttribute('aria-checked', 'true')

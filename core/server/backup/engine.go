@@ -23,7 +23,7 @@ import (
 	"time"
 
 	"filippo.io/age"
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"tinycld.org/core/audit"
 	"tinycld.org/core/background"

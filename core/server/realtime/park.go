@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	ycrdt "github.com/skyterra/y-crdt"
 )
 
@@ -195,7 +195,9 @@ func restoreCheckpoint(handle DocHandle, state []byte) (ok bool) {
 // have nowhere else to go before an exit.
 func (b *Broker) Suspend(ctx context.Context, reason string) {
 	if _, ok := b.gate.enter(true); !ok {
-		log.Warn("suspend refused: the broker has stopped and its documents were stored", "reason", reason)
+		// Expected: a supervised drain's begin handlers run after the
+		// terminate hook's Stop, which already stored every document.
+		log.Info("suspend refused: the broker has stopped and its documents were stored", "reason", reason)
 		return
 	}
 	defer b.gate.leave()

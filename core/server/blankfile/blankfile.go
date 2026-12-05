@@ -24,8 +24,8 @@ package blankfile
 import (
 	"fmt"
 
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/filesystem"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/filesystem"
 )
 
 // driveItemsCollection is the collection blank documents live in. Matches the

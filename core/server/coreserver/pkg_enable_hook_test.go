@@ -3,7 +3,7 @@ package coreserver
 import (
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 func saveRegistryRow(t *testing.T, app core.App, slug, status string) *core.Record {

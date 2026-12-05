@@ -15,7 +15,7 @@
 // (the schema source of truth); this package only reads and writes it.
 package fts
 
-import "github.com/pocketbase/pocketbase/core"
+import "ganigeorgiev.com/pocketbase/pocketbase/core"
 
 // Config describes one feature collection's FTS index. One Config drives both
 // the index-sync hooks (Table + Columns) and the search route (Scope +

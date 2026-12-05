@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/pocketbase/pocketbase/tests"
+	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 	"tinycld.org/core/maildomains"
 	"tinycld.org/core/syscfg"
 )

@@ -9,10 +9,10 @@ import (
 	"runtime"
 	"sync"
 
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/hook"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
 
-	_ "github.com/pocketbase/pocketbase/migrations"
+	_ "ganigeorgiev.com/pocketbase/pocketbase/migrations"
 )
 
 // TestApp is a wrapper app instance used for testing.

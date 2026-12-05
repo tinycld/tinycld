@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"golang.org/x/net/webdav"
 
 	"tinycld.org/core/logging"

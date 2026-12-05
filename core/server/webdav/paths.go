@@ -10,8 +10,8 @@ import (
 	"regexp"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // maxFolderDepth bounds every parent-chain walk. It caps how deep a legitimate

@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/require"
 	"github.com/grafana/sobek"
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/require"
 )
 
 func TestUtil_Format(t *testing.T) {

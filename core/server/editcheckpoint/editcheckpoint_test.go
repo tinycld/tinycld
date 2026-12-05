@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 func newApp(t *testing.T) core.App {

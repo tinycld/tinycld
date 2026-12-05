@@ -15,7 +15,7 @@ import (
 
 	"tinycld.org/core/embedpolicy"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"tinycld.org/core/syscfg"
 )

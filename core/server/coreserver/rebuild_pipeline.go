@@ -3,7 +3,7 @@ package coreserver
 import (
 	"context"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"tinycld.org/core/installjob"
 	"tinycld.org/core/pkgbuild"
 	"tinycld.org/core/syscfg"

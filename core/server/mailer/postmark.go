@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/mrz1836/postmark"
-	"github.com/pocketbase/pocketbase/core"
 	"tinycld.org/core/syscfg"
 )
 

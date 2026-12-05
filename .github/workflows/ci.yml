@@ -19,6 +19,9 @@ on:
   pull_request:
 
 env:
+  # A proxy that fails mid-download (a stream error, not a 404) falls through
+  # to the module's own repository instead of failing the job.
+  GOPROXY: https://proxy.golang.org|direct
   TEST_USER_LOGIN: user@tinycld.org
   TEST_USER_PW: TestUser1234!
   ADMIN_USER_LOGIN: admin@tinycld.org

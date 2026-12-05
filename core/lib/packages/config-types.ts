@@ -112,6 +112,11 @@ export interface SeedContext {
     // standalone) still works — seeds fall back to skipping the multi-user
     // fixtures rather than reaching for a stranger.
     companion?: SeedUser
+
+    // 'demo' for the hosted demo workspace (seed-db --mode demo and the nightly
+    // demo reset), 'test' for development and e2e. A seed may set the demo up
+    // as a finished workspace, where e2e needs a state its specs start from.
+    mode: 'test' | 'demo'
 }
 
 // pbtsdb's collection factory, typed over the broadest schema. Each package's

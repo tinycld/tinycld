@@ -17,7 +17,7 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // Delivery is one verified inbound webhook, handed to a source's Handle.

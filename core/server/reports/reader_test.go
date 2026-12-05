@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // requireNotViewable fails unless a FindViewableRecord call answered "no

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // AuthorizeFn decides whether the authenticated user identified by `auth`

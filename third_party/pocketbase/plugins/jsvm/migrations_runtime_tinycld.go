@@ -15,13 +15,13 @@ import (
 	"fmt"
 	"unique"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/buffer"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/console"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/process"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/require"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/template"
 	"github.com/grafana/sobek"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/buffer"
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/console"
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/process"
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/require"
-	"github.com/pocketbase/pocketbase/tools/template"
 )
 
 // migrateBinding is the Go side of the JS migrate(up, down) global.

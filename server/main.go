@@ -14,8 +14,8 @@ import (
 	"os"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase"
 	"github.com/getsentry/sentry-go"
-	"github.com/pocketbase/pocketbase"
 
 	"tinycld.org/core/coreserver"
 	"tinycld.org/core/listeners"

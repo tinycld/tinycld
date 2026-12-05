@@ -4,9 +4,9 @@ import (
 	"database/sql"
 	"errors"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/dbx"
 	validation "github.com/pocketbase/ozzo-validation/v4"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // Register binds the owner's decisions on a package's terms and the guard of

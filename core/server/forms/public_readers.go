@@ -7,7 +7,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // signedInReadRule is the forms list and view rule with no package clause:

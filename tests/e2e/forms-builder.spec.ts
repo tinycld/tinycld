@@ -50,6 +50,11 @@ async function answerPrompt(page: Page, title: string, value: string) {
     await expect(input).toBeHidden()
 }
 
+/** A form name no other test, or copy of this one running at the same time, uses. */
+function uniqueFormName(prefix: string): string {
+    return `${prefix} ${test.info().workerIndex}-${Date.now()}`
+}
+
 async function createForm(page: Page, name: string) {
     await page.getByTestId('forms-new').click()
     await answerPrompt(page, 'New form', name)
@@ -261,7 +266,7 @@ test.describe('Forms builder', () => {
     }) => {
         await expect(formRow(page, HOST_LABEL)).toBeVisible()
 
-        await createForm(page, 'Bug')
+        await createForm(page, uniqueFormName('Bug'))
         const [firstPage] = await pageKeys(page)
         expect(firstPage).toBeTruthy()
 
@@ -388,7 +393,7 @@ test.describe('Forms builder', () => {
     test('builds a table with a calculated column and a calculated total, saves, reloads and previews it', async ({
         page,
     }) => {
-        await createForm(page, 'Quote')
+        await createForm(page, uniqueFormName('Quote'))
         const [firstPage] = await pageKeys(page)
 
         // A table: it starts with an Item column; add Qty, Price and a calculated Total.
@@ -445,6 +450,8 @@ test.describe('Forms builder', () => {
             .first()
             .getAttribute('data-testid')
         const row = (rowTestId ?? '').replace('form-table-parts-row-', '')
+        // A new row focuses its first cell on the next frame; typing before that lands there.
+        await expect(dialog.getByTestId(`form-table-parts-${row}-item`)).toBeFocused()
         await dialog.getByTestId(`form-table-parts-${row}-qty`).fill('3')
         await dialog.getByTestId(`form-table-parts-${row}-price`).fill('2.5')
         await expect(dialog.getByTestId(`form-table-parts-${row}-total`)).toHaveText('7.50')
@@ -452,7 +459,7 @@ test.describe('Forms builder', () => {
     })
 
     test('names a formula that reads a removed column and does not save', async ({ page }) => {
-        await createForm(page, 'Broken quote')
+        await createForm(page, uniqueFormName('Broken quote'))
         const [firstPage] = await pageKeys(page)
         await addField(page, firstPage, 'table', 'Parts')
         await addColumn(page, 'number', 'Qty')
@@ -474,7 +481,7 @@ test.describe('Forms builder', () => {
     test('shows where a sideways drag lands and keeps the outline inside the canvas', async ({
         page,
     }) => {
-        await createForm(page, 'Layout')
+        await createForm(page, uniqueFormName('Layout'))
         const [firstPage] = await pageKeys(page)
         const [left, right, ...rest] = await fieldOrder(page, firstPage)
         const labels: Record<string, string> = { name: 'Name', notes: 'Notes', due: 'Due' }
@@ -551,42 +558,41 @@ test.describe('Forms builder', () => {
     }) => {
         await login(page)
         await openFormsSettings(page)
-        await createForm(page, `Files ${Date.now()}`)
+        await createForm(page, uniqueFormName('Files'))
         const [firstPage] = await pageKeys(page)
         await addField(page, firstPage, 'file', 'Photo')
         await expect(properties(page).getByText('Accepted types')).toBeVisible()
         await expect(properties(page).locator('[data-testid$=".maxSizeMb"]')).toHaveCount(0)
     })
 
-    test('renames, makes default and deletes forms from the list', async ({ page }) => {
-        await expect(formRow(page, HOST_LABEL)).toContainText('Default')
-
-        await createForm(page, 'Task')
-        await page.getByTestId('form-back').click()
-        await createForm(page, 'Scratch')
-        await page.getByTestId('form-back').click()
-        await expect(formRow(page, 'Scratch')).toBeVisible()
-
-        const taskId = await formIdOf(page, 'Task')
-        await page.getByTestId(`forms-menu-${taskId}`).click()
-        await page.getByTestId(`forms-rename-${taskId}`).click()
-        await answerPrompt(page, 'Rename form', 'Chore')
-        await expect(page.getByTestId(`forms-row-${taskId}`)).toContainText('Chore')
-
-        await page.getByTestId(`forms-menu-${taskId}`).click()
-        await page.getByTestId(`forms-default-${taskId}`).click()
-        await expect(page.getByTestId(`forms-row-${taskId}`)).toContainText('Default')
-        await expect(formRow(page, HOST_LABEL)).not.toContainText('Default')
-
-        // The default form cannot be deleted; the menu item says why.
-        await page.getByTestId(`forms-menu-${taskId}`).click()
-        const deleteDefault = page.getByTestId(`forms-delete-${taskId}`)
+    // Making another form the default would change the one default every test of
+    // this host shares, so forms-list.test.tsx covers that menu item instead.
+    test('renames and deletes forms; the default form cannot be deleted', async ({ page }) => {
+        const defaultId = await formIdOf(page, HOST_LABEL)
+        await expect(page.getByTestId(`forms-row-${defaultId}`)).toContainText('Default')
+        await page.getByTestId(`forms-menu-${defaultId}`).click()
+        const deleteDefault = page.getByTestId(`forms-delete-${defaultId}`)
         await expect(deleteDefault).toHaveAttribute('aria-disabled', 'true')
         await expect(deleteDefault).toContainText('default form')
         await page.keyboard.press('Escape')
         await expect(deleteDefault).toBeHidden()
 
-        const scratchId = await formIdOf(page, 'Scratch')
+        const task = uniqueFormName('Task')
+        const scratch = uniqueFormName('Scratch')
+        await createForm(page, task)
+        await page.getByTestId('form-back').click()
+        await createForm(page, scratch)
+        await page.getByTestId('form-back').click()
+        await expect(formRow(page, scratch)).toBeVisible()
+
+        const taskId = await formIdOf(page, task)
+        const chore = uniqueFormName('Chore')
+        await page.getByTestId(`forms-menu-${taskId}`).click()
+        await page.getByTestId(`forms-rename-${taskId}`).click()
+        await answerPrompt(page, 'Rename form', chore)
+        await expect(page.getByTestId(`forms-row-${taskId}`)).toContainText(chore)
+
+        const scratchId = await formIdOf(page, scratch)
         await page.getByTestId(`forms-menu-${scratchId}`).click()
         await page.getByTestId(`forms-delete-${scratchId}`).click()
         await page.getByText('Delete', { exact: true }).last().click()
@@ -599,7 +605,7 @@ test.describe('Forms builder', () => {
             page,
         }) => {
             await page.setViewportSize(viewport.size)
-            const name = `Back guard ${Date.now()} ${viewport.name}`
+            const name = uniqueFormName(`Back guard ${viewport.name}`)
             await createForm(page, name)
             await addBackNote(page, viewport.name)
             const editorUrl = page.url()

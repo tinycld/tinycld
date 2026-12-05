@@ -3,7 +3,7 @@ package groups
 import (
 	"fmt"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // Reconcile diffs expected derived rows against actual rows for every

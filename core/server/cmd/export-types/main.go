@@ -26,7 +26,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase"
 
 	"tinycld.org/core/coreserver"
 )

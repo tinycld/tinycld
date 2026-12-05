@@ -6,8 +6,8 @@ import (
 	"encoding/json/v2"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/search"
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/tools/search"
 )
 
 func TestMultiMatchSubqueryBuild(t *testing.T) {

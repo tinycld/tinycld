@@ -51,7 +51,9 @@ export function SortableList<T>({
             <ScrollView ref={scrollRef} scrollEnabled={false}>
                 {sortable.data.map((item, index) => (
                     <SortableItem
-                        key={sortable.stableKeyExtractor(item, index)}
+                        // Not drax's stableKeyExtractor (`__drax_${index}`): an index key
+                        // hands a row's state, such as an open menu, to the next item.
+                        key={keyExtractor(item, index)}
                         sortable={sortable}
                         index={index}
                         dragHandle

@@ -1,6 +1,6 @@
 package coreserver
 
-import "github.com/pocketbase/pocketbase/core"
+import "ganigeorgiev.com/pocketbase/pocketbase/core"
 
 // RegisterPkgEnableHook makes the server, not the client, choose a package's
 // status when it is turned back on. "disabled" is shared by "the owner hid

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // feedingsBySpeciesCSV groups the reader's feedings by species with

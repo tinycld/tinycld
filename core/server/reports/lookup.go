@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // lookupValue decodes a lookup's value: a formula node over the looked-up

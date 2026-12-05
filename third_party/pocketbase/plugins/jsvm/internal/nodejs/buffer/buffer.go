@@ -10,9 +10,9 @@ import (
 	"reflect"
 	"strconv"
 
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/errors"
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/goutil"
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/require"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/errors"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/goutil"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/require"
 
 	"github.com/dop251/base64dec"
 	"github.com/grafana/sobek"

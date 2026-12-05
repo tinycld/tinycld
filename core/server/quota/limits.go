@@ -1,8 +1,8 @@
 package quota
 
 import (
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // Setting keys read by SettingsLimits.

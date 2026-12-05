@@ -24,16 +24,16 @@ import (
 	"strings"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/buffer"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/console"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/process"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/types/generated"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/routine"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/template"
 	"github.com/fatih/color"
 	"github.com/fsnotify/fsnotify"
 	goja "github.com/grafana/sobek"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/buffer"
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/console"
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/process"
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/types/generated"
-	"github.com/pocketbase/pocketbase/tools/routine"
-	"github.com/pocketbase/pocketbase/tools/template"
 )
 
 const typesFileName = "types.d.ts"

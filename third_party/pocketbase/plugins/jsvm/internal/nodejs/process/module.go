@@ -4,8 +4,8 @@ import (
 	"os"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/require"
 	"github.com/grafana/sobek"
-	"github.com/pocketbase/pocketbase/plugins/jsvm/internal/nodejs/require"
 )
 
 const ModuleName = "process"

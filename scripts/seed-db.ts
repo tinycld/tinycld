@@ -406,6 +406,7 @@ export async function seedForUser(pb: PocketBase, config: SeedConfig): Promise<S
             name: config.userName,
         },
         companion,
+        mode: config.mode,
     }
     const orderedSeeds = deriveSeeds(tinycldSeeds)
     log(`Running ${orderedSeeds.length} package seed(s)...`)
