@@ -474,10 +474,10 @@ func (s *stmt) showsEveryRow(col *core.Collection) bool {
 		case *col.ListRule == "":
 			every = true
 		case form.probe != "":
-			ok, err := s.ask(form.probe, form.params)
+			ok, err := s.ask.passes(form.probe, form.params)
 			every = err == nil && ok
 		case form.answer.sql != "":
-			ok, err := s.ask(form.answer.sql, form.answer.params)
+			ok, err := s.ask.passes(form.answer.sql, form.answer.params)
 			every = err == nil && ok
 		}
 		if every {

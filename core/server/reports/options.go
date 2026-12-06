@@ -482,9 +482,9 @@ func (c *compiler) optionsPage(ctx context.Context, op *optionsPlan, req Options
 // does (runner.statement), so a value reads a link's key from the row's own
 // column where the target's rule shows the reader every row (storedKey).
 // answers holds what it asked; readRows reads the same answers.
-func (c *compiler) readerStmt(ctx context.Context) (*stmt, map[string]bool) {
+func (c *compiler) readerStmt(ctx context.Context) (*stmt, *ruleAnswers) {
 	s := newStmt(c.app, c.info)
-	answers := map[string]bool{}
+	answers := newRuleAnswers()
 	s.ask = askRules(ctx, c.app.DB(), answers)
 	return s, answers
 }

@@ -164,16 +164,20 @@ func TestARuleThatReadsItsRowKeepsItsForm(t *testing.T) {
 	gate.ListRule = rule(`@request.auth.id != ""`)
 	gate.Fields.Add(&core.TextField{Name: "name"})
 	z.save(t, gate)
-	// zoo_animals reads its owner and a back-relation; zoo_feedings compares
-	// an @collection field with its own animal, the last name of a comparison.
-	for _, collection := range []string{"zoo_animals", "zoo_feedings"} {
-		sql := ruleSQL(t, z, collection, "ann")
-		if !strings.Contains(sql, "DISTINCT") || !strings.Contains(sql, " IN (SELECT") {
-			t.Errorf("%s: a joined rule that reads its row is not an id list:\n%s", collection, sql)
-		}
-		if strings.Contains(sql, "EXISTS (SELECT (1)") {
-			t.Errorf("%s: a rule that reads its row is written as one filter:\n%s", collection, sql)
-		}
+	// zoo_animals reads its owner and a back-relation.
+	sql := ruleSQL(t, z, "zoo_animals", "ann")
+	if !strings.Contains(sql, "DISTINCT") || !strings.Contains(sql, " IN (SELECT") {
+		t.Errorf("zoo_animals: a joined rule that reads its row is not an id list:\n%s", sql)
+	}
+	if strings.Contains(sql, "EXISTS (SELECT (1)") {
+		t.Errorf("zoo_animals: a rule that reads its row is written as one filter:\n%s", sql)
+	}
+	// zoo_feedings compares an @collection field with its own animal, the
+	// last name of a comparison: a column rule, its row's animal in the list
+	// of its keepers' animals.
+	sql = ruleSQL(t, z, "zoo_feedings", "ann")
+	if !strings.HasPrefix(sql, "SELECT `zoo_feedings`.* FROM `zoo_feedings` WHERE +COALESCE(`zoo_feedings`.`animal`, '') IN (SELECT COALESCE(") {
+		t.Errorf("zoo_feedings: the column rule is not a list of its animals:\n%s", sql)
 	}
 	for _, collection := range []string{"zoo_keepers", "zoo_gate"} {
 		sql := ruleSQL(t, z, collection, "ann")
