@@ -41,8 +41,9 @@ type contextKey string
 const httpRequestKey contextKey = "httpRequest"
 
 // Backend is a generic carddav.Backend serving one or more feature collections
-// as vCards, scoped per org. Each org the authenticated user belongs to is an
-// address book; the objects come from the Source's collection.
+// as vCards. Through singleOrgScope each authenticated user sees exactly one
+// address book, whose objects are the Source collection's rows they own
+// (owner = the user's id).
 //
 // For the pilot exactly one Source (contacts) is registered. The Source is
 // selected per request; when multiple exist the path's book segment could encode
@@ -184,7 +185,12 @@ func (b *Backend) PutAddressObject(ctx context.Context, path string, card vcard.
 		return nil, err
 	}
 
-	existing, bookPath, _ := b.resolveObjectByPath(ctx, src, path)
+	existing, bookPath, _ := b.lookupObjectByPath(ctx, src, path)
+	// A trashed contact still holds its UID, so a PUT to its path must not
+	// fall through to the create branch either: answer as if it were absent.
+	if existing != nil && src.isTrashed(existing) {
+		return nil, errNotFound
+	}
 
 	if opts != nil {
 		// The stored ETag is the record's `updated` stamp (see
@@ -239,6 +245,11 @@ const (
 	ruleCreate ruleKind = iota
 	ruleUpdate
 )
+
+// errNotFound is what a missing, trashed, or other-owner object resolves to.
+// Wrapped in a go-webdav HTTPError so the handler sends 404; a plain error
+// becomes a 500.
+var errNotFound = webdav.NewHTTPError(http.StatusNotFound, errors.New("carddav: object not found"))
 
 // errDenied is returned when a collection rule refuses the write. Distinct
 // from a validation or storage failure so callers can tell "you may not" from
@@ -317,10 +328,31 @@ func (b *Backend) DeleteAddressObject(ctx context.Context, path string) error {
 		return err
 	}
 	// Soft-delete (when configured) keeps a CardDAV DELETE consistent with the
-	// web UI so the record stays restorable instead of being lost.
+	// web UI so the record stays restorable instead of being lost. It is an
+	// update of the row, so the UpdateRule decides it, the same as a PUT edit.
 	if src.SoftDeleteField != "" {
 		record.Set(src.SoftDeleteField, types.NowDateTime())
-		return b.app.Save(record)
+		return b.saveAuthorized(user, record, ruleUpdate)
+	}
+	return b.deleteAuthorized(user, record)
+}
+
+// deleteAuthorized removes a record only if the collection's DeleteRule admits
+// it. The row already exists, so unlike a create the rule can be asked before
+// the write.
+func (b *Backend) deleteAuthorized(user *core.Record, record *core.Record) error {
+	ok, err := b.app.CanAccessRecord(record, &core.RequestInfo{
+		Auth:    user,
+		Method:  http.MethodDelete,
+		Context: core.RequestInfoContextDefault,
+	}, record.Collection().DeleteRule)
+	if err != nil {
+		// An unevaluable rule must not fail open.
+		log.Warn("rule evaluation failed", "recordID", record.Id, "err", err)
+		return errDenied
+	}
+	if !ok {
+		return errDenied
 	}
 	return b.app.Delete(record)
 }
@@ -362,7 +394,23 @@ func (b *Backend) recordToAddressObject(src Source, record *core.Record, bookPat
 	}, nil
 }
 
+// resolveObjectByPath finds the caller's live object at path. A trashed object
+// is absent from the listing (ListFilter), so it is absent by path too.
 func (b *Backend) resolveObjectByPath(ctx context.Context, src Source, path string) (*core.Record, string, error) {
+	record, bookPath, err := b.lookupObjectByPath(ctx, src, path)
+	if err != nil {
+		return nil, "", err
+	}
+	if src.isTrashed(record) {
+		return nil, "", errNotFound
+	}
+	return record, bookPath, nil
+}
+
+// lookupObjectByPath finds the caller's object at path, trashed or not. Only
+// PutAddressObject needs the trashed row, to refuse a create that would reuse
+// its UID; every other caller goes through resolveObjectByPath.
+func (b *Backend) lookupObjectByPath(ctx context.Context, src Source, path string) (*core.Record, string, error) {
 	user, err := b.authFromContext(ctx)
 	if err != nil {
 		return nil, "", err
@@ -370,7 +418,7 @@ func (b *Backend) resolveObjectByPath(ctx context.Context, src Source, path stri
 
 	uid := extractVCardUID(path)
 	if uid == "" {
-		return nil, "", fmt.Errorf("invalid object path")
+		return nil, "", errNotFound
 	}
 
 	ownerID, bookPath, err := b.scope.ResolveBook(b.app, user)
@@ -382,10 +430,16 @@ func (b *Backend) resolveObjectByPath(ctx context.Context, src Source, path stri
 		src.UIDField+" = {:uid} && "+src.OwnerField+" = {:ownerId}", "", 1, 0,
 		map[string]any{"uid": uid, "ownerId": ownerID})
 	if err != nil || len(records) == 0 {
-		return nil, "", fmt.Errorf("object not found")
+		return nil, "", errNotFound
 	}
 
 	return records[0], bookPath, nil
+}
+
+// isTrashed reports whether a record carries the Source's soft-delete stamp.
+// Always false for a Source that hard-deletes.
+func (s Source) isTrashed(record *core.Record) bool {
+	return s.SoftDeleteField != "" && record.GetString(s.SoftDeleteField) != ""
 }
 
 // extractVCardUID gets the vCard UID from <prefix>/u/ab/{book}/{uid}.vcf

@@ -1,7 +1,7 @@
 // Package carddav is core's shared CardDAV server. It serves the CardDAV/RFC-6352
 // protocol (PROPFIND/REPORT, ETags, Basic-Auth, vCard encode/decode) for any
-// feature collection, driven by per-package config (a Source, materialized from
-// each package's manifest `carddav` block).
+// feature collection, driven by per-package config: a Source, a Go value the
+// package builds and passes to carddav.Register from its Go Register.
 //
 // Why it lives in core, not per-feature: CardDAV is a protocol server, and a
 // protocol server has to be reachable on a port. On a managed deployment a
@@ -10,23 +10,19 @@
 // where the composing server can open it. That is the rule; it is about ports,
 // not about Go being unwelcome.
 //
-// A second, independent fact shapes the config seam: an org's own process links
-// no feature package today, so a Source cannot be a Go literal registered by
-// the feature — it arrives as data the composing server materialized from the
-// manifest.
-// Core imports no feature package; a package contributes the Source plus, for
+// The config seam: the package registers its Source from its Go Register, and
+// core imports no feature package; a package contributes the Source plus, for
 // anything a field map can't express, TS record hooks. The vCard codec stays
 // Go here — performance-sensitive work belongs in Go — and only the field map
 // is data.
 //
-// Where it runs: in the standalone app, in-process. Under per-org process
-// isolation, inside each org's own process — the composing server materializes
-// the Sources and reverse-proxies to that process, and never holds an org app
-// object itself.
+// Where it runs: in-process, in the app server that the package's Register
+// mounts the routes on.
 package carddav
 
 // Source describes one feature collection served over CardDAV. One Source maps a
-// PocketBase collection to a vCard address book, scoped per org.
+// PocketBase collection to one vCard address book per user, holding the rows
+// whose OwnerField is that user's id (singleOrgScope).
 type Source struct {
 	// Slug is the owning package slug (e.g. "contacts"), for log context.
 	Slug string
@@ -51,6 +47,8 @@ type Source struct {
 
 	// SoftDeleteField, when set, is the field a DELETE stamps (with the current
 	// time) instead of hard-deleting, mirroring the web UI. Empty = hard delete.
+	// A record with this field set is in the trash: GET, PUT and DELETE by
+	// path answer 404 for it, as ListFilter leaves it out of the listing.
 	SoftDeleteField string
 
 	// VCard is the declarative record↔vCard field map.

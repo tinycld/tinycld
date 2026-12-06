@@ -10,17 +10,12 @@ import (
 	"github.com/emersion/go-vcard"
 )
 
-// PutAddressObject evaluates no collection rule on either branch — it saves a
-// new record, or applies the vCard to an existing one and saves, and asks
-// nothing.
-//
-// Today that is self-consistent rather than exploitable: the collection is
-// owner-scoped, resolveObjectByPath filters to the caller's own book, and the
-// owner field is stamped from the authenticated user. The hole is latent. The
-// moment contacts' migration adds a clause the Go does not mirror — a disabled
-// check, a guest exclusion, a read-only role — CardDAV keeps writing straight
-// past it, exactly as WebDAV's create path did before P0-3, and for the same
-// reason: the write path never asks the rule engine.
+// PutAddressObject saves through saveAuthorized: a create is judged by the
+// collection's CreateRule and an update by its UpdateRule, after the vCard is
+// applied. The owner filter in the path lookup and the stamped owner field are
+// not enough on their own: when a source collection's rule adds a clause the Go
+// does not mirror (a disabled check, a guest exclusion, a read-only role), only
+// the rule engine refuses the write.
 //
 // These tests pin the property, so the rule engine is what decides rather than
 // a Go path that happens to agree with it.
