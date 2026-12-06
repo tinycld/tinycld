@@ -1,15 +1,12 @@
 // Package fts is core's shared full-text-search capability. It owns the raw
-// SQLite FTS5 index sync + query for any feature collection, driven by
-// per-package config (materialized from each package's manifest `fts` block).
+// SQLite FTS5 index sync + query for any feature collection, driven by a
+// per-package Config. A package passes its Config to RegisterSync (or
+// Register, which also mounts a search route) from its own Go Register.
 //
-// Why it lives in core, not per-feature: an org's own process on a managed
-// deployment links no feature package, so index-sync hooks registered by a
-// feature would simply not run there and the index would silently rot. Keeping
-// it here also means the raw SQL surface never crosses the untrusted
-// package-TS boundary — packages declare an `fts` config block and core
-// registers the index-sync record hooks + the search route itself. The
-// `$fts` JS binding (bindings.go) exists for the rare package that must query
-// imperatively from TS, but the data-plane path is pure core Go.
+// Keeping the raw SQL here means it never crosses the untrusted package-TS
+// boundary: a package hands over a Config and core binds the index-sync record
+// hooks. The `$fts` JS binding (bindings.go) exists for the rare package that
+// must query imperatively from TS, but the data-plane path is pure core Go.
 //
 // The FTS virtual table itself is created by the package's JS pb-migrations
 // (the schema source of truth); this package only reads and writes it.
@@ -19,8 +16,7 @@ import "ganigeorgiev.com/pocketbase/pocketbase/core"
 
 // Config describes one feature collection's FTS index. One Config drives both
 // the index-sync hooks (Table + Columns) and the search route (Scope +
-// Output). It is the single interface both the manifest reader and the direct
-// wiring use.
+// Output).
 type Config struct {
 	// Slug is the owning package slug (e.g. "contacts") — used for the
 	// generated search route path /api/{slug}/search and for log context.

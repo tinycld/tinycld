@@ -35,6 +35,8 @@ repos. The whole tree is one pnpm workspace:
     text/                    # @tinycld/text
     calc/                    # @tinycld/calc
     google-takeout-import/   # @tinycld/google-takeout-import
+    boards/                  # @tinycld/boards
+    books/                   # @tinycld/books
 ```
 
 Everything imports core as `@tinycld/core/*` (and `tinycld.org/core` for Go); resolution
@@ -46,8 +48,9 @@ vitest aliases (tests), and a Go `replace` directive (server).
 This repo is one member of a workspace, not a standalone clone target. Let
 `@tinycld/bootstrap` assemble the workspace root and clone this `tinycld` repo
 (which carries `@tinycld/core` + `@tinycld/package-scripts` nested) — it writes
-`tinycld.packages.ts`, the workspace `vitest.config.ts` and the shared test stubs
-from embedded templates, clones each member as a sibling directory, and runs this
+`tinycld.packages.ts`, the workspace `vitest.config.ts`, the shared test stubs,
+`scripts/link-members.ts` and the `.node-version` / `.go-version` pins from embedded
+templates, clones each member as a sibling directory, and runs this
 repo's `scripts/write-workspace-root.ts`, which writes the root `package.json`,
 `pnpm-workspace.yaml` and the other coordination files:
 
@@ -102,20 +105,44 @@ pnpm run ssl:generate
   shortcuts, Sentry creds, VAPID key, privacy and source URLs.
 - **`lib/configure-core.ts`** — side-effect-only module imported by `_layout.tsx` first (before
   any other `@tinycld/core/*` import) so `configureCore` runs first.
+- **`lib/use-server-address-gate.ts`, `lib/gate-screens.tsx`** — the server-address gate that
+  `_layout.tsx` mounts, and the screens it shows while it resolves.
+- **`lib/use-launch-terms-prompt.ts`** — sends an owner to Package terms at launch when a package's
+  terms have no decision yet.
+- **`lib/use-mark-bundle-healthy.ts`** — marks the active OTA bundle healthy once the real
+  provider tree commits (native crash-rollback waits for it).
 - **`tinycld.config.ts`** — generated source of truth for installed packages (a typed
   `definePackageEntry` array). Core derives stores/sidebars/providers/registry/seeds from it
   at runtime. Gitignored.
 - **`tinycld.seeds.ts`** — generated Node-only seed list, kept out of the app bundle. Gitignored.
 - **`lib/generated/`** — generator output: `tinycld-config.ts` shim, `package-help.ts`,
-  `package-icons.ts`, `uniwind-sources.css`, and the `@tinycld/app-generated` `package.json`. Gitignored.
+  `package-icons.ts`, `report-panels.ts`, `uniwind-sources.css`, a `<slug>-api.ts` of payload
+  types for each package with a `payloads` block, and the `@tinycld/app-generated` `package.json`. Gitignored.
 - **`scripts/generate.ts` + `scripts/gen-*.ts`** — the lean generator. Walks the workspace
   members with a `manifest.ts` (via `../tinycld.packages.ts`), writes route re-exports,
   `tinycld.config.ts`/`tinycld.seeds.ts`, help, uniwind sources, PocketBase migration/hook
-  symlinks, and the Go server wiring. Runs on `postinstall`.
+  symlinks, the Go server wiring (incl. `server/bundled-packages.json`, `server/ports.json`
+  and `server/form_hosts.json`) and the CLI wiring. It runs each package's build step
+  (`gen-build.ts`) and then rewrites the workspace-root files (`writeWorkspaceRoot()`).
+  `pnpm run packages:generate` runs it, then `scripts/export-types.ts` (regenerates
+  `core/types/pbSchema.ts` + `pbZodSchema.ts`). Runs on `postinstall`.
 - **`scripts/dev.ts`** — the dev launcher (proxy + PB + Expo).
 - **`server/main.go`** — load env, build `coreserver.Options`, call
   `coreserver.Register(app, opts)` (which initializes Sentry). Module `tinycld.org/tinycld` with
-  `replace tinycld.org/core => ../core/server`.
+  `replace tinycld.org/core => ../core/server`, and `replace` of PocketBase to the fork in
+  `third_party/pocketbase/`. Besides PocketBase's own commands, the binary has `supervise`,
+  `export-types`, `create-owner` and `reports validate`.
+- **`third_party/pocketbase/`** — the vendored PocketBase fork the server builds against.
+- **`modules/`** — local Expo native modules: `app-updater` (OTA bundles) and
+  `editor-webview` (the native editor view). **`plugins/`** — the Expo config plugin for
+  `app-updater`.
+- **`biome-plugins/`** — the pbtsdb GritQL lint plugins the canonical `biome.json` loads.
+- **`tests/`** — `unit/` (vitest), `e2e/` (Playwright), `install/` and `standalone/`
+  (install and single-binary Playwright suites), `scripts/` (stub-package scaffolders), and
+  the module stubs the vitest config aliases.
+- **`docs/`** — package-system reference (`packages.md`) and other design docs.
+- **`bin/`** — helper scripts (`server`, `local-docker`, `debug-ios-boot`, `prune-releases.sh`).
+  **`config/`** — the container `entrypoint.sh` and `build-downgrades.sh`.
 - **`server/pb_migrations/`, `server/pb_hooks/`** — landing dirs for symlinks the generator
   populates from core's `server/` plus each linked feature package.
 - **`cli/`** — the user-facing `tinycld` command line tool (Go, module `tinycld.org/cli`).
@@ -125,9 +152,11 @@ pnpm run ssl:generate
 ## Adding / removing feature packages
 
 There is no `packages:link`/`packages:install` step — linking is the pnpm workspace install.
-The install rewrites `pnpm-workspace.yaml`'s `packages:` list from the member dirs on disk
-(each dir with a `package.json` and a `manifest.ts`), so adding one is just cloning the
-sibling and re-installing. The fastest path is bootstrap:
+The install rewrites `pnpm-workspace.yaml`'s `packages:` list: the fixed core members
+(`tinycld`, `tinycld/core`, `tinycld/package-scripts`), plus each dir on disk with a
+`package.json` and a `manifest.ts`, at the top level or one level down inside a non-member
+dir (for example `<parent>/ui`). So adding one is just cloning the sibling and
+re-installing. The fastest path is bootstrap:
 
 ```sh
 cd ~/code/tinycld
@@ -152,7 +181,8 @@ linked packages = the set of installed workspace members.
 ## Command line tool
 
 `cli/` builds the user-facing `tinycld` binary — the end-user tool for scripting Drive,
-Mail, Boards, Contacts, Calendar and document/spreadsheet comments from a terminal. Each
+Mail, Boards, Books, Contacts, Calendar and document/spreadsheet comments from a terminal,
+plus core's `search`, `backup` and `form` commands. Each
 server cross-compiles its own copy containing exactly the command groups for the packages
 it has installed; users download it from Settings → About in the app.
 Authentication is an OAuth 2.1 device grant, revocable from Settings → Connected apps.
@@ -174,7 +204,10 @@ A feature package contributes a command group with a `cli` manifest block (`pack
 `Register(root *cobra.Command, c *client.Client)`. OAuth scopes are not declared in the
 manifest — the package's Go server registers them (`oauth.RegisterPackage`). The generator emits
 `cli/cli_extensions.go`, `cli/go.work`, and `cli/search_slugs.go` (all gitignored). The CLI
-module deliberately does **not** import `tinycld.org/core`.
+module deliberately does **not** import `tinycld.org/core` (it pulls in PocketBase). Its one
+core dependency is `tinycld.org/core/backup/format`, a separate, dependency-light Go module
+at `core/server/backup/format/` (own `go.mod`, resolved by a `replace`), which the `backup`
+commands use to read archives locally.
 
 Docs: <https://tinycld.org/docs/command-line-tool> and
 <https://tinycld.org/docs/reference/cli-reference>.
@@ -244,8 +277,9 @@ The image bakes the Go binary, Expo web export, PocketBase server, and the
 packages into one container (the set is fixed in the `Dockerfile` and in
 `scripts/ci-assemble-workspace.sh`).
 Let's Encrypt certificate handling is baked in (`AUTOCERT_ENABLED`). The `Dockerfile` also
-supports Dokku deploys; `deploy/render.yaml` configures Render, including its `/api/health`
-healthcheck.
+supports Dokku deploys. `deploy/` holds the other targets (see `deploy/README.md`):
+`render.yaml` configures Render, including its `/api/health` healthcheck; `fly.toml`
+configures Fly.io; `bare-metal/` has example scripts for a systemd install with no Docker.
 
 ## License
 

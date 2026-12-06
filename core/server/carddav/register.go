@@ -91,8 +91,9 @@ func Register(app *pocketbase.PocketBase, sources []Source) error {
 
 // HandlerFor builds a standalone CardDAV http.Handler for ONE org, backed by that
 // org's app, using singleOrgScope (the whole DB is the org — the one-org-per-
-// process model). The returned handler covers /carddav, /carddav/*, and
-// /.well-known/carddav, applying the Basic-Auth challenge itself. Returns nil
+// process model). The returned handler covers carddavPrefix, carddavPrefix/*
+// (the fixed mount path defined above), and /.well-known/carddav, applying the
+// Basic-Auth challenge itself. Returns nil
 // when no sources are given (nothing to serve).
 //
 // The app is taken as core.App — the minimal interface the backend actually
@@ -100,8 +101,7 @@ func Register(app *pocketbase.PocketBase, sources []Source) error {
 // drive it without holding a concrete *pocketbase.PocketBase.
 //
 // Under per-org process isolation this runs INSIDE the org's own process,
-// which mounts these routes on its own router from the source list the
-// composing server materialized. The reverse proxy in front has no org app
+// which mounts these routes on its own router from the sources it is given. The reverse proxy in front has no org app
 // object to compose against — it only forwards to the org's socket.
 func HandlerFor(app core.App, sources []Source) http.Handler {
 	if len(sources) == 0 {

@@ -216,10 +216,10 @@ export default defineConfig({
         // did before Node 25.
         execArgv: ['--no-experimental-webstorage'],
         // Core is nested at tinycld/core/ and ships WITH the app shell (it's not a
-        // separately-releasable member, and tinycld-pkg's --all discovery only sees
-        // workspace-root dirs, so core is never its own target). Its tests must
-        // therefore run as part of the app shell's run, or a core regression (e.g.
-        // sentry.ts importing the native-only app-updater) goes uncaught. Feature
+        // separately-releasable member). Its tests run as part of the app shell's
+        // run, so a `tinycld-pkg test` from the app shell catches a core regression
+        // (e.g. sentry.ts importing the native-only app-updater). tinycld-pkg's
+        // --all also adds core as its own target (package-scripts targets.ts). Feature
         // configs inherit this config but set `root` to their own dir, so this
         // `core/**` glob resolves relative to `<feature>/` — which has no core/ —
         // and matches nothing there; it only picks up files when the run's root is
@@ -233,8 +233,8 @@ export default defineConfig({
             // they were orphaned from every runner until this glob (P3-6/R2).
             'package-scripts/tests/**/*.test.{ts,tsx}',
         ],
-        // The app shell has no tests/ of its own yet; self-mode `npm test`
-        // (tinycld-pkg test from app/) must not fail on an empty match.
+        // Kept from before the app shell had tests of its own (tests/unit/ has
+        // them now); a run whose include globs match nothing still passes.
         passWithNoTests: true,
         setupFiles: [path.join(APP_DIR, 'tests', 'unit-setup.ts')],
     },

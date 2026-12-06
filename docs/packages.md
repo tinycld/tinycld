@@ -39,21 +39,23 @@ lists the workspace members and pnpm settings — most importantly `nodeLinker: 
 materializes the `node_modules/@tinycld/*` symlinks that make each member resolvable
 by its package name (pnpm only links depended-on members itself).
 
-Three kinds of code live in the ecosystem:
+Four kinds of code live in the ecosystem:
 
 | Kind | Where it lives | Git | Has `manifest.ts`? | Discovered how |
 |---|---|---|---|---|
 | **App shell** | `tinycld/` (the repo root) | own repo | n/a | it *is* the runner |
 | **`@tinycld/core`** | nested inside the shell repo at `tinycld/core/` | **no separate repo** | **no** | wired in explicitly |
-| **Feature packages** | sibling repos (`mail/`, `contacts/`, `calc/`, `calendar/`, `drive/`, `text/`, `google-takeout-import/`) | each its own repo + remote | **yes** | auto-discovered |
+| **`@tinycld/package-scripts`** | nested inside the shell repo at `tinycld/package-scripts/` (the `tinycld-pkg` CLI) | **no separate repo** | **no** | wired in explicitly |
+| **Feature packages** | sibling repos (`mail/`, `contacts/`, `calc/`, `calendar/`, `drive/`, `text/`, `boards/`, `books/`, `google-takeout-import/`), or a member nested one level down inside a non-member dir (`<parent>/ui`) | each its own repo + remote | **yes** | auto-discovered |
 
 The defining structural rule: **a directory is a feature package iff it
-contains `manifest.ts`.** Core has no manifest, which is exactly why it is
-treated as a library, not a feature.
+contains `manifest.ts`.** Core and package-scripts have no manifest, which is
+exactly why they are treated as libraries, not features.
 
 ```
 ~/code/tinycld/                       # pnpm workspace root (package.json + pnpm-workspace.yaml)
-    node_modules/
+    tinycld.packages.ts               # getPackages() — reads workspace members
+    node_modules/                     # heavy deps (React/RN/Expo/…) are hoisted HERE
         @tinycld/
             core     -> ../../tinycld/core  # pnpm workspace symlink
             mail     -> ../../mail          # pnpm workspace symlink
@@ -61,9 +63,8 @@ treated as a library, not a feature.
             ...
     tinycld/                          # app shell = repo root (the only runnable thing)
         core/                         # @tinycld/core — nested member (own package.json, no manifest.ts)
-        node_modules/                 # heavy deps (React/RN/Expo/…) live HERE
+        package-scripts/              # @tinycld/package-scripts — nested member (tinycld-pkg CLI)
         scripts/generate.ts           # the generator (+ gen-*.ts helpers)
-        tinycld.packages.ts           # getPackages() — reads workspace members
         tinycld.config.ts             # generated source of truth (gitignored)
         lib/generated/                # generated runtime artifacts (gitignored)
         server/                       # Go (PocketBase) — module tinycld.org/tinycld
@@ -81,8 +82,9 @@ developers clone the siblings they want and re-run `pnpm install`.
 > tree). Feature siblings declare React / React Native / Expo / pbtsdb /
 > `@tanstack/*` as `peerDependencies` and carry no `dependencies` of their own,
 > so they resolve those libraries by walking up to the root install. `@tinycld/core`
-> declares the full framework peer set so pnpm auto-installs those into
-> `core/node_modules/` and it typechecks standalone. Metro watches the workspace
+> declares the full framework peer set so it typechecks standalone; those peers
+> are hoisted to the root too, so `tinycld/node_modules/` and `core/node_modules/`
+> stay near-empty. Metro watches the workspace
 > root and Vitest aliases resolve the same way (see
 > [Bundler & test resolution](#bundler--test-resolution)).
 
@@ -98,7 +100,7 @@ manifest. A real package (e.g. `contacts/`) looks like:
 contacts/
     manifest.ts            # metadata + feature declarations (exported default)
     package.json           # name, exports map, peerDependencies (NO dependencies)
-    tsconfig.json          # extends @tinycld/core/tsconfig.package-base.json
+    tsconfig.json          # extends ../tinycld/core/tsconfig.package-base.json
     .gitignore             # node_modules/, *.tsbuildinfo, lockfiles
     pb-migrations/         # PocketBase migrations (referenced by literal dir name)
     help/                  # in-app help markdown topics
@@ -115,8 +117,8 @@ contacts/
 ### Source nesting
 
 The TypeScript source does **not** sit at the repo root — it lives at
-`<repo>/tinycld/<slug>/`. The `package.json` `exports` map plus the tsconfig
-`paths` are what make the public specifier `@tinycld/contacts/screens/index`
+`<repo>/tinycld/<slug>/`. The `package.json` `exports` map is what makes the
+public specifier `@tinycld/contacts/screens/index`
 resolve to `./tinycld/contacts/screens/index.tsx`.
 
 ### `package.json`
@@ -137,7 +139,13 @@ resolve to `./tinycld/contacts/screens/index.tsx`.
         "./hooks/*": "./tinycld/contacts/hooks/*.ts",
         "./components/*": "./tinycld/contacts/components/*.tsx"
     },
-    "scripts": { "typecheck": "tsc --noEmit --skipLibCheck" },  // ONLY this
+    "scripts": {                         // all four delegate to tinycld-pkg
+        "typecheck": "tinycld-pkg typecheck",
+        "test": "tinycld-pkg test",
+        "test:e2e": "tinycld-pkg test:e2e",
+        "check": "tinycld-pkg check"
+    },
+    "devDependencies": { "@tinycld/package-scripts": "*" },
     "peerDependencies": {                // everything is a PEER, never a dep
         "react": ">=19", "react-native": ">=0.83",
         "expo-router": ">=55.0.0", "pbtsdb": ">=0.5",
@@ -151,9 +159,9 @@ Three rules enforced here:
 - **Wildcard exports** (`./screens/*`) — Metro cannot resolve literal bracket
   entries like `./screens/[id]`. A single `"./screens/*": "./screens/*.tsx"`
   matches both `index` and `[id]`.
-- **`peerDependencies` only, no `dependencies`** — siblings carry no runtime
+- **`peerDependencies`, not `dependencies`** — siblings carry almost no runtime
   deps of their own (even heavy ones like `hyperformula`/`yjs` in calc are
-  peers). pnpm's `nodeLinker: hoisted` flattens those peers into the
+  peers; the one exception today is `text`'s small `ulid` dependency). pnpm's `nodeLinker: hoisted` flattens those peers into the
   **workspace-root** `node_modules` (a flat npm-like tree), so siblings resolve
   a single copy by walking up. Always run `pnpm install` at
   the **workspace root** (`~/code/tinycld/`), never inside an individual
@@ -161,18 +169,24 @@ Three rules enforced here:
   `react-native` / `pbtsdb` / `yjs`, and TypeScript would then see two copies
   of every type and emit hundreds of "Type X is not assignable to type X"
   errors.
-- **No lint/test scripts** — the canonical Biome config is `tinycld/biome.json`
-  (`root: false`); a minimal `root: true` config at the workspace root extends it
-  (written by bootstrap/the generator, gitignored) so biome resolves from inside
-  any member. A sibling ships **no** `biome.json` by default and inherits those
-  rules; it adds one only to override a rule
-  (`{ "root": false, "extends": ["../tinycld/biome.json"], … }`). The only script
-  a sibling carries is `typecheck`.
+- **Scripts only delegate to `tinycld-pkg`** — the canonical Biome config is `tinycld/biome.json`
+  (`root: false`); a `root: true` copy of it at the workspace root (written by
+  bootstrap/the generator, gitignored) lets biome resolve from inside any member.
+  It is a copy, not an `extends`, because a file-path `extends` drops `plugins`.
+  A sibling ships **no** `biome.json` by default and inherits those rules; it adds
+  one only to override a rule (`{ "root": false, "extends": "//", … }`). Never
+  write `"extends": ["../tinycld/biome.json"]`: Biome then fails to load the
+  pbtsdb plugins. A sibling's scripts are `typecheck`, `test`, `test:e2e` and
+  `check`, each a `tinycld-pkg` call.
 
 ### `tsconfig.json`
 
-Siblings extend `@tinycld/core/tsconfig.package-base.json` (resolved by package
-name) and declare only their own `~/tinycld/<slug>/*` self-alias. Every
+Siblings extend core's base config by the **relative** path
+`../tinycld/core/tsconfig.package-base.json`, not the bare
+`@tinycld/core/...` specifier: Playwright resolves `extends` itself and checks
+only `<member>/node_modules/`, so the hoisted symlink is never found. The base
+has no `paths` and no `baseUrl`; a sibling declares only its own
+`~/tinycld/<slug>/*` self-alias. Every
 `@tinycld/*` dependency — `@tinycld/core`, `@tinycld/app-generated`, and any
 cross-sibling dep — resolves **by package name** through the
 `node_modules/@tinycld/*` symlinks + each package's `exports` map under
@@ -181,9 +195,8 @@ any `@tinycld/*` dep**:
 
 ```jsonc
 {
-    "extends": "@tinycld/core/tsconfig.package-base.json",
+    "extends": "../tinycld/core/tsconfig.package-base.json",
     "compilerOptions": {
-        "baseUrl": ".",
         "paths": {
             "~/tinycld/contacts/*": ["./tinycld/contacts/*"] // own source only
         }
@@ -211,7 +224,9 @@ import { ContactRow } from '../components/ContactRow'              // same pkg (
 import { Pressable } from 'react-native'                           // app shell node_modules
 ```
 
-- `~/*` and `@tinycld/core/*` both resolve to core.
+- `@tinycld/core/*` resolves to core. A sibling's tsconfig maps only its own
+  `~/tinycld/<slug>/*` (for tests and tsc; Metro has no `~` alias), so `~/*`
+  never reaches core from a sibling.
 - Same-package modules use **relative** imports (`../components/...`).
 - Siblings must **not** import each other directly — see
   [Cross-package coupling](#cross-package-coupling).
@@ -247,7 +262,7 @@ const manifest = {
 
     collections: { register: 'collections', types: 'types' },
 
-    sidebar: { component: 'sidebar' },         // OR provider: { component: 'provider' }
+    sidebar: { component: 'sidebar' },         // and/or provider: { component: 'provider' }
     settings: [{ slug: 'provider', label: 'Provider', component: 'settings/provider' }],
 
     help: { directory: 'help' },
@@ -269,12 +284,12 @@ export default manifest
 |---|---|
 | `name` / `slug` / `version` / `description` | Required identifiers. `slug` is the URL segment and collection-name prefix. |
 | `routes.directory` | Each file becomes an authenticated route under `app/a/(app)/<slug>/`. A package with `routes` needs `<directory>/_layout.tsx` (a Stack), or its deep links fail after sign-in. |
-| `publicRoutes.directory` | Each file becomes a public top-level route under `app/<path>` (outside the authenticated `app/a/(app)/` group — e.g. drive's share routes). |
+| `publicRoutes.directory` | Each file becomes a public route under `app/p/<slug>/` (outside the authenticated `app/a/(app)/` group — e.g. drive's share routes). |
 | `nav` | Adds a nav-rail entry. `shortcut` registers a `t <letter>` jump and must be unique (validated at generate time). |
 | `migrations.directory` | `*.js` migrations symlinked into `server/pb_migrations/`. |
 | `hooks.directory` | PocketBase JS hooks symlinked into `server/pb_hooks/`. |
 | `collections` | `register` + `types` export subpaths; wires pbtsdb collections and the schema type. |
-| `sidebar` / `provider` | A package may contribute a sidebar component **or** a context provider that wraps app children. The provider is emitted as a `{ load: () => import(...) }` thunk — not `lazy()` — and core resolves every provider before the route tree mounts (`core/lib/packages/provider-loader.ts`), so the package area never suspends on it. |
+| `sidebar` / `provider` | A package may contribute a sidebar component, a context provider that wraps app children, or both. The provider is emitted as a `{ load: () => import(...) }` thunk — not `lazy()` — and core resolves every provider before the route tree mounts (`core/lib/packages/provider-loader.ts`), so the package area never suspends on it. |
 | `settings[]` | Org-administration panels (`slug`, `label`, `component`), admin-only, at `/settings/<pkgSlug>/<slug>`. See [Extension points](#extension-points-settings-panels-and-sidebar-slots) below. |
 | `accountSettings[]` | Per-user panels, same shape as `settings`, listed in Settings' **Account** group and open to every role, at `/settings/account/<pkgSlug>/<slug>`. |
 | `systemSettings[]` | Deployment-wide panels (`slug`, `label`, `component`, optional `keyPrefix`), owner-only, at `/settings/system/<pkgSlug>/<slug>`. |
@@ -286,9 +301,13 @@ export default manifest
 | `seed.script` | Dev sample-data function. |
 | `server` | Go server extension: `package` is the subdir, `module` is its Go module path. The module exports ONE entry point, `Register(app *pocketbase.PocketBase)`, called by the generated registrar — the same call in every composition. |
 | `ports[]` | Public TCP ports this package's server code listens on: `{ name, port, addrEnv?, enabled? }`. `name` is the stable name the server code asks for (`[a-z0-9-]+`, and not one of the reserved names `http` / `https` / `http-redirect`, which the supervisor uses for its own listeners). `addrEnv` names an env var that overrides the listen address; `enabled` (`{ env, default }`) names an env var that turns the port on or off. Generator-validated for duplicate names/ports across packages and materialized to `server/ports.json`; the supervisor that holds the public ports binds each one once and passes it to the server child. |
-| `carddav` / `caldav` / `webdav` | Declarative protocol config, served by the matching core library. Each block **mirrors the `Source` literal the package's own Go registers**, and exists so a deployment that links no feature package can still serve the protocol: the supervisor materializes the block into the runtime config dir and core reads it there. Keep the two in sync. **Mount protocol handlers under the reserved `/dav` prefix** (e.g. `/dav/drive`): a DAV `prefix` becomes a literal server route, which beats the SPA catch-all, so mounting at a bare package slug makes the in-app route of the same name unreachable on a hard load — WebDAV at `/drive` shadowed the `/drive` screen exactly this way. `/dav` is reserved and must never be a package slug. Authorization is deliberately absent from all three: core evaluates the collections' own PocketBase rules, which travel in the schema (a Go closure cannot cross a process boundary). See [hooks.md](hooks.md). |
 | `payloads` | `{ package }` — dir (relative to the member root, e.g. `'server/api'`) of a **self-contained** Go package holding one exported struct per HTTP request/response. The generator parses it with go/ast (never imports it) and emits `lib/generated/<slug>-api.ts`, importable as `@tinycld/app-generated/<slug>-api` — the Go structs are the single source of truth for API payload shapes, consumed by both the web client and the CLI. Constraints (hard generation errors otherwise): no imports beyond `time`, structs + basic-literal consts only, every exported field json-tagged, no embedded fields, no `any`. |
-| `quota` | `[{ collection, sizeField, ownerField? }]` — storage-bearing collections `core/quota` enforces ceilings on, as record hooks. A source with no `ownerField` counts toward the org ceiling only. |
+| `cli` | `{ package, module }` — Go module (same shape as `server`) exposing `Register(root *cobra.Command, c *client.Client)`; the generator wires it into the `tinycld` CLI (`cli/cli_extensions.go`, `scripts/gen-cli.ts`). No command list and no OAuth scopes here: Cobra owns the commands, and the package's Go server registers its scopes (`oauth.RegisterPackage`). |
+| `search` | `{ adapter, label? }` — joins the global `/` search palette. `adapter` is an exports subpath to a module exporting `useSearchActions`; rows come from core's federated `/api/search`, which reads the package's Go-registered search source (`search.RegisterSources`). |
+| `eventSources[]` | Read-only items this package contributes to another package's grid: `{ target, id, label, module, color?, order? }`. `module` exports `useEventSource` (contract in `core/lib/event-sources/types.ts`). The target must declare `eventSourceHost`. |
+| `eventSourceHost` | `true` when this package hosts event-source contributions (mounts the collectors, merges the items, renders the per-source toggles). A contribution to a package without it fails generation. |
+| `repository` | `{ url, issueTemplate? }` — where the help screen's "report an issue" link opens for this package. |
+| `tests.directory` | Where the package's tests live. |
 | `automation` | `{ definitions }` — exports subpath to a pure-data module default-exporting `AutomationDefinitions<PkgSchema>`: the package's workflow-rules **triggers** (record events users build rules on) and **actions** (record-ops core executes anywhere, or native Go handlers registered via `automation.RegisterAction`). Generator-validated and materialized to `server/automation_defs.json`; the engine resolves and serves the catalog to the builder UI. Full authoring guide: [automation.md](automation.md). |
 | `notifications` | `{ events }` — exports subpath to a pure-data module default-exporting the package's notification events (`PackageNotifyEvents`: name → channels + variant) and augmenting core's `NotificationEvents` with their payload types. Core composes the dispatcher's registry from every installed package at boot; core's own list names no package. |
 | `recordLabels` | `{ <collection>: { format, relations? } }` — how core's relation pickers (the rule builder's record picker, a form's person field) and a rule's relation `{{placeholder}}` name a record, and how the pickers search a record of one of this package's **own** collections (`<slug>_*`). `format` is literal text with `{field}` and `{relation.field}` placeholders; `relations` maps each relation the format reads to its target collection, e.g. `{ mail_addresses: { format: '{local_part}@{domain.domain}', relations: { domain: 'mail_domains' } } }`. A format reads at most one relation, and only a single (not multi) relation. The picker fetches the related row through `materialize()`, and its search matches what it shows: each word of the term (split on spaces and on the format's literal text) must appear in an own field, or in a related field, which the picker resolves to related ids with one bounded query of the related collection. Without an entry the picker falls back to the server's display-field heuristic (`name`, `title`, `label`, `subject`, `display_name`, `email`, `username`, else the id). Generator-validated; parsed at runtime by `core/lib/record-labels/`, and copied into `server/automation_defs.json` for the rules engine (`core/server/automation/record_labels.go`). |
@@ -322,9 +341,9 @@ These two fields look similar but do different jobs — keep them distinct:
 
 A package can contribute **only** a settings panel (no nav, no routes — like
 `@tinycld/google-takeout-import`), or purely `publicRoutes`, or any
-combination. The manifest is read by the generator with a regex +
-`new Function` (not a real `import`), so it must be a plain object literal with
-no runtime imports.
+combination. The generator loads the manifest with a dynamic `import()`
+(`scripts/load-manifest.ts`, run under tsx), so keep it a plain object literal
+with no runtime imports: it is evaluated at generate time, outside the app.
 
 ### Collection naming and package access enforcement
 
@@ -362,10 +381,11 @@ A package that declares `terms: { file: 'TERMS.md', version: '2026-11-01' }` is 
 
 ### Manifest variation across shipped packages
 
-- **contacts / mail** use `sidebar`; **calc** uses `provider`.
-- **mail** and **hosting-ui** declare `settings`; **mail** also declares `systemSettings`.
-- **boards** (GitHub) and **google-takeout-import** declare `accountSettings`.
-- Only **calc** declares cross-package `dependencies` (`['drive']`).
+- **contacts / mail / boards** use only `sidebar`; **calc / text** use only `provider`;
+  **calendar / drive / books** use both.
+- **mail**, **drive** and **books** declare `settings`; **mail** also declares `systemSettings`.
+- **boards** (GitHub), **mail** and **google-takeout-import** declare `accountSettings`.
+- **calc** and **text** declare cross-package `dependencies` (`['drive']`).
 - `nav.shortcut` is optional.
 - A package with a `tests/` dir need not declare `tests` in the manifest
   (mail omits it — test discovery is glob-based, see below).
@@ -494,13 +514,15 @@ What `pnpm install` does:
 
 1. Reads the `pnpm-workspace.yaml` `packages:` list and the sibling's own
    `package.json` for its **canonical name** (`@tinycld/contacts`).
-2. The generator runs first (materializing `lib/generated/`), then
-   `link-members.ts` creates the `node_modules/@tinycld/<name>` symlink (scoped
-   names nest under the scope dir) pointing at the sibling — plus
-   `@tinycld/app-generated` — so each package name resolves everywhere.
-3. The generator runs on `postinstall` and materializes the on-disk artifacts
-   it still owns (route shims, `tinycld.config.ts`, migration symlinks, Go
-   wiring — see [The generator](#the-generator)).
+2. The root `postinstall` runs `link-members.ts` first: it creates the
+   `node_modules/@tinycld/<name>` symlink (scoped names nest under the scope
+   dir) pointing at each sibling, so each package name resolves everywhere
+   (the generator's package builds import `@tinycld/core` by name).
+3. Then `pnpm run packages:generate` materializes the on-disk artifacts the
+   generator owns (route shims, `tinycld.config.ts`, `lib/generated/`,
+   migration symlinks, Go wiring — see [The generator](#the-generator)).
+4. Then `link-members.ts` runs again to add `@tinycld/app-generated`, whose
+   target (`lib/generated/`) exists only after the generator.
 
 To **remove** a feature package, delete its sibling clone (or its entry from
 the workspace list) and re-run `pnpm install` at the root.
@@ -522,9 +544,10 @@ pnpm owns package linking, and most of what the old generator hand-wrote into
 generator only emits the artifacts that genuinely have to exist on disk before
 the bundler runs.
 
-It runs on `postinstall` (before `link-members.ts`, so its symlink target
-exists), via `pnpm run packages:generate`, and automatically before `dev` and
-`build:web`. It walks `getPackages()` and, **for every output below, the result
+It runs on `postinstall` (between two `link-members.ts` passes: the first
+links the members it imports, the second links `@tinycld/app-generated` once
+the generator has created it), via `pnpm run packages:generate`, and
+automatically before `dev`. It walks `getPackages()` and, **for every output below, the result
 is gitignored — never commit any of it.**
 
 For each linked package it reads `manifest.ts` and emits **only**:
@@ -539,16 +562,17 @@ files on disk, so these can't be derived at runtime:
 export { default } from '@tinycld/contacts/screens/index'
 ```
 
-`publicRoutes` work the same way but land under the public tree — `app/p/<path>`
+`publicRoutes` work the same way but land under the public tree — `app/p/<slug>/`
 (e.g. drive's share routes) — rather than the signed-in `app/a/(app)/` tree. The
 generated public-route shims are gitignored; any hand-written layout/index files
 in the public tree stay tracked and are force-added despite the gitignore.
 
-### B. `tinycld.config.ts` (via `scripts/generate-config.ts`)
+### B. `tinycld.config.ts` (via `scripts/gen-config.ts`)
 
 The **single source of truth** for what's installed — a typed array, one entry
 per linked package, each built by
-`definePackageEntry<PkgSchema>()({ manifest, registerCollections, sidebar, provider, settings, accountSettings, systemSettings, sidebarContributions })`.
+`definePackageEntry<PkgSchema>()({ manifest, registerCollections, sidebar, provider, settings, accountSettings, systemSettings, sidebarContributions, search, eventSources, setupSteps, automation, notifyEvents, formHosts, formHostsUi })`
+(each optional field only when the package declares it).
 It also emits `MergedPackageSchema` as a **literal** intersection of every
 package's `{Pkg}Schema` (`CalcSchema & ContactsSchema & …`); `pocketbase.ts`
 forms `type MergedSchema = Schema & MergedPackageSchema` from it. (It must be a
@@ -571,8 +595,8 @@ The generated runtime artifacts that must exist on disk live under
 - **`package.json`** — makes `lib/generated/` itself the `@tinycld/app-generated`
   package, so member code can import generated output by the stable name
   `@tinycld/app-generated/*`. (`@tinycld/app-generated` is **not** a workspace
-  member, so pnpm doesn't link it — `link-members.ts` creates that symlink
-  explicitly, which is why the generator must run *before* it.)
+  member, so pnpm doesn't link it — the second `link-members.ts` pass creates
+  that symlink explicitly, which is why the generator must run *before* it.)
 - **`tinycld-config.ts`** — the generated re-export/entry the runtime helpers
   consume (paired with the top-level `tinycld.config.ts` source of truth).
 - **`package-help.ts`** — parsed help-topic frontmatter + bodies (core included
@@ -631,21 +655,19 @@ again to get its function (see `third_party/pocketbase/FORK.md`). So:
 
 See [the Go server section](#the-go-pocketbase-server-side).
 
-The ONE generated registrar serves both modes of the dual-mode binary
-(DESIGN-org-package-agency D5): `server/main.go` dispatches to per-org mode
-when invoked with `--org-dir` (the flag contract a composing server uses,
-making a per-org build artifact a drop-in per-org binary) and passes the same
-`registerPackageExtensions` there. A package that must behave differently
-in that mode reads the context the composing server stamps on the app
-before the registrar runs. There is no separate per-org registrar or entry
-point.
+There is ONE generated registrar, `registerPackageExtensions`, and every
+composition calls it. `server/main.go` (built without the `embedded` tag) is
+the self-hosted entry point: it branches to `supervise` when that is the first
+argument (before PocketBase exists), and otherwise passes the registrar to
+`coreserver.Register`. A build that supplies its own `main` sets
+`-tags embedded` and links this package for the same registrar.
 
 What the generator **no longer** emits: `package-collections.ts`,
 `package-registry.ts`, `package-sidebars.ts`, `package-providers.ts`,
 `package-settings.ts`, and `package-seeds.ts`. Those are all derived at runtime
 from `tinycld.config.ts` / `tinycld.seeds.ts` — see below. It also no longer
 maintains a `node_modules/@tinycld/*` shim: `link-members.ts` owns those
-symlinks (created right after the generator runs).
+symlinks (created in the passes before and after the generator).
 
 ### Config & runtime derivations
 
@@ -662,7 +684,7 @@ which replaces a file the old generator used to write:
 `usePackages()` still merges the static set (`packageRegistry`) with
 runtime-installed DB packages, exactly as before.
 
-`server/bundled-packages.json` also carries each package's terms: the generator reads `terms.file` and writes `termsVersion` and `termsBody` on the package's row (`scripts/gen-terms.ts`). A package without `terms` has neither key.
+`server/bundled-packages.json` also carries each package's terms: `scripts/gen-terms.ts` reads and validates `terms.file`, and `scripts/gen-server.ts` writes `termsVersion` and `termsBody` on the package's row. A package without `terms` has neither key.
 
 ### Validation
 
@@ -682,7 +704,7 @@ It warns (but does not fail) when:
 
 ### Extension points: settings panels and sidebar slots
 
-The generator threads two manifest-declared extension points through the same lazy-import pipeline. (Package `provider`s are the exception: they are needed on every signed-in boot, so they are loaded up front by `core/lib/packages/provider-loader.ts` rather than `lazy()`-suspended in place.) Both share the same lifecycle: **manifest field → `gen-config.ts` emits a `lazy(() => import(...))` entry → runtime derivation in `core/lib/packages/derive-components.ts` → host UI calls a React helper that consumes the registry → component loads under `<Suspense>` on first render.**
+The generator threads two manifest-declared extension points through the same lazy-import pipeline. (Package `provider`s are the exception: they are needed on every signed-in boot, so they are loaded up front by `core/lib/packages/provider-loader.ts` rather than `lazy()`-suspended in place.) Both share the same lifecycle: **manifest field → `gen-config.ts` emits a `lazyChunk(() => import(...))` entry (`@tinycld/core/lib/lazy-chunk`) → runtime derivation in `core/lib/packages/derive-components.ts` → host UI calls a React helper that consumes the registry → component loads under `<Suspense>` on first render.**
 
 **Settings panels** come in three registries. Pick by who the panel acts for:
 
@@ -695,12 +717,12 @@ The generator threads two manifest-declared extension points through the same la
 Each tree resolves against its own registry, so one package can use the same panel slug in more than one. The example below uses `settings`; the other two follow the same pipeline (`packageAccountSettings`, `packageSystemSettings`).
 
 ```ts
-// app/tinycld.config.ts (emitted)
+// tinycld/tinycld.config.ts (emitted)
 definePackageEntry<MailSchema>()({
     manifest: { /* ... */ },
     settings: [
         { slug: 'provider', label: 'Provider',
-          Component: lazy(() => import('@tinycld/mail/settings/provider')) },
+          Component: lazyChunk(() => import('@tinycld/mail/settings/provider')) },
     ],
 })
 
@@ -735,7 +757,7 @@ sidebarContributions: [
 // app/tinycld.config.ts (emitted for the contributor)
 sidebarContributions: [
     { target: 'calendar', slot: 'sidebar.after-calendars', order: 0,
-      Component: lazy(() => import('@tinycld/calendar-slots/sidebar-contributions/booking-pages')) },
+      Component: lazyChunk(() => import('@tinycld/calendar-slots/sidebar-contributions/booking-pages')) },
 ]
 
 // derive-components.ts
@@ -809,30 +831,35 @@ smaller.
 
 ### Metro (`metro.config.cjs`)
 
-Down to **~25 lines** (from 388). It is essentially:
+About 160 lines (from 388). It is essentially:
 
 - `getDefaultConfig` + `withUniwindConfig`,
-- a single `watchFolders: [workspaceRoot]` entry so Metro bundles sibling source
-  living outside the app repo,
-- the `@tinycld/app-generated/*` alias.
+- `watchFolders` with each directory of the workspace root except the app
+  shell itself, so Metro bundles sibling source living outside the app repo
+  (watching the root as a whole breaks the route tree; the file says why),
+- a cache key that includes the `lucide-react-native` version,
+- a custom `resolveRequest` that resolves `@tinycld/app-generated/*`, the
+  local `app-updater` and `editor-webview` native modules (no `node_modules`
+  symlink exists for them), and `lucide-react-native/icons/<name>` deep
+  imports, and then canonicalizes every resolved file to its realpath so a
+  module reached through two symlinked paths loads once.
 
-There is **no** custom `@tinycld/*` `resolveRequest`, **no**
-`unstable_enableSymlinks`, and **no** singleton pins — those are unnecessary now
-that the workspace hoists one copy of each dep. Metro's **default** resolver
-follows the workspace symlinks and resolves each package's `.ts` / `.tsx` /
-directory-index mix natively.
+There is **no** custom `@tinycld/*` resolution, **no**
+`unstable_enableSymlinks`, and **no** singleton pins — the workspace hoists one
+copy of each dep. Metro's default resolver follows the workspace symlinks and
+resolves each package's `.ts` / `.tsx` / directory-index mix natively.
 
-`~/*` is **not** handled in Metro — siblings' tsconfig maps `~/*` onto
-`@tinycld/core/*`, and Metro resolves the resulting `@tinycld/core/*`
-specifier.
+`~/*` is **not** handled in Metro — a sibling's own Metro-loaded code imports
+its package source by relative path, and core by `@tinycld/core/*`.
 
 ### Vitest (`vitest.config.ts`)
 
 Vitest still needs explicit `@tinycld/core/*` path aliases: unlike Metro,
 Vite's `exports` resolution lacks the directory-index fallback that core's
-subpaths rely on. It also keeps the dedup pins (`react`, `yjs`, `y-protocols`,
-`hyperformula`). Sibling unit tests are discovered via `../<sibling>/tests/**`
-globs. Environment is `node`; setup is `tests/unit-setup.ts`.
+subpaths rely on. It has no dedup pins: the hoisted workspace has one copy of
+each dep. Each member's `vitest.config.ts` merges this config and sets `root`
+to its own dir, so its `include` globs find that member's tests. Environment is
+`node`; setup is `tests/unit-setup.ts`.
 
 ### Playwright (`playwright.config.ts`)
 
@@ -886,11 +913,13 @@ that the ports are free first.
 Two Go module boundaries, one binary:
 
 - **App** = `tinycld.org/tinycld` (`server/go.mod`), which pulls core via
-  `replace tinycld.org/core => ../core/server`.
+  `replace tinycld.org/core => ../core/server`, and replaces PocketBase with
+  the fork vendored at `third_party/pocketbase/`.
 - **Core** = `tinycld.org/core`
   (`core/server/go.mod`), exporting
-  `coreserver.Register(app, Options)` plus subsystems (`notify`, `push`,
-  `mailer`, `audit`, `textextract`, `thumbnails`, `realtime`, `render`).
+  `coreserver.Register(app, Options)` plus its subsystems (`notify`, `push`,
+  `mailer`, `audit`, `search`, `reports`, `automation`, … — the "Go server"
+  section of `core/README.md` lists the main ones).
 - **Each server-bearing sibling** = `tinycld.org/packages/<slug>`, exporting
   `func Register(app *pocketbase.PocketBase)`. Siblings require
   `tinycld.org/core` but carry **no `replace`** of their own.
@@ -900,7 +929,7 @@ Two Go module boundaries, one binary:
 `server/package_extensions.go` (generated, `package main`):
 
 ```go
-// Code generated by scripts/generate.ts. DO NOT EDIT.
+// Code generated by tinycld/scripts/generate.ts. DO NOT EDIT.
 package main
 
 import (
@@ -1028,6 +1057,13 @@ runtime. The registries that exist:
 | a sink for provider delivery notifications about its own sent messages | `deliveryevents.Register` |
 | what to stop at once when a supervised server begins to drain (e.g. stop accepting on its own ports) | `drainhooks.OnBegin` |
 | its user-facing notification events and their channels/variant | `notifications: { events }` in the manifest; core composes `notifyRegistry` from every entry at boot |
+
+**Mount a DAV source under the reserved `/dav` prefix** (e.g. `/dav/drive`). A
+DAV `prefix` becomes a literal server route, which beats the SPA catch-all, so a
+bare package slug makes the in-app route of the same name unreachable on a hard
+load. `/dav` must never be a package slug. Authorization is not part of a DAV
+source: core evaluates the collections' own PocketBase rules. See
+[hooks.md](hooks.md).
 
 `offboard.RegisterReassignable` rewrites every matching row to the successor in
 one `UPDATE`. That is wrong for a membership table: the successor inherits every
@@ -1960,8 +1996,9 @@ are core's routes.
 
 ### Test build tag
 
-`pnpm run test:server` builds with the `no_ui` tag so PocketBase's admin UI route
-registration is skipped during tests (PB v0.37+ panics on duplicate route
+The Go tests run with `go test -tags no_ui ./...` (the "Go test" step of
+`.github/workflows/ci.yml`; run it from `server/` by hand) so PocketBase's admin
+UI route registration is skipped during tests (PB v0.37+ panics on duplicate route
 registration across test scenarios that share an app). The shipped binary is
 built **without** `no_ui`, so the admin UI ships in production.
 
@@ -2009,13 +2046,14 @@ pnpm install                         # links members + runs the generator
 
 cd ~/code/tinycld/tinycld           # other commands run from the app shell
 pnpm run dev                         # packages:generate, then Expo + PocketBase
-pnpm run checks                      # biome + tsc (lints app + all linked siblings)
+pnpm run checks                      # biome + tsc + check:core-isolation + check:fork-drift
 pnpm run test                        # vitest for the app shell
 pnpm run pkg:test:unit               # vitest across every present member
 pnpm run test:e2e                    # playwright for the app shell's own specs
 pnpm run pkg:test:e2e                # playwright for every feature member, one run for each
 pnpm exec tinycld-pkg test:e2e tests/e2e/help.spec.ts ../mail/tests/mail-inbox.spec.ts   # named spec files of any members, one run
-pnpm run test:server                 # Go tests (no_ui build tag)
+pnpm run test:server                 # HTTP smoke test of core's server API (scripts/test-server-api.ts)
+(cd server && go test -tags no_ui ./...)   # Go tests (no_ui build tag)
 ```
 
 Where changes go:
@@ -2031,18 +2069,24 @@ on every `packages:generate`:
 
 - `tinycld/lib/generated/` (incl. its `package.json` for `@tinycld/app-generated`,
   `tinycld-config.ts`, `package-help.ts`, `package-icons.ts`,
+  `report-panels.ts`, a `<slug>-api.ts` per package with `payloads`,
   `uniwind-sources.css`)
 - `tinycld/tinycld.config.ts` and `tinycld/tinycld.seeds.ts`
 - generated app routes under `tinycld/app/a/(app)/<slug>/**` and the
-  generated public routes under `tinycld/app/p/<path>`
+  generated public routes under `tinycld/app/p/<slug>/`
 - `tinycld/server/pb_migrations/` + `tinycld/server/pb_hooks/` (symlinks),
-  `server/package_extensions.go`, `server/go.work`
+  `server/package_extensions.go`, `server/go.work`, `server/go.work.sum`,
+  `server/bundled-packages.json`, `server/ports.json`,
+  `server/automation_defs.json`, `server/form_hosts.json`,
+  `server/pb_migrations_owner.json`
+- `tinycld/cli/cli_extensions.go`, `cli/go.work`, `cli/search_slugs.go`
 - `tinycld/core/types/pbSchema.ts` and `pbZodSchema.ts` (regenerated from the
   on-disk PocketBase migrations every install — the source of truth)
 
 (The `node_modules/@tinycld/*` symlinks are also local-only state, created by
 `link-members.ts` — never `git add` them. The app-owned route dirs
-`app/a/(app)/settings/`, `app/a/(app)/help/`, and `app/a/(app)/admin/`, plus
+`app/a/(app)/settings/`, `app/a/(app)/help/`, `app/a/(app)/admin/`,
+`app/a/(app)/reports/`, `app/p/oauth/` and `app/p/forms/`, plus
 `app/a/(app)/_layout.tsx` and `app/p/_layout.tsx`, are tracked via `.gitignore`
 carve-outs despite living under a gitignored tree.)
 

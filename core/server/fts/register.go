@@ -10,8 +10,8 @@ import (
 
 // Register wires the FTS capability for the given configs: the index-sync record
 // hooks (bound immediately) and a search route per config (added on serve).
-// Call from coreserver.Register with the configs materialized from package
-// manifests.
+// A package calls it from its own Go Register with its configs; a package
+// that serves search another way calls RegisterSync instead.
 func Register(app *pocketbase.PocketBase, configs []Config) {
 	for _, cfg := range configs {
 		RegisterSync(app, cfg)

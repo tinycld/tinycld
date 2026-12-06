@@ -10,7 +10,7 @@ import (
 
 // Migration → owning-package attribution.
 //
-// The generator (app/scripts/generate.ts symlinkServerArtifacts) flattens every
+// The generator (tinycld/scripts/generate.ts symlinkServerArtifacts) flattens every
 // package's pb-migrations/ into one directory and emits pb_migrations_owner.json
 // recording each migration filename's owning package slug (core migrations are
 // owned by 'core'). The per-package named-migration runner (pkg_migrate.go) uses

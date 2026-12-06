@@ -23,9 +23,10 @@ import (
 	"tinycld.org/core/supervise"
 )
 
-// defaultHTTPAddr is the loopback address tinycld serves on in dev when no
-// --http flag is given. The local-ssl-proxy in `pnpm run dev` listens on 7090
-// and forwards here, so this needs to match the SSL proxy's --target port.
+// defaultHTTPAddr is the loopback address `serve` uses when no --http flag
+// and no domain args are given. It matches the container's plain-HTTP port
+// (7090). `pnpm run dev` does not use it: scripts/dev.ts passes
+// --http 127.0.0.1:7101 and its own proxy listens on 7100.
 const defaultHTTPAddr = "127.0.0.1:7090"
 
 // defaultStandaloneDataDir is where the single-binary build keeps its state
@@ -38,8 +39,8 @@ const defaultStandaloneDataDir = "./tinycld-data/pb_data"
 // server via coreserver.Register (which initializes Sentry), then start
 // PocketBase.
 //
-// registerPackageExtensions is generator output (see scripts/generate-packages.ts
-// → server/package_extensions.go). It's declared in this same package so we
+// registerPackageExtensions is generator output (scripts/generate.ts, via
+// scripts/gen-server.ts → server/package_extensions.go). It's declared in this same package so we
 // can hand it to coreserver.Options.RegisterExtras without a cross-package
 // generated-import dance.
 func main() {
@@ -81,8 +82,8 @@ func main() {
 	// Default --http to defaultHTTPAddr when running `serve` without an
 	// explicit address and no domain args. PocketBase's autocert needs
 	// :80/:443 when domain args are present, so we don't override there.
-	// PB's own default for `serve` is 127.0.0.1:8090 — we override to 7090
-	// to match the SSL proxy in `pnpm run dev`. Injecting through os.Args
+	// PB's own default for `serve` is 127.0.0.1:8090 — we override to 7090,
+	// the container's plain-HTTP port. Injecting through os.Args
 	// (rather than registering a flag default) keeps PB's flag schema
 	// untouched and lets explicit `--http :8090` overrides still work.
 	if coreserver.HasSubcommand("serve") && !coreserver.HasFlag("--http") && !coreserver.HasDomainArgs() {

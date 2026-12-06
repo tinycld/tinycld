@@ -4,7 +4,7 @@
 //
 // Why this can't live in app/_layout.tsx: expo-router's entry pulls in
 // `_ctx` (the require.context over `app/`), which eagerly requires the WHOLE
-// route tree — app/(app)/_layout.tsx and everything it imports — during the
+// route tree — app/a/(app)/_layout.tsx and everything it imports — during the
 // static import graph, BEFORE app/_layout.tsx's own module body runs. That path
 // reaches core/lib/pocketbase.ts (via DemoFollowUpModal → lib/auth), whose
 // module scope calls createCollection(), and @tanstack/db's collection
@@ -30,7 +30,7 @@
 import './lib/diagnose-regexp'
 // polyfill-dom-shim must run before anything that pulls in prosemirror-view
 // (@tinycld/core/lib/editor/rich → @tiptap/* → @tiptap/pm/view, reached at RN
-// top level by the shared editor's extensions). Something in our Expo SDK 55 stack
+// top level by the shared editor's extensions). Something in our Expo SDK stack
 // installs a partial `document` on Hermes that breaks prosemirror-view's
 // top-level browser sniff; the shim fills the missing `documentElement.style`
 // slot. See lib/polyfill-dom-shim.ts for the why. This had the same too-late

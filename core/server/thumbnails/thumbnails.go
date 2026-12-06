@@ -61,7 +61,7 @@ var photoMimeTypes = []string{
 
 // CanGenerate reports whether a thumbnail can be generated for the given MIME type.
 // Images are handled by PocketBase's built-in ?thumb= parameter, except HEIC/HEIF
-// which Go's stdlib can't decode — we render those through omnidoc.
+// and WebP, which it can't thumbnail — we render those through omnidoc.
 func CanGenerate(mimeType string) bool {
 	mt := normalizeMime(mimeType)
 	if slices.Contains(photoMimeTypes, mt) {

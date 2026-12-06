@@ -1,7 +1,8 @@
 /**
  * `@tinycld/core` root entry — re-exports the app-facing surface of core.
  *
- * The upcoming tinycld/ sibling imports from here to assemble the app:
+ * The tinycld app shell, which core is nested inside, imports from here to
+ * assemble the app:
  *
  *   import { configureCore, Providers } from '@tinycld/core'
  *   import type { CoreConfig } from '@tinycld/core'

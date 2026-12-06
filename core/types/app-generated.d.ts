@@ -2,7 +2,7 @@
  * Ambient declaration for app-sibling-provided generated modules.
  *
  * The runnable app shell generates these files at build time via
- * `app/scripts/generate.ts` and exposes them through a `@tinycld/app-generated/*`
+ * `tinycld/scripts/generate.ts` and exposes them through a `@tinycld/app-generated/*`
  * path alias in its own tsconfig. Core consumes them by name; the actual
  * contents are only visible to the app shell.
  *
