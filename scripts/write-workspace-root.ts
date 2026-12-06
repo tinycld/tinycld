@@ -362,7 +362,6 @@ function writeRootBiomeConfig(wsRoot: string, appDir: string): void {
     const canonical = JSON.parse(fs.readFileSync(canonicalPath, 'utf8'))
     const config = {
         ...canonical,
-        $schema: 'https://biomejs.dev/schemas/2.5.0/schema.json',
         root: true,
         vcs: { enabled: true, clientKind: 'git', useIgnoreFile: true, root: appDirName },
     }
