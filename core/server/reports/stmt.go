@@ -457,12 +457,12 @@ func storesKeys(app core.App, src *Source, key string, target *core.Collection) 
 // joins nothing), or a column rule whose values hold every value of the
 // table's column (columnShowsEveryRow). Any other rule that reads the row, a
 // failed answer and a rule that cannot be built are false: the value keeps
-// its join, which reads the rule as before. For a probe rule, an ask that fails here is not kept in the
-// run's answers (askRules), so with() asks the probe again for the join's rule
-// CTE and the statement comes back with that error. An answer rule's CTE
-// keeps the rule in full and sent never asks it, so its join reads the rule
-// as before and the rows are right. The rule in full joins the
-// statement's topics.
+// its join, which reads the rule as before. For a probe rule, an ask that
+// fails here is not kept in the run's answers (askRules), so with() asks the
+// probe again for the join's rule CTE and the statement comes back with that
+// error. An answer rule's CTE keeps the rule in full and sent never asks it,
+// so its join reads the rule as before and the rows are right. The rule in
+// full joins the statement's topics.
 func (s *stmt) showsEveryRow(col *core.Collection) bool {
 	if every, asked := s.everyRow[col.Name]; asked {
 		return every
