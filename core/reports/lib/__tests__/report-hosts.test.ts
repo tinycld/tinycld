@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { registerReportQuery, reportQueryFor, withQuery } from '../report-hosts'
+import { registerReportQuery, reportQueryFor, withQuery, withReportQuery } from '../report-hosts'
 
 const cleanups: (() => void)[] = []
 afterEach(() => {
@@ -27,6 +27,22 @@ describe('reportQueryFor', () => {
         const undo = registerReportQuery('zoo.', () => ({ pen: 'north' }))
         undo()
         expect(reportQueryFor('zoo.animals')).toBeUndefined()
+    })
+})
+
+describe('withReportQuery', () => {
+    it('adds the query of the source the call reads', () => {
+        cleanups.push(registerReportQuery('zoo.', () => ({ pen: 'north' })))
+        expect(withReportQuery({ reportId: 'r1' }, 'zoo.keepers')).toEqual({
+            reportId: 'r1',
+            query: { pen: 'north' },
+        })
+    })
+    it('leaves the call alone, with no query key, for a source with no query', () => {
+        cleanups.push(registerReportQuery('zoo.', () => ({ pen: 'north' })))
+        const source = { reportId: 'r1' }
+        expect(withReportQuery(source, 'farm.cows')).toBe(source)
+        expect(withReportQuery(source, undefined)).toBe(source)
     })
 })
 

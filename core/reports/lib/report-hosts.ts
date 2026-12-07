@@ -25,6 +25,17 @@ export function reportQueryFor(sourceKey: string | undefined): ReportQuery | und
     return query && Object.keys(query).length > 0 ? query : undefined
 }
 
+// Every report call (a run, a param's options or labels, a record picker) scopes itself
+// here, by the source whose rows the server reads for it. The body is returned as is
+// when there is no query, so a source with none keeps the cache keys it always had.
+export function withReportQuery<T extends object>(
+    body: T,
+    sourceKey: string | undefined
+): T & { query?: ReportQuery } {
+    const query = reportQueryFor(sourceKey)
+    return query ? { ...body, query } : body
+}
+
 // Sorted, so one query always gives one URL.
 export function withQuery(path: string, query: ReportQuery | undefined): string {
     if (!query) return path
