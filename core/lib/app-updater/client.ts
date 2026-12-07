@@ -1,5 +1,6 @@
 import { log } from '@tinycld/core/lib/logger'
 import type { Fetch } from '@tinycld/core/lib/read-only-retry'
+import { isUnreachedStatus, ServerUnreachableError } from '@tinycld/core/lib/server-fetch'
 import type { CheckDeps, StageDeps, UpdateManifest } from './types'
 
 // Set this env var truthy to let a knowing self-hoster run OTA updates over
@@ -114,7 +115,9 @@ export async function postBootBeacon(deps: {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, platform, hash }),
     })
-    if (!res.ok) throw new Error(`postBootBeacon failed: ${res.status}`)
+    if (res.ok) return
+    const error = new Error(`postBootBeacon failed: ${res.status}`)
+    throw isUnreachedStatus(res.status) ? new ServerUnreachableError(error) : error
 }
 
 // relativePathFromUrl extracts the bundle-relative path the server encoded after
