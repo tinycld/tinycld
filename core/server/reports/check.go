@@ -428,7 +428,7 @@ func checkRule(app core.App, col *core.Collection) string {
 	}
 	reader := core.NewRecord(users)
 	reader.Id = "reportcheck0000"
-	sql, params, err := ruleSelect(app, col, listRequestInfo(reader, nil))
+	sql, params, err := ruleSelect(app, col, listRequestInfo(reader, nil, nil))
 	if err != nil {
 		return err.Error()
 	}

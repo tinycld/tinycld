@@ -541,16 +541,19 @@ func mergeParams(dst, src dbx.Params) error {
 }
 
 // listRequestInfo is the request a list rule sees for a report: the reader,
-// the request's headers, and a GET with no query or body, as a list request
-// from the same client would carry.
-func listRequestInfo(auth *core.Record, headers map[string]string) *core.RequestInfo {
+// the request's headers and query string, and a GET with no body, as a list
+// request from the same client would carry.
+func listRequestInfo(auth *core.Record, headers, query map[string]string) *core.RequestInfo {
 	if headers == nil {
 		headers = map[string]string{}
+	}
+	if query == nil {
+		query = map[string]string{}
 	}
 	return &core.RequestInfo{
 		Auth:    auth,
 		Headers: headers,
-		Query:   map[string]string{},
+		Query:   query,
 		Body:    map[string]any{},
 		Method:  http.MethodGet,
 		Context: core.RequestInfoContextDefault,

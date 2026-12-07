@@ -407,7 +407,7 @@ func TestAPocketBaseRuleLikePreparesTheStatementAgain(t *testing.T) {
 	// field joins it instead, and binds nothing SQLite plans by).
 	sites.ListRule = rule(`name ~ "or"`)
 	z.save(t, sites)
-	sql, params, err := ruleSelect(z.app, sites, listRequestInfo(z.recs["ann"], nil))
+	sql, params, err := ruleSelect(z.app, sites, listRequestInfo(z.recs["ann"], nil, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
