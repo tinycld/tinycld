@@ -3,6 +3,8 @@ import {
     hostedNewReportPath,
     hostedReportPath,
     isHostedSource,
+    openTargetOf,
+    registerOpenTarget,
     registerReportQuery,
     registerReportRoutes,
     reportQueryFor,
@@ -79,5 +81,30 @@ describe('hosted routes', () => {
         expect(hostedNewReportPath('zoo.animals')).toBe('zoo/reports/new?source=zoo.animals')
         expect(hostedReportPath('farm.cows', 'r1')).toBeNull()
         expect(isHostedSource(undefined)).toBe(false)
+    })
+})
+
+describe('openTargetOf', () => {
+    it('rewrites a target under the registered prefix', () => {
+        cleanups.push(registerOpenTarget('zoo', path => path.replace(/^zoo\//, 'zoo/north/')))
+        expect(openTargetOf('zoo/animals/a1')).toBe('zoo/north/animals/a1')
+    })
+    it('leaves other targets, and a prefix that only starts a longer segment', () => {
+        cleanups.push(registerOpenTarget('zoo', () => 'rewritten'))
+        expect(openTargetOf('farm/cows/c1')).toBe('farm/cows/c1')
+        expect(openTargetOf('zookeepers/k1')).toBe('zookeepers/k1')
+        expect(openTargetOf('zoo')).toBe('rewritten')
+        expect(openTargetOf('zoo?pen=north')).toBe('rewritten')
+    })
+    it('calls the rewrite on every open, so a changed value is seen', () => {
+        let pen = 'north'
+        cleanups.push(registerOpenTarget('zoo', path => `${path}?pen=${pen}`))
+        pen = 'south'
+        expect(openTargetOf('zoo/animals/a1')).toBe('zoo/animals/a1?pen=south')
+    })
+    it('unregisters', () => {
+        const undo = registerOpenTarget('zoo', () => 'rewritten')
+        undo()
+        expect(openTargetOf('zoo/animals/a1')).toBe('zoo/animals/a1')
     })
 })
