@@ -381,6 +381,52 @@ func shapeZoo(t *testing.T, shapes map[string]string) *zoo {
 	return z
 }
 
+// nullableSource is the table under the views of
+// TestAColumnRuleOnNullColumnsReadsTheRulesRows; nullableQuery reads it with
+// an empty value as NULL, as a view column can hold.
+const (
+	nullableSource = "zoo_nullable_src"
+	nullableQuery  = "SELECT id, CAST(NULLIF(book, '') AS TEXT) AS book, CAST(NULLIF(note, '') AS TEXT) AS note, " +
+		"CAST(NULLIF(amount, 0) AS REAL) AS amount FROM " + nullableSource
+)
+
+// A view column can be NULL, and a rule's test of it is then neither true nor
+// false. The column form reads the rows the rule in full and the list API
+// read, for a filter term, an OR's row side, and the column itself NULL.
+func TestAColumnRuleOnNullColumnsReadsTheRulesRows(t *testing.T) {
+	shapes := map[string]string{
+		"zoo_null_filter": grantUser + ` && ` + grantBook + ` && ` + grantRead + ` && note != "b2" && amount < 50`,
+		"zoo_null_or":     grantUser + ` && ` + grantBook + ` && (amount > 15 || ` + grantRead + `) && note != "b3"`,
+	}
+	z := bookZoo(t)
+	src := core.NewBaseCollection(nullableSource)
+	src.Fields.Add(&core.TextField{Name: "book"}, &core.TextField{Name: "note"}, &core.NumberField{Name: "amount"})
+	z.save(t, src)
+	for _, key := range []string{"a1", "a2", "b1", "b2", "b3", "x1"} {
+		line := z.recs[key]
+		z.rec(t, key+"src", nullableSource, map[string]any{"book": line.GetString("book"), "note": key, "amount": line.GetInt("amount")})
+	}
+	// NULL note and amount in book A (whose grant to ann cannot read) and in
+	// book B, and every column NULL.
+	z.rec(t, "nasrc", nullableSource, map[string]any{"book": bookA})
+	z.rec(t, "nsrc", nullableSource, map[string]any{"book": bookB})
+	z.rec(t, "nnsrc", nullableSource, map[string]any{})
+	for name, r := range shapes {
+		view := core.NewViewCollection(name)
+		view.ViewQuery = nullableQuery
+		view.ListRule, view.ViewRule = rule(r), rule(r)
+		z.save(t, view)
+		form, err := ruleFormOf(z.app, view, z.as("ann"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if form.values.sql == "" {
+			t.Errorf("%s: not the column form:\n%s", name, form.sql)
+		}
+	}
+	checkShapes(t, z, shapes)
+}
+
 // checkShapes checks each of shapes for every reader: the statement reads
 // the rows the list API gives and the rows the rule in full gives.
 func checkShapes(t *testing.T, z *zoo, shapes map[string]string) {
@@ -457,7 +503,8 @@ func TestAColumnRuleWithRowTermsKeepsTheColumnForm(t *testing.T) {
 // with no "?" (PocketBase holds it against every joined row), and the shapes
 // the row terms of a column rule may not take: a part of an OR that reads
 // both the row and the joined row, another alias or the request; two such
-// ORs; a row term that compares the row with the joined row; a modifier.
+// ORs; a row term that compares the row with the joined row; a modifier; an
+// OR whose grant side is "=" with no "?".
 func TestARuleOutsideTheColumnShapeKeepsItsForm(t *testing.T) {
 	shapes := map[string]string{
 		"zoo_shape_or": grantUser + ` && (` + grantBook + ` || ` + grantRead + `)`,
@@ -471,6 +518,9 @@ func TestARuleOutsideTheColumnShapeKeepsItsForm(t *testing.T) {
 			` && (note != "a1" || ` + grantRead + `) && (note != "b1" || ` + grantRead + `)`,
 		"zoo_shape_cross": grantUser + ` && ` + grantBook + ` && note != @collection.zoo_ledger_access:me.book`,
 		"zoo_shape_lower": grantUser + ` && ` + grantBook + ` && note:lower != "b1"`,
+		// "=" with no "?" as the whole grant side of an OR: PocketBase holds it
+		// against every joined row of the record, which a list of books cannot.
+		"zoo_shape_every": grantUser + ` && ` + grantBook + ` && (note = "a1" || @collection.zoo_ledger_access:me.can_read = true)`,
 		// Of the shape on another column: it shows the check tells the shape
 		// apart, not the collection.
 		"zoo_shape_note": grantUser + ` && @collection.zoo_ledger_access:me.book ?= note`,
