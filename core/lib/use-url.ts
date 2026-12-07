@@ -208,3 +208,25 @@ export function useUrl<P extends object = UrlParams>(): Url<P> {
 
     return useSyncExternalStore(subscribe, getSnapshot, getSnapshot) as Url<P>
 }
+
+/**
+ * A reader for the URL the navigation container has committed, for effects and
+ * event handlers; null until the container is ready.
+ *
+ * useUrl reads the container's state, which the container updates in a layout
+ * effect after it renders. So a component that MOUNTS as part of a navigation
+ * renders once with the URL of the route being left, then again with the new
+ * one. By the time that component's effects run, the container has committed,
+ * and this reader answers the new URL. Use it where the first render's URL
+ * would be taken as a baseline.
+ */
+export function useReadCommittedUrl(): () => Url | null {
+    const navigation = useNavigationContainerRef()
+    return useCallback(
+        () =>
+            navigation.isReady()
+                ? urlFromState(navigation.getRootState() as unknown as NavState)
+                : null,
+        [navigation]
+    )
+}

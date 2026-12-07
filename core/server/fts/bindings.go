@@ -7,8 +7,8 @@ import (
 
 // JSVMBinder installs the `$fts` namespace onto a JS VM. It is exported so
 // coreserver can register it with its OnInit binder registry
-// (coreserver.RegisterJSVMBinder) WITHOUT this package importing coreserver —
-// avoiding an import cycle, since coreserver imports fts to call Register.
+// (coreserver.RegisterJSVMBinder) WITHOUT this package importing coreserver,
+// so a package that imports both does not create an import cycle.
 //
 // The data-plane path (index sync on record events) is pure core Go and does NOT
 // use this binding — RegisterSync handles it. `$fts` exists only for the rare

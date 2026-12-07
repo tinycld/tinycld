@@ -214,6 +214,11 @@ func TestARestoreThatPanicsFailsLikeAnyOtherRestore(t *testing.T) {
 	if len(notes) == 0 {
 		t.Error("nobody was told the restore failed")
 	}
+	for _, n := range notes {
+		if url := n.GetString("url"); url != "/a/settings/backups" {
+			t.Errorf("notification url = %q, want /a/settings/backups", url)
+		}
+	}
 }
 
 // A callback receiver that sends its headers and then never finishes the body

@@ -11,9 +11,8 @@ import (
 // A bad Basic credential must produce a 401 WITH a WWW-Authenticate challenge.
 // Before authentication moved to the route wrapper, it reached the backend,
 // whose bare davauth.ErrUnauthorized go-webdav reports as a 500 — clients read
-// that as a server fault and never re-prompt for a password. Found live by a
-// cross-org CardDAV probe on a managed deployment (an org's user probing
-// another org's server got 500, not 401).
+// that as a server fault and never re-prompt for a password. Found live: a user
+// of one org who probed another org's server got 500, not 401.
 
 func davRequest(handler http.Handler, email, password string) *httptest.ResponseRecorder {
 	body := `<?xml version="1.0" encoding="utf-8"?>
@@ -34,7 +33,7 @@ func davRequest(handler http.Handler, email, password string) *httptest.Response
 
 func TestHandlerFor_BadCredentialIs401WithChallenge(t *testing.T) {
 	app, backend, _ := setupPutAuthzApp(t)
-	handler := HandlerFor(app, backend.sources)
+	handler := HandlerFor(app, []Source{backend.src})
 
 	cases := map[string]struct{ username, password string }{
 		"wrong password": {"alice", "not-the-password"},
@@ -55,7 +54,7 @@ func TestHandlerFor_BadCredentialIs401WithChallenge(t *testing.T) {
 
 func TestHandlerFor_GoodCredentialIsServed(t *testing.T) {
 	app, backend, _ := setupPutAuthzApp(t)
-	handler := HandlerFor(app, backend.sources)
+	handler := HandlerFor(app, []Source{backend.src})
 
 	// Positive control for the denials above: the same request with the right
 	// password must reach the protocol handler, not the challenge.

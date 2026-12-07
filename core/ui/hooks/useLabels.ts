@@ -1,5 +1,7 @@
 import { and, eq, or } from '@tanstack/db'
+import { useAuth } from '@tinycld/core/lib/auth'
 import { useStore } from '@tinycld/core/lib/pocketbase'
+import { useCurrentRole } from '@tinycld/core/lib/use-current-role'
 import { useMyLiveQuery } from '@tinycld/core/lib/use-my-live-query'
 import { useCallback, useMemo } from 'react'
 
@@ -28,6 +30,19 @@ export function useLabels() {
     )
 
     return { labels, labelMap, labelsForIds }
+}
+
+// Whether the signed-in user may rename or delete a label, as the labels
+// collection rules decide it: a personal label only by its owner, a shared one
+// (user = '') only by an owner or admin, because a change reaches everybody.
+// Every member may still apply a shared label.
+export function useCanManageLabel() {
+    const { user } = useAuth()
+    const { isAdmin } = useCurrentRole()
+    return useCallback(
+        (label: { user: string }) => label.user === user.id || (label.user === '' && isAdmin),
+        [user.id, isAdmin]
+    )
 }
 
 export function useLabelsForRecord(recordId: string, collection: string) {

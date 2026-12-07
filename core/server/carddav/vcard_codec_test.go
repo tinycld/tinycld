@@ -122,6 +122,54 @@ func TestApplyVCardToRecord_PrefersN(t *testing.T) {
 	}
 }
 
+// An empty N part leaves the stored value, the same as an absent or empty
+// simple property (EMAIL, ORG, ...): ApplyVCardToRecord only sets, it never
+// clears. N:;John;;; once cleared last_name on import and on CardDAV PUT.
+func TestApplyVCardToRecord_EmptyNPartKeepsStoredValue(t *testing.T) {
+	card := make(vcard.Card)
+	card.Set(vcard.FieldName, &vcard.Field{Value: ";John;;;"})
+
+	rec := newContactRecord(t, map[string]any{"first_name": "Old", "last_name": "Smith"})
+	ApplyVCardToRecord(card, rec, contactsVCardMap)
+
+	if got := rec.GetString("first_name"); got != "John" {
+		t.Errorf("first_name = %q, want John", got)
+	}
+	if got := rec.GetString("last_name"); got != "Smith" {
+		t.Errorf("last_name = %q, want Smith (an empty family part must not clear it)", got)
+	}
+
+	card = make(vcard.Card)
+	card.Set(vcard.FieldName, &vcard.Field{Value: "Jones;;;;"})
+	rec = newContactRecord(t, map[string]any{"first_name": "Ann", "last_name": "Smith"})
+	ApplyVCardToRecord(card, rec, contactsVCardMap)
+
+	if got := rec.GetString("first_name"); got != "Ann" {
+		t.Errorf("first_name = %q, want Ann (an empty given part must not clear it)", got)
+	}
+	if got := rec.GetString("last_name"); got != "Jones" {
+		t.Errorf("last_name = %q, want Jones", got)
+	}
+}
+
+// An N with no name parts carries no name, so FN supplies it, as when N is
+// absent (an organization card often has N:;;;; plus FN).
+func TestApplyVCardToRecord_EmptyNFallsBackToFN(t *testing.T) {
+	card := make(vcard.Card)
+	card.Set(vcard.FieldName, &vcard.Field{Value: ";;;;"})
+	card.SetValue(vcard.FieldFormattedName, "Carol Nguyen")
+
+	rec := newContactRecord(t, nil)
+	ApplyVCardToRecord(card, rec, contactsVCardMap)
+
+	if got := rec.GetString("first_name"); got != "Carol" {
+		t.Errorf("first_name = %q, want Carol", got)
+	}
+	if got := rec.GetString("last_name"); got != "Nguyen" {
+		t.Errorf("last_name = %q, want Nguyen", got)
+	}
+}
+
 func TestApplyVCardToRecord_FallsBackToFN(t *testing.T) {
 	card := make(vcard.Card)
 	card.SetValue(vcard.FieldFormattedName, "Carol Nguyen")

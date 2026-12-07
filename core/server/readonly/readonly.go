@@ -185,9 +185,9 @@ func Register(app core.App) {
 }
 
 // Middleware refuses every unsafe request on every path while the mode of the
-// app serving the request is on: the API, and also DAV writes (/caldav,
-// /carddav, /dav/drive, a package's own DAV prefix), which do not go through
-// /api/ but still write. POST /api/realtime is let through: it only sets which
+// app serving the request is on: the API, and also DAV writes (under /dav,
+// or an older bare-slug DAV path a server still answers at), which do not go
+// through /api/ but still write. POST /api/realtime is let through: it only sets which
 // topics an open SSE stream carries and writes no record, and a client that
 // reconnects during the pause needs it to subscribe again.
 func Middleware(re *core.RequestEvent) error {

@@ -290,9 +290,9 @@ export default manifest
 | `hooks.directory` | PocketBase JS hooks symlinked into `server/pb_hooks/`. |
 | `collections` | `register` + `types` export subpaths; wires pbtsdb collections and the schema type. |
 | `sidebar` / `provider` | A package may contribute a sidebar component, a context provider that wraps app children, or both. The provider is emitted as a `{ load: () => import(...) }` thunk — not `lazy()` — and core resolves every provider before the route tree mounts (`core/lib/packages/provider-loader.ts`), so the package area never suspends on it. |
-| `settings[]` | Org-administration panels (`slug`, `label`, `component`), admin-only, at `/settings/<pkgSlug>/<slug>`. See [Extension points](#extension-points-settings-panels-and-sidebar-slots) below. |
-| `accountSettings[]` | Per-user panels, same shape as `settings`, listed in Settings' **Account** group and open to every role, at `/settings/account/<pkgSlug>/<slug>`. |
-| `systemSettings[]` | Deployment-wide panels (`slug`, `label`, `component`, optional `keyPrefix`), owner-only, at `/settings/system/<pkgSlug>/<slug>`. |
+| `settings[]` | Org-administration panels (`slug`, `label`, `component`), admin-only, at `/a/settings/<pkgSlug>/<slug>`. See [Extension points](#extension-points-settings-panels-and-sidebar-slots) below. |
+| `accountSettings[]` | Per-user panels, same shape as `settings`, listed in Settings' **Account** group and open to every role, at `/a/settings/account/<pkgSlug>/<slug>`. |
+| `systemSettings[]` | Deployment-wide panels (`slug`, `label`, `component`, optional `keyPrefix`), owner-only, at `/a/settings/system/<pkgSlug>/<slug>`. |
 | `slots[]` | Names of sidebar slots this package exposes for *other* packages to render into. Free-form strings; duplicates within one manifest are a generator error. Render with `<SidebarSlot target="<this-slug>" slot="<name>" />` from `@tinycld/core/components/sidebar-primitives`. |
 | `sidebarContributions[]` | Inverse of `slots`: this package's contributions into *another* package's slot. Each `{ target, slot, component, order?, label? }` is generator-validated. `label` names the contribution where the host lays the slot out as tabs. `target: 'core'` renders into a slot core owns (see [Setup wizard steps](#setup-wizard-steps-setupsteps)). |
 | `setupSteps[]` | Steps this package adds to the first-run setup wizard (`id`, `label`, `module`, `order?`). See [Setup wizard steps](#setup-wizard-steps-setupsteps) below. |
@@ -310,12 +310,20 @@ export default manifest
 | `tests.directory` | Where the package's tests live. |
 | `automation` | `{ definitions }` — exports subpath to a pure-data module default-exporting `AutomationDefinitions<PkgSchema>`: the package's workflow-rules **triggers** (record events users build rules on) and **actions** (record-ops core executes anywhere, or native Go handlers registered via `automation.RegisterAction`). Generator-validated and materialized to `server/automation_defs.json`; the engine resolves and serves the catalog to the builder UI. Full authoring guide: [automation.md](automation.md). |
 | `notifications` | `{ events }` — exports subpath to a pure-data module default-exporting the package's notification events (`PackageNotifyEvents`: name → channels + variant) and augmenting core's `NotificationEvents` with their payload types. Core composes the dispatcher's registry from every installed package at boot; core's own list names no package. |
+| `notificationTypes[]` | The server notification types the package sends, `{ type, label, settings? }`: `type` is the exact `Type` of its `notify.NotifyParams`, `label` the text of its switch. Settings → Notifications shows one switch per type under the package's nav label, and the server skips a type the user turned off; core lists no package's types. `settings` is an optional exports subpath to a component (default export, no props, stores its own preferences) shown under the switch while the type is on, for settings that refine it. The generator carries the switches into the config and the `settings` components into each package's generated `notificationSettings` (`{ type, Component }`, lazily imported). Keep the list complete with a package unit test over `serverNotificationTypes(serverDir)` from `@tinycld/core/lib/packages/server-notification-types`: it reads the `Type` of every `NotifyParams` literal in the server directory and its subdirectories, resolves a constant or variable through every string assigned to it, and returns any `Type` it cannot resolve, which the test fails on (see `drive/tests/notification-types.test.ts`). |
 | `recordLabels` | `{ <collection>: { format, relations? } }` — how core's relation pickers (the rule builder's record picker, a form's person field) and a rule's relation `{{placeholder}}` name a record, and how the pickers search a record of one of this package's **own** collections (`<slug>_*`). `format` is literal text with `{field}` and `{relation.field}` placeholders; `relations` maps each relation the format reads to its target collection, e.g. `{ mail_addresses: { format: '{local_part}@{domain.domain}', relations: { domain: 'mail_domains' } } }`. A format reads at most one relation, and only a single (not multi) relation. The picker fetches the related row through `materialize()`, and its search matches what it shows: each word of the term (split on spaces and on the format's literal text) must appear in an own field, or in a related field, which the picker resolves to related ids with one bounded query of the related collection. Without an entry the picker falls back to the server's display-field heuristic (`name`, `title`, `label`, `subject`, `display_name`, `email`, `username`, else the id). Generator-validated; parsed at runtime by `core/lib/record-labels/`, and copied into `server/automation_defs.json` for the rules engine (`core/server/automation/record_labels.go`). |
 | `forms` | `{ hosts, ui }` — two exports subpaths. `hosts` is a pure-data module declaring which of the package's records carry a form and their built-in fields; the generator materializes it to `server/form_hosts.json`. A host may declare `layout` (pages, a page and width per built-in, default rules) for its default form: the first seeded form and every new form an admin starts from Settings → Forms → New form. A width is `full`, `half`, `third`, `quarter` or `auto` (the field's content width, capped at the row). A layout field may give a `narrowWidth` (one of the same widths): the seeded field's width when the form is narrower than 640 px; without it a quarter is half there, `auto` stays `auto` and the others are full. A layout field may also give a `description` (at most 500 characters): the built-in's help text, copied into the seeded field and into a stored form that gains the built-in later. A `text` built-in may declare `maxLength` (1 to 10000; refused on any other kind): the form refuses a longer value before the save, and the server refuses a write that changes the column to a longer value, keyed by the column (`<Label> is too long`). `ui` is the host's form UI module. Design: `docs/superpowers/specs/2026-10-14-forms-engine-design.md` in the workspace-root repo. |
 | `build.script` | A build script run before bundling (e.g. an embedded webview bundle). |
 | `dependencies[]` | A **slug-only** list of other packages — **advisory + seed-ordering only.** Used to topologically sort seed execution and as a soft hint; it imposes **no** version constraint and is never a compile-time import. |
 | `peerVersions` | `{ '<slug or @tinycld/core>': '<semver range>' }` (e.g. `{ '@tinycld/core': '>=2.1 <3' }`) — **enforced** semver ranges keyed by slug. See [`dependencies` vs `peerVersions`](#dependencies-vs-peerversions) below. |
 | `terms` | `{ file, version }` — terms and conditions the **owner must accept before the package is used in the app**. `file` is a markdown file in the package (e.g. `'TERMS.md'`); `version` is a label of 1-50 characters (`A-Z a-z 0-9 . _ -`) that you change when the text changes. The server stores the text, the declared version, the accepted version and the owner's decisions; a package is pending while the declared and accepted versions differ. Core's server does not refuse a pending package: the client gates it. Omit it and the package needs no acceptance. |
+
+Every manifest value the generator writes into generated code is checked
+first (`scripts/validate-generated-field.ts`): `assertSafeImportField` allows
+only `[A-Za-z0-9_./@-]`, and `assertSafeExportSubpath`, for an exports subpath
+such as a `component`, a `module` or `notificationTypes[].settings`, also
+refuses a leading `/` and a `..` segment, so the subpath stays inside the
+package. Generation fails with the field's name.
 
 #### Help screenshots
 
@@ -1019,6 +1027,48 @@ collection outside the scopes (the `?expand=` rule under "Registries" below).
 Test a hook in a batch with `tests.ApiScenario` against `/api/batch` after
 setting `app.Settings().Batch.Enabled = true` on the test app.
 
+### Masking a field in client filters and sorts
+
+An `OnRecordEnrich` hook that hides a field's value changes only the copy sent
+to the reader. PocketBase evaluates a client's `filter` and `sort` against the
+stored column, so the reader can still test the hidden value
+(`?filter=title~"x"`), order by it, or reach it through a back-relation filter
+or a realtime subscription filter. Declare a field mask for each field the hook
+hides, from the package's Go `Register(app)`:
+
+```go
+core.SetFieldMask(app, "<collection>", "<field>", core.FieldMask{
+    Condition: `<rule expression: true when the reader may see the value>`,
+    Value:     "<what the field reads as otherwise>",
+})
+```
+
+In a client-supplied filter or sort of a reader who is not a superuser, the
+field then reads as `CASE WHEN EXISTS(<Condition for the row>) THEN <column>
+ELSE <Value> END`. `Condition` is resolved like a rule against the reader's
+request; `Value` is bound (a slice or map is stored as its JSON text). The
+collection rules and internal Go lookups still read the real column, and
+`:each` on a masked multi-value field is refused.
+
+The report engine and view collections read stored columns and run no enrich
+hook, so core refuses both over a masked column. `reports.CheckSources`
+refuses a report source with a field, or a link relation, on a masked column.
+`tinycld.org/core/maskedviews` refuses a view collection whose query names a
+collection with a mask and either names a masked column or uses `*` (other
+than `count(*)`): the save fails (a migration included). A view saved before
+the mask (an upgrade that adds a mask over a column the view reads) does not
+stop the server: at the start of serving and after every collection change,
+each such view is logged as an error and refused on its own. Its records API
+answers 503, and its rows reach a reader with no columns (an expand from a
+view that relates to it, a realtime event), until the view is saved with a
+query that names only the columns it needs. Every other collection is served.
+A mask registered after serving started is seen at the next collection change
+or restart. Keep the condition and the
+hook's decision in one place, and add a test that evaluates both for each kind
+of reader (`app.CanAccessRecord(record, info, &condition)` against the Go
+check) and fails on a difference. The fork side is
+`third_party/pocketbase/core/field_mask_tinycld.go`.
+
 ### Registries: how core learns what a package provides
 
 **Core must not name a package.** Not a slug, not a scope, not a collection,
@@ -1047,7 +1097,7 @@ runtime. The registries that exist:
 | the reports it ships, published to every user (see "Shipped and saved reports" below) | `reports.RegisterShipped` |
 | a package membership table that carries group grants | `groups.RegisterGrantTable` |
 | join and leave events for group membership, sent after the change commits. Every listener runs, in registration order. Errors are logged, not retried; one listener's error does not stop the others. Boot sends no events, so a package reconciles its own state at boot. The event carries the app that saved the change; the registry is process global, so a listener works through `e.App`, not an app it captured | `groups.OnMembershipChange` |
-| its full-text index | `fts.Register` / `fts.RegisterSync` |
+| its full-text index | `fts.RegisterSync` |
 | a CalDAV / CardDAV / WebDAV source | `caldav.Register` / `carddav.Register` / `webdav.Register` |
 | a native automation action | `automation.RegisterAction` |
 | when core's rule actions that send mail (`core:send-email`) must not send for a trigger record of its collection (e.g. mail that was sent automatically). A guard that says skip makes the action return `automation.Skip(reason)`, which run history shows as "Skipped" with the reason; a skip is not a failure. Guards run in registration order, and the first skip wins | `automation.RegisterSendGuard` |
@@ -1055,13 +1105,19 @@ runtime. The registries that exist:
 | that an anonymous visitor of one of its screens (a share link) may read form definitions, and the rule clause that vouches for that visitor | `forms.RegisterPublicReader` |
 | version snapshot/restore hooks for its drive item type | `versionhooks.Register` |
 | a sink for provider delivery notifications about its own sent messages | `deliveryevents.Register` |
+| how to find the one account behind most of its recent delivery failures in a window, and how to contain that account, for a caller that judges the deployment's sending (`sendercontainment.Find` reports and changes nothing; `sendercontainment.Contain` contains) | `sendercontainment.Register` |
 | what to stop at once when a supervised server begins to drain (e.g. stop accepting on its own ports) | `drainhooks.OnBegin` |
 | its user-facing notification events and their channels/variant | `notifications: { events }` in the manifest; core composes `notifyRegistry` from every entry at boot |
+| the server notification types it sends, so each has a switch that mutes it | `notificationTypes: [{ type, label, settings? }]` in the manifest; keep it complete with a test over `serverNotificationTypes` (see the manifest table) |
 
 **Mount a DAV source under the reserved `/dav` prefix** (e.g. `/dav/drive`). A
 DAV `prefix` becomes a literal server route, which beats the SPA catch-all, so a
 bare package slug makes the in-app route of the same name unreachable on a hard
-load. `/dav` must never be a package slug. Authorization is not part of a DAV
+load. `/dav` must never be a package slug. A source that moved keeps its old
+path working with `Aliases` (CalDAV, CardDAV and WebDAV): each alias serves the full
+protocol with hrefs under the alias, not a redirect, and `.well-known` points at
+the new prefix only. Every prefix and alias is claimed in core's `davprefix`
+registry, which core's CORS bypass reads. Authorization is not part of a DAV
 source: core evaluates the collections' own PocketBase rules. See
 [hooks.md](hooks.md).
 

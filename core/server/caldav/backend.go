@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -52,7 +53,8 @@ type contextKey string
 // router glue, so backend methods never re-verify credentials per call.
 const userKey contextKey = "caldavUser"
 
-// errNotFound is what every unauthorized or missing resource resolves to.
+// errNotFound is what every missing resource, and every resource the caller
+// may not read, resolves to.
 //
 // Returning it (rather than a permission error) is deliberate: a 403 on another
 // user's calendar path confirms that path exists, so an unauthorized probe could
@@ -65,6 +67,16 @@ const userKey contextKey = "caldavUser"
 var errNotFoundCause = errors.New("not found")
 
 var errNotFound = webdav.NewHTTPError(http.StatusNotFound, errNotFoundCause)
+
+// errDenied is a refused write on a resource the caller can already see.
+//
+// 403 discloses nothing there: the caller has read the calendar or event. It
+// must be an HTTPError, as a plain error becomes a 500 and a client then
+// retries a write that will never pass. A refusal on a resource the caller
+// cannot see stays errNotFound.
+var errDeniedCause = errors.New("forbidden")
+
+var errDenied = webdav.NewHTTPError(http.StatusForbidden, errDeniedCause)
 
 // ---------------------------------------------------------------------------
 // Authorization
@@ -115,23 +127,78 @@ func ruleFor(collection *core.Collection, kind ruleKind) *string {
 	return nil
 }
 
-// canCreate evaluates the collection's CreateRule for a record that has just
-// been saved inside a transaction. Split from authorize because it must run on
-// the transaction's app handle — the row is not visible outside it yet.
-func (b *Backend) canCreate(txApp core.App, user *core.Record, record *core.Record) (bool, error) {
+// saveUpdate saves a changed record only if the collection's update rule
+// admits the caller both before and after the change.
+//
+// Before: the stored row, which is what the REST API judges. After: the row as
+// changed, like core/carddav's saveAuthorized, so a rule on the new values
+// (say, a field a writer may not set) is not judged against the old ones.
+// CanAccessRecord reads the row from the database, so the after-check must run
+// on the transaction that saved it; a refusal rolls the save back.
+//
+// Run it inside a transaction: txApp must be that transaction's app.
+func (b *Backend) saveUpdate(txApp core.App, user *core.Record, record *core.Record) error {
+	if err := b.checkRule(txApp, user, record, ruleUpdate); err != nil {
+		return err
+	}
+	if err := txApp.Save(record); err != nil {
+		return err
+	}
+	return b.checkRule(txApp, user, record, ruleUpdate)
+}
+
+// canWriteEvents reports whether user may add events to the calendar, which
+// is what a client needs to know to offer editing (Calendar.ReadOnly).
+//
+// The event collection's create rule decides, the same rule a PUT is judged
+// by, evaluated as a dry run on an unsaved event (createRuleAdmits): nothing
+// is written and no hook fires, on every listing. A read-only package grant
+// answers no before that.
+func (b *Backend) canWriteEvents(user *core.Record, calendar *core.Record) bool {
+	if b.requirePkgWrite(user) != nil {
+		return false
+	}
+	collection, err := b.app.FindCollectionByNameOrId(b.src.EventCollection)
+	if err != nil {
+		return false
+	}
+	candidate := core.NewRecord(collection)
+	candidate.Set(b.src.Event.Calendar, calendar.Id)
+	if b.src.Event.Owner != "" {
+		candidate.Set(b.src.Event.Owner, user.Id)
+	}
+	for field, value := range b.src.Event.Defaults {
+		candidate.Set(field, value)
+	}
+	ok, err := createRuleAdmits(b.app, user, candidate)
+	if err != nil {
+		// An unevaluable rule must not report write access.
+		log.Info("create rule dry run failed", "slug", b.src.Slug, "calendar", calendar.Id, "err", err)
+		return false
+	}
+	return ok
+}
+
+// checkRule evaluates a write rule on txApp and returns errDenied when it
+// refuses. Callers have already shown the caller can read the record, so a
+// refusal discloses nothing.
+func (b *Backend) checkRule(txApp core.App, user *core.Record, record *core.Record, kind ruleKind) error {
 	info := &core.RequestInfo{
 		Auth:    user,
-		Method:  "POST",
+		Method:  http.MethodPatch,
 		Context: core.RequestInfoContextDefault,
 	}
-	ok, err := txApp.CanAccessRecord(record, info, ruleFor(record.Collection(), ruleCreate))
+	ok, err := txApp.CanAccessRecord(record, info, ruleFor(record.Collection(), kind))
 	if err != nil {
 		// An unevaluable rule must not fail open.
-		log.Warn("create rule evaluation failed",
+		log.Warn("write rule evaluation failed",
 			"slug", b.src.Slug, "recordID", record.Id, "err", err)
-		return false, nil
+		return errDenied
 	}
-	return ok, nil
+	if !ok {
+		return errDenied
+	}
+	return nil
 }
 
 // authorize evaluates the record's own collection rule for this user. An
@@ -201,12 +268,18 @@ func (b *Backend) ListCalendars(ctx context.Context) ([]caldav.Calendar, error) 
 		return nil, err
 	}
 
+	colors := b.memberColors(user)
 	calendars := make([]caldav.Calendar, 0, len(records))
 	for _, record := range records {
 		if b.authorize(user, record, ruleList) != nil {
 			continue
 		}
-		calendars = append(calendars, b.toCalendar(record))
+		cal := b.toCalendar(record, colors[record.Id])
+		cal.ReadOnly = !b.canWriteEvents(user, record)
+		calendars = append(calendars, cal)
+	}
+	if b.src.Invitations != nil {
+		calendars = append(calendars, b.invitationsCalendar())
 	}
 	return calendars, nil
 }
@@ -216,24 +289,33 @@ func (b *Backend) GetCalendar(ctx context.Context, path string) (*caldav.Calenda
 	if err != nil {
 		return nil, err
 	}
+	if b.isInvitationsPath(path) {
+		cal := b.invitationsCalendar()
+		return &cal, nil
+	}
 
 	record, err := b.calendarByPath(user, path, ruleView)
 	if err != nil {
 		return nil, err
 	}
 
-	cal := b.toCalendar(record)
+	cal := b.toCalendar(record, b.memberColors(user)[record.Id])
+	cal.ReadOnly = !b.canWriteEvents(user, record)
 	return &cal, nil
 }
 
 // UpdateCalendar applies a PROPPATCH to a calendar, implementing the library's
 // optional caldav.CalendarUpdater.
 //
-// Name goes to the calendar row, gated by that collection's update rule — for
-// calendar that is owner-only, so a viewer renaming a shared calendar is
-// refused here exactly as it would be over REST. Anything whose storage is
-// feature-shaped (a per-member colour) is delegated to Source.UpdateCalendar,
-// which core cannot express itself without naming the feature's collections.
+// The name goes to the calendar row, judged by that collection's update rule
+// on the changed row; for calendar that is owner-only, so a viewer renaming a
+// shared calendar is refused exactly as over REST. A per-member colour
+// (CalendarMap.MemberColor) goes to the caller's own membership row and needs
+// only read access to the calendar: it changes nobody else's view.
+//
+// All of it is written in one transaction. The library reports one status for
+// every property in the request, so a refused rename must not keep the colour
+// written beside it.
 func (b *Backend) UpdateCalendar(ctx context.Context, path string, update caldav.CalendarUpdate) error {
 	user, err := b.userFromContext(ctx)
 	if err != nil {
@@ -242,34 +324,126 @@ func (b *Backend) UpdateCalendar(ctx context.Context, path string, update caldav
 	if err := b.requirePkgWrite(user); err != nil {
 		return err
 	}
+	if b.isInvitationsPath(path) {
+		return errDenied
+	}
 
-	record, err := b.calendarByPath(user, path, ruleUpdate)
+	record, err := b.calendarByPath(user, path, ruleView)
 	if err != nil {
 		return err
 	}
 
-	ours := CalendarUpdate{Name: update.Name, Color: update.Color}
-
-	// The name is the only property core can place on its own: it is mapped to
-	// a field on the calendar row. Write it, then let the feature handle the
-	// rest.
-	if ours.Name != nil && b.src.Calendar.Name != "" {
-		record.Set(b.src.Calendar.Name, *ours.Name)
-		if err := b.app.Save(record); err != nil {
+	memberColor := b.src.Calendar.MemberColor
+	if update.Name != nil && b.src.Calendar.Name == "" {
+		return errDenied
+	}
+	color := ""
+	if update.Color != nil {
+		if memberColor == nil && b.src.Calendar.Color == "" {
+			return errDenied
+		}
+		if color, err = normalizeHexColor(*update.Color); err != nil {
 			return err
 		}
-		ours.Name = nil
 	}
 
-	if ours.Name == nil && ours.Color == nil {
+	writesCalendarRow := update.Name != nil || (update.Color != nil && memberColor == nil)
+
+	return b.app.RunInTransaction(func(txApp core.App) error {
+		if writesCalendarRow {
+			if update.Name != nil {
+				record.Set(b.src.Calendar.Name, *update.Name)
+			}
+			if update.Color != nil && memberColor == nil {
+				record.Set(b.src.Calendar.Color, color)
+			}
+			if err := b.saveUpdate(txApp, user, record); err != nil {
+				return err
+			}
+		}
+		if update.Color != nil && memberColor != nil {
+			return b.setMemberColor(txApp, user, record.Id, color)
+		}
+		return nil
+	})
+}
+
+// setMemberColor writes the caller's own colour on their membership row.
+//
+// It bypasses the membership collection's update rule on purpose: that rule
+// is owner-only so a member cannot rewrite their own role, and a rule cannot
+// allow just one field. This write sets only the colour, on the caller's own
+// row, so it cannot raise anyone's access.
+func (b *Backend) setMemberColor(txApp core.App, user *core.Record, calendarID, color string) error {
+	m := b.src.Calendar.MemberColor
+	// Field names come from the Source (config), never from the request;
+	// the values are bound.
+	rows, err := txApp.FindRecordsByFilter(
+		m.Collection,
+		m.Calendar+" = {:calId} && "+m.User+" = {:userId}",
+		"", 1, 0,
+		map[string]any{"calId": calendarID, "userId": user.Id},
+	)
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		// A rule granted access without a membership: there is nowhere to
+		// keep a personal colour.
+		return errDenied
+	}
+	rows[0].Set(m.Color, color)
+	return txApp.Save(rows[0])
+}
+
+// memberColors maps calendar id to the user's own colour for it. Empty when
+// the Source has no per-member colour.
+func (b *Backend) memberColors(user *core.Record) map[string]string {
+	m := b.src.Calendar.MemberColor
+	if m == nil {
 		return nil
 	}
-	if b.src.UpdateCalendar == nil {
-		return webdav.NewHTTPError(http.StatusForbidden,
-			fmt.Errorf("this calendar does not accept that property"))
+	rows, err := b.app.FindRecordsByFilter(
+		m.Collection,
+		m.User+" = {:userId}",
+		"", 0, 0,
+		map[string]any{"userId": user.Id},
+	)
+	if err != nil {
+		// A colour is cosmetic: fall back to the calendar's rather than fail
+		// the listing.
+		log.Warn("member colour lookup failed", "slug", b.src.Slug, "err", err)
+		return nil
 	}
-	return b.src.UpdateCalendar(ctx, b.app, user, record, ours)
+	out := make(map[string]string, len(rows))
+	for _, row := range rows {
+		if c := row.GetString(m.Color); c != "" {
+			out[row.GetString(m.Calendar)] = c
+		}
+	}
+	return out
 }
+
+// normalizeHexColor accepts what a client sends for calendar-color and returns
+// what is stored. macOS Calendar sends #RRGGBBAA; the alpha has nowhere to
+// live, so it is dropped rather than stored and silently ignored. An empty
+// value is a removal: the member falls back to the calendar's colour.
+func normalizeHexColor(raw string) (string, error) {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return "", nil
+	}
+	if len(v) == 9 {
+		v = v[:7]
+	}
+	if !hexColorRe.MatchString(v) {
+		return "", webdav.NewHTTPError(http.StatusConflict,
+			fmt.Errorf("calendar-color must be #RRGGBB or #RRGGBBAA"))
+	}
+	return strings.ToLower(v), nil
+}
+
+var hexColorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 func (b *Backend) CreateCalendar(_ context.Context, _ *caldav.Calendar) error {
 	// Calendars carry feature-owned setup (an owner membership row, a color, a
@@ -284,9 +458,45 @@ func (b *Backend) ListCalendarObjects(ctx context.Context, path string, _ *calda
 		return nil, err
 	}
 
+	var calID string
+	var authorized []*core.Record
+	if b.isInvitationsPath(path) {
+		calID = invitationsCalendarID
+		invited, err := b.invitedEvents(user)
+		if err != nil {
+			return nil, err
+		}
+		if authorized, err = b.hookFilterInvited(user.Id, invited); err != nil {
+			return nil, err
+		}
+	} else {
+		if calID, authorized, err = b.calendarEvents(user, path); err != nil {
+			return nil, err
+		}
+		if authorized, err = b.hookFilterList(user.Id, calID, authorized); err != nil {
+			return nil, err
+		}
+	}
+
+	objects := make([]caldav.CalendarObject, 0, len(authorized))
+	for _, record := range authorized {
+		obj, err := b.toCalendarObject(user, record, calID)
+		if err != nil {
+			log.DebugContext(ctx, "skipping unencodable event",
+				"slug", b.src.Slug, "recordID", record.Id, "err", err)
+			continue
+		}
+		objects = append(objects, *obj)
+	}
+	return objects, nil
+}
+
+// calendarEvents returns the calendar's id and the events in it the user may
+// list.
+func (b *Backend) calendarEvents(user *core.Record, path string) (string, []*core.Record, error) {
 	calRecord, err := b.calendarByPath(user, path, ruleList)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	calID := calRecord.Id
 
@@ -300,7 +510,7 @@ func (b *Backend) ListCalendarObjects(ctx context.Context, path string, _ *calda
 		map[string]any{"calId": calID},
 	)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 
 	authorized := make([]*core.Record, 0, len(records))
@@ -311,23 +521,7 @@ func (b *Backend) ListCalendarObjects(ctx context.Context, path string, _ *calda
 		b.backfillUID(record)
 		authorized = append(authorized, record)
 	}
-
-	authorized, err = b.hookFilterList(user.Id, calID, authorized)
-	if err != nil {
-		return nil, err
-	}
-
-	objects := make([]caldav.CalendarObject, 0, len(authorized))
-	for _, record := range authorized {
-		obj, err := b.toCalendarObject(record, calID)
-		if err != nil {
-			log.DebugContext(ctx, "skipping unencodable event",
-				"slug", b.src.Slug, "recordID", record.Id, "err", err)
-			continue
-		}
-		objects = append(objects, *obj)
-	}
-	return objects, nil
+	return calID, authorized, nil
 }
 
 func (b *Backend) GetCalendarObject(ctx context.Context, path string, _ *caldav.CalendarCompRequest) (*caldav.CalendarObject, error) {
@@ -336,14 +530,23 @@ func (b *Backend) GetCalendarObject(ctx context.Context, path string, _ *caldav.
 		return nil, err
 	}
 
-	record, calID, err := b.eventByPath(user, path, ruleView)
+	var record *core.Record
+	var calID string
+	if b.isInvitationsPath(path) {
+		calID = invitationsCalendarID
+		record, err = b.invitedEventByUID(user, extractICalUID(b.src.Prefix, path))
+	} else {
+		record, calID, err = b.eventByPath(user, path, ruleView)
+	}
 	if err != nil {
 		return nil, err
 	}
-	if !b.hookCanRead(user.Id, calID, record) {
+	// The hooks judge the event in its own calendar, also under Invitations,
+	// so a hook that hides a calendar's events is not bypassed there.
+	if !b.hookCanRead(user.Id, record.GetString(b.src.Event.Calendar), record) {
 		return nil, errNotFound
 	}
-	return b.toCalendarObject(record, calID)
+	return b.toCalendarObject(user, record, calID)
 }
 
 func (b *Backend) QueryCalendarObjects(ctx context.Context, path string, _ *caldav.CalendarQuery) ([]caldav.CalendarObject, error) {
@@ -361,6 +564,9 @@ func (b *Backend) PutCalendarObject(ctx context.Context, path string, cal *ical.
 
 	if err := b.requirePkgWrite(user); err != nil {
 		return nil, err
+	}
+	if b.isInvitationsPath(path) {
+		return nil, errDenied
 	}
 
 	calRecord, err := b.calendarByPath(user, path, ruleView)
@@ -398,18 +604,22 @@ func (b *Backend) PutCalendarObject(ctx context.Context, path string, cal *ical.
 	}
 
 	if existing != nil {
-		// UpdateRule, not CreateRule: replacing an existing event is an update,
-		// and it is the rule that denies a viewer.
-		if err := b.authorize(user, existing, ruleUpdate); err != nil {
+		// An event the caller cannot read stays a 404, so a refusal does not
+		// confirm it exists.
+		if err := b.authorize(user, existing, ruleView); err != nil {
 			return nil, err
 		}
+		// UpdateRule, not CreateRule: replacing an existing event is an update,
+		// and it is the rule that denies a viewer.
 		if err := applyCalendarToRecord(cal, existing, b.src.Event); err != nil {
 			return nil, err
 		}
-		if err := b.app.Save(existing); err != nil {
+		if err := b.app.RunInTransaction(func(txApp core.App) error {
+			return b.saveUpdate(txApp, user, existing)
+		}); err != nil {
 			return nil, err
 		}
-		return b.toCalendarObject(existing, calID)
+		return b.toCalendarObject(user, existing, calID)
 	}
 
 	collection, err := b.app.FindCollectionByNameOrId(b.src.EventCollection)
@@ -441,24 +651,18 @@ func (b *Backend) PutCalendarObject(ctx context.Context, path string, cal *ical.
 	// create rule that traverses a relation (as calendar_events' does, through
 	// its calendar's memberships) could not be evaluated any other way. So save
 	// inside a transaction, ask the rule, and roll back if it says no. This is
-	// what PocketBase's own record-create API does.
+	// what PocketBase's own record-create API does. The caller can read the
+	// calendar, so a refusal is a 403, not a 404.
 	if err := b.app.RunInTransaction(func(txApp core.App) error {
 		if err := txApp.Save(record); err != nil {
 			return err
 		}
-		ok, err := b.canCreate(txApp, user, record)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return errNotFound
-		}
-		return nil
+		return b.checkRule(txApp, user, record, ruleCreate)
 	}); err != nil {
 		return nil, err
 	}
 
-	return b.toCalendarObject(record, calID)
+	return b.toCalendarObject(user, record, calID)
 }
 
 func (b *Backend) DeleteCalendarObject(ctx context.Context, path string) error {
@@ -470,9 +674,16 @@ func (b *Backend) DeleteCalendarObject(ctx context.Context, path string) error {
 	if err := b.requirePkgWrite(user); err != nil {
 		return err
 	}
+	if b.isInvitationsPath(path) {
+		return errDenied
+	}
 
-	record, calID, err := b.eventByPath(user, path, ruleDelete)
+	record, calID, err := b.eventByPath(user, path, ruleView)
 	if err != nil {
+		return err
+	}
+	// The caller can read the event, so a refusal is a 403, not a 404.
+	if err := b.checkRule(b.app, user, record, ruleDelete); err != nil {
 		return err
 	}
 	if err := b.hookBeforeDelete(user.Id, calID, record); err != nil {
@@ -493,20 +704,57 @@ func (b *Backend) userFromContext(ctx context.Context) (*core.Record, error) {
 	return user, nil
 }
 
-func (b *Backend) toCalendar(record *core.Record) caldav.Calendar {
+// toCalendar builds the protocol view of a calendar row. memberColor is the
+// caller's own colour for it, empty when they have none; the calendar's
+// colour is the fallback.
+func (b *Backend) toCalendar(record *core.Record, memberColor string) caldav.Calendar {
 	description := ""
 	if b.src.Calendar.Description != "" {
 		description = record.GetString(b.src.Calendar.Description)
+	}
+	color := memberColor
+	if color == "" && b.src.Calendar.Color != "" {
+		color = record.GetString(b.src.Calendar.Color)
 	}
 	return caldav.Calendar{
 		Path:                  b.calendarPath(record.Id),
 		Name:                  record.GetString(b.src.Calendar.Name),
 		Description:           description,
+		Color:                 color,
 		SupportedComponentSet: []string{ical.CompEvent},
 	}
 }
 
-func (b *Backend) toCalendarObject(record *core.Record, calID string) (*caldav.CalendarObject, error) {
+// forReader returns a copy of record as user may read it, after the app's
+// OnRecordEnrich hooks.
+//
+// The REST API and realtime run those hooks on every record they send, and a
+// package uses them to change what a caller may read (for example, to mask
+// the details of an event marked private). CalDAV serves the same rows, so it
+// must run the same hooks or it serves what they hide. The copy keeps the
+// hooks' changes off the stored row.
+func (b *Backend) forReader(user *core.Record, record *core.Record) (*core.Record, error) {
+	out := record.Fresh()
+	event := &core.RecordEnrichEvent{
+		App: b.app,
+		RequestInfo: &core.RequestInfo{
+			Auth:    user,
+			Method:  http.MethodGet,
+			Context: core.RequestInfoContextDefault,
+		},
+	}
+	event.Record = out
+	if err := b.app.OnRecordEnrich().Trigger(event, func(*core.RecordEnrichEvent) error { return nil }); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (b *Backend) toCalendarObject(user *core.Record, stored *core.Record, calID string) (*caldav.CalendarObject, error) {
+	record, err := b.forReader(user, stored)
+	if err != nil {
+		return nil, err
+	}
 	cal, err := recordToCalendar(record, b.src.Event)
 	if err != nil {
 		return nil, err
@@ -542,7 +790,7 @@ func (b *Backend) toCalendarObject(record *core.Record, calID string) (*caldav.C
 // the given rule. Every failure returns errNotFound so an unauthorized path is
 // indistinguishable from a missing one.
 func (b *Backend) calendarByPath(user *core.Record, path string, kind ruleKind) (*core.Record, error) {
-	calID := extractCalendarID(path)
+	calID := extractCalendarID(b.src.Prefix, path)
 	if calID == "" {
 		return nil, errNotFound
 	}
@@ -564,7 +812,7 @@ func (b *Backend) eventByPath(user *core.Record, path string, kind ruleKind) (*c
 		return nil, "", err
 	}
 
-	icalUID := extractICalUID(path)
+	icalUID := extractICalUID(b.src.Prefix, path)
 	if icalUID == "" {
 		return nil, "", errNotFound
 	}
@@ -612,21 +860,32 @@ func (b *Backend) calendarPath(calID string) string {
 	return b.src.Prefix + "/u/cal/" + calID + "/"
 }
 
+// pathSegments returns the segments of path after prefix:
+// u / cal / {calendarId} / {uid}.ics. Relative to the prefix, because a prefix
+// may have more than one segment (/dav/<name>). Nil when path is not under
+// prefix.
+func pathSegments(prefix, path string) []string {
+	rest, ok := strings.CutPrefix(path, prefix+"/")
+	if !ok {
+		return nil
+	}
+	return strings.Split(strings.Trim(rest, "/"), "/")
+}
+
 // extractCalendarID reads {calendarId} out of <prefix>/u/cal/{calendarId}/...
-func extractCalendarID(path string) string {
-	parts := strings.Split(strings.Trim(path, "/"), "/")
-	// parts: <prefix> / u / cal / {calendarId} / ...
-	if len(parts) >= 4 {
-		return parts[3]
+func extractCalendarID(prefix, path string) string {
+	parts := pathSegments(prefix, path)
+	if len(parts) >= 3 && parts[0] == "u" && parts[1] == "cal" {
+		return parts[2]
 	}
 	return ""
 }
 
 // extractICalUID reads {uid} out of <prefix>/u/cal/{calendarId}/{uid}.ics
-func extractICalUID(path string) string {
-	parts := strings.Split(strings.Trim(path, "/"), "/")
-	if len(parts) >= 5 {
-		return strings.TrimSuffix(parts[4], ".ics")
+func extractICalUID(prefix, path string) string {
+	parts := pathSegments(prefix, path)
+	if len(parts) >= 4 && parts[0] == "u" && parts[1] == "cal" {
+		return strings.TrimSuffix(parts[3], ".ics")
 	}
 	return ""
 }

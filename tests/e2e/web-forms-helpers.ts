@@ -13,7 +13,9 @@ const HOST_ROW_TEST_ID = 'forms-host-core:web_form'
 const FILE = path.join(import.meta.dirname, 'fixtures', 'resume.pdf')
 
 async function answerPrompt(page: Page, title: string, value: string) {
-    const input = page.getByLabel(title, { exact: true })
+    // By role, not label: at phone width the prompt is a Sheet named by the
+    // same title, so getByLabel would match the sheet as well as the input.
+    const input = page.getByRole('textbox', { name: title, exact: true })
     await expect(input).toBeVisible()
     await input.fill(value)
     await input.press('Enter')

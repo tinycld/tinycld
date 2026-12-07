@@ -58,6 +58,8 @@ test.describe('Keyboard shortcuts', () => {
         await expect(page.getByText('Keyboard shortcuts').first()).toBeVisible({
             timeout: 5_000,
         })
+        // The dialog is named by its title, so a reader announces what opened.
+        await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible()
 
         await page.keyboard.press('Escape')
         await expect(page.getByText('Keyboard shortcuts').first()).not.toBeVisible({

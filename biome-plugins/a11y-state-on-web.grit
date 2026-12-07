@@ -1,0 +1,48 @@
+// Flags a control whose state does not reach the browser.
+//
+// react-native-web does not map `accessibilityState` to ARIA. A radio,
+// checkbox or switch role with only `accessibilityState={{ checked }}` renders
+// with no aria-checked, and a `selected` state renders with no aria-selected,
+// so screen readers (and Playwright's getByRole state filters) see every
+// control as unchecked and unselected.
+//
+// Spread a helper from @tinycld/core/lib/a11y-state instead of writing the
+// props by hand: choiceA11y (radio/checkbox/switch), selectedA11y (tab, row,
+// option), pressedA11y (toggle button). Each sets the native state and the
+// ARIA attribute together. Writing aria-checked / aria-selected /
+// aria-pressed / aria-current next to the state by hand also passes.
+language js(jsx)
+
+or {
+    JsxSelfClosingElement(name = $name, attributes = $attrs),
+    JsxOpeningElement(name = $name, attributes = $attrs)
+} where {
+    or {
+        and {
+            $attrs <: contains JsxAttribute(name = $attr, initializer = $value) where {
+                $attr <: or { `accessibilityRole`, `role` },
+                $value <: r".*\W(?:radio|checkbox|switch|menuitemcheckbox|menuitemradio)\W.*"
+            },
+            $attrs <: not contains JsxAttribute(name = $aria) where { $aria <: `aria-checked` },
+            register_diagnostic(
+                span = $name,
+                message = "A radio, checkbox or switch role needs aria-checked: react-native-web does not map accessibilityState to ARIA. Spread choiceA11y(role, checked) from @tinycld/core/lib/a11y-state.",
+                severity = "error"
+            )
+        },
+        and {
+            $attrs <: contains JsxAttribute(name = $state, initializer = $stateValue) where {
+                $state <: `accessibilityState`,
+                $stateValue <: r"(?s).*\bselected\b.*"
+            },
+            $attrs <: not contains JsxAttribute(name = $aria) where {
+                $aria <: r"aria-(?:selected|pressed|current|checked)"
+            },
+            register_diagnostic(
+                span = $name,
+                message = "A selected state needs its ARIA attribute on web: react-native-web does not map accessibilityState. Spread selectedA11y (tab, row, option) or pressedA11y (toggle button) from @tinycld/core/lib/a11y-state.",
+                severity = "error"
+            )
+        }
+    }
+}

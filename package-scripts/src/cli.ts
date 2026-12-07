@@ -13,7 +13,7 @@ import {
     type Command,
 } from './runners'
 import { runCommand } from './spawn'
-import { allTargets, type Verb } from './targets'
+import { allTargets, targetVerb, type Verb } from './targets'
 import { resolveTestFiles } from './test-files'
 
 function commandsFor(
@@ -115,8 +115,9 @@ async function main() {
             targets.map(t => t.name),
             async name => {
                 const pkg = targets.find(t => t.name === name)!
-                console.log(`\n=== ${verb} ${name} ===`)
-                return runForPackage(verb, pkg, appDir, [])
+                const pkgVerb = targetVerb(pkg, verb)
+                console.log(`\n=== ${pkgVerb} ${name} ===`)
+                return runForPackage(pkgVerb, pkg, appDir, [])
             },
             { bail }
         )

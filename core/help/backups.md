@@ -125,14 +125,14 @@ confirmation with `--yes` for scripts.
 
 ## Self-hosted servers
 
-A Docker self-host restores exactly like a hosted organization. A single
+A Docker self-host restores exactly as the steps above describe. A single
 binary cannot rebuild packages: it restores when the backup's package set
 matches the binary's, and refuses otherwise. `tinycld backup restore --force`
 restores the data anyway and lets the binary apply any pending migrations;
 packages the binary lacks stay unavailable.
 
 Settings managed outside the organization (error reporting, web push, mail
-sending on a hosted instance) are not part of a backup. Enter them again
+sending, when a provider manages them) are not part of a backup. Enter them again
 after restoring onto a different server.
 
 ## Limits

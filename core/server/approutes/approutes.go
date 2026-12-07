@@ -9,7 +9,7 @@ package approutes
 //
 // NOT an org slug: single-org deployments give each org its own host, so this
 // is one fixed segment and nothing interpolates into it. Public share routes
-// (/p/...), protocol mounts (/calendar, /contacts, /drive, /dav) and the API
+// (/p/...), protocol mounts (/dav/<slug> and the older bare-slug DAV aliases) and the API
 // (/api) sit OUTSIDE this prefix and must never be rewritten with it.
 const Prefix = "/a"
 

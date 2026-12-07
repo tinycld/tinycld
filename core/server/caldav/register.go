@@ -43,25 +43,34 @@ func Register(app *pocketbase.PocketBase, sources []Source, host HostBindings) (
 
 	prefixes := davprefix.ForApp(app)
 	backends := make([]*Backend, 0, len(sources))
-	handlers := make([]*caldav.Handler, 0, len(sources))
+	var mounted []Source
+	var handlers []*caldav.Handler
 
 	for _, src := range sources {
-		if err := prefixes.Claim(src.Slug, src.Prefix); err != nil {
-			return nil, err
-		}
-		b := NewBackend(app, src)
+		var hooks TSHooks
 		if host.Point != nil {
-			b.SetTSHooks(RegisterTSHooks(host, src))
+			// Once per source: an alias shares the hook points.
+			hooks = RegisterTSHooks(host, src)
 		}
-		backends = append(backends, b)
-		handlers = append(handlers, &caldav.Handler{
-			Backend: withErrorReporting(b, src.OnError),
-			Prefix:  src.Prefix,
-		})
+		for i, mount := range src.mounts() {
+			if err := prefixes.Claim(mount.Slug, mount.Prefix); err != nil {
+				return nil, err
+			}
+			b := NewBackend(app, mount)
+			b.SetTSHooks(hooks)
+			if i == 0 {
+				backends = append(backends, b)
+			}
+			mounted = append(mounted, mount)
+			handlers = append(handlers, &caldav.Handler{
+				Backend: withErrorReporting(b, mount.OnError),
+				Prefix:  mount.Prefix,
+			})
+		}
 	}
 
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
-		for i, src := range sources {
+		for i, src := range mounted {
 			handler := handlers[i]
 
 			serve := func(re *core.RequestEvent) error {
@@ -121,34 +130,40 @@ func HandlerFor(app core.App, sources []Source, host HostBindings) (http.Handler
 	backends := make([]*Backend, 0, len(sources))
 
 	for _, src := range sources {
-		b := NewBackend(app, src)
+		var hooks TSHooks
 		if host.Point != nil {
-			b.SetTSHooks(RegisterTSHooks(host, src))
+			hooks = RegisterTSHooks(host, src)
 		}
-		backends = append(backends, b)
-
-		handler := &caldav.Handler{
-			Backend: withErrorReporting(b, src.OnError),
-			Prefix:  src.Prefix,
-		}
-		serve := func(w http.ResponseWriter, r *http.Request) {
-			// See Register: refuse before spending bcrypt on an attacker.
-			if davauth.TooManyFailures(app, r) {
-				http.Error(w, "Too many failed attempts", http.StatusTooManyRequests)
-				return
+		for i, mount := range src.mounts() {
+			b := NewBackend(app, mount)
+			b.SetTSHooks(hooks)
+			if i == 0 {
+				backends = append(backends, b)
 			}
-			user, err := davauth.Authenticate(app, r)
-			if err != nil {
-				davauth.NoteFailure(app, r)
-				davauth.Challenge(w, basicRealm)
-				return
-			}
-			davauth.NoteSuccess(app, r)
-			handler.ServeHTTP(w, r.WithContext(withUser(r.Context(), user)))
-		}
 
-		mux.HandleFunc(src.Prefix, serve)
-		mux.HandleFunc(src.Prefix+"/", serve)
+			handler := &caldav.Handler{
+				Backend: withErrorReporting(b, mount.OnError),
+				Prefix:  mount.Prefix,
+			}
+			serve := func(w http.ResponseWriter, r *http.Request) {
+				// See Register: refuse before spending bcrypt on an attacker.
+				if davauth.TooManyFailures(app, r) {
+					http.Error(w, "Too many failed attempts", http.StatusTooManyRequests)
+					return
+				}
+				user, err := davauth.Authenticate(app, r)
+				if err != nil {
+					davauth.NoteFailure(app, r)
+					davauth.Challenge(w, basicRealm)
+					return
+				}
+				davauth.NoteSuccess(app, r)
+				handler.ServeHTTP(w, r.WithContext(withUser(r.Context(), user)))
+			}
+
+			mux.HandleFunc(mount.Prefix, serve)
+			mux.HandleFunc(mount.Prefix+"/", serve)
+		}
 	}
 
 	// Once, not per source: http.ServeMux panics on a duplicate pattern.
@@ -168,7 +183,9 @@ func Prefixes(sources []Source) []string {
 		out = append(out, wellKnownPath)
 	}
 	for _, src := range sources {
-		out = append(out, src.Prefix)
+		for _, mount := range src.mounts() {
+			out = append(out, mount.Prefix)
+		}
 	}
 	return out
 }
@@ -179,8 +196,10 @@ func HasPrefix(sources []Source, reqPath string) bool {
 		return true
 	}
 	for _, src := range sources {
-		if reqPath == src.Prefix || strings.HasPrefix(reqPath, src.Prefix+"/") {
-			return true
+		for _, mount := range src.mounts() {
+			if reqPath == mount.Prefix || strings.HasPrefix(reqPath, mount.Prefix+"/") {
+				return true
+			}
 		}
 	}
 	return false

@@ -59,6 +59,8 @@ type RecordFieldResolver struct {
 	listRuleJoins       []ruleJoin
 	joinAliasSuffix     string // used for uniqueness in the flatten collection list rule join
 	baseCollectionAlias string
+	// ---
+	fieldMaskParams dbx.Params // fork: bound in UpdateQuery (field_mask_tinycld.go)
 }
 
 // AllowedFields returns a copy of the resolver's allowed fields.
@@ -133,6 +135,8 @@ func NewRecordFieldResolver(
 // Conditionally updates the provided search query based on the
 // resolved fields (eg. dynamically joining relations).
 func (r *RecordFieldResolver) UpdateQuery(query *dbx.SelectQuery) error {
+	r.updateQueryWithFieldMasks(query) // fork: field masks (field_mask_tinycld.go)
+
 	if len(r.joins) > 0 {
 		r.updateQueryWithDeduplicateConstraint(query)
 

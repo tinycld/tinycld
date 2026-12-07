@@ -70,7 +70,7 @@ func TestMiddlewareInactivePassesWrites(t *testing.T) {
 	scenario(t, http.MethodPost, "/api/x", false, http.StatusOK, nil)
 }
 
-// DAV writes (/caldav, /carddav, /dav/drive, a package prefix) are not under
+// DAV writes (under /dav, or at any other prefix a package claims) are not under
 // /api/ but still write, so the mode must refuse them on every path.
 func TestMiddlewareRefusesDAVWritesWhileActive(t *testing.T) {
 	cases := []struct {

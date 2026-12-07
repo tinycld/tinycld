@@ -47,8 +47,17 @@ type Source struct {
 	Slug string
 
 	// Prefix is the URL path the tree is mounted at, without a trailing
-	// slash (e.g. "/drive"). Also the first path segment clients see.
+	// slash (e.g. "/dav/files"). Mount it under the reserved /dav namespace:
+	// the prefix is a literal server route, so a bare package slug would
+	// shadow the in-app route of the same name.
 	Prefix string
+
+	// Aliases are earlier prefixes the same tree still answers at, so a
+	// client set up before the tree moved keeps working. Each alias serves
+	// the full protocol with hrefs under the alias itself, so a client never
+	// meets a path it did not ask for. Discovery (/.well-known/webdav) points
+	// at Prefix only. Optional.
+	Aliases []string
 
 	// Collection is the PocketBase collection backing the tree
 	// (e.g. "drive_items").
@@ -67,6 +76,21 @@ type Source struct {
 	// work"; it can no longer mean "no restriction", since nothing that
 	// restricts lives here any more.
 	Hooks Hooks
+}
+
+// mounts returns the source at its Prefix, then one copy per alias with that
+// alias as its Prefix.
+func (s Source) mounts() []Source {
+	out := make([]Source, 0, 1+len(s.Aliases))
+	primary := s
+	primary.Aliases = nil
+	out = append(out, primary)
+	for _, alias := range s.Aliases {
+		mount := primary
+		mount.Prefix = alias
+		out = append(out, mount)
+	}
+	return out
 }
 
 // TrashConfig names the per-user soft-delete state collection — drive's

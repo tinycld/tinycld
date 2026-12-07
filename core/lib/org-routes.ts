@@ -6,9 +6,10 @@ type QueryParams = Record<string, string | number | string[]>
  * The URL segment every app route lives under.
  *
  * A constant namespace for the app's own routes, so they can never collide
- * with a protocol mount (/dav, /caldav), the public share tree (/p), or a
- * marketing path. WebDAV at bare /drive versus the in-app /drive route was
- * exactly that collision — see isDavPath in core/server/coreserver/server.go.
+ * with a protocol mount (/dav/<slug>, or an older bare-slug DAV path a server
+ * still answers at), the public share tree (/p), or a marketing path. A DAV
+ * mount at a bare slug versus the in-app route of that slug was exactly that
+ * collision — see shouldBypassCORS in core/server/coreserver/server.go.
  *
  * NOT an org slug: single-org deployments give each org its own host, so
  * nothing interpolates into this. It is one fixed segment.
@@ -40,8 +41,8 @@ export const CONNECT_HREF = appHref('connect')
 
 /**
  * First path segments that were app routes before the move under APP_PREFIX.
- * Mirrors legacyAppSegments in core/server/coreserver/static.go and the set in
- * scripts/dev.ts; keep the three in step.
+ * Mirrors legacyAppSegments in core/server/coreserver/static.go, the set in
+ * scripts/dev.ts and the copy in public/sw.js; keep the four in step.
  */
 const LEGACY_APP_SEGMENTS = new Set([
     'accept-invite',
@@ -66,8 +67,10 @@ const LEGACY_APP_SEGMENTS = new Set([
  * an absolute URL, a protocol mount) is returned untouched: this normalizes,
  * it does not rewrite arbitrary input.
  *
- * Not used for stored data — notification `url` rows are rewritten once by
- * pb_migrations/2010000000_prefix_notification_urls.js instead.
+ * Notification `url` rows were rewritten once by
+ * pb_migrations/2010000000_prefix_notification_urls.js; a notification opened
+ * from the bell or a push also goes through here (notificationHref), for a
+ * row or push written after that with an old path.
  */
 export function normalizeLegacyAppPath(path: string): string {
     if (!path.startsWith('/') || path === APP_PREFIX || path.startsWith(`${APP_PREFIX}/`)) {

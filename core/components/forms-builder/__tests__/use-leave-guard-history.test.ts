@@ -69,6 +69,25 @@ vi.mock('expo-router/react-navigation', async () => {
     }
 })
 
+/**
+ * The URL the navigation container has committed, as `useReadCommittedUrl`
+ * answers it. Null (the default) has no container, as the stub's
+ * `useNavigationContainerRef` is never ready, so the guard falls back to
+ * `useUrl`. A test sets it to model a screen that mounts during the
+ * navigation to it, whose first render still reads the previous screen's path.
+ */
+const committedUrl = vi.hoisted(() => ({ pathname: null as string | null }))
+vi.mock('@tinycld/core/lib/use-url', async importOriginal => {
+    const actual = await importOriginal<typeof import('@tinycld/core/lib/use-url')>()
+    return {
+        ...actual,
+        useReadCommittedUrl: () => () => {
+            const { pathname } = committedUrl
+            return pathname ? { pathname, params: {}, href: pathname } : null
+        },
+    }
+})
+
 /** A screen the guard runs in, at `pathname`; `focused` is read at the event. */
 function screenAt(pathname: string) {
     const screen = {
@@ -338,6 +357,7 @@ afterEach(async () => {
     await settle()
     cleanup()
     setRouterPathname(null)
+    committedUrl.pathname = null
     removeSlowHistory()
     vi.useRealTimers()
     vi.restoreAllMocks()
@@ -471,6 +491,25 @@ describe('with the shared listener installed', () => {
             visit('editor', '/editor')
             expect(renders.count).toBe(rendered)
             expect(vi.getTimerCount()).toBe(0)
+
+            await userGo(-1)
+            await settle()
+            expect(result.current.isConfirming).toBe(true)
+            expect(here()).toBe('/editor')
+            expect(routerSaw).not.toHaveBeenCalled()
+        })
+
+        // A screen mounts as part of the navigation to it, and its first
+        // render still reads the previous screen's path from useUrl: the
+        // container commits the new state after it renders. Taken from that
+        // render, the guard would claim the previous screen's entry.
+        it('takes its own entry when it mounts dirty during the navigation to it', async () => {
+            visit('prev', '/prev')
+            committedUrl.pathname = '/editor'
+            const { result } = renderGuard(screenAt('/editor'), true)
+            routeTo('/editor')
+            committedUrl.pathname = null
+            visit('editor', '/editor')
 
             await userGo(-1)
             await settle()

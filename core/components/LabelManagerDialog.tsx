@@ -4,7 +4,7 @@ import { Dialog } from '@tinycld/core/ui/dialog'
 import { Divider } from '@tinycld/core/ui/divider'
 import { type Control, useForm, zodResolver } from '@tinycld/core/ui/form'
 import { useLabelMutations } from '@tinycld/core/ui/hooks/useLabelMutations'
-import { useLabels } from '@tinycld/core/ui/hooks/useLabels'
+import { useCanManageLabel, useLabels } from '@tinycld/core/ui/hooks/useLabels'
 import { Check, Plus, Trash2, X } from 'lucide-react-native'
 import { useState } from 'react'
 import { useController } from 'react-hook-form'
@@ -70,8 +70,26 @@ function FieldError({ message }: { message: string | undefined }) {
     return <Text className="px-3 pb-1 text-xs text-danger">{message}</Text>
 }
 
+// A label the user may apply but not change: a shared label, for a member who
+// is not an owner or admin. No edit on press and no delete button.
+function ReadOnlyLabelRow({ label }: { label: { name: string; color: string } }) {
+    return (
+        <View
+            testID={`label-row-${label.name}`}
+            className="flex-row items-center px-3 py-2 gap-2.5"
+        >
+            <View className="w-3.5 h-3.5 rounded-full" style={{ backgroundColor: label.color }} />
+            <Text numberOfLines={1} className="flex-1 text-sm text-foreground">
+                {label.name}
+            </Text>
+            <Text className="text-xs text-muted-foreground">Shared</Text>
+        </View>
+    )
+}
+
 function LabelRow({
     label,
+    canManage,
     isEditing,
     onStartEdit,
     onCancelEdit,
@@ -80,6 +98,7 @@ function LabelRow({
     onCancelDelete,
 }: {
     label: { id: string; name: string; color: string }
+    canManage: boolean
     isEditing: boolean
     onStartEdit: () => void
     onCancelEdit: () => void
@@ -108,6 +127,10 @@ function LabelRow({
     const handleStartEdit = () => {
         reset({ name: label.name, color: label.color })
         onStartEdit()
+    }
+
+    if (!canManage) {
+        return <ReadOnlyLabelRow label={label} />
     }
 
     if (isEditing) {
@@ -149,7 +172,10 @@ function LabelRow({
 
     return (
         <Pressable onPress={handleStartEdit}>
-            <View className="flex-row items-center px-3 py-2 gap-2.5">
+            <View
+                testID={`label-row-${label.name}`}
+                className="flex-row items-center px-3 py-2 gap-2.5"
+            >
                 <View
                     className="w-3.5 h-3.5 rounded-full"
                     style={{ backgroundColor: label.color }}
@@ -164,6 +190,8 @@ function LabelRow({
                     }}
                     className="p-1.5"
                     hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete label ${label.name}`}
                 >
                     <Trash2 size={14} color={mutedColor} />
                 </Pressable>
@@ -233,6 +261,7 @@ function CreateLabelRow({ onCreated }: { onCreated: () => void }) {
 
 export function LabelManagerPanel({ maxListHeight }: { maxListHeight?: number }) {
     const { labels } = useLabels()
+    const canManage = useCanManageLabel()
     const [editingLabelId, setEditingLabelId] = useState<string | null>(null)
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
 
@@ -251,6 +280,7 @@ export function LabelManagerPanel({ maxListHeight }: { maxListHeight?: number })
                             <LabelRow
                                 key={label.id}
                                 label={label}
+                                canManage={canManage(label)}
                                 isEditing={editingLabelId === label.id}
                                 onStartEdit={() => {
                                     setEditingLabelId(label.id)

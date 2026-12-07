@@ -16,7 +16,7 @@
 - Every value in SQL is bound (CLAUDE.md). The new term writes no value into the SQL text. Its list ends with the SQL keyword `NULL`, which is no value of the list (see "Facts the planner measured").
 - The result of every report is the same as before, for every stored value: a row with no linked row, with a blank Select, and with a linked row the reader cannot see. The term is written wherever its guard holds, also under `or` and `not`, because it changes no value there; the tests prove it for each of those.
 - Core names no package: no Books name, slug, collection or route in any core file. The fixture is the zoo.
-- No hosting word in core or Books.
+- Follow the product-isolation rule in the workspace CLAUDE.md in core and Books.
 - No timing probe. The implementer starts no scale run: the 100k `TestStatementsScale` and the 500k `TestGLScale` are a `NEEDS-RUN` for the driver (step 8).
 - Do not push. Commits name no assistant and link no session.
 - Paths: core is `/Users/nas/tmp/tinycld/books-purchases/tinycld`, Books is `/Users/nas/tmp/tinycld/books-purchases/books`. Both on branch `books/p5-report-engine-scale`. Tree when this plan was written: core 75b3effc, books ab16fedb.
@@ -687,7 +687,7 @@ Expected: `ok  	tinycld.org/packages/books` three times. These shards hold the p
 Then check that core names no package and commit:
 
 ```bash
-cd /Users/nas/tmp/tinycld/books-purchases/tinycld && ! command grep -n -i -E 'books|hosting|tenant|saas|router' core/server/reports/selectin.go core/server/reports/selectin_test.go core/server/reports/formula.go core/server/reports/params.go core/server/reports/legacy.go core/server/reports/statement_test.go && git add core/server/reports/selectin.go core/server/reports/selectin_test.go core/server/reports/formula.go core/server/reports/params.go core/server/reports/legacy.go core/server/reports/statement_test.go && git commit -m "perf(reports): in of a Select with a list of its option values tests the stored column too"
+cd /Users/nas/tmp/tinycld/books-purchases/tinycld && ! command grep -n -i -E 'books' core/server/reports/selectin.go core/server/reports/selectin_test.go core/server/reports/formula.go core/server/reports/params.go core/server/reports/legacy.go core/server/reports/statement_test.go && git add core/server/reports/selectin.go core/server/reports/selectin_test.go core/server/reports/formula.go core/server/reports/params.go core/server/reports/legacy.go core/server/reports/statement_test.go && git commit -m "perf(reports): in of a Select with a list of its option values tests the stored column too"
 ```
 
 Expected: the grep prints nothing; one commit of six files. When the grep prints a line, no commit is made: remove the word and run the command again. Do not push.

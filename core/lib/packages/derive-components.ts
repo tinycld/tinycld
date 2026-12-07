@@ -1,6 +1,7 @@
 import { tinycldConfig } from '@tinycld/app-generated/tinycld-config'
 import type { ComponentType, LazyExoticComponent } from 'react'
 import type {
+    PackageNotificationSetting,
     PackageProviderLoader,
     PackageSettingsPanel,
     PackageSystemSettingsPanel,
@@ -166,7 +167,24 @@ export function deriveSidebarContributions(
     return out
 }
 
+type NotificationSettingsEntryLike = {
+    manifest: { slug: string }
+    notificationSettings?: PackageNotificationSetting[]
+}
+
+/** notification type → the component its package shows under that type's switch. */
+export function deriveNotificationSettings(
+    entries: readonly NotificationSettingsEntryLike[]
+): Record<string, PackageNotificationSetting['Component']> {
+    const out: Record<string, PackageNotificationSetting['Component']> = {}
+    for (const e of entries) {
+        for (const s of e.notificationSettings ?? []) out[s.type] = s.Component
+    }
+    return out
+}
+
 export const packageSidebars: Record<string, SidebarComp | null> = deriveSidebars(tinycldConfig)
+export const packageNotificationSettings = deriveNotificationSettings(tinycldConfig)
 export const packageProviders = deriveProviders(tinycldConfig)
 export const packageSettings = deriveSettings(tinycldConfig)
 export const packageAccountSettings = deriveAccountSettings(tinycldConfig)

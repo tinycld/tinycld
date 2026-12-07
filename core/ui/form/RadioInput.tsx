@@ -1,3 +1,4 @@
+import { choiceA11y } from '@tinycld/core/lib/a11y-state'
 import { type Control, type FieldValues, type Path, useController, useWatch } from 'react-hook-form'
 import { Pressable, Text, View, type ViewProps } from 'react-native'
 
@@ -95,8 +96,7 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
                 <Pressable
                     key={option.value}
                     testID={`${name}-${option.value}`}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: isSelected, disabled }}
+                    {...choiceA11y('radio', isSelected, disabled)}
                     disabled={disabled}
                     accessibilityLabel={option.label}
                     onPress={onPress}
@@ -112,8 +112,7 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
             <Pressable
                 key={option.value}
                 testID={`${name}-${option.value}`}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: isSelected, disabled }}
+                {...choiceA11y('radio', isSelected, disabled)}
                 disabled={disabled}
                 accessibilityLabel={option.label}
                 onPress={onPress}

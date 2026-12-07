@@ -64,6 +64,19 @@ describe('buildPattern', () => {
         expect(pattern.test("fetch('/api/acme/widgets')")).toBe(true)
     })
 
+    // A bare '/<slug>' path is a package's route or protocol mount (a DAV
+    // alias, a legacy app path) written into core.
+    it('matches a bare path at the package slug', () => {
+        expect(pattern.test("const PREFIXES = ['/api', '/acme']")).toBe(true)
+        expect(pattern.test('mount("/acme/x")')).toBe(true)
+        expect(pattern.test('href: `/acme?view=1`')).toBe(true)
+    })
+
+    it('does not match a path that only starts with the slug', () => {
+        expect(pattern.test("const p = '/acmeworks'")).toBe(false)
+        expect(pattern.test("const p = '/a/acme'")).toBe(false)
+    })
+
     it('matches a package-owned collection name', () => {
         expect(pattern.test("useStore('acme_widgets')")).toBe(true)
     })

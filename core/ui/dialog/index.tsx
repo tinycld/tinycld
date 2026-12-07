@@ -112,6 +112,7 @@ function DialogRoot({
                     isOpen={isOpen}
                     onClose={onClose}
                     title={header ? undefined : title}
+                    label={title}
                     description={description}
                     initialFocusRef={initialFocusRef}
                     onRestoreFocus={onRestoreFocus}
@@ -127,6 +128,7 @@ function DialogRoot({
     return (
         <DialogLayer
             onClose={onClose}
+            label={title}
             sizeClass={size === 'full' && isMobile ? FULL_MOBILE_CLASS : SIZE_CLASS[size]}
             testID={testID}
             initialFocusRef={initialFocusRef}
@@ -151,6 +153,7 @@ function DialogRoot({
 
 function DialogLayer({
     onClose,
+    label,
     sizeClass,
     testID,
     initialFocusRef,
@@ -159,6 +162,8 @@ function DialogLayer({
     children,
 }: {
     onClose: () => void
+    /** The dialog's accessible name: its title, also when a custom header replaces the title row. */
+    label: string
     sizeClass: string
     testID?: string
     initialFocusRef?: DialogProps['initialFocusRef']
@@ -234,6 +239,7 @@ function DialogLayer({
                         testID={testID}
                         role="dialog"
                         aria-modal
+                        aria-label={label}
                         accessibilityViewIsModal
                         tabIndex={-1}
                         pointerEvents="auto"

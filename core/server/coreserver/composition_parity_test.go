@@ -35,11 +35,11 @@ var hostHookCounts = map[string]int{
 	"OnBootstrap":                         7,
 	"OnBootstrapClear":                    2, // PocketBase's own __pbCronStop__ and the fork's notify reload guard
 	"OnCollectionAfterCreateError":        1,
-	"OnCollectionAfterCreateSuccess":      1,
+	"OnCollectionAfterCreateSuccess":      2, // incl. the masked-view refusal worked out again (shared, via RegisterSharedCore)
 	"OnCollectionAfterDeleteError":        1,
-	"OnCollectionAfterDeleteSuccess":      1,
+	"OnCollectionAfterDeleteSuccess":      2, // incl. the masked-view refusal (shared)
 	"OnCollectionAfterUpdateError":        1,
-	"OnCollectionAfterUpdateSuccess":      1,
+	"OnCollectionAfterUpdateSuccess":      2, // incl. the masked-view refusal (shared)
 	"OnCollectionCreate":                  1,
 	"OnCollectionCreateExecute":           2,
 	"OnCollectionCreateRequest":           1,
@@ -48,7 +48,7 @@ var hostHookCounts = map[string]int{
 	"OnCollectionUpdate":                  2,
 	"OnCollectionUpdateExecute":           2,
 	"OnCollectionUpdateRequest":           1,
-	"OnCollectionValidate":                1,
+	"OnCollectionValidate":                2, // incl. the refusal of a view that reads a masked column (shared, via RegisterSharedCore)
 	"OnMailerRecordPasswordResetSend":     2,
 	"OnModelAfterCreateError":             2,
 	"OnModelAfterCreateSuccess":           5,
@@ -78,11 +78,14 @@ var hostHookCounts = map[string]int{
 	"OnRecordDelete":                      5,
 	"OnRecordDeleteExecute":               5,
 	"OnRecordDeleteRequest":               19, // incl. the audit of a terms decision
+	"OnRecordEnrich":                      1,  // a refused masked view's rows sent with no columns (shared, via RegisterSharedCore)
 	"OnRecordUpdate":                      12, // incl. app passwords revoked on a tokenKey change, the web form publication token, the web form auto-reply guards (rules, publications), and the seat limit (shared)
 	"OnRecordUpdateExecute":               4,
 	"OnRecordUpdateRequest":               21, // incl. pkgterms: the registry's terms fields; and the audit of a terms decision
 	"OnRecordValidate":                    6,
-	"OnServe":                             41, // incl. the batch settings applied on every start, the classifier routes and GET /api/seats (all shared, via RegisterSharedCore); macOS binds one more, see platformHookCounts
+	"OnRecordViewRequest":                 1,  // a view refused at serve for reading a masked column (shared, via RegisterSharedCore)
+	"OnRecordsListRequest":                1,  // the same refusal for a list (shared)
+	"OnServe":                             42, // incl. the batch settings applied on every start, the classifier routes, GET /api/seats and the masked-view check (all shared, via RegisterSharedCore); macOS binds one more, see platformHookCounts
 	"OnSettingsReload":                    1,
 	"OnTerminate":                         12, // the start of the terminate's shared deadline (shutdown.Register, shared: the first shared registration that waits binds it, readonly.Register in RegisterSharedEarly); readonly.Register ending tail waits (shared, via RegisterSharedEarly); realtime storing every collaborative document; the background runners of notify (mention notifications), coreserver (invite email + notification; boot notices and the auto-upgrade checks reuse it), audit (audit rows) and search (search sources), all shared, via RegisterSharedCore; drainhooks dropping the app from the process drain (shared, via realtime's drain hook); the package-operation stop and watcher-restart veto (host-only, rebuildJobsFor)
 }

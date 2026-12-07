@@ -40,7 +40,7 @@ func handleGenerateVapid(app core.App, re *core.RequestEvent) error {
 	// the write; refusing here too gives the caller a reason rather than an
 	// opaque save failure.
 	if syscfg.IsManaged(app, "vapid.public_key") {
-		return re.ForbiddenError("Web push is configured by your hosting provider.", nil)
+		return re.ForbiddenError("Web push is configured by your provider.", nil)
 	}
 	privateKey, publicKey, err := push.GenerateVAPIDKeys()
 	if err != nil {

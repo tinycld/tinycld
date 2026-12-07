@@ -26,7 +26,7 @@
 - Every refresh runs inside the transaction of the write that changes the rows (`tx.IsTransactional()`), after the record is written.
 - Existing A/R Aging tests keep their expected figures and rows. Only the expectations this plan names change (topics, the source catalog, the plan checks' table names).
 - Server logging: the package `log` (`logging.ForPackage`), `*Context` variants where a `ctx` exists; no message prefix.
-- No word "hosting", "saas", "tenant", "router" in Books.
+- Follow the product-isolation rule in the workspace CLAUDE.md in Books.
 - Code starts from a failing test that ran RED. Undo an edit with the Edit tool, never `git checkout`/`git restore`. Read `/Users/nas/tmp/tinycld/auto-helix-books/staging/p5-report-perf/agent-rules.md` first.
 
 ## Facts the planner measured (do not find again)

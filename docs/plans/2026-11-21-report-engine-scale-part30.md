@@ -17,7 +17,7 @@
 - A probe that fails gives an error, never rows.
 - Core names no package: no Books name, slug, collection or route in any core file. The fixture is the zoo.
 - Every value in SQL is bound. The probe is the rule's own EXISTS select with the rule's own params; this plan writes no new value into SQL text. `WHERE 0` is the human's wording.
-- No hosting word in core or Books.
+- Follow the product-isolation rule in the workspace CLAUDE.md in core and Books.
 - The implementer starts no scale run and no measure on the 100k book: both are a `NEEDS-RUN` for the driver (step 9).
 - Do not push. Commits name no assistant and link no session.
 - Paths: core is `/Users/nas/tmp/tinycld/books-purchases/tinycld`, Books is `/Users/nas/tmp/tinycld/books-purchases/books`. Both on branch `books/p5-report-engine-scale`. Tree when this plan was written: core 255a59b8, books c6b0245f (Books moved to 712cb7d5 before the review; the ledger file's last record is the same).
@@ -1332,7 +1332,7 @@ Expected: no output from the build and the vet, then `ok  	tinycld.org/core/repo
 Then check that core names no package and commit:
 
 ```bash
-cd /Users/nas/tmp/tinycld/books-purchases/tinycld && ! command grep -n -i -E 'books|hosting|tenant|saas' core/server/reports/ruleonce_test.go core/server/reports/rules.go core/server/reports/stmt.go && git add core/server/reports/ruleonce_test.go core/server/reports/rules.go core/server/reports/stmt.go core/server/reports/run.go core/server/reports/options.go && git commit -m "perf(reports): a list rule that reads no row is answered once for each run"
+cd /Users/nas/tmp/tinycld/books-purchases/tinycld && ! command grep -n -i -E 'books' core/server/reports/ruleonce_test.go core/server/reports/rules.go core/server/reports/stmt.go && git add core/server/reports/ruleonce_test.go core/server/reports/rules.go core/server/reports/stmt.go core/server/reports/run.go core/server/reports/options.go && git commit -m "perf(reports): a list rule that reads no row is answered once for each run"
 ```
 
 Expected: the grep prints nothing; one commit of five files. When the grep prints a line, no commit is made: remove the word and run the command again. Do not push.

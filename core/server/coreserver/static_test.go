@@ -11,6 +11,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 
+	"tinycld.org/core/davprefix"
 	"tinycld.org/core/embedpolicy"
 )
 
@@ -344,29 +345,62 @@ func TestStatic_NonHTMLAssetKeepsDefault(t *testing.T) {
 	})
 }
 
+// The dev proxy routes the DAV paths to the server by asking it which
+// prefixes the DAV servers claimed, aliases included, so the proxy names no
+// package.
+func TestDavPrefixesRouteListsTheClaims(t *testing.T) {
+	app, err := tests.NewTestApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Cleanup)
+	for _, p := range []string{"/dav/widgets", "/widgets"} {
+		if err := davprefix.ForApp(app).Claim("widgets", p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
+		e.Router.GET(davPrefixesPath, serveDavPrefixes)
+		return e.Next()
+	})
+	(&tests.ApiScenario{
+		Method:                http.MethodGet,
+		URL:                   davPrefixesPath,
+		ExpectedStatus:        http.StatusOK,
+		ExpectedContent:       []string{`"prefixes":["/dav/widgets","/widgets"]`},
+		TestAppFactory:        func(testing.TB) *tests.TestApp { return app },
+		DisableTestAppCleanup: true,
+	}).Test(t)
+}
+
 func TestShouldBypassCORS(t *testing.T) {
+	// The fictional widgets package mounts at /dav/widgets and keeps an older
+	// alias at its bare slug. Core knows both only from the registry.
+	prefixes := davprefix.New()
+	for _, p := range []string{"/dav/widgets", "/widgets"} {
+		if err := prefixes.Claim("widgets", p); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, p := range []string{
-		// The protocol mounts, which deliberately shadow the SPA at these
-		// paths: they are what a user types when connecting a client, and the
-		// app's own routes are /a/<slug>.
-		"/calendar", "/calendar/u/cal/x/", "/contacts", "/drive",
-		"/drive/Documents/notes.txt",
-		// /dav stays reserved even though nothing mounts there now.
+		// The mount and its alias, which a DAV client may still use.
+		"/dav/widgets", "/dav/widgets/u/x/", "/widgets", "/widgets/notes.txt",
+		// /dav is reserved for protocol mounts, claimed or not.
 		"/dav", "/dav/x",
 		// RFC 6764 fixes these names wherever the trees mount.
 		"/.well-known/caldav", "/.well-known/carddav", "/.well-known/webdav",
 	} {
-		if !shouldBypassCORS(p) {
+		if !shouldBypassCORS(prefixes, p) {
 			t.Errorf("shouldBypassCORS(%q) = false, want true", p)
 		}
 	}
 	for _, p := range []string{
 		// A package with no protocol mount keeps its in-app route: matching it
 		// here would route a hard load to Basic-Auth DAV instead of the app.
-		"/cogs",
+		"/cogs", "/widgetsmith",
 		"/", "/api/health", "/settings", "/.well-known/apple-app-site-association",
 	} {
-		if shouldBypassCORS(p) {
+		if shouldBypassCORS(prefixes, p) {
 			t.Errorf("shouldBypassCORS(%q) = true, want false", p)
 		}
 	}

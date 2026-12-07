@@ -1,4 +1,5 @@
 import { log } from '@tinycld/core/lib/logger'
+import { notificationHref } from '@tinycld/core/lib/notification-href'
 import { router } from 'expo-router'
 import { useEffect } from 'react'
 import { Platform } from 'react-native'
@@ -29,9 +30,8 @@ export function useNativeNotificationHandler() {
         let subscription: { remove: () => void } | null = null
 
         const routeTo = (data: unknown) => {
-            const url = (data as { url?: unknown } | undefined)?.url
-            if (typeof url !== 'string' || url === '') return
-            router.push(url as never)
+            const href = notificationHref((data as { url?: unknown } | undefined)?.url)
+            if (href) router.push(href as never)
         }
 
         import('expo-notifications')

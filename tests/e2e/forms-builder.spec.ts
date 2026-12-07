@@ -41,9 +41,13 @@ async function formIdOf(page: Page, name: string): Promise<string> {
     return testId.replace('forms-row-', '')
 }
 
-/** Answers a PromptDialog: its input is labelled by the dialog title. */
+/**
+ * Answers a PromptDialog: its input is labelled by the dialog title. At phone
+ * width the dialog is a sheet that carries the same label, so match the
+ * textbox role, not any labelled element.
+ */
 async function answerPrompt(page: Page, title: string, value: string) {
-    const input = page.getByLabel(title, { exact: true })
+    const input = page.getByRole('textbox', { name: title, exact: true })
     await expect(input).toBeVisible()
     await input.fill(value)
     await input.press('Enter')

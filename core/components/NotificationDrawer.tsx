@@ -2,6 +2,7 @@ import { eq } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
 import { formatTimeAgo } from '@tinycld/core/lib/format-utils'
 import { mutation, useMutation } from '@tinycld/core/lib/mutations'
+import { notificationHref } from '@tinycld/core/lib/notification-href'
 import { useStore } from '@tinycld/core/lib/pocketbase'
 import { useWorkspaceStore } from '@tinycld/core/lib/stores/workspace-store'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
@@ -168,9 +169,8 @@ function NotificationContent() {
 
     const handleNotificationPress = (notification: Notifications) => {
         markRead.mutate(notification.id)
-        if (notification.url) {
-            router.push(notification.url as never)
-        }
+        const href = notificationHref(notification.url)
+        if (href) router.push(href as never)
         close(false)
     }
 

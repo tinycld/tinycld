@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Platform, View } from 'react-native'
 
 let presses = 0
+const listeners = new Set<() => void>()
 
 /** How many presses the reader has made since the app started. */
 export function readerPresses(): number {
@@ -10,6 +11,15 @@ export function readerPresses(): number {
 
 export function noteReaderPress(): void {
     presses += 1
+    for (const listener of listeners) listener()
+}
+
+/** Calls `listener` after each press; for useSyncExternalStore with readerPresses. */
+export function subscribeReaderPresses(listener: () => void): () => void {
+    listeners.add(listener)
+    return () => {
+        listeners.delete(listener)
+    }
 }
 
 if (Platform.OS === 'web' && typeof document !== 'undefined') {

@@ -9,6 +9,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	validation "github.com/pocketbase/ozzo-validation/v4"
+	"tinycld.org/core/approutes"
 	"tinycld.org/core/automation"
 	"tinycld.org/core/forms"
 	"tinycld.org/core/notify"
@@ -112,7 +113,7 @@ func onFormRun(app core.App, rule, record *core.Record, outcome automation.RunOu
 		Package: "core",
 		Title:   "A web form destination failed",
 		Body:    rule.GetString("name") + " could not deliver a submission of " + formName + ".",
-		URL:     "/settings/forms/" + record.GetString("form"),
+		URL:     approutes.Href("settings/forms/" + record.GetString("form")),
 	})
 	if err != nil {
 		log.Warn("notify admins of a failed web form destination", "rule", rule.Id, "err", err)

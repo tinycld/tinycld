@@ -26,7 +26,7 @@
 - Migration `2100000026_create_books_receivable_items.js` is unreleased: edit it in place. No new migration file, no backfill, no reader of the old views.
 - The definition of a receivable row stays in one place: `receivableLinesSQL` and `receivableApplicationsSQL` in `server/receivable_items.go`. After task 4 the migration holds no copy of that SQL.
 - Existing A/R Aging tests keep their expected figures and rows. Only the tests this plan names change.
-- No word "hosting", "saas", "tenant", "router" in Books.
+- Follow the product-isolation rule in the workspace CLAUDE.md in Books.
 - Code starts from a failing test that ran RED. Undo an edit with the Edit tool, never `git checkout`/`git restore`. Read `/Users/nas/tmp/tinycld/auto-helix-books/staging/p5-report-perf/agent-rules.md` first.
 - A run of more than about 4 minutes is a `NEEDS-RUN` for the driver (agent rules); task 6 names two.
 

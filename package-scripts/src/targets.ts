@@ -46,9 +46,22 @@ export function allTargets(workspaceRoot: string, appDir: string, verb: Verb): C
             targets.push({ dir, name: '@tinycld/core', kind: 'core' })
     }
     // Skip targets that have nothing to run for the verb.
-    return targets.filter(t => {
+    const runnable = targets.filter(t => {
         if (verb === 'test:e2e') return fs.existsSync(path.join(t.dir, 'playwright.config.ts'))
         if (verb === 'test') return fs.existsSync(path.join(t.dir, 'vitest.config.ts'))
         return fs.existsSync(path.join(t.dir, 'tsconfig.json'))
     })
+    // The app shell's vitest include has core/**, so its run already runs
+    // core's unit tests; a core target would run each of them again.
+    const appRunsCoreTests = runnable.some(t => t.kind === 'app')
+    if (verb === 'test' && appRunsCoreTests) return runnable.filter(t => t.kind !== 'core')
+    return runnable
+}
+
+// The verb one target runs in an --all run. The app shell's check lints the
+// core dir and runs core's unit tests, so core adds only its standalone
+// typecheck (its own tsconfig and self-alias, which the app's tsc does not use).
+export function targetVerb(target: CurrentPackage, verb: Verb): Verb {
+    if (verb === 'check' && target.kind === 'core') return 'typecheck'
+    return verb
 }

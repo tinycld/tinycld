@@ -291,7 +291,8 @@ func TestLoadIncomingMigrationsRefusesEmptyOrMissing(t *testing.T) {
 // The sandbox flag must reach the loaded runtime. A migration guarded on
 // `typeof $os === 'undefined'` takes a DIFFERENT branch depending on it, so a
 // loader that hardcoded one mode would make the down run under capabilities the
-// up never had. Hosting loads sandboxed; self-hosted does not.
+// up never had. A managed deployment loads sandboxed; a self-hosted one does
+// not.
 func TestLoadIncomingMigrationsHonorsSandboxFlag(t *testing.T) {
 	dir := t.TempDir()
 	// Reports which world it was loaded into by throwing a distinguishable error.

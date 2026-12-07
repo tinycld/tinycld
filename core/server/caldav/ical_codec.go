@@ -53,6 +53,10 @@ func recordToCalendar(record *core.Record, m EventMap) (*ical.Calendar, error) {
 	}
 	if m.End != "" {
 		if t, ok := parsePBTime(record.GetString(m.End)); ok {
+			if allDay && m.AllDayEndInclusive {
+				// The stored last day becomes iCalendar's exclusive DTEND.
+				t = t.AddDate(0, 0, 1)
+			}
 			setEventTime(event, ical.PropDateTimeEnd, t, allDay)
 		}
 	}
@@ -131,18 +135,36 @@ func applyCalendarToRecord(cal *ical.Calendar, record *core.Record, m EventMap) 
 	}
 
 	allDay := false
+	var start time.Time
+	hasStart := false
 	if dtStart := event.Props.Get(ical.PropDateTimeStart); dtStart != nil {
 		if dtStart.Params.Get("VALUE") == "DATE" {
 			allDay = true
 		}
-		if t, err := dtStart.DateTime(time.UTC); err == nil && m.Start != "" {
-			record.Set(m.Start, t.UTC().Format(pbTimeFormat))
+		if t, err := dtStart.DateTime(time.UTC); err == nil {
+			start, hasStart = t.UTC(), true
+			if m.Start != "" {
+				record.Set(m.Start, start.Format(pbTimeFormat))
+			}
 		}
 	}
+	inclusive := allDay && m.AllDayEndInclusive
 	if dtEnd := event.Props.Get(ical.PropDateTimeEnd); dtEnd != nil {
 		if t, err := dtEnd.DateTime(time.UTC); err == nil && m.End != "" {
-			record.Set(m.End, t.UTC().Format(pbTimeFormat))
+			end := t.UTC()
+			if inclusive {
+				// iCalendar's exclusive DTEND becomes the stored last day,
+				// never before the first.
+				end = end.AddDate(0, 0, -1)
+				if hasStart && end.Before(start) {
+					end = start
+				}
+			}
+			record.Set(m.End, end.Format(pbTimeFormat))
 		}
+	} else if inclusive && hasStart && m.End != "" {
+		// RFC 5545: a DATE DTSTART with no DTEND or DURATION lasts one day.
+		record.Set(m.End, start.Format(pbTimeFormat))
 	}
 	if m.AllDay != "" {
 		record.Set(m.AllDay, allDay)

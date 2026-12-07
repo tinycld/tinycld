@@ -1,13 +1,16 @@
 import { SectionCard } from '@tinycld/core/components/settings/SectionCard'
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import {
-    type MailNotifyMode,
-    type NotificationPreferences,
-    useNotificationPreferences,
-} from '@tinycld/core/lib/use-notification-preferences'
+    isNotificationTypeEnabled,
+    type NotificationGroup,
+    notificationGroups,
+} from '@tinycld/core/lib/notification-groups'
+import { packageNotificationSettings } from '@tinycld/core/lib/packages/derive-components'
+import { usePackages } from '@tinycld/core/lib/packages/use-packages'
+import { useNotificationPreferences } from '@tinycld/core/lib/use-notification-preferences'
 import { usePushSubscription } from '@tinycld/core/lib/use-push-subscription'
 import { useServerActionState } from '@tinycld/core/lib/use-writes-available'
 import { Switch } from '@tinycld/core/ui/switch'
+import { Suspense, useMemo } from 'react'
 import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native'
 
 export function NotificationsSection() {
@@ -118,67 +121,43 @@ function PushToggle({
     )
 }
 
-const NOTIF_GROUPS: {
-    label: string
-    types: { key: keyof NotificationPreferences; label: string }[]
-}[] = [
-    {
-        label: 'Calendar',
-        types: [
-            { key: 'calendar_reminder', label: 'Event reminders' },
-            { key: 'calendar_invite', label: 'Calendar invites' },
-            { key: 'calendar_subscription_error', label: 'Subscription sync errors' },
-        ],
-    },
-    {
-        label: 'Mail',
-        types: [{ key: 'mail_new_message', label: 'New messages' }],
-    },
-    {
-        label: 'Drive',
-        types: [{ key: 'drive_file_shared', label: 'Files shared with you' }],
-    },
-    {
-        label: 'Boards',
-        types: [
-            { key: 'boards_mention', label: 'Mentions on a card' },
-            { key: 'boards_assigned', label: 'Cards assigned to you' },
-            { key: 'boards_reply', label: 'Replies to your comments' },
-            { key: 'boards_reaction', label: 'Reactions to your comments' },
-            { key: 'boards_watched', label: 'Changes to cards you watch' },
-            { key: 'boards_due', label: 'Due-date reminders' },
-            { key: 'boards_sprint', label: 'Sprint starts and completes' },
-        ],
-    },
+// Core's own notification types. A package's types come from its manifest
+// (`notificationTypes`, see notificationGroups); core lists none of them.
+//
+// Not here on purpose: core.backup.failed, core.restore.failed and
+// core.backup.unrestored. They warn administrators that data may be lost, so
+// they get no switch.
+const CORE_NOTIF_GROUPS: NotificationGroup[] = [
     {
         label: 'General',
         types: [
-            { key: 'org_invite', label: 'Organization invites' },
-            { key: 'system_error', label: 'System errors' },
+            { type: 'org_invite', label: 'Organization invites' },
+            { type: 'comment_mention', label: 'Mentions in document comments' },
+            { type: 'automation', label: 'Notifications from your rules' },
+            { type: 'automation_disabled', label: 'Rules turned off after repeated failures' },
+            { type: 'core.backup.succeeded', label: 'Backups completed (administrators)' },
+            { type: 'core.restore.succeeded', label: 'Restores completed (administrators)' },
+            {
+                type: 'core.web_form.delivery_failed',
+                label: 'Web form delivery failures (administrators)',
+            },
         ],
     },
 ]
 
-const MAIL_MODE_OPTIONS: { value: MailNotifyMode; label: string; description: string }[] = [
-    {
-        value: 'batched',
-        label: 'All messages (batched)',
-        description: 'Notify for all incoming messages, batched every 2 minutes',
-    },
-    {
-        value: 'important_only',
-        label: 'Important only',
-        description: 'Only notify for messages from your contacts',
-    },
-]
+function useNotificationGroups() {
+    const packages = usePackages()
+    return useMemo(() => notificationGroups(packages, CORE_NOTIF_GROUPS), [packages])
+}
 
 function NotificationTypeToggles() {
-    const { prefs, setTypeEnabled, mailMode, setMailMode } = useNotificationPreferences()
+    const { prefs, setTypeEnabled } = useNotificationPreferences()
+    const groups = useNotificationGroups()
 
     return (
         <SectionCard>
             <View className="gap-4">
-                {NOTIF_GROUPS.map(group => (
+                {groups.map(group => (
                     <View key={group.label} className="gap-1.5">
                         <Text
                             className="text-muted-foreground text-[13px] font-semibold uppercase"
@@ -188,17 +167,13 @@ function NotificationTypeToggles() {
                         </Text>
                         {group.types.map(type => (
                             <NotifTypeRow
-                                key={type.key}
+                                key={type.type}
+                                type={type.type}
                                 label={type.label}
-                                enabled={prefs[type.key]}
-                                onToggle={val => setTypeEnabled(type.key, val)}
+                                enabled={isNotificationTypeEnabled(prefs, type.type)}
+                                onToggle={val => setTypeEnabled(type.type, val)}
                             />
                         ))}
-                        <MailModeSelector
-                            isVisible={group.label === 'Mail' && prefs.mail_new_message}
-                            mailMode={mailMode}
-                            onSelect={setMailMode}
-                        />
                     </View>
                 ))}
             </View>
@@ -207,68 +182,35 @@ function NotificationTypeToggles() {
 }
 
 function NotifTypeRow({
+    type,
     label,
     enabled,
     onToggle,
 }: {
+    type: string
     label: string
     enabled: boolean
     onToggle: (val: boolean) => void
 }) {
     return (
-        <View className="flex-row items-center justify-between py-1.5">
-            <Text className="text-foreground text-[15px]">{label}</Text>
-            <Switch value={enabled} onValueChange={onToggle} />
+        <View testID={`notification-type-${type}`}>
+            <View className="flex-row items-center justify-between py-1.5">
+                <Text className="text-foreground text-[15px]">{label}</Text>
+                <Switch value={enabled} onValueChange={onToggle} />
+            </View>
+            <TypeSettings type={type} isVisible={enabled} />
         </View>
     )
 }
 
-function MailModeSelector({
-    isVisible,
-    mailMode,
-    onSelect,
-}: {
-    isVisible: boolean
-    mailMode: MailNotifyMode
-    onSelect: (mode: MailNotifyMode) => void
-}) {
-    const primaryColor = useThemeColor('primary')
-
-    if (!isVisible) return null
-
+// The settings a package hangs under one of its types (manifest
+// notificationTypes[].settings), shown while the type is on.
+function TypeSettings({ type, isVisible }: { type: string; isVisible: boolean }) {
+    const Settings = packageNotificationSettings[type]
+    if (!isVisible || !Settings) return null
     return (
-        <View className="gap-1 ml-2">
-            {MAIL_MODE_OPTIONS.map(opt => (
-                <Pressable
-                    key={opt.value}
-                    onPress={() => onSelect(opt.value)}
-                    className="flex-row items-center py-1.5 gap-2"
-                >
-                    <View
-                        className={`w-4 h-4 rounded-full border-2 items-center justify-center ${mailMode === opt.value ? 'border-primary' : 'border-muted-foreground'}`}
-                    >
-                        <RadioDot isVisible={mailMode === opt.value} color={primaryColor} />
-                    </View>
-                    <View>
-                        <Text className="text-foreground text-sm">{opt.label}</Text>
-                        <Text className="text-muted-foreground text-xs">{opt.description}</Text>
-                    </View>
-                </Pressable>
-            ))}
-        </View>
-    )
-}
-
-function RadioDot({ isVisible, color }: { isVisible: boolean; color: string }) {
-    if (!isVisible) return null
-    return (
-        <View
-            style={{
-                width: 8,
-                height: 8,
-                borderRadius: 4,
-                backgroundColor: color,
-            }}
-        />
+        <Suspense fallback={null}>
+            <Settings />
+        </Suspense>
     )
 }

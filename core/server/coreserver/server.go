@@ -23,9 +23,11 @@ import (
 	"tinycld.org/core/changesignal"
 	"tinycld.org/core/classifier"
 	_ "tinycld.org/core/classifier/fakeprovider"
+	"tinycld.org/core/davprefix"
 	"tinycld.org/core/forms"
 	"tinycld.org/core/groups"
 	"tinycld.org/core/logging"
+	"tinycld.org/core/maskedviews"
 	"tinycld.org/core/mfa"
 	"tinycld.org/core/nativeauth"
 	"tinycld.org/core/notify"
@@ -523,6 +525,11 @@ func RegisterSharedCore(app *pocketbase.PocketBase) {
 	// own rules wherever it runs. Inert with no registered source.
 	reports.Register(app)
 
+	// A view collection that reads a column with a field mask would serve
+	// its hidden value: refused on save and at the start of serving. The
+	// report engine refuses such a source in its own CheckSources.
+	maskedviews.Register(app)
+
 	// Workflow rules engine: record-hook + scheduled dispatch, manual-run and
 	// dry-run endpoints. Shared for the same reason as OAuth/search above — a
 	// managed deployment's rules fire exactly as a self-hosted deployment's do.
@@ -533,7 +540,7 @@ func RegisterSharedCore(app *pocketbase.PocketBase) {
 	})
 
 	// Form host registry: binds the forms and host-record hooks. Inert with no
-	// hosts (a workspace with no form-hosting packages).
+	// hosts (a workspace with no packages that host forms).
 	forms.Register(app, forms.Options{
 		HostsPath: formHostsPath(resolveServerDir()),
 		HostsJSON: embeddedFormHosts,
@@ -541,15 +548,15 @@ func RegisterSharedCore(app *pocketbase.PocketBase) {
 	webforms.Register(app)
 
 	// Registered by core even though core serves no protocol handler itself: a
-	// package's own Go server mounts its tree via OnServe (contacts /carddav,
-	// calendar /caldav, drive /drive) and relies on this bypass for non-browser
-	// DAV clients. A hosting tenant runs the same package Go, so it needs it for
-	// the same reason. See shouldBypassCORS for the paths.
+	// package's own Go server mounts its DAV tree via OnServe, under
+	// /dav/<slug>, and relies on this bypass for non-browser DAV clients. See
+	// shouldBypassCORS for the paths.
 	registerDavCorsBypass(app)
 }
 
 // registerDavCorsBypass wraps PocketBase's default CORS middleware so that
-// requests under /caldav, /carddav, and /dav skip CORS entirely.
+// requests to a DAV mount (and to /dav and the DAV .well-known paths) skip
+// CORS entirely.
 //
 // Why: the default middleware always returns 204 for OPTIONS requests
 // (including non-browser DAV clients like macOS Finder that send no Origin
@@ -565,16 +572,29 @@ func registerDavCorsBypass(app *pocketbase.PocketBase) {
 				continue
 			}
 			original := mw.Func
+			prefixes := davprefix.ForApp(app)
 			mw.Func = func(re *core.RequestEvent) error {
-				if shouldBypassCORS(re.Request.URL.Path) {
+				if shouldBypassCORS(prefixes, re.Request.URL.Path) {
 					return re.Next()
 				}
 				return original(re)
 			}
 			break
 		}
+		// Bound here, beside the bypass that reads the same registry.
+		e.Router.GET(davPrefixesPath, serveDavPrefixes)
 		return e.Next()
 	})
+}
+
+// davPrefixesPath lists every DAV prefix the DAV servers claimed, aliases
+// included. The dev proxy (scripts/dev-proxy-routes.ts) reads it to route
+// those paths to this server without naming any package. The paths are not
+// secret: each one answers a DAV client's request with a Basic-Auth challenge.
+const davPrefixesPath = "/api/dav-prefixes"
+
+func serveDavPrefixes(re *core.RequestEvent) error {
+	return re.JSON(http.StatusOK, map[string][]string{"prefixes": davprefix.ForApp(re.App).Prefixes()})
 }
 
 // shouldBypassCORS reports whether PocketBase's default CORS middleware must
@@ -592,16 +612,13 @@ func registerDavCorsBypass(app *pocketbase.PocketBase) {
 // paths. They are not DAV mounts themselves, but a client hits them first and
 // must not meet CORS there either.
 //
-// A mount shadows the SPA catch-all at its own path — a literal route wins — so
-// a mount listed here is a path the app cannot also serve. That is the
-// deliberate trade for /calendar, /contacts and /drive: the path someone types
-// when connecting a client is worth more than a browser hard-load of the same
-// path, which the app reaches at /a/<slug>.
-func shouldBypassCORS(path string) bool {
-	return strings.HasPrefix(path, "/calendar") ||
-		strings.HasPrefix(path, "/contacts") ||
-		strings.HasPrefix(path, "/drive") ||
-		strings.HasPrefix(path, "/dav") ||
+// The mounts come from the DAV prefix registry, which every DAV server claims
+// its prefixes from, so core names no package here. A package mounts under
+// the reserved /dav namespace; an older bare-slug path it still answers at (an
+// alias, so a client set up before the move keeps working) is claimed too.
+func shouldBypassCORS(prefixes *davprefix.Registry, path string) bool {
+	return prefixes.Covers(path) ||
+		path == "/dav" || strings.HasPrefix(path, "/dav/") ||
 		strings.HasPrefix(path, "/.well-known/caldav") ||
 		strings.HasPrefix(path, "/.well-known/carddav") ||
 		strings.HasPrefix(path, "/.well-known/webdav")

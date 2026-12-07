@@ -218,8 +218,9 @@ export default defineConfig({
         // Core is nested at tinycld/core/ and ships WITH the app shell (it's not a
         // separately-releasable member). Its tests run as part of the app shell's
         // run, so a `tinycld-pkg test` from the app shell catches a core regression
-        // (e.g. sentry.ts importing the native-only app-updater). tinycld-pkg's
-        // --all also adds core as its own target (package-scripts targets.ts). Feature
+        // (e.g. sentry.ts importing the native-only app-updater). For that reason
+        // tinycld-pkg's --all does not run core's own vitest target, and its check
+        // gives core only the standalone typecheck (package-scripts targets.ts). Feature
         // configs inherit this config but set `root` to their own dir, so this
         // `core/**` glob resolves relative to `<feature>/` — which has no core/ —
         // and matches nothing there; it only picks up files when the run's root is

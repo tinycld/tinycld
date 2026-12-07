@@ -16,7 +16,7 @@
 
 - The bars of spec §9 are never changed, no run is removed, the dataset is not changed (run 7: at most 5,000 ms at L, and L at most 15 times S).
 - Core must not name a package: no `books`, no Books collection or route in any core file or test. The tests use core's fictional zoo fixture (`newZoo`, `newSavedZoo`, `bulkFeedings`).
-- No word "hosting", "saas", "tenant", "router" in core or Books.
+- Follow the product-isolation rule in the workspace CLAUDE.md in core and Books.
 - The export's answers do not change: the same rows in the same order, the same row refusals (`exportSheetRows`, `exportPDFRows`) for the same reports, one audit row per download. Every existing test of the `reports` package keeps its expectations; only the comment of `TestExportReadsEveryPage` changes.
 - One time refusal changes, and the plan does not hide it: the limits stay 10 s for a statement and 60 s for an export, but the export's rows are now one statement under the 10 s limit, where each page of 1,000 rows had 10 s of its own. A report whose one-page statement takes more than 10 s is answered `exportTooLong` even when its pages fit in 60 s today. Measured, no such report was found: one page costs 1/25 to 1/200 of the pages' sum, and its longest statement is about two page statements of today (see the facts). The statement limit is NOT raised for the export in this plan; that is a decision for the driver (see the hand-back).
 - `Request.PageCap` is set only by `readWholeReport`. The run endpoint (`endpoint.go:131`) never sets it; a run's page stays at most `runLimits.maxPage` rows.

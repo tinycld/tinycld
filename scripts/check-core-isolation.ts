@@ -28,6 +28,8 @@ import { APP_DIR, memberDir } from './paths'
 //   - a package route:      "/api/<slug>/"
 //   - a package scope:      "<slug>:<capability>"
 //   - a package import:     "@tinycld/<slug>"
+//   - a bare package path:  "/<slug>", "/<slug>/…" (a route or protocol
+//     mount at the slug, such as a DAV alias)
 //   - a package collection: "<collection>" for every collection the schema
 //     owns by the <slug>_* naming convention (see docs/packages.md,
 //     "Collection naming and package access enforcement")
@@ -158,7 +160,12 @@ function packageCollections(slugs: string[]): string[] {
 
 export function buildPattern(slugs: string[], collections: string[]): RegExp {
     const slug = slugs.map(escapeRegExp).join('|')
-    const alternatives = [`/api/(?:${slug})/`, `["'\`](?:${slug}):[a-z]`, `@tinycld/(?:${slug})\\b`]
+    const alternatives = [
+        `/api/(?:${slug})/`,
+        `["'\`](?:${slug}):[a-z]`,
+        `@tinycld/(?:${slug})\\b`,
+        `["'\`]/(?:${slug})["'\`/?#]`,
+    ]
     if (collections.length > 0) {
         alternatives.push(`["'\`](?:${collections.map(escapeRegExp).join('|')})["'\`.]`)
     }

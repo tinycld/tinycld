@@ -3,9 +3,9 @@ import { useOrgInfo } from './use-org-info'
 /**
  * System-settings key namespaces this deployment does not administer.
  *
- * A deployment run by a hosting provider does not own its own Sentry project,
- * web-push keypair or mail provider account — the provider does, for every
- * deployment it runs. Those values never reach this deployment's database, so
+ * A deployment that a provider runs for its owner does not own its own Sentry
+ * project, web-push keypair or mail provider account — the provider does, for
+ * every deployment it runs. Those values never reach this deployment's database, so
  * the screens that would edit them cannot work here and are hidden.
  *
  * The server reports the namespaces (never the values) on /api/org-info, which
@@ -20,8 +20,8 @@ export function useManagedSettingPrefixes(): string[] {
  * Whether the managed-settings answer has not arrived yet.
  *
  * Distinct from "nothing is managed": before the fetch resolves the list is
- * empty, and a screen that renders its form on that basis gives a hosted owner
- * a window in which to act on settings they do not administer. Screens that can
+ * empty, and a screen that renders its form on that basis gives the owner of
+ * a managed deployment a window in which to act on settings they do not administer. Screens that can
  * ACT (a form, a generate button) should wait; a settings index that merely
  * lists links can render and let the link disappear.
  */

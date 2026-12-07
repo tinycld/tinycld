@@ -18,7 +18,7 @@
 
 - Repo: `/Users/nas/tmp/tinycld/books-reports/tinycld`, branch `books/p0c-package-terms`. All paths below are relative to it.
 - Core names no package. Tests and docs use fictional packages only: `acme`, `acme-pro`, `gizmos`, `trinkets`, `cogs`, `gadgets`, `zoo-*`, `plain`.
-- Do not write the words "hosting", "saas", "tenant" or "router" (as a product) in code or comments.
+- Follow the product-isolation rule in the workspace CLAUDE.md in code and comments.
 - Never build SQL text from a variable. The one raw SQL condition in this plan (`pendingSQL`) is made of constants only.
 - Server log calls use `logging.ForPackage`; this plan adds none in `pkgterms` (it returns errors).
 - The migration `1720000000_create_pkg_registry.js` is released: do not edit it. The new migration is `2090000017_create_pkg_terms.js`.

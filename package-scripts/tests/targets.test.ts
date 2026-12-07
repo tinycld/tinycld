@@ -2,7 +2,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { allTargets } from '../src/targets'
+import { allTargets, targetVerb } from '../src/targets'
 
 function writePkg(dir: string, name: string, files: string[] = []) {
     fs.mkdirSync(dir, { recursive: true })
@@ -49,6 +49,21 @@ describe('allTargets', () => {
             'core:app/core',
             'feature:doodads',
         ])
+    })
+
+    // The app shell's vitest include has core/**, so its run already covers
+    // core's unit tests: a core target would run each of them a second time.
+    it('leaves core out of test, which the app shell run covers', () => {
+        expect(names(ws, path.join(ws, 'app'), 'test')).toEqual(['app:app', 'feature:doodads'])
+    })
+
+    // The app shell's check already lints core and runs its unit tests, so
+    // core's own step in a check run is only its standalone typecheck.
+    it('runs only the typecheck for core in a check run', () => {
+        const verbs = allTargets(ws, path.join(ws, 'app'), 'check').map(
+            t => `${t.kind}:${targetVerb(t, 'check')}`
+        )
+        expect(verbs.sort()).toEqual(['app:check', 'core:typecheck', 'feature:check'])
     })
 
     it('targets only features with a playwright config for e2e', () => {

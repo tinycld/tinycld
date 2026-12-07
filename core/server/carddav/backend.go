@@ -40,42 +40,43 @@ type contextKey string
 
 const httpRequestKey contextKey = "httpRequest"
 
-// Backend is a generic carddav.Backend serving one or more feature collections
-// as vCards. Through singleOrgScope each authenticated user sees exactly one
-// address book, whose objects are the Source collection's rows they own
-// (owner = the user's id).
-//
-// For the pilot exactly one Source (contacts) is registered. The Source is
-// selected per request; when multiple exist the path's book segment could encode
-// the source, but today the single Source is used.
+// Backend is a generic carddav.Backend serving one feature collection as
+// vCards at one mount (the Source's Prefix, or one of its Aliases). Through
+// singleOrgScope each authenticated user sees exactly one address book, whose
+// objects are the Source collection's rows they own (owner = the user's id).
 type Backend struct {
-	app     core.App
-	sources []Source
-	scope   OrgScope
+	app   core.App
+	src   Source
+	scope OrgScope
 }
 
-// source returns the Source backing address books. With one registered Source
-// (the pilot), that's it; this is the single seam to extend when more feature
-// collections register CardDAV books.
-func (b *Backend) source() (Source, bool) {
-	if len(b.sources) == 0 {
-		return Source{}, false
+// newBackend builds the backend for one mount of a Source: every path it
+// answers with (principal, home set, book, objects) is under mount.Prefix.
+func newBackend(app core.App, mount Source) *Backend {
+	return &Backend{
+		app:   app,
+		src:   mount,
+		scope: singleOrgScope{prefix: mount.Prefix, bookSegment: "default"},
 	}
-	return b.sources[0], true
+}
+
+// source returns the Source backing the address book.
+func (b *Backend) source() (Source, bool) {
+	return b.src, b.src.Collection != ""
 }
 
 func (b *Backend) CurrentUserPrincipal(ctx context.Context) (string, error) {
 	if _, err := b.authFromContext(ctx); err != nil {
 		return "", err
 	}
-	return carddavPrefix + "/u/", nil
+	return b.src.Prefix + "/u/", nil
 }
 
 func (b *Backend) AddressBookHomeSetPath(ctx context.Context) (string, error) {
 	if _, err := b.authFromContext(ctx); err != nil {
 		return "", err
 	}
-	return carddavPrefix + "/u/ab/", nil
+	return b.src.Prefix + "/u/ab/", nil
 }
 
 func (b *Backend) ListAddressBooks(ctx context.Context) ([]carddav.AddressBook, error) {
@@ -253,8 +254,9 @@ var errNotFound = webdav.NewHTTPError(http.StatusNotFound, errors.New("carddav: 
 
 // errDenied is returned when a collection rule refuses the write. Distinct
 // from a validation or storage failure so callers can tell "you may not" from
-// "it did not work".
-var errDenied = errors.New("carddav: write denied by collection rule")
+// "it did not work". Wrapped in a go-webdav HTTPError so the handler sends
+// 403; a plain error becomes a 500, which a client reads as a server fault.
+var errDenied = webdav.NewHTTPError(http.StatusForbidden, errors.New("carddav: write denied by collection rule"))
 
 // saveAuthorized persists a record only if the collection's own rule admits it.
 //
@@ -416,14 +418,14 @@ func (b *Backend) lookupObjectByPath(ctx context.Context, src Source, path strin
 		return nil, "", err
 	}
 
-	uid := extractVCardUID(path)
-	if uid == "" {
-		return nil, "", errNotFound
-	}
-
 	ownerID, bookPath, err := b.scope.ResolveBook(b.app, user)
 	if err != nil {
 		return nil, "", err
+	}
+
+	uid := extractVCardUID(bookPath, path)
+	if uid == "" {
+		return nil, "", errNotFound
 	}
 
 	records, err := b.app.FindRecordsByFilter(src.Collection,
@@ -442,11 +444,13 @@ func (s Source) isTrashed(record *core.Record) bool {
 	return s.SoftDeleteField != "" && record.GetString(s.SoftDeleteField) != ""
 }
 
-// extractVCardUID gets the vCard UID from <prefix>/u/ab/{book}/{uid}.vcf
-func extractVCardUID(path string) string {
-	parts := strings.Split(strings.Trim(path, "/"), "/")
-	if len(parts) >= 5 {
-		return strings.TrimSuffix(parts[4], ".vcf")
+// extractVCardUID gets the vCard UID from {bookPath}{uid}.vcf, where bookPath
+// is the book under the mount the request came in on (e.g.
+// /dav/contacts/u/ab/default/). Anything outside that book has no UID.
+func extractVCardUID(bookPath, path string) string {
+	name, ok := strings.CutPrefix(path, bookPath)
+	if !ok || name == "" || strings.Contains(name, "/") {
+		return ""
 	}
-	return ""
+	return strings.TrimSuffix(name, ".vcf")
 }

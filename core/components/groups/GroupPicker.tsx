@@ -1,4 +1,5 @@
 import { useLiveQuery } from '@tanstack/react-db'
+import { pressedA11y } from '@tinycld/core/lib/a11y-state'
 import type { GroupRoleOption } from '@tinycld/core/lib/groups/types'
 import { useStore } from '@tinycld/core/lib/pocketbase'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
@@ -103,7 +104,7 @@ function RolePicker<Role extends string>({
                     key={option.value}
                     testID={`group-picker-role-${option.value}`}
                     accessibilityRole="button"
-                    accessibilityState={{ selected: option.value === role }}
+                    {...pressedA11y(option.value === role)}
                     onPress={() => onChange(option.value)}
                     className={
                         option.value === role

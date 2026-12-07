@@ -32,11 +32,11 @@ var safeIdent = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 //
 // Inputs are run through path.Clean first, which collapses //, . and ..
 // segments. If a traversal sequence escapes the prefix entirely (e.g.
-// "/drive/../../etc/passwd" cleans to "/etc/passwd") this returns no segments —
+// "/dav/files/../../etc/passwd" cleans to "/etc/passwd") this returns no segments —
 // the handler treats it as the root rather than resolving anything outside the
 // request's intent.
 //
-// For example, with prefix "/drive": "/drive/Documents/report.pdf" →
+// For example, with prefix "/dav/files": "/dav/files/Documents/report.pdf" →
 // ["Documents", "report.pdf"].
 func parsePath(prefix, name string) []string {
 	name = path.Clean(name)

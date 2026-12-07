@@ -86,6 +86,11 @@ interface SheetProps {
     children: ReactNode
     /** Renders a title row with a close button. */
     title?: string
+    /**
+     * The sheet's accessible name, for a sheet that shows no title row (a
+     * Dialog with its own header). Default: `title`.
+     */
+    label?: string
     description?: string
     /** The edge the sheet rests on. Default 'bottom'. */
     side?: SheetSide
@@ -115,6 +120,7 @@ function SheetRoot({
     onClose,
     children,
     title,
+    label = title,
     description,
     side = 'bottom',
     maxHeightPercent = 0.85,
@@ -304,6 +310,12 @@ function SheetRoot({
                             <Animated.View
                                 ref={setSurfaceNode}
                                 testID={testID}
+                                // A sheet owns the screen like a Dialog (the app
+                                // behind goes inert), so it is announced as a
+                                // modal dialog, named by its title.
+                                role="dialog"
+                                aria-modal
+                                aria-label={label}
                                 accessibilityViewIsModal
                                 tabIndex={-1}
                                 onLayout={e => {

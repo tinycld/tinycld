@@ -111,6 +111,10 @@ func TestRunWritesRowFirstThenArchive(t *testing.T) {
 	if len(notifs) != 1 {
 		t.Fatalf("want 1 notification, got %d", len(notifs))
 	}
+	// The app routes live under /a; a bare /settings path is not one.
+	if url := notifs[0].GetString("url"); url != "/a/settings/backups" {
+		t.Errorf("notification url = %q, want /a/settings/backups", url)
+	}
 	audits, _ := app.FindRecordsByFilter("audit_logs", "action = 'backup.created'", "", 0, 0)
 	if len(audits) != 1 {
 		t.Fatalf("want 1 audit row, got %d", len(audits))

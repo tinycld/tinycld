@@ -1,3 +1,4 @@
+import { choiceA11y } from '@tinycld/core/lib/a11y-state'
 import type { ChecklistItem } from '@tinycld/core/lib/forms/values'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { PlainInput } from '@tinycld/core/ui/PlainInput'
@@ -50,8 +51,7 @@ function Row({ item, store, disabled, testID }: ViewProps & { item: ChecklistIte
             <Pressable
                 onPress={() => store.update({ ...item, done: !item.done })}
                 disabled={disabled}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: item.done }}
+                {...choiceA11y('checkbox', item.done, disabled)}
                 accessibilityLabel={item.text}
                 testID={`${testID}-toggle-${item.id}`}
             >

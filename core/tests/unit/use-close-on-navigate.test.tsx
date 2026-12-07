@@ -5,14 +5,44 @@ import { afterEach, expect, test, vi } from 'vitest'
 // Drive useUrl's pathname from a mutable module-level value so each test can
 // simulate navigation by changing it between renders.
 let pathname = '/cogs'
+// The URL the navigation container has committed. null follows `pathname`;
+// a test sets it to model the render of a navigation, when useUrl still
+// answers the route being left.
+let committed: string | null = null
+const readCommittedUrl = () => {
+    const path = committed ?? pathname
+    return { pathname: path, params: {}, href: path }
+}
 vi.mock('@tinycld/core/lib/use-url', () => ({
     useUrl: () => ({ pathname, params: {}, href: pathname }),
+    useReadCommittedUrl: () => readCommittedUrl,
 }))
 
 import { useCloseOnNavigate } from '../../ui/drawer/use-close-on-navigate'
 
 afterEach(() => {
     pathname = '/cogs'
+    committed = null
+})
+
+// A drawer that mounts open as part of a navigation (a screen opened with its
+// details panel showing) first renders while useUrl still answers the route
+// being left. That stale path must not become the baseline, or the next
+// render, with the real path, reads as a navigation away and closes it.
+test('does not close when it mounts open during a navigation', () => {
+    const onClose = vi.fn()
+    pathname = '/widgets/1'
+    committed = '/gizmos'
+    const { rerender } = renderHook(() => useCloseOnNavigate(true, onClose))
+
+    pathname = '/gizmos'
+    committed = null
+    rerender()
+    expect(onClose).not.toHaveBeenCalled()
+
+    pathname = '/doodads'
+    rerender()
+    expect(onClose).toHaveBeenCalledTimes(1)
 })
 
 test('does not close on the initial mount (opened on the current route)', () => {

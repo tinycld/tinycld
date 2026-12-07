@@ -1,4 +1,4 @@
-import { useUrl } from '@tinycld/core/lib/use-url'
+import { useReadCommittedUrl, useUrl } from '@tinycld/core/lib/use-url'
 import { useEffect, useRef } from 'react'
 
 // Close an open drawer when the user navigates to a different route. Drawers
@@ -14,20 +14,31 @@ import { useEffect, useRef } from 'react'
 // only on the pathname. The route at open is the baseline — onClose fires on a
 // genuine change away from it, never on the initial mount — and re-baselines
 // each time the drawer reopens.
+//
+// The baseline is read from the committed URL, not from the render's. A drawer
+// that mounts open as part of a navigation (drive opened from another app with
+// its details panel showing) first renders while useUrl still answers the
+// route being left; taking that as the baseline made the next render, with the
+// real route, read as a navigation away and close the drawer at once.
 export function useCloseOnNavigate(isOpen: boolean | undefined, onClose?: () => void) {
     const { pathname } = useUrl()
+    const readCommittedUrl = useReadCommittedUrl()
     const onCloseRef = useRef(onClose)
     onCloseRef.current = onClose
-    // The route the drawer was opened on. While closed it tracks the current
-    // pathname so the next open re-baselines; while open it stays fixed so the
-    // first navigation away registers as a change and fires onClose.
-    const openedAtRef = useRef(pathname)
+    // The route the drawer was opened on; null while it is shut, so the next
+    // open takes a fresh baseline. While open it stays fixed so the first
+    // navigation away registers as a change and fires onClose.
+    const openedAtRef = useRef<string | null>(null)
 
     useEffect(() => {
         if (!isOpen) {
-            openedAtRef.current = pathname
+            openedAtRef.current = null
+            return
+        }
+        if (openedAtRef.current === null) {
+            openedAtRef.current = readCommittedUrl()?.pathname ?? pathname
             return
         }
         if (pathname !== openedAtRef.current) onCloseRef.current?.()
-    }, [isOpen, pathname])
+    }, [isOpen, pathname, readCommittedUrl])
 }

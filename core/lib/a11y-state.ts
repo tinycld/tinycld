@@ -1,0 +1,55 @@
+import type { AccessibilityProps } from 'react-native'
+
+// The accessibility props of a control that has a state, for native and web.
+//
+// React Native reads `accessibilityState`, but react-native-web does not map
+// it to ARIA: a `role="radio"` with only `accessibilityState={{ checked }}`
+// reaches the browser with no aria-checked, so a screen reader (and a
+// Playwright `getByRole(..., { checked })`) calls every option unchecked.
+// Each helper sets both the native state and the ARIA attribute, so a control
+// spreads one of them and has the state on every platform:
+//
+//     <Pressable {...choiceA11y('radio', isSelected, disabled)} … />
+//
+// biome-plugins/a11y-state-on-web.grit flags a radio, checkbox or switch role
+// written without aria-checked, and a selected state without its ARIA twin.
+
+export type ChoiceRole = 'radio' | 'checkbox' | 'switch'
+
+/** A radio, checkbox or switch: role, checked state, and aria-checked. */
+export function choiceA11y(
+    role: ChoiceRole,
+    checked: boolean | 'mixed',
+    disabled?: boolean
+): AccessibilityProps {
+    return {
+        accessibilityRole: role,
+        accessibilityState: { checked, disabled },
+        'aria-checked': checked,
+        'aria-disabled': disabled,
+    }
+}
+
+/** A tab, a row or an option that is the selected one of a set: aria-selected. */
+export function selectedA11y(selected: boolean, disabled?: boolean): AccessibilityProps {
+    return {
+        accessibilityState: { selected, disabled },
+        'aria-selected': selected,
+        'aria-disabled': disabled,
+    }
+}
+
+/**
+ * A toggle button that is on or off (Bold, Watch, a filter chip): aria-pressed
+ * on web. React Native has no pressed state, so native keeps `selected`.
+ */
+export function pressedA11y(
+    pressed: boolean,
+    disabled?: boolean
+): AccessibilityProps & { 'aria-pressed': boolean } {
+    return {
+        accessibilityState: { selected: pressed, disabled },
+        'aria-pressed': pressed,
+        'aria-disabled': disabled,
+    }
+}

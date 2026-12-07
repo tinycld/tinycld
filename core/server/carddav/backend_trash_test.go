@@ -33,8 +33,8 @@ func setupSoftDeleteApp(t *testing.T) (*tests.TestApp, *Backend, *core.Record) {
 		t.Fatal(err)
 	}
 
-	backend.sources[0].SoftDeleteField = "deleted_at"
-	backend.sources[0].ListFilter = "owner = {:ownerId} && deleted_at = ''"
+	backend.src.SoftDeleteField = "deleted_at"
+	backend.src.ListFilter = "owner = {:ownerId} && deleted_at = ''"
 	return app, backend, user
 }
 

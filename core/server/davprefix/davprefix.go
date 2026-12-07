@@ -9,15 +9,19 @@
 // instead.
 //
 // It is per-process, not global state a test must reset: a Registry is created
-// by whoever composes the servers, so the single-org app and a hosting tenant
-// each validate exactly the package set they run.
+// by whoever composes the servers, so each composition validates exactly the
+// package set it runs.
 package davprefix
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+
+	"tinycld.org/core/approutes"
 )
 
 // Registry records which slug claimed each prefix. The zero value is not
@@ -32,12 +36,25 @@ func New() *Registry {
 
 // reserved first segments. A DAV mount under one of these shadows
 // infrastructure the app needs: /api is PocketBase's REST API, /_ its
-// dashboard, /.well-known the protocol discovery DAV clients themselves use.
+// dashboard, /.well-known the protocol discovery DAV clients themselves use,
+// /a every app route (approutes.Prefix), /p the public share pages, and
+// /_expo, /assets and /workers the web bundle's scripts, images and fonts,
+// and web workers (coreserver's static handler serves them).
 var reserved = map[string]struct{}{
 	"api":         {},
 	"_":           {},
 	".well-known": {},
+	strings.TrimPrefix(approutes.Prefix, "/"): {},
+	"p":       {},
+	"_expo":   {},
+	"assets":  {},
+	"workers": {},
 }
+
+// davNamespace is where DAV sources mount, at /dav/<slug>. The namespace
+// itself is not a mount: a claim of bare /dav would answer for every
+// package's mount under it.
+const davNamespace = "/dav"
 
 // Claim validates prefix and records slug as its owner.
 //
@@ -49,6 +66,9 @@ func (r *Registry) Claim(slug, prefix string) error {
 		return fmt.Errorf("package %s: invalid dav prefix %q (must start with '/', not end with one, and not be the bare root)", slug, prefix)
 	}
 
+	if prefix == davNamespace {
+		return fmt.Errorf("package %s: dav prefix %q is the namespace itself; mount under it, at %s/%s", slug, prefix, davNamespace, slug)
+	}
 	first, _, _ := strings.Cut(strings.TrimPrefix(prefix, "/"), "/")
 	if _, bad := reserved[first]; bad {
 		return fmt.Errorf("package %s: dav prefix %q shadows the reserved /%s namespace", slug, prefix, first)
@@ -60,6 +80,23 @@ func (r *Registry) Claim(slug, prefix string) error {
 
 	r.claimed[prefix] = slug
 	return nil
+}
+
+// Covers reports whether reqPath is a claimed prefix or a path under one.
+// Claims happen while the packages register, before the server serves, so
+// the request-time reads here never race a write.
+func (r *Registry) Covers(reqPath string) bool {
+	for prefix := range r.claimed {
+		if reqPath == prefix || strings.HasPrefix(reqPath, prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// Prefixes lists the claimed prefixes, sorted.
+func (r *Registry) Prefixes() []string {
+	return slices.Sorted(maps.Keys(r.claimed))
 }
 
 // ForApp returns the app's registry, creating it on first use.

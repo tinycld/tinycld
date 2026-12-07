@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 // The reference is for the page.evaluate callbacks below, which run in the
-// browser: a Node-only spec project (hosting's) compiles this file too.
+// browser: a spec project outside core may compile this file with Node-only
+// types.
 //
 // Playwright helpers for the first-run setup wizard. They find a step by its
 // registry id and its Continue by test id, never by copy, so a spec outside

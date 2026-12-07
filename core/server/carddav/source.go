@@ -4,10 +4,9 @@
 // package builds and passes to carddav.Register from its Go Register.
 //
 // Why it lives in core, not per-feature: CardDAV is a protocol server, and a
-// protocol server has to be reachable on a port. On a managed deployment a
-// reverse proxy owns every listening socket — an org's process serves on a unix
-// socket handed down to it — so anything that must be *bound* belongs to core,
-// where the composing server can open it. That is the rule; it is about ports,
+// protocol server has to be reachable on a port. Core owns the listening
+// socket, so anything that must be *bound* belongs to core, where the server
+// that composes the packages can open it. That is the rule; it is about ports,
 // not about Go being unwelcome.
 //
 // The config seam: the package registers its Source from its Go Register, and
@@ -26,6 +25,19 @@ package carddav
 type Source struct {
 	// Slug is the owning package slug (e.g. "contacts"), for log context.
 	Slug string
+
+	// Prefix is the URL path the tree is mounted at, without a trailing slash
+	// (e.g. "/dav/contacts"). Mount it under the reserved /dav namespace: the
+	// prefix is a literal server route, so a bare package slug would shadow the
+	// in-app route of the same name. Discovery (/.well-known/carddav) points
+	// here.
+	Prefix string
+
+	// Aliases are earlier prefixes the same tree still answers at, so a
+	// client set up before the tree moved keeps syncing. Each alias serves
+	// the full protocol with hrefs under the alias itself, so a client never
+	// meets a path it did not ask for. Optional.
+	Aliases []string
 
 	// Collection is the PocketBase collection served as vCards (e.g. "contacts").
 	Collection string
@@ -53,6 +65,21 @@ type Source struct {
 
 	// VCard is the declarative record↔vCard field map.
 	VCard VCardMap
+}
+
+// mounts returns the source at its Prefix, then one copy per alias with that
+// alias as its Prefix.
+func (s Source) mounts() []Source {
+	out := make([]Source, 0, 1+len(s.Aliases))
+	primary := s
+	primary.Aliases = nil
+	out = append(out, primary)
+	for _, alias := range s.Aliases {
+		mount := primary
+		mount.Prefix = alias
+		out = append(out, mount)
+	}
+	return out
 }
 
 // VCardMap declares how record fields translate to/from vCard properties. It

@@ -1,3 +1,4 @@
+import { pressedA11y } from '@tinycld/core/lib/a11y-state'
 import { parseNativeEmoji } from '@tinycld/core/lib/emoji/parse'
 import { applyTone, NEUTRAL_TONE, SKIN_TONES, type ToneChoice } from '@tinycld/core/lib/emoji/tones'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
@@ -136,7 +137,7 @@ function ToneSwatch({
             onPress={onPress}
             accessibilityRole="button"
             accessibilityLabel={label}
-            accessibilityState={{ selected: isActive }}
+            {...pressedA11y(isActive)}
             testID={testID}
             className={`h-6 w-6 items-center justify-center rounded web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring ${isActive ? 'bg-accent' : ''}`}
         >

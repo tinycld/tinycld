@@ -343,9 +343,10 @@ func TestExtractPathSegments(t *testing.T) {
 		"/caldav/u/cal/":               "",
 		"/caldav/u/":                   "",
 		"":                             "",
+		"/other/u/cal/abc123/":         "",
 	}
 	for path, want := range calCases {
-		if got := extractCalendarID(path); got != want {
+		if got := extractCalendarID("/caldav", path); got != want {
 			t.Errorf("extractCalendarID(%q) = %q, want %q", path, got, want)
 		}
 	}
@@ -356,9 +357,18 @@ func TestExtractPathSegments(t *testing.T) {
 		"/caldav/u/cal/abc123":                "",
 	}
 	for path, want := range uidCases {
-		if got := extractICalUID(path); got != want {
+		if got := extractICalUID("/caldav", path); got != want {
 			t.Errorf("extractICalUID(%q) = %q, want %q", path, got, want)
 		}
+	}
+
+	// A prefix of more than one segment (/dav/<name>) shifts every segment
+	// after it; the ids must still come from after the prefix.
+	if got := extractCalendarID("/dav/events", "/dav/events/u/cal/abc123/evt.ics"); got != "abc123" {
+		t.Errorf("two-segment prefix: calendar id = %q, want abc123", got)
+	}
+	if got := extractICalUID("/dav/events", "/dav/events/u/cal/abc123/evt.ics"); got != "evt" {
+		t.Errorf("two-segment prefix: uid = %q, want evt", got)
 	}
 }
 

@@ -1,3 +1,4 @@
+import { choiceA11y } from '@tinycld/core/lib/a11y-state'
 import { coerceLiteral, type DraftDefinition } from '@tinycld/core/lib/forms/builder'
 import type { SelectOption } from '@tinycld/core/lib/forms/definition'
 import { type FormHostDef, findBuiltin } from '@tinycld/core/lib/forms/host'
@@ -60,8 +61,7 @@ export function ChoiceChips({
             <Pressable
                 key={choice.id}
                 onPress={() => onToggle(choice.id)}
-                accessibilityRole={isMultiple ? 'checkbox' : 'radio'}
-                accessibilityState={{ checked: isOn }}
+                {...choiceA11y(isMultiple ? 'checkbox' : 'radio', isOn)}
                 className={`rounded-md px-2 py-1 border ${isOn ? 'border-primary bg-muted' : 'border-border'}`}
                 testID={`${testID}-${choice.id}`}
             >

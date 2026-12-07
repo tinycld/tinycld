@@ -90,6 +90,26 @@ describe('buildConfigSource', () => {
         expect(src).toContain('export type MergedPackageSchema = Record<string, never>')
     })
 
+    it('emits a lazy settings component per notification type that declares one', () => {
+        const src = buildConfigSource([
+            {
+                ...doodads,
+                hasSidebar: false,
+                notificationSettings: [
+                    { type: 'doodad_done', component: 'settings/DoodadNotifications' },
+                ],
+            },
+        ])
+        expect(src).toContain("import { lazyChunk } from '@tinycld/core/lib/lazy-chunk'")
+        expect(src).toContain(
+            `{ type: "doodad_done", Component: lazyChunk(() => import('@tinycld/doodads/settings/DoodadNotifications')) },`
+        )
+    })
+
+    it('emits no notificationSettings when no type declares settings', () => {
+        expect(buildConfigSource([doodads])).not.toContain('notificationSettings')
+    })
+
     it('emits keyPrefix on a systemSettings panel that declares one', () => {
         const withPrefix: ConfigPkg = {
             ...takeout,

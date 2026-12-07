@@ -1,3 +1,4 @@
+import { selectedA11y } from '@tinycld/core/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { History, type LucideIcon, Package } from 'lucide-react-native'
 import type PocketBase from 'pocketbase'
@@ -166,7 +167,7 @@ function SetupRailItem({
             <Pressable
                 onPress={onPress}
                 accessibilityRole="tab"
-                accessibilityState={{ selected: isActive }}
+                {...selectedA11y(isActive)}
                 className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
                 style={isActive ? { backgroundColor: `${indicatorColor}22` } : undefined}
             >

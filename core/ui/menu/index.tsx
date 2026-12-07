@@ -235,7 +235,7 @@ function MenuItem({
     }, [focusTrigger, onSelect, close])
     return (
         <MenuRow
-            role="menuitem"
+            rowRole="menuitem"
             label={label}
             description={description}
             leading={<RowLeading icon={icon} leading={leading} colorDot={colorDot} />}
@@ -270,7 +270,7 @@ function MenuCheckboxItem({
 }: MenuCheckboxItemProps) {
     return (
         <MenuRow
-            role="menuitemcheckbox"
+            rowRole="menuitemcheckbox"
             isChecked={isChecked}
             label={label}
             leading={<CheckboxSwatch colorDot={colorDot} isChecked={isChecked} />}
@@ -343,7 +343,7 @@ function RowTrailing({ shortcut, isChecked }: { shortcut?: string; isChecked?: b
 const TRAILING_STYLE = { marginLeft: 'auto' } as const
 
 interface MenuRowProps {
-    role: 'menuitem' | 'menuitemcheckbox'
+    rowRole: 'menuitem' | 'menuitemcheckbox'
     isChecked?: boolean
     label: string
     description?: string
@@ -455,7 +455,7 @@ function RowLabel({
  * search field. Mousedown never steals focus from a text editor the menu acts on.
  */
 function MenuRow({
-    role,
+    rowRole,
     isChecked,
     label,
     description,
@@ -565,7 +565,7 @@ function MenuRow({
         }
         // Two literal roles rather than one variable: the a11y lint reads the
         // role off the element to know the div is interactive.
-        if (role === 'menuitemcheckbox') {
+        if (rowRole === 'menuitemcheckbox') {
             return (
                 <div
                     ref={rowRef as unknown as React.Ref<HTMLDivElement>}
@@ -751,7 +751,7 @@ function OpenableSub({ label, icon, leading, isDisabled = false, testID, childre
     return (
         <>
             <MenuRow
-                role="menuitem"
+                rowRole="menuitem"
                 rowRef={rowRef}
                 label={label}
                 leading={<RowLeading icon={icon} leading={leading} />}

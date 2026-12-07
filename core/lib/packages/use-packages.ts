@@ -54,6 +54,7 @@ export function usePackages(): PackageEntry[] {
                 automation: manifest.automation,
                 repository: manifest.repository,
                 dependencies: manifest.dependencies,
+                notificationTypes: manifest.notificationTypes,
                 packageName: record.npm_package ?? manifest.slug,
             })
         }

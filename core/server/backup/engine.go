@@ -25,6 +25,7 @@ import (
 	"filippo.io/age"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
+	"tinycld.org/core/approutes"
 	"tinycld.org/core/audit"
 	"tinycld.org/core/background"
 	"tinycld.org/core/backup/archive"
@@ -38,6 +39,9 @@ import (
 )
 
 var log = logging.ForPackage("backup")
+
+// backupsURL is the app route the backup and restore notices open.
+var backupsURL = approutes.Href("settings/backups")
 
 type Kind string
 
@@ -299,7 +303,7 @@ func announce(ctx context.Context, app core.App, req Request, row *core.Record, 
 		title, body, typ = "Backup failed", "A backup of this organization failed: "+errMsg, "core.backup.failed"
 		action = "backup.failed"
 	}
-	if _, err := notify.AdministratorsContext(ctx, app, notify.NotifyParams{Type: typ, Package: "core", Title: title, Body: body, URL: "/settings/backups"}); err != nil {
+	if _, err := notify.AdministratorsContext(ctx, app, notify.NotifyParams{Type: typ, Package: "core", Title: title, Body: body, URL: backupsURL}); err != nil {
 		log.Warn("could not notify administrators about a backup", "err", err)
 	}
 	meta := map[string]any{"bytes": row.GetInt("bytes"), "kind": string(req.Kind)}

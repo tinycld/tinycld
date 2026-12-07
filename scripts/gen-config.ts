@@ -19,6 +19,13 @@ export interface ConfigSidebarContribution {
     label?: string
 }
 
+// A component a package shows under one of its notification types' switch
+// (manifest notificationTypes[].settings).
+export interface ConfigNotificationSetting {
+    type: string
+    component: string // subpath e.g. 'settings/NotificationBatching'
+}
+
 export interface ConfigSearch {
     adapter: string // package-exports subpath e.g. 'search-adapter'
     label?: string
@@ -53,6 +60,7 @@ export interface ConfigPkg {
     systemSettings: ConfigSystemSettingsPanel[]
     slots: string[]
     sidebarContributions: ConfigSidebarContribution[]
+    notificationSettings?: ConfigNotificationSetting[]
     search?: ConfigSearch
     automation?: string // exports subpath to the AutomationDefinitions module
     notifications?: { events: string } // exports subpath to the PackageNotifyEvents module
@@ -93,6 +101,9 @@ function validateConfigPkg(p: ConfigPkg): void {
     }
     for (const c of p.sidebarContributions) {
         assertSafeImportField('sidebarContributions[].component', c.component)
+    }
+    for (const n of p.notificationSettings ?? []) {
+        assertSafeExportSubpath('notificationTypes[].settings', n.component)
     }
     if (p.search) assertSafeImportField('search.adapter', p.search.adapter)
     if (p.automation) assertSafeImportField('automation', p.automation)
@@ -166,6 +177,10 @@ function systemSettingsPanelLine(packageName: string, s: ConfigSystemSettingsPan
     return `            { slug: ${jsonLiteral(s.slug)}, label: ${jsonLiteral(s.label)}${keyPrefix}, Component: lazyChunk(() => import('${packageName}/${s.component}')) },`
 }
 
+function notificationSettingLine(packageName: string, n: ConfigNotificationSetting): string {
+    return `            { type: ${jsonLiteral(n.type)}, Component: lazyChunk(() => import('${packageName}/${n.component}')) },`
+}
+
 function sidebarContributionLine(packageName: string, c: ConfigSidebarContribution): string {
     const label = c.label ? ` label: ${jsonLiteral(c.label)},` : ''
     return `            { target: ${jsonLiteral(c.target)}, slot: ${jsonLiteral(c.slot)}, order: ${c.order},${label} Component: lazyChunk(() => import('${packageName}/${c.component}')) },`
@@ -189,7 +204,8 @@ export function buildConfigSource(pkgs: ConfigPkg[]): string {
             p.settings.length > 0 ||
             p.accountSettings.length > 0 ||
             p.systemSettings.length > 0 ||
-            p.sidebarContributions.length > 0
+            p.sidebarContributions.length > 0 ||
+            (p.notificationSettings?.length ?? 0) > 0
     )
     if (needsLazy) lines.push("import { lazyChunk } from '@tinycld/core/lib/lazy-chunk'")
 
@@ -248,6 +264,9 @@ export function buildConfigSource(pkgs: ConfigPkg[]): string {
         )
         pushArrayLines(lines, 'systemSettings', p.systemSettings, s =>
             systemSettingsPanelLine(p.packageName, s)
+        )
+        pushArrayLines(lines, 'notificationSettings', p.notificationSettings ?? [], n =>
+            notificationSettingLine(p.packageName, n)
         )
         if (p.sidebarContributions.length > 0) {
             lines.push('        sidebarContributions: [')

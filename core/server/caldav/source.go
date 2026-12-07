@@ -11,10 +11,10 @@
 // server can open it. The rule is about ports, not about Go:
 // performance-sensitive work belongs in Go, and this package is Go.
 //
-// Separately, a managed deployment materializes the Source from each package's
-// manifest rather than taking a Go literal the feature registers, so that what
-// a tenant serves is declared by the host. Core imports no feature package
-// either way.
+// Separately, a composing server may materialize the Source from each
+// package's manifest rather than take a Go literal the feature registers, so
+// that what an org's process serves is declared by the composer. Core imports
+// no feature package either way.
 //
 // What a package contributes:
 //
@@ -37,17 +37,7 @@ package caldav
 
 import (
 	"context"
-
-	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
-
-// CalendarUpdate carries the calendar properties a PROPPATCH asks to change.
-// A nil field was not mentioned in the request and must be left alone; a
-// non-nil one holds the new value, empty when the property was removed.
-type CalendarUpdate struct {
-	Name  *string
-	Color *string
-}
 
 // Source describes one feature's calendar tree served over CalDAV.
 //
@@ -61,8 +51,17 @@ type Source struct {
 	Slug string
 
 	// Prefix is the URL path the tree is mounted at, without a trailing slash
-	// (e.g. "/calendar"). Also the first path segment clients see.
+	// (e.g. "/dav/events"). Also the first path segment clients see. Mount it
+	// under the reserved /dav namespace: the prefix is a literal server route,
+	// so a bare package slug would shadow the in-app route of the same name.
 	Prefix string
+
+	// Aliases are earlier prefixes the same tree still answers at, so a
+	// client set up before the tree moved keeps syncing. Each alias serves
+	// the full protocol with hrefs under the alias itself, so a client never
+	// meets a path it did not ask for. Discovery (/.well-known/caldav) points
+	// at Prefix only. Optional.
+	Aliases []string
 
 	// CalendarCollection is the PocketBase collection holding one row per
 	// calendar (e.g. "calendar_calendars").
@@ -78,18 +77,17 @@ type Source struct {
 	// Event maps the VEVENT semantics onto EventCollection fields.
 	Event EventMap
 
-	// UpdateCalendar, when set, writes the properties a PROPPATCH carries that
-	// this Source cannot place on the calendar row itself.
+	// Invitations, when set, adds one read-only calendar to every user's
+	// listing that holds the events they are invited to by address but
+	// cannot reach through a calendar they may list. Without it, a guest who
+	// is not a member of the event's calendar would see the event in the web
+	// app and never in a CalDAV client. Optional.
 	//
-	// It exists for a value whose storage is feature-shaped: calendar's colour
-	// is per-member, so a write belongs on the caller's membership row rather
-	// than the shared calendar. Core cannot name that collection, so the
-	// feature supplies the write and core stays generic.
-	//
-	// Called with the already-authorized calendar record and the authenticated
-	// user. Returning an error fails only the properties it covers; the rest of
-	// the PROPPATCH is still applied.
-	UpdateCalendar func(ctx context.Context, app core.App, user *core.Record, calendar *core.Record, update CalendarUpdate) error
+	// The events are still read under EventCollection's own rules: the
+	// listing only finds candidates, and each is authorized like any other
+	// event. Writes to this calendar are refused with 403; a guest answers an
+	// invitation in the app.
+	Invitations *InvitationsMap
 
 	// OnError, when set, is called with every non-nil error a backend method
 	// returns, tagged with the method name.
@@ -114,12 +112,57 @@ type CalendarMap struct {
 	Description string
 
 	// Color is the field holding the calendar's colour as hex (e.g. "color").
-	// Optional: when empty, no colour is advertised and a client cannot set
-	// one.
+	// Optional: when empty and MemberColor is nil, no colour is advertised and
+	// a client cannot set one.
 	//
-	// Read from the calendar row. A feature whose colour is per-member stores
-	// it elsewhere and supplies UpdateCalendar to write it; this field still
-	// names where the shared fallback lives.
+	// With MemberColor set, this is only the fallback a member sees until they
+	// pick their own colour, and a PROPPATCH never writes it.
+	Color string
+
+	// MemberColor, when set, says the colour is per member: each person picks
+	// their own for a shared calendar, stored on their membership row.
+	//
+	// It is data rather than a Go callback so the same mapping works in a
+	// process that links no feature package. Any member who can see the
+	// calendar may set their own colour, whatever their role: it changes only
+	// their own view.
+	MemberColor *MemberColorMap
+}
+
+// InvitationsMap names the collection that lists who is invited to which
+// event, by address.
+type InvitationsMap struct {
+	// Name is the display name of the calendar (e.g. "Invitations").
+	Name string
+
+	// Collection holds one row per (event, invited address)
+	// (e.g. "events_guests").
+	Collection string
+
+	// Event is the relation from a row to the event.
+	Event string
+
+	// Email is the text field holding the address, trimmed and lower-cased
+	// in ASCII only (A-Z), the lowering the codec applies to the user's own
+	// address before matching.
+	Email string
+}
+
+// MemberColorMap names the membership collection and fields that carry a
+// member's own calendar colour.
+type MemberColorMap struct {
+	// Collection holds one row per (calendar, user) membership
+	// (e.g. "calendar_members").
+	Collection string
+
+	// Calendar is the relation from a membership to its calendar.
+	Calendar string
+
+	// User is the relation from a membership to its users row.
+	User string
+
+	// Color is the text field holding the member's colour as #rrggbb. Empty
+	// means "use the calendar's colour".
 	Color string
 }
 
@@ -159,6 +202,13 @@ type EventMap struct {
 	// (e.g. "all_day").
 	AllDay string
 
+	// AllDayEndInclusive says End holds the LAST day of an all-day event, as
+	// an app that shows "the 26th to the 26th" for a one-day event stores it.
+	// iCalendar's DTEND is exclusive (the day after), so the codec adds a day
+	// on the way out and takes one off on the way in. False keeps End as the
+	// exclusive DTEND.
+	AllDayEndInclusive bool
+
 	// Recurrence maps to RRULE (e.g. "recurrence"). Simple tokens
 	// ("daily"/"weekly"/…) are translated; anything else round-trips verbatim.
 	Recurrence string
@@ -197,6 +247,21 @@ type EventMap struct {
 	//
 	// Applied before the codec, so anything the VEVENT does specify wins.
 	Defaults map[string]any
+}
+
+// mounts returns the source at its Prefix, then one copy per alias with that
+// alias as its Prefix.
+func (s Source) mounts() []Source {
+	out := make([]Source, 0, 1+len(s.Aliases))
+	primary := s
+	primary.Aliases = nil
+	out = append(out, primary)
+	for _, alias := range s.Aliases {
+		mount := primary
+		mount.Prefix = alias
+		out = append(out, mount)
+	}
+	return out
 }
 
 // eventSort is the order events are listed in. Newest-modified first matches

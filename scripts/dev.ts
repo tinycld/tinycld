@@ -51,6 +51,7 @@ import {
     writeDevPbState,
 } from './dev-pb-control'
 import { upstreamHeaders } from './dev-proxy-headers'
+import { createPbRouter, DAV_PREFIXES_PATH, parseDavPrefixes } from './dev-proxy-routes'
 import { isPortFree } from './port-probe'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
@@ -531,63 +532,32 @@ function spawnExpo(expoPort: number, onReady: () => void): ChildProcess {
     return child
 }
 
-// Path segments that belong to PocketBase, not Expo. Each entry matches
-// the segment exactly or as a path prefix (i.e. followed by '/'), so
-// '/api' catches '/api' and '/api/foo' but not '/apiv2'. Mirrors the
-// Go-side list in coreserver/server.go::isDavPath plus PB's own /api and
-// /_ surfaces so the same set bypasses Expo when tests hit them via the
-// proxy.
-//   /api                  REST + SSE realtime + custom routes
-//   /_                    admin UI
-//   /caldav               calendar package's CalDAV handler
-//   /carddav              contacts package's CardDAV handler
-//   /dav/drive            drive package's WebDAV handler
-//   /.well-known/caldav   service discovery (302s)
-//   /.well-known/carddav
-//   /.well-known/webdav
-//   /oauth                token/device/revoke/userinfo endpoints (the CLI
-//                         logs in against the proxy origin; the consent
-//                         SCREEN is the SPA route /p/oauth/authorize)
-//   /.well-known/oauth-authorization-server   RFC 8414 metadata
-//
-// /dav is RESERVED for protocol mounts and must never be a package slug.
-// WebDAV used to mount at bare /drive, which collided with the in-app /drive
-// route back when app routes sat at the root: a literal route beats Expo's
-// catch-all, so a hard load of /drive reached Basic-Auth WebDAV and the SPA
-// was unreachable. App routes now live under /a, so the protocol mounts take
-// the bare slugs (/calendar, /contacts, /drive) — the paths someone types when
-// connecting a client. /dav stays reserved so a mount can always be moved back
-// out of slug space.
-const PB_PREFIXES = [
-    '/api',
-    '/_',
-    '/calendar',
-    '/contacts',
-    '/drive',
-    '/dav',
-    '/.well-known/caldav',
-    '/.well-known/carddav',
-    '/.well-known/webdav',
-    '/oauth',
-    '/.well-known/oauth-authorization-server',
-]
+// Which paths go to PocketBase: see dev-proxy-routes.ts. The DAV prefixes the
+// server claimed (aliases outside /dav included) are read from the server, and
+// read again on an interval so a package rebuild that changes them is picked up.
+const pbRouter = createPbRouter()
+const isPbPath = (url: string) => pbRouter.isPbPath(url)
+const DAV_PREFIXES_POLL_MS = 5_000
 
-// Metro serves lazily-imported package chunks (React.lazy / dynamic import)
-// from a URL derived from the module's path, e.g. a lazy
-// `import('@tinycld/drive/sidebar')` is fetched as
-// `/drive/tinycld/drive/sidebar.bundle?platform=web&...`. That path starts with
-// `/drive`, which would otherwise route to PB's WebDAV handler (→ "Authentication
-// required") and crash the lazy load. Metro bundle/source-map requests are
-// unambiguously Expo's regardless of prefix, so they must never go to PB. A
-// real WebDAV/CalDAV/CardDAV request never targets a `.bundle`/`.map` path.
-function isMetroAssetPath(pathname: string): boolean {
-    return pathname.endsWith('.bundle') || pathname.endsWith('.map')
-}
-
-function isPbPath(url: string): boolean {
-    const pathname = url.split('?', 1)[0]
-    if (isMetroAssetPath(pathname)) return false
-    return PB_PREFIXES.some(prefix => pathname === prefix || pathname.startsWith(`${prefix}/`))
+function pollDavPrefixes(pbPort: number, log: (line: string) => void) {
+    let lastReported = ''
+    const refresh = async () => {
+        try {
+            const res = await fetch(`http://127.0.0.1:${pbPort}${DAV_PREFIXES_PATH}`)
+            if (!res.ok) return
+            const prefixes = parseDavPrefixes(await res.json())
+            pbRouter.setDavPrefixes(prefixes)
+            const report = prefixes.join(' ')
+            if (report !== lastReported) {
+                lastReported = report
+                log(`DAV prefixes: ${report || '(none)'}\n`)
+            }
+        } catch {
+            // PocketBase is starting or rebuilding; the next poll tries again.
+        }
+    }
+    void refresh()
+    setInterval(refresh, DAV_PREFIXES_POLL_MS).unref()
 }
 
 // First path segments that were app routes before they moved under /a.
@@ -623,6 +593,7 @@ function startProxy(opts: {
     host: string
 }) {
     const log = withPrefix('proxy', '\x1b[33m') // yellow
+    pollDavPrefixes(opts.pbPort, log)
 
     const handler: http.RequestListener = (req, res) => {
         const requestUrl = req.url ?? '/'

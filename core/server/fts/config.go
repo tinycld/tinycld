@@ -1,7 +1,7 @@
 // Package fts is core's shared full-text-search capability. It owns the raw
 // SQLite FTS5 index sync + query for any feature collection, driven by a
-// per-package Config. A package passes its Config to RegisterSync (or
-// Register, which also mounts a search route) from its own Go Register.
+// per-package Config. A package passes its Config to RegisterSync from its own
+// Go Register.
 //
 // Keeping the raw SQL here means it never crosses the untrusted package-TS
 // boundary: a package hands over a Config and core binds the index-sync record
@@ -12,7 +12,12 @@
 // (the schema source of truth); this package only reads and writes it.
 package fts
 
-import "ganigeorgiev.com/pocketbase/pocketbase/core"
+import (
+	"strconv"
+	"strings"
+
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+)
 
 // Config describes one feature collection's FTS index. One Config drives both
 // the index-sync hooks (Table + Columns) and the search route (Scope +
@@ -122,13 +127,94 @@ type MemberScope struct {
 	// RecordField is the column on the SEARCHED collection pointing at the
 	// same parent.
 	RecordField string
+	// Private, when set, narrows the scope for rows marked private. Optional.
+	Private *PrivateRows
+	// Invited, when set, also admits rows the user is invited to by address.
+	// Optional.
+	Invited *InvitedRows
+}
+
+// PrivateRows hides rows marked private from members who may not read them.
+//
+// Search matches on a row's text, so a hit alone tells the caller what a row
+// says, even when the row is shown with its details masked. A private row is
+// therefore a hit only for the user OwnerField names and for members whose
+// role (RoleField in the membership Table) is one of Roles.
+type PrivateRows struct {
+	// Field is the column on the searched collection that marks a row private
+	// (e.g. "visibility").
+	Field string
+	// Value is the Field value that means private (e.g. "private").
+	Value string
+	// OwnerField is the column on the searched collection naming the user who
+	// may always see the row. Optional.
+	OwnerField string
+	// RoleField is the role column in the membership Table.
+	RoleField string
+	// Roles are the member roles that may see a private row.
+	Roles []string
+}
+
+// InvitedRows admits rows a user is invited to by address, without a
+// membership: a row is a hit when Table holds a (RecordField = row id,
+// EmailField = the user's address) pair. An invited user also sees a private
+// row: the invitation is the grant.
+//
+// EmailField must hold the address trimmed and lower-cased in ASCII only, the
+// way SQLite's LOWER lowers the user's address for the comparison.
+type InvitedRows struct {
+	// Table holds one row per (record, invited address).
+	Table string
+	// RecordField is the column in Table pointing at the searched row.
+	RecordField string
+	// EmailField is the column in Table holding the lower-case address.
+	EmailField string
 }
 
 func (s MemberScope) clause() string {
-	return "c." + s.RecordField + " IN (SELECT " + s.MemberField +
-		" FROM " + s.Table + " WHERE " + s.UserField + " = {:scopeUser})"
+	member := s.memberClause()
+	if s.Invited == nil {
+		return member
+	}
+	// Identifiers come from config (trusted); the user is bound.
+	invited := "c.id IN (SELECT " + s.Invited.RecordField + " FROM " + s.Invited.Table +
+		" WHERE " + s.Invited.EmailField + " != '' AND " + s.Invited.EmailField +
+		" = (SELECT LOWER(TRIM(email)) FROM users WHERE id = {:scopeUser}))"
+	return "((" + member + ") OR " + invited + ")"
+}
+
+func (s MemberScope) memberClause() string {
+	member := "c." + s.RecordField + " IN (SELECT " + s.MemberField +
+		" FROM " + s.Table + " WHERE " + s.UserField + " = {:scopeUser}"
+	out := member + ")"
+	if s.Private == nil {
+		return out
+	}
+
+	// Identifiers come from config (trusted); the marker value and the roles
+	// are bound.
+	allowed := []string{"c." + s.Private.Field + " != {:scopePrivate}"}
+	if s.Private.OwnerField != "" {
+		allowed = append(allowed, "c."+s.Private.OwnerField+" = {:scopeUser}")
+	}
+	if len(s.Private.Roles) > 0 {
+		placeholders := make([]string, len(s.Private.Roles))
+		for i := range s.Private.Roles {
+			placeholders[i] = "{:scopeRole" + strconv.Itoa(i) + "}"
+		}
+		allowed = append(allowed, member+" AND "+s.Private.RoleField+
+			" IN ("+strings.Join(placeholders, ", ")+"))")
+	}
+	return out + " AND (" + strings.Join(allowed, " OR ") + ")"
 }
 
 func (s MemberScope) params(userID string) map[string]any {
-	return map[string]any{"scopeUser": userID}
+	out := map[string]any{"scopeUser": userID}
+	if s.Private != nil {
+		out["scopePrivate"] = s.Private.Value
+		for i, role := range s.Private.Roles {
+			out["scopeRole"+strconv.Itoa(i)] = role
+		}
+	}
+	return out
 }

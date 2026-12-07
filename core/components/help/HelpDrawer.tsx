@@ -117,8 +117,8 @@ function DrawerBodyContent({ mode, topicId, topic, pkgSlug }: BodyProps) {
     if (topicId) {
         return (
             <Text className="text-sm text-muted-foreground">
-                That topic covers a setting your hosting provider manages, so it does not apply to
-                this deployment.
+                That topic covers a setting your provider manages, so it does not apply to this
+                deployment.
             </Text>
         )
     }

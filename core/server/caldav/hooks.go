@@ -2,8 +2,10 @@ package caldav
 
 import (
 	"fmt"
+	"net/http"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"github.com/emersion/go-webdav"
 )
 
 // The opt-in TS hook points.
@@ -195,8 +197,9 @@ func (b *Backend) hookFilterList(userID, calendarID string, records []*core.Reco
 	return kept, nil
 }
 
-// rejected wraps a TS veto so the CalDAV layer surfaces it as a refusal rather
-// than an internal error, preserving the handler's message.
+// rejected wraps a TS veto so the CalDAV layer sends it as a 403 refusal
+// rather than a 500, preserving the handler's message. The hooks run only on
+// resources the caller can already read, so a 403 discloses nothing.
 func rejected(err error) error {
-	return fmt.Errorf("rejected by hook: %w", err)
+	return webdav.NewHTTPError(http.StatusForbidden, fmt.Errorf("rejected by hook: %w", err))
 }

@@ -15,6 +15,24 @@ export interface ReportPanelDecl {
     component: string
 }
 
+/**
+ * A server notification type a package sends, and the label of the switch
+ * that mutes it (manifest `notificationTypes`). `type` is the exact `Type`
+ * string of the server's notify.NotifyUser call.
+ */
+export interface NotificationTypeDecl {
+    type: string
+    label: string
+    /**
+     * Optional module path under the package's `tinycld/<slug>/` (resolved
+     * through its exports map) whose default export is a component shown
+     * under this type's switch while the type is on, for settings that refine
+     * it (how often to send, say). It takes no props and stores its own
+     * preferences.
+     */
+    settings?: string
+}
+
 export interface PackageManifest {
     name: string
     slug: string
@@ -72,7 +90,7 @@ export interface PackageManifest {
     /**
      * Per-user panels: things a member does for their own account (import
      * their own data, connect their own integrations). Listed in the Account
-     * group of Settings, at `/settings/account/<pkgSlug>/<slug>`, and open to
+     * group of Settings, at `/a/settings/account/<pkgSlug>/<slug>`, and open to
      * every role. Same shape and lazy-component resolution as `settings`.
      */
     accountSettings?: {
@@ -250,6 +268,15 @@ export interface PackageManifest {
     notifications?: {
         events: string
     }
+
+    /**
+     * The server notification types this package sends (the `Type` it passes
+     * to notify.NotifyUser), each with the label of its switch. Settings →
+     * Notifications shows one switch per type under the package's nav label,
+     * and the server skips a type the user turned off. Core never lists a
+     * package's types itself. Pure data; carried into the generated config.
+     */
+    notificationTypes?: NotificationTypeDecl[]
 
     /**
      * Form hosts: `hosts` is a package-exports subpath to a pure-data module

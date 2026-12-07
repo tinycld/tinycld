@@ -63,6 +63,13 @@ func TestFailureNoticeOncePerRulePerDay(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("one notice for the admin, got %d", n)
 	}
+	notice, err := f.app.FindFirstRecordByFilter("notifications", "type = 'core.web_form.delivery_failed'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "/a/settings/forms/" + sub.GetString("form"); notice.GetString("url") != want {
+		t.Errorf("notification url = %q, want %q", notice.GetString("url"), want)
+	}
 }
 
 func autoReplyRule(t *testing.T, f *fixture, enabled bool) (*core.Record, error) {

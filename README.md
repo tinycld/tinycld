@@ -247,6 +247,8 @@ Per-member checks run via the `tinycld-pkg` CLI (`@tinycld/package-scripts`): fr
 member dir, `pnpm exec tinycld-pkg check` runs biome, then tsc, then vitest for just that member,
 and, for a member with e2e specs, a load check of the specs (`playwright test --list`);
 `tinycld-pkg check --all` runs every member (the `tinycld` shell, core, and each feature sibling).
+The shell's run already lints core and runs core's unit tests, so under `check --all` core runs
+only its standalone typecheck, and `test --all` leaves core's tests to the shell's run.
 
 ## Code style
 

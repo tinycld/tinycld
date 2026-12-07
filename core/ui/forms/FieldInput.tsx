@@ -1,3 +1,4 @@
+import { choiceA11y } from '@tinycld/core/lib/a11y-state'
 import type { FormField, SelectOption } from '@tinycld/core/lib/forms/definition'
 import { resolveFragment } from '@tinycld/core/lib/forms/host'
 import type {
@@ -100,8 +101,7 @@ function CheckboxRow({
         <Pressable
             onPress={() => onToggle(option.value)}
             disabled={disabled}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: isChecked, disabled }}
+            {...choiceA11y('checkbox', isChecked, disabled)}
             className="flex-row items-center py-1"
         >
             <Icon size={18} color={fg} />

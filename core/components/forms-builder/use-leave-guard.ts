@@ -1,5 +1,5 @@
 import { log } from '@tinycld/core/lib/logger'
-import { useUrl } from '@tinycld/core/lib/use-url'
+import { useReadCommittedUrl, useUrl } from '@tinycld/core/lib/use-url'
 import { useFocusEffect, useNavigation } from 'expo-router'
 import { type NavigationAction, usePreventRemove } from 'expo-router/react-navigation'
 import {
@@ -402,7 +402,11 @@ function passInAppMove() {
 function useBrowserHistoryGuard(isDirty: boolean, setHeld: Dispatch<SetStateAction<Held | null>>) {
     const navigation = useNavigation()
     // The URL's path while the screen is focused, the one its entry shows.
+    // The effect reads the committed one: a screen mounts as part of the
+    // navigation to it, and its first render still answers the previous
+    // screen's path, whose entry the guard would then take for its own.
     const { pathname } = useUrl()
+    const readCommittedUrl = useReadCommittedUrl()
     // The screen's entry, kept for its life: when a covering screen goes back
     // in-app, the screen re-arms before the browser history follows.
     const entryKey = useRef<string | null>(null)
@@ -412,7 +416,7 @@ function useBrowserHistoryGuard(isDirty: boolean, setHeld: Dispatch<SetStateActi
         const api = navigationApi()
         if (!api) return
         const guard: ArmedGuard = {
-            pathname,
+            pathname: readCommittedUrl()?.pathname ?? pathname,
             entryKey,
             entryDropped,
             isFocused: () => navigation.isFocused(),
@@ -421,5 +425,5 @@ function useBrowserHistoryGuard(isDirty: boolean, setHeld: Dispatch<SetStateActi
         }
         arm(guard, api)
         return () => disarm(guard, api)
-    }, [isDirty, navigation, pathname, setHeld])
+    }, [isDirty, navigation, pathname, readCommittedUrl, setHeld])
 }

@@ -38,6 +38,7 @@ func CheckSources(app core.App) error {
 		var problems []string
 		problems = append(problems, checkSource(app, sources[key])...)
 		problems = append(problems, checkSameCurrency(sources[key])...)
+		problems = append(problems, checkMasked(app, sources[key])...)
 		if len(problems) > 0 {
 			refused[key] = strings.Join(problems, "; ")
 		}

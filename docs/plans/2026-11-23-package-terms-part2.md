@@ -17,7 +17,7 @@
 - Repo: `/Users/nas/tmp/tinycld/books-reports/tinycld`, branch `books/p0c-package-terms`. All paths below are relative to it. Commands run from the repo root unless a step says otherwise.
 - **The gate is in the client only (the human, 2026-11-23).** Add no collection rule, no Go hook, no `pkgaccess` call and no route check that reads terms state. This part changes no Go file and no migration.
 - Core names no package. Unit tests use fictional packages (`acme`, `gizmos`, `zoo`, `alpha`, `beta`). E2E uses the stub package `termsstub`, which a script under `tests/scripts/` writes; no file under `core/`, `app/`, `scripts/` or `server/` names it.
-- Do not write the words "hosting", "saas", "tenant" or "router" (as a product) in code or comments.
+- Follow the product-isolation rule in the workspace CLAUDE.md in code and comments.
 - Data goes through pbtsdb: `useStore`, `useLiveQuery`, `useMutation` from `@tinycld/core/lib/mutations`. No raw PocketBase call in a component or hook. In e2e a raw superuser write is allowed only for the fixtures the spec headers name (rulings 12 and 30).
 - No `useEffect` + `setState` to sync data. No complex logic in JSX; a part that can be hidden takes `isVisible` and returns `null`. No raw hex colors. No `console.*`. No `any`. No biome-ignore.
 - Web and native: every component here uses React Native primitives and core UI components only. `SearchPalette.web.tsx` is web-only today and stays so; native has no palette.

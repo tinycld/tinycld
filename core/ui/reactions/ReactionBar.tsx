@@ -1,3 +1,4 @@
+import { pressedA11y } from '@tinycld/core/lib/a11y-state'
 import { type ReactionGroup, reactionKey } from '@tinycld/core/lib/reactions/group'
 import { formatReactors } from '@tinycld/core/lib/reactions/names'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
@@ -138,7 +139,7 @@ function ReactionChip({
             {canReact ? (
                 <Pressable
                     accessibilityRole="button"
-                    accessibilityState={{ selected: isOwn }}
+                    {...pressedA11y(isOwn)}
                     accessibilityLabel={tooltip}
                     testID={testID}
                     onPress={onPress}

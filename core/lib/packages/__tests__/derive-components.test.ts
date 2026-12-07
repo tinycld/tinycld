@@ -3,6 +3,7 @@ import { CORE_SLOT_TARGET } from '@tinycld/core/lib/setup/core-slots'
 import { describe, expect, it } from 'vitest'
 import {
     deriveAccountSettings,
+    deriveNotificationSettings,
     deriveProviders,
     deriveSettings,
     deriveSidebarContributions,
@@ -15,6 +16,22 @@ const P = () => null
 const C1 = () => null
 const C2 = () => null
 const C3 = () => null
+
+describe('deriveNotificationSettings', () => {
+    // A package hangs extra settings under one of its notification types
+    // (manifest notificationTypes[].settings); core renders them by type and
+    // never names the package's type or setting.
+    it('maps notification type -> its settings component', () => {
+        const r = deriveNotificationSettings([
+            {
+                manifest: { slug: 'gizmos' },
+                notificationSettings: [{ type: 'gizmo_done', Component: C1 }],
+            },
+            { manifest: { slug: 'widgets' } },
+        ])
+        expect(r).toEqual({ gizmo_done: C1 })
+    })
+})
 
 describe('derive-components', () => {
     it('maps slug -> sidebar (null when absent)', () => {

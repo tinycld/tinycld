@@ -58,6 +58,9 @@ export interface PackageManifest {
     // User-facing notification events: exports subpath to the package's
     // pure-data PackageNotifyEvents module. See core/lib/packages/types.ts.
     notifications?: { events: string }
+    // Server notification types the package sends, with their switch labels
+    // in Settings → Notifications. See core/lib/packages/types.ts.
+    notificationTypes?: { type: string; label: string; settings?: string }[]
     forms?: { hosts: string; ui: string }
     // How core's relation pickers name a record of this package's collections.
     // Validated by describe-packages.ts. See core/lib/packages/types.ts.

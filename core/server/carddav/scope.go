@@ -7,8 +7,7 @@ import (
 // OrgScope resolves which address books a user sees and, per request, the owner
 // id + book path an object operation is scoped to.
 //
-// Single-org deployment: the process IS one org (whether the standalone app or
-// an org's own process on a managed deployment). A user sees exactly one book,
+// Single-org deployment: the process IS one org. A user sees exactly one book,
 // and its objects are the ones they own. Contact records now reference the `users` collection directly (the
 // former `user_org` junction is gone), so the owner id IS the authenticated
 // user's id — no membership lookup, no org slug in paths.
@@ -33,13 +32,16 @@ type Book struct {
 // objects are filtered to the authenticated user (the owner field now holds a
 // users id). No org slug appears in paths.
 type singleOrgScope struct {
+	// prefix is the mount the request came in on (the Source's Prefix or one
+	// of its Aliases), so book paths stay under it.
+	prefix string
 	// bookSegment is the fixed path segment for the sole book (e.g. "default").
 	bookSegment string
 }
 
 func (s singleOrgScope) book() Book {
 	return Book{
-		Path:        carddavPrefix + "/u/ab/" + s.bookSegment + "/",
+		Path:        s.prefix + "/u/ab/" + s.bookSegment + "/",
 		Name:        "Contacts",
 		Description: "Contacts",
 	}

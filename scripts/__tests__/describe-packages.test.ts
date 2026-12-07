@@ -172,6 +172,41 @@ describe('manifestToConfigPkg', () => {
         expect(pkg.manifest.terms).toEqual({ file: 'TERMS.md', version: '1' })
     })
 
+    // Settings → Notifications renders one switch per declared type, from the
+    // generated manifest; core lists no package's types itself.
+    it('passes manifest.notificationTypes through on the manifest', () => {
+        const pkg = manifestToConfigPkg('@acme/gizmos', {
+            name: 'Gizmos',
+            slug: 'gizmos',
+            version: '0.1.0',
+            description: 'd',
+            notificationTypes: [{ type: 'gizmo_done', label: 'Gizmos finished' }],
+        })
+        expect(pkg.manifest.notificationTypes).toEqual([
+            { type: 'gizmo_done', label: 'Gizmos finished' },
+        ])
+    })
+
+    it('lists the settings components of notification types', () => {
+        const pkg = manifestToConfigPkg('@acme/gizmos', {
+            name: 'Gizmos',
+            slug: 'gizmos',
+            version: '0.1.0',
+            description: 'd',
+            notificationTypes: [
+                {
+                    type: 'gizmo_done',
+                    label: 'Gizmos finished',
+                    settings: 'settings/GizmoBatching',
+                },
+                { type: 'gizmo_due', label: 'Gizmos due' },
+            ],
+        })
+        expect(pkg.notificationSettings).toEqual([
+            { type: 'gizmo_done', component: 'settings/GizmoBatching' },
+        ])
+    })
+
     it('leaves the manifest without terms when none are declared', () => {
         const pkg = manifestToConfigPkg('@acme/gizmos', {
             name: 'Gizmos',
@@ -217,6 +252,7 @@ const everyField: Required<PackageManifest> = {
     search: { adapter: 'search-adapter' },
     automation: { definitions: 'automation' },
     notifications: { events: 'notify-events' },
+    notificationTypes: [{ type: 'gizmo_done', label: 'Gizmos finished' }],
     forms: { hosts: 'form-hosts', ui: 'form-ui' },
     recordLabels: { gizmo_tags: { format: '{name}' } },
     eventSources: [{ target: 'gadgets', id: 'due', label: 'Due', module: 'source' }],

@@ -42,6 +42,12 @@ export interface PackageSettingsPanel {
     label: string
     Component: ComponentType | LazyExoticComponent<ComponentType>
 }
+// A component a package shows under one of its notification types' switch in
+// Settings → Notifications (manifest notificationTypes[].settings).
+export interface PackageNotificationSetting {
+    type: string
+    Component: ComponentType | LazyExoticComponent<ComponentType>
+}
 // System-wide settings panel (the /admin Settings section). Same shape as a
 // per-org settings panel but rendered system-scoped, not per org.
 export interface PackageSystemSettingsPanel {
@@ -148,6 +154,7 @@ export interface PackageEntry<S extends SchemaDeclaration, R> {
     settings?: PackageSettingsPanel[]
     accountSettings?: PackageSettingsPanel[]
     systemSettings?: PackageSystemSettingsPanel[]
+    notificationSettings?: PackageNotificationSetting[]
     sidebarContributions?: SidebarContribution[]
     search?: {
         label?: string
@@ -181,6 +188,7 @@ export function definePackageEntry<S extends SchemaDeclaration>() {
         settings?: PackageEntry<S, R>['settings']
         accountSettings?: PackageEntry<S, R>['accountSettings']
         systemSettings?: PackageEntry<S, R>['systemSettings']
+        notificationSettings?: PackageEntry<S, R>['notificationSettings']
         sidebarContributions?: PackageEntry<S, R>['sidebarContributions']
         search?: PackageEntry<S, R>['search']
         eventSources?: PackageEntry<S, R>['eventSources']

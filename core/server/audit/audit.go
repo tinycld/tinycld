@@ -48,6 +48,29 @@ type CollectionConfig struct {
 	// shows RedactedValue. The resource label is not redacted, so ExtractLabel
 	// must not read a listed field.
 	Redact []string
+
+	// RedactRecord, when set, returns more fields to redact for one record:
+	// for a value that is sensitive only on some records (a field the owning
+	// package masks per record, say). An update is redacted by the fields
+	// it returns for the record before OR after the change, so neither side
+	// of a change that makes a record sensitive stays readable. Like Redact,
+	// it does not touch the label.
+	RedactRecord func(record *core.Record) []string
+}
+
+// redactFor returns the fields to redact for a change between the given
+// records (nil entries are skipped).
+func (c *CollectionConfig) redactFor(records ...*core.Record) []string {
+	out := append([]string(nil), c.Redact...)
+	if c.RedactRecord == nil {
+		return out
+	}
+	for _, record := range records {
+		if record != nil {
+			out = append(out, c.RedactRecord(record)...)
+		}
+	}
+	return out
 }
 
 // RedactedValue is the one marker for every redacted value, so a reader of
@@ -94,7 +117,6 @@ func bindCollection(app core.App, collectionName string, config *CollectionConfi
 	if extractLabel == nil {
 		extractLabel = DefaultLabelExtractor
 	}
-	redact := config.Redact
 
 	// Bind the runner to the app's terminate now, while the app is still
 	// starting: a runner first made after the terminate would never be
@@ -122,14 +144,14 @@ func bindCollection(app core.App, collectionName string, config *CollectionConfi
 		record, info := e.Record, requestInfoOf(e.RequestEvent)
 		afterCommit(e.App, func() {
 			logWhenWritable(app, collectionName, record.Id, func() {
-				logUpdate(app, record, original, info, collectionName, extractLabel, redact)
+				logUpdate(app, record, original, info, collectionName, extractLabel, config.redactFor(original, record))
 			})
 		})
 		return nil
 	})
 
 	app.OnRecordDeleteRequest(collectionName).BindFunc(func(e *core.RecordRequestEvent) error {
-		snapshot := BuildSnapshot(e.Record, redact...)
+		snapshot := BuildSnapshot(e.Record, config.redactFor(e.Record)...)
 		recordID := e.Record.Id
 		label := extractLabel(e.Record)
 		if err := e.Next(); err != nil {

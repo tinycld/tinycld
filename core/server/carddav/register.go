@@ -15,71 +15,53 @@ import (
 
 const basicRealm = "TinyCld CardDAV"
 
-// Register mounts the CardDAV routes on serve for the single-org app, backed by
-// the given sources. Uses singleOrgScope: the process is one org, each user sees
-// one book of the contacts they own. A no-op when no sources are registered. Core
-// already installs the CORS bypass for these paths, so this only adds the
-// protocol handler + Basic-Auth challenge + .well-known redirect.
-// carddavPrefix is where the CardDAV tree mounts: /contacts, the path someone
-// types when adding the account by hand. Clients that auto-discover reach it
-// through /.well-known/carddav (RFC 6764 fixes THAT path, not this one), which
-// redirects here.
-//
-// Fixed rather than per-source — nothing has needed it to vary — but it still
-// goes through davprefix so another package cannot claim it.
-const carddavPrefix = "/contacts"
-
 // wellKnownCardDAV is the RFC 6764 discovery alias. Clients probe this exact
-// path, so it is fixed no matter where the tree mounts.
+// path, so it is fixed no matter where the tree mounts. It redirects to the
+// first source's Prefix.
 const wellKnownCardDAV = "/.well-known/carddav"
 
-// Errors when the prefix is already claimed by another package — see
-// davprefix. CardDAV's prefix is fixed (see carddavPrefix), so it claims to
-// keep anything else from mounting there, not because it could vary.
+// Register mounts the CardDAV routes on serve for the single-org app, backed by
+// the given sources. Each source mounts at its Prefix and at each of its
+// Aliases, every mount a full protocol tree with hrefs under itself. Uses
+// singleOrgScope: the process is one org, each user sees one book of the
+// contacts they own. A no-op when no sources are registered. Core already
+// installs the CORS bypass for claimed prefixes, so this only adds the
+// protocol handler + Basic-Auth challenge + .well-known redirect.
+//
+// Errors when a prefix is unusable or already claimed by another package — see
+// davprefix. Failing here names the packages involved, instead of leaving a
+// mount that shadows the REST API or panics the ServeMux at boot.
 func Register(app *pocketbase.PocketBase, sources []Source) error {
 	if len(sources) == 0 {
 		return nil
 	}
 
-	if err := davprefix.ForApp(app).Claim(sources[0].Slug, carddavPrefix); err != nil {
-		return err
+	prefixes := davprefix.ForApp(app)
+	var mounts []Source
+	for _, src := range sources {
+		for _, mount := range src.mounts() {
+			if err := prefixes.Claim(mount.Slug, mount.Prefix); err != nil {
+				return err
+			}
+			mounts = append(mounts, mount)
+		}
 	}
 
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
-		backend := &Backend{app: app, sources: sources, scope: singleOrgScope{bookSegment: "default"}}
-		handler := carddav.Handler{Backend: backend, Prefix: carddavPrefix}
-
-		serve := func(re *core.RequestEvent) error {
-			if _, _, ok := re.Request.BasicAuth(); !ok {
-				davauth.Challenge(re.Response, basicRealm)
+		for _, mount := range mounts {
+			serve := authenticated(app, newHandler(app, mount))
+			route := func(re *core.RequestEvent) error {
+				serve(re.Response, re.Request)
 				return nil
 			}
-			if davauth.TooManyFailures(app, re.Request) {
-				http.Error(re.Response, "Too many failed attempts", http.StatusTooManyRequests)
-				return nil
-			}
-			// Authenticate at the route, like CalDAV and WebDAV. Left to the
-			// backend, a bad credential surfaces as a bare error that go-webdav
-			// turns into a 500 with no WWW-Authenticate — clients read that as
-			// a server fault and never re-prompt. The request cache also means
-			// one bcrypt verification per request, not per backend call (a
-			// single PROPFIND drives several).
-			r := davauth.WithRequestCache(re.Request)
-			if _, err := davauth.Authenticate(app, r); err != nil {
-				davauth.NoteFailure(app, r)
-				davauth.Challenge(re.Response, basicRealm)
-				return nil
-			}
-			davauth.NoteSuccess(app, r)
-			ctx := context.WithValue(r.Context(), httpRequestKey, r)
-			handler.ServeHTTP(re.Response, r.WithContext(ctx))
-			return nil
+			e.Router.Any(mount.Prefix+"/{path...}", route)
+			e.Router.Any(mount.Prefix, route)
 		}
 
-		e.Router.Any(carddavPrefix+"/{path...}", serve)
-		e.Router.Any(carddavPrefix, serve)
+		// Once, not per source: the router would bind the same route twice.
+		wellKnownTarget := sources[0].Prefix + "/"
 		e.Router.Any(wellKnownCardDAV, func(re *core.RequestEvent) error {
-			http.Redirect(re.Response, re.Request, carddavPrefix+"/", http.StatusMovedPermanently)
+			http.Redirect(re.Response, re.Request, wellKnownTarget, http.StatusMovedPermanently)
 			return nil
 		})
 
@@ -91,30 +73,50 @@ func Register(app *pocketbase.PocketBase, sources []Source) error {
 
 // HandlerFor builds a standalone CardDAV http.Handler for ONE org, backed by that
 // org's app, using singleOrgScope (the whole DB is the org — the one-org-per-
-// process model). The returned handler covers carddavPrefix, carddavPrefix/*
-// (the fixed mount path defined above), and /.well-known/carddav, applying the
-// Basic-Auth challenge itself. Returns nil
-// when no sources are given (nothing to serve).
+// process model). The returned handler covers each source's Prefix and Aliases
+// (and every path under them) and /.well-known/carddav, applying the
+// Basic-Auth challenge itself. Returns nil when no sources are given (nothing
+// to serve).
 //
 // The app is taken as core.App — the minimal interface the backend actually
 // needs (record Save/Delete/find are all core.App methods). That lets any host
 // drive it without holding a concrete *pocketbase.PocketBase.
-//
-// Under per-org process isolation this runs INSIDE the org's own process,
-// which mounts these routes on its own router from the sources it is given. The reverse proxy in front has no org app
-// object to compose against — it only forwards to the org's socket.
 func HandlerFor(app core.App, sources []Source) http.Handler {
 	if len(sources) == 0 {
 		return nil
 	}
-	backend := &Backend{app: app, sources: sources, scope: singleOrgScope{bookSegment: "default"}}
-	dav := carddav.Handler{Backend: backend, Prefix: carddavPrefix}
 
 	mux := http.NewServeMux()
+	for _, src := range sources {
+		for _, mount := range src.mounts() {
+			serve := authenticated(app, newHandler(app, mount))
+			mux.HandleFunc(mount.Prefix, serve)
+			mux.HandleFunc(mount.Prefix+"/", serve)
+		}
+	}
+
+	// Once, not per source: http.ServeMux panics on a duplicate pattern.
+	wellKnownTarget := sources[0].Prefix + "/"
 	mux.HandleFunc(wellKnownCardDAV, func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, carddavPrefix+"/", http.StatusMovedPermanently)
+		http.Redirect(w, r, wellKnownTarget, http.StatusMovedPermanently)
 	})
-	serve := func(w http.ResponseWriter, r *http.Request) {
+	return mux
+}
+
+// newHandler is the protocol handler for one mount of a source.
+func newHandler(app core.App, mount Source) http.Handler {
+	return &carddav.Handler{Backend: newBackend(app, mount), Prefix: mount.Prefix}
+}
+
+// authenticated wraps a mount's handler with the Basic-Auth gate.
+//
+// Authenticate at the route, like CalDAV and WebDAV. Left to the backend, a
+// bad credential surfaces as a bare error that go-webdav turns into a 500 with
+// no WWW-Authenticate — clients read that as a server fault and never
+// re-prompt. The request cache also means one bcrypt verification per
+// request, not per backend call (a single PROPFIND drives several).
+func authenticated(app core.App, handler http.Handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		if _, _, ok := r.BasicAuth(); !ok {
 			davauth.Challenge(w, basicRealm)
 			return
@@ -123,9 +125,6 @@ func HandlerFor(app core.App, sources []Source) http.Handler {
 			http.Error(w, "Too many failed attempts", http.StatusTooManyRequests)
 			return
 		}
-		// See Register: authenticate at the route so a bad credential is a 401
-		// with a challenge, not a backend error go-webdav reports as 500; the
-		// cache keeps it to one verification per request.
 		r = davauth.WithRequestCache(r)
 		if _, err := davauth.Authenticate(app, r); err != nil {
 			davauth.NoteFailure(app, r)
@@ -134,22 +133,38 @@ func HandlerFor(app core.App, sources []Source) http.Handler {
 		}
 		davauth.NoteSuccess(app, r)
 		ctx := context.WithValue(r.Context(), httpRequestKey, r)
-		dav.ServeHTTP(w, r.WithContext(ctx))
+		handler.ServeHTTP(w, r.WithContext(ctx))
 	}
-	mux.HandleFunc(carddavPrefix, serve)
-	mux.HandleFunc(carddavPrefix+"/", serve)
-	return mux
 }
 
-// Prefixes returns the URL path prefixes HandlerFor serves, so a composing router
-// can route them to the CardDAV handler and everything else to the stock mux.
-func Prefixes() []string {
-	return []string{carddavPrefix, wellKnownCardDAV}
+// Prefixes returns the URL path prefixes HandlerFor serves for the sources
+// (each Prefix and Alias, plus the discovery path), so a server that mounts
+// HandlerFor can send them to the CardDAV handler and everything else to its
+// own mux.
+func Prefixes(sources []Source) []string {
+	out := make([]string, 0, len(sources)+1)
+	if len(sources) > 0 {
+		out = append(out, wellKnownCardDAV)
+	}
+	for _, src := range sources {
+		for _, mount := range src.mounts() {
+			out = append(out, mount.Prefix)
+		}
+	}
+	return out
 }
 
-// HasPrefix reports whether reqPath belongs to the CardDAV handler.
-func HasPrefix(reqPath string) bool {
-	return reqPath == carddavPrefix ||
-		strings.HasPrefix(reqPath, carddavPrefix+"/") ||
-		reqPath == wellKnownCardDAV
+// HasPrefix reports whether reqPath belongs to one of the sources' handlers.
+func HasPrefix(sources []Source, reqPath string) bool {
+	if len(sources) > 0 && reqPath == wellKnownCardDAV {
+		return true
+	}
+	for _, src := range sources {
+		for _, mount := range src.mounts() {
+			if reqPath == mount.Prefix || strings.HasPrefix(reqPath, mount.Prefix+"/") {
+				return true
+			}
+		}
+	}
+	return false
 }

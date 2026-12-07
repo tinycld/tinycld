@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"golang.org/x/net/webdav"
@@ -649,8 +650,8 @@ func (fs *FileSystem) listChildren(ctx context.Context, parentID string, user *c
 	return fs.hookFilterList(ctx, user.Id, infos)
 }
 
-// rootName is the display name of the synthetic root directory: the mount
-// prefix without its leading slash.
+// rootName is the display name of the synthetic root directory: the last
+// segment of the mount prefix, so /dav/files shows as "files".
 func (fs *FileSystem) rootName() string {
-	return fs.src.Prefix[1:]
+	return path.Base(fs.src.Prefix)
 }

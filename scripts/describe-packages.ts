@@ -99,6 +99,9 @@ export function manifestToConfigPkg(packageName: string, manifest: PackageManife
             label: s.label,
             component: s.component,
         })),
+        notificationSettings: (manifest.notificationTypes ?? []).flatMap(t =>
+            t.settings ? [{ type: t.type, component: t.settings }] : []
+        ),
         systemSettings: (manifest.systemSettings ?? []).map(s => ({
             slug: s.slug,
             label: s.label,
@@ -140,6 +143,10 @@ export function manifestToConfigPkg(packageName: string, manifest: PackageManife
             ...(recordLabels ? { recordLabels } : {}),
             // The client closes a package that declares terms (static-registry).
             ...(manifest.terms ? { terms: manifest.terms } : {}),
+            // Settings → Notifications renders one switch per type.
+            ...(manifest.notificationTypes
+                ? { notificationTypes: manifest.notificationTypes }
+                : {}),
         },
     }
 }

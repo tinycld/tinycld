@@ -1,3 +1,4 @@
+import { selectedA11y } from '@tinycld/core/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { Pressable, View } from 'react-native'
 import { CATEGORY_ICONS, CATEGORY_LABELS } from './categories'
@@ -42,7 +43,7 @@ function CategoryButton({
         <Pressable
             onPress={onPress}
             accessibilityRole="tab"
-            accessibilityState={{ selected: isActive }}
+            {...selectedA11y(isActive)}
             accessibilityLabel={CATEGORY_LABELS[category] ?? category}
             testID={`emoji-category-${category}`}
             className={`h-7 w-7 items-center justify-center rounded web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring ${isActive ? 'bg-accent' : ''}`}

@@ -1,6 +1,6 @@
 # One-click deploy configs
 
-Configs for deploying TinyCld to managed hosting providers with a **persistent
+Configs for deploying TinyCld to cloud platforms with a **persistent
 volume** for the SQLite database. The user-facing page that surfaces these is
 [tinycld.org/deploy](https://tinycld.org/deploy); this directory holds the
 artifacts behind it.

@@ -1,4 +1,5 @@
 import { ResponsiveToolbar, type ToolbarItem } from '@tinycld/core/components/ResponsiveToolbar'
+import { pressedA11y } from '@tinycld/core/lib/a11y-state'
 import type { EditorCommands, EditorToolbarState } from '@tinycld/core/lib/editor/types'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { PromptDialog } from '@tinycld/core/ui/PromptDialog'
@@ -238,7 +239,7 @@ function FormatButton({
             onPress={onPress}
             accessibilityRole="button"
             accessibilityLabel={label}
-            accessibilityState={{ selected: isActive }}
+            {...pressedA11y(isActive)}
             {...FOCUS_GUARD}
         >
             <Icon size={16} color={isActive ? activeColor : iconColor} />

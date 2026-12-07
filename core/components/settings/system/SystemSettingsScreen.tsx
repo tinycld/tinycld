@@ -62,7 +62,7 @@ export function SystemSettingsScreen({
             <View className="flex-1 p-5 items-center justify-center bg-background">
                 <DocumentTitle pkg="Settings" title={title} />
                 <Text className="text-muted-foreground text-base text-center" testID={testID}>
-                    {title} is configured by your hosting provider.
+                    {title} is configured by your provider.
                 </Text>
                 <Pressable className="mt-3" onPress={() => openHelp('core:managed-settings')}>
                     <Text className="text-primary text-base">Why can't I change this?</Text>

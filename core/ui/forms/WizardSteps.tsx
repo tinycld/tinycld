@@ -1,3 +1,4 @@
+import { selectedA11y } from '@tinycld/core/lib/a11y-state'
 import type { FormPage } from '@tinycld/core/lib/forms/definition'
 import { Text, View } from 'react-native'
 
@@ -23,7 +24,7 @@ function Step({
     return (
         <Text
             className={`shrink min-w-0 text-xs mr-3 ${toneFor(isCurrent, isDone)}`}
-            accessibilityState={{ selected: isCurrent }}
+            {...selectedA11y(isCurrent)}
         >
             {isCurrent ? '● ' : '○ '}
             {page.title}

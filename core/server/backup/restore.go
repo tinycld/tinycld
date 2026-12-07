@@ -730,7 +730,7 @@ func announceRestore(ctx context.Context, app core.App, req RestoreRequest, row 
 			"Restoring from a backup failed: "+errMsg, "restore.failed"
 	}
 	if _, err := notify.AdministratorsContext(ctx, app, notify.NotifyParams{
-		Type: typ, Package: "core", Title: title, Body: body, URL: "/settings/backups",
+		Type: typ, Package: "core", Title: title, Body: body, URL: backupsURL,
 	}); err != nil {
 		log.Warn("could not notify administrators about a restore", "err", err)
 	}

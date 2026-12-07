@@ -60,18 +60,26 @@ func RecordToVCard(record *core.Record, m VCardMap) vcard.Card {
 }
 
 // ApplyVCardToRecord writes a vCard's values onto a record using the field map.
-// N is preferred for the name; FN is split as a fallback. Simple properties set
-// their mapped record field when present.
+// N is preferred for the name; FN is split as a fallback when N is absent or
+// has no given and no family part. Simple properties set their mapped record
+// field when present.
 //
 // Exported alongside RecordToVCard so file import shares the CardDAV parse
-// path. Note it only SETS mapped fields — it never clears one the card omits,
-// so applying a partial card to an existing record leaves the rest intact.
+// path. Note it only SETS mapped fields — it never clears one the card omits
+// or leaves empty, so applying a partial card to an existing record leaves the
+// rest intact. The N parts follow the same rule: N:;John;;; sets the given
+// name and keeps the stored family name. This applies to a CardDAV PUT too,
+// so a client cannot clear a field by sending it empty.
 func ApplyVCardToRecord(card vcard.Card, record *core.Record, m VCardMap) {
-	if n := card.Name(); n != nil {
-		record.Set(m.Name.Given, n.GivenName)
-		record.Set(m.Name.Family, n.FamilyName)
-	} else if fn := card.FormattedNames(); len(fn) > 0 {
-		parts := strings.SplitN(fn[0].Value, " ", 2)
+	if n := card.Name(); n != nil && (n.GivenName != "" || n.FamilyName != "") {
+		if n.GivenName != "" {
+			record.Set(m.Name.Given, n.GivenName)
+		}
+		if n.FamilyName != "" {
+			record.Set(m.Name.Family, n.FamilyName)
+		}
+	} else if fn := card.FormattedNames(); len(fn) > 0 && strings.TrimSpace(fn[0].Value) != "" {
+		parts := strings.SplitN(strings.TrimSpace(fn[0].Value), " ", 2)
 		record.Set(m.Name.Given, parts[0])
 		if len(parts) > 1 {
 			record.Set(m.Name.Family, parts[1])

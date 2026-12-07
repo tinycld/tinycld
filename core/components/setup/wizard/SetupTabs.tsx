@@ -1,3 +1,4 @@
+import { selectedA11y } from '@tinycld/core/lib/a11y-state'
 import { Pressable, Text, View } from 'react-native'
 
 export interface SetupTab<V extends string> {
@@ -37,7 +38,7 @@ export function SetupTabs<V extends string>({
                 key={tab.value}
                 testID={testID ? `${testID}-${tab.value}` : undefined}
                 accessibilityRole="tab"
-                accessibilityState={{ selected: state === 'selected' }}
+                {...selectedA11y(state === 'selected')}
                 onPress={() => onChange(tab.value)}
                 className={TAB_CLASS[state]}
             >

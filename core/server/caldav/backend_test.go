@@ -20,8 +20,10 @@ import (
 // checks membership" but "the shipped rule is what decides", including the
 // viewer/editor split the old requireEditorRole enforced by hand.
 //
-// Every deny case asserts a not-found sentinel rather than a permission error:
-// a 403 on another user's calendar path would confirm that path exists.
+// A deny on something the caller cannot read asserts a not-found sentinel
+// rather than a permission error: a 403 on another user's calendar path would
+// confirm that path exists. A refused write on something the caller can read
+// is a 403 (write_authz_test.go).
 
 // testSource is the field mapping the calendar package ships.
 var testSource = Source{
@@ -29,8 +31,18 @@ var testSource = Source{
 	Prefix:             "/caldav",
 	CalendarCollection: "calendar_calendars",
 	EventCollection:    "calendar_events",
-	Calendar:           CalendarMap{Name: "name", Description: "description"},
-	Event:              testEventMap,
+	Calendar: CalendarMap{
+		Name:        "name",
+		Description: "description",
+		Color:       "color",
+		MemberColor: &MemberColorMap{
+			Collection: "calendar_members",
+			Calendar:   "calendar",
+			User:       "user",
+			Color:      "color",
+		},
+	},
+	Event: testEventMap,
 }
 
 // authzEnv is a live app with the calendar schema, its shipped rules, three
@@ -88,6 +100,7 @@ func setupAuthzEnv(t *testing.T) *authzEnv {
 	calendars.Fields.Add(
 		&core.TextField{Name: "name", Required: true},
 		&core.TextField{Name: "description"},
+		&core.TextField{Name: "color"},
 	)
 	if err := app.Save(calendars); err != nil {
 		t.Fatalf("save calendar_calendars: %v", err)
@@ -99,6 +112,7 @@ func setupAuthzEnv(t *testing.T) *authzEnv {
 		&core.RelationField{Name: "calendar", Required: true, CollectionId: calendars.Id, MaxSelect: 1},
 		&core.RelationField{Name: "user", Required: true, CollectionId: users.Id, MaxSelect: 1},
 		&core.SelectField{Name: "role", Required: true, Values: []string{"owner", "editor", "viewer"}, MaxSelect: 1},
+		&core.TextField{Name: "color"},
 	)
 	if err := app.Save(members); err != nil {
 		t.Fatalf("save calendar_members: %v", err)
@@ -150,6 +164,7 @@ func setupAuthzEnv(t *testing.T) *authzEnv {
 
 	calendar := core.NewRecord(calendars)
 	calendar.Set("name", "Team")
+	calendar.Set("color", "#3b82f6")
 	if err := app.Save(calendar); err != nil {
 		t.Fatalf("save calendar: %v", err)
 	}

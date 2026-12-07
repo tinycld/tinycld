@@ -1,3 +1,4 @@
+import { selectedA11y } from '@tinycld/core/lib/a11y-state'
 import type { WizardSummary } from '@tinycld/core/lib/setup/wizard-logic'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { Check, Minus } from 'lucide-react-native'
@@ -69,7 +70,7 @@ function StepItem({
         return (
             <View
                 accessibilityLabel={`${label}: ${phase}`}
-                accessibilityState={{ selected: phase === 'current' }}
+                {...selectedA11y(phase === 'current')}
                 className="flex-row items-center gap-2"
             >
                 {body}

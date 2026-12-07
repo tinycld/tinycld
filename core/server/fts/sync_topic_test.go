@@ -57,9 +57,9 @@ func TestRegisterSyncMapsTheIndexToItsCollection(t *testing.T) {
 	}
 }
 
-func TestRegisterMapsEachConfigsIndex(t *testing.T) {
+func TestRegisterSyncRegistersTheVirtualTable(t *testing.T) {
 	app := newZooIndexApp(t)
-	Register(app, []Config{zooAnimalsIndex})
+	RegisterSync(app, zooAnimalsIndex)
 	want := map[string][]string{"fts_zoo_animals": {"zoo_animals"}}
 	if got := changesignal.RegisteredVirtualTables(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("RegisteredVirtualTables = %v, want %v", got, want)

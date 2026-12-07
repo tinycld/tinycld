@@ -255,15 +255,6 @@ func CreateOwnerAccountWithHash(app core.App, email, name, username, passwordHas
 	return operator, nil
 }
 
-// Exported as CreateOwnerAccount for callers outside the setup wizard — a
-// hosted org is provisioned by a router, which has no wizard to run (that
-// route is bound only in the host composition) and would otherwise leave the
-// org with zero users. Both paths must mint the SAME shape of account, so
-// they share this one implementation rather than each assembling the record.
-func CreateOwnerAccount(app core.App, email, password string) (*core.Record, error) {
-	return createOwnerOperator(app, email, "", "", password)
-}
-
 // createOwnerOperator creates the first operator as a regular `users` record
 // with role=owner. Returns the users record so the caller can mint its auth
 // token. This runs in the app's Go context, which bypasses record rules, so

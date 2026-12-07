@@ -1,7 +1,7 @@
 import { and, eq } from '@tanstack/db'
 import { useAuth } from '@tinycld/core/lib/auth'
 import { captureException, errorToString } from '@tinycld/core/lib/errors'
-import { mutation, useMutation } from '@tinycld/core/lib/mutations'
+import { mutation, useMutation, useStagedMutation } from '@tinycld/core/lib/mutations'
 import { notify } from '@tinycld/core/lib/notify/dispatcher'
 import { useStore } from '@tinycld/core/lib/pocketbase'
 import { useMyLiveQuery } from '@tinycld/core/lib/use-my-live-query'
@@ -10,6 +10,8 @@ import { newRecordId } from 'pbtsdb/core'
 const REQUIRED_REFERENCE = /required (relation )?reference/i
 const LABEL_IN_USE_MESSAGE =
     'This label is used by AI classification. Remove it from the AI classification labels first.'
+
+type AssignmentTarget = { labelId: string; recordId: string; collection: string }
 
 export function useLabelMutations() {
     const [labelsCollection, assignmentsCollection] = useStore('labels', 'label_assignments')
@@ -84,42 +86,35 @@ export function useLabelMutations() {
         },
     })
 
-    const assignLabel = useMutation({
-        mutationFn: mutation(function* ({
-            labelId,
-            recordId,
-            collection,
-        }: {
-            labelId: string
-            recordId: string
-            collection: string
-        }) {
-            yield assignmentsCollection.insert({
+    // Assign and unassign share one scope, so their requests reach the server
+    // in the order the user made them. Without it, removing a label right
+    // after adding it sent the DELETE while the create was still in flight:
+    // the server answered 404 and the removal rolled back, leaving the label
+    // on. The rows still change at once.
+    const assignmentScope = { id: `label_assignments.${userId}` }
+
+    const assignLabel = useStagedMutation({
+        scope: assignmentScope,
+        stage: ({ labelId, recordId, collection }: AssignmentTarget) => {
+            assignmentsCollection.insert({
                 id: newRecordId(),
                 label: labelId,
                 record_id: recordId,
                 collection,
                 user: userId,
             })
-        }),
+        },
         onError,
     })
 
-    const unassignLabel = useMutation({
-        mutationFn: mutation(function* ({
-            labelId,
-            recordId,
-            collection,
-        }: {
-            labelId: string
-            recordId: string
-            collection: string
-        }) {
+    const unassignLabel = useStagedMutation({
+        scope: assignmentScope,
+        stage: ({ labelId, recordId, collection }: AssignmentTarget) => {
             const assignment = myAssignments.find(
                 a => a.label === labelId && a.record_id === recordId && a.collection === collection
             )
-            if (assignment) yield assignmentsCollection.delete(assignment.id)
-        }),
+            if (assignment) assignmentsCollection.delete(assignment.id)
+        },
         onError,
     })
 

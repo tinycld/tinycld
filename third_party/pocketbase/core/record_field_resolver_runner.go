@@ -39,7 +39,7 @@ func parseAndRun(fieldName string, resolver *RecordFieldResolver) (*search.Resol
 		resolver:  resolver,
 	}
 
-	return r.run()
+	return r.applyFieldMasks(r.run()) // fork: field masks (field_mask_tinycld.go)
 }
 
 type runner struct {

@@ -75,9 +75,68 @@ describe('useLandingRedirect', () => {
 
     it('is not cancelled by a press made before the landing started', () => {
         noteReaderPress()
-        renderHook(() => useLandingRedirect('/a/boards', '/a/boards/HOME'))
+        const { result } = renderHook(() => useLandingRedirect('/a/boards', '/a/boards/HOME'))
         expect(router.replace).toHaveBeenCalledExactlyOnceWith('/a/boards/HOME', {
             inTransition: false,
         })
+        expect(result.current.isCancelled).toBe(false)
+    })
+
+    it('reports a cancel by a press, so the landing route can offer a way on', () => {
+        const { result, rerender } = renderHook(
+            ({ href }) => useLandingRedirect('/a/boards', href),
+            { initialProps: { href: null as string | null } }
+        )
+        expect(result.current.isCancelled).toBe(false)
+        act(() => noteReaderPress())
+        expect(result.current.isCancelled).toBe(true)
+        rerender({ href: '/a/boards/HOME' })
+        expect(router.replace).not.toHaveBeenCalled()
+        expect(result.current.isCancelled).toBe(true)
+        // Leaving the landing route ends the landing.
+        act(() => setRouterPathname('/a/settings'))
+        expect(result.current.isCancelled).toBe(false)
+    })
+
+    it('does not report a press after the redirect was sent as a cancel', () => {
+        const { result } = renderHook(() => useLandingRedirect('/a/boards', '/a/boards/HOME'))
+        expect(router.replace).toHaveBeenCalledOnce()
+        act(() => noteReaderPress())
+        expect(result.current.isCancelled).toBe(false)
+    })
+
+    // The landing route stays mounted (frozen) after it is left. It must not
+    // render again on every press anywhere in the app once its landing is
+    // over, whether it was sent or cancelled.
+    it('stops listening to presses once the landing was sent', () => {
+        let renders = 0
+        renderHook(() => {
+            renders += 1
+            return useLandingRedirect('/a/boards', '/a/boards/HOME')
+        })
+        expect(router.replace).toHaveBeenCalledOnce()
+        const settled = renders
+        act(() => {
+            noteReaderPress()
+            noteReaderPress()
+        })
+        expect(renders).toBe(settled)
+    })
+
+    it('stops listening to presses once a press cancelled the landing', () => {
+        let renders = 0
+        const { result } = renderHook(() => {
+            renders += 1
+            return useLandingRedirect('/a/boards', null)
+        })
+        act(() => noteReaderPress())
+        expect(result.current.isCancelled).toBe(true)
+        const settled = renders
+        act(() => {
+            noteReaderPress()
+            noteReaderPress()
+        })
+        expect(renders).toBe(settled)
+        expect(result.current.isCancelled).toBe(true)
     })
 })
