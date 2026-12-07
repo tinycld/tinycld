@@ -2,7 +2,6 @@ package reports
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -11,63 +10,6 @@ import (
 	"github.com/ganigeorgiev/fexpr"
 	"github.com/pocketbase/dbx"
 )
-
-// columnTerm is the one term of a column rule (columnTermOf): a field of
-// another collection's row, read through an @collection alias, equal ("?=")
-// to a column of the rule's own row.
-type columnTerm struct {
-	// column is the field of the rule's own row.
-	column string
-	// grant is the @collection field, as the rule writes it.
-	grant string
-}
-
-// grantField is an @collection field with no path past it and no modifier:
-// "@collection.name.field" or "@collection.name:alias.field".
-var grantField = regexp.MustCompile(`^@collection\.\w+(:\w+)?\.\w+$`)
-
-// columnTermOf finds the term of a column rule: a rule whose terms are joined
-// by AND, where one term reads the row as "<grant field> ?= <column>" (either
-// side) and no other term reads the row. Such a rule allows a row exactly when
-// its column is one of the grant field's values in the joined rows that meet
-// every other term, a list that does not depend on the row. Any other rule
-// (an OR around the row's term, a second read of the row, an operator other
-// than "?=", a relation path, a multi-valued column) gives false.
-//
-// "=" with no "?" is not this shape: PocketBase holds it against every joined
-// row, not one.
-func columnTermOf(rule string, col *core.Collection) (columnTerm, bool) {
-	groups, err := fexpr.Parse(rule)
-	if err != nil {
-		return columnTerm{}, false
-	}
-	var found columnTerm
-	terms := 0
-	for _, term := range conjuncts(groups) {
-		names := rowNamesOf(term, col)
-		if len(names) == 0 {
-			continue
-		}
-		terms++
-		expr, ok := term.(fexpr.Expr)
-		if !ok || expr.Op != fexpr.SignAnyEq || len(names) != 1 {
-			return columnTerm{}, false
-		}
-		left, right := expr.Left, expr.Right
-		if right.Literal != names[0] {
-			left, right = right, left
-		}
-		if left.Type != fexpr.TokenIdentifier || !grantField.MatchString(left.Literal) ||
-			right.Type != fexpr.TokenIdentifier || right.Literal != names[0] {
-			return columnTerm{}, false
-		}
-		found = columnTerm{column: right.Literal, grant: left.Literal}
-	}
-	if terms != 1 || !isScalarColumn(col, found.column) {
-		return columnTerm{}, false
-	}
-	return found, true
-}
 
 // conjuncts are the terms of groups joined by AND, each an fexpr.Expr or a
 // group: a group whose parts are all joined by AND gives its parts, and a list
@@ -184,7 +126,7 @@ func (r *columnSwap) Resolve(field string) (*search.ResolverResult, error) {
 // well, and SQLite limits the number of placeholders.
 const maxRuleValues = 500
 
-// columnForm writes a column rule (columnTermOf) as the rows whose column is
+// columnForm writes a column rule (columnShapeOf) as the rows whose column is
 // in one list, the grant field's values in the joined rows that meet every
 // other term of the rule. The rule in full holds the list:
 //
@@ -200,66 +142,172 @@ const maxRuleValues = 500
 // comparison, so an empty column and a missing value compare as the rule
 // compares them.
 //
+// A rule with terms that read only the row (columnShape) adds them as they
+// are, built by PocketBase on the row's own columns:
+//
+//	WHERE (<filter>) AND (((<row side>) AND <column> IN (<list>)) OR <column> IN (<grant list>))
+//
+// where the list is built from the terms that read no row, and the grant list
+// from those and the grant side. A row passes the rule exactly when one joined
+// row meets every term; the row's terms do not depend on the joined row, so
+// that is the same as this. The row's terms stand only under AND and OR,
+// never NOT, so a test that is NULL rejects the row in both.
+//
 // ok is false when the rule cannot be written so (a part of PocketBase's
 // comparison other than the plain one, a term that reads the row after all);
 // the caller keeps the general form.
-func columnForm(app core.App, col *core.Collection, info *core.RequestInfo, term columnTerm) (ruleForm, bool, error) {
+func columnForm(app core.App, col *core.Collection, info *core.RequestInfo, shape columnShape) (ruleForm, bool, error) {
+	table := app.DB().QuoteSimpleTableName(col.Name)
+	column := app.DB().QuoteSimpleColumnName(shape.term.column)
+	form := ruleForm{table: table, column: column, field: shape.term.column, stem: "rv_" + col.Name}
+	if shape.base == "" {
+		list, values, ok, err := columnList(app, col, info, shape.term, *col.ListRule)
+		if err != nil {
+			return ruleForm{}, false, fmt.Errorf("the list rule of %q cannot be built: %w", col.Name, err)
+		}
+		if !ok {
+			return ruleForm{}, false, nil
+		}
+		form.values = values
+		form.ruleRead = ruleRead{sql: columnSelect(form, list.sql, ""), params: list.params}
+		return form, true, nil
+	}
+	// Each part below is built from text columnShapeOf wrote back from the
+	// parsed rule. A part that does not build means that text is not the
+	// rule's: the rule keeps its general form.
+	list, values, ok, err := columnList(app, col, info, shape.term, shape.base)
+	if err != nil || !ok {
+		return ruleForm{}, false, nil
+	}
+	params := dbx.Params{}
+	if err := mergeParams(params, list.params); err != nil {
+		return ruleForm{}, false, nil
+	}
+	form.values = values
+	if form.filter, ok = rowTest(app, col, info, shape.filter); !ok || mergeParams(params, form.filter.params) != nil {
+		return ruleForm{}, false, nil
+	}
+	var grantList ruleRead
+	if shape.rowSide != "" {
+		var err error
+		grantList, form.grantValues, ok, err = columnList(app, col, info, shape.term, shape.base+" && ("+shape.grantSide+")")
+		if err != nil || !ok || mergeParams(params, grantList.params) != nil {
+			return ruleForm{}, false, nil
+		}
+		if form.rowSide, ok = rowTest(app, col, info, shape.rowSide); !ok || mergeParams(params, form.rowSide.params) != nil {
+			return ruleForm{}, false, nil
+		}
+	}
+	form.ruleRead = ruleRead{sql: columnSelect(form, list.sql, grantList.sql), params: params}
+	return form, true, nil
+}
+
+// columnSelect is the select of a column form: the rows whose column is in
+// list, or for a form with a grant side (ruleForm.rowSide) in list where the
+// row side passes or in grantList, all under the form's filter. A blank list
+// is one that holds no value.
+func columnSelect(form ruleForm, list, grantList string) string {
+	in := func(values string) string {
+		if values == "" {
+			return "0"
+		}
+		return fmt.Sprintf("+COALESCE(%s.%s, '') IN (%s)", form.table, form.column, values)
+	}
+	where := in(list)
+	if form.rowSide.sql != "" {
+		where = fmt.Sprintf("((%s) AND %s) OR %s", form.rowSide.sql, where, in(grantList))
+	}
+	if form.filter.sql != "" {
+		where = fmt.Sprintf("(%s) AND (%s)", form.filter.sql, where)
+	}
+	return fmt.Sprintf("SELECT %s.* FROM %s WHERE %s", form.table, form.table, where)
+}
+
+// columnList builds the list of a column rule from rule: the grant field's
+// values in the joined rows that meet rule, with the row's column read as
+// the grant field. list is the select IN reads, values the same DISTINCT and
+// capped one past maxRuleValues. ok is false when rule cannot be written so.
+func columnList(app core.App, col *core.Collection, info *core.RequestInfo, term columnTerm, rule string) (list, values ruleRead, ok bool, err error) {
 	names := &ruleNames{RecordFieldResolver: core.NewRecordFieldResolver(app, col, info, true)}
 	row, err := names.RecordFieldResolver.Resolve(term.column)
 	if err != nil {
-		return ruleForm{}, false, nil
+		return ruleRead{}, ruleRead{}, false, nil
 	}
 	grant, err := names.Resolve(term.grant)
 	if err != nil {
-		return ruleForm{}, false, nil
+		return ruleRead{}, ruleRead{}, false, nil
 	}
 	// The plain comparison is COALESCE(a, '') = COALESCE(b, ''): a side with no
 	// null fallback, a bound value, or a side PocketBase wraps after the build
 	// is written some other way.
 	for _, side := range []*search.ResolverResult{row, grant} {
 		if side.NullFallback == search.NullFallbackDisabled || side.AfterBuild != nil || len(side.Params) > 0 {
-			return ruleForm{}, false, nil
+			return ruleRead{}, ruleRead{}, false, nil
 		}
 	}
 	if row.MultiMatchSubQuery != nil || row.Identifier != "[["+col.Name+"."+term.column+"]]" {
-		return ruleForm{}, false, nil
+		return ruleRead{}, ruleRead{}, false, nil
 	}
 	swap := &columnSwap{ruleNames: names, term: term, grant: grant}
-	expr, err := search.FilterData(*col.ListRule).BuildExpr(swap)
+	expr, err := search.FilterData(rule).BuildExpr(swap)
 	if err != nil {
-		return ruleForm{}, false, fmt.Errorf("the list rule of %q cannot be built: %w", col.Name, err)
+		return ruleRead{}, ruleRead{}, false, err
 	}
 	if !names.readsNoRow() {
-		return ruleForm{}, false, nil
+		return ruleRead{}, ruleRead{}, false, nil
 	}
-	list := app.DB().Select("COALESCE(" + grant.Identifier + ", '')").From("(SELECT 1) __rule").AndWhere(expr)
-	if err := names.UpdateQuery(list); err != nil {
-		return ruleForm{}, false, fmt.Errorf("the list rule of %q cannot be built: %w", col.Name, err)
+	q := app.DB().Select("COALESCE(" + grant.Identifier + ", '')").From("(SELECT 1) __rule").AndWhere(expr)
+	if err := names.UpdateQuery(q); err != nil {
+		return ruleRead{}, ruleRead{}, false, err
 	}
 	// IN keeps a row once however many joined rows give its value.
-	list.Distinct(false)
-	built := list.Build()
+	q.Distinct(false)
+	built := q.Build()
 	// A comparison with every joined row (no "?") and "@request.body.x:changed"
 	// read the row through the collection's table; that list would be run for
 	// each row.
 	if namesTable(built.SQL(), col.Name) {
-		return ruleForm{}, false, nil
+		return ruleRead{}, ruleRead{}, false, nil
 	}
-	list.Distinct(true).Limit(maxRuleValues + 1)
-	values := list.Build()
-	table := app.DB().QuoteSimpleTableName(col.Name)
-	column := app.DB().QuoteSimpleColumnName(term.column)
-	return ruleForm{
-		ruleRead: ruleRead{
-			sql:    fmt.Sprintf("SELECT %s.* FROM %s WHERE +COALESCE(%s.%s, '') IN (%s)", table, table, table, column, built.SQL()),
-			params: built.Params(),
-		},
-		table:  table,
-		values: ruleRead{sql: values.SQL(), params: values.Params()},
-		column: column,
-		field:  term.column,
-		stem:   "rv_" + col.Name,
-	}, true, nil
+	q.Distinct(true).Limit(maxRuleValues + 1)
+	v := q.Build()
+	return ruleRead{sql: built.SQL(), params: built.Params()}, ruleRead{sql: v.SQL(), params: v.Params()}, true, nil
+}
+
+// rowTest builds rule, a part of a column rule that reads only plain columns
+// of the row (columnShapeOf), as a test of the table's row: the SQL
+// PocketBase writes for it, with its values bound. A blank rule gives a blank
+// test. ok is false when the part reads anything but the row's own columns:
+// a join, or a name that is not a plain column.
+func rowTest(app core.App, col *core.Collection, info *core.RequestInfo, rule string) (ruleRead, bool) {
+	if rule == "" {
+		return ruleRead{}, true
+	}
+	names := &ruleNames{RecordFieldResolver: core.NewRecordFieldResolver(app, col, info, true)}
+	expr, err := search.FilterData(rule).BuildExpr(names)
+	if err != nil {
+		return ruleRead{}, false
+	}
+	for _, name := range names.names {
+		if !isScalarColumn(col, name) {
+			return ruleRead{}, false
+		}
+	}
+	bare := app.DB().Select("1").From(col.Name)
+	q := app.DB().Select("1").From(col.Name).AndWhere(expr)
+	if err := names.UpdateQuery(q); err != nil {
+		return ruleRead{}, false
+	}
+	if info := q.Info(); len(info.Join) > 0 || info.Distinct {
+		return ruleRead{}, false
+	}
+	built := q.Build()
+	head := bare.Build().SQL() + " WHERE "
+	sql, found := strings.CutPrefix(built.SQL(), head)
+	if !found || sql == "" {
+		return ruleRead{}, false
+	}
+	return ruleRead{sql: sql, params: built.Params()}, true
 }
 
 // columnShowsEveryRow is true when the reader's column rule passes for every
@@ -276,7 +324,9 @@ func columnForm(app core.App, col *core.Collection, info *core.RequestInfo, term
 // the table): the value keeps its join. A failed ask also keeps the join,
 // which reads the rule in full, so the rows stay right.
 func (s *stmt) columnShowsEveryRow(col *core.Collection, form ruleForm) bool {
-	if !hasLeadingIndex(col, form.field) {
+	// A rule with a test of the row is not checked: the probe would have to
+	// read the tests for every row. The value keeps its join.
+	if form.filter.sql != "" || form.rowSide.sql != "" || !hasLeadingIndex(col, form.field) {
 		return false
 	}
 	values, err := s.ask.values(form.values.sql, form.values.params)

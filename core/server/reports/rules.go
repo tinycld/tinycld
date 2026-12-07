@@ -69,6 +69,17 @@ type ruleForm struct {
 	// that the rule allows, DISTINCT and capped one past maxRuleValues. Blank
 	// for every other rule.
 	values ruleRead
+	// filter is the test of a column rule's terms that read only the row,
+	// built on the table's columns. Blank for a rule with none.
+	filter ruleRead
+	// rowSide and grantValues are a column rule's term that is an OR of a
+	// test of the row and of the joined row (columnShapeOf): rowSide is the
+	// row's test, which admits a row whose column is in values, and
+	// grantValues the list, like values, of the joined rows that also meet
+	// the other side, which admits a row with no test of the row. Both blank
+	// for a rule with no such term.
+	rowSide     ruleRead
+	grantValues ruleRead
 	// column is the quoted column of the table that values lists, and field
 	// its field name.
 	column string
@@ -119,24 +130,38 @@ func (f ruleForm) sent(ask ruleAsk) (ruleRead, error) {
 		if err != nil {
 			return ruleRead{}, err
 		}
-		if len(values) > maxRuleValues {
+		var grantValues []any
+		if f.grantValues.sql != "" {
+			if grantValues, err = ask.values(f.grantValues.sql, f.grantValues.params); err != nil {
+				return ruleRead{}, err
+			}
+		}
+		if len(values) > maxRuleValues || len(grantValues) > maxRuleValues {
 			return f.ruleRead, nil
 		}
-		sql := fmt.Sprintf("SELECT %s.* FROM %s WHERE ", f.table, f.table)
-		if len(values) == 0 {
-			return ruleRead{sql: sql + "0", params: dbx.Params{}}, nil
+		params := dbx.Params{}
+		for _, test := range []ruleRead{f.filter, f.rowSide} {
+			if err := mergeParams(params, test.params); err != nil {
+				return ruleRead{}, err
+			}
 		}
-		params := make(dbx.Params, len(values))
-		holders := make([]string, len(values))
-		for i, v := range values {
-			name := fmt.Sprintf("%s_%d", f.stem, i)
-			params[name] = v
-			holders[i] = "{:" + name + "}"
-		}
-		sql += fmt.Sprintf("+COALESCE(%s.%s, '') IN (%s)", f.table, f.column, strings.Join(holders, ", "))
-		return ruleRead{sql: sql, params: params}, nil
+		list := boundList(f.stem, values, params)
+		grantList := boundList("rw"+strings.TrimPrefix(f.stem, "rv"), grantValues, params)
+		return ruleRead{sql: columnSelect(f, list, grantList), params: params}, nil
 	}
 	return f.ruleRead, nil
+}
+
+// boundList binds values into params under names that start with stem and
+// gives their placeholders, joined by commas: blank for no value.
+func boundList(stem string, values []any, params dbx.Params) string {
+	holders := make([]string, len(values))
+	for i, v := range values {
+		name := fmt.Sprintf("%s_%d", stem, i)
+		params[name] = v
+		holders[i] = "{:" + name + "}"
+	}
+	return strings.Join(holders, ", ")
 }
 
 // ruleFormOf builds the list rule of col for the reader of info.
@@ -153,8 +178,8 @@ func ruleFormOf(app core.App, col *core.Collection, info *core.RequestInfo) (rul
 			return ruleForm{}, fmt.Errorf("the list rule of %q cannot be built: %w", col.Name, err)
 		}
 		if !resolver.readsNoRow() {
-			if term, ok := columnTermOf(*col.ListRule, col); ok {
-				form, ok, err := columnForm(app, col, info, term)
+			if shape, ok := columnShapeOf(*col.ListRule, col); ok {
+				form, ok, err := columnForm(app, col, info, shape)
 				if err != nil {
 					return ruleForm{}, err
 				}
