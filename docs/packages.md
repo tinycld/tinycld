@@ -1404,9 +1404,14 @@ On any source, a value that reads only a link's key
 (`[{"link": "animal"}, {"field": "id"}]`) reads the row's own single relation
 column with no join when the target's list rule is empty, or names only
 `@request` and `@collection` values (one answer for every row) and that answer
-lets the reader see every row. A target rule that reads the row, a required or
-multiple link, and a view or union target keep the join, so the key of a row
-the reader cannot see still reads blank.
+lets the reader see every row. It also reads the column with no join when the
+target's list rule is a column rule (see the list-rule notes under "A report
+runs as its reader") whose values hold every value the target's column holds,
+checked through an index that leads with that column (`columnShowsEveryRow`).
+Any other target rule that reads the row, a column rule with no such index, a
+list of more than 500 values, a required or multiple link, and a view or union
+target keep the join, so the key of a row the reader cannot see still reads
+blank.
 
 ```go
 reports.RegisterSource(reports.Source{
@@ -1603,10 +1608,19 @@ A report runs as its reader, through `POST /api/reports/run`:
   and `@collection.*`, as a rule that reads a grant row of the reader does)
   is one condition for the whole statement, and a link to the collection
   reads the linked row by its key. The exception is a comparison with every
-  joined row, written with no `?`: it is checked for each row read. A rule
-  that joins and names a field of its row (a back-relation, an `@collection`
-  field compared with a field of the row) lists the ids the reader may see
-  first, which reads every row of the collection.
+  joined row, written with no `?`: it is checked for each row read. A column
+  rule is a rule whose terms are joined by AND, where one term is
+  `<grant> ?= <column>` (either side: `<grant>` an `@collection` field,
+  `<column>` a single-value column of the row) and no other term reads the
+  row. A run asks such a rule's values (the `<grant>` values of the joined
+  rows that meet the other terms) once, and binds them as
+  `+COALESCE(<column>, '') IN (...)`, so the rule's joins never enter the
+  statement. A list of more than 500 values, a run that cannot ask, and a
+  rule PocketBase writes another way keep the full rule
+  (`core/server/reports/columnrule.go`). Any other rule that joins and names
+  a field of its row (a back-relation, a `?=` under an OR, a second read of
+  the row) lists the ids the reader may see first, which reads every row of
+  the collection.
 - A linked row the reader cannot see leaves empty cells. Totals across a
   to-many link leave it out.
 - A superuser-only rule (null) selects nothing. A report never runs as a
