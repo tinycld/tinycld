@@ -44,3 +44,33 @@ export function withQuery(path: string, query: ReportQuery | undefined): string 
         .map(key => `${encodeURIComponent(key)}=${encodeURIComponent(query[key] ?? '')}`)
     return pairs.length ? `${path}?${pairs.join('&')}` : path
 }
+
+// A package that draws its reports on its own routes registers them here. Core's hub then
+// lists none of them (they open in the package, inside what the package's route scopes),
+// and a core report URL of one of them moves to the package's route.
+export type ReportRoutes = {
+    report: (reportId: string) => string
+    newReport: (sourceKey: string) => string
+}
+
+const routes = new Map<string, ReportRoutes>()
+
+export function registerReportRoutes(sourcePrefix: string, entry: ReportRoutes): () => void {
+    routes.set(sourcePrefix, entry)
+    return () => {
+        if (routes.get(sourcePrefix) === entry) routes.delete(sourcePrefix)
+    }
+}
+
+export function isHostedSource(sourceKey: string | undefined): boolean {
+    return entryForSource(routes, sourceKey) !== undefined
+}
+
+export function hostedReportPath(sourceKey: string | undefined, reportId: string): string | null {
+    return entryForSource(routes, sourceKey)?.report(reportId) ?? null
+}
+
+export function hostedNewReportPath(sourceKey: string | undefined): string | null {
+    if (!sourceKey) return null
+    return entryForSource(routes, sourceKey)?.newReport(sourceKey) ?? null
+}

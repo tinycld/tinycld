@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { registerReportQuery, reportQueryFor, withQuery, withReportQuery } from '../report-hosts'
+import {
+    hostedNewReportPath,
+    hostedReportPath,
+    isHostedSource,
+    registerReportQuery,
+    registerReportRoutes,
+    reportQueryFor,
+    withQuery,
+    withReportQuery,
+} from '../report-hosts'
 
 const cleanups: (() => void)[] = []
 afterEach(() => {
@@ -54,5 +63,21 @@ describe('withQuery', () => {
     })
     it('leaves the path alone without a query', () => {
         expect(withQuery('/api/reports/run', undefined)).toBe('/api/reports/run')
+    })
+})
+
+describe('hosted routes', () => {
+    it('opens a hosted source on its package route', () => {
+        cleanups.push(
+            registerReportRoutes('zoo.', {
+                report: id => `zoo/reports/${id}`,
+                newReport: key => `zoo/reports/new?source=${key}`,
+            })
+        )
+        expect(isHostedSource('zoo.animals')).toBe(true)
+        expect(hostedReportPath('zoo.animals', 'r1')).toBe('zoo/reports/r1')
+        expect(hostedNewReportPath('zoo.animals')).toBe('zoo/reports/new?source=zoo.animals')
+        expect(hostedReportPath('farm.cows', 'r1')).toBeNull()
+        expect(isHostedSource(undefined)).toBe(false)
     })
 })
