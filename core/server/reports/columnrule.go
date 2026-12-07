@@ -6,8 +6,10 @@ import (
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/dbutils"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/search"
 	"github.com/ganigeorgiev/fexpr"
+	"github.com/pocketbase/dbx"
 )
 
 // columnTerm is the one term of a column rule (columnTermOf): a field of
@@ -255,6 +257,87 @@ func columnForm(app core.App, col *core.Collection, info *core.RequestInfo, term
 		table:  table,
 		values: ruleRead{sql: values.SQL(), params: values.Params()},
 		column: column,
+		field:  term.column,
 		stem:   "rv_" + col.Name,
 	}, true, nil
+}
+
+// columnShowsEveryRow is true when the reader's column rule passes for every
+// row of col: every value the table's column holds is one of the rule's
+// values. A value that reads only a link's key (storedKey) then reads the
+// row's own column in place of a join to col, as it does for a rule that
+// reads no row. Without this, a package whose every collection has a column
+// rule (one value per reader, say) would join the target of every key read.
+//
+// The check walks the column's distinct values through an index that leads
+// with the column, one seek for each value, and stops at the first value the
+// list does not hold, so it costs at most one seek more than the list has
+// values. A column with no such index is not checked (each step would read
+// the table): the value keeps its join. A failed ask also keeps the join,
+// which reads the rule in full, so the rows stay right.
+func (s *stmt) columnShowsEveryRow(col *core.Collection, form ruleForm) bool {
+	if !hasLeadingIndex(col, form.field) {
+		return false
+	}
+	values, err := s.ask.values(form.values.sql, form.values.params)
+	if err != nil || len(values) == 0 || len(values) > maxRuleValues {
+		return false
+	}
+	probe, params := coverProbe(form, values, isNullable(s.app, col, form.field))
+	ok, err := s.ask.passes(probe, params)
+	return err == nil && ok
+}
+
+// isNullable is true when the field's column may hold NULL. A NOT NULL
+// column needs no NULL check, and SQLite reads every index entry for one.
+func isNullable(app core.App, col *core.Collection, field string) bool {
+	f := col.Fields.GetByName(field)
+	return f == nil || !strings.Contains(strings.ToUpper(f.ColumnType(app)), "NOT NULL")
+}
+
+// coverProbe is the probe of columnShowsEveryRow: 1 when no row of the table
+// holds a column value outside values. __cover walks the column's distinct
+// values in index order while each is listed; the walk ends at NULL (no value
+// left; the step tests it first, because COALESCE reads NULL as the empty
+// string, which may be listed) or at the first value not listed, which the
+// outer select finds. A NULL column compares as the empty string in the rule
+// (COALESCE), so on a nullable column a NULL row passes only when the empty
+// string is listed. The comparisons are written as
+// the rule writes them, COALESCE with no affinity, so a value passes here
+// exactly when it passes the rule.
+func coverProbe(form ruleForm, values []any, nullable bool) (string, dbx.Params) {
+	params := make(dbx.Params, len(values))
+	holders := make([]string, len(values))
+	for i, v := range values {
+		name := fmt.Sprintf("cv_%s_%d", strings.TrimPrefix(form.stem, "rv_"), i)
+		params[name] = v
+		holders[i] = "{:" + name + "}"
+	}
+	list := strings.Join(holders, ", ")
+	t, c := form.table, form.column
+	probe := fmt.Sprintf("SELECT NOT EXISTS (WITH RECURSIVE __cover(v) AS ("+
+		"SELECT (SELECT min(%[1]s.%[2]s) FROM %[1]s) "+
+		"UNION ALL SELECT (SELECT min(%[1]s.%[2]s) FROM %[1]s WHERE %[1]s.%[2]s > __cover.v) FROM __cover WHERE __cover.v IS NOT NULL AND COALESCE(__cover.v, '') IN (%[3]s)) "+
+		"SELECT 1 FROM __cover WHERE __cover.v IS NOT NULL AND COALESCE(__cover.v, '') NOT IN (%[3]s))", t, c, list)
+	if nullable {
+		probe += fmt.Sprintf(" AND ('' IN (%[3]s) OR NOT EXISTS (SELECT 1 FROM %[1]s WHERE %[1]s.%[2]s IS NULL))", t, c, list)
+	}
+	return probe, params
+}
+
+// hasLeadingIndex is true when an index of col leads with the column field,
+// covers every row (no WHERE) and orders by the column's own collation, so a
+// seek for the next value reads the index.
+func hasLeadingIndex(col *core.Collection, field string) bool {
+	for _, raw := range col.Indexes {
+		idx := dbutils.ParseIndex(raw)
+		if idx.Where != "" || len(idx.Columns) == 0 {
+			continue
+		}
+		lead := idx.Columns[0]
+		if lead.Name == field && (lead.Collate == "" || strings.EqualFold(lead.Collate, "binary")) {
+			return true
+		}
+	}
+	return false
 }

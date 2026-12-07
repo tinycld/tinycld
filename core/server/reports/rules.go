@@ -69,8 +69,10 @@ type ruleForm struct {
 	// that the rule allows, DISTINCT and capped one past maxRuleValues. Blank
 	// for every other rule.
 	values ruleRead
-	// column is the quoted column of the table that values lists.
+	// column is the quoted column of the table that values lists, and field
+	// its field name.
 	column string
+	field  string
 	// stem names the placeholders of the bound values. It holds the
 	// collection's name, so the rules of two collections in one statement
 	// never bind one name.
