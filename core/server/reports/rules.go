@@ -48,7 +48,7 @@ func ruleSelect(app core.App, col *core.Collection, info *core.RequestInfo) (str
 }
 
 // ruleForm is a collection's rule select in full (ruleSelect) and, for a rule
-// that one answer serves, the statement that gives the answer.
+// that one answer or one list of values serves, the statement that gives it.
 type ruleForm struct {
 	ruleRead
 	// probe is "SELECT EXISTS (<the rule on a one-row table>)", bound by the
@@ -56,7 +56,8 @@ type ruleForm struct {
 	// rule that reads no row, joined, and does not name the collection's own
 	// table; every other rule has none and stays in its statement.
 	probe string
-	// table is the collection's table, quoted.
+	// table is the collection's table, quoted, for a form with a probe or
+	// values.
 	table string
 	// answer is "SELECT EXISTS (<the rule on a one-row table>)" for a rule
 	// that reads no row and joins nothing (`@request.auth.id != ""`): one
@@ -64,32 +65,78 @@ type ruleForm struct {
 	// in place (sent never reads answer), so its rule CTE text is unchanged;
 	// only showsEveryRow asks it. Blank for every other rule.
 	answer ruleRead
+	// values is the list of a column rule (columnForm): the values of column
+	// that the rule allows, DISTINCT and capped one past maxRuleValues. Blank
+	// for every other rule.
+	values ruleRead
+	// column is the quoted column of the table that values lists, and field
+	// its field name.
+	column string
+	field  string
+	// stem names the placeholders of the bound values. It holds the
+	// collection's name, so the rules of two collections in one statement
+	// never bind one name.
+	stem string
 }
 
-// ruleAsk answers a rule's probe for the statement being written: true when
-// the reader's rule passes.
-type ruleAsk func(probe string, params dbx.Params) (bool, error)
+// ruleAsk answers, for the statement being written, a rule's probe (true
+// when the reader's rule passes) and a column rule's values query (the
+// values it lists).
+type ruleAsk interface {
+	passes(probe string, params dbx.Params) (bool, error)
+	values(query string, params dbx.Params) ([]any, error)
+}
 
 // sent is the rule select a statement holds. A rule with a probe is asked one
 // time, outside the statement, and the statement reads every row of the table
 // or none: SQLite copies a CTE at each reference, so a rule left in a
 // statement that reads its CTE thousands of times is prepared thousands of
-// times. With no ask (a caller that only builds), or for a rule with no
-// probe, the statement holds the rule in full. An ask that fails gives no
-// select: a reader is never shown rows on a failed answer.
+// times. A column rule's values are asked one time the same way, and the
+// statement reads the rows whose column is one of them, each value bound:
+// the rule's joins never enter the statement, so SQLite still flattens the
+// reads of the CTE and keeps the table's indexes. A list longer than
+// maxRuleValues keeps the rule in full. With no ask (a caller that only
+// builds), or for a rule with neither, the statement holds the rule in full.
+// An ask that fails gives no select: a reader is never shown rows on a failed
+// answer.
 func (f ruleForm) sent(ask ruleAsk) (ruleRead, error) {
-	if f.probe == "" || ask == nil {
+	if ask == nil {
 		return f.ruleRead, nil
 	}
-	ok, err := ask(f.probe, f.params)
-	if err != nil {
-		return ruleRead{}, err
+	switch {
+	case f.probe != "":
+		ok, err := ask.passes(f.probe, f.params)
+		if err != nil {
+			return ruleRead{}, err
+		}
+		sql := fmt.Sprintf("SELECT %s.* FROM %s", f.table, f.table)
+		if !ok {
+			sql += " WHERE 0"
+		}
+		return ruleRead{sql: sql, params: dbx.Params{}}, nil
+	case f.values.sql != "":
+		values, err := ask.values(f.values.sql, f.values.params)
+		if err != nil {
+			return ruleRead{}, err
+		}
+		if len(values) > maxRuleValues {
+			return f.ruleRead, nil
+		}
+		sql := fmt.Sprintf("SELECT %s.* FROM %s WHERE ", f.table, f.table)
+		if len(values) == 0 {
+			return ruleRead{sql: sql + "0", params: dbx.Params{}}, nil
+		}
+		params := make(dbx.Params, len(values))
+		holders := make([]string, len(values))
+		for i, v := range values {
+			name := fmt.Sprintf("%s_%d", f.stem, i)
+			params[name] = v
+			holders[i] = "{:" + name + "}"
+		}
+		sql += fmt.Sprintf("+COALESCE(%s.%s, '') IN (%s)", f.table, f.column, strings.Join(holders, ", "))
+		return ruleRead{sql: sql, params: params}, nil
 	}
-	sql := fmt.Sprintf("SELECT %s.* FROM %s", f.table, f.table)
-	if !ok {
-		sql += " WHERE 0"
-	}
-	return ruleRead{sql: sql, params: dbx.Params{}}, nil
+	return f.ruleRead, nil
 }
 
 // ruleFormOf builds the list rule of col for the reader of info.
@@ -104,6 +151,17 @@ func ruleFormOf(app core.App, col *core.Collection, info *core.RequestInfo) (rul
 		expr, err := search.FilterData(*col.ListRule).BuildExpr(resolver)
 		if err != nil {
 			return ruleForm{}, fmt.Errorf("the list rule of %q cannot be built: %w", col.Name, err)
+		}
+		if !resolver.readsNoRow() {
+			if term, ok := columnTermOf(*col.ListRule, col); ok {
+				form, ok, err := columnForm(app, col, info, term)
+				if err != nil {
+					return ruleForm{}, err
+				}
+				if ok {
+					return form, nil
+				}
+			}
 		}
 		if resolver.readsNoRow() {
 			// The joins of the rule hang on a one-row table in place of the
@@ -196,29 +254,86 @@ var ruleAnswer = func(ctx context.Context, db dbx.Builder, probe string, params 
 	return ok, err
 }
 
-// askRules is the ruleAsk of the statements of one run: each distinct probe
-// is run one time through db, under the run time limit, and answers holds
-// what it gave. The answers belong to the one run that made the map (one
-// reader, one read transaction): no run reads another's. With no map, each
-// statement asks for itself.
-func askRules(ctx context.Context, db dbx.Builder, answers map[string]bool) ruleAsk {
-	if answers == nil {
-		answers = map[string]bool{}
+// ruleValues runs a column rule's values query through db and returns the
+// values as SQLite gives them, so each keeps its storage class when bound:
+// the rule's comparison has no affinity, so the text "1" and the number 1 are
+// two values to it. A test wraps it to see what a run asks.
+var ruleValues = func(ctx context.Context, db dbx.Builder, query string, params dbx.Params) ([]any, error) {
+	rows, err := db.NewQuery(query).Bind(params).WithContext(ctx).Rows()
+	if err != nil {
+		return nil, err
 	}
-	return func(probe string, params dbx.Params) (bool, error) {
-		key := probeKey(probe, params)
-		if ok, asked := answers[key]; asked {
-			return ok, nil
+	defer rows.Close()
+	values := []any{}
+	for rows.Next() {
+		var v any
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
 		}
-		ctx, cancel := context.WithTimeout(ctx, runLimits.timeout)
-		defer cancel()
-		ok, err := ruleAnswer(ctx, db, probe, params)
-		if err != nil {
-			return false, mapRunError(err)
-		}
-		answers[key] = ok
+		values = append(values, v)
+	}
+	return values, rows.Err()
+}
+
+// ruleAnswers holds what the statements of one run asked (askRules): each
+// probe's answer and each values query's list, by probeKey.
+type ruleAnswers struct {
+	passes map[string]bool
+	values map[string][]any
+}
+
+func newRuleAnswers() *ruleAnswers {
+	return &ruleAnswers{passes: map[string]bool{}, values: map[string][]any{}}
+}
+
+// ruleAsker is the ruleAsk of askRules.
+type ruleAsker struct {
+	ctx     context.Context
+	db      dbx.Builder
+	answers *ruleAnswers
+}
+
+// askRules is the ruleAsk of the statements of one run: each distinct probe
+// or values query is run one time through db, under the run time limit, and
+// answers holds what it gave. The answers belong to the one run that made
+// them (one reader, one read transaction): no run reads another's. With no
+// answers, each statement asks for itself. A failed ask is not kept, so a
+// later statement asks again.
+func askRules(ctx context.Context, db dbx.Builder, answers *ruleAnswers) ruleAsk {
+	if answers == nil {
+		answers = newRuleAnswers()
+	}
+	return &ruleAsker{ctx: ctx, db: db, answers: answers}
+}
+
+func (a *ruleAsker) passes(probe string, params dbx.Params) (bool, error) {
+	key := probeKey(probe, params)
+	if ok, asked := a.answers.passes[key]; asked {
 		return ok, nil
 	}
+	ctx, cancel := context.WithTimeout(a.ctx, runLimits.timeout)
+	defer cancel()
+	ok, err := ruleAnswer(ctx, a.db, probe, params)
+	if err != nil {
+		return false, mapRunError(err)
+	}
+	a.answers.passes[key] = ok
+	return ok, nil
+}
+
+func (a *ruleAsker) values(query string, params dbx.Params) ([]any, error) {
+	key := probeKey(query, params)
+	if values, asked := a.answers.values[key]; asked {
+		return values, nil
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, runLimits.timeout)
+	defer cancel()
+	values, err := ruleValues(ctx, a.db, query, params)
+	if err != nil {
+		return nil, mapRunError(err)
+	}
+	a.answers.values[key] = values
+	return values, nil
 }
 
 var probeParam = regexp.MustCompile(`\{:(\w+)\}`)

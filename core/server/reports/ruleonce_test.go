@@ -93,12 +93,14 @@ func ruleKindsZoo(t *testing.T) *zoo {
 }
 
 // answeredKinds are the collections of ruleKindsZoo whose rule one answer
-// serves; keptKinds are those whose rule stays in the statement.
+// serves; listedKinds those whose rule one list of values serves (a column
+// rule, columnForm); keptKinds are those whose rule stays in the statement.
 var (
 	answeredKinds = []string{"zoo_ledger_accounts", "zoo_ledger_entries", "zoo_ledger_lines", "zoo_sites", "zoo_kind_both"}
+	listedKinds   = []string{"zoo_feedings"}
 	keptKinds     = []string{
 		"zoo_kind_request", "zoo_kind_nobody", "zoo_kind_header", "zoo_kind_every", "zoo_kind_self", "zoo_kind_changed", "zoo_kind_changed_grant",
-		"zoo_keepers", "zoo_animals", "zoo_feedings", "users", "zoo_vault",
+		"zoo_keepers", "zoo_animals", "users", "zoo_vault",
 	}
 )
 
@@ -113,7 +115,7 @@ func TestEveryRuleKindReadsTheListAPIsRows(t *testing.T) {
 	check := func(stage string) {
 		t.Helper()
 		for _, user := range []string{"ann", "bob", "cara"} {
-			for _, collection := range append(slices.Clone(answeredKinds), keptKinds...) {
+			for _, collection := range slices.Concat(answeredKinds, listedKinds, keptKinds) {
 				with, got := sentRule(t, z, collection, user)
 				// The list API answers 403 for a null rule, where a report
 				// reads no row.
@@ -224,29 +226,54 @@ func TestARuleThatReadsItsRowStaysInTheStatement(t *testing.T) {
 		}
 	}
 	for collection, form := range map[string]string{
-		"zoo_animals": " IN (SELECT", "zoo_feedings": " IN (SELECT", "zoo_kind_every": "WHERE EXISTS (", "zoo_kind_changed_grant": "WHERE EXISTS (",
+		"zoo_animals": " IN (SELECT", "zoo_kind_every": "WHERE EXISTS (", "zoo_kind_changed_grant": "WHERE EXISTS (",
 		"zoo_keepers": "WHERE ", "zoo_vault": "1=0",
 	} {
 		if with, _ := sentRule(t, z, collection, "ann"); !strings.Contains(with, form) {
 			t.Errorf("%s: the statement lost %q:\n%s", collection, form, with)
 		}
 	}
-	// Through a run: zoo_feedings reads its row's animal.
+	// Through a run: zoo_animals reads its row's owner and a back-relation.
 	probes := observeProbes(t)
+	values := observeValues(t)
+	seen := observeReads(t)
+	res := z.run(t, "ann", `{"version":4,"source":"zoo.animals","columns":[{"id":"name","path":[{"field":"name"}]}]}`, Options{}, nil)
+	if n := detailRows(res); n != 3 {
+		t.Fatalf("ann reads %d animals, want 3", n)
+	}
+	if len(*probes) != 0 || len(*values) != 0 {
+		t.Errorf("the run asked a rule that reads its row: %+v %+v", *probes, *values)
+	}
+	held := false
+	for _, st := range *seen {
+		held = held || strings.Contains(st.sql, "FROM `zoo_animals` WHERE +`zoo_animals`.`id` IN (SELECT")
+	}
+	if !held {
+		t.Error("no statement of the run holds the animals' rule")
+	}
+}
+
+// zoo_feedings's rule is a column rule (its keeper's animal ?= its animal):
+// a run asks its values one time and holds them bound, and reads ann's four
+// feedings.
+func TestAColumnRuleOfTheZooIsAsked(t *testing.T) {
+	z := ruleKindsZoo(t)
+	probes := observeProbes(t)
+	values := observeValues(t)
 	seen := observeReads(t)
 	res := z.run(t, "ann", `{"version":4,"source":"zoo.feedings","columns":[{"id":"note","path":[{"field":"note"}]}]}`, Options{}, nil)
 	if n := detailRows(res); n != 4 {
 		t.Fatalf("ann reads %d feedings, want 4", n)
 	}
-	if len(*probes) != 0 {
-		t.Errorf("the run asked a rule that reads its row: %+v", *probes)
+	if len(*probes) != 0 || len(*values) != 1 {
+		t.Errorf("the run asked %d probes and %d values queries, want 0 and 1", len(*probes), len(*values))
 	}
 	held := false
 	for _, st := range *seen {
-		held = held || strings.Contains(st.sql, "FROM `zoo_feedings` WHERE +`zoo_feedings`.`id` IN (SELECT")
+		held = held || strings.Contains(st.sql, "FROM `zoo_feedings` WHERE +COALESCE(`zoo_feedings`.`animal`, '') IN ({:rv_zoo_feedings_0}")
 	}
 	if !held {
-		t.Error("no statement of the run holds the feedings' rule")
+		t.Error("no statement of the run holds the feedings' bound values")
 	}
 }
 
@@ -376,7 +403,7 @@ func TestAProbeKeyHoldsItsValues(t *testing.T) {
 	}
 	// With one shared map, as a run holds: each reader is asked and answered
 	// for himself.
-	answers := map[string]bool{}
+	answers := newRuleAnswers()
 	probes := observeProbes(t)
 	for user, want := range map[string]bool{"ann": true, "bob": false} {
 		f, err := ruleFormOf(z.app, lines, z.as(user))
@@ -384,7 +411,7 @@ func TestAProbeKeyHoldsItsValues(t *testing.T) {
 			t.Fatal(err)
 		}
 		for range 2 {
-			ok, err := askRules(context.Background(), z.app.DB(), answers)(f.probe, f.params)
+			ok, err := askRules(context.Background(), z.app.DB(), answers).passes(f.probe, f.params)
 			if err != nil || ok != want {
 				t.Errorf("%s: answer %v, %v, want %v", user, ok, err, want)
 			}
