@@ -2,12 +2,15 @@ import { keepPreviousData, useInfiniteQuery, useQueries } from '@tanstack/react-
 import { todayIso } from '../lib/dates'
 import { labelsOfPages } from '../lib/param-options'
 import type { ChoiceLabels } from '../lib/params'
+import type { ReportQuery } from '../lib/report-hosts'
 import { fetchParamOptions, isTransientRunError } from '../lib/run-client'
 import type { ReportSpec } from '../lib/spec'
 import type { ParamOptionsPage } from '../lib/types'
 
 /** Where a param's options are read: a saved report the reader can view, or a draft spec. */
-export type OptionsSource = { reportId: string } | { spec: ReportSpec }
+export type OptionsSource =
+    | { reportId: string; query?: ReportQuery }
+    | { spec: ReportSpec; query?: ReportQuery }
 
 const OPTIONS_KEY = ['reports', 'param-options'] as const
 const LABELS_KEY = ['reports', 'param-labels'] as const

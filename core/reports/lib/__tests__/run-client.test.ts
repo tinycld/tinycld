@@ -607,3 +607,36 @@ describe("the reader's time zone (T2)", () => {
         expect(body.timeZone).toBeUndefined()
     })
 })
+
+describe('a package query', () => {
+    it('sends the query on the URL and not in the body', async () => {
+        send.mockResolvedValueOnce({ rows: [] })
+        await runReport({
+            reportId: 'r1',
+            params: {},
+            options: { today: '2026-12-07' },
+            query: { pen: 'north' },
+        })
+        const [path, init] = send.mock.calls.at(-1) ?? []
+        expect(path).toBe('/api/reports/run?pen=north')
+        expect(init.body).not.toHaveProperty('query')
+    })
+    it('gives two bodies that differ only by query two rows keys', () => {
+        const base = { reportId: 'r1', params: {}, options: { today: '2026-12-07' } }
+        expect(rowsKeyOf({ ...base, query: { pen: 'north' } })).not.toBe(
+            rowsKeyOf({ ...base, query: { pen: 'south' } })
+        )
+    })
+    it('sends the param-options query on the URL', async () => {
+        send.mockResolvedValueOnce({ options: [], next: '' })
+        await fetchParamOptions({
+            reportId: 'r1',
+            param: 'p',
+            today: '2026-12-07',
+            query: { pen: 'north' },
+        })
+        const [path, init] = send.mock.calls.at(-1) ?? []
+        expect(path).toBe('/api/reports/param-options?pen=north')
+        expect(init.body).not.toHaveProperty('query')
+    })
+})

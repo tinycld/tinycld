@@ -23,6 +23,7 @@ import {
     withoutOptional,
 } from '../lib/params'
 import { HUB_BACK_LABEL } from '../lib/report-back'
+import { type ReportQuery, reportQueryFor } from '../lib/report-hosts'
 import {
     DEFAULT_EXPANSION,
     type Expansion,
@@ -108,7 +109,8 @@ function runBody(
     source: ViewSource | null,
     defs: readonly ParamDef[],
     options: ViewOptions,
-    expansion: Expansion
+    expansion: Expansion,
+    query: ReportQuery | undefined
 ): RunBody | null {
     if (!source) return null
     const common = {
@@ -118,6 +120,7 @@ function runBody(
             ...expansionOptions(expansion),
             ...sortOptions(options.sort),
         },
+        ...(query ? { query } : {}),
     }
     return source.kind === 'saved'
         ? { reportId: source.reportId, ...common }
@@ -144,9 +147,15 @@ function headerLinesFor(
 }
 
 // A param's options are read against what the view runs: the saved report, or the draft.
-function optionsSourceOf(source: ViewSource | null): OptionsSource | null {
+function optionsSourceOf(
+    source: ViewSource | null,
+    query: ReportQuery | undefined
+): OptionsSource | null {
     if (!source) return null
-    return source.kind === 'saved' ? { reportId: source.reportId } : { spec: source.spec }
+    const scope = query ? { query } : {}
+    return source.kind === 'saved'
+        ? { reportId: source.reportId, ...scope }
+        : { spec: source.spec, ...scope }
 }
 
 export interface ReportViewInput {
@@ -185,6 +194,7 @@ export interface ReportViewInput {
 
 export function useReportView(input: ReportViewInput) {
     const { reportKey, defs, source, broken, isEditing } = input
+    const query = reportQueryFor(input.spec?.source)
     const prefix = input.urlPrefix ?? ''
     const scope = input.uiScope ?? 'main'
     const { user } = useAuth()
@@ -192,7 +202,7 @@ export function useReportView(input: ReportViewInput) {
     const options = parseViewOptions(defs, search, prefix)
     const expansion = useReportUIStore(s => s.expansion[reportKey]) ?? DEFAULT_EXPANSION
     const setExpansion = useReportUIStore(s => s.setExpansion)
-    const body = broken && !isEditing ? null : runBody(source, defs, options, expansion)
+    const body = broken && !isEditing ? null : runBody(source, defs, options, expansion, query)
     const run = useReportRun({ body, userId: user.id })
     const windowBreakpoint = useBreakpoint()
     // A view narrower than the window (the drill panel) lays itself out by its own width.
@@ -222,7 +232,7 @@ export function useReportView(input: ReportViewInput) {
     const period = firstDateParam(defs)
     const periodResolved = period ? resolved[period.id] : undefined
     const action = emptyAction(defs, options.params)
-    const optionsSource = optionsSourceOf(source)
+    const optionsSource = optionsSourceOf(source, query)
     const posted = postedParams(defs, options.params)
     const optionLabels = useParamOptionLabels(
         optionsSource,

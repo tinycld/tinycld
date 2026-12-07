@@ -5,6 +5,7 @@ import { QueryRefusal } from '@tinycld/core/lib/query-errors'
 import { ClientResponseError } from 'pocketbase'
 import { readerTimeZone } from './date-time'
 import type { DisplayOptions } from './format'
+import { type ReportQuery, withQuery } from './report-hosts'
 import { mergePages } from './rows'
 import type { ReportSpec } from './spec'
 import type { CatalogSource, ParamOptionsPage, Problem, ResultRow, RunResult } from './types'
@@ -51,8 +52,18 @@ export interface RunOptions {
 }
 
 export type RunBody =
-    | { reportId: string; params: Record<string, unknown>; options: RunOptions }
-    | { spec: ReportSpec; params: Record<string, unknown>; options: RunOptions }
+    | {
+          reportId: string
+          params: Record<string, unknown>
+          options: RunOptions
+          query?: ReportQuery
+      }
+    | {
+          spec: ReportSpec
+          params: Record<string, unknown>
+          options: RunOptions
+          query?: ReportQuery
+      }
 
 export type RunRefusal =
     | { kind: 'invalid'; message: string; problems: Problem[] }
@@ -88,9 +99,12 @@ export class LoadMoreRefused extends QueryRefusal {
 // (spec.params) stay in the key on purpose: a param-def edit is a design edit.
 export function rowsKeyOf(body: RunBody): string {
     const sort = body.options.sort?.length ? `|sort:${JSON.stringify(body.options.sort)}` : ''
-    if ('reportId' in body) return `report:${body.reportId}${sort}`
+    // A package's query picks which records the run reads, so a run of one scope
+    // never keeps the rows of another.
+    const scope = body.query ? `|query:${withQuery('', body.query)}` : ''
+    if ('reportId' in body) return `report:${body.reportId}${sort}${scope}`
     const { display: _display, ...rowsSpec } = body.spec
-    return `spec:${JSON.stringify(rowsSpec)}${sort}`
+    return `spec:${JSON.stringify(rowsSpec)}${sort}${scope}`
 }
 
 // Two bodies with the same fold key ask for the same run but for which groups it
@@ -161,11 +175,12 @@ export function isTransientRunError(error: unknown): boolean {
 export async function runReport(body: RunBody, signal?: AbortSignal): Promise<RunOutcome> {
     // The zone goes on the sent body only: it is read once per app start (R3), so
     // it never needs to split a cached run.
-    const sent = { ...body, options: { ...body.options, timeZone: readerTimeZone() } }
+    const { query, ...rest } = body
+    const sent = { ...rest, options: { ...rest.options, timeZone: readerTimeZone() } }
     try {
         // requestKey null: two reports may run at once (a frozen tab, the builder's
         // preview); the SDK would otherwise cancel one for the other.
-        const result = await pb.send<RunResult>(RUN_PATH, {
+        const result = await pb.send<RunResult>(withQuery(RUN_PATH, query), {
             method: 'POST',
             body: sent,
             signal,
@@ -274,6 +289,8 @@ export type ParamOptionsBody = ({ reportId: string } | { spec: ReportSpec }) & {
     today: string
     /** The reader's IANA zone (T2), added by fetchParamOptions when it sends the body. */
     timeZone?: string
+    /** A package's params for the source (report-hosts); sent on the URL, not the body. */
+    query?: ReportQuery
 }
 
 /** One page of a choice param's options, read under the reader's rules. */
@@ -282,9 +299,10 @@ export async function fetchParamOptions(
     signal?: AbortSignal
 ): Promise<ParamOptionsPage> {
     // requestKey null: a picker's searches overlap; each one's signal cancels it.
-    return pb.send<ParamOptionsPage>(PARAM_OPTIONS_PATH, {
+    const { query, ...rest } = body
+    return pb.send<ParamOptionsPage>(withQuery(PARAM_OPTIONS_PATH, query), {
         method: 'POST',
-        body: { ...body, timeZone: readerTimeZone() },
+        body: { ...rest, timeZone: readerTimeZone() },
         signal,
         requestKey: null,
     })
