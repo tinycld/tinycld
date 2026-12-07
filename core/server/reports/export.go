@@ -372,10 +372,9 @@ func readWholeReport(ctx context.Context, re *core.RequestEvent, spec *Spec, loa
 		opts.ExpandAll = true
 		opts.Expand, opts.Collapse = nil, nil
 	}
-	headers := ruleHeaders(re.Request.Header)
 	req := Request{
 		Spec: spec, Loaded: loaded, Params: body.Params, Options: opts,
-		Auth: re.Auth, Headers: headers, RowCap: limit, PageCap: limit,
+		Auth: re.Auth, Headers: ruleHeaders(re.Request.Header), Query: ruleQuery(re.Request.URL.Query()), RowCap: limit, PageCap: limit,
 	}
 	if writer.ExpandAll {
 		// With every group open, a paged grouped run whose group statement
@@ -567,7 +566,7 @@ func isGroupOnlyKey(key string, groupOnly []string) bool {
 // too.
 func readParamLabels(ctx context.Context, re *core.RequestEvent, spec *Spec, body exportBody, resolved []ResolvedParam) (out map[string]map[string]string, read []string, err error) {
 	out = map[string]map[string]string{}
-	headers := ruleHeaders(re.Request.Header)
+	headers, query := ruleHeaders(re.Request.Header), ruleQuery(re.Request.URL.Query())
 	for _, def := range spec.Params {
 		r := resolvedOf(resolved, def.ID)
 		if def.OptionsFrom == nil || r == nil || r.Unset || r.Type != ParamChoice {
@@ -579,7 +578,7 @@ func readParamLabels(ctx context.Context, re *core.RequestEvent, spec *Spec, bod
 		}
 		ask := OptionsRequest{
 			Spec: spec, Param: def.ID, Params: body.Params, Today: body.Options.Today,
-			TimeZone: body.Options.TimeZone, Auth: re.Auth, Headers: headers,
+			TimeZone: body.Options.TimeZone, Auth: re.Auth, Headers: headers, Query: query,
 		}
 		labels := map[string]string{}
 		if len(values) > 0 {

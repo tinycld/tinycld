@@ -139,7 +139,7 @@ func handleRun(re *core.RequestEvent) error {
 	}
 	res, err := Run(re.Request.Context(), re.App, Request{
 		Spec: spec, Loaded: loaded, Params: body.Params, Options: body.Options,
-		Auth: re.Auth, Headers: ruleHeaders(re.Request.Header), Live: live,
+		Auth: re.Auth, Headers: ruleHeaders(re.Request.Header), Query: ruleQuery(re.Request.URL.Query()), Live: live,
 	})
 	// Before every answer that says something of the rows, an error too.
 	if res != nil {
@@ -229,7 +229,7 @@ func viewableReport(re *core.RequestEvent, id string) (*core.Record, error) {
 		log.ErrorContext(ctx, "saved report run: report lookup failed", "reportId", id, "err", err)
 		return nil, re.InternalServerError("The report could not run.", nil)
 	}
-	ok, err := re.App.CanAccessRecord(rec, listRequestInfo(re.Auth, ruleHeaders(re.Request.Header)), col.ViewRule)
+	ok, err := re.App.CanAccessRecord(rec, listRequestInfo(re.Auth, ruleHeaders(re.Request.Header), ruleQuery(re.Request.URL.Query())), col.ViewRule)
 	if err != nil {
 		log.ErrorContext(ctx, "saved report run: view rule failed", "reportId", id, "err", err)
 		return nil, re.InternalServerError("The report could not run.", nil)
@@ -298,6 +298,18 @@ func ruleHeaders(h http.Header) map[string]string {
 	return out
 }
 
+// ruleQuery is the request's query string as rules see it: the first value of
+// each key, the key as sent.
+func ruleQuery(v url.Values) map[string]string {
+	out := make(map[string]string, len(v))
+	for k, vals := range v {
+		if len(vals) > 0 {
+			out[k] = vals[0]
+		}
+	}
+	return out
+}
+
 // statusClientClosed answers a run whose client went away: nobody reads it,
 // and it is not a server error.
 const statusClientClosed = 499
@@ -313,15 +325,19 @@ func specStatus(err *SpecError) (int, string) {
 
 // runError answers a failed run: 400 with each invalid part of the spec,
 // 422 naming each unknown source, link, field or column (and an amount too
-// large to total), 408 at the time limit, 499 when the client went away. Any
+// large to total), 408 at the time limit, 499 when the client went away, and
+// a source's refusal of the reader with its own status and message. Any
 // other error is logged and answered with a fixed message, so SQL text
 // never reaches the client.
 func runError(re *core.RequestEvent, err error) error {
 	var specErr *SpecError
+	var refused *AdmitError
 	switch {
 	case errors.As(err, &specErr):
 		status, message := specStatus(specErr)
 		return re.Error(status, message, specErr.Problems)
+	case errors.As(err, &refused):
+		return apis.NewApiError(refused.Status, refused.Message, nil)
 	case errors.Is(err, ErrTimeout):
 		return re.Error(http.StatusRequestTimeout, "The report took too long to run.", nil)
 	case errors.Is(err, ErrAmountTooLarge):

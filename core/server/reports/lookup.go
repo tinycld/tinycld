@@ -58,6 +58,8 @@ func (b *binder) lookups(p *plan) {
 			return
 		}
 		if n.Op == "lookup" {
+			// lookupIn reports an unknown source where it compiles.
+			b.source(n.Source)
 			v, err := p.lookupOf(n, at)
 			if se, ok := err.(*SpecError); ok {
 				b.merge(se)

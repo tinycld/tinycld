@@ -2,6 +2,7 @@ package reports
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -59,6 +60,21 @@ type plan struct {
 	percents map[string]*sectionPercent
 	// drills binds each drilled column, in column order (drill.go).
 	drills []*drillPlan
+	// read holds the sources bind resolved, by key: the base, the options
+	// sources, each link a path follows and each lookup's source. A path a
+	// filter or formula follows is bound when it compiles, after admit, so
+	// its link targets are not here.
+	read map[string]*Source
+}
+
+// sources are the sources the plan reads that bind resolved (plan.read), in
+// key order.
+func (p *plan) sources() []*Source {
+	out := make([]*Source, 0, len(p.read))
+	for _, key := range slices.Sorted(maps.Keys(p.read)) {
+		out = append(out, p.read[key])
+	}
+	return out
 }
 
 // optionsPlan is a choice param's options source bound to the registry: its
@@ -188,6 +204,21 @@ type binder struct {
 	app     core.App
 	invalid map[string]validation.Error
 	unknown map[string]validation.Error
+	// read holds every source this bind resolved, by key (plan.read).
+	read map[string]*Source
+}
+
+// source resolves key as lookupSource does and notes the source as read.
+func (b *binder) source(key string) *Source {
+	src := lookupSource(b.app, key)
+	if src == nil {
+		return nil
+	}
+	if b.read == nil {
+		b.read = map[string]*Source{}
+	}
+	b.read[key] = src
+	return src
 }
 
 func (b *binder) bad(at, message string) {
@@ -239,7 +270,7 @@ func bind(app core.App, spec *Spec) (*plan, *SpecError) {
 	if spec.Version != CurrentVersion {
 		b.bad("version", fmt.Sprintf("version must be %d; load the spec first", CurrentVersion))
 	}
-	base := lookupSource(app, spec.Source)
+	base := b.source(spec.Source)
 	if base == nil {
 		b.missing("source", "unknown_source", fmt.Sprintf("the source %q does not exist", spec.Source))
 		return nil, b.err()
@@ -281,6 +312,7 @@ func bind(app core.App, spec *Spec) (*plan, *SpecError) {
 	if err := b.err(); err != nil {
 		return nil, err
 	}
+	p.read = b.read
 	return p, nil
 }
 
@@ -329,7 +361,7 @@ func (b *binder) optionSources(p *plan) {
 		}
 		at := fmt.Sprintf("params.%d.optionsFrom", i)
 		of := d.OptionsFrom
-		src := lookupSource(b.app, of.Source)
+		src := b.source(of.Source)
 		if src == nil {
 			b.missing(at+".source", "unknown_source", fmt.Sprintf("the source %q does not exist", of.Source))
 			continue
@@ -854,7 +886,7 @@ func (b *binder) path(src *Source, path Path, at string, kind pathKind, agg Aggr
 			b.missing(hat+".link", "unknown_link", fmt.Sprintf("the source %q has no link %q", src.Key, hop.Link))
 			return nil
 		}
-		target := lookupSource(b.app, link.Target)
+		target := b.source(link.Target)
 		if target == nil {
 			b.missing(hat+".link", "unknown_source", fmt.Sprintf("the link %q leads to the source %q, which does not exist", hop.Link, link.Target))
 			return nil

@@ -197,6 +197,10 @@ type Source struct {
 	// read. A run that reads this source subscribes to them too, so a
 	// settings change runs an open report again.
 	Watch []string
+	// Admit refuses a read of this source before anything is read, for a
+	// reader the package cannot serve (a param it needs is missing, or names
+	// something the reader cannot see). nil admits every reader.
+	Admit func(app core.App, reader *core.RequestInfo) error
 	// NotLive marks a source too large to read again on every change. A run
 	// that reads one of this source's collections is Manual: it carries no
 	// data topics, so it runs again only when the reader asks. A shipped

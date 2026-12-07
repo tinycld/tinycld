@@ -66,15 +66,19 @@ func Load(app core.App) Org {
 	if c := record.GetString("brand_color"); IsValidColor(c) {
 		org.Color = strings.ToLower(c)
 	}
-	if name := record.GetString("logo"); name != "" {
-		org.Logo, org.LogoType = readLogo(app, record, name)
-	}
+	org.Logo, org.LogoType = ReadLogo(app, record, "logo")
 	return org
 }
 
-// readLogo returns the logo's bytes and sniffed type, or nil and "" when the
-// file cannot be read or is not one of logoTypes.
-func readLogo(app core.App, record *core.Record, name string) ([]byte, string) {
+// ReadLogo returns the bytes and sniffed type of the file in record's field,
+// or nil and "" when the field is unset, or the file cannot be read, is over
+// the logo size cap, or is not one of logoTypes. A package with its own logo
+// field reads it with this, so its documents embed only what an org logo may be.
+func ReadLogo(app core.App, record *core.Record, field string) ([]byte, string) {
+	name := record.GetString(field)
+	if name == "" {
+		return nil, ""
+	}
 	fsys, err := app.NewFilesystem()
 	if err != nil {
 		log.Warn("open file storage for the logo", "error", err)

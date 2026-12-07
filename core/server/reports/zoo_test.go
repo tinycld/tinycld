@@ -259,7 +259,7 @@ func (z *zoo) feeding(t testing.TB, key string, animal *core.Record, cost int, d
 
 // as is the list request a report run for this user resolves rules with.
 func (z *zoo) as(name string) *core.RequestInfo {
-	return listRequestInfo(z.recs[name], nil)
+	return listRequestInfo(z.recs[name], nil, nil)
 }
 
 func (z *zoo) id(key string) string { return z.recs[key].Id }

@@ -303,10 +303,11 @@ type OptionsRequest struct {
 	// TimeZone is the reader's IANA zone, as Options.TimeZone: a where that
 	// compares a date-time with a day or range param reads its local days.
 	TimeZone string
-	// Auth is the reader; Headers the request's headers as a rule's
-	// @request.headers sees them.
+	// Auth is the reader; Headers and Query the request's headers and query
+	// string as a rule's @request.headers and @request.query see them.
 	Auth    *core.Record
 	Headers map[string]string
+	Query   map[string]string
 }
 
 // ParamOption is one option: the value a run takes, its shown label (a
@@ -355,7 +356,7 @@ type ParamOptions struct {
 // reader, under the reader's list rules, as a run of the same spec and
 // params would read them. It writes nothing.
 func ReadParamOptions(ctx context.Context, app core.App, req OptionsRequest) (*ParamOptions, error) {
-	c, err := readerCompiler(app, req.Spec, req.Auth, req.Headers, req.Params, req.Today, "today", req.TimeZone)
+	c, err := readerCompiler(app, req.Spec, req.Auth, req.Headers, req.Query, req.Params, req.Today, "today", req.TimeZone)
 	if err != nil {
 		return nil, err
 	}
@@ -720,7 +721,7 @@ func handleParamOptions(re *core.RequestEvent) error {
 	res, err := ReadParamOptions(re.Request.Context(), re.App, OptionsRequest{
 		Spec: spec, Param: body.Param, Search: body.Search, Group: body.Group, After: body.After,
 		Values: body.Values, Limit: body.Limit, Params: body.Params, Today: body.Today, TimeZone: body.TimeZone,
-		Auth: re.Auth, Headers: ruleHeaders(re.Request.Header),
+		Auth: re.Auth, Headers: ruleHeaders(re.Request.Header), Query: ruleQuery(re.Request.URL.Query()),
 	})
 	if err != nil {
 		return runError(re, err)
