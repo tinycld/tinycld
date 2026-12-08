@@ -27,11 +27,61 @@ function slugOf(name: string): string {
     return name.split('/').pop() ?? name
 }
 
-// Each named file as a pattern on its path under the member's test dir. A
-// pattern on that relative path matches whichever route Playwright walked to
-// the file (the real dir, or the node_modules symlink a member config uses),
-// and cannot select a file of the same name in another member.
-function fileMatchers(member: LoadedMember): RegExp[] {
+type Matcher = NonNullable<Project['testMatch']>
+
+// Playwright takes a glob string, a RegExp, or a list of them. A string becomes
+// the equivalent RegExp (`**`, `*`, `?`); a glob with no directory part matches
+// on the file name.
+function globToRegExp(glob: string): RegExp {
+    let source = ''
+    for (let i = 0; i < glob.length; i++) {
+        const char = glob[i]
+        if (char === '*' && glob[i + 1] === '*') {
+            source += '.*'
+            i += glob[i + 2] === '/' ? 2 : 1
+        } else if (char === '*') {
+            source += '[^/]*'
+        } else if (char === '?') {
+            source += '[^/]'
+        } else {
+            source += escapeRegExp(char)
+        }
+    }
+    return new RegExp(glob.includes('/') ? `${source}$` : `(^|/)${source}$`)
+}
+
+function matchesAny(matcher: Matcher, file: string): boolean {
+    const patterns = Array.isArray(matcher) ? matcher : [matcher]
+    const posix = file.split(path.sep).join('/')
+    return patterns.some(pattern => {
+        const regexp = typeof pattern === 'string' ? globToRegExp(pattern) : pattern
+        regexp.lastIndex = 0
+        return regexp.test(posix)
+    })
+}
+
+const DEFAULT_TEST_MATCH = /\.(spec|test)\.[cm]?[jt]sx?$/
+
+// Whether the project's own testMatch and testIgnore pick the file, on any of
+// the paths Playwright may reach it by.
+function projectSelects(project: Project, config: PlaywrightTestConfig, paths: string[]): boolean {
+    const match = project.testMatch ?? config.testMatch ?? DEFAULT_TEST_MATCH
+    const ignore = project.testIgnore ?? config.testIgnore
+    const picked = paths.some(file => matchesAny(match, file))
+    const ignored = ignore !== undefined && paths.some(file => matchesAny(ignore, file))
+    return picked && !ignored
+}
+
+interface NamedFile {
+    // A pattern on the path under the member's test dir. It matches whichever
+    // route Playwright walked to the file (the real dir, or the node_modules
+    // symlink a member config uses), and cannot select a file of the same name
+    // in another member.
+    matcher: RegExp
+    paths: string[]
+}
+
+function namedFiles(member: LoadedMember): NamedFile[] {
     return member.files.map(file => {
         const relative = path.relative(member.realTestDir, file)
         if (relative.startsWith('..') || path.isAbsolute(relative)) {
@@ -40,7 +90,11 @@ function fileMatchers(member: LoadedMember): RegExp[] {
             )
         }
         const parts = relative.split(path.sep).map(escapeRegExp)
-        return new RegExp(`[\\\\/]${parts.join('[\\\\/]')}$`)
+        const configDir = member.config.testDir ?? member.realTestDir
+        return {
+            matcher: new RegExp(`[\\\\/]${parts.join('[\\\\/]')}$`),
+            paths: [file, path.join(configDir, relative)],
+        }
     })
 }
 
@@ -53,16 +107,26 @@ function sharedStack(config: PlaywrightTestConfig): string {
 function memberProjects(member: LoadedMember): Project[] {
     const slug = slugOf(member.name)
     const { config } = member
-    const testMatch = fileMatchers(member)
+    const named = namedFiles(member)
     const own = config.projects?.length ? config.projects : [{}]
-    return own.map(project => ({
-        ...project,
-        name: project.name ? `${slug}:${project.name}` : slug,
-        testDir: project.testDir ?? config.testDir,
-        timeout: project.timeout ?? config.timeout,
-        dependencies: project.dependencies?.map(dependency => `${slug}:${dependency}`),
-        testMatch,
-    }))
+    return own.map(project => {
+        // A project keeps only the named files its own testMatch/testIgnore
+        // would pick, so a file another project owns does not run twice or in
+        // the wrong project. A project left with none keeps an empty match
+        // (it stays, so projects that depend on it still resolve).
+        const testMatch = named
+            .filter(({ paths }) => projectSelects(project, config, paths))
+            .map(({ matcher }) => matcher)
+        return {
+            ...project,
+            name: project.name ? `${slug}:${project.name}` : slug,
+            testDir: project.testDir ?? config.testDir,
+            timeout: project.timeout ?? config.timeout,
+            dependencies: project.dependencies?.map(dependency => `${slug}:${dependency}`),
+            testMatch,
+            testIgnore: undefined,
+        }
+    })
 }
 
 // One config for all the members: the run-level settings (servers, seed,

@@ -148,6 +148,50 @@ describe('combineMemberConfigs', () => {
         expect(matches(first, '/ws/doodads/tests/e2e/b.spec.ts')).toBe(false)
         expect(matches(appProject, '/ws/app/tests/e2e/sub/b.spec.ts')).toBe(false)
     })
+    describe('a member whose projects split the spec files', () => {
+        const zoo: LoadedMember = {
+            dir: '/ws/zoo',
+            name: '@tinycld/zoo',
+            files: ['/ws/zoo/tests/e2e/feeding.spec.ts', '/ws/zoo/tests/e2e/closing.spec.ts'],
+            realTestDir: '/ws/zoo/tests/e2e',
+            config: {
+                ...stack,
+                testDir: '/ws/node_modules/@tinycld/zoo/tests/e2e',
+                projects: [
+                    { name: 'main', testIgnore: /closing\.spec\.ts$/, grepInvert: /slow/ },
+                    {
+                        name: 'closing',
+                        testMatch: /closing\.spec\.ts$/,
+                        grep: /night/,
+                        workers: 1,
+                        dependencies: ['main'],
+                    },
+                    { name: 'other', testMatch: 'reptiles.spec.ts' },
+                ],
+            },
+        }
+        const selected = (project: { testMatch?: unknown }, file: string) =>
+            ((project.testMatch ?? []) as RegExp[]).some(pattern => pattern.test(file))
+        const [main, closing, other] = combineMemberConfigs([zoo]).projects ?? []
+
+        it('keeps a file out of a project that ignores it', () => {
+            expect(selected(main, '/ws/zoo/tests/e2e/feeding.spec.ts')).toBe(true)
+            expect(selected(main, '/ws/zoo/tests/e2e/closing.spec.ts')).toBe(false)
+        })
+        it('keeps a file only in the project whose testMatch selects it', () => {
+            expect(selected(closing, '/ws/zoo/tests/e2e/closing.spec.ts')).toBe(true)
+            expect(selected(closing, '/ws/zoo/tests/e2e/feeding.spec.ts')).toBe(false)
+        })
+        it('leaves a project that picks none of the named files with an empty match', () => {
+            expect(other.testMatch).toEqual([])
+        })
+        it('keeps the grep, the workers and the dependencies of each project', () => {
+            expect(main.grepInvert).toEqual(/slow/)
+            expect(closing.grep).toEqual(/night/)
+            expect(closing.workers).toBe(1)
+            expect(closing.dependencies).toEqual(['zoo:main'])
+        })
+    })
     it('rejects a file outside the test dir of its member', () => {
         const stray = { ...app, files: ['/ws/app/other/a.spec.ts'] }
         expect(() => combineMemberConfigs([stray])).toThrow(/not under the test dir/)
