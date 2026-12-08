@@ -1,6 +1,6 @@
 import * as path from 'node:path'
 import type { PlaywrightTestConfig } from '@playwright/test'
-import { createFileMatcher } from 'playwright/lib/util'
+import { createFileMatcher } from './playwright-file-matcher'
 
 export const SPECS_ENV = 'TINYCLD_E2E_SPECS'
 
