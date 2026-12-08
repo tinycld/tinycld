@@ -7,6 +7,12 @@ import { inStatement } from './helpers.ts'
 // entry for it, so a spec opens it through its package's own link. The `.ts`
 // extension is required there (see core/e2e-helpers.ts).
 
+// A test id on the screen shown. A package that draws its screens in a stack keeps the
+// earlier ones mounted, hidden, under it, with the same test ids.
+function shownTestId(page: Page, testId: string): Locator {
+    return page.getByTestId(testId).filter({ visible: true })
+}
+
 export function hubRow(page: Page, title: string): Locator {
     return page.locator('[data-testid^="reports-hub-row-"]').filter({ hasText: title })
 }
@@ -46,8 +52,8 @@ function isInFittedRow(locator: Locator): Promise<boolean> {
  * wait for a fitted row before choosing a branch.
  */
 async function toolbarBranch(page: Page, testId: string): Promise<'button' | 'more'> {
-    const button = page.getByTestId(testId)
-    const more = page.getByTestId('toolbar-more-button')
+    const button = shownTestId(page, testId)
+    const more = shownTestId(page, 'toolbar-more-button')
     // The branch is the one the poll accepted: asking again could see a refit.
     const found: { branch: 'button' | 'more' | null } = { branch: null }
     const fitted = async () => {
@@ -66,8 +72,10 @@ async function toolbarBranch(page: Page, testId: string): Promise<'button' | 'mo
  * is never read.
  */
 export async function toolbarHasMore(page: Page): Promise<boolean> {
-    const more = page.getByTestId('toolbar-more-button')
-    const items = page.locator('[data-testid="toolbar-row"] [data-testid^="toolbar-item-"]')
+    const more = shownTestId(page, 'toolbar-more-button')
+    const items = page
+        .locator('[data-testid="toolbar-row"] [data-testid^="toolbar-item-"]')
+        .filter({ visible: true })
     // The answer is the one the poll accepted: asking again could see a refit.
     const found: { hasMore: boolean | null } = { hasMore: null }
     const fitted = async () => {
@@ -82,9 +90,9 @@ export async function toolbarHasMore(page: Page): Promise<boolean> {
 
 /** A toolbar action, folded into "More actions" when the row is narrow. */
 export async function pressToolbar(page: Page, testId: string, label: string) {
-    if ((await toolbarBranch(page, testId)) === 'button') await page.getByTestId(testId).click()
+    if ((await toolbarBranch(page, testId)) === 'button') await shownTestId(page, testId).click()
     else {
-        await page.getByTestId('toolbar-more-button').click()
+        await shownTestId(page, 'toolbar-more-button').click()
         await page.getByRole('menuitem', { name: label }).click()
     }
 }
@@ -97,9 +105,10 @@ export type ReportExportFormat = 'pdf' | 'xlsx' | 'csv'
  */
 export async function openExportMenu(page: Page) {
     const branch = await toolbarBranch(page, 'report-export-open')
-    await page
-        .getByTestId(branch === 'button' ? 'report-export-open' : 'toolbar-more-button')
-        .click()
+    await shownTestId(
+        page,
+        branch === 'button' ? 'report-export-open' : 'toolbar-more-button'
+    ).click()
 }
 
 /** Downloads the report in `format` through the export menu, and returns the download. */

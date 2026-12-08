@@ -56,6 +56,26 @@ describe('emitRoutes', () => {
             })
         ).toThrow(/unsafe value/)
     })
+
+    it('removes a route file whose screen is gone', () => {
+        const screens = path.join(pkgDir, 'tinycld', 'doodads', 'screens')
+        const emit = () =>
+            emitRoutes({
+                packageName: '@tinycld/doodads',
+                slug: 'doodads',
+                packageDir: pkgDir,
+                routesDir: 'tinycld/doodads/screens',
+                importSubpath: 'screens',
+                routesBase,
+            })
+        fs.writeFileSync(path.join(screens, 'old.tsx'), '')
+        emit()
+        expect(fs.existsSync(path.join(routesBase, 'doodads', 'old.tsx'))).toBe(true)
+        fs.rmSync(path.join(screens, 'old.tsx'))
+        emit()
+        expect(fs.existsSync(path.join(routesBase, 'doodads', 'old.tsx'))).toBe(false)
+        expect(fs.existsSync(path.join(routesBase, 'doodads', 'index.tsx'))).toBe(true)
+    })
 })
 
 describe('emitPublicRoutes', () => {

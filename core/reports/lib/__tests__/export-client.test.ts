@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { isTwelveHour } from '../date-time'
 import {
     canExport,
@@ -7,13 +7,36 @@ import {
     exportFileName,
     exportOffered,
     exportRequestOf,
+    fetchExport,
     isExportDisabled,
+    sendReportEmail,
 } from '../export-client'
 import fixture from '../fixtures/format-cases.json'
 import type { DisplayOptions } from '../format'
 import type { RunBody } from '../run-client'
 import type { ParamDef } from '../spec'
 import type { ResolvedParam } from '../types'
+
+const send = vi.fn()
+const serverFetch = vi.fn()
+vi.mock('@tinycld/core/lib/pocketbase', () => ({
+    pb: {
+        send: (...args: unknown[]) => send(...args),
+        buildURL: (path: string) => `https://host${path}`,
+        authStore: { token: 'tok' },
+    },
+}))
+vi.mock('@tinycld/core/lib/server-fetch', () => ({
+    serverFetch: (...args: unknown[]) => serverFetch(...args),
+}))
+
+const DISPLAY: DisplayOptions = {
+    divideBy1000: false,
+    withoutCents: false,
+    negative: 'minus',
+    negativeRed: false,
+    hidden: [],
+}
 
 // The file name list is the one the Go suite runs (export_format_test.go), so the
 // name the dialog shows and the name of the file the server sends cannot differ.
@@ -178,5 +201,36 @@ describe('exportOffered', () => {
         ['the drill panel', true, false, false, false],
     ] as const)('%s → %s', (_name, isSaved, isEditing, isMainView, expected) => {
         expect(exportOffered({ isSaved, isEditing, isMainView })).toBe(expected)
+    })
+})
+
+describe('a package query', () => {
+    const body = {
+        reportId: 'r1',
+        params: {},
+        options: { today: '2026-12-07' },
+        query: { pen: 'north' },
+    }
+    it('carries the run body query into the export request', () => {
+        expect(exportRequestOf(body, DISPLAY).query).toEqual({ pen: 'north' })
+    })
+    it('sends the export query on the URL and not in the body', async () => {
+        serverFetch.mockResolvedValueOnce(new Response(new Uint8Array([1]), { status: 200 }))
+        await fetchExport(exportRequestOf(body, DISPLAY), 'csv')
+        const [url, init] = serverFetch.mock.calls.at(-1) ?? []
+        expect(url).toBe('https://host/api/reports/export?pen=north')
+        expect(JSON.parse(init.body)).not.toHaveProperty('query')
+    })
+    it('sends the email query on the URL', async () => {
+        send.mockResolvedValueOnce({ sent: true, recipients: 1 })
+        await sendReportEmail(exportRequestOf(body, DISPLAY), 'csv', {
+            to: ['a@example.com'],
+            cc: [],
+            subject: 's',
+            message: '',
+        })
+        const [path, init] = send.mock.calls.at(-1) ?? []
+        expect(path).toBe('/api/reports/email?pen=north')
+        expect(init.body).not.toHaveProperty('query')
     })
 })

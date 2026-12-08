@@ -1,4 +1,5 @@
 import { rolesByReport, type ShareRole } from './access'
+import { isHostedSource } from './report-hosts'
 
 // How the Reports hub turns its live queries into one list. The queries read rows
 // under the reader's rules; these only merge, de-duplicate and order them.
@@ -33,6 +34,16 @@ export const slugOfSource = (source: { key: string }) => slugOfSourceKey(source.
 export const slugOfHubRow = (row: {
     report: { source: string | undefined; spec: { source: string } }
 }) => slugOfSourceKey(row.report.source || row.report.spec.source)
+
+/**
+ * The hub rows whose source no package hosts. A hosted source's reports open in
+ * the package, inside what its route scopes, so the hub leaves them out.
+ */
+export function withoutHosted<
+    R extends { report: { source: string | undefined; spec: { source: string } } },
+>(rows: readonly R[]): R[] {
+    return rows.filter(row => !isHostedSource(row.report.source || row.report.spec.source))
+}
 
 /**
  * Whether a saved report may open, by the terms of the package that owns its
