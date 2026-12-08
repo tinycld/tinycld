@@ -25,6 +25,9 @@ import (
 // seeds for the CLI.
 const DefaultClientID = "tinycld-cli"
 
+// ErrNoContextName is ContextName's error for a client made with New.
+var ErrNoContextName = errors.New("this client has no context name")
+
 // ErrAuthExpired means there is no usable credential for the context — the
 // user must log in again.
 var ErrAuthExpired = errors.New("authentication expired — run `tinycld auth login`")
@@ -52,8 +55,10 @@ type Client struct {
 	http     *http.Client
 	ClientID string
 
-	// resolve fills origin+store on first use (see NewLazy).
-	resolve     func() (origin string, store TokenStore, err error)
+	contextName string
+
+	// resolve fills name+origin+store on first use (see NewLazy).
+	resolve     func() (name, origin string, store TokenStore, err error)
 	resolveOnce sync.Once
 	resolveErr  error
 
@@ -73,11 +78,20 @@ func New(origin string, store TokenStore, hc *http.Client) *Client {
 	return &Client{origin: origin, store: store, http: hc, ClientID: DefaultClientID}
 }
 
-// NewLazy defers context resolution to the first request. Package commands
+// NewInContext is New for a client of a named context (tests, and commands
+// that build a client themselves).
+func NewInContext(name, origin string, store TokenStore, hc *http.Client) *Client {
+	c := New(origin, store, hc)
+	c.contextName = name
+	return c
+}
+
+// NewLazy defers context resolution to the first request. resolve gives the
+// context's name with its origin and token store. Package commands
 // receive their *Client at Cobra wiring time — before flags are parsed and
 // before any context has to exist — so commands that never touch the network
 // (--help, completion) must not force one to resolve.
-func NewLazy(resolve func() (string, TokenStore, error), hc *http.Client) *Client {
+func NewLazy(resolve func() (name, origin string, store TokenStore, err error), hc *http.Client) *Client {
 	if hc == nil {
 		hc = &http.Client{Timeout: 30 * time.Second}
 	}
@@ -89,14 +103,27 @@ func (c *Client) ensure() error {
 		return nil
 	}
 	c.resolveOnce.Do(func() {
-		origin, store, err := c.resolve()
+		name, origin, store, err := c.resolve()
 		if err != nil {
 			c.resolveErr = err
 			return
 		}
-		c.origin, c.store = origin, store
+		c.contextName, c.origin, c.store = name, origin, store
 	})
 	return c.resolveErr
+}
+
+// ContextName is the name of the context the client talks to. It resolves a
+// lazy client, as its first request would. A client made with New has no name
+// and returns ErrNoContextName.
+func (c *Client) ContextName() (string, error) {
+	if err := c.ensure(); err != nil {
+		return "", err
+	}
+	if c.contextName == "" {
+		return "", ErrNoContextName
+	}
+	return c.contextName, nil
 }
 
 func (c *Client) Origin() string { return c.origin }

@@ -71,14 +71,21 @@ func Load(dir string) (*Config, error) {
 
 // Save writes atomically (temp + rename) with owner-only permissions.
 func (c *Config) Save(dir string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
 	var buf strings.Builder
 	if err := toml.NewEncoder(&buf).Encode(c); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, fileName+".tmp-*")
+	return WriteAtomic(dir, fileName, []byte(buf.String()))
+}
+
+// WriteAtomic writes dir/file through a temp file and a rename. The directory
+// is owner-only (0o700) and so is the file (0o600), because a file here may
+// sit beside credentials.
+func WriteAtomic(dir, file string, data []byte) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, file+".tmp-*")
 	if err != nil {
 		return err
 	}
@@ -87,14 +94,14 @@ func (c *Config) Save(dir string) error {
 		tmp.Close()
 		return err
 	}
-	if _, err := tmp.WriteString(buf.String()); err != nil {
+	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
 		return err
 	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(dir, fileName))
+	return os.Rename(tmp.Name(), filepath.Join(dir, file))
 }
 
 // ErrNoContext is Resolve's error when no context is named and none is
