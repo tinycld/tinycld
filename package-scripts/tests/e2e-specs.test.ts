@@ -192,6 +192,51 @@ describe('combineMemberConfigs', () => {
             expect(closing.dependencies).toEqual(['zoo:main'])
         })
     })
+    describe('string, list and inherited matchers, as Playwright reads them', () => {
+        const files = [
+            '/ws/zoo/tests/e2e/feeding.spec.ts',
+            '/ws/zoo/tests/e2e/night/closing.spec.ts',
+            '/ws/zoo/tests/e2e/Reptiles.test.ts',
+        ]
+        const member = (config: LoadedMember['config']): LoadedMember => ({
+            dir: '/ws/zoo',
+            name: '@tinycld/zoo',
+            files,
+            realTestDir: '/ws/zoo/tests/e2e',
+            config: { ...stack, testDir: '/ws/zoo/tests/e2e', ...config },
+        })
+        const kept = (config: LoadedMember['config']) =>
+            (combineMemberConfigs([member(config)]).projects ?? []).map(project =>
+                files.filter(file =>
+                    ((project.testMatch ?? []) as RegExp[]).some(pattern => pattern.test(file))
+                )
+            )
+
+        it('reads a `**` glob', () => {
+            expect(kept({ projects: [{ testMatch: '**/night/*.spec.ts' }] })).toEqual([[files[1]]])
+        })
+        it('reads a `{a,b}` glob, ignoring case', () => {
+            expect(kept({ projects: [{ testMatch: '{feeding,reptiles}.*.ts' }] })).toEqual([
+                [files[0], files[2]],
+            ])
+        })
+        it('reads a list of a glob and a RegExp', () => {
+            expect(kept({ projects: [{ testMatch: ['feeding.spec.ts', /closing/] }] })).toEqual([
+                [files[0], files[1]],
+            ])
+        })
+        it('reads the Playwright default for both .spec and .test files', () => {
+            expect(kept({ projects: [{ testIgnore: 'night/**' }] })).toEqual([[files[0], files[2]]])
+        })
+        it('reads a testMatch inherited from the config, and a project that overrides it', () => {
+            expect(
+                kept({
+                    testMatch: '**/*.spec.ts',
+                    projects: [{ name: 'a' }, { name: 'b', testMatch: '**/*.test.ts' }],
+                })
+            ).toEqual([[files[0], files[1]], [files[2]]])
+        })
+    })
     it('rejects a file outside the test dir of its member', () => {
         const stray = { ...app, files: ['/ws/app/other/a.spec.ts'] }
         expect(() => combineMemberConfigs([stray])).toThrow(/not under the test dir/)

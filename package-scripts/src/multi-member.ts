@@ -1,5 +1,6 @@
 import * as path from 'node:path'
 import type { PlaywrightTestConfig } from '@playwright/test'
+import { createFileMatcher } from 'playwright/lib/util'
 
 export const SPECS_ENV = 'TINYCLD_E2E_SPECS'
 
@@ -27,58 +28,29 @@ function slugOf(name: string): string {
     return name.split('/').pop() ?? name
 }
 
-type Matcher = NonNullable<Project['testMatch']>
+// Playwright's default testMatch, the same value it falls back to.
+const DEFAULT_TEST_MATCH = '**/*.@(spec|test).?(c|m)[jt]s?(x)'
 
-// Playwright takes a glob string, a RegExp, or a list of them. A string becomes
-// the equivalent RegExp (`**`, `*`, `?`); a glob with no directory part matches
-// on the file name.
-function globToRegExp(glob: string): RegExp {
-    let source = ''
-    for (let i = 0; i < glob.length; i++) {
-        const char = glob[i]
-        if (char === '*' && glob[i + 1] === '*') {
-            source += '.*'
-            i += glob[i + 2] === '/' ? 2 : 1
-        } else if (char === '*') {
-            source += '[^/]*'
-        } else if (char === '?') {
-            source += '[^/]'
-        } else {
-            source += escapeRegExp(char)
-        }
-    }
-    return new RegExp(glob.includes('/') ? `${source}$` : `(^|/)${source}$`)
-}
-
-function matchesAny(matcher: Matcher, file: string): boolean {
-    const patterns = Array.isArray(matcher) ? matcher : [matcher]
-    const posix = file.split(path.sep).join('/')
-    return patterns.some(pattern => {
-        const regexp = typeof pattern === 'string' ? globToRegExp(pattern) : pattern
-        regexp.lastIndex = 0
-        return regexp.test(posix)
-    })
-}
-
-const DEFAULT_TEST_MATCH = /\.(spec|test)\.[cm]?[jt]sx?$/
-
-// Whether the project's own testMatch and testIgnore pick the file, on any of
-// the paths Playwright may reach it by.
-function projectSelects(project: Project, config: PlaywrightTestConfig, paths: string[]): boolean {
-    const match = project.testMatch ?? config.testMatch ?? DEFAULT_TEST_MATCH
-    const ignore = project.testIgnore ?? config.testIgnore
-    const picked = paths.some(file => matchesAny(match, file))
-    const ignored = ignore !== undefined && paths.some(file => matchesAny(ignore, file))
-    return picked && !ignored
+// Whether the project's own testMatch and testIgnore pick the file, decided by
+// Playwright's own matcher (which tests the absolute file path) on each path
+// Playwright may reach the file by.
+function projectSelects(project: Project, config: PlaywrightTestConfig, named: NamedFile): boolean {
+    const isMatch = createFileMatcher(project.testMatch ?? config.testMatch ?? DEFAULT_TEST_MATCH)
+    const isIgnored = createFileMatcher(project.testIgnore ?? config.testIgnore ?? [])
+    const testDir = project.testDir ?? config.testDir ?? named.realDir
+    const paths = [named.file, path.join(testDir, named.relative)]
+    return paths.some(file => isMatch(file) && !isIgnored(file))
 }
 
 interface NamedFile {
+    file: string
+    realDir: string
+    relative: string
     // A pattern on the path under the member's test dir. It matches whichever
     // route Playwright walked to the file (the real dir, or the node_modules
     // symlink a member config uses), and cannot select a file of the same name
     // in another member.
     matcher: RegExp
-    paths: string[]
 }
 
 function namedFiles(member: LoadedMember): NamedFile[] {
@@ -90,10 +62,11 @@ function namedFiles(member: LoadedMember): NamedFile[] {
             )
         }
         const parts = relative.split(path.sep).map(escapeRegExp)
-        const configDir = member.config.testDir ?? member.realTestDir
         return {
+            file,
+            realDir: member.realTestDir,
+            relative,
             matcher: new RegExp(`[\\\\/]${parts.join('[\\\\/]')}$`),
-            paths: [file, path.join(configDir, relative)],
         }
     })
 }
@@ -115,7 +88,7 @@ function memberProjects(member: LoadedMember): Project[] {
         // the wrong project. A project left with none keeps an empty match
         // (it stays, so projects that depend on it still resolve).
         const testMatch = named
-            .filter(({ paths }) => projectSelects(project, config, paths))
+            .filter(file => projectSelects(project, config, file))
             .map(({ matcher }) => matcher)
         return {
             ...project,
