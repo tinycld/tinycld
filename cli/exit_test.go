@@ -74,12 +74,12 @@ func TestAnUnknownOutputFormatIsExit2(t *testing.T) {
 // exist is a wrong call (exit 2).
 func TestResolvingTheClientContextSetsTheExitCode(t *testing.T) {
 	d, _ := testDeps(t)
-	_, _, err := d.resolveClientContext()
+	_, _, _, err := d.resolveClientContext()
 	if got := exitCode(err); got != 3 {
 		t.Errorf("no context: exitCode = %d, want 3; err: %v", got, err)
 	}
 	d.ctxFlag = "nope"
-	_, _, err = d.resolveClientContext()
+	_, _, _, err = d.resolveClientContext()
 	if got := exitCode(err); got != 2 {
 		t.Errorf("unknown context: exitCode = %d, want 2; err: %v", got, err)
 	}

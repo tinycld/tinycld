@@ -9,6 +9,10 @@
     "dependencies": {
         "tsx": "^4.21.0"
     },
+    "peerDependencies": {
+        "@playwright/test": "~1.64.1",
+        "playwright": "~1.64.1"
+    },
     "exports": {
         "./help-screenshots": "./src/help-screenshots.ts",
         "./package.json": "./package.json"
