@@ -16,22 +16,24 @@ function warnOnce(key: string, message: string, extra: Record<string, unknown>) 
     log.warn('reports.money', message, extra)
 }
 
-// cents / 100 as a float loses the last cent near 2^53, so whole cents are
-// written from their digits; Intl supplies only the layout (symbol, sign,
-// separators) through formatToParts of a sample value.
-function formatCents(format: Intl.NumberFormat, cents: number): string {
+const SAMPLE_DIGITS = '1.00'
+
+/**
+ * Whole cents through an en-US format with exactly 2 fraction digits.
+ * cents / 100 as a float loses the last cent near 2^53, so the digits are written
+ * here; Intl supplies only the layout (symbol, sign) of 1 or -1, whose "1.00" is
+ * replaced. It does not use formatToParts: Hermes on iOS does not have it.
+ */
+export function formatCents(format: Intl.NumberFormat, cents: number): string {
     if (!Number.isSafeInteger(cents)) return format.format(cents / 100)
     const magnitude = Math.abs(cents)
     const whole = groupDigits(Math.floor(magnitude / 100))
     const fraction = String(magnitude % 100).padStart(2, '0')
-    return format
-        .formatToParts(cents < 0 ? -1 : 1)
-        .map(part => {
-            if (part.type === 'integer') return whole
-            if (part.type === 'fraction') return fraction
-            return part.value
-        })
-        .join('')
+    const sample = format.format(cents < 0 ? -1 : 1)
+    // An engine that writes 1 another way cannot be filled in; its own text is
+    // exact to the cent except near 2^53.
+    if (!sample.includes(SAMPLE_DIGITS)) return format.format(cents / 100)
+    return sample.replace(SAMPLE_DIGITS, `${whole}.${fraction}`)
 }
 
 const formats = new Map<string, Intl.NumberFormat>()

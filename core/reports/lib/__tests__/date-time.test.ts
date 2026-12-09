@@ -96,19 +96,20 @@ describe('isTwelveHour', () => {
 })
 
 describe('hour24', () => {
-    const parts = (hour: string, dayPeriod?: string): Intl.DateTimeFormatPart[] => [
-        { type: 'hour', value: hour },
-        ...(dayPeriod ? [{ type: 'dayPeriod' as const, value: dayPeriod }] : []),
-    ]
+    it('reads a 24-hour clock', () => {
+        expect(hour24('00')).toBe(0)
+        expect(hour24('16')).toBe(16)
+    })
 
     it('reads a day period when the engine ignores the hour cycle', () => {
-        expect(hour24(parts('12', 'AM'))).toBe(0)
-        expect(hour24(parts('12', 'PM'))).toBe(12)
-        expect(hour24(parts('4', 'PM'))).toBe(16)
+        expect(hour24('12 AM')).toBe(0)
+        expect(hour24('12 PM')).toBe(12)
+        expect(hour24('4 PM')).toBe(16)
+        expect(hour24('4 p.m.')).toBe(16)
     })
 
     it('reads hour 24 with no period as midnight', () => {
-        expect(hour24(parts('24'))).toBe(0)
+        expect(hour24('24')).toBe(0)
     })
 })
 
@@ -145,9 +146,7 @@ describe('timeZoneWords', () => {
 
         // Wraps the real constructor; `override` may replace what one style answers.
         // timeZoneWords caches per zone, so each test names a zone of its own.
-        function spyOnZoneNames(
-            override: (style: string) => Intl.DateTimeFormatPart[] | 'throw' | undefined
-        ) {
+        function spyOnZoneNames(override: (style: string) => string | 'throw' | undefined) {
             function ZoneNames(
                 locale?: Intl.LocalesArgument,
                 options?: Intl.DateTimeFormatOptions
@@ -158,7 +157,7 @@ describe('timeZoneWords', () => {
                 const answer = override(style)
                 if (answer === 'throw') throw new RangeError('invalid timeZoneName')
                 if (!answer) return real
-                return { formatToParts: () => answer } as unknown as Intl.DateTimeFormat
+                return { format: () => `1/15/2026, ${answer}` } as unknown as Intl.DateTimeFormat
             }
             return spyOnDateTimeFormat(ZoneNames)
         }
@@ -173,12 +172,12 @@ describe('timeZoneWords', () => {
         })
 
         it("falls back to the zone's city when both styles give a GMT offset", () => {
-            spyOnZoneNames(() => [{ type: 'timeZoneName', value: 'GMT-06:00' }])
+            spyOnZoneNames(() => 'GMT-06:00')
             expect(timeZoneWords('America/Regina')).toBe('Regina time')
         })
 
         it('does not take a short name for words', () => {
-            spyOnZoneNames(() => [{ type: 'timeZoneName', value: 'CST' }])
+            spyOnZoneNames(() => 'CST')
             expect(timeZoneWords('America/Winnipeg')).toBe('Winnipeg time')
         })
 
