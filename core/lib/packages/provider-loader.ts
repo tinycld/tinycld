@@ -1,4 +1,5 @@
 import { log } from '@tinycld/core/lib/logger'
+import { isChunkLoadError } from '@tinycld/core/lib/use-chunk-load-recovery'
 import { type ComponentType, useSyncExternalStore } from 'react'
 import type { PackageProviderLoader, PackageProviderProps } from './config-types'
 import { packageProviders } from './derive-components'
@@ -46,7 +47,9 @@ export function loadPackageProviders(): Promise<LoadedPackageProvider[]> {
                 return providers
             },
             (err: unknown) => {
-                log.error('core.packages.provider-load', err)
+                // useChunkLoadRecovery reloads the tab on the rejection below
+                // and reports a chunk-load failure only if the reload repeats.
+                if (!isChunkLoadError(err)) log.error('core.packages.provider-load', err)
                 publish({
                     status: 'failed',
                     error: err instanceof Error ? err.message : String(err),
