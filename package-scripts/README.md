@@ -19,8 +19,18 @@ a feature sibling). It finds the member from the current directory.
 
 ## Flags
 
-- `--all` — run the verb for every member: the shell, core and each feature sibling. You
-  cannot combine it with file names, with `-- <runner args>`, or with `help:screenshots`.
+- `--all` — run the verb for every member that has its config (`tsconfig.json` for
+  `typecheck` and `check`, `vitest.config.ts` for `test`, `playwright.config.ts` for
+  `test:e2e`):
+  - `typecheck` runs the shell, core and each feature sibling.
+  - `test` runs the shell and each feature sibling. Core runs only when the shell does
+    not, because the shell's vitest run already runs core's tests.
+  - `check` runs the full check for the shell and each feature sibling, and only
+    `typecheck` for core, because the shell's check already lints core and runs its tests.
+  - `test:e2e` runs only the feature siblings, not the shell or core.
+
+  You cannot combine it with file names, with `-- <runner args>`, or with
+  `help:screenshots`.
 - `--bail` — with `--all`, stop after the first member that fails.
 - `--skip-export` — `test:e2e` only: use the last web export. Use it only when no source
   changed since the last e2e run.

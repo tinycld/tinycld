@@ -214,9 +214,11 @@ commands use to read archives locally.
 
 A package command reads the selected context's name with `c.ContextName()`
 (`client.ErrNoContextName` for a client made with `client.New`; use
-`client.NewInContext` to make a named one). It keeps its own settings in
-`<name>.toml` beside the CLI's `config.toml`, through `tinycld.org/cli/pkgconfig`
-(`Load` / `Save`). Details: [docs/packages.md](docs/packages.md).
+`client.NewInContext` to make a named one). A package keeps its own settings in
+one file, `<name>.toml`, beside the CLI's `config.toml`, through
+`tinycld.org/cli/pkgconfig` (`Load` / `Save`). The file is per package, not per
+context. The name must match `^[a-z][a-z0-9-]{0,31}$` and must not be `config`.
+Details: [docs/packages.md](docs/packages.md).
 
 Docs: <https://tinycld.org/docs/command-line-tool> and
 <https://tinycld.org/docs/reference/cli-reference>.
