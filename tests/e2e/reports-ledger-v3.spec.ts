@@ -67,7 +67,11 @@ async function balanceOfOneTeam(page: Page, prefix: string) {
     await seedTeam(page, team)
     await openTeamBalance(page)
     await showTeams(page, team, [team])
-    await expect(rowOf(page, 'Dee')).toBeVisible()
+    // The unfiltered rows stay drawn until the filtered run lands, and every team of
+    // the shared owner has a Dee and an opening row: wait for this team's rows only.
+    await expect(rowOf(page, `Total ${team}`)).toBeVisible()
+    await expect(detailLabels(page)).toHaveText(['Ann', 'Bea', 'Cy', 'Dee'])
+    await expect(page.getByTestId('report-updating')).toHaveCount(0)
     return team
 }
 

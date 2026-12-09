@@ -12,7 +12,14 @@ import { useMyLiveQuery } from '@tinycld/core/lib/use-my-live-query'
 import { router, useLocalSearchParams } from 'expo-router'
 import { materialize } from 'pbtsdb'
 import { type ReportAccess, reportAccess, rolesByReport, type ShareRole } from '../lib/access'
-import { packageReports, sharedReports, slugOfHubRow, slugOfSource } from '../lib/hub-rows'
+import {
+    packageReports,
+    sharedReports,
+    slugOfHubRow,
+    slugOfSource,
+    withoutHosted,
+} from '../lib/hub-rows'
+import { isHostedSource } from '../lib/report-hosts'
 import { useReportUIStore } from '../stores/report-ui-store'
 import { useReportCatalog } from './useReportCatalog'
 
@@ -183,9 +190,13 @@ export function useReportsHub() {
     const active = view === 'package' ? [mine, shared, published] : byTab[view]
     const prefix = packageSlug ? `${packageSlug}.` : null
     // A package whose terms the owner has not accepted offers no source and
-    // lists no report until they are.
-    const rows = useTermsOpen(rowsOfView(), slugOfHubRow)
-    const openSources = useTermsOpen(catalog.sources, slugOfSource)
+    // lists no report until they are. A hosted source's reports and New report
+    // live on its package's routes, so the hub shows neither.
+    const rows = useTermsOpen(withoutHosted(rowsOfView()), slugOfHubRow)
+    const openSources = useTermsOpen(
+        catalog.sources.filter(source => !isHostedSource(source.key)),
+        slugOfSource
+    )
 
     return {
         view,

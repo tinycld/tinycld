@@ -148,6 +148,119 @@ describe('combineMemberConfigs', () => {
         expect(matches(first, '/ws/doodads/tests/e2e/b.spec.ts')).toBe(false)
         expect(matches(appProject, '/ws/app/tests/e2e/sub/b.spec.ts')).toBe(false)
     })
+    describe('a member whose projects split the spec files', () => {
+        const zoo: LoadedMember = {
+            dir: '/ws/zoo',
+            name: '@tinycld/zoo',
+            files: ['/ws/zoo/tests/e2e/feeding.spec.ts', '/ws/zoo/tests/e2e/closing.spec.ts'],
+            realTestDir: '/ws/zoo/tests/e2e',
+            config: {
+                ...stack,
+                testDir: '/ws/node_modules/@tinycld/zoo/tests/e2e',
+                projects: [
+                    { name: 'main', testIgnore: /closing\.spec\.ts$/, grepInvert: /slow/ },
+                    {
+                        name: 'closing',
+                        testMatch: /closing\.spec\.ts$/,
+                        grep: /night/,
+                        workers: 1,
+                        dependencies: ['main'],
+                    },
+                    { name: 'other', testMatch: 'reptiles.spec.ts' },
+                ],
+            },
+        }
+        const selected = (project: { testMatch?: unknown }, file: string) =>
+            ((project.testMatch ?? []) as RegExp[]).some(pattern => pattern.test(file))
+        const [main, closing, other] = combineMemberConfigs([zoo]).projects ?? []
+
+        it('keeps a file out of a project that ignores it', () => {
+            expect(selected(main, '/ws/zoo/tests/e2e/feeding.spec.ts')).toBe(true)
+            expect(selected(main, '/ws/zoo/tests/e2e/closing.spec.ts')).toBe(false)
+        })
+        it('keeps a file only in the project whose testMatch selects it', () => {
+            expect(selected(closing, '/ws/zoo/tests/e2e/closing.spec.ts')).toBe(true)
+            expect(selected(closing, '/ws/zoo/tests/e2e/feeding.spec.ts')).toBe(false)
+        })
+        it('leaves a project that picks none of the named files with an empty match', () => {
+            expect(other.testMatch).toEqual([])
+        })
+        it('keeps the grep, the workers and the dependencies of each project', () => {
+            expect(main.grepInvert).toEqual(/slow/)
+            expect(closing.grep).toEqual(/night/)
+            expect(closing.workers).toBe(1)
+            expect(closing.dependencies).toEqual(['zoo:main'])
+        })
+    })
+    // A teardown project runs after every project that depends on its setup, and
+    // Playwright resolves it by name, as a dependency: an unprefixed name does not resolve
+    // in the combined config.
+    it('names a teardown project by its prefixed name', () => {
+        const park: LoadedMember = {
+            dir: '/ws/park',
+            name: '@tinycld/park',
+            files: ['/ws/park/tests/e2e/rides.spec.ts'],
+            realTestDir: '/ws/park/tests/e2e',
+            config: {
+                ...stack,
+                testDir: '/ws/park/tests/e2e',
+                projects: [
+                    { name: 'opening', grep: /open/, teardown: 'closing' },
+                    { name: 'rides', grepInvert: /open/, dependencies: ['opening'] },
+                    { name: 'closing', testMatch: /closing\.spec\.ts$/ },
+                ],
+            },
+        }
+        const [opening, rides, closing] = combineMemberConfigs([park]).projects ?? []
+        expect(opening.teardown).toBe('park:closing')
+        expect(rides.teardown).toBeUndefined()
+        expect(closing.teardown).toBeUndefined()
+    })
+    describe('string, list and inherited matchers, as Playwright reads them', () => {
+        const files = [
+            '/ws/zoo/tests/e2e/feeding.spec.ts',
+            '/ws/zoo/tests/e2e/night/closing.spec.ts',
+            '/ws/zoo/tests/e2e/Reptiles.test.ts',
+        ]
+        const member = (config: LoadedMember['config']): LoadedMember => ({
+            dir: '/ws/zoo',
+            name: '@tinycld/zoo',
+            files,
+            realTestDir: '/ws/zoo/tests/e2e',
+            config: { ...stack, testDir: '/ws/zoo/tests/e2e', ...config },
+        })
+        const kept = (config: LoadedMember['config']) =>
+            (combineMemberConfigs([member(config)]).projects ?? []).map(project =>
+                files.filter(file =>
+                    ((project.testMatch ?? []) as RegExp[]).some(pattern => pattern.test(file))
+                )
+            )
+
+        it('reads a `**` glob', () => {
+            expect(kept({ projects: [{ testMatch: '**/night/*.spec.ts' }] })).toEqual([[files[1]]])
+        })
+        it('reads a `{a,b}` glob, ignoring case', () => {
+            expect(kept({ projects: [{ testMatch: '{feeding,reptiles}.*.ts' }] })).toEqual([
+                [files[0], files[2]],
+            ])
+        })
+        it('reads a list of a glob and a RegExp', () => {
+            expect(kept({ projects: [{ testMatch: ['feeding.spec.ts', /closing/] }] })).toEqual([
+                [files[0], files[1]],
+            ])
+        })
+        it('reads the Playwright default for both .spec and .test files', () => {
+            expect(kept({ projects: [{ testIgnore: 'night/**' }] })).toEqual([[files[0], files[2]]])
+        })
+        it('reads a testMatch inherited from the config, and a project that overrides it', () => {
+            expect(
+                kept({
+                    testMatch: '**/*.spec.ts',
+                    projects: [{ name: 'a' }, { name: 'b', testMatch: '**/*.test.ts' }],
+                })
+            ).toEqual([[files[0], files[1]], [files[2]]])
+        })
+    })
     it('rejects a file outside the test dir of its member', () => {
         const stray = { ...app, files: ['/ws/app/other/a.spec.ts'] }
         expect(() => combineMemberConfigs([stray])).toThrow(/not under the test dir/)

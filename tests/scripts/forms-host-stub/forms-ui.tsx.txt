@@ -1,3 +1,4 @@
+import { choiceA11y } from '@tinycld/core/lib/a11y-state'
 import type { BuiltinFieldProps, FormHostUi } from '@tinycld/core/lib/forms/host-ui'
 import { Pressable, Text, View } from 'react-native'
 
@@ -25,8 +26,7 @@ function ItemPicker({ value, onChange, disabled, label, table }: BuiltinFieldPro
             key={item.value}
             onPress={() => pick(item)}
             disabled={disabled}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: value === item.value, disabled }}
+            {...choiceA11y('radio', value === item.value, disabled)}
             accessibilityLabel={item.label}
             testID={`forms-stub-item-${rowId}-${item.value}`}
             className={choiceClass(value === item.value)}

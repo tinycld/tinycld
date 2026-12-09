@@ -36,6 +36,7 @@ import {
     PRESET_LABELS,
     presetsFor,
 } from '../../lib/params'
+import { withReportQuery } from '../../lib/report-hosts'
 import {
     CURRENT_SPEC_VERSION,
     GROUP_LABEL_TOKEN,
@@ -249,7 +250,9 @@ function RecordValues({ ctx, item, path, info, target }: ValueProps & { target: 
     const testID = `${itemTestId(ctx, path)}-value`
     const isMultiple = item.op === 'in'
     const def = askParamFor(info.field, item.op, PICK_PARAM, target)
-    const source = def ? { spec: recordPickerSpec(def, target) } : null
+    // The picker runs its own spec on the target source, so the server reads the
+    // target's rows under the target's rules: the target's key picks the query.
+    const source = def ? withReportQuery({ spec: recordPickerSpec(def, target) }, target.key) : null
     const chosen = chosenRecords(item)
     const asks = [{ param: PICK_PARAM, values: chosen, groups: [] }]
     const labels = useParamOptionLabels(source, asks, NO_PARAMS).get(PICK_PARAM)

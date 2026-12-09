@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"github.com/ganigeorgiev/fexpr"
 	"github.com/pocketbase/dbx"
 )
 
@@ -345,31 +346,120 @@ func TestALongValuesListKeepsTheRuleInTheStatement(t *testing.T) {
 	}
 }
 
-// Rules that are not of the column shape keep their general form, and every
-// reader reads the list API's rows: an OR around the row's term, a second
-// column of the row, and "=" with no "?", which PocketBase holds against
-// every joined row.
-func TestARuleOutsideTheColumnShapeKeepsItsForm(t *testing.T) {
+// The grant terms of the shape tests: the reader's grant rows, the book term
+// on the same `me` row, and the grant's can_read flag.
+const (
+	grantUser = `@collection.zoo_ledger_access:me.user ?= @request.auth.id`
+	grantBook = `@collection.zoo_ledger_access:me.book ?= book`
+	grantRead = `@collection.zoo_ledger_access:me.can_read ?= true`
+)
+
+// quotedNote is a note whose text holds the quotes and the backslash a rule
+// writes escaped; quotedRule is the rule text that names it.
+const (
+	quotedNote = `it's "q" \ x`
+	quotedRule = `"it's \"q\" \\ x"`
+)
+
+// shapeZoo adds one collection for each of shapes, its list and view rule,
+// with the ledger's lines (book, note, amount) and one more line in book B
+// whose note is quotedNote.
+func shapeZoo(t *testing.T, shapes map[string]string) *zoo {
+	t.Helper()
 	z := bookZoo(t)
-	shapes := map[string]string{
-		"zoo_shape_or": `@collection.zoo_ledger_access:me.user ?= @request.auth.id` +
-			` && (@collection.zoo_ledger_access:me.book ?= book || @collection.zoo_ledger_access:me.can_read ?= true)`,
-		"zoo_shape_two": `@collection.zoo_ledger_access:me.user ?= @request.auth.id && @collection.zoo_ledger_access:me.book ?= book` +
-			` && @collection.zoo_ledger_access:me.can_read ?= true && note != "b2"`,
-		"zoo_shape_eq": `@collection.zoo_ledger_access:me.user ?= @request.auth.id && @collection.zoo_ledger_access:me.book = book` +
-			` && @collection.zoo_ledger_access:me.can_read ?= true`,
-		"zoo_shape_note": `@collection.zoo_ledger_access:me.user ?= @request.auth.id && @collection.zoo_ledger_access:me.book ?= note`,
-	}
 	for name, r := range shapes {
 		col := core.NewBaseCollection(name)
 		col.ListRule, col.ViewRule = rule(r), rule(r)
-		col.Fields.Add(&core.TextField{Name: "book"}, &core.TextField{Name: "note"})
+		col.Fields.Add(&core.TextField{Name: "book"}, &core.TextField{Name: "note"}, &core.NumberField{Name: "amount"})
 		z.save(t, col)
 		for _, key := range []string{"a1", "a2", "b1", "b2", "b3", "x1"} {
-			z.rec(t, name+key, name, map[string]any{"book": z.recs[key].GetString("book"), "note": key})
+			line := z.recs[key]
+			z.rec(t, name+key, name, map[string]any{"book": line.GetString("book"), "note": key, "amount": line.GetInt("amount")})
+		}
+		z.rec(t, name+"q", name, map[string]any{"book": bookB, "note": quotedNote, "amount": 5})
+	}
+	return z
+}
+
+// nullableSource is the table under the views of
+// TestAColumnRuleOnNullColumnsReadsTheRulesRows; nullableQuery reads it with
+// an empty value as NULL, as a view column can hold.
+const (
+	nullableSource = "zoo_nullable_src"
+	nullableQuery  = "SELECT id, CAST(NULLIF(book, '') AS TEXT) AS book, CAST(NULLIF(note, '') AS TEXT) AS note, " +
+		"CAST(NULLIF(amount, 0) AS REAL) AS amount FROM " + nullableSource
+)
+
+// A view column can be NULL, and a rule's test of it is then neither true nor
+// false. The column form reads the rows the rule in full and the list API
+// read, for a filter term, an OR's row side, and the column itself NULL.
+func TestAColumnRuleOnNullColumnsReadsTheRulesRows(t *testing.T) {
+	shapes := map[string]string{
+		"zoo_null_filter": grantUser + ` && ` + grantBook + ` && ` + grantRead + ` && note != "b2" && amount < 50`,
+		"zoo_null_or":     grantUser + ` && ` + grantBook + ` && (amount > 15 || ` + grantRead + `) && note != "b3"`,
+	}
+	z := bookZoo(t)
+	src := core.NewBaseCollection(nullableSource)
+	src.Fields.Add(&core.TextField{Name: "book"}, &core.TextField{Name: "note"}, &core.NumberField{Name: "amount"})
+	z.save(t, src)
+	for _, key := range []string{"a1", "a2", "b1", "b2", "b3", "x1"} {
+		line := z.recs[key]
+		z.rec(t, key+"src", nullableSource, map[string]any{"book": line.GetString("book"), "note": key, "amount": line.GetInt("amount")})
+	}
+	// NULL note and amount in book A (whose grant to ann cannot read) and in
+	// book B, and every column NULL.
+	z.rec(t, "nasrc", nullableSource, map[string]any{"book": bookA})
+	z.rec(t, "nsrc", nullableSource, map[string]any{"book": bookB})
+	z.rec(t, "nnsrc", nullableSource, map[string]any{})
+	for name, r := range shapes {
+		view := core.NewViewCollection(name)
+		view.ViewQuery = nullableQuery
+		view.ListRule, view.ViewRule = rule(r), rule(r)
+		z.save(t, view)
+		form, err := ruleFormOf(z.app, view, z.as("ann"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if form.values.sql == "" {
+			t.Errorf("%s: not the column form:\n%s", name, form.sql)
 		}
 	}
+	checkShapes(t, z, shapes)
+}
+
+// checkShapes checks each of shapes for every reader: the statement reads
+// the rows the list API gives and the rows the rule in full gives.
+func checkShapes(t *testing.T, z *zoo, shapes map[string]string) {
+	t.Helper()
 	mux := z.mux(t)
+	for name := range shapes {
+		for _, user := range []string{"ann", "bob", "cara", "dave"} {
+			with, got := sentRule(t, z, name, user)
+			if api := z.listIDs(t, mux, name, user, ""); !reflect.DeepEqual(got, api) {
+				t.Errorf("%s as %s: the statement reads %v, the list API gives %v\n%s", name, user, got, api, with)
+			}
+			if full := ruleIDs(t, z, name, user); !reflect.DeepEqual(got, full) {
+				t.Errorf("%s as %s: the statement reads %v, the rule in full gives %v", name, user, got, full)
+			}
+		}
+	}
+}
+
+// A rule whose other terms read only the row's own columns, or are an OR of
+// such a test and a test of the membership term's joined row, keeps the
+// column form: its lists are bound, and every reader reads the rows the list
+// API gives. ann's grant of book A cannot read, so in zoo_wide_or she reads
+// the lines of A that pass the row side of the OR, and every line of B.
+func TestAColumnRuleWithRowTermsKeepsTheColumnForm(t *testing.T) {
+	shapes := map[string]string{
+		"zoo_wide_filter": grantUser + ` && ` + grantBook + ` && ` + grantRead + ` && note != "b2" && amount < 50`,
+		"zoo_wide_or":     grantUser + ` && ` + grantBook + ` && ((note != "a2" && note != "b1") || ` + grantRead + `)`,
+		"zoo_wide_both": grantUser + ` && note != "b3" && ` + grantBook +
+			` && (note = "a1" || ` + grantRead + ` && @collection.zoo_ledger_access:me.book ?!= "")`,
+		"zoo_wide_quoted": grantUser + ` && ` + grantBook + ` && ` + grantRead + ` && note != ` + quotedRule,
+		"zoo_wide_admin":  grantUser + ` && ` + grantBook + ` && ((note != "a1" && note != ` + quotedRule + `) || ` + grantRead + `)`,
+	}
+	z := shapeZoo(t, shapes)
 	for name := range shapes {
 		col, err := z.app.FindCollectionByNameOrId(name)
 		if err != nil {
@@ -379,19 +469,126 @@ func TestARuleOutsideTheColumnShapeKeepsItsForm(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// zoo_shape_note is of the shape (on another column): it shows the
-		// check tells the shape apart, not the collection.
+		if form.values.sql == "" {
+			t.Errorf("%s: not the column form:\n%s", name, form.sql)
+		}
+		if hasOr := form.grantValues.sql != ""; hasOr == (name == "zoo_wide_filter" || name == "zoo_wide_quoted") {
+			t.Errorf("%s: grant list = %v:\n%s", name, hasOr, form.sql)
+		}
+		with, _ := sentRule(t, z, name, "ann")
+		if strings.Contains(with, "__rule") || strings.Contains(with, "zoo_ledger_access") || strings.Contains(with, bookB) {
+			t.Errorf("%s: the statement holds a list or a value in its text:\n%s", name, with)
+		}
+	}
+	checkShapes(t, z, shapes)
+	for name, want := range map[string][]string{
+		"zoo_wide_filter": {"b1", "b3", "q"},
+		"zoo_wide_or":     {"a1", "b1", "b2", "b3", "q"},
+		"zoo_wide_both":   {"a1", "b1", "b2", "q"},
+		"zoo_wide_quoted": {"b1", "b2", "b3"},
+		"zoo_wide_admin":  {"a2", "b1", "b2", "b3", "q"},
+	} {
+		keys := make([]string, len(want))
+		for i, k := range want {
+			keys[i] = name + k
+		}
+		if _, got := sentRule(t, z, name, "ann"); !reflect.DeepEqual(got, z.ids(keys...)) {
+			t.Errorf("ann reads %v of %s, want %v", got, name, want)
+		}
+	}
+}
+
+// Rules that are not of the column shape keep their general form, and every
+// reader reads the list API's rows: an OR around the membership term, "="
+// with no "?" (PocketBase holds it against every joined row), and the shapes
+// the row terms of a column rule may not take: a part of an OR that reads
+// both the row and the joined row, another alias or the request; two such
+// ORs; a row term that compares the row with the joined row; a modifier; an
+// OR whose grant side is "=" with no "?".
+func TestARuleOutsideTheColumnShapeKeepsItsForm(t *testing.T) {
+	shapes := map[string]string{
+		"zoo_shape_or": grantUser + ` && (` + grantBook + ` || ` + grantRead + `)`,
+		"zoo_shape_eq": grantUser + ` && @collection.zoo_ledger_access:me.book = book && ` + grantRead,
+		"zoo_shape_mixed": grantUser + ` && ` + grantBook +
+			` && (note = "a1" && ` + grantRead + ` || @collection.zoo_ledger_access:me.book = "nope")`,
+		"zoo_shape_alias": grantUser + ` && ` + grantBook +
+			` && (note != "a1" || @collection.zoo_ledger_access:other.can_read ?= true)`,
+		"zoo_shape_request": grantUser + ` && ` + grantBook + ` && (note != "a1" || @request.auth.id = "")`,
+		"zoo_shape_two_or": grantUser + ` && ` + grantBook +
+			` && (note != "a1" || ` + grantRead + `) && (note != "b1" || ` + grantRead + `)`,
+		"zoo_shape_cross": grantUser + ` && ` + grantBook + ` && note != @collection.zoo_ledger_access:me.book`,
+		"zoo_shape_lower": grantUser + ` && ` + grantBook + ` && note:lower != "b1"`,
+		// "=" with no "?" as the whole grant side of an OR: PocketBase holds it
+		// against every joined row of the record, which a list of books cannot.
+		"zoo_shape_every": grantUser + ` && ` + grantBook + ` && (note = "a1" || @collection.zoo_ledger_access:me.can_read = true)`,
+		// Of the shape on another column: it shows the check tells the shape
+		// apart, not the collection.
+		"zoo_shape_note": grantUser + ` && @collection.zoo_ledger_access:me.book ?= note`,
+	}
+	z := shapeZoo(t, shapes)
+	for name := range shapes {
+		col, err := z.app.FindCollectionByNameOrId(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		form, err := ruleFormOf(z.app, col, z.as("ann"))
+		if err != nil {
+			t.Fatal(err)
+		}
 		if isColumn := form.values.sql != ""; isColumn != (name == "zoo_shape_note") {
 			t.Errorf("%s: column form = %v:\n%s", name, isColumn, form.sql)
 		}
-		for _, user := range []string{"ann", "bob", "cara", "dave"} {
-			with, got := sentRule(t, z, name, user)
-			if api := z.listIDs(t, mux, name, user, ""); !reflect.DeepEqual(got, api) {
-				t.Errorf("%s as %s: the statement reads %v, the list API gives %v\n%s", name, user, got, api, with)
-			}
+	}
+	checkShapes(t, z, shapes)
+}
+
+// ruleText writes a rule back as text that parses to the same terms, text
+// values with quotes and backslashes included.
+func TestRuleTextParsesBack(t *testing.T) {
+	for _, r := range []string{
+		`a = "x" && (b != 'y' || c ?= 3)`,
+		`note != ` + quotedRule,
+		`note = "tab\there" || note = 'single "double"'`,
+		`geoDistance(lon, lat, 1.5, "2") < 10`,
+	} {
+		groups, err := fexpr.Parse(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, ok := ruleText(groups)
+		if !ok {
+			t.Fatalf("%s: not written back", r)
+		}
+		back, err := fexpr.Parse(text)
+		if err != nil {
+			t.Fatalf("%s: %s does not parse: %v", r, text, err)
+		}
+		again, _ := ruleText(back)
+		if again != "("+text+")" && again != text {
+			t.Errorf("%s: written back as %s, then as %s", r, text, again)
+		}
+		if !reflect.DeepEqual(leafTokens(groups), leafTokens(back)) {
+			t.Errorf("%s: written back as %s, which parses to other tokens", r, text)
 		}
 	}
-	if _, got := sentRule(t, z, "zoo_shape_two", "ann"); !reflect.DeepEqual(got, z.ids("zoo_shape_twob1", "zoo_shape_twob3")) {
-		t.Errorf("ann reads %v of zoo_shape_two, want b1 and b3", got)
+}
+
+// leafTokens lists the tokens and operators of a parsed rule in order.
+func leafTokens(item any) []any {
+	switch v := item.(type) {
+	case fexpr.Expr:
+		return []any{v.Left, v.Op, v.Right}
+	case fexpr.ExprGroup:
+		return leafTokens(v.Item)
+	case []fexpr.ExprGroup:
+		var out []any
+		for i, g := range v {
+			if i > 0 {
+				out = append(out, g.Join)
+			}
+			out = append(out, leafTokens(g.Item)...)
+		}
+		return out
 	}
+	return nil
 }

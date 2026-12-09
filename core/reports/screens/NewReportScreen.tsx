@@ -1,5 +1,6 @@
 import { useLocalSearchParams } from 'expo-router'
 import { ReportBuilderPanel } from '../components/builder/ReportBuilderPanel'
+import { HostedRedirect } from '../components/HostedRedirect'
 import { ReportView } from '../components/ReportView'
 import { useBackToReports } from '../hooks/useBackToReports'
 import { useReportBuilder } from '../hooks/useReportBuilder'
@@ -9,6 +10,8 @@ import { useReportView } from '../hooks/useReportView'
 import type { ReportAccess } from '../lib/access'
 import type { Catalog } from '../lib/builder/columns'
 import { newReportStep } from '../lib/hub-rows'
+import { REPORTS_BASE, ReportBaseProvider } from '../lib/report-base'
+import { hostedNewReportPath } from '../lib/report-hosts'
 import type { CatalogSource } from '../lib/types'
 import { NEW_REPORT_KEY } from '../stores/report-ui-store'
 import { catalogFrameState, ReportFrame } from './ReportScreen'
@@ -47,8 +50,23 @@ function NewReport({ catalog, base, onBack }: NewReportProps) {
     )
 }
 
-export function NewReportScreen() {
+/**
+ * `basePath` is the route this screen is drawn under, without the org prefix, when
+ * it is not core's own (see ReportScreen). Core's own route moves a hosted source
+ * to its package's New report route.
+ */
+export function NewReportScreen({ basePath = REPORTS_BASE }: { basePath?: string }) {
     const { source } = useLocalSearchParams<{ source?: string }>()
+    const hostedPath = basePath === REPORTS_BASE ? hostedNewReportPath(source) : null
+    if (hostedPath) return <HostedRedirect path={hostedPath} />
+    return (
+        <ReportBaseProvider base={basePath}>
+            <NewReportBody source={source} />
+        </ReportBaseProvider>
+    )
+}
+
+function NewReportBody({ source }: { source: string | undefined }) {
     const catalog = useReportCatalog()
     const onBack = useBackToReports()
     const terms = useReportTermsGate(source)

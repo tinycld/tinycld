@@ -15,6 +15,7 @@ import {
 } from '../lib/record-return'
 import { registeredPanels } from '../lib/registered-panels'
 import { useReportBase } from '../lib/report-base'
+import { openTargetOf } from '../lib/report-hosts'
 import type { ResultColumn, ResultRow } from '../lib/types'
 import { RECORD_KEY } from '../lib/view-url'
 import { type ReportUIScope, useReportUIStore } from '../stores/report-ui-store'
@@ -54,7 +55,7 @@ export function useOpenRecordScreen(): (path: string) => void {
     return useCallback(
         (path: string) => {
             watchRecordReturn(navigation, tabNameOf(path))
-            router.push(orgHref(path))
+            router.push(orgHref(openTargetOf(path)))
         },
         [navigation, router, orgHref]
     )
@@ -120,7 +121,7 @@ export function useRowLinks(drill: RowDrill | undefined): RowLinks | undefined {
             },
             figureKey: (column, row) => figureKey(scope, column.id, row.id),
             isFigureShown: (column, row) => isDrillShown(column, row, shown),
-            rowHref: row => (row.open ? orgHref(row.open) : null),
+            rowHref: row => (row.open ? orgHref(openTargetOf(row.open)) : null),
             onRow: row => {
                 if (!row.open || latest.current.openPanel(row)) return
                 openScreen(row.open)

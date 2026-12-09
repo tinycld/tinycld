@@ -176,7 +176,7 @@ Three rules enforced here:
   A sibling ships **no** `biome.json` by default and inherits those rules; it adds
   one only to override a rule (`{ "root": false, "extends": "//", … }`). Never
   write `"extends": ["../tinycld/biome.json"]`: Biome then fails to load the
-  pbtsdb plugins. A sibling's scripts are `typecheck`, `test`, `test:e2e` and
+  GritQL plugins. A sibling's scripts are `typecheck`, `test`, `test:e2e` and
   `check`, each a `tinycld-pkg` call.
 
 ### `tsconfig.json`
@@ -310,7 +310,7 @@ export default manifest
 | `tests.directory` | Where the package's tests live. |
 | `automation` | `{ definitions }` — exports subpath to a pure-data module default-exporting `AutomationDefinitions<PkgSchema>`: the package's workflow-rules **triggers** (record events users build rules on) and **actions** (record-ops core executes anywhere, or native Go handlers registered via `automation.RegisterAction`). Generator-validated and materialized to `server/automation_defs.json`; the engine resolves and serves the catalog to the builder UI. Full authoring guide: [automation.md](automation.md). |
 | `notifications` | `{ events }` — exports subpath to a pure-data module default-exporting the package's notification events (`PackageNotifyEvents`: name → channels + variant) and augmenting core's `NotificationEvents` with their payload types. Core composes the dispatcher's registry from every installed package at boot; core's own list names no package. |
-| `notificationTypes[]` | The server notification types the package sends, `{ type, label, settings? }`: `type` is the exact `Type` of its `notify.NotifyParams`, `label` the text of its switch. Settings → Notifications shows one switch per type under the package's nav label, and the server skips a type the user turned off; core lists no package's types. `settings` is an optional exports subpath to a component (default export, no props, stores its own preferences) shown under the switch while the type is on, for settings that refine it. The generator carries the switches into the config and the `settings` components into each package's generated `notificationSettings` (`{ type, Component }`, lazily imported). Keep the list complete with a package unit test over `serverNotificationTypes(serverDir)` from `@tinycld/core/lib/packages/server-notification-types`: it reads the `Type` of every `NotifyParams` literal in the server directory and its subdirectories, resolves a constant or variable through every string assigned to it, and returns any `Type` it cannot resolve, which the test fails on (see `drive/tests/notification-types.test.ts`). |
+| `notificationTypes[]` | The server notification types the package sends, `{ type, label, settings? }`: `type` is the exact `Type` of its `notify.NotifyParams`, `label` the text of its switch. Settings → Notifications shows one switch per type under the package's nav label, and the server skips a type the user turned off; core lists no package's types. `notify.DeliverToUser` does this check itself. A package that writes a notification another way (for example a silent row with no push) must call `notify.IsMuted(app, userID, type)` (`core/server/notify/muted.go`) first and skip a muted type, so the switch has the same effect on every path. `settings` is an optional exports subpath to a component (default export, no props, stores its own preferences) shown under the switch while the type is on, for settings that refine it. The generator carries the switches into the config and the `settings` components into each package's generated `notificationSettings` (`{ type, Component }`, lazily imported). Keep the list complete with a package unit test over `serverNotificationTypes(serverDir)` from `@tinycld/core/lib/packages/server-notification-types`: it reads the `Type` of every `NotifyParams` literal in the server directory and its subdirectories, resolves a constant or variable through every string assigned to it, and returns any `Type` it cannot resolve, which the test fails on (see `drive/tests/notification-types.test.ts`). |
 | `recordLabels` | `{ <collection>: { format, relations? } }` — how core's relation pickers (the rule builder's record picker, a form's person field) and a rule's relation `{{placeholder}}` name a record, and how the pickers search a record of one of this package's **own** collections (`<slug>_*`). `format` is literal text with `{field}` and `{relation.field}` placeholders; `relations` maps each relation the format reads to its target collection, e.g. `{ mail_addresses: { format: '{local_part}@{domain.domain}', relations: { domain: 'mail_domains' } } }`. A format reads at most one relation, and only a single (not multi) relation. The picker fetches the related row through `materialize()`, and its search matches what it shows: each word of the term (split on spaces and on the format's literal text) must appear in an own field, or in a related field, which the picker resolves to related ids with one bounded query of the related collection. Without an entry the picker falls back to the server's display-field heuristic (`name`, `title`, `label`, `subject`, `display_name`, `email`, `username`, else the id). Generator-validated; parsed at runtime by `core/lib/record-labels/`, and copied into `server/automation_defs.json` for the rules engine (`core/server/automation/record_labels.go`). |
 | `forms` | `{ hosts, ui }` — two exports subpaths. `hosts` is a pure-data module declaring which of the package's records carry a form and their built-in fields; the generator materializes it to `server/form_hosts.json`. A host may declare `layout` (pages, a page and width per built-in, default rules) for its default form: the first seeded form and every new form an admin starts from Settings → Forms → New form. A width is `full`, `half`, `third`, `quarter` or `auto` (the field's content width, capped at the row). A layout field may give a `narrowWidth` (one of the same widths): the seeded field's width when the form is narrower than 640 px; without it a quarter is half there, `auto` stays `auto` and the others are full. A layout field may also give a `description` (at most 500 characters): the built-in's help text, copied into the seeded field and into a stored form that gains the built-in later. A `text` built-in may declare `maxLength` (1 to 10000; refused on any other kind): the form refuses a longer value before the save, and the server refuses a write that changes the column to a longer value, keyed by the column (`<Label> is too long`). `ui` is the host's form UI module. Design: `docs/superpowers/specs/2026-10-14-forms-engine-design.md` in the workspace-root repo. |
 | `build.script` | A build script run before bundling (e.g. an embedded webview bundle). |
@@ -477,16 +477,29 @@ through `createCollection<MergedSchema>`). At runtime, `buildPackageStores`
 ### `seed.ts`
 
 A package's seed exports a **default async function** receiving a `SeedContext`
-carrying the seeded user (single-org: seeds own data by the user id directly):
+carrying the seeded user (single-org: seeds own data by the user id directly).
+The type is in `core/lib/packages/config-types.ts`:
 
 ```ts
 import type PocketBase from 'pocketbase'
+
+interface SeedUser { id: string; username: string; email: string; name: string }
 
 interface SeedContext {
     // `username` is what mail derives mailbox addresses from — derive from it,
     // never from the email local-part, or seeded users get a different address
     // than the server would provision.
-    user: { id: string; username: string; email: string; name: string }
+    user: SeedUser
+    // The seeded collaborator, for fixtures that need a second person (a
+    // shared calendar, a share recipient). Use it for "the other person";
+    // never query `users` for `id != user.id`, which finds real accounts that
+    // no user-scoped reset can clean up. Optional: without it, skip the
+    // multi-user fixtures.
+    companion?: SeedUser
+    // 'demo' for the hosted demo workspace (seed-db --mode demo and the
+    // nightly demo reset), 'test' for development and e2e. A demo seed may
+    // set up a finished workspace; e2e needs the state its specs start from.
+    mode: 'test' | 'demo'
 }
 
 export default async function seed(pb: PocketBase, ctx: SeedContext): Promise<void> {
@@ -579,7 +592,7 @@ in the public tree stay tracked and are force-added despite the gitignore.
 
 The **single source of truth** for what's installed — a typed array, one entry
 per linked package, each built by
-`definePackageEntry<PkgSchema>()({ manifest, registerCollections, sidebar, provider, settings, accountSettings, systemSettings, sidebarContributions, search, eventSources, setupSteps, automation, notifyEvents, formHosts, formHostsUi })`
+`definePackageEntry<PkgSchema>()({ manifest, registerCollections, sidebar, provider, settings, accountSettings, systemSettings, notificationSettings, sidebarContributions, search, eventSources, setupSteps, automation, notifyEvents, formHosts, formHostsUi })`
 (each optional field only when the package declares it).
 It also emits `MergedPackageSchema` as a **literal** intersection of every
 package's `{Pkg}Schema` (`CalcSchema & ContactsSchema & …`); `pocketbase.ts`
@@ -686,7 +699,7 @@ which replaces a file the old generator used to write:
 |---|---|---|
 | `derive-stores.ts` | `buildPackageStores` | `package-collections.ts`'s `packageStores` |
 | `static-registry.ts` | `packageRegistry`, `toStaticRegistry` | `package-registry.ts` |
-| `derive-components.ts` | `deriveSidebars` / `deriveProviders` / `deriveSettings` / `deriveAccountSettings` / `deriveSystemSettings` / `deriveSidebarContributions` + the `packageSidebars` / `packageProviders` / `packageSettings` / `packageAccountSettings` / `packageSystemSettings` / `packageSidebarContributions` consts | `package-sidebars.ts`, `package-providers.ts`, `package-settings.ts`, (new) `package-sidebar-contributions.ts` |
+| `derive-components.ts` | `deriveSidebars` / `deriveProviders` / `deriveSettings` / `deriveAccountSettings` / `deriveSystemSettings` / `deriveSidebarContributions` / `deriveNotificationSettings` + the `packageSidebars` / `packageProviders` / `packageSettings` / `packageAccountSettings` / `packageSystemSettings` / `packageSidebarContributions` / `packageNotificationSettings` consts | `package-sidebars.ts`, `package-providers.ts`, `package-settings.ts`, (new) `package-sidebar-contributions.ts`, (new) notification settings |
 | `derive-seeds.ts` | `deriveSeeds` (ports the `dependencies` topo-sort) | `package-seeds.ts` |
 
 `usePackages()` still merges the static set (`packageRegistry`) with
@@ -810,6 +823,8 @@ setupSteps: [
 When the person skips a step, the progress bar shows it as skipped, and the wizard does not open it again when it resumes. Continue (`next()`) always moves on: if `useIsStepDone` returns `false` (or `undefined`), Continue records the step as skipped, the same as Skip. When the step becomes done later, the wizard shows it as done.
 
 **Continue button and e2e tests.** Use `SetupContinueButton` from `@tinycld/core/components/setup/wizard/SetupContinueButton` for the step's Continue. The wizard gives the current step's container the test ID `setup-step-<slug>:<id>`, and the button has the test ID `setup-continue`. The helpers in `@tinycld/core/e2e-setup-helpers` (also in `@tinycld/core/e2e-helpers`) use these IDs: `expectSetupStep(page, stepId)`, `continueSetupStep(page, stepId)` and `continueSetupSteps(page, stepIds)`. Core's step IDs are in `CORE_STEP_IDS`. Use the helpers, not the step text, so that your tests do not fail when core changes its text.
+
+**Back button for a step with parts.** A step that has parts of its own (for example a short sequence of screens) uses `SetupBackButton` from `@tinycld/core/components/setup/wizard/SetupBackButton` (props `onPress`, `isVisible?`). Like `SetupContinueButton`, it renders nothing where you put it: the wizard shell draws it in its footer, to the left of Continue. Leave it out, or pass `isVisible={false}`, on the first part. Its test ID is `setup-back` (`SETUP_BACK_TEST_ID` in `core/lib/setup/step-ids.ts`).
 
 **The `setup-team` slot.** Core renders a sidebar slot on the Team step, above the invite form. A package can add content there (for example, a link to import people from another service) with a `sidebarContributions` entry that targets core:
 
@@ -1109,6 +1124,7 @@ runtime. The registries that exist:
 | what to stop at once when a supervised server begins to drain (e.g. stop accepting on its own ports) | `drainhooks.OnBegin` |
 | its user-facing notification events and their channels/variant | `notifications: { events }` in the manifest; core composes `notifyRegistry` from every entry at boot |
 | the server notification types it sends, so each has a switch that mutes it | `notificationTypes: [{ type, label, settings? }]` in the manifest; keep it complete with a test over `serverNotificationTypes` (see the manifest table) |
+| nothing: a package asks core whether the user muted a notification type. `notify.DeliverToUser` asks itself; a package that writes a notification any other way must ask first | `notify.IsMuted(app, userID, type)` |
 
 **Mount a DAV source under the reserved `/dav` prefix** (e.g. `/dav/drive`). A
 DAV `prefix` becomes a literal server route, which beats the SPA catch-all, so a
@@ -1257,6 +1273,21 @@ exits 2, and a package command with no context selected exits 3. The client
 resolves the context lazily, so those two are answered when the package
 command makes its first request, not before the command runs. The shell's
 own commands keep their exit codes.
+
+A package command that keeps state for each context (for example a default
+per server) reads the context name with `c.ContextName()` on the
+`*client.Client` it gets (`cli/client/client.go`). Like the first request, the
+call resolves a lazy client, so it can return the same no-context error. A
+client made with `client.New` has no name and returns `client.ErrNoContextName`.
+To make a client with a name (in a test, or in a command that builds its own
+client), use `client.NewInContext(name, origin, store, httpClient)`.
+
+A package command keeps its own small settings with `tinycld.org/cli/pkgconfig`:
+`pkgconfig.Load(name, &v)` and `pkgconfig.Save(name, v)` read and write
+`<name>.toml` in the CLI's config directory, beside core's `config.toml`. Use one
+file per package. The name must match `^[a-z][a-z0-9-]{0,31}$` and must not be
+`config`. A missing file leaves `v` unchanged. `Save` writes an owner-only file
+through a temporary file and a rename.
 
 ### Change signals and live views
 
@@ -1494,8 +1525,9 @@ reports.RegisterSource(reports.Source{
 - `Heading` returns the name a report on this base source prints above its
   title. The result carries it as `heading` (trimmed); nil leaves it empty,
   and the shell prints the organization's name.
-- `Heading`, `FiscalStartMonth` and `Currency` get the reader: the signed-in
-  user of the read, with the request's headers. The reader is never nil and
+- `Heading`, `FiscalStartMonth`, `Currency` and `Admit` get the reader: the
+  signed-in user of the read, with the request's headers and its query
+  string (`@request.query`; the first value of each key). The reader is never nil and
   never a superuser. Each read of a report calls `Heading` and
   `FiscalStartMonth` one time. It calls `Currency` at most one time for each
   source, and only when the read shows or compares an amount in that
@@ -1506,6 +1538,13 @@ reports.RegisterSource(reports.Source{
   return only what that reader may see.
 - The reader is read-only. The run's list rules use the same request, so a
   change to the reader changes what the whole run may read.
+- `Admit` refuses a run of this source for a reader the package cannot
+  serve (for example, a param it needs is missing, or names a record the
+  reader cannot see). A run calls `Admit` of every source it reads before
+  it reads any row. To refuse, return a `*reports.AdmitError{Status,
+  Message}` (`core/server/reports/admit.go`): the endpoint answers with that
+  status and message. Another error is a fault (500). nil admits every
+  reader.
 - To read a record for the reader, use `reports.FindViewableRecord`. It
   applies the collection's view rule. It returns `sql.ErrNoRows` when the
   record does not exist or the reader may not view it. Any other error is a
@@ -1609,18 +1648,30 @@ A report runs as its reader, through `POST /api/reports/run`:
   is one condition for the whole statement, and a link to the collection
   reads the linked row by its key. The exception is a comparison with every
   joined row, written with no `?`: it is checked for each row read. A column
-  rule is a rule whose terms are joined by AND, where one term is
-  `<grant> ?= <column>` (either side: `<grant>` an `@collection` field,
-  `<column>` a single-value column of the row) and no other term reads the
-  row. A run asks such a rule's values (the `<grant>` values of the joined
-  rows that meet the other terms) once, and binds them as
-  `+COALESCE(<column>, '') IN (...)`, so the rule's joins never enter the
-  statement. A list of more than 500 values, a run that cannot ask, and a
-  rule PocketBase writes another way keep the full rule
-  (`core/server/reports/columnrule.go`). Any other rule that joins and names
-  a field of its row (a back-relation, a `?=` under an OR, a second read of
-  the row) lists the ids the reader may see first, which reads every row of
-  the collection.
+  rule is a rule whose terms are joined by AND, where one term (the
+  membership term) is `<grant> ?= <column>` (either side: `<grant>` an
+  `@collection` field, `<column>` a single-value column of the row). Each
+  other term is one of these:
+  - a term that reads no row;
+  - a filter term: plain columns of the row compared with constants;
+  - at most one OR whose parts each read only such columns of the row, or
+    only fields of the membership term's joined row.
+
+  A run asks such a rule's values (the `<grant>` values of the joined rows
+  that meet the terms that read no row) once, and binds them as
+  `+COALESCE(<column>, '') IN (...)`. The filter terms stay plain conditions
+  on the row. With an OR, the run asks a second list (the values of the
+  joined rows that also meet the OR's joined-row parts), and a row passes
+  when its column is in the first list and it meets the OR's row parts, or
+  its column is in the second list. So the rule's joins never enter the
+  statement. A list of more than
+  500 values, a run that cannot ask, and a rule PocketBase writes another way
+  keep the full rule (`core/server/reports/columnrule.go`,
+  `columnshape.go`). Any other rule that joins and names a field of its row
+  (a back-relation, an OR around the membership term, a second membership
+  term, an OR part that reads the row and a joined row at once, a relation
+  path or a function on the row) lists the ids the reader may see first,
+  which reads every row of the collection.
 - A linked row the reader cannot see leaves empty cells. Totals across a
   to-many link leave it out.
 - A superuser-only rule (null) selects nothing. A report never runs as a
@@ -1640,7 +1691,8 @@ a spec breaks one of these limits. It answers 422 when the spec names a field
 or link that no source has, and when an amount is too large to total (code
 `amount_too_large`). It answers 408 when a run passes 10 s: filter the report
 or index the column. It answers 499, and logs no error, when the client goes
-away before the run ends.
+away before the run ends. When a source's `Admit` refuses the reader, it
+answers with the status and message of that source's `AdmitError`.
 
 - A path follows at most 4 links, then the field. A longer path is refused.
 - A to-many link counts once. A formula reads a to-many path only through
@@ -2062,7 +2114,38 @@ package owns both routes: `<basePath>/[id]` and `<basePath>` (a screen of the pa
 for example its own list of its reports). **Edit** opens the builder on the current
 route (`?edit=1`), so the screen must stay mounted while the reader edits: do not
 unmount it on a failed reload of a list. **New report** and the copied share link
-are core's routes.
+are core's routes; register your routes (below) so that they open in the package.
+
+#### Client report registries
+
+`@tinycld/core/reports/lib/report-hosts` (`core/reports/lib/report-hosts.ts`) holds
+three client registries. Each is keyed by a prefix, and each `register…` call returns
+a function that removes the entry. Core never names a package in them.
+
+- `registerReportRoutes(sourcePrefix, { report, newReport })` — for a package that
+  draws its reports on its own routes. `report(reportId)` and `newReport(sourceKey)`
+  return the package's paths (without the org prefix). Then:
+  - The hub (`useReportsHub.ts`, through `withoutHosted` and `isHostedSource`) lists
+    no saved report and no source whose key starts with the prefix. These reports
+    open in the package, inside what the package's route scopes.
+  - Core's report route (`/a/reports/<id>`) and New report route move to the
+    package's routes (`HostedRedirect` in `ReportScreen.tsx` and
+    `NewReportScreen.tsx`). So a copied share link, which is a core URL, opens in
+    the package. Only core's own route moves: a screen drawn with a `basePath` does
+    not.
+- `registerReportQuery(sourcePrefix, getter)` — for a package whose report rules read
+  a request param that it owns (for example, a param that picks which of its records
+  the reader sees). Core adds the getter's params to every report call on such a
+  source (a run, a param's options or labels, a record picker) and keys its caches
+  by them. On the server, the source's rules and its `Admit` read them as
+  `@request.query`.
+- `registerOpenTarget(pathPrefix, rewrite)` — rewrites a row's open target
+  (`detail.open`) under the package's route prefix (its first path segment). The
+  server builds the target and cannot know what only the client knows, for example
+  a part of the route that names the reader's current scope. Core applies the
+  rewrite wherever it opens a target as a screen or a link. It is keyed by the
+  target, not by the source, because core also opens targets where the source is not
+  known (the record panel's Open as full screen).
 
 ### Test build tag
 

@@ -72,6 +72,9 @@ type Request struct {
 	// Headers are the request's headers as a rule's @request.headers sees
 	// them.
 	Headers map[string]string
+	// Query is the request's query string as a rule's @request.query sees
+	// it.
+	Query map[string]string
 	// RowCap is the most rows a pivot, nest or layout run reads before it
 	// stops with a rowCap or nestCap notice.
 	// 0: the default cap. Only the export read sets it; the run endpoint never does.
@@ -426,7 +429,7 @@ type groupedPage struct {
 // Run runs a report for its reader. The statements read only rows the
 // reader's list rules allow; they never write.
 func Run(ctx context.Context, app core.App, req Request) (*Result, error) {
-	c, err := readerCompiler(app, req.Spec, req.Auth, req.Headers, req.Params, req.Options.Today, "options.today", req.Options.TimeZone)
+	c, err := readerCompiler(app, req.Spec, req.Auth, req.Headers, req.Query, req.Params, req.Options.Today, "options.today", req.Options.TimeZone)
 	if err != nil {
 		return nil, err
 	}
@@ -487,7 +490,7 @@ func Run(ctx context.Context, app core.App, req Request) (*Result, error) {
 // reader's day (today, given at todayAt) in the reader's zone (timeZone):
 // what every read of a report, a run or a param's options, starts from. A
 // report never reads as a superuser or as nobody.
-func readerCompiler(app core.App, spec *Spec, auth *core.Record, headers map[string]string, given map[string]json.RawMessage, today, todayAt, timeZone string) (*compiler, error) {
+func readerCompiler(app core.App, spec *Spec, auth *core.Record, headers, query map[string]string, given map[string]json.RawMessage, today, todayAt, timeZone string) (*compiler, error) {
 	if auth == nil || auth.IsSuperuser() {
 		return nil, ErrNoReader
 	}
@@ -495,12 +498,15 @@ func readerCompiler(app core.App, spec *Spec, auth *core.Record, headers map[str
 	if specErr != nil {
 		return nil, specErr
 	}
+	info := listRequestInfo(auth, headers, query)
+	if err := admit(app, p, info); err != nil {
+		return nil, err
+	}
 	loc := readerZone(timeZone)
 	day, err := todayOf(today, todayAt, loc)
 	if err != nil {
 		return nil, err
 	}
-	info := listRequestInfo(auth, headers)
 	// One read of the fiscal start month serves the presets and the
 	// formulas, so a settings change mid-read cannot make them disagree.
 	fiscal := fiscalStartOf(p.base, app, info)

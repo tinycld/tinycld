@@ -313,7 +313,11 @@ function openEditor() {
 export default function StubGuardIndex() {
     return (
         <View className="flex-1 p-4 bg-background" testID="stub-guard-index">
-            <Pressable onPress={openEditor} accessibilityRole="button" testID="stub-guard-open-editor">
+            <Pressable
+                onPress={openEditor}
+                accessibilityRole="button"
+                testID="stub-guard-open-editor"
+            >
                 <Text className="text-foreground">Open editor</Text>
             </Pressable>
         </View>
@@ -347,7 +351,11 @@ export default function StubGuardEdit() {
                 placeholder="Draft"
                 testID="stub-guard-input"
             />
-            <Pressable onPress={leaveToLanding} accessibilityRole="button" testID="stub-guard-leave">
+            <Pressable
+                onPress={leaveToLanding}
+                accessibilityRole="button"
+                testID="stub-guard-leave"
+            >
                 <Text className="text-foreground">Leave</Text>
             </Pressable>
             <ConfirmDialog

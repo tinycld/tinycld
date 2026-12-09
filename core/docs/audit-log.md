@@ -72,6 +72,7 @@ Sensitive values are never included in diffs or snapshots. If a redacted field c
 - hidden (the API never returns it, so the audit log must not either)
 - one of `password`, `passwordConfirm`, `tokenKey`, `keys`
 - listed in the collection's `CollectionConfig.Redact`
+- returned by the collection's `CollectionConfig.RedactRecord` for that record. For an update, a field is redacted when `RedactRecord` returns it for the record before or after the change.
 
 ## API rules
 
@@ -110,6 +111,7 @@ func Register(app *pocketbase.PocketBase) {
 - **`audit.CollectionConfig`** — optional config with:
   - `ExtractLabel` — `func(record *core.Record) string` to extract a display label. If nil, tries `name`, `title`, `label`, `address`. The label is not redacted, so it must not read a `Redact` field.
   - `Redact` — `[]string` of field names whose values stay out of the log (see Redacted fields).
+  - `RedactRecord` — `func(record *core.Record) []string` that returns more fields to redact for one record, for a value that is sensitive only on some records. An update is redacted by the fields it returns for the record before or after the change, so neither side of a change that makes a record sensitive stays readable. Like `Redact`, it does not change the label.
 - **`audit.LabelFromField("name")`** — returns a LabelExtractor for a single field
 - **`audit.LabelFromFields("app", "key")`** — returns a LabelExtractor that joins fields with `:`
 

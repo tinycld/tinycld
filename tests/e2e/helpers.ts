@@ -602,11 +602,25 @@ export async function openSettingsItem(page: Page, label: string) {
 }
 
 /**
- * A test id in the report itself, never in its drill panel (D4): with the panel
- * open, the panel draws its own chips, table, rows and cells under the same ids.
+ * The report view on screen. A package that draws reports in a stack keeps the
+ * earlier report screens mounted, hidden, under the one shown; they carry the
+ * same test ids.
+ */
+export function shownReport(page: Page): Locator {
+    return page.getByTestId('report-screen').filter({ visible: true })
+}
+
+/**
+ * A test id in the report on screen itself, never in its drill panel (D4): with
+ * the panel open, the panel draws its own chips, table, rows and cells under the
+ * same ids. The builder's preview is searched too: on a phone its sheet draws
+ * outside the report screen.
  */
 export function inStatement(page: Page, testId: string): Locator {
-    return page.locator(`[data-testid="${testId}"]:not([data-testid="report-drill-panel"] *)`)
+    return page
+        .locator('[data-testid="report-screen"], [data-testid="report-builder"]')
+        .filter({ visible: true })
+        .locator(`[data-testid="${testId}"]:not([data-testid="report-drill-panel"] *)`)
 }
 
 /**

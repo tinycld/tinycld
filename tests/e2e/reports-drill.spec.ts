@@ -1,5 +1,5 @@
 import type { Browser, Locator, Page } from '@playwright/test'
-import { inStatement, skipWithoutReportsStub, waitForTableFit } from './helpers'
+import { inStatement, shownReport, skipWithoutReportsStub, waitForTableFit } from './helpers'
 import { expect, test } from './member-fixtures'
 import {
     cellOf,
@@ -445,7 +445,7 @@ test.describe('reports: drill', () => {
         const panel = drillPanel(page)
         await expect(rowOf(page, 'Lou', panel)).toBeVisible()
         await markTable(panel)
-        const screen = inStatement(page, 'report-screen')
+        const screen = shownReport(page)
 
         // Narrower: the panel's report covers the source as a page (R14: the mark
         // proves no remount; the run count proves no rerun).

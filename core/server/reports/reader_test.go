@@ -77,7 +77,7 @@ func TestFindViewableRecordReadsTheReadersHeaders(t *testing.T) {
 	z.save(t, gate)
 	east := z.rec(t, "east", "zoo_gate", map[string]any{"name": "East gate"})
 
-	open := listRequestInfo(z.recs["ann"], map[string]string{"x_zoo": "open"})
+	open := listRequestInfo(z.recs["ann"], map[string]string{"x_zoo": "open"}, nil)
 	rec, err := FindViewableRecord(z.app, open, "zoo_gate", east.Id)
 	requireViewable(t, "with the header", rec, err, east.Id)
 

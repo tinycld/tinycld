@@ -1,0 +1,41 @@
+// Flags Intl features that Hermes, the engine of the native app, does not have.
+//
+// The same TypeScript runs in the browser and in the iOS and Android app. The
+// browser has the full Intl API, so web and e2e runs pass, and the native app
+// then throws "undefined is not a function" on the first call (Sentry
+// TINYCLD-4Z: Books money on iOS). Hermes's own list (doc/IntlAPIs.md):
+//   - NumberFormat.prototype.formatToParts exists on Android only.
+//   - DateTimeFormat.prototype.formatToParts and the formatRange methods are
+//     not listed for either platform.
+//   - PluralRules, RelativeTimeFormat, ListFormat, Segmenter, DisplayNames and
+//     Locale are not listed for either platform.
+//
+// Use format() instead: formatCents and dayInZone in
+// @tinycld/core/reports/lib show how to build the parts from format().
+// Web-only files (*.web.ts, *.web.tsx), Node scripts and tests are excluded by
+// this plugin's includes in biome.json.
+or {
+    `$obj.$method` where {
+        $method <: or { `formatToParts`, `formatRange`, `formatRangeToParts` },
+        register_diagnostic(
+            span = $method,
+            message = "Hermes (the native app) has no Intl formatToParts or formatRange: the call throws on iOS. Build the text from format() instead (see formatCents / dayInZone in @tinycld/core/reports/lib).",
+            severity = "error"
+        )
+    },
+    `Intl.$ctor` where {
+        $ctor <: or {
+            `PluralRules`,
+            `RelativeTimeFormat`,
+            `ListFormat`,
+            `Segmenter`,
+            `DisplayNames`,
+            `Locale`
+        },
+        register_diagnostic(
+            span = $ctor,
+            message = "Hermes (the native app) does not provide this Intl service: the native app throws where the browser works. Use Intl.NumberFormat / DateTimeFormat / Collator, or plain code.",
+            severity = "error"
+        )
+    }
+}

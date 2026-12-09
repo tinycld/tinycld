@@ -7,6 +7,7 @@ import { readerHour12, readerTimeZone } from './date-time'
 import { isIsoDay } from './dates'
 import type { DisplayOptions } from './format'
 import { firstDateParam } from './params'
+import { type ReportQuery, withQuery } from './report-hosts'
 import type { RunBody, RunOptions } from './run-client'
 import type { ParamDef } from './spec'
 import type { ResolvedParam } from './types'
@@ -71,6 +72,8 @@ export interface ExportRequest {
     options: ExportOptions
     /** The reader's clock, for the file's date-time cells and its "made at" line. */
     hour12: boolean
+    /** A package's params for the source (report-hosts); sent on the URL, not the body. */
+    query?: ReportQuery
 }
 
 type SavedRunBody = Extract<RunBody, { reportId: string }>
@@ -92,6 +95,7 @@ export function exportRequestOf(body: SavedRunBody, display: DisplayOptions): Ex
             display,
         },
         hour12: readerHour12(),
+        ...(body.query ? { query: body.query } : {}),
     }
 }
 
@@ -123,10 +127,11 @@ export async function fetchExport(
 ): Promise<{ bytes: Uint8Array<ArrayBuffer>; fileName: string }> {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' }
     if (pb.authStore.token) headers.Authorization = `Bearer ${pb.authStore.token}`
-    const response = await serverFetch(pb.buildURL(EXPORT_PATH), {
+    const { query, ...sent } = request
+    const response = await serverFetch(pb.buildURL(withQuery(EXPORT_PATH, query)), {
         method: 'POST',
         headers,
-        body: JSON.stringify({ ...request, format }),
+        body: JSON.stringify({ ...sent, format }),
     })
     if (!response.ok) {
         const body: unknown = await response.json().catch(() => null)
@@ -247,9 +252,10 @@ export async function sendReportEmail(
     format: ExportFormat,
     email: ReportEmail
 ): Promise<{ sent: boolean; recipients: number }> {
-    return pb.send(EMAIL_PATH, {
+    const { query, ...sent } = request
+    return pb.send(withQuery(EMAIL_PATH, query), {
         method: 'POST',
-        body: { ...request, format, ...email },
+        body: { ...sent, format, ...email },
     })
 }
 

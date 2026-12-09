@@ -192,3 +192,28 @@ func TestAPIErrorSurfacesMessage(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestContextName_ALazyClientResolvesItsName(t *testing.T) {
+	calls := 0
+	c := NewLazy(func() (string, string, TokenStore, error) {
+		calls++
+		return "work", "https://work.example", nil, nil
+	}, nil)
+	name, err := c.ContextName()
+	if err != nil || name != "work" {
+		t.Fatalf("ContextName() = %q, %v; want work", name, err)
+	}
+	if _, err := c.ContextName(); err != nil || calls != 1 {
+		t.Errorf("resolve ran %d times, want 1", calls)
+	}
+}
+
+func TestContextName_AClientOfNewHasNone(t *testing.T) {
+	if _, err := New("https://x.example", nil, nil).ContextName(); !errors.Is(err, ErrNoContextName) {
+		t.Errorf("err = %v, want ErrNoContextName", err)
+	}
+	name, err := NewInContext("a", "https://x.example", nil, nil).ContextName()
+	if err != nil || name != "a" {
+		t.Errorf("NewInContext name = %q, %v", name, err)
+	}
+}

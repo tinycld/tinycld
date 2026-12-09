@@ -33,6 +33,14 @@ interface Recovery {
  * A source in the error state is cleaned up between the two steps, because
  * only a restart takes a source out of error. Its other readers are then
  * fatally errored too and need their own retry.
+ *
+ * TODO(tanstack-db-v1): known bug in @tanstack/db 0.12.x. If a live query had
+ * published a row before its load failed, the restart here drops that same row
+ * when it comes back (it equals the library's "stale published" row), and the
+ * mounted hook keeps showing no rows. Fixed upstream in 1.0.0-rc.1.5
+ * (`discardsRowsOnCleanup`). No public 0.12 API can make the observer re-read,
+ * so there is no workaround here. When core moves to v1, search the workspace
+ * for TODO(tanstack-db-v1) and restore the e2e tests skipped for this bug.
  */
 export async function recoverLiveQueries({
     queries,

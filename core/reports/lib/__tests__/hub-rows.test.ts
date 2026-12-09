@@ -6,7 +6,9 @@ import {
     sharedReports,
     slugOfHubRow,
     slugOfSource,
+    withoutHosted,
 } from '../hub-rows'
+import { registerReportRoutes } from '../report-hosts'
 
 describe('the package of a source', () => {
     it('is the part of the source key before the dot', () => {
@@ -131,5 +133,20 @@ describe('packageReports', () => {
         const b = report('a', 'Same', 'acme.b', '2026-11-02 10:00:00.000Z')
         const rows = packageReports({ prefix: 'acme.', mine: [a], shared: [], published: [b] })
         expect(rows.map(r => r.id)).toEqual(['a', 'b'])
+    })
+})
+
+describe('withoutHosted', () => {
+    const hubRow = (source: string, specSource = source) => ({
+        report: { ...report('r', 'T', source, '2026-12-07'), spec: { source: specSource } },
+    })
+
+    it('drops the reports of a hosted source', () => {
+        const undo = registerReportRoutes('zoo.', { report: id => id, newReport: key => key })
+        const rows = [hubRow('zoo.animals'), hubRow('farm.cows'), hubRow('', 'zoo.pens')]
+        expect(withoutHosted(rows).map(r => r.report.source || r.report.spec.source)).toEqual([
+            'farm.cows',
+        ])
+        undo()
     })
 })

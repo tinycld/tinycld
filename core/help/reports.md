@@ -16,6 +16,11 @@ hub then shows "Showing reports from" and the package's name, and one list of ev
 report of that package you can open: your own, the ones shared with you, and the
 published ones. To see all reports in the tabs again, select **Show all reports**.
 
+Some apps show their reports on their own screens. The reports of such an app are
+not in the hub: open them from that app. A link to one of these reports, for
+example a share link, opens the report in that app. **New report** on a source of
+that app also opens in the app.
+
 ## Make a report
 
 1. Select **New report** and choose what to report on.

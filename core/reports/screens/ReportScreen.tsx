@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { ReportBuilderPanel } from '../components/builder/ReportBuilderPanel'
+import { HostedRedirect } from '../components/HostedRedirect'
 import { ReportDrillPanel } from '../components/ReportDrillPanel'
 import { ReportHeader } from '../components/ReportHeader'
 import { LoadingBody, MessageBody } from '../components/ReportStates'
@@ -18,7 +19,8 @@ import { useReportTermsGate } from '../hooks/useReportTermsGate'
 import { useReportView } from '../hooks/useReportView'
 import type { Catalog } from '../lib/builder/columns'
 import { HUB_BACK_LABEL } from '../lib/report-back'
-import { REPORTS_BASE, ReportBaseProvider } from '../lib/report-base'
+import { REPORTS_BASE, ReportBaseProvider, useReportBase } from '../lib/report-base'
+import { hostedReportPath } from '../lib/report-hosts'
 import { canCopyReport, UNREADABLE_SPEC } from '../lib/spec'
 import type { CatalogSource } from '../lib/types'
 import { EDIT_KEY, FROM_KEY } from '../lib/view-url'
@@ -236,7 +238,12 @@ function ReportScreenBody({ reportId, back }: { reportId: string; back: ReportBa
     const record = useReportRecord(reportId)
     const terms = useReportTermsGate(record.record?.source)
     const search = useLocalSearchParams<{ [EDIT_KEY]?: string }>()
+    const base = useReportBase()
     const frame = { onBack: back.onBack, backLabel: back.label }
+    // Only core's own route moves a hosted report; a package route already is its home.
+    const hostedPath =
+        base === REPORTS_BASE ? hostedReportPath(record.record?.source, reportId) : null
+    if (hostedPath) return <HostedRedirect path={hostedPath} />
     if (record.state === 'loading' || terms === 'wait') {
         return <ReportFrame title="" state="loading" {...frame} />
     }

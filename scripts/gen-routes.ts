@@ -51,6 +51,14 @@ export function emitRoutes(opts: EmitRoutesOpts): string[] {
     const screensDir = path.join(opts.packageDir, opts.routesDir)
     const files = walkFiles(screensDir).filter(f => ROUTE_EXTS.has(path.extname(f)))
     const pkgRouteDir = path.join(opts.routesBase, opts.slug)
+    if (path.dirname(path.resolve(pkgRouteDir)) !== path.resolve(opts.routesBase)) {
+        throw new Error(`[generate] invalid package slug '${opts.slug}' — refusing to clean`)
+    }
+    // A screen a package moved or removed would otherwise keep a re-export of a module
+    // that no longer exists, and a static route left there could shadow the package's
+    // dynamic routes. The generated files are gitignored, so only the generator can
+    // clean them in every workspace.
+    fs.rmSync(pkgRouteDir, { recursive: true, force: true })
     fs.mkdirSync(pkgRouteDir, { recursive: true })
 
     const written: string[] = []

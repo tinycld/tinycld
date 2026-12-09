@@ -1,5 +1,6 @@
 import * as path from 'node:path'
 import type { PlaywrightTestConfig } from '@playwright/test'
+import { createFileMatcher } from './playwright-file-matcher'
 
 export const SPECS_ENV = 'TINYCLD_E2E_SPECS'
 
@@ -27,11 +28,32 @@ function slugOf(name: string): string {
     return name.split('/').pop() ?? name
 }
 
-// Each named file as a pattern on its path under the member's test dir. A
-// pattern on that relative path matches whichever route Playwright walked to
-// the file (the real dir, or the node_modules symlink a member config uses),
-// and cannot select a file of the same name in another member.
-function fileMatchers(member: LoadedMember): RegExp[] {
+// Playwright's default testMatch, the same value it falls back to.
+const DEFAULT_TEST_MATCH = '**/*.@(spec|test).?(c|m)[jt]s?(x)'
+
+// Whether the project's own testMatch and testIgnore pick the file, decided by
+// Playwright's own matcher (which tests the absolute file path) on each path
+// Playwright may reach the file by.
+function projectSelects(project: Project, config: PlaywrightTestConfig, named: NamedFile): boolean {
+    const isMatch = createFileMatcher(project.testMatch ?? config.testMatch ?? DEFAULT_TEST_MATCH)
+    const isIgnored = createFileMatcher(project.testIgnore ?? config.testIgnore ?? [])
+    const testDir = project.testDir ?? config.testDir ?? named.realDir
+    const paths = [named.file, path.join(testDir, named.relative)]
+    return paths.some(file => isMatch(file) && !isIgnored(file))
+}
+
+interface NamedFile {
+    file: string
+    realDir: string
+    relative: string
+    // A pattern on the path under the member's test dir. It matches whichever
+    // route Playwright walked to the file (the real dir, or the node_modules
+    // symlink a member config uses), and cannot select a file of the same name
+    // in another member.
+    matcher: RegExp
+}
+
+function namedFiles(member: LoadedMember): NamedFile[] {
     return member.files.map(file => {
         const relative = path.relative(member.realTestDir, file)
         if (relative.startsWith('..') || path.isAbsolute(relative)) {
@@ -40,7 +62,12 @@ function fileMatchers(member: LoadedMember): RegExp[] {
             )
         }
         const parts = relative.split(path.sep).map(escapeRegExp)
-        return new RegExp(`[\\\\/]${parts.join('[\\\\/]')}$`)
+        return {
+            file,
+            realDir: member.realTestDir,
+            relative,
+            matcher: new RegExp(`[\\\\/]${parts.join('[\\\\/]')}$`),
+        }
     })
 }
 
@@ -53,16 +80,27 @@ function sharedStack(config: PlaywrightTestConfig): string {
 function memberProjects(member: LoadedMember): Project[] {
     const slug = slugOf(member.name)
     const { config } = member
-    const testMatch = fileMatchers(member)
+    const named = namedFiles(member)
     const own = config.projects?.length ? config.projects : [{}]
-    return own.map(project => ({
-        ...project,
-        name: project.name ? `${slug}:${project.name}` : slug,
-        testDir: project.testDir ?? config.testDir,
-        timeout: project.timeout ?? config.timeout,
-        dependencies: project.dependencies?.map(dependency => `${slug}:${dependency}`),
-        testMatch,
-    }))
+    return own.map(project => {
+        // A project keeps only the named files its own testMatch/testIgnore
+        // would pick, so a file another project owns does not run twice or in
+        // the wrong project. A project left with none keeps an empty match
+        // (it stays, so projects that depend on it still resolve).
+        const testMatch = named
+            .filter(file => projectSelects(project, config, file))
+            .map(({ matcher }) => matcher)
+        return {
+            ...project,
+            name: project.name ? `${slug}:${project.name}` : slug,
+            testDir: project.testDir ?? config.testDir,
+            timeout: project.timeout ?? config.timeout,
+            dependencies: project.dependencies?.map(dependency => `${slug}:${dependency}`),
+            teardown: project.teardown ? `${slug}:${project.teardown}` : undefined,
+            testMatch,
+            testIgnore: undefined,
+        }
+    })
 }
 
 // One config for all the members: the run-level settings (servers, seed,

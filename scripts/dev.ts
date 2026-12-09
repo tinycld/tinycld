@@ -1,6 +1,7 @@
 // Dev launcher: spawns the Go PB server + Expo, and runs an HTTP proxy on
-// the user-facing port that routes /api, /_, and the DAV and OAuth paths
-// (PB_PREFIXES below) to PB and everything else to Expo.
+// the user-facing port that routes /api, /_, the DAV and OAuth paths
+// (PB_PREFIXES in dev-proxy-routes.ts) and the DAV alias paths that the
+// server lists at /api/dav-prefixes to PB, and everything else to Expo.
 //
 // Bind host: 127.0.0.1 by default — the proxy is NOT reachable from the LAN.
 // This matters because the proxy forwards /_ (PocketBase's superuser dashboard)

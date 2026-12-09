@@ -9,14 +9,13 @@ const INSTANT = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/
 // The names of UTC itself. The server's readerZone (zone.go) reads the same set as
 // UTC, so the two never disagree on which reader is in UTC.
 const UTC_ZONES: ReadonlySet<string> = new Set(['UTC', 'Etc/UTC', 'Etc/GMT', 'GMT'])
-const WALL_CLOCK: Intl.DateTimeFormatOptions = {
-    year: 'numeric',
-    month: 'numeric',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    hourCycle: 'h23',
-}
+const WALL_CLOCK_FIELDS = {
+    year: { year: 'numeric' },
+    month: { month: 'numeric' },
+    day: { day: 'numeric' },
+    hour: { hour: 'numeric', hourCycle: 'h23' },
+    minute: { minute: 'numeric' },
+} satisfies Record<string, Intl.DateTimeFormatOptions>
 // Any day serves: a zone's generic name does not change with the season.
 const REFERENCE_DAY = new Date(Date.UTC(2026, 0, 15))
 
@@ -66,35 +65,66 @@ function isKnownZone(timeZone: string): boolean {
     }
 }
 
-const formatters = new Map<string, Intl.DateTimeFormat>()
+type WallClockFormats = Record<keyof typeof WALL_CLOCK_FIELDS, Intl.DateTimeFormat>
+const formatters = new Map<string, WallClockFormats>()
+
+function makeWallClockFormats(timeZone: string): WallClockFormats {
+    const make = (options: Intl.DateTimeFormatOptions) =>
+        new Intl.DateTimeFormat('en-US', { ...options, timeZone })
+    return {
+        year: make(WALL_CLOCK_FIELDS.year),
+        month: make(WALL_CLOCK_FIELDS.month),
+        day: make(WALL_CLOCK_FIELDS.day),
+        hour: make(WALL_CLOCK_FIELDS.hour),
+        minute: make(WALL_CLOCK_FIELDS.minute),
+    }
+}
 
 // A zone Intl does not know reads as UTC, as the server reads it (R2), so the
 // cells and the rows a filter keeps agree. The cache is keyed by the zone used, so
 // unknown names never add entries.
-function wallClockFormat(timeZone: string): Intl.DateTimeFormat {
+function wallClockFormats(timeZone: string): WallClockFormats {
     const known = formatters.get(timeZone)
     if (known) return known
     const zone = isKnownZone(timeZone) ? timeZone : 'UTC'
     const cached = formatters.get(zone)
     if (cached) return cached
-    const made = new Intl.DateTimeFormat('en-US', { ...WALL_CLOCK, timeZone: zone })
+    const made = makeWallClockFormats(zone)
     formatters.set(zone, made)
     return made
 }
 
-const pad = (n: number) => String(n).padStart(2, '0')
-
-function partOf(parts: readonly Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPartTypes) {
-    return parts.find(part => part.type === type)?.value ?? ''
+// Each field comes from format() of a formatter for that field alone, not from
+// formatToParts: Hermes (iOS and Android) has no DateTimeFormat formatToParts.
+function wallClock(instant: Date, timeZone: string) {
+    const formats = wallClockFormats(timeZone)
+    return {
+        year: Number.parseInt(formats.year.format(instant), 10),
+        month: Number.parseInt(formats.month.format(instant), 10),
+        day: Number.parseInt(formats.day.format(instant), 10),
+        hour: hour24(formats.hour.format(instant)),
+        minute: Number.parseInt(formats.minute.format(instant), 10),
+    }
 }
 
-// The hour on a 24-hour clock. An engine that ignores hourCycle answers with a
-// day period (AM/PM), which is read too.
-export function hour24(parts: readonly Intl.DateTimeFormatPart[]): number {
-    const hour = Number(partOf(parts, 'hour'))
-    const period = partOf(parts, 'dayPeriod')
+const pad = (n: number) => String(n).padStart(2, '0')
+
+// The hour on a 24-hour clock, from an hour formatter's text ("16", "00"). An
+// engine that ignores hourCycle answers with a day period ("4 PM"), which is read too.
+export function hour24(text: string): number {
+    const hour = Number.parseInt(text, 10)
+    const period = /[ap]\.?\s?m/i.exec(text)?.[0]
     if (!period) return hour % 24
     return (hour % 12) + (/^p/i.test(period) ? 12 : 0)
+}
+
+/** The day ("2026-11-13") of an instant on the zone's wall clock. */
+export function dayInZone(instant: Date, timeZone: string): string {
+    return isoDay(wallClock(instant, timeZone))
+}
+
+function isoDay({ year, month, day }: { year: number; month: number; day: number }): string {
+    return `${year}-${pad(month)}-${pad(day)}`
 }
 
 function clockText(hour: number, minute: string, hour12: boolean): string {
@@ -116,11 +146,8 @@ export function formatDateTime(value: string, timeZone: string, hour12: boolean)
     if (isIsoDay(value)) return shortDay(value)
     const instant = instantOf(value)
     if (!instant) return value
-    const parts = wallClockFormat(timeZone).formatToParts(instant)
-    const month = pad(Number(partOf(parts, 'month')))
-    const day = pad(Number(partOf(parts, 'day')))
-    const date = `${partOf(parts, 'year')}-${month}-${day}`
-    return `${shortDay(date)}, ${clockText(hour24(parts), partOf(parts, 'minute'), hour12)}`
+    const clock = wallClock(instant, timeZone)
+    return `${shortDay(isoDay(clock))}, ${clockText(clock.hour, pad(clock.minute), hour12)}`
 }
 
 /** A date-time as a report cell shows it: in the reader's zone and hour cycle. */
@@ -131,11 +158,13 @@ export function dateTimeText(value: string, timeZone?: string): string {
 
 function zoneName(timeZone: string, style: 'long' | 'longGeneric'): string | null {
     try {
-        const parts = new Intl.DateTimeFormat('en-US', {
+        // format() gives "1/14/2026, Central Standard Time": the name follows the
+        // last comma. Not formatToParts: Hermes has no DateTimeFormat formatToParts.
+        const text = new Intl.DateTimeFormat('en-US', {
             timeZone,
             timeZoneName: style,
-        }).formatToParts(REFERENCE_DAY)
-        const name = partOf(parts, 'timeZoneName')
+        }).format(REFERENCE_DAY)
+        const name = text.split(', ').pop() ?? ''
         // A short name ("CST") or a GMT offset is not words; an engine that ignores
         // the style may answer with one.
         return name.includes(' ') && !name.startsWith('GMT') ? name : null

@@ -10,14 +10,15 @@ It exposes the app-facing surface of core via `@tinycld/core/*` subpaths:
 app consumes from the generated `tinycld.config.ts`:
 
 - `config-types` — `PackageEntry` and `definePackageEntry`, the typed shape of a `tinycld.config.ts` entry.
-- `types` — `PackageManifest` and the manifest blocks it carries (terms, ports, report panels).
+- `types` — `PackageManifest` and the manifest blocks it carries (terms, ports, report panels, `notificationTypes`).
 - `derive-automation` — the automation trigger/action catalog from each package's definitions.
-- `derive-components` — package sidebars, providers, settings panels and sidebar contributions.
+- `derive-components` — package sidebars, providers, settings panels, sidebar contributions and notification settings (`deriveNotificationSettings` / `packageNotificationSettings`: the component a package shows under a notification type's switch).
 - `derive-form-hosts` — the form hosts of core and of each package, with their lazy-loaded UI.
 - `derive-seeds` — the seed list, ordered by package dependencies.
 - `derive-stores` — `buildPackageStores`, the pbtsdb collections each package registers.
 - `provider-loader` — loads the package providers and caches them.
 - `registry-predicates` — the `pkg_registry` status values that mean "live", and the query predicate built from them.
+- `server-notification-types` — Node only, for package tests: reads the notification types a package's Go server sends, so a test can compare them with the manifest's `notificationTypes`.
 - `resolve-panel` — finds the contributed panel for a `/settings` URL's package and panel segments.
 - `static-registry` — maps config entries to the registry shape `usePackages()` returns.
 - `terms-state` — pure functions that compute the terms state of each package from its registry rows.

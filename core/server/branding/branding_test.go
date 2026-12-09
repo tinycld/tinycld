@@ -203,3 +203,49 @@ func TestIsLogoType(t *testing.T) {
 		}
 	}
 }
+
+// zooBadges is a fictional package collection with a file field "logo", as a
+// package keeps its own logo beside the org logo.
+func zooBadges(t *testing.T, app core.App) *core.Collection {
+	t.Helper()
+	col := core.NewBaseCollection("zoo_badges")
+	col.Fields.Add(&core.FileField{Name: "logo", MaxSelect: 1, MaxSize: maxLogoBytes})
+	if err := app.Save(col); err != nil {
+		t.Fatalf("save zoo_badges: %v", err)
+	}
+	return col
+}
+
+func saveZooBadge(t *testing.T, app core.App, col *core.Collection, logo []byte, logoName string) *core.Record {
+	t.Helper()
+	r := core.NewRecord(col)
+	if logo != nil {
+		f, err := filesystem.NewFileFromBytes(logo, logoName)
+		if err != nil {
+			t.Fatalf("file: %v", err)
+		}
+		r.Set("logo", f)
+	}
+	if err := app.Save(r); err != nil {
+		t.Fatalf("save a zoo badge: %v", err)
+	}
+	return r
+}
+
+func TestReadLogo_ReadsAFileFieldOfAnyRecord(t *testing.T) {
+	app := newApp(t)
+	col := zooBadges(t, app)
+	logo := pngBytes(t)
+	badge := saveZooBadge(t, app, col, logo, "badge.png")
+	if data, mime := ReadLogo(app, badge, "logo"); mime != "image/png" || !bytes.Equal(data, logo) {
+		t.Errorf("ReadLogo = %s, %d bytes; want image/png, %d bytes", mime, len(data), len(logo))
+	}
+	text := saveZooBadge(t, app, col, []byte("this is plain text, not an image"), "badge.txt")
+	if data, mime := ReadLogo(app, text, "logo"); data != nil || mime != "" {
+		t.Errorf("ReadLogo of a text file = %s, %d bytes; want nil and no type", mime, len(data))
+	}
+	empty := saveZooBadge(t, app, col, nil, "")
+	if data, mime := ReadLogo(app, empty, "logo"); data != nil || mime != "" {
+		t.Errorf("ReadLogo of an unset field = %s, %d bytes; want nil and no type", mime, len(data))
+	}
+}

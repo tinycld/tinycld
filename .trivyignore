@@ -1,6 +1,8 @@
 # node-tar 7.5.22, bundled inside npm in the runtime image (/usr/local/lib/node_modules/npm).
 # tar 8.0.2 fixes these, but no npm release bundles tar 8 yet (npm 11.21.3 and 12.2.3 pin ^7.5.22).
 # The Go server runs npm pack, so npm cannot leave the image. Remove these lines when npm ships tar 8.
+CVE-2026-140118 exp:2027-01-03
+CVE-2026-140119 exp:2027-01-03
 CVE-2026-140229 exp:2027-01-03
 CVE-2026-140230 exp:2027-01-03
 CVE-2026-140231 exp:2027-01-03

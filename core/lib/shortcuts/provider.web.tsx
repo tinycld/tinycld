@@ -91,6 +91,8 @@ export function tinykeysBindings(atom: string): string[] {
 
 type KeyHandler = (event: KeyboardEvent) => void
 
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock'])
+
 /** Runs `handler` at most once per event, however many of its bindings match. */
 function oncePerEvent(handler: KeyHandler): KeyHandler {
     const seen = new WeakSet<KeyboardEvent>()
@@ -137,9 +139,11 @@ export function ShortcutsProvider({ children }: ShortcutsProviderProps) {
         // rest.
         const capture: Record<string, KeyHandler> = {}
         const bubble: Record<string, KeyHandler> = {}
+        const bound = new WeakSet<KeyboardEvent>()
         for (const atom of atoms) {
             const bindings = tinykeysBindings(atom)
             const onCapture = oncePerEvent(event => {
+                bound.add(event)
                 const matcher = matcherRef.current
                 if (!handleKey({ matcher, atom, facts: factsOf(event), phase: 'capture' })) return
                 // The focused element must not see a key a shortcut took: a
@@ -159,9 +163,17 @@ export function ShortcutsProvider({ children }: ShortcutsProviderProps) {
 
         const unbindCapture = tinykeys(window, capture, { capture: true })
         const unbindBubble = tinykeys(window, bubble)
+        // tinykeys calls us only for bound keys, so any other key must end a
+        // pending sequence here: typed text "t o t" ran "t t". Registered
+        // after the capture bindings, so `bound` is filled when it runs.
+        const endSequence = (event: KeyboardEvent) => {
+            if (!bound.has(event) && !MODIFIER_KEYS.has(event.key)) matcherRef.current.reset()
+        }
+        window.addEventListener('keydown', endSequence, true)
         return () => {
             unbindCapture()
             unbindBubble()
+            window.removeEventListener('keydown', endSequence, true)
         }
     }, [atomsKey])
 

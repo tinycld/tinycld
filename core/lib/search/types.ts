@@ -10,6 +10,8 @@ export interface SearchRow {
     subtitle?: string
     /** Right-aligned trailing detail, e.g. a board name. */
     meta?: string
+    /** Package-specific values (the server's `fields`); string, number or bool only. */
+    fields?: Record<string, string | number | boolean>
 }
 
 /**
