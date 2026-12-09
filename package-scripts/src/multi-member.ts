@@ -96,6 +96,7 @@ function memberProjects(member: LoadedMember): Project[] {
             testDir: project.testDir ?? config.testDir,
             timeout: project.timeout ?? config.timeout,
             dependencies: project.dependencies?.map(dependency => `${slug}:${dependency}`),
+            teardown: project.teardown ? `${slug}:${project.teardown}` : undefined,
             testMatch,
             testIgnore: undefined,
         }

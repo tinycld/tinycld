@@ -192,6 +192,30 @@ describe('combineMemberConfigs', () => {
             expect(closing.dependencies).toEqual(['zoo:main'])
         })
     })
+    // A teardown project runs after every project that depends on its setup, and
+    // Playwright resolves it by name, as a dependency: an unprefixed name does not resolve
+    // in the combined config.
+    it('names a teardown project by its prefixed name', () => {
+        const park: LoadedMember = {
+            dir: '/ws/park',
+            name: '@tinycld/park',
+            files: ['/ws/park/tests/e2e/rides.spec.ts'],
+            realTestDir: '/ws/park/tests/e2e',
+            config: {
+                ...stack,
+                testDir: '/ws/park/tests/e2e',
+                projects: [
+                    { name: 'opening', grep: /open/, teardown: 'closing' },
+                    { name: 'rides', grepInvert: /open/, dependencies: ['opening'] },
+                    { name: 'closing', testMatch: /closing\.spec\.ts$/ },
+                ],
+            },
+        }
+        const [opening, rides, closing] = combineMemberConfigs([park]).projects ?? []
+        expect(opening.teardown).toBe('park:closing')
+        expect(rides.teardown).toBeUndefined()
+        expect(closing.teardown).toBeUndefined()
+    })
     describe('string, list and inherited matchers, as Playwright reads them', () => {
         const files = [
             '/ws/zoo/tests/e2e/feeding.spec.ts',
