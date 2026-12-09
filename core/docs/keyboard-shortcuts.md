@@ -15,7 +15,7 @@ TinyCld has a sequence-aware keyboard shortcut system that works on both web and
 | `t c` | Jump to Calendar |
 | `t o` | Jump to Contacts |
 
-Sequences like `t m` are two presses in quick succession (up to 1 second between keys).
+Sequences like `t m` are two presses in quick succession (up to 1 second between keys). On web, any other key that is not a modifier and has no shortcut ends the sequence, so typed text such as "t o t" does not run `t t`.
 
 ### Dialogs
 
@@ -130,7 +130,7 @@ Shortcuts live under `lib/shortcuts/`. The system is intentionally small and avo
 
 - `lib/shortcuts/registry.ts` — a Zustand store holding `Map<id, Shortcut>`.
 - `lib/shortcuts/scopes.ts` — a stack of active scopes (`global`, `list`, `thread`, `compose`, `modal`) pushed by `useShortcutScope`.
-- `lib/shortcuts/matcher.ts` — the sequence state machine. A 1-second inter-key timeout matches the tinykeys default. Both providers feed raw atoms into the same matcher so web and native share behaviour.
+- `lib/shortcuts/matcher.ts` — the sequence state machine. A 1-second inter-key timeout matches the tinykeys default. On web, a pending sequence also resets on any keydown that no shortcut binds and that is not a modifier key (`endSequence` in `provider.web.tsx`): tinykeys calls the provider only for bound keys, so without it typed text "t o t" ran `t t`. Both providers feed raw atoms into the same matcher so web and native share behaviour.
 - `lib/shortcuts/provider.web.tsx` — wires single atoms to `window` via [tinykeys](https://github.com/jamiebuilds/tinykeys), twice: once in the capture phase and once in the bubble phase. Tinykeys handles `$mod` (⌘ on macOS, Ctrl elsewhere) and key normalization. `lib/shortcuts/dispatch.ts` (`keyPhase`, `handleKey`) decides which phase feeds each shortcut a key, so no shortcut is offered one key twice:
   - **capture** — a key typed in a text field, and a key held with Ctrl, ⌘ or Alt. react-native-web stops every key in a `TextInput`, and Enter (with any modifiers) and Space on a focused Pressable, before a bubble listener sees it, so these must be read first. A matched key is consumed with `preventDefault` + `stopPropagation`, so the focused element never sees it; any other key reaches it unchanged.
   - **bubble** — every other key (no modifier, or Shift only, outside a text field). The focused element answers it first, as it should: Enter and Space press a focused button, an open menu keeps its arrows and typeahead letters, `g i` sequences work.
@@ -188,6 +188,7 @@ Fields:
 - **`description`** / **`group`** — displayed in the `?` help overlay, which renders one row per shortcut sorted by description. Two shortcuts that do the same thing under different keys therefore need distinct wording, or they read as the action listed twice; suffix the alias `(alt)` (`'Open card'` / `'Open card (alt)'`).
 - **`allowInInputs`** — defaults to `false`. Set `true` for shortcuts that should fire while an input is focused (`⌘+Enter` to send, `Escape` to close).
 - **`when`** — optional guard, e.g. `when: () => !selection.isEmpty`.
+- **`isUnlisted`** — defaults to `false`. Set `true` for a shortcut that the `?` help overlay must not show. It still fires and still takes part in which registration wins its keys. Use it for a guard that only holds a key (a `⌘S` that stops the browser's Save page while the screen offers no save).
 
 ### Shortcut buttons
 
@@ -240,7 +241,7 @@ Letters in use: `c` calendar, `d` drive, `b` boards, `m` mail, `o` contacts, `s`
 
 ## Testing
 
-Unit tests for the matcher live at `tests/unit/shortcuts.test.ts` and cover single combos, `$mod` combos, sequences, the 1 s timeout, scope gating, the input-field gate, `when()` guards, the web phase decision (`keyPhase`, `handleKey`), and the help list's scope floor. Run with `pnpm run test:unit`.
+Unit tests for the matcher live at `core/tests/unit/shortcuts.test.ts` and cover single combos, `$mod` combos, sequences, the 1 s timeout, scope gating, the input-field gate, `when()` guards, the web phase decision (`keyPhase`, `handleKey`), and the help list's scope floor. The shell's vitest run includes them: from `tinycld/`, run `pnpm run test`, or `pnpm exec vitest run core/tests/unit/shortcuts.test.ts` for this file only.
 
 End-to-end coverage on a real browser lives at `tests/e2e/keyboard-shortcuts.spec.ts` and exercises `?`, `t o`/`t m` jumps, and `j`/`k`/`Enter` on the mail list.
 

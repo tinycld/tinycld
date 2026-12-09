@@ -70,8 +70,10 @@ then `pnpm install` again.
 
 `pnpm run dev` runs three processes in parallel: an HTTP proxy on the user-facing port
 7100, the Go PocketBase server on 7101, and the Expo bundler on 7102. The proxy routes
-`/api`, `/_`, and the DAV and OAuth paths (see `PB_PREFIXES` in `scripts/dev.ts`) to PB
-and everything else to Expo, so the app talks to PB same-origin.
+`/api`, `/_`, and the DAV and OAuth paths (see `PB_PREFIXES` in `scripts/dev-proxy-routes.ts`)
+to PB. It also routes to PB each older DAV alias path that the server lists at
+`GET /api/dav-prefixes`. It routes all other requests to Expo, so the app talks to PB
+same-origin.
 
 SSL is **off by default** — the proxy serves cleartext at `http://localhost:7100`
 regardless of whether the certs exist. Every dev target works over plain HTTP: the
@@ -136,7 +138,8 @@ pnpm run ssl:generate
 - **`modules/`** — local Expo native modules: `app-updater` (OTA bundles) and
   `editor-webview` (the native editor view). **`plugins/`** — the Expo config plugin for
   `app-updater`.
-- **`biome-plugins/`** — the pbtsdb GritQL lint plugins the canonical `biome.json` loads.
+- **`biome-plugins/`** — the GritQL lint plugins the canonical `biome.json` loads: the pbtsdb
+  rules and `a11y-state-on-web.grit` (radio, checkbox and switch roles must set their state).
 - **`tests/`** — `unit/` (vitest), `e2e/` (Playwright), `install/` and `standalone/`
   (install and single-binary Playwright suites), `scripts/` (stub-package scaffolders), and
   the module stubs the vitest config aliases.
@@ -208,6 +211,12 @@ module deliberately does **not** import `tinycld.org/core` (it pulls in PocketBa
 core dependency is `tinycld.org/core/backup/format`, a separate, dependency-light Go module
 at `core/server/backup/format/` (own `go.mod`, resolved by a `replace`), which the `backup`
 commands use to read archives locally.
+
+A package command reads the selected context's name with `c.ContextName()`
+(`client.ErrNoContextName` for a client made with `client.New`; use
+`client.NewInContext` to make a named one). It keeps its own settings in
+`<name>.toml` beside the CLI's `config.toml`, through `tinycld.org/cli/pkgconfig`
+(`Load` / `Save`). Details: [docs/packages.md](docs/packages.md).
 
 Docs: <https://tinycld.org/docs/command-line-tool> and
 <https://tinycld.org/docs/reference/cli-reference>.
