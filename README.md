@@ -139,7 +139,8 @@ pnpm run ssl:generate
   `editor-webview` (the native editor view). **`plugins/`** — the Expo config plugin for
   `app-updater`.
 - **`biome-plugins/`** — the GritQL lint plugins the canonical `biome.json` loads: the pbtsdb
-  rules and `a11y-state-on-web.grit` (radio, checkbox and switch roles must set their state).
+  rules, `a11y-state-on-web.grit` (radio, checkbox and switch roles must set their state) and
+  `hermes-intl.grit` (no Intl feature that the native app's engine lacks).
 - **`tests/`** — `unit/` (vitest), `e2e/` (Playwright), `install/` and `standalone/`
   (install and single-binary Playwright suites), `scripts/` (stub-package scaffolders), and
   the module stubs the vitest config aliases.

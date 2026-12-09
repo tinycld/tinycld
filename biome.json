@@ -106,6 +106,21 @@
         {
             "path": "./biome-plugins/a11y-state-on-web.grit",
             "includes": ["**/*.tsx", "!**/*.test.tsx", "!**/tests/**", "!**/__tests__/**"]
+        },
+        {
+            "path": "./biome-plugins/hermes-intl.grit",
+            "includes": [
+                "**/*.ts",
+                "**/*.tsx",
+                "!**/*.web.ts",
+                "!**/*.web.tsx",
+                "!**/*.spec.ts",
+                "!**/*.test.ts",
+                "!**/*.test.tsx",
+                "!**/tests/**",
+                "!**/__tests__/**",
+                "!**/scripts/**"
+            ]
         }
     ],
     "formatter": {
