@@ -2,7 +2,7 @@
     "expo": {
         "name": "TinyCld",
         "slug": "tinycld",
-        "version": "3.2.0",
+        "version": "3.3.0",
         "scheme": "tinycld",
         "platforms": ["ios", "android", "web"],
         "userInterfaceStyle": "automatic",
