@@ -5,6 +5,7 @@ import {
     schemaTypeName,
     validateEventSources,
     validateNavShortcuts,
+    validateNotificationTypes,
     validatePorts,
     validateRecordLabels,
     validateSidebarContributions,
@@ -543,6 +544,69 @@ describe('validateNavShortcuts', () => {
         expect(() =>
             validateNavShortcuts([withShortcut('a'), withShortcut('b'), withShortcut('c', 'c')])
         ).not.toThrow()
+    })
+})
+
+describe('validateNotificationTypes', () => {
+    const withTypes = (slug: string, types: { type: string; label: string }[]) =>
+        manifestToConfigPkg(`@tinycld/${slug}`, {
+            name: slug,
+            slug,
+            version: '0.1.0',
+            description: 'd',
+            notificationTypes: types,
+        })
+
+    it('accepts distinct types with labels', () => {
+        expect(() =>
+            validateNotificationTypes([
+                withTypes('gizmos', [{ type: 'gizmo_done', label: 'Gizmos finished' }]),
+                withTypes('gadgets', [{ type: 'gadget.due', label: 'Gadgets due' }]),
+                withTypes('plain', []),
+            ])
+        ).not.toThrow()
+    })
+
+    it('rejects a type that two packages declare', () => {
+        expect(() =>
+            validateNotificationTypes([
+                withTypes('gizmos', [{ type: 'shared_done', label: 'Gizmos finished' }]),
+                withTypes('gadgets', [{ type: 'shared_done', label: 'Gadgets finished' }]),
+            ])
+        ).toThrow(/'shared_done' is declared by both 'gizmos' and 'gadgets'/)
+    })
+
+    it('rejects a type that one package declares twice', () => {
+        expect(() =>
+            validateNotificationTypes([
+                withTypes('gizmos', [
+                    { type: 'gizmo_done', label: 'Gizmos finished' },
+                    { type: 'gizmo_done', label: 'Gizmos done' },
+                ]),
+            ])
+        ).toThrow(/'gizmo_done' is declared twice by 'gizmos'/)
+    })
+
+    it('rejects an empty type and an empty label', () => {
+        expect(() =>
+            validateNotificationTypes([withTypes('gizmos', [{ type: ' ', label: 'Gizmos' }])])
+        ).toThrow(/'gizmos' declares a notification type with an empty type/)
+        expect(() =>
+            validateNotificationTypes([withTypes('gizmos', [{ type: 'gizmo_done', label: '' }])])
+        ).toThrow(/'gizmo_done' of 'gizmos' has an empty label/)
+    })
+
+    it("rejects one of core's own types and the core. prefix", () => {
+        expect(() =>
+            validateNotificationTypes([
+                withTypes('gizmos', [{ type: 'org_invite', label: 'Gizmo invites' }]),
+            ])
+        ).toThrow(/'org_invite' of 'gizmos' is one of core's own types/)
+        expect(() =>
+            validateNotificationTypes([
+                withTypes('gizmos', [{ type: 'core.gizmo.done', label: 'Gizmos finished' }]),
+            ])
+        ).toThrow(/'core.gizmo.done' of 'gizmos' is one of core's own types/)
     })
 })
 

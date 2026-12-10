@@ -7,6 +7,7 @@ import {
     type PortsFeature,
     validateEventSources,
     validateNavShortcuts,
+    validateNotificationTypes,
     validatePorts,
     validateRecordLabels,
     validateSidebarContributions,
@@ -554,6 +555,7 @@ async function main() {
     validateSidebarContributions(configPkgs)
     validateEventSources(configPkgs)
     validateNavShortcuts(configPkgs)
+    validateNotificationTypes(configPkgs)
     validateRecordLabels(configPkgs)
     const portsFeatures: PortsFeature[] = features.map(f => ({
         slug: f.manifest.slug,
