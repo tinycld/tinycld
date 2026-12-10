@@ -494,7 +494,7 @@ func (pb *partBase) pushable(n *Node) bool {
 		if n.Op != "" {
 			return false
 		}
-		bound, err := bindValuePath(pb.c.p.app, pb.src, n.Path, "", pathValue)
+		bound, err := pb.c.bindValuePath(pb.src, n.Path, "", pathValue)
 		return err == nil && pushType(bound.field)
 	}
 	if !pushOps[n.Op] {

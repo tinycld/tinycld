@@ -63,6 +63,57 @@ func TestAdmitAsksTheOptionSource(t *testing.T) {
 	}
 }
 
+// A source that only a filter's or a formula's path reaches is bound when the
+// path compiles, after the plan's own sources were asked. It is asked then,
+// before the statement that reads it is sent.
+func TestAdmitAsksASourceOnlyAFilterOrFormulaReaches(t *testing.T) {
+	z := newZoo(t)
+	sites := *lookupRegistered("zoo.sites")
+	asked := 0
+	sites.Admit = func(core.App, *core.RequestInfo) error {
+		asked++
+		return &AdmitError{Status: http.StatusForbidden, Message: "No sites for you."}
+	}
+	RegisterSource(sites)
+
+	const siteName = `{"path":[{"link":"site"},{"field":"name"}]}`
+	const head = `{"version":4,"source":"zoo.animals","columns":[{"id":"name","path":[{"field":"name"}]}`
+	for _, c := range []struct {
+		name, spec string
+		refused    bool
+	}{
+		{"no path to the source", head + `]}`, false},
+		{"a path column", head + `,{"id":"s","path":[{"link":"site"},{"field":"name"}]}]}`, true},
+		{"a filter", head + `],"filter":{"op":"eq","args":[` + siteName + `,{"value":"North"}]}}`, true},
+		{"a formula column", head + `,{"id":"s","formula":` + siteName + `}]}`, true},
+		{"an exists filter", `{"version":4,"source":"zoo.feedings","columns":[{"id":"note","path":[{"field":"note"}]}],
+			"filter":{"op":"exists","link":[{"link":"animal"},{"link":"site"},{"link":"animals"}]}}`, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			asked = 0
+			res, err := Run(context.Background(), z.app, Request{Spec: loadSpec(t, c.spec), Auth: z.recs["ann"]})
+			var refused *AdmitError
+			if !c.refused {
+				if err != nil || asked != 0 {
+					t.Fatalf("err = %v, asked %d times; want a run that does not ask", err, asked)
+				}
+				return
+			}
+			if !errors.As(err, &refused) || refused.Status != http.StatusForbidden {
+				t.Fatalf("err = %v, want AdmitError 403", err)
+			}
+			// A run that fails after it began comes with what it read up to
+			// there (Run), which must be nothing.
+			if res != nil && (len(res.Rows) > 0 || len(res.collections) > 0) {
+				t.Fatalf("a refused run answered %+v", res)
+			}
+			if asked != 1 {
+				t.Fatalf("the source was asked %d times, want once", asked)
+			}
+		})
+	}
+}
+
 func TestEndpoint_AnswersAnAdmitErrorWithItsStatus(t *testing.T) {
 	z := zooQueryApp(t)
 	registerZooSource(t, refusingSource())

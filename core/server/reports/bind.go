@@ -63,7 +63,7 @@ type plan struct {
 	// read holds the sources bind resolved, by key: the base, the options
 	// sources, each link a path follows and each lookup's source. A path a
 	// filter or formula follows is bound when it compiles, after admit, so
-	// its link targets are not here.
+	// its link targets are not here: the compiler asks them then (admitLate).
 	read map[string]*Source
 }
 

@@ -215,7 +215,7 @@ func (f *fillCtx) record(group string, p Path, at string) (expr, error) {
 	if gi >= f.n-1 {
 		return expr{}, invalid(at, "a fill's where reads the records of the groups above it")
 	}
-	bound, err := bindRecordPath(c.p.app, target, p, at)
+	bound, err := c.bindRecordPath(target, p, at)
 	if err != nil {
 		return expr{}, err
 	}

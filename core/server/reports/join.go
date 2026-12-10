@@ -3,16 +3,21 @@ package reports
 import (
 	"fmt"
 
-	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	validation "github.com/pocketbase/ozzo-validation/v4"
 )
 
 // bindValuePath binds a filter's or formula's path: to-one links, then a
-// field. A link to a source CheckSources refused for app is unknown.
-func bindValuePath(app core.App, src *Source, path Path, at string, kind pathKind) (*pathPlan, error) {
-	b := &binder{app: app, invalid: map[string]validation.Error{}, unknown: map[string]validation.Error{}}
+// field. A link to a source CheckSources refused for the plan's app is
+// unknown. bind did not resolve this path, so admit did not ask the sources
+// it reaches: they are asked here (admitLate), before the statement that
+// reads them is sent.
+func (c *compiler) bindValuePath(src *Source, path Path, at string, kind pathKind) (*pathPlan, error) {
+	b := &binder{app: c.p.app, invalid: map[string]validation.Error{}, unknown: map[string]validation.Error{}}
 	p := b.path(src, path, at, kind, "")
 	if err := b.err(); err != nil {
+		return nil, err
+	}
+	if err := c.admitLate(b.read); err != nil {
 		return nil, err
 	}
 	return p, nil
@@ -81,7 +86,7 @@ func (j *joinCtx) col(id, at string) (expr, error) {
 // (amountCurrency), which comparisons and amount params are checked in
 // (currencyGuard).
 func (j *joinCtx) path(p Path, at string) (expr, error) {
-	bound, err := bindValuePath(j.r.c.p.app, j.src, p, at, pathValue)
+	bound, err := j.r.c.bindValuePath(j.src, p, at, pathValue)
 	if err != nil {
 		return expr{}, err
 	}
@@ -120,7 +125,7 @@ func (j *joinCtx) record(group string, p Path, at string) (expr, error) {
 	if err != nil {
 		return expr{}, err
 	}
-	bound, err := bindRecordPath(c.p.app, target, p, at)
+	bound, err := c.bindRecordPath(target, p, at)
 	if err != nil {
 		return expr{}, err
 	}
@@ -151,7 +156,7 @@ func (j *joinCtx) exists(n *Node, at string) (expr, error) {
 	if !j.isFilter {
 		return expr{}, invalid(at, n.Op+" belongs in the filter")
 	}
-	link, err := bindValuePath(j.r.c.p.app, j.src, n.Link, at+".link", pathLinks)
+	link, err := j.r.c.bindValuePath(j.src, n.Link, at+".link", pathLinks)
 	if err != nil {
 		return expr{}, err
 	}

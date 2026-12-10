@@ -1441,7 +1441,7 @@ func (lc *levelCtx) record(group string, p Path, at string) (expr, error) {
 	if err != nil {
 		return expr{}, err
 	}
-	bound, err := bindRecordPath(c.p.app, target, p, at)
+	bound, err := c.bindRecordPath(target, p, at)
 	if err != nil {
 		return expr{}, err
 	}
@@ -1464,7 +1464,7 @@ func (lc *levelCtx) record(group string, p Path, at string) (expr, error) {
 // aggregate is: the rows of a group have no single value. The path is still
 // bound, so an unknown field or link is an error.
 func (lc *levelCtx) path(p Path, at string) (expr, error) {
-	bound, err := bindValuePath(lc.lv.c.p.app, lc.lv.c.p.base, p, at, pathValue)
+	bound, err := lc.lv.c.bindValuePath(lc.lv.c.p.base, p, at, pathValue)
 	if err != nil {
 		return expr{}, err
 	}
