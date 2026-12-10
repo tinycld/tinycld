@@ -25,7 +25,13 @@ function ThemeAwareGluestackProvider({ children }: { children: ReactNode }) {
     useReloadOnResume()
     return (
         <GluestackUIProvider mode={preference} colorTheme={colorTheme}>
-            <NavigationThemeProvider>{children}</NavigationThemeProvider>
+            <NavigationThemeProvider>
+                {/* Inside every app provider: Drax draws the dragged copy of an
+                    item in a layer of its own provider, so above them the copy
+                    had no overlay host, theme or data (a board card's reaction
+                    picker threw on a native drag). */}
+                <DraxProvider style={{ flex: 1 }}>{children}</DraxProvider>
+            </NavigationThemeProvider>
             <ToastRenderer />
             <ConnectionIndicator />
             <ShortcutHelp />
@@ -37,21 +43,19 @@ function ThemeAwareGluestackProvider({ children }: { children: ReactNode }) {
 export function Providers({ children }: { children: ReactNode }) {
     return (
         <GestureHandlerRootView className="flex-1">
-            <DraxProvider style={{ flex: 1 }}>
-                <SafeAreaProvider>
-                    <QueryClientProvider client={queryClient}>
-                        <PBTSDBProvider>
-                            <AuthProvider>
-                                <ShortcutsProvider>
-                                    <ThemeAwareGluestackProvider>
-                                        {children}
-                                    </ThemeAwareGluestackProvider>
-                                </ShortcutsProvider>
-                            </AuthProvider>
-                        </PBTSDBProvider>
-                    </QueryClientProvider>
-                </SafeAreaProvider>
-            </DraxProvider>
+            <SafeAreaProvider>
+                <QueryClientProvider client={queryClient}>
+                    <PBTSDBProvider>
+                        <AuthProvider>
+                            <ShortcutsProvider>
+                                <ThemeAwareGluestackProvider>
+                                    {children}
+                                </ThemeAwareGluestackProvider>
+                            </ShortcutsProvider>
+                        </AuthProvider>
+                    </PBTSDBProvider>
+                </QueryClientProvider>
+            </SafeAreaProvider>
         </GestureHandlerRootView>
     )
 }
