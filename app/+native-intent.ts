@@ -27,7 +27,7 @@ export function redirectSystemPath({ path }: { path: string; initial: boolean })
         }
     }
     if (pathname === '/demo' || pathname.startsWith('/demo/')) {
-        return '/p/demo'
+        return demoPath(pathname)
     }
     // The browser-sheet passkey flow returns on tinycld://auth/callback. The
     // sheet's promise carries the result; on Android the link also reaches
@@ -46,3 +46,13 @@ export function redirectSystemPath({ path }: { path: string; initial: boolean })
     // core/server/coreserver/static.go.
     return `${normalizeLegacyAppPath(pathname)}${search}`
 }
+
+// `/demo/<slug>` is a demo link that opens one package (a link handed out to
+// show boards or books). Only the first segment counts, and only when it looks
+// like a package slug; the landing checks it against the installed packages.
+function demoPath(pathname: string): string {
+    const slug = pathname.split('/')[2] ?? ''
+    return DEMO_SLUG.test(slug) ? `/p/demo?to=${slug}` : '/p/demo'
+}
+
+const DEMO_SLUG = /^[a-z0-9-]+$/

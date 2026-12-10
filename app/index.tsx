@@ -7,7 +7,7 @@ import { CONNECT_HREF, useOrgHref } from '@tinycld/core/lib/org-routes'
 import { usePackagePrefetch } from '@tinycld/core/lib/route-prefetch'
 import { getResolvedAddress } from '@tinycld/core/lib/server-address'
 import { useSortedPackagesResult } from '@tinycld/core/lib/use-sorted-packages'
-import { router } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect } from 'react'
 import { useLaunchTermsPrompt } from '~/lib/use-launch-terms-prompt'
 
@@ -58,14 +58,21 @@ export default function Index() {
 // before the real package list arrives, and then for the landing package's
 // route chunks and sidebar, so they mount without a Suspense fallback (see
 // core/lib/route-prefetch.ts). An owner with undecided package terms is sent to
-// them first, as from the org root.
+// them first, as from the org root. A demo link for one package (/demo/boards)
+// arrives as `?landing=<slug>` and lands there, when the reader can open it.
 function LandingRedirect() {
     const { packages: sorted, isReady } = useSortedPackagesResult()
+    const { landing: asked } = useLocalSearchParams<{ landing?: string }>()
     const termsPrompt = useLaunchTermsPrompt()
     const orgHref = useOrgHref()
-    const landing = isReady ? (sorted[0]?.slug ?? 'settings') : null
+    const landing = isReady ? landingSlug(sorted, asked) : null
     const landingLoaded = usePackagePrefetch(landing)
     const isReadyToLand = landing !== null && landingLoaded && termsPrompt.isReady
     useLandingRedirect('/', isReadyToLand ? (termsPrompt.href ?? orgHref(landing as never)) : null)
     return <SkeletonLayout />
+}
+
+function landingSlug(sorted: { slug: string }[], asked: string | undefined): string {
+    const match = sorted.find(pkg => pkg.slug === asked)
+    return match?.slug ?? sorted[0]?.slug ?? 'settings'
 }

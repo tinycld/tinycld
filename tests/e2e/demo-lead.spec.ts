@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test'
 import { authKeyInitScript } from './auth-key-helpers'
-import { appShell } from './helpers'
+import { appShell, packageScreen } from './helpers'
 
 // The webServer started by playwright.config.ts serves the SPA and /api/*
 // from a single PocketBase listener on E2E_PORT (static serve, no proxy).
@@ -51,6 +51,38 @@ test('the /demo link starts a demo in the browser', async ({ page }) => {
 
     await appShell(page).waitFor({ state: 'visible' })
     await expect(page.getByText("You're in the demo workspace")).toBeVisible()
+})
+
+// The rail's own items, which are not packages.
+const RAIL_CHROME = new Set(['home', 'help', 'settings', 'sidebar-toggle', 'more'])
+
+async function activePackage(page: Page) {
+    const marker = page.locator('[data-testid^="pkg-active-"]')
+    await marker.waitFor({ state: 'attached' })
+    return (await marker.getAttribute('data-testid'))?.replace('pkg-active-', '')
+}
+
+async function railPackages(page: Page) {
+    const ids = await page
+        .locator('[data-testid^="nav-"]')
+        .evaluateAll(nodes => nodes.map(node => node.getAttribute('data-testid') ?? ''))
+    return ids.map(id => id.replace('nav-', '')).filter(slug => !RAIL_CHROME.has(slug))
+}
+
+// A link handed out to show one package (/demo/boards) starts the demo in that
+// package, not the first one; a slug that is no package lands as /demo does.
+test('a /demo/<slug> link starts the demo in that package', async ({ page }) => {
+    await page.goto('/demo')
+    await appShell(page).waitFor({ state: 'visible' })
+    const first = await activePackage(page)
+    const other = (await railPackages(page)).find(slug => slug !== first)
+    expect(other, 'the shell needs two packages to tell the landing apart').toBeDefined()
+
+    await page.goto(`/demo/${other}`)
+    await expect(packageScreen(page, other ?? '')).toBeAttached()
+
+    await page.goto('/demo/no-such-package')
+    await expect(packageScreen(page, first ?? '')).toBeAttached()
 })
 
 // iOS and Android verify the demo link domain from these files, and the demo
