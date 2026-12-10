@@ -1,7 +1,7 @@
 import { SectionCard } from '@tinycld/core/components/settings/SectionCard'
 import {
+    CORE_NOTIFICATION_GROUPS,
     isNotificationTypeEnabled,
-    type NotificationGroup,
     notificationGroups,
 } from '@tinycld/core/lib/notification-groups'
 import { packageNotificationSettings } from '@tinycld/core/lib/packages/derive-components'
@@ -121,33 +121,9 @@ function PushToggle({
     )
 }
 
-// Core's own notification types. A package's types come from its manifest
-// (`notificationTypes`, see notificationGroups); core lists none of them.
-//
-// Not here on purpose: core.backup.failed, core.restore.failed and
-// core.backup.unrestored. They warn administrators that data may be lost, so
-// they get no switch.
-const CORE_NOTIF_GROUPS: NotificationGroup[] = [
-    {
-        label: 'General',
-        types: [
-            { type: 'org_invite', label: 'Organization invites' },
-            { type: 'comment_mention', label: 'Mentions in document comments' },
-            { type: 'automation', label: 'Notifications from your rules' },
-            { type: 'automation_disabled', label: 'Rules turned off after repeated failures' },
-            { type: 'core.backup.succeeded', label: 'Backups completed (administrators)' },
-            { type: 'core.restore.succeeded', label: 'Restores completed (administrators)' },
-            {
-                type: 'core.web_form.delivery_failed',
-                label: 'Web form delivery failures (administrators)',
-            },
-        ],
-    },
-]
-
 function useNotificationGroups() {
     const packages = usePackages()
-    return useMemo(() => notificationGroups(packages, CORE_NOTIF_GROUPS), [packages])
+    return useMemo(() => notificationGroups(packages, CORE_NOTIFICATION_GROUPS), [packages])
 }
 
 function NotificationTypeToggles() {
