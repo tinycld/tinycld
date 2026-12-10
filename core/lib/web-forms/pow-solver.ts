@@ -1,3 +1,6 @@
+import { digest as sha256 } from 'lib0/hash/sha256'
+import { Platform } from 'react-native'
+
 export interface PowChallenge {
     algorithm: 'SHA-256'
     challenge: string
@@ -6,10 +9,20 @@ export interface PowChallenge {
     signature: string
 }
 
-async function subtleDigest(s: string): Promise<string> {
-    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))
-    return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('')
+const toHex = (bytes: Uint8Array) =>
+    Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+
+export async function subtleDigest(s: string): Promise<string> {
+    return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))))
 }
+
+/** Pure JS SHA-256 for React Native, which has no crypto.subtle. */
+export async function jsDigest(s: string): Promise<string> {
+    return toHex(sha256(new TextEncoder().encode(s)))
+}
+
+// On the web, Web Crypto is faster; the capability check makes sure it exists.
+const defaultDigest = () => (Platform.OS === 'web' ? subtleDigest : jsDigest)
 
 const nextTick = () => new Promise<void>(resolve => setTimeout(resolve, 0))
 
@@ -23,7 +36,7 @@ export async function solveChallenge(
     opts: { batch?: number; digest?: (s: string) => Promise<string> } = {}
 ): Promise<string> {
     const batch = opts.batch ?? 500
-    const digest = opts.digest ?? subtleDigest
+    const digest = opts.digest ?? defaultDigest()
     for (let start = 0; start <= c.maxnumber; start += batch) {
         const end = Math.min(start + batch - 1, c.maxnumber)
         const numbers = Array.from({ length: end - start + 1 }, (_, i) => start + i)
