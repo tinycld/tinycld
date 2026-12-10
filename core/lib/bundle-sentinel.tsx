@@ -1,7 +1,8 @@
 import { isUpdateTransportAllowed, postBootBeacon } from '@tinycld/core/lib/app-updater/client'
 import { captureException } from '@tinycld/core/lib/errors'
+import { log } from '@tinycld/core/lib/logger'
 import { getResolvedAddress } from '@tinycld/core/lib/server-address'
-import { serverFetch } from '@tinycld/core/lib/server-fetch'
+import { ServerUnreachableError, serverFetch } from '@tinycld/core/lib/server-fetch'
 import AppUpdater from 'app-updater'
 import { useEffect } from 'react'
 import { Platform } from 'react-native'
@@ -32,8 +33,20 @@ export function useBundleSentinel(): void {
             id: AppUpdater.getCurrentBundleId(),
             hash: AppUpdater.getCurrentBundleHash(),
             fetchFn: serverFetch,
-        }).catch(err => captureException('bundle-sentinel.boot-beacon', err))
+        }).catch(reportBeaconFailure)
     }, [])
+}
+
+// An offline device or a down server is expected; only a server's own error
+// answer is a bug.
+function reportBeaconFailure(error: unknown) {
+    if (error instanceof ServerUnreachableError) {
+        log.info('bundle-sentinel.boot-beacon', 'the boot beacon could not reach the server', {
+            reason: error.message,
+        })
+        return
+    }
+    captureException('bundle-sentinel.boot-beacon', error)
 }
 
 export function BundleSentinel(): null {

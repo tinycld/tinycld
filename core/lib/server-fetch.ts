@@ -32,6 +32,14 @@ export class ServerUnreachableError extends Error {
     }
 }
 
+// Statuses a proxy in front of the server sends when it could not reach the
+// server: bad gateway, gateway timeout, and Cloudflare's origin-down codes.
+const UNREACHED_STATUSES = new Set([502, 504, 521, 522, 523, 524, 530])
+
+export function isUnreachedStatus(status: number): boolean {
+    return UNREACHED_STATUSES.has(status)
+}
+
 function isAbort(error: unknown): boolean {
     return (error as { name?: unknown } | null)?.name === 'AbortError'
 }
