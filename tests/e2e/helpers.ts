@@ -214,7 +214,11 @@ export async function login(page: Page, options: { startAt?: string; landed?: Lo
         .first()
     const maxAttempts = 3
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        await page.getByText('Sign in', { exact: true }).last().click()
+        // The button, not its text: the form validates asynchronously after the
+        // fill and the button stays disabled until it passes. Playwright waits
+        // for a disabled button, but a click on its text went through at once
+        // and was ignored, so no sign-in was ever sent.
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click()
         // Whichever resolves first wins: the shell mounting means we're in.
         const outcome = await Promise.race([
             shellReady
