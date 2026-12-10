@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"golang.org/x/net/webdav"
@@ -248,8 +249,23 @@ func (f *davFile) persistWrite() error {
 // back to application/octet-stream. Needed because x/net/webdav reads bytes
 // only — no client Content-Type ever reaches the FileSystem.
 func guessMimeType(filename string) string {
-	if t := mime.TypeByExtension(path.Ext(filename)); t != "" {
+	ext := path.Ext(filename)
+	if t, ok := gatedMimeTypes[strings.ToLower(ext)]; ok {
+		return t
+	}
+	if t := mime.TypeByExtension(ext); t != "" {
 		return t
 	}
 	return "application/octet-stream"
+}
+
+// gatedMimeTypes are the types that Text and the previewers gate on: a file
+// stored with another type cannot be opened. They are fixed here so that the
+// guess does not rest on Go's built-in table or on a system mime.types file,
+// which the runtime image does not ship.
+var gatedMimeTypes = map[string]string{
+	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	".rtf":  "application/rtf",
 }
