@@ -130,9 +130,12 @@ type SheetWatch = { entrance?: Promise<SheetEntrance>; exit?: Promise<number> }
 // once after each of the next frames is painted (a rAF, then a task). Each read
 // is the surface's offset from its resting place: its drawn top minus its laid
 // out top (offsetTop ignores a transform), so a slide shows as a non-zero
-// offset whatever the sheet's height. The backdrop is the layer before the
-// surface's (core/ui/sheet draws the backdrop, then the surface), found by the
-// Close press it holds, and read for its opacity. Awaited before the press that
+// offset whatever the sheet's height. The backdrop is the layer's other child
+// (core/ui/sheet draws the backdrop, then the surface, in one layer; on web the
+// surface sits in the gesture detector's `display: contents` wrapper), found by
+// the Close press it holds, and read for its opacity. A missing backdrop is
+// recorded, not thrown: a throw here would leave the promise pending and the
+// test would hang until its timeout instead of failing on the assertion. Awaited before the press that
 // opens the sheet, so the watch is in place first; readSheetEntrance collects it.
 function watchSheetEntrance(p: Page, testId: string) {
     return p.evaluate(
@@ -145,11 +148,11 @@ function watchSheetEntrance(p: Page, testId: string) {
                     const restTop =
                         layer.getBoundingClientRect().top + layer.clientTop + surface.offsetTop
                     seen.offsets.push(Math.round(surface.getBoundingClientRect().top - restTop))
-                    const backdrop = layer.previousElementSibling as HTMLElement
+                    const backdrop = [...layer.children].find(child => !child.contains(surface))
                     seen.backdropFound.push(
-                        backdrop.querySelector('[role="button"][aria-label="Close"]') !== null
+                        backdrop?.querySelector('[role="button"][aria-label="Close"]') != null
                     )
-                    seen.opacities.push(getComputedStyle(backdrop).opacity)
+                    seen.opacities.push(backdrop ? getComputedStyle(backdrop).opacity : '')
                 }
                 const next = (surface: HTMLElement) =>
                     requestAnimationFrame(() =>
@@ -177,7 +180,8 @@ function watchSheetEntrance(p: Page, testId: string) {
 // surface or its backdrop is still in the DOM (0: both gone by the first frame).
 function watchSheetExit(sheet: Locator) {
     return sheet.evaluate((surface, cap) => {
-        const backdrop = (surface as HTMLElement).offsetParent?.previousElementSibling
+        const layer = (surface as HTMLElement).offsetParent
+        const backdrop = [...(layer?.children ?? [])].find(child => !child.contains(surface))
         const watch = window as unknown as SheetWatch
         watch.exit = new Promise(resolve => {
             let frames = 0

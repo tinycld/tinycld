@@ -117,8 +117,12 @@ function NativeSwipeableRow({
             {/* iOS otherwise collapses the swipeable's subtree into a single
                 opaque accessibility element, hiding the individual row controls
                 from VoiceOver/XCUITest. `accessible={false}` on this wrapper
-                tells iOS to descend into the children instead. */}
-            <View accessible={false}>{children}</View>
+                tells iOS to descend into the children instead.
+                The actions are drawn behind the row at all times, so the row
+                must be opaque: a row without its own background showed them. */}
+            <View accessible={false} className="bg-background">
+                {children}
+            </View>
         </ReanimatedSwipeable>
     )
 }
