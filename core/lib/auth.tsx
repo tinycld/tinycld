@@ -70,19 +70,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }, REFRESH_INTERVAL_MS)
 
         if (Platform.OS === 'web') {
+            // No document in a non-browser web context (unit tests): poll only.
+            const doc: Document | undefined = globalThis.document
             const onVisible = () => {
-                if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-                    void refreshAuth()
-                }
+                if (doc?.visibilityState === 'visible') void refreshAuth()
             }
-            if (typeof document !== 'undefined') {
-                document.addEventListener('visibilitychange', onVisible)
-            }
+            doc?.addEventListener('visibilitychange', onVisible)
             return () => {
                 clearInterval(interval)
-                if (typeof document !== 'undefined') {
-                    document.removeEventListener('visibilitychange', onVisible)
-                }
+                doc?.removeEventListener('visibilitychange', onVisible)
             }
         }
 

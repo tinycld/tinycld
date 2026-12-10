@@ -16,16 +16,17 @@ export interface HandoffArrival {
 let arrival: HandoffArrival | null = null
 
 export function captureServerHandoff(): void {
-    // `window` exists on native too, but without a location or history.
-    if (typeof window === 'undefined' || !window.location?.href || !window.history?.replaceState) {
-        return
-    }
-    const url = new URL(window.location.href)
+    // `window` exists on native too, but without a location or history, so test
+    // for those (not for `window`). No Platform check: this module has no imports.
+    const location: Location | undefined = globalThis.location
+    const history: History | undefined = globalThis.history
+    if (!location?.href || !history?.replaceState) return
+    const url = new URL(location.href)
     if (!url.searchParams.has(HANDOFF_PARAM)) return
 
     arrival = { href: url.toString(), referrer: document.referrer }
     url.searchParams.delete(HANDOFF_PARAM)
-    window.history.replaceState(window.history.state, '', url.toString())
+    history.replaceState(history.state, '', url.toString())
 }
 
 // Returns the captured arrival once; later calls get null.

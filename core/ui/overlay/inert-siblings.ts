@@ -140,12 +140,14 @@ function protectedLeaves(live: readonly HTMLElement[]): Set<HTMLElement> {
  * document would lock the user out.
  */
 export function applyInertSiblings(hosts: readonly (HTMLElement | undefined)[]) {
-    if (typeof document === 'undefined') return
+    // A body, not `typeof document`: native has a `document` stub with no body.
+    // (This leaf imports nothing, so it cannot read Platform.OS; its caller does.)
+    const body: HTMLElement | undefined = globalThis.document?.body
+    if (!body) return
     clearInertSiblings()
     const live = [...hosts, ...EXEMPT].filter((h): h is HTMLElement => h?.isConnected === true)
     if (live.length === 0) return
 
-    const body = document.body
     const keep = pathsToRoot(live, body)
     const leaves = protectedLeaves(live)
 

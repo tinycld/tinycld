@@ -1,5 +1,6 @@
 import type { EventSourceLike, EventSourceListener, EventSourceMessage } from 'pbtsdb'
 import type PocketBase from 'pocketbase'
+import { Platform } from 'react-native'
 import { log } from './logger'
 
 // pbtsdb's realtime connection, opened with `fetch` instead of `EventSource`.
@@ -236,10 +237,10 @@ export function createRealtimeConnection(
  * mobile browsers, and it keeps a page out of the back/forward cache.
  *
  * Web only. React Native defines a global `window` without the DOM event
- * API, so detect the method, not the object (see use-realtime-room.ts).
+ * API, so check Platform.OS, not `typeof window`.
  */
 export function releaseOnPageHide(release: () => void) {
-    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return
     window.addEventListener('pagehide', event => {
         if (!event.persisted) release()
     })

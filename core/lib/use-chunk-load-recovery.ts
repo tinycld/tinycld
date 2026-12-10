@@ -18,8 +18,7 @@ const RELOAD_THROTTLE_MS = 30 * 1000
 // still captured so we hear about it.
 export function useChunkLoadRecovery() {
     useEffect(() => {
-        if (Platform.OS !== 'web') return
-        if (typeof window === 'undefined') return
+        if (Platform.OS !== 'web' || typeof window === 'undefined') return
 
         const onError = (event: ErrorEvent) => {
             if (!isChunkLoadError(event.error, event.message)) return

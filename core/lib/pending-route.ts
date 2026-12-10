@@ -1,4 +1,5 @@
 import { APP_PREFIX, CONNECT_HREF } from '@tinycld/core/lib/org-routes'
+import { Platform } from 'react-native'
 
 /**
  * The route a signed-out user was trying to reach, held until they sign in.
@@ -61,7 +62,9 @@ export function clearPendingRoute(): void {
  * route IS the destination.
  */
 function captureEntryUrl(): void {
-    if (typeof location === 'undefined') return
+    // Not `typeof location` alone: a native dev build has a `location` (the
+    // Metro server's address), which is not a route of the app.
+    if (Platform.OS !== 'web' || typeof location === 'undefined') return
     setPendingRoute(`${location.pathname}${location.search}`)
 }
 

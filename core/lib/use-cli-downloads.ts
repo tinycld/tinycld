@@ -29,7 +29,7 @@ export async function fetchCliDownloads(): Promise<CliDownload[]> {
  *  when the UA is unrecognized. */
 export function detectCliOS(userAgent?: string): 'darwin' | 'windows' | 'linux' | null {
     if (Platform.OS !== 'web') return null
-    const ua = userAgent ?? (typeof navigator === 'undefined' ? '' : navigator.userAgent)
+    const ua = userAgent ?? globalThis.navigator?.userAgent ?? ''
     if (/Mac OS X|Macintosh/i.test(ua)) return 'darwin'
     if (/Windows/i.test(ua)) return 'windows'
     if (/Linux|X11/i.test(ua)) return 'linux'

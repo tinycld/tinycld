@@ -105,7 +105,6 @@ export function useYUndoManager(
     // biome-ignore lint/correctness/useExhaustiveDependencies: scope is intentionally captured by closure on first mount; remounting on every render would tear down and recreate the UndoManager (and its undo stack) constantly.
     useEffect(() => {
         if (doc == null) return
-        if (typeof window === 'undefined') return
 
         const targets = scope()
         if (targets.length === 0) return

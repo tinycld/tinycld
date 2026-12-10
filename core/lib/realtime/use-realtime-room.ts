@@ -1,5 +1,6 @@
 import { useFocusEffect } from 'expo-router'
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
+import { Platform } from 'react-native'
 import { Awareness } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 import { PB_SERVER_ADDR } from '../config'
@@ -369,13 +370,13 @@ function useLeaveOnBlur(
     )
 
     useEffect(() => {
-        // Feature-detect the METHOD, not the object. React Native defines a
-        // global `window` with no DOM event API, so a `typeof window` check
-        // passes there and then throws "addEventListener is not a function",
-        // taking the whole screen down. There is no pagehide on native
-        // anyway — the app is backgrounded, not unloaded, and blur already
-        // covers navigating away.
-        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
+        // Platform.OS, not `typeof window`. React Native defines a global
+        // `window` with no DOM event API, so a `typeof window` check passes
+        // there and then throws "addEventListener is not a function", taking
+        // the whole screen down. There is no pagehide on native anyway — the
+        // app is backgrounded, not unloaded, and blur already covers
+        // navigating away.
+        if (Platform.OS !== 'web' || typeof window === 'undefined') return
         window.addEventListener('pagehide', leave)
         return () => window.removeEventListener('pagehide', leave)
     }, [leave])

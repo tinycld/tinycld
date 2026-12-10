@@ -11,6 +11,7 @@
 // each route stays its own chunk, fetched only when its URL is about to show.
 
 import { useMemo, useSyncExternalStore } from 'react'
+import { Platform } from 'react-native'
 import { log } from './logger'
 import { appHref } from './org-routes'
 import { packageSidebars } from './packages/derive-components'
@@ -86,7 +87,7 @@ function sidebarLoader(slug: string): [string, Loader][] {
  * wait for (sync routes, native) so the entry can render synchronously.
  */
 export function prefetchBootRoutes(): Promise<void> | null {
-    if (!LAZY_ROUTES || typeof window === 'undefined') return null
+    if (!LAZY_ROUTES || Platform.OS !== 'web' || typeof window === 'undefined') return null
     const loaders = routeLoaders(window.location.pathname)
     return Promise.all(loaders.map(([id, loader]) => load(id, loader))).then(() => undefined)
 }

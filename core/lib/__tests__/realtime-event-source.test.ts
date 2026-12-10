@@ -1,4 +1,5 @@
 import PocketBase from 'pocketbase'
+import { Platform } from 'react-native'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
     createRealtimeConnection,
@@ -324,9 +325,15 @@ describe('releaseOnPageHide', () => {
         expect(release).toHaveBeenCalledTimes(1)
     })
 
-    it('does nothing where window has no event API, as on React Native', () => {
+    it('does nothing on React Native, where window has no event API', () => {
+        const realOS = Platform.OS
+        Object.assign(Platform, { OS: 'ios' })
         vi.stubGlobal('window', {})
 
-        expect(() => releaseOnPageHide(vi.fn())).not.toThrow()
+        try {
+            expect(() => releaseOnPageHide(vi.fn())).not.toThrow()
+        } finally {
+            Object.assign(Platform, { OS: realOS })
+        }
     })
 })

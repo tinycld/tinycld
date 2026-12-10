@@ -1,0 +1,47 @@
+// Flags `typeof window`, `typeof document`, `typeof navigator` and
+// `typeof location` used as a "this is the web" check.
+//
+// The same TypeScript runs in the browser and in the iOS and Android app, and
+// on native these globals exist but are not the DOM:
+//   - React Native sets `window` to the global object. It has no `location`
+//     (release builds), no `innerWidth` / `innerHeight` and no DOM events.
+//   - A crypto library (msrcrypto, through yjs -> lib0 -> isomorphic-webcrypto)
+//     sets `global.document = { attachEvent }`, and
+//     tinycld/lib/polyfill-dom-shim.ts adds `documentElement.style`. So
+//     `document.activeElement`, `createElement`, `addEventListener` and `body`
+//     are undefined.
+//   - `navigator` exists, with no `userAgent`, `clipboard` or `platform`.
+// So `typeof document !== 'undefined'` is true on native, the web branch runs,
+// and the first DOM call throws (a share dialog, hardware-keyboard shortcuts).
+//
+// Use `Platform.OS === 'web'` (react-native). A `typeof` check is allowed
+// only next to that check, in the same expression, where it guards a test or
+// a non-browser web context:
+//   Platform.OS === 'web' && typeof window !== 'undefined'
+//   Platform.OS !== 'web' || typeof document === 'undefined'
+// `typeof window.addEventListener` and other member checks are feature checks
+// and are not flagged.
+//
+// Excluded by this plugin's includes in biome.json, because they never run in
+// React Native:
+//   - *.web.ts / *.web.tsx: Metro loads them only in the web bundle.
+//   - tests, __tests__, *.spec.ts, *.test.ts(x), scripts: Node and the
+//     Playwright browser.
+//   - core/lib/editor/rich/webview/** and **/webview-editor/**: bundled into
+//     the WebView page, which is a real browser DOM.
+//   - lib/polyfill-dom-shim.ts: it makes the native `document` stub, so it
+//     must test what is there.
+or {
+    `typeof $global` as $check where {
+        $global <: or { `window`, `document`, `navigator`, `location` },
+        not $check <: within or {
+            `$web && $rest` where { $web <: contains `Platform.OS === 'web'` },
+            `$native || $rest` where { $native <: contains `Platform.OS !== 'web'` }
+        },
+        register_diagnostic(
+            span = $check,
+            message = "On native (React Native) `window`, `document`, `navigator` and `location` can exist but are not the DOM, so this check takes the web branch there and the DOM call throws. Use Platform.OS === 'web' from react-native (a typeof check is allowed only in the same expression, after Platform.OS === 'web' && or Platform.OS !== 'web' ||).",
+            severity = "error"
+        )
+    }
+}

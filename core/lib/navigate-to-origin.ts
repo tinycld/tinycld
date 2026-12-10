@@ -1,4 +1,5 @@
 import { trace } from '@tinycld/core/lib/debug-trace'
+import { Platform } from 'react-native'
 
 // Navigating to a DIFFERENT server's origin — a full page load, not an in-app
 // route. Each server is its own deployment, database and client bundle, so
@@ -9,5 +10,6 @@ import { trace } from '@tinycld/core/lib/debug-trace'
 // new address in place rather than navigating a document.
 export function navigateToOrigin(url: string): void {
     trace('navigateToOrigin assign', { url })
-    if (typeof window !== 'undefined') window.location.assign(url)
+    // Platform.OS, not `typeof window`: native has a `window` with no location.
+    if (Platform.OS === 'web' && typeof window !== 'undefined') window.location.assign(url)
 }

@@ -13,8 +13,7 @@ const stack: Entry[] = []
 let nextId = 1
 
 function apply() {
-    if (Platform.OS !== 'web') return
-    if (typeof document === 'undefined') return
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return
     const top = stack[stack.length - 1]
     document.title = top ? `${BASE}: ${top.title}` : BASE
 }

@@ -10,11 +10,7 @@ export function NewVersionToast() {
 
     if (Platform.OS !== 'web' || !newVersionAvailable) return null
 
-    const onRefresh = () => {
-        if (typeof window !== 'undefined') {
-            window.location.reload()
-        }
-    }
+    const onRefresh = () => window.location.reload()
 
     return (
         <View

@@ -67,7 +67,7 @@ function openWebFileInput(options: {
     multiple: boolean
     mimeTypes?: string[]
 }): Promise<PickedFile[]> {
-    if (typeof document === 'undefined') return Promise.resolve([])
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return Promise.resolve([])
     return new Promise(resolve => {
         const input = document.createElement('input')
         input.type = 'file'

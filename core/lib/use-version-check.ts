@@ -9,7 +9,8 @@ export function useVersionCheck() {
     const setNewVersionAvailable = useVersionStore(s => s.setNewVersionAvailable)
 
     useEffect(() => {
-        if (Platform.OS !== 'web') return
+        // A web context with no document (unit tests) has nothing to poll for.
+        if (Platform.OS !== 'web' || typeof document === 'undefined') return
         const bootReleaseId = process.env.EXPO_PUBLIC_RELEASE_ID
         if (!bootReleaseId) return
 
@@ -22,19 +23,13 @@ export function useVersionCheck() {
         const interval = setInterval(run, POLL_INTERVAL_MS)
 
         const onVisible = () => {
-            if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-                run()
-            }
+            if (document.visibilityState === 'visible') run()
         }
-        if (typeof document !== 'undefined') {
-            document.addEventListener('visibilitychange', onVisible)
-        }
+        document.addEventListener('visibilitychange', onVisible)
 
         return () => {
             clearInterval(interval)
-            if (typeof document !== 'undefined') {
-                document.removeEventListener('visibilitychange', onVisible)
-            }
+            document.removeEventListener('visibilitychange', onVisible)
         }
     }, [setNewVersionAvailable])
 }

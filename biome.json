@@ -121,6 +121,24 @@
                 "!**/__tests__/**",
                 "!**/scripts/**"
             ]
+        },
+        {
+            "path": "./biome-plugins/no-typeof-dom-global.grit",
+            "includes": [
+                "**/*.ts",
+                "**/*.tsx",
+                "!**/*.web.ts",
+                "!**/*.web.tsx",
+                "!**/*.spec.ts",
+                "!**/*.test.ts",
+                "!**/*.test.tsx",
+                "!**/tests/**",
+                "!**/__tests__/**",
+                "!**/scripts/**",
+                "!**/core/lib/editor/rich/webview/**",
+                "!**/webview-editor/**",
+                "!**/lib/polyfill-dom-shim.ts"
+            ]
         }
     ],
     "formatter": {
