@@ -190,6 +190,12 @@ export default defineConfig({
                 find: /^expo$/,
                 replacement: path.join(APP_DIR, 'tests', 'expo-stub.ts'),
             },
+            // expo-constants reads the app manifest from native modules. The
+            // stub carries an app config with no settings.
+            {
+                find: /^expo-constants$/,
+                replacement: path.join(APP_DIR, 'tests', 'expo-constants-stub.ts'),
+            },
             // expo-file-system is a native module that cannot load in Node. The
             // stub keeps files in memory and records uploads, so the native
             // upload helpers (upload-file.native.ts and friends) can be tested.
