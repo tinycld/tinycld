@@ -18,8 +18,17 @@ describe('redirectSystemPath', () => {
             '/p/demo'
         )
         expect(redirectSystemPath({ path: 'tinycld:///demo', initial: true })).toBe('/p/demo')
+    })
+
+    it('keeps the package of a /demo/<slug> link for the landing', () => {
         expect(
-            redirectSystemPath({ path: 'https://demo.tinycld.org/demo/foo', initial: true })
+            redirectSystemPath({ path: 'https://demo.tinycld.org/demo/boards', initial: true })
+        ).toBe('/p/demo?to=boards')
+        expect(redirectSystemPath({ path: '/demo/books/', initial: false })).toBe(
+            '/p/demo?to=books'
+        )
+        expect(
+            redirectSystemPath({ path: 'https://demo.tinycld.org/demo/Bad%20Slug', initial: true })
         ).toBe('/p/demo')
     })
 

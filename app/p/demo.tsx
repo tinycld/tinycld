@@ -7,7 +7,7 @@ import {
 import { setActiveServer } from '@tinycld/core/lib/servers'
 import { useAuthStore } from '@tinycld/core/lib/stores/auth-store'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { router } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Linking, Platform, Pressable, Text, View } from 'react-native'
 
@@ -33,6 +33,8 @@ function pinnedDemoServer(): string | null {
 type DemoState = { status: 'starting' } | { status: 'error'; message: string }
 
 function useStartDemo() {
+    // The package a /demo/<slug> link asks for; the landing at / checks it.
+    const { to } = useLocalSearchParams<{ to?: string }>()
     const [state, setState] = useState<DemoState>({ status: 'starting' })
     const startDemo = useAuthStore(s => s.startDemo)
     const started = useRef(false)
@@ -58,8 +60,8 @@ function useStartDemo() {
             setState({ status: 'error', message: error })
             return
         }
-        router.push('/')
-    }, [startDemo])
+        router.push(to ? { pathname: '/', params: { landing: to } } : '/')
+    }, [startDemo, to])
 
     // Kick off in an effect (not during render): starting the demo fires a
     // network request + navigation, so a discarded / strict-mode render must
