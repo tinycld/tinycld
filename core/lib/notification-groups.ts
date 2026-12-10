@@ -6,6 +6,42 @@ export interface NotificationGroup {
     types: NotificationTypeDecl[]
 }
 
+/**
+ * Core's own notification types. A package's types come from its manifest
+ * (`notificationTypes`, see notificationGroups); core lists none of them.
+ *
+ * Not here on purpose: core.backup.failed, core.restore.failed and
+ * core.backup.unrestored. They warn administrators that data may be lost, so
+ * they get no switch.
+ */
+export const CORE_NOTIFICATION_GROUPS: NotificationGroup[] = [
+    {
+        label: 'General',
+        types: [
+            { type: 'org_invite', label: 'Organization invites' },
+            { type: 'comment_mention', label: 'Mentions in document comments' },
+            { type: 'automation', label: 'Notifications from your rules' },
+            { type: 'automation_disabled', label: 'Rules turned off after repeated failures' },
+            { type: 'core.backup.succeeded', label: 'Backups completed (administrators)' },
+            { type: 'core.restore.succeeded', label: 'Restores completed (administrators)' },
+            {
+                type: 'core.web_form.delivery_failed',
+                label: 'Web form delivery failures (administrators)',
+            },
+        ],
+    },
+]
+
+/**
+ * Whether a type belongs to core: one of its switches, or any `core.` type
+ * (which covers the types that get no switch). A package must not declare
+ * one: its switch would also mute core's notification of that type.
+ */
+export function isCoreNotificationType(type: string): boolean {
+    if (type.startsWith('core.')) return true
+    return CORE_NOTIFICATION_GROUPS.some(group => group.types.some(t => t.type === type))
+}
+
 interface PackageLike {
     name: string
     nav?: { label: string }
