@@ -14,16 +14,7 @@ import { shouldDismissSwipe } from '@tinycld/core/ui/swipe-dismiss/should-dismis
 import { X } from 'lucide-react-native'
 import type { ReactNode, RefObject } from 'react'
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react'
-import {
-    KeyboardAvoidingView,
-    Platform,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
-    type ViewInstance,
-} from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
     runOnJS,
@@ -33,6 +24,7 @@ import Animated, {
     withSpring,
     withTiming,
 } from 'react-native-reanimated'
+import { keyboardCap, keyboardLiftFor, useKeyboardCover } from './keyboard-cover'
 
 const SPRING_CONFIG = { damping: 28, stiffness: 220, mass: 0.8 }
 // Off-screen fallback before the sheet has measured itself (first open frame).
@@ -249,9 +241,7 @@ function SheetRoot({
             }
         })
 
-    const sheetStyle = useAnimatedStyle(() => ({
-        transform: [{ translateY: translateY.value }],
-    }))
+    const keyboard = useKeyboardCover(mounted)
 
     const backdropStyle = useAnimatedStyle(() => ({
         opacity: backdropOpacity.value,
@@ -271,14 +261,42 @@ function SheetRoot({
     const paddingBottom = padsBottomInset ? insets.bottom : 0
     // A percentage of the absolute-filled host, on web and native alike.
     const hostShare = `${maxHeightPercent * 100}%` as const
-    const heightStyle = fillsHost ? { height: hostShare } : { maxHeight: hostShare }
+    // While the keyboard covers part of the host, the cap is the room left
+    // above it, so the sheet's top edge stays on screen.
+    const cover = keyboard.cover
+    const cap = cover
+        ? keyboardCap({
+              side,
+              hostHeight: cover.hostHeight,
+              overlap: cover.overlap,
+              paddingBottom,
+              topReserve: rendersInSheetHost ? 0 : insets.top,
+              maxHeightPercent,
+          })
+        : hostShare
+    const heightStyle = fillsHost ? { height: cap } : { maxHeight: cap }
+
+    const keyboardOverlap = keyboard.overlap
+    const sheetStyle = useAnimatedStyle(() => ({
+        transform: [
+            {
+                translateY:
+                    translateY.value - keyboardLiftFor(side, keyboardOverlap.value, paddingBottom),
+            },
+        ],
+    }))
 
     if (!mounted) return null
 
     return (
         <OverlayPortal host={host}>
             <LayerScope onEscape={close} isActive={isOpen}>
-                <View style={StyleSheet.absoluteFill} pointerEvents={isOpen ? 'auto' : 'none'}>
+                <View
+                    ref={keyboard.hostRef}
+                    onLayout={keyboard.onHostLayout}
+                    style={StyleSheet.absoluteFill}
+                    pointerEvents={isOpen ? 'auto' : 'none'}
+                >
                     <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]}>
                         <Pressable
                             style={[StyleSheet.absoluteFill, { backgroundColor: overlayBg }]}
@@ -301,58 +319,52 @@ function SheetRoot({
                         />
                     </Animated.View>
 
-                    <KeyboardAvoidingView
-                        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-                        pointerEvents="box-none"
-                        style={StyleSheet.absoluteFill}
-                    >
-                        <GestureDetector gesture={panGesture}>
-                            <Animated.View
-                                ref={setSurfaceNode}
-                                testID={testID}
-                                // A sheet owns the screen like a Dialog (the app
-                                // behind goes inert), so it is announced as a
-                                // modal dialog, named by its title.
-                                role="dialog"
-                                aria-modal
-                                aria-label={label}
-                                accessibilityViewIsModal
-                                tabIndex={-1}
-                                onLayout={e => {
-                                    sheetHeight.value = e.nativeEvent.layout.height
-                                }}
-                                className={SIDE_CLASS[side]}
-                                style={[
-                                    heightStyle,
-                                    {
-                                        backgroundColor: surfaceBg,
-                                        paddingTop,
-                                        paddingBottom,
-                                    },
-                                    sheetStyle,
-                                ]}
-                            >
-                                <SheetSideContext.Provider value={side}>
-                                    <SheetPadsBottomInsetContext.Provider value={padsBottomInset}>
-                                        <Handle
-                                            isVisible={!hideHandle && side === 'bottom'}
-                                            color={handleColor}
-                                        />
-                                        <SheetHeader
-                                            title={title}
-                                            description={description}
-                                            onClose={close}
-                                        />
-                                        {children}
-                                        <Handle
-                                            isVisible={!hideHandle && side === 'top'}
-                                            color={handleColor}
-                                        />
-                                    </SheetPadsBottomInsetContext.Provider>
-                                </SheetSideContext.Provider>
-                            </Animated.View>
-                        </GestureDetector>
-                    </KeyboardAvoidingView>
+                    <GestureDetector gesture={panGesture}>
+                        <Animated.View
+                            ref={setSurfaceNode}
+                            testID={testID}
+                            // A sheet owns the screen like a Dialog (the app
+                            // behind goes inert), so it is announced as a
+                            // modal dialog, named by its title.
+                            role="dialog"
+                            aria-modal
+                            aria-label={label}
+                            accessibilityViewIsModal
+                            tabIndex={-1}
+                            onLayout={e => {
+                                sheetHeight.value = e.nativeEvent.layout.height
+                            }}
+                            className={SIDE_CLASS[side]}
+                            style={[
+                                heightStyle,
+                                {
+                                    backgroundColor: surfaceBg,
+                                    paddingTop,
+                                    paddingBottom,
+                                },
+                                sheetStyle,
+                            ]}
+                        >
+                            <SheetSideContext.Provider value={side}>
+                                <SheetPadsBottomInsetContext.Provider value={padsBottomInset}>
+                                    <Handle
+                                        isVisible={!hideHandle && side === 'bottom'}
+                                        color={handleColor}
+                                    />
+                                    <SheetHeader
+                                        title={title}
+                                        description={description}
+                                        onClose={close}
+                                    />
+                                    {children}
+                                    <Handle
+                                        isVisible={!hideHandle && side === 'top'}
+                                        color={handleColor}
+                                    />
+                                </SheetPadsBottomInsetContext.Provider>
+                            </SheetSideContext.Provider>
+                        </Animated.View>
+                    </GestureDetector>
                 </View>
             </LayerScope>
         </OverlayPortal>
