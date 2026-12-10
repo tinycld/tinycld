@@ -85,6 +85,22 @@ test('a /demo/<slug> link starts the demo in that package', async ({ page }) => 
     await expect(packageScreen(page, first ?? '')).toBeAttached()
 })
 
+// When the demo cannot start, the screen offers the demo link in a browser.
+// That link keeps the package of a /demo/<slug> link.
+test('the browser link of a failed demo start keeps the package', async ({ page, context }) => {
+    await context.route('**/api/demo/start', route => route.fulfill({ status: 500, body: '{}' }))
+    // The link goes to the public demo server, which a test must not reach.
+    await context.route('https://demo.tinycld.org/**', route => route.abort())
+    await page.goto('/demo/boards')
+    await expect(page.getByText("Couldn't start the demo")).toBeVisible()
+
+    const opened = context.waitForEvent('request', request =>
+        request.url().startsWith('https://demo.tinycld.org/')
+    )
+    await page.getByText('Open the demo in your browser').click()
+    expect((await opened).url()).toBe('https://demo.tinycld.org/demo/boards?web=1')
+})
+
 // iOS and Android verify the demo link domain from these files, and the demo
 // server has no website to serve them from. iOS ignores the file unless it is
 // application/json.

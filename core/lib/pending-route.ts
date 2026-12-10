@@ -33,7 +33,15 @@ const NEVER_RESTORED = new Set<string>(['/', APP_PREFIX, CONNECT_HREF, '/p/demo'
  */
 function isRestorable(href: string): boolean {
     if (!href.startsWith('/') || href.startsWith('//')) return false
-    return !NEVER_RESTORED.has(href.split('?', 1)[0])
+    const path = href.split('?', 1)[0]
+    return !NEVER_RESTORED.has(path) && !isDemoLink(path)
+}
+
+// The public demo link, `/demo` or `/demo/<slug>` (app/demo/). It starts a demo
+// session, so a return to it after sign-in would replace the session that the
+// user just signed in to.
+function isDemoLink(path: string): boolean {
+    return path === '/demo' || path.startsWith('/demo/')
 }
 
 export function setPendingRoute(href: string): void {

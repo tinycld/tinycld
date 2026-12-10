@@ -72,18 +72,26 @@ function useStartDemo() {
         if (state.status === 'starting') void run()
     }, [state.status, run])
 
-    return { state, retry: run }
+    return { state, retry: run, browserUrl: demoBrowserUrl(to) }
+}
+
+// The demo link to open in a browser when the app cannot start the demo. It
+// keeps the package of a /demo/<slug> link. `web=1` keeps iOS from handing the
+// link back to the app (the AASA excludes it).
+function demoBrowserUrl(to: string | undefined): string {
+    const slug = to ? `/${encodeURIComponent(to)}` : ''
+    return `${DEMO_SERVER}/demo${slug}?web=1`
 }
 
 export default function StartDemo() {
-    const { state, retry } = useStartDemo()
+    const { state, retry, browserUrl } = useStartDemo()
 
     return (
         <View className="flex-1 items-center justify-center p-5 bg-background">
             <DocumentTitle title="Starting demo" includeOrg={false} />
             {state.status === 'starting' ? <StartingCard /> : null}
             {state.status === 'error' ? (
-                <ErrorCard message={state.message} onRetry={retry} />
+                <ErrorCard message={state.message} onRetry={retry} browserUrl={browserUrl} />
             ) : null}
         </View>
     )
@@ -99,7 +107,15 @@ function StartingCard() {
     )
 }
 
-function ErrorCard({ message, onRetry }: { message: string; onRetry: () => void }) {
+function ErrorCard({
+    message,
+    onRetry,
+    browserUrl,
+}: {
+    message: string
+    onRetry: () => void
+    browserUrl: string
+}) {
     return (
         <View
             className="gap-4 p-6 rounded-xl border border-border items-center bg-surface-secondary"
@@ -113,7 +129,7 @@ function ErrorCard({ message, onRetry }: { message: string; onRetry: () => void 
             >
                 <Text className="text-sm font-semibold text-background">Try again</Text>
             </Pressable>
-            <Pressable onPress={() => Linking.openURL(`${DEMO_SERVER}/demo?web=1`)}>
+            <Pressable onPress={() => Linking.openURL(browserUrl)}>
                 <Text className="text-sm text-primary">Open the demo in your browser</Text>
             </Pressable>
         </View>

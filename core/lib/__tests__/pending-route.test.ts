@@ -44,6 +44,23 @@ describe('pending-route', () => {
         expect(takePendingRoute()).toBeNull()
     })
 
+    // The public demo link starts a demo session: a return to it after sign-in
+    // would replace the session the user just signed in to.
+    it.each([
+        '/demo',
+        '/demo/',
+        '/demo/boards',
+        '/demo/boards?web=1',
+    ])('ignores the demo link %s', href => {
+        setPendingRoute(href)
+        expect(takePendingRoute()).toBeNull()
+    })
+
+    it('keeps a route that only starts with the same letters as the demo link', () => {
+        setPendingRoute('/demographics')
+        expect(takePendingRoute()).toBe('/demographics')
+    })
+
     it('ignores the root even when it carries a query string', () => {
         setPendingRoute('/?foo=1')
         expect(takePendingRoute()).toBeNull()
