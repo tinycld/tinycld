@@ -1,3 +1,4 @@
+import { isCoreNotificationType } from '../core/lib/notification-groups'
 import { parseRecordLabel, type RecordLabelDecl } from '../core/lib/record-labels/label'
 import { CORE_SLOT_TARGET, CORE_SLOTS } from '../core/lib/setup/core-slots'
 import { isValidOrderKey } from '../core/lib/setup/order'
@@ -176,6 +177,50 @@ export function validateNavShortcuts(pkgs: ConfigPkg[]): void {
             )
         }
         claimedBy.set(letter, p.slug)
+    }
+}
+
+/**
+ * Cross-package validation for `notificationTypes`. A type is the key of its
+ * switch in Settings → Notifications and of the component under it, so a type
+ * that two packages declare gave one switch to both, and the later package's
+ * component silently replaced the earlier one. A type of core's own would do
+ * the same to a core switch, and an empty type or label renders a switch that
+ * nobody can name.
+ */
+export function validateNotificationTypes(pkgs: ConfigPkg[]): void {
+    const declaredBy = new Map<string, string>()
+    for (const p of pkgs) {
+        const types = (p.manifest.notificationTypes ?? []) as { type: string; label: string }[]
+        for (const { type, label } of types) {
+            if (!type?.trim()) {
+                throw new Error(
+                    `[generate] '${p.slug}' declares a notification type with an empty type. Each notificationTypes entry needs the exact Type string that the server sends.`
+                )
+            }
+            if (!label?.trim()) {
+                throw new Error(
+                    `[generate] notification type '${type}' of '${p.slug}' has an empty label. The label is the name of its switch in Settings → Notifications.`
+                )
+            }
+            if (isCoreNotificationType(type)) {
+                throw new Error(
+                    `[generate] notification type '${type}' of '${p.slug}' is one of core's own types. A package's switch must not mute a core notification — use a type that starts with the package's slug.`
+                )
+            }
+            const existing = declaredBy.get(type)
+            if (existing === p.slug) {
+                throw new Error(
+                    `[generate] notification type '${type}' is declared twice by '${p.slug}'. Each type gets one switch.`
+                )
+            }
+            if (existing) {
+                throw new Error(
+                    `[generate] notification type '${type}' is declared by both '${existing}' and '${p.slug}'. Each type gets one switch — use a type that starts with the package's slug.`
+                )
+            }
+            declaredBy.set(type, p.slug)
+        }
     }
 }
 
