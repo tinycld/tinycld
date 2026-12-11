@@ -174,3 +174,32 @@ func TestSandboxBudget_RunawayHandlerIsInterrupted(t *testing.T) {
 		t.Fatal("the spinning handler never answered — one request wedged the executor pool")
 	}
 }
+
+// A migration's up/down run gets the larger sandbox default, a hook the
+// smaller one, and a configured ExecTimeout bounds both: a migration that
+// saves many collections takes far longer than any hook may.
+func TestSandboxBudget_MigrationRunHasItsOwnDefault(t *testing.T) {
+	cases := []struct {
+		name      string
+		config    Config
+		exec      time.Duration
+		migration time.Duration
+	}{
+		{"sandboxed default", Config{Sandboxed: true}, defaultSandboxExecTimeout, defaultSandboxMigrationTimeout},
+		{"sandboxed, configured", Config{Sandboxed: true, ExecTimeout: time.Second}, time.Second, time.Second},
+		{"sandboxed, disabled", Config{Sandboxed: true, ExecTimeout: -1}, 0, 0},
+		{"stock", Config{}, 0, 0},
+	}
+	for _, c := range cases {
+		p := &plugin{config: c.config}
+		if got := p.execTimeout(); got != c.exec {
+			t.Errorf("%s: execTimeout = %s, want %s", c.name, got, c.exec)
+		}
+		if got := p.migrationExecTimeout(); got != c.migration {
+			t.Errorf("%s: migrationExecTimeout = %s, want %s", c.name, got, c.migration)
+		}
+	}
+	if defaultSandboxMigrationTimeout <= defaultSandboxExecTimeout {
+		t.Errorf("the migration default (%s) must exceed the hook default (%s)", defaultSandboxMigrationTimeout, defaultSandboxExecTimeout)
+	}
+}

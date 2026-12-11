@@ -19,8 +19,9 @@ import (
 )
 
 // defaultSandboxExecTimeout is generous for real package code — hook farms
-// compile in milliseconds and migrations run in well under a second — while
-// still turning a deliberate wedge into a classifiable error.
+// compile in milliseconds and a handler runs in well under a second — while
+// still turning a deliberate wedge into a classifiable error. A migration's
+// up or down run has its own, larger default: defaultSandboxMigrationTimeout.
 const defaultSandboxExecTimeout = 30 * time.Second
 
 // execTimeout resolves the effective per-execution budget from the config.
@@ -35,6 +36,43 @@ func (p *plugin) execTimeout() time.Duration {
 	default:
 		return 0 // stock single-app behavior: trusted code, no budget
 	}
+}
+
+// defaultSandboxMigrationTimeout is the budget of one migration's up or down
+// run when no ExecTimeout is set. It is far above the hook budget on purpose:
+// a hook must be fast, a migration runs one time.
+//
+// It is a workaround for the cost of a collection save, to be removed or
+// lowered when the data layer rework makes that cost small. Measured
+// 2026-12-11 with the books package (63 migrations, 91 collections and many
+// views), on an empty database:
+//
+//   - a 2010 Xeon X5650: 1m51s in all; the three migrations that save about
+//     75 collections each took 31s, 22s and 21s.
+//   - an Apple-silicon laptop: 14.5s in all; the same three took 4.1s, 2.9s
+//     and 2.7s.
+//
+// The time is CPU in the collection save and does not depend on the rows: the
+// disk (tmpfs against RAID) made no difference, and a database with data and
+// the collections of nine more packages added 12%. Of one save, by CPU
+// profile: 46% is resaveViewsWithChangedFields, which computes the fields of
+// EVERY view collection again from its SQL after EACH collection save; 22% is
+// SyncRecordTableSchema (ALTER TABLE, then a drop and create of each index,
+// each of which makes SQLite parse the schema again); 15% is
+// ReloadCachedCollections, which reads and parses every collection again. So
+// a migration's time grows with (collections it saves) x (views in the app).
+// The cure is to do the view pass and the reload one time for each migration,
+// not one time for each save.
+const defaultSandboxMigrationTimeout = 10 * time.Minute
+
+// migrationExecTimeout is the budget of one migration's up or down run. A
+// configured ExecTimeout bounds it as it bounds every other execution; only
+// the sandbox default is larger for a migration.
+func (p *plugin) migrationExecTimeout() time.Duration {
+	if p.config.ExecTimeout == 0 && p.config.Sandboxed {
+		return defaultSandboxMigrationTimeout
+	}
+	return p.execTimeout()
 }
 
 // runBudgeted executes fn with a wall-clock budget on vm. The interrupt is
