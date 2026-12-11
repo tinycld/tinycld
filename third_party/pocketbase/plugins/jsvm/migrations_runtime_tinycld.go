@@ -133,5 +133,5 @@ func (c migrationCall) run(txApp core.App, down bool) error {
 	if fn == nil {
 		return fmt.Errorf("migration %s: migrate() call %d passed no function on a second run", c.file, c.index)
 	}
-	return runBudgeted(vm, c.runtimes.p.execTimeout(), func() error { return fn(txApp) })
+	return runBudgeted(vm, c.runtimes.p.migrationExecTimeout(), func() error { return fn(txApp) })
 }

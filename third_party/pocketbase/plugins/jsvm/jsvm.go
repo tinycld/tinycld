@@ -145,8 +145,9 @@ type Config struct {
 	// spins the loading goroutine forever, which for an org that runs in its
 	// own process is a boot that never completes.
 	//
-	// Zero picks the default: 30s when Sandboxed, unlimited otherwise (stock
-	// behavior). Negative disables the budget explicitly.
+	// Zero picks the default: 30s when Sandboxed (10 minutes for a registered
+	// migration's up/down run), unlimited otherwise (stock behavior). Negative
+	// disables the budget explicitly.
 	ExecTimeout time.Duration
 
 	// HooksFS, when non-nil, supplies the JS hook sources instead of reading
