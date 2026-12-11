@@ -505,7 +505,7 @@ func (l *lookupCtx) record(group string, p Path, at string) (expr, error) {
 func (l *lookupCtx) subtotal(id, at string) (expr, error) { return l.outer.subtotal(id, at) }
 
 func (l *lookupCtx) path(p Path, at string) (expr, error) {
-	bound, err := bindValuePath(l.r.c.p.app, l.src, p, at, pathValue)
+	bound, err := l.r.c.bindValuePath(l.src, p, at, pathValue)
 	if err != nil {
 		return expr{}, err
 	}
@@ -770,7 +770,7 @@ func (l *lookupCtx) outerPath(p Path, at string) (expr, error) {
 	if outerToMany(base, p) {
 		return expr{}, invalid(at+".outer", "outer reads one value of the report's row: a to-many link is not one")
 	}
-	if _, err := bindValuePath(l.r.c.p.app, base, p, at+".outer", pathValue); err != nil {
+	if _, err := l.r.c.bindValuePath(base, p, at+".outer", pathValue); err != nil {
 		return expr{}, err
 	}
 	var row fctx = l
@@ -813,7 +813,7 @@ func (l *lookupCtx) window(op string, _ *Node, _ int, at string) (expr, error) {
 }
 
 func (l *lookupCtx) exists(n *Node, at string) (expr, error) {
-	link, err := bindValuePath(l.r.c.p.app, l.src, n.Link, at+".link", pathLinks)
+	link, err := l.r.c.bindValuePath(l.src, n.Link, at+".link", pathLinks)
 	if err != nil {
 		return expr{}, err
 	}

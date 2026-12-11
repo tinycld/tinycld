@@ -279,7 +279,7 @@ func (rc *rowsCtx) formula(n *Node, at string) (expr, error) {
 }
 
 func (rc *rowsCtx) path(p Path, at string) (expr, error) {
-	bound, err := bindValuePath(rc.r.c.p.app, rc.r.c.p.base, p, at, pathValue)
+	bound, err := rc.r.c.bindValuePath(rc.r.c.p.base, p, at, pathValue)
 	if err != nil {
 		return expr{}, err
 	}
@@ -297,7 +297,7 @@ func (rc *rowsCtx) record(group string, p Path, at string) (expr, error) {
 	if err != nil {
 		return expr{}, err
 	}
-	bound, err := bindRecordPath(c.p.app, target, p, at)
+	bound, err := c.bindRecordPath(target, p, at)
 	if err != nil {
 		return expr{}, err
 	}

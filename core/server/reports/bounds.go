@@ -114,7 +114,7 @@ func (r *rowsCTE) basePath(n *Node, at string) (*pathPlan, error) {
 		}
 		return cp.path, nil
 	case n.Path != nil:
-		return bindValuePath(r.c.p.app, r.c.p.base, n.Path, at, pathValue)
+		return r.c.bindValuePath(r.c.p.base, n.Path, at, pathValue)
 	}
 	return nil, nil
 }

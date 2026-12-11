@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-
-	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // groupIndex is the index of the group with id, or -1.
@@ -35,11 +33,11 @@ func (c *compiler) recordOf(group, at string) (int, *Source, error) {
 // bindRecordPath binds a record leaf's path on the group's target: to-one
 // links, then a field. An amount with its own currency field carries that
 // currency (recordCurrency).
-func bindRecordPath(app core.App, target *Source, p Path, at string) (*pathPlan, error) {
+func (c *compiler) bindRecordPath(target *Source, p Path, at string) (*pathPlan, error) {
 	if len(p) == 0 {
 		return nil, invalid(at, "a record leaf names a field of the record")
 	}
-	return bindValuePath(app, target, p, at+".path", pathValue)
+	return c.bindValuePath(target, p, at+".path", pathValue)
 }
 
 // recordExpr types a record leaf; its context fills in sql and cur.

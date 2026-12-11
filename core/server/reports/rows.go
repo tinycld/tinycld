@@ -27,6 +27,9 @@ type compiler struct {
 	// dataRead holds the collections whose rows a statement of this read
 	// selected (noteReads), for Result.collections and ParamOptions.collections.
 	dataRead map[string]bool
+	// lateAdmit holds the answer of each source that a filter's or a
+	// formula's path reached after admit ran (admitLate), by source key.
+	lateAdmit map[string]error
 	// fixedCur is each source's fixed currency as this read's reader got it
 	// (fixedCurrency). It outlives a statement, so rows() leaves it.
 	fixedCur map[string]string
@@ -557,7 +560,7 @@ func (r *rowsCTE) formulaCurrencies(n *Node) {
 		return
 	}
 	if n.Path != nil && n.Record == "" {
-		if bound, err := bindValuePath(r.c.p.app, r.c.p.base, n.Path, "", pathValue); err == nil {
+		if bound, err := r.c.bindValuePath(r.c.p.base, n.Path, "", pathValue); err == nil {
 			r.pathCurrency(bound)
 		}
 	}
