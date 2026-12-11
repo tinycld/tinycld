@@ -5,6 +5,7 @@
         "appIDs": ["YSNF4RS6C2.org.tinycld.app"],
         "components": [
           { "/": "/demo", "?": { "web": "1" }, "exclude": true },
+          { "/": "/demo/*", "?": { "web": "1" }, "exclude": true },
           { "/": "/demo" },
           { "/": "/demo/*" }
         ]
