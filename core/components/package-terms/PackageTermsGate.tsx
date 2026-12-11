@@ -9,7 +9,7 @@ import { useWorkspaceStore } from '@tinycld/core/lib/stores/workspace-store'
 import { useCurrentRole } from '@tinycld/core/lib/use-current-role'
 import { holdNativeFocusOut } from '@tinycld/core/ui/overlay/hold-native-focus'
 import { setInert } from '@tinycld/core/ui/overlay/set-inert'
-import { type ReactNode, useCallback } from 'react'
+import { type ReactNode, useCallback, useRef } from 'react'
 import { Platform, StyleSheet, View, type ViewInstance } from 'react-native'
 import { PackageTermsReview } from './PackageTermsReview'
 import { TermsWaitingScreen } from './TermsWaitingScreen'
@@ -34,21 +34,19 @@ export function useActivePkgTermsBlocked(): boolean {
  * `inert`, set through the ref because react-native's View props do not type
  * it. Native uses pointerEvents and the accessibility props, and the ref keeps
  * the focus out of the screens (`holdNativeFocusOut`) until the cover goes.
- * Both are released by the cleanup the ref returns: React runs it before the
- * screens that mount in the same commit take their autofocus, and attaches the
- * new ref only after them. Dialogs, shortcuts and inputs follow each route's
- * own state instead (`CoveredRoute`, PackageTabs).
+ * Both are released when React detaches the old ref, which it does before the
+ * screens that mount in the same commit take their autofocus; it attaches the
+ * new ref only after them. The release runs on the `null` call, not from a
+ * returned cleanup: react-native-web's View merges refs and drops that cleanup.
+ * Dialogs, shortcuts and inputs follow each route's own state instead
+ * (`CoveredRoute`, PackageTabs).
  */
 export function useCoveredContentProps(isCovered: boolean) {
+    const release = useRef<(() => void) | null>(null)
     const ref = useCallback(
         (node: ViewInstance | null) => {
-            if (node == null) return undefined
-            if (Platform.OS === 'web') {
-                const element = node as unknown as HTMLElement
-                setInert(element, isCovered)
-                return isCovered ? () => setInert(element, false) : undefined
-            }
-            return isCovered ? holdNativeFocusOut(node) : undefined
+            release.current?.()
+            release.current = node != null && isCovered ? holdOutOfPlay(node) : null
         },
         [isCovered]
     )
@@ -58,6 +56,13 @@ export function useCoveredContentProps(isCovered: boolean) {
         importantForAccessibility: isCovered ? 'no-hide-descendants' : 'auto',
         accessibilityElementsHidden: isCovered,
     } as const
+}
+
+function holdOutOfPlay(node: ViewInstance): () => void {
+    if (Platform.OS !== 'web') return holdNativeFocusOut(node)
+    const element = node as unknown as HTMLElement
+    setInert(element, true)
+    return () => setInert(element, false)
 }
 
 type Cover =

@@ -10,18 +10,24 @@
 // rendering second, removes the fallbacks without changing what is bundled:
 // each route stays its own chunk, fetched only when its URL is about to show.
 
+import Constants from 'expo-constants'
 import { useMemo, useSyncExternalStore } from 'react'
 import { Platform } from 'react-native'
+import { areRoutesLazy } from './async-routes'
 import { log } from './logger'
 import { appHref } from './org-routes'
 import { packageSidebars } from './packages/derive-components'
 import { routeKeysFor } from './route-keys'
 
-// Expo Router only wraps routes in React.lazy in this mode; otherwise ctx(key)
-// is a plain synchronous require and there is nothing to fetch ahead. The
-// bundler inlines EXPO_ROUTER_IMPORT_MODE as a literal in every module, the
-// same value the router's own useScreens reads.
-const LAZY_ROUTES = process.env.EXPO_ROUTER_IMPORT_MODE === 'lazy'
+// Expo Router only wraps routes in React.lazy when async routes are on for
+// this build; otherwise ctx(key) is a plain synchronous require and there is
+// nothing to fetch ahead. See async-routes.ts for why this reads the app
+// config and not EXPO_ROUTER_IMPORT_MODE.
+const LAZY_ROUTES = areRoutesLazy(
+    Constants.expoConfig?.extra?.router?.asyncRoutes,
+    Platform.OS,
+    __DEV__
+)
 
 type Loader = () => unknown
 
