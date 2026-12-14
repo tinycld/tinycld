@@ -126,12 +126,12 @@ describe('FormRenderer design extensions', () => {
         expect(bar.parentElement?.getAttribute('class')).toContain('h-0')
     })
 
-    it('makes the cell itself the pressable, so it keeps its width basis', () => {
+    it('makes the cell itself the pressable, so it keeps its width', () => {
         const onSelect = vi.fn()
         const { container } = render(<Design design={{ onSelect }} />)
         const cell = q(container, 'form-field-severity') as HTMLElement
         expect(cell.tagName.toLowerCase()).toBe('rn-pressable')
-        expect(cell.getAttribute('class')).toContain('basis-')
+        expect(cell.getAttribute('class')).toMatch(/(^|\s)w-/)
         expect(cell.getAttribute('accessibilityRole')).toBeNull()
         expect(cell.getAttribute('accessibilityLabel')).toBe('Select Severity')
         expect(cell.parentElement?.tagName.toLowerCase()).not.toBe('rn-pressable')

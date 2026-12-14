@@ -68,15 +68,15 @@ function boxClassFor(isSelected: boolean, isDropTarget: boolean, isSelectable: b
 const BOX_BORDER_STYLE = { borderWidth: FIELD_CELL_BORDER_WIDTH }
 
 /**
- * The basis plus min-w-0: on web a flex item grows to its content's
+ * The width plus min-w-0: on web a flex item grows to its content's
  * min-content width, so an input's intrinsic width would widen the cell past
- * its basis. A fit-content cell is meant to be its content's width, so it
+ * its width. A fit-content cell is meant to be its content's width, so it
  * keeps that floor (its class caps it at the row instead).
  */
 function sizingClassFor(width: FieldWidth) {
-    const basis = widthClass(width)
-    if (width === 'auto') return basis
-    return `${basis} min-w-0`
+    const size = widthClass(width)
+    if (width === 'auto') return size
+    return `${size} min-w-0`
 }
 
 /** The root is the row's flex item and the measured hit area, gaps included. */

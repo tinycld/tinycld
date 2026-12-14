@@ -262,8 +262,8 @@ describe('the sections container width', () => {
         // The root spans the padding too; measuring there would read too wide.
         fireLayout(byId(container, 'form'), 1000)
         fireLayout(errorsRow?.firstElementChild, 500)
-        expect(nameCellClass(container)).toContain('basis-full')
+        expect(nameCellClass(container)).toContain('w-full')
         fireLayout(errorsRow?.firstElementChild, 800)
-        expect(nameCellClass(container)).toContain('basis-1/2')
+        expect(nameCellClass(container)).toContain('w-1/2')
     })
 })

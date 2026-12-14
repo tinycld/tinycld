@@ -48,17 +48,21 @@ describe('effectiveWidth with a narrow width', () => {
 })
 
 describe('widthClass', () => {
-    it('maps to basis classes', () => {
-        expect(widthClass('full')).toBe('basis-full')
-        expect(widthClass('half')).toBe('basis-1/2')
-        expect(widthClass('third')).toBe('basis-1/3')
-        expect(widthClass('quarter')).toBe('basis-1/4')
+    // Width classes, never basis-*: React Native does not apply a changed flex-basis.
+    it('maps to width classes', () => {
+        expect(widthClass('full')).toBe('w-full')
+        expect(widthClass('half')).toBe('w-1/2')
+        expect(widthClass('third')).toBe('w-1/3')
+        expect(widthClass('quarter')).toBe('w-1/4')
+        for (const width of ['full', 'half', 'third', 'quarter', 'auto'] as const) {
+            expect(tokensOf(widthClass(width)).filter(t => t.startsWith('basis-'))).toEqual([])
+        }
     })
     it('sizes a fit-content cell by its content, capped at the row', () => {
         const tokens = tokensOf(widthClass('auto'))
-        expect(tokens).toEqual(expect.arrayContaining(['basis-auto', 'max-w-full']))
+        expect(tokens).toEqual(expect.arrayContaining(['w-auto', 'max-w-full']))
         expect(tokens).not.toContain('min-w-0')
         expect(tokens).not.toContain('grow')
-        expect(tokens.filter(t => /^basis-(full|1\/)/.test(t))).toEqual([])
+        expect(tokens.filter(t => /^w-(full|1\/)/.test(t))).toEqual([])
     })
 })

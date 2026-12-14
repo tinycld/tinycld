@@ -58,7 +58,7 @@ describe('FieldCell', () => {
         expect(getByText('Severity')).toBeTruthy()
         expect(getByText('*')).toBeTruthy()
         expect(getByText('Severity is required')).toBeTruthy()
-        expect(cellOf(container).getAttribute('class')).toContain('basis-1/3')
+        expect(cellOf(container).getAttribute('class')).toContain('w-1/3')
     })
     it('gives the error its own test id from the field key', () => {
         const { container } = render(<Cell fieldKey="severity" error="Severity is required" />)
@@ -121,7 +121,7 @@ describe('FieldCell', () => {
                 <View testID="child" />
             </FieldCell>
         )
-        expect(cellOf(container).getAttribute('class')).toContain('basis-1/2')
+        expect(cellOf(container).getAttribute('class')).toContain('w-1/2')
     })
     it('renders the child inside the cell', () => {
         const { container } = render(
@@ -164,17 +164,17 @@ describe('FieldCell', () => {
         )
         expect(classOf(boxOf(container))).toContain('border-primary')
     })
-    it('keeps the basis and padding on the root and the border on the inner box', () => {
+    it('keeps the width and padding on the root and the border on the inner box', () => {
         const { container } = render(<Cell isSelected />)
         const root = cellOf(container)
         const box = boxOf(container)
         expect(box.parentElement).toBe(root)
-        expect(classOf(root)).toContain('basis-1/2')
+        expect(classOf(root)).toContain('w-1/2')
         expect(classOf(root)).toContain('px-1.5')
         expect(classOf(root)).not.toContain('border')
         expect((box as HTMLElement).style.borderWidth).toBe(`${FIELD_CELL_BORDER_WIDTH}px`)
         expect(classOf(box)).toContain('rounded-md')
-        expect(classOf(box)).not.toContain('basis-')
+        expect(tokensOf(box).filter(t => t.startsWith('w-'))).toEqual([])
         expect(box.querySelector('[testID="child"]')).toBeTruthy()
     })
     it('draws the drop bar on the inner box edge and tints the box', () => {
@@ -212,14 +212,12 @@ describe('FieldCell', () => {
 
 const tokensOf = (el: Element) => classOf(el).split(/\s+/).filter(Boolean)
 
-/** The classes of a cell sized by its content: basis auto, never grown or shrunk, capped at the row. */
+/** The classes of a cell sized by its content: width auto, never grown or shrunk, capped at the row. */
 function expectContentSized(el: Element) {
     const tokens = tokensOf(el)
-    expect(tokens).toEqual(
-        expect.arrayContaining(['basis-auto', 'grow-0', 'shrink-0', 'max-w-full'])
-    )
+    expect(tokens).toEqual(expect.arrayContaining(['w-auto', 'grow-0', 'shrink-0', 'max-w-full']))
     expect(tokens).not.toContain('min-w-0')
-    expect(tokens.filter(t => /^basis-(full|1\/\d)$/.test(t))).toEqual([])
+    expect(tokens.filter(t => /^w-(full|1\/\d)$/.test(t))).toEqual([])
 }
 
 /** Three quarters, a fit-content cell, and a quarter that is full width on narrow screens. */
@@ -273,17 +271,17 @@ describe('a row with a fit-content cell and a narrow width', () => {
     it('keeps the quarters a quarter and sizes the fit-content cell by its content on a wide form', () => {
         const { container } = render(<Row containerWidth={1280} />)
         for (const key of ['start', 'end', 'team']) {
-            expect(tokensOf(cell(container, key))).toContain('basis-1/4')
+            expect(tokensOf(cell(container, key))).toContain('w-1/4')
         }
         expectContentSized(cell(container, 'level'))
     })
 
     it('halves the quarters, keeps the fit-content cell, and uses the narrow width on a narrow form', () => {
         const { container } = render(<Row containerWidth={500} />)
-        expect(tokensOf(cell(container, 'start'))).toContain('basis-1/2')
-        expect(tokensOf(cell(container, 'end'))).toContain('basis-1/2')
-        expect(tokensOf(cell(container, 'team'))).toContain('basis-full')
-        expect(tokensOf(cell(container, 'team'))).not.toContain('basis-1/2')
+        expect(tokensOf(cell(container, 'start'))).toContain('w-1/2')
+        expect(tokensOf(cell(container, 'end'))).toContain('w-1/2')
+        expect(tokensOf(cell(container, 'team'))).toContain('w-full')
+        expect(tokensOf(cell(container, 'team'))).not.toContain('w-1/2')
         expectContentSized(cell(container, 'level'))
     })
 
@@ -324,7 +322,7 @@ describe('a row with a fit-content cell and a narrow width', () => {
                 </FieldCell>
             </FormLayout>
         )
-        expect(tokensOf(cell(container, 'team'))).toContain('basis-full')
+        expect(tokensOf(cell(container, 'team'))).toContain('w-full')
     })
 })
 
@@ -383,9 +381,9 @@ describe('FormRenderer and a field narrow width', () => {
         const root = byId(container, 'form-renderer')
         const teamClasses = () => tokensOf(byId(container, 'form-field-team'))
         act(() => fireLayout(root, 1280))
-        expect(teamClasses()).toContain('basis-1/4')
+        expect(teamClasses()).toContain('w-1/4')
         act(() => fireLayout(root, 500))
-        expect(teamClasses()).toContain('basis-full')
-        expect(tokensOf(byId(container, 'form-field-start'))).toContain('basis-1/2')
+        expect(teamClasses()).toContain('w-full')
+        expect(tokensOf(byId(container, 'form-field-start'))).toContain('w-1/2')
     })
 })

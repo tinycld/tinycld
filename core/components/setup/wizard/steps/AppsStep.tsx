@@ -96,8 +96,10 @@ const CARD_CLASS = {
 } as const
 
 // Two columns where the card has room; one on a phone, so descriptions stay readable.
+// A width, not a basis: React Native does not apply a changed flex-basis to a card that
+// is already laid out, so a rotation across the breakpoint kept the old layout.
 const CARD_WIDTH_CLASS = {
-    wide: 'min-w-[200px] flex-1 basis-[46%]',
+    wide: 'min-w-[200px] grow shrink w-[46%]',
     narrow: 'w-full',
 } as const
 
