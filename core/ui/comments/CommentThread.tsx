@@ -193,31 +193,50 @@ function CommentLine<R extends BaseCommentRow>(props: CommentLineProps<R>) {
 
     return (
         <View>
-            <View className="flex-row items-baseline gap-2">
+            {/* Wraps: in a narrow drawer the actions move under the name and
+                time instead of running past the card's edge. */}
+            <View className="flex-row flex-wrap items-baseline gap-x-2 gap-y-1">
                 <Text className="text-xs font-semibold text-foreground">{comment.author_name}</Text>
                 <Text className="text-xs text-muted-foreground">
                     {formatTimestamp(comment.created)}
                 </Text>
-                {props.isOwn ? (
-                    <View className="flex-row gap-2 ml-auto">
-                        <Pressable
-                            accessibilityRole="button"
-                            onPress={() => setEditing(true)}
-                            accessibilityLabel="Edit comment"
-                        >
-                            <Text className="text-xs text-muted-foreground">Edit</Text>
-                        </Pressable>
-                        <Pressable
-                            accessibilityRole="button"
-                            onPress={() => props.onDelete(comment.id)}
-                            accessibilityLabel="Delete comment"
-                        >
-                            <Text className="text-xs text-danger">Delete</Text>
-                        </Pressable>
-                    </View>
-                ) : null}
+                <OwnCommentActions
+                    isVisible={props.isOwn}
+                    onEdit={() => setEditing(true)}
+                    onDelete={() => props.onDelete(comment.id)}
+                />
             </View>
             <Text className="text-sm text-foreground mt-0.5">{displayBody}</Text>
+        </View>
+    )
+}
+
+function OwnCommentActions({
+    isVisible,
+    onEdit,
+    onDelete,
+}: {
+    isVisible: boolean
+    onEdit: () => void
+    onDelete: () => void
+}) {
+    if (!isVisible) return null
+    return (
+        <View className="flex-row gap-2 ml-auto">
+            <Pressable
+                accessibilityRole="button"
+                onPress={onEdit}
+                accessibilityLabel="Edit comment"
+            >
+                <Text className="text-xs text-muted-foreground">Edit</Text>
+            </Pressable>
+            <Pressable
+                accessibilityRole="button"
+                onPress={onDelete}
+                accessibilityLabel="Delete comment"
+            >
+                <Text className="text-xs text-danger">Delete</Text>
+            </Pressable>
         </View>
     )
 }
