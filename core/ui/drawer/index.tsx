@@ -4,6 +4,7 @@ import { ExitAnimationContext } from '@gluestack-ui/core/overlay/creator'
 import type { VariantProps } from '@gluestack-ui/utils/nativewind-utils'
 import { tva, useStyleContext, withStyleContext } from '@gluestack-ui/utils/nativewind-utils'
 import { useDeviceInsets } from '@tinycld/core/lib/use-safe-area'
+import { useCarriedValues, withCarriedValues } from '@tinycld/core/ui/overlay/carried-contexts'
 import { useOverlayLayer, wasConsumedByLayerDismissal } from '@tinycld/core/ui/overlay/layer-stack'
 import { useSwipeToDismiss } from '@tinycld/core/ui/swipe-dismiss'
 import React from 'react'
@@ -353,6 +354,9 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
     // close button close through DrawerCloseContext. On native gluestack keeps
     // onClose for the VoiceOver escape gesture on the content.
     const gluestackClose = Platform.OS === 'web' ? undefined : props.onClose
+    // Gluestack's portal drops the caller's contexts on every platform, so the
+    // registered ones are carried as OverlayPortal carries them (carried-contexts.tsx).
+    const carriedValues = useCarriedValues()
 
     // Don't mount the gluestack Modal at all while closed. GlueStack's exit
     // handshake runs through RN Animated with useNativeDriver:true, whose
@@ -403,7 +407,7 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
             <DrawerCloseContext.Provider value={props.onClose}>
                 <DrawerBackdropPressContext.Provider value={onBackdropPress}>
                     <DrawerOverlayContext.Provider value>
-                        {props.children}
+                        {withCarriedValues(carriedValues, props.children)}
                     </DrawerOverlayContext.Provider>
                 </DrawerBackdropPressContext.Provider>
             </DrawerCloseContext.Provider>

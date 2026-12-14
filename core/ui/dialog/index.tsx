@@ -107,21 +107,24 @@ function DialogRoot({
 
     if (isSheet) {
         return (
-            <DialogPresentationContext.Provider value="sheet">
-                <Sheet
-                    isOpen={isOpen}
-                    onClose={onClose}
-                    title={header ? undefined : title}
-                    label={title}
-                    description={description}
-                    initialFocusRef={initialFocusRef}
-                    onRestoreFocus={onRestoreFocus}
-                    testID={testID}
-                >
+            <Sheet
+                isOpen={isOpen}
+                onClose={onClose}
+                title={header ? undefined : title}
+                label={title}
+                description={description}
+                initialFocusRef={initialFocusRef}
+                onRestoreFocus={onRestoreFocus}
+                testID={testID}
+            >
+                {/* Inside the Sheet's content: on native the Sheet draws its
+                    content in an overlay host, which a provider around the
+                    Sheet does not reach. */}
+                <DialogPresentationContext.Provider value="sheet">
                     {header}
                     {children}
-                </Sheet>
-            </DialogPresentationContext.Provider>
+                </DialogPresentationContext.Provider>
+            </Sheet>
         )
     }
     if (!isOpen) return null

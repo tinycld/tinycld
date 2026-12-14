@@ -1,4 +1,6 @@
 // core/lib/editor/editor-mount.tsx
+
+import { carryIntoOverlays } from '@tinycld/core/ui/overlay/carried-contexts'
 import { createContext, type ReactNode, useContext } from 'react'
 
 export type EditorRole = 'viewer' | 'commentor' | 'editor'
@@ -34,6 +36,8 @@ export interface EditorMount {
 }
 
 const EditorMountContext = createContext<EditorMount | null>(null)
+// A native sheet opened from the document (text's suggestion thread) reads the mount.
+carryIntoOverlays(EditorMountContext)
 
 export function EditorMountProvider({
     value,
