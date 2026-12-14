@@ -11,19 +11,25 @@ public final class EditorWebViewModule: Module {
     // Native is tearing down is dropped. Each payload names its instance.
     Events("onMessage", "onLoad", "onProcessGone")
 
+    // The pool is one per process, and a JS reload can create the new module
+    // before it destroys the old one: ownership, not order, decides who may
+    // clear it (see EditorWebViewPool.claim).
     OnCreate { [weak self] in
-      EditorWebViewPool.shared.emit = { name, body in
+      guard let self else {
+        return
+      }
+      EditorWebViewPool.shared.claim(by: self) { [weak self] name, body in
         self?.sendEvent(name, body)
       }
     }
 
     // A JS reload tears the module down; the pages would otherwise outlive the
     // hooks that own them.
-    OnDestroy {
-      EditorWebViewPool.shared.emit = nil
-      DispatchQueue.main.async {
-        EditorWebViewPool.shared.destroyAll()
+    OnDestroy { [weak self] in
+      guard let self else {
+        return
       }
+      EditorWebViewPool.shared.release(by: self)
     }
 
     // Synchronous so the owning hook keeps its `post(): boolean` contract — the

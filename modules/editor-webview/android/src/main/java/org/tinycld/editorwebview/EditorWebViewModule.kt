@@ -18,17 +18,18 @@ class EditorWebViewModule : Module() {
     // Native is tearing down is dropped. Each payload names its instance.
     Events("onMessage", "onLoad", "onProcessGone")
 
+    // The pool is one per process, and a JS reload can create the new module
+    // before it destroys the old one: ownership, not order, decides who may
+    // clear it (see EditorWebViewPool.claim).
     OnCreate {
-      EditorWebViewPool.emit = { name, body -> sendEvent(name, body) }
+      val module = this@EditorWebViewModule
+      EditorWebViewPool.claim(module) { name, body -> module.sendEvent(name, body) }
     }
 
     // A JS reload tears the module down; the pages would otherwise outlive the
     // hooks that own them. The Activity going away matters too: the pooled
     // WebViews were created with it as their context.
-    OnDestroy {
-      EditorWebViewPool.emit = null
-      EditorWebViewPool.destroyAll()
-    }
+    OnDestroy { EditorWebViewPool.release(this@EditorWebViewModule) }
     OnActivityDestroys { EditorWebViewPool.destroyAll() }
 
     // Synchronous so the owning hook keeps its `post(): boolean` contract — the
