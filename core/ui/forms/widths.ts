@@ -20,13 +20,18 @@ export function effectiveWidth(
     return 'full'
 }
 
+// Widths, never basis-* classes. A cell first renders unmeasured (its wide width)
+// and narrows once the container is measured, and React Native does not apply a
+// changed flex-basis to a view that is already laid out: a phone kept the desktop
+// rows. A changed width is applied. The cells do not grow or shrink, so on web a
+// width sizes them as the basis did.
 const CLASSES: Record<FieldWidth, string> = {
-    full: 'basis-full',
-    half: 'basis-1/2',
-    third: 'basis-1/3',
-    quarter: 'basis-1/4',
+    full: 'w-full',
+    half: 'w-1/2',
+    third: 'w-1/3',
+    quarter: 'w-1/4',
     // Sized by its content, never past the row: content wider than the form wraps inside the cell.
-    auto: 'basis-auto max-w-full',
+    auto: 'w-auto max-w-full',
 }
 
 export function widthClass(width: FieldWidth): string {
