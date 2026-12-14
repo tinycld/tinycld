@@ -5,7 +5,7 @@ import { useConnectivityStore } from '@tinycld/core/lib/stores/connectivity-stor
 import { Dialog } from '@tinycld/core/ui/dialog'
 import { OverlayProvider } from '@tinycld/core/ui/overlay'
 import type { ReactElement } from 'react'
-import { Text } from 'react-native'
+import { Platform, Text } from 'react-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Every surface renders through the overlay host, which the app mounts once.
@@ -142,5 +142,29 @@ describe('Dialog.ActionButton with requiresServer', () => {
         fireEvent.click(getByText('Save'))
         expect(onSave).toHaveBeenCalledTimes(1)
         expect(queryByText(/can't be saved/)).toBeNull()
+    })
+})
+
+// On native the Sheet draws its content in an overlay host, so the footer learns it is in
+// a sheet only from a provider inside that content.
+describe('Dialog.Footer in a sheet on native', () => {
+    const webOS = Platform.OS
+    afterEach(() => {
+        Platform.OS = webOS
+        cleanup()
+    })
+
+    it('draws the sheet footer, which clears the home indicator', () => {
+        Platform.OS = 'ios'
+        const { getByText } = render(
+            <Dialog isOpen onClose={() => {}} title="Sheet" presentation="sheet">
+                <Dialog.Footer>
+                    <Text>footer-content</Text>
+                </Dialog.Footer>
+            </Dialog>
+        )
+        const footer = getByText('footer-content').parentElement
+        expect(footer?.getAttribute('class')).toContain('pt-3')
+        expect(footer?.getAttribute('class')).not.toContain('py-3')
     })
 })

@@ -1,3 +1,4 @@
+import { carryIntoOverlays } from '@tinycld/core/ui/overlay/carried-contexts'
 import {
     createContext,
     memo,
@@ -36,6 +37,9 @@ export interface EditorSingletonValue {
 }
 
 const EditorSingletonContext = createContext<EditorSingletonValue | null>(null)
+// The provider sits below the root overlay host, so a native dialog with a rich-text
+// field (a card, the forms preview) reads the singleton only when it is carried.
+carryIntoOverlays(EditorSingletonContext)
 
 export function useEditorSingleton(): EditorSingletonValue | null {
     return useContext(EditorSingletonContext)

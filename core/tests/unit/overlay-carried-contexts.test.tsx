@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 
 import { render } from '@testing-library/react'
+import {
+    type EditorMount,
+    EditorMountProvider,
+    useEditorMountOptional,
+} from '@tinycld/core/lib/editor/editor-mount'
 import { OverlayPortal, OverlayProvider } from '@tinycld/core/ui/overlay'
 import { carryIntoOverlays } from '@tinycld/core/ui/overlay/carried-contexts'
 import { createContext, use } from 'react'
@@ -34,6 +39,10 @@ function Screen() {
     )
 }
 
+function MountName() {
+    return <Text testID="mount">{useEditorMountOptional()?.itemName ?? 'none'}</Text>
+}
+
 function shelfText(container: HTMLElement) {
     return container.querySelector('[testid="shelf"]')?.textContent
 }
@@ -49,6 +58,22 @@ describe('carryIntoOverlays', () => {
         Platform.OS = 'ios'
         const { container } = render(<Screen />)
         expect(shelfText(container)).toBe('east/none')
+    })
+
+    // Core registers the editor mount, which text's native suggestion sheet reads.
+    it('carries the editor mount into a native layer', () => {
+        Platform.OS = 'ios'
+        const mount = { itemName: 'Plan' } as EditorMount
+        const { container } = render(
+            <OverlayProvider>
+                <EditorMountProvider value={mount}>
+                    <OverlayPortal>
+                        <MountName />
+                    </OverlayPortal>
+                </EditorMountProvider>
+            </OverlayProvider>
+        )
+        expect(container.querySelector('[testid="mount"]')?.textContent).toBe('Plan')
     })
 
     it('leaves the web portal as it is, which keeps every context', () => {
