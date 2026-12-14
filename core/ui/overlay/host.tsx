@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { Platform, StyleSheet, View, type ViewInstance } from 'react-native'
+import { useCarriedValues, withCarriedValues } from './carried-contexts'
 import {
     applyInertSiblings,
     clearInertSiblings,
@@ -242,9 +243,9 @@ const ROOT_HOST_STYLE: object | undefined =
  *
  * Web: a React portal, so `contains()` and the consumer's contexts both work
  * as they would in place. Native: the host renders the element for us, so a
- * consumer's own React contexts do not reach it — a layer's content must be
- * self-contained (forms, stores and queries are; a bespoke provider around
- * the consumer is not).
+ * consumer's own React contexts reach it only when registered with
+ * `carryIntoOverlays` (carried-contexts.tsx); forms, stores and queries need
+ * no registration.
  */
 export function OverlayPortal({
     host = 'root',
@@ -257,11 +258,12 @@ export function OverlayPortal({
     const { hosts, domNodes } = useHostState()
     const id = useId()
     const resolvedHost: OverlayHostName = host === 'sheet' && hosts.sheet ? 'sheet' : 'root'
+    const carriedValues = useCarriedValues()
 
     // Re-published on every render so the host shows the latest children.
     useLayoutEffect(() => {
         if (Platform.OS === 'web') return
-        mount(resolvedHost, id, children)
+        mount(resolvedHost, id, withCarriedValues(carriedValues, children))
     })
     useLayoutEffect(() => {
         if (Platform.OS === 'web') return

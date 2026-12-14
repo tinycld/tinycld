@@ -1,5 +1,7 @@
 // The overlay engine. Internal to core/ui: packages use Dialog, Sheet,
-// Popover and Menu, never these parts. See docs/overlays.md.
+// Popover and Menu, never these parts. See docs/overlays.md. The one exception,
+// `carryIntoOverlays`, is imported from its leaf module
+// (`ui/overlay/carried-contexts`), for the reason given below.
 //
 // The inert machinery is deliberately NOT re-exported here. `inert-siblings.ts`
 // is a leaf — it imports nothing — and its consumers reach it directly

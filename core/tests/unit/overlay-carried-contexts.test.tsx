@@ -1,0 +1,58 @@
+// @vitest-environment happy-dom
+
+import { render } from '@testing-library/react'
+import { OverlayPortal, OverlayProvider } from '@tinycld/core/ui/overlay'
+import { carryIntoOverlays } from '@tinycld/core/ui/overlay/carried-contexts'
+import { createContext, use } from 'react'
+import { Platform, Text } from 'react-native'
+import { afterEach, describe, expect, it } from 'vitest'
+
+// A package's own context, as a feature's provider would declare it.
+const ShelfContext = createContext<string | null>(null)
+carryIntoOverlays(ShelfContext)
+const UncarriedContext = createContext<string | null>(null)
+
+function ShelfName() {
+    const shelf = use(ShelfContext)
+    const other = use(UncarriedContext)
+    return <Text testID="shelf">{`${shelf ?? 'none'}/${other ?? 'none'}`}</Text>
+}
+
+// The provider sits inside OverlayProvider, as a screen's does, so on native the root
+// host (OverlayProvider's last child) is outside it.
+function Screen() {
+    return (
+        <OverlayProvider>
+            <ShelfContext value="east">
+                <UncarriedContext value="kept">
+                    <OverlayPortal>
+                        <ShelfName />
+                    </OverlayPortal>
+                </UncarriedContext>
+            </ShelfContext>
+        </OverlayProvider>
+    )
+}
+
+function shelfText(container: HTMLElement) {
+    return container.querySelector('[testid="shelf"]')?.textContent
+}
+
+const webOS = Platform.OS
+
+afterEach(() => {
+    Platform.OS = webOS
+})
+
+describe('carryIntoOverlays', () => {
+    it('provides a carried context inside a native layer, and only a carried one', () => {
+        Platform.OS = 'ios'
+        const { container } = render(<Screen />)
+        expect(shelfText(container)).toBe('east/none')
+    })
+
+    it('leaves the web portal as it is, which keeps every context', () => {
+        const { container } = render(<Screen />)
+        expect(shelfText(container)).toBe('east/kept')
+    })
+})
