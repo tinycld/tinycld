@@ -62,8 +62,42 @@ final class EditorWebViewPool: NSObject, WKNavigationDelegate {
   /// pool's lifecycle on a device: creation, attach, load, process death.
   static let log = OSLog(subsystem: "org.tinycld.editorwebview", category: "pool")
 
-  /// Set by the module once it exists; the pool has no module reference of its own.
-  var emit: ((String, [String: Any]) -> Void)?
+  /// Installed by the module through `claim`; the pool has no module reference
+  /// of its own.
+  private var emit: ((String, [String: Any]) -> Void)?
+  /// The module that installed `emit`. Weak, so the pool keeps no dead module
+  /// alive.
+  private weak var emitOwner: AnyObject?
+
+  /// Called by a new module. A JS reload can create the new module BEFORE it
+  /// tears the old one down; the old one's `release` then finds it no longer
+  /// owns the pool and changes nothing. Before this check, that late teardown
+  /// cleared the new module's `emit`, so no page message reached JS again and
+  /// every editor stayed at "Connecting…" until the app was killed.
+  ///
+  /// The pages that exist belong to the previous JS runtime. Its hooks are
+  /// gone, and the new runtime starts its instance keys again from 1, so a
+  /// kept page would be "reused" by an unrelated editor. They are destroyed.
+  func claim(by owner: AnyObject, emit: @escaping (String, [String: Any]) -> Void) {
+    emitOwner = owner
+    self.emit = emit
+    DispatchQueue.main.async {
+      self.destroyAll()
+    }
+  }
+
+  /// Called by a module that is torn down. Does nothing unless `owner` still
+  /// owns the pool (see `claim`).
+  func release(by owner: AnyObject) {
+    guard emitOwner === owner else {
+      return
+    }
+    emitOwner = nil
+    emit = nil
+    DispatchQueue.main.async {
+      self.destroyAll()
+    }
+  }
 
   private var entries: [String: EditorWebViewEntry] = [:]
   private let lock = NSLock()

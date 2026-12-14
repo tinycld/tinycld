@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import androidx.core.os.bundleOf
 import org.json.JSONObject
+import java.lang.ref.WeakReference
 
 private const val TAG = "EditorWebView"
 
@@ -35,8 +36,37 @@ object EditorWebViewPool {
     var host: EditorWebViewHost? = null
   }
 
-  /** Set by the module once it exists; the pool has no module reference of its own. */
-  var emit: ((String, Bundle) -> Unit)? = null
+  /** Installed by the module through [claim]. */
+  private var emit: ((String, Bundle) -> Unit)? = null
+  /** The module that installed [emit]. Weak, so the pool keeps no dead module alive. */
+  private var emitOwner: WeakReference<Any>? = null
+
+  /**
+   * Called by a new module. A JS reload can create the new module BEFORE it
+   * tears the old one down; the old one's [release] then finds it no longer
+   * owns the pool and changes nothing. Before this check, that late teardown
+   * cleared the new module's [emit], so no page message reached JS again and
+   * every editor stayed at "Connecting…" until the app was killed.
+   *
+   * The pages that exist belong to the previous JS runtime. Its hooks are
+   * gone, and the new runtime starts its instance keys again from 1, so a kept
+   * page would be "reused" by an unrelated editor. They are destroyed.
+   */
+  @Synchronized
+  fun claim(owner: Any, emit: (String, Bundle) -> Unit) {
+    emitOwner = WeakReference(owner)
+    this.emit = emit
+    mainHandler.post { destroyAll() }
+  }
+
+  /** Called by a module that is torn down. Does nothing unless [owner] still owns the pool. */
+  @Synchronized
+  fun release(owner: Any) {
+    if (emitOwner?.get() !== owner) return
+    emitOwner = null
+    emit = null
+    mainHandler.post { destroyAll() }
+  }
 
   private val entries = HashMap<String, Entry>()
   private val mainHandler = Handler(Looper.getMainLooper())
