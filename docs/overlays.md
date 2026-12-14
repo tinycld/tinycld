@@ -38,7 +38,9 @@ The engine (`core/ui/overlay/`, internal) owns:
   there. A package whose layer content reads its own context registers it once
   with `carryIntoOverlays(MyContext)` from `@tinycld/core/ui/overlay/carried-contexts`;
   the portal reads the value where the layer is declared and provides it again
-  inside. Web portals keep every context and need nothing.
+  inside. Web portals keep every context and need nothing. An overlay `Drawer`
+  (gluestack's own portal) carries the same registered contexts, on every
+  platform.
 - **Dismissal.** Outside `pointerdown` in the capture phase, scoped to the
   surface's own subtree so a submenu or a nested popover reads as inside;
   Escape as a capture-phase key listener (react-native-web's TextInput

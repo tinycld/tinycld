@@ -7,8 +7,9 @@ import { type Context, type ReactNode, use } from 'react'
 const carried = new Set<Context<unknown>>()
 
 /**
- * Carries `context` into every Dialog, Sheet and phone Popover drawn on native. Call it
- * once, at module scope, next to the `createContext` call.
+ * Carries `context` into every Dialog, Sheet and phone Popover drawn on native, and into
+ * every overlay Drawer (gluestack's portal, on all platforms). Call it once, at module
+ * scope, next to the `createContext` call.
  */
 export function carryIntoOverlays<T>(context: Context<T>) {
     carried.add(context as Context<unknown>)
