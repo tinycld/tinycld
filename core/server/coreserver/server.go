@@ -552,6 +552,8 @@ func RegisterSharedCore(app *pocketbase.PocketBase) {
 	// /dav/<slug>, and relies on this bypass for non-browser DAV clients. See
 	// shouldBypassCORS for the paths.
 	registerDavCorsBypass(app)
+
+	registerStartupBuildPrune(app)
 }
 
 // registerDavCorsBypass wraps PocketBase's default CORS middleware so that

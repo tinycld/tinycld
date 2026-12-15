@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func mkBuild(t *testing.T, state, id string) {
@@ -42,30 +43,71 @@ func TestActivateBuild_FlipsSymlink(t *testing.T) {
 	}
 }
 
-func TestPruneBuilds_KeepsCurrentAndNewest(t *testing.T) {
+// mkBuildAged makes a build dir whose modification time is `age` in the past.
+func mkBuildAged(t *testing.T, state, id string, age time.Duration) {
+	t.Helper()
+	mkBuild(t, state, id)
+	at := time.Now().Add(-age)
+	if err := os.Chtimes(filepath.Join(state, "builds", id), at, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertBuilds(t *testing.T, state string, kept, pruned []string) {
+	t.Helper()
+	for _, id := range kept {
+		if _, err := os.Stat(filepath.Join(state, "builds", id)); err != nil {
+			t.Errorf("pruned %s, want it kept", id)
+		}
+	}
+	for _, id := range pruned {
+		if _, err := os.Stat(filepath.Join(state, "builds", id)); !os.IsNotExist(err) {
+			t.Errorf("kept %s, want it pruned", id)
+		}
+	}
+}
+
+func TestPruneBuilds_KeepsCurrentRollbackAndNewest(t *testing.T) {
 	state := t.TempDir()
 	t.Setenv("TINYCLD_STATE_DIR", state)
-	for _, id := range []string{"build-1", "build-2", "build-3", "build-4"} {
-		mkBuild(t, state, id)
+	for i, id := range []string{"build-4", "build-3", "build-2", "build-1"} {
+		mkBuildAged(t, state, id, time.Duration(i+1)*time.Hour)
+	}
+	// current = build-2, rollback target = build-1: both older than build-3/4.
+	if err := activateBuild("build-1"); err != nil {
+		t.Fatal(err)
 	}
 	if err := activateBuild("build-2"); err != nil {
 		t.Fatal(err)
 	}
-	if err := pruneBuilds(2); err != nil {
+	if err := pruneBuilds(1); err != nil {
 		t.Fatal(err)
 	}
-	// build-2 (current) must survive even though it's not in the newest 2.
-	if _, err := os.Stat(filepath.Join(state, "builds", "build-2")); err != nil {
-		t.Fatal("pruned the current build")
+	assertBuilds(t, state, []string{"build-1", "build-2", "build-4"}, []string{"build-3"})
+}
+
+// An image build is named build-baked-<release id> and an in-app build
+// build-<millis>; by name every build-<millis> sorts before every
+// build-baked-*, so age must come from the directory, not the name.
+func TestPruneBuilds_OrdersByAgeAcrossNameShapes(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("TINYCLD_STATE_DIR", state)
+	mkBuildAged(t, state, "build-baked-2026-10-21-033939-deadbee", 50*24*time.Hour)
+	mkBuildAged(t, state, "build-baked-2026-11-24-223000-deadbee", 20*24*time.Hour)
+	mkBuildAged(t, state, "build-1797041285407", 3*24*time.Hour)
+	mkBuildAged(t, state, "build-baked-2026-12-14-203843-deadbee", 5*time.Hour)
+	mkBuildAged(t, state, "build-baked-2026-12-15-013632-deadbee", time.Hour)
+	if err := activateBuild("build-baked-2026-12-14-203843-deadbee"); err != nil {
+		t.Fatal(err)
 	}
-	// newest 2 survive.
-	for _, id := range []string{"build-3", "build-4"} {
-		if _, err := os.Stat(filepath.Join(state, "builds", id)); err != nil {
-			t.Fatalf("pruned newest build %s", id)
-		}
+	if err := activateBuild("build-baked-2026-12-15-013632-deadbee"); err != nil {
+		t.Fatal(err)
 	}
-	// build-1 (oldest, not current) is gone.
-	if _, err := os.Stat(filepath.Join(state, "builds", "build-1")); !os.IsNotExist(err) {
-		t.Fatal("build-1 should have been pruned")
+	if err := pruneBuilds(1); err != nil {
+		t.Fatal(err)
 	}
+	assertBuilds(t, state,
+		[]string{"build-baked-2026-12-15-013632-deadbee", "build-baked-2026-12-14-203843-deadbee", "build-1797041285407"},
+		[]string{"build-baked-2026-10-21-033939-deadbee", "build-baked-2026-11-24-223000-deadbee"},
+	)
 }

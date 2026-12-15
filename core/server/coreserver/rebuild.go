@@ -17,10 +17,10 @@ import (
 	"tinycld.org/core/pkgbuild"
 )
 
-// buildsToKeep is how many recent build dirs the prune step retains (beyond
-// the current one). Each is mostly hardlinks into the shared pnpm store, so
-// the real disk cost per retained build is small.
-const buildsToKeep = 5
+// buildsToKeep is how many recent build dirs the prune step retains beyond
+// the current one and the rollback target. An adopted image build is a full
+// copy (about 2 GB), not hardlinks into the pnpm store, so keep few.
+const buildsToKeep = 1
 
 // Progress milestones for the /admin progress bar, in the order a rebuild hits
 // them. The assemble + build-pipeline bands (5..88) are owned by pkgbuild and
