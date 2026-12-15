@@ -1,4 +1,5 @@
 import { markBundleHealthy } from '@tinycld/core/lib/mark-bundle-healthy'
+import { reportRevertedBundle } from '@tinycld/core/lib/use-app-updates'
 import { useEffect } from 'react'
 
 // useMarkBundleHealthy marks the active OTA bundle healthy — the signal native
@@ -15,6 +16,10 @@ import { useEffect } from 'react'
 // force-quit before this fires, so we don't mis-rollback a healthy bundle.
 export function useMarkBundleHealthy(): void {
     useEffect(() => {
+        // Native markHealthy deletes the recorded rollback reason. Take the
+        // reverted marker first (its take is synchronous, and the address is
+        // resolved here) so report-bad still carries WHY the bundle rolled back.
+        void reportRevertedBundle()
         markBundleHealthy()
     }, [])
 }
