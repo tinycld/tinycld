@@ -403,6 +403,10 @@ func RegisterSharedEarly(app *pocketbase.PocketBase) {
 	// Read-only mode, then Sentry: see registerSharedMiddleware.
 	registerSharedMiddleware(app)
 
+	// Large files: no whole-request timer on the server. Shared because a
+	// hosted org runs apis.Serve too, behind a router that sets none.
+	RegisterTransferTimeouts(app)
+
 	// System-wide settings (Sentry/web-push/mail creds). Loads the
 	// system_settings collection into the in-memory SystemConfig once the DB is
 	// ready and keeps it in sync on edits, so subsystems read current values
