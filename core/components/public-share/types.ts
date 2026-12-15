@@ -1,3 +1,5 @@
+import { QueryRefusal } from '@tinycld/core/lib/query-errors'
+
 /**
  * Shape returned by a package's public-share metadata endpoint. Cross-package
  * contract: a server route (e.g. drive's `/api/drive/share-link/{token}`)
@@ -28,9 +30,14 @@ export interface PublicShareMetadata {
 /**
  * Distinguishes "link expired/revoked" (HTTP 410) from "not found / invalid
  * token" so the error UI can show the right copy. Thrown by the fetcher the
- * caller hands to PublicShareLayout.
+ * caller hands to PublicShareLayout, for a link the server refuses (404 or
+ * 410) and for nothing else.
+ *
+ * A QueryRefusal, because a dead link is the visitor's state, not a bug: the
+ * query error handler logs it and does not report it. Any other failure is
+ * thrown as a plain Error, so it is reported.
  */
-export class PublicShareError extends Error {
+export class PublicShareError extends QueryRefusal {
     status: number
     constructor(status: number, message: string) {
         super(message)

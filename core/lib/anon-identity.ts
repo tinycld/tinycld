@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useQuery } from '@tanstack/react-query'
+import { QueryRefusal } from '@tinycld/core/lib/query-errors'
 import { serverFetch } from '@tinycld/core/lib/server-fetch'
 import { PB_SERVER_ADDR } from './config'
 
@@ -52,6 +53,11 @@ async function mintShareSession(token: string): Promise<ShareSession> {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(cachedAnonId ? { anon_id: cachedAnonId } : {}),
     })
+    // A link the server refuses (unknown, revoked, expired) is the visitor's
+    // state, not a bug: the page shows it, and it is logged, not reported.
+    if (resp.status === 404 || resp.status === 410) {
+        throw new QueryRefusal(`share session refused: HTTP ${resp.status}`)
+    }
     if (!resp.ok) {
         throw new Error(`share session failed: HTTP ${resp.status}`)
     }
