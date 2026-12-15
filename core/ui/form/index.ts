@@ -17,6 +17,7 @@ export { FormErrorSummary, type FormErrorSummaryProps } from './FormErrorSummary
 export { isFormSubmittable } from './form-submittable'
 export { MultiSelectInput, type MultiSelectInputProps } from './MultiSelectInput'
 export { NumberInput, type NumberInputProps } from './NumberInput'
+export { PasswordRevealButton, usePasswordReveal } from './PasswordRevealButton'
 export { RadioInput, type RadioInputProps, type RadioOption } from './RadioInput'
 export { SelectInput, type SelectInputProps } from './SelectInput'
 export { TextAreaInput, type TextAreaInputProps } from './TextAreaInput'
