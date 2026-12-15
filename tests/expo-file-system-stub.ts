@@ -5,6 +5,8 @@
 // Tests reach the recorder by importing this file directly; code under test
 // imports `expo-file-system`, which vitest aliases here.
 
+import { createHash } from 'node:crypto'
+
 const disk = new Map<string, Uint8Array<ArrayBuffer>>()
 
 interface RecordedUpload {
@@ -184,6 +186,12 @@ export class File extends globalThis.File {
     }
     create() {
         disk.set(this.uri, new Uint8Array(0))
+    }
+    // Native digest streams the file in 64KB chunks, so its size never limits it.
+    async digest(algorithm: 'MD5' | 'SHA-1' | 'SHA-256' | 'SHA-384' | 'SHA-512') {
+        const bytes = disk.get(this.uri)
+        if (!bytes) throw new Error(`no such file: ${this.uri}`)
+        return createHash(algorithm.replace('-', '').toLowerCase()).update(bytes).digest('hex')
     }
     open(_mode?: FileMode) {
         return new FileHandle(this.uri)
