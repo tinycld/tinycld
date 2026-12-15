@@ -10,7 +10,8 @@ async function expectRevealToggles(input: Locator, button: Locator) {
     await expect(button).toHaveAttribute('aria-pressed', 'false')
 
     await button.click()
-    await expect(input).toHaveAttribute('type', 'text')
+    // react-native-web writes no type attribute for a plain text input.
+    await expect(input).not.toHaveAttribute('type', 'password')
     await expect(button).toHaveAttribute('aria-pressed', 'true')
 
     await button.click()
