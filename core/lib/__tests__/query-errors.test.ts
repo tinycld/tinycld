@@ -1,3 +1,4 @@
+import { PublicShareError } from '@tinycld/core/components/public-share/types'
 import { QueryRefusal, reportQueryError } from '@tinycld/core/lib/query-errors'
 import { captureExceptionToSentry } from '@tinycld/core/lib/sentry'
 import { ServerUnreachableError } from '@tinycld/core/lib/server-fetch'
@@ -47,6 +48,17 @@ describe('reportQueryError', () => {
     it('does not report a refusal', () => {
         reportQueryError(
             new QueryRefusal('reports.run: a later page was refused'),
+            queryKey,
+            vi.fn()
+        )
+        expect(captureExceptionToSentry).not.toHaveBeenCalled()
+    })
+
+    // A revoked, expired or unknown share link is what the visitor holds, and the
+    // page shows it; reporting it filled Sentry with one event per visit.
+    it('does not report a share link the server refused', () => {
+        reportQueryError(
+            new PublicShareError(410, 'this share link has been revoked'),
             queryKey,
             vi.fn()
         )
