@@ -54,6 +54,9 @@ const knownIcons = {
     EllipsisVertical: Icon,
     Italic: Icon,
     Underline: Icon,
+    // Password reveal button picks one by value (core/ui/form/PasswordRevealButton.tsx)
+    Eye: Icon,
+    EyeOff: Icon,
     // Toast variant icons (core/components/Toast.tsx)
     CheckCircle: Icon,
     Info: Icon,

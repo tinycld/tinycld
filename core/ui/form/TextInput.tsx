@@ -6,6 +6,7 @@ import { type Control, type FieldValues, type Path, useController } from 'react-
 import type { TextInputProps as RNTextInputProps, TextInputInstance } from 'react-native'
 import { TextInput as RNTextInput, Text, View, type ViewProps } from 'react-native'
 import { iosInputCenteringStyle } from './ios-input-style'
+import { PasswordRevealButton, usePasswordReveal } from './PasswordRevealButton'
 
 function LabelRow({
     label,
@@ -82,37 +83,44 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
 
     const placeholderColor = useThemeColor('field-placeholder')
     const focusProps = useCoveredInputProps(inputProps)
+    const reveal = usePasswordReveal(!!inputProps.secureTextEntry)
 
     const hasError = !!error
+    const borderClass = hasError ? 'border-danger' : 'border-border'
+    const revealPadding = reveal.isSecret ? 'pr-10' : ''
 
     return (
         <View className="gap-1.5 mb-3" {...wrapperProps}>
             {label ? <LabelRow label={label} icon={LabelIcon} /> : null}
             <View className="flex-row gap-2 items-center">
-                <RNTextInput
-                    // Every React Native prop the caller passes reaches the input
-                    // (autofill hints, onSubmitEditing, …). The props below come
-                    // after the spread because the form binding and the field's
-                    // look belong to this component.
-                    {...inputProps}
-                    {...focusProps}
-                    ref={inputRef}
-                    dataSet={autoFocusDataSet({ ...inputProps, ...focusProps })}
-                    value={field.value || ''}
-                    onChangeText={value => {
-                        field.onChange(value)
-                        onValueChange?.(value)
-                    }}
-                    onBlur={() => {
-                        field.onBlur()
-                        onBlurProp?.()
-                    }}
-                    accessibilityLabel={accessibilityLabel ?? label}
-                    testID={testID ?? name}
-                    placeholderTextColor={placeholderColor}
-                    className={`flex-1 min-w-0 border rounded-lg px-3 py-2.5 text-base text-foreground bg-background ${hasError ? 'border-danger' : 'border-border'}`}
-                    style={iosInputCenteringStyle(16)}
-                />
+                <View className="flex-1 min-w-0">
+                    <RNTextInput
+                        // Every React Native prop the caller passes reaches the input
+                        // (autofill hints, onSubmitEditing, …). The props below come
+                        // after the spread because the form binding and the field's
+                        // look belong to this component.
+                        {...inputProps}
+                        {...focusProps}
+                        ref={inputRef}
+                        dataSet={autoFocusDataSet({ ...inputProps, ...focusProps })}
+                        secureTextEntry={reveal.secureTextEntry}
+                        value={field.value || ''}
+                        onChangeText={value => {
+                            field.onChange(value)
+                            onValueChange?.(value)
+                        }}
+                        onBlur={() => {
+                            field.onBlur()
+                            onBlurProp?.()
+                        }}
+                        accessibilityLabel={accessibilityLabel ?? label}
+                        testID={testID ?? name}
+                        placeholderTextColor={placeholderColor}
+                        className={`border rounded-lg px-3 py-2.5 text-base text-foreground bg-background ${borderClass} ${revealPadding}`}
+                        style={iosInputCenteringStyle(16)}
+                    />
+                    <PasswordRevealButton reveal={reveal} testID={`${testID ?? name}-reveal`} />
+                </View>
                 {addon}
             </View>
             {hint && !hasError ? <Text className="text-xs text-muted">{hint}</Text> : null}

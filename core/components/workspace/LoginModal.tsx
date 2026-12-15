@@ -25,7 +25,9 @@ import {
     type Control,
     Controller,
     isFormSubmittable,
+    PasswordRevealButton,
     useForm,
+    usePasswordReveal,
     zodResolver,
 } from '@tinycld/core/ui/form'
 import { router } from 'expo-router'
@@ -170,6 +172,7 @@ function LoginForm({
     // than an empty circle in that case.
     const { org } = useOrgInfo()
     const { control, onSubmit, prefill, isBusy, canSubmit, error } = useLoginForm()
+    const passwordReveal = usePasswordReveal(true)
 
     if (!isVisible) return null
 
@@ -217,19 +220,25 @@ function LoginForm({
                     control={control}
                     name="password"
                     render={({ field }) => (
-                        <TextInput
-                            className="border border-border rounded-lg p-3 text-base text-foreground bg-surface-secondary"
-                            testID="login-password"
-                            value={field.value}
-                            onChangeText={field.onChange}
-                            onBlur={field.onBlur}
-                            placeholder="Password"
-                            placeholderTextColor={mutedColor}
-                            secureTextEntry
-                            autoComplete="current-password"
-                            editable={!isBusy}
-                            onSubmitEditing={onSubmit}
-                        />
+                        <View>
+                            <TextInput
+                                className="border border-border rounded-lg p-3 pr-10 text-base text-foreground bg-surface-secondary"
+                                testID="login-password"
+                                value={field.value}
+                                onChangeText={field.onChange}
+                                onBlur={field.onBlur}
+                                placeholder="Password"
+                                placeholderTextColor={mutedColor}
+                                secureTextEntry={passwordReveal.secureTextEntry}
+                                autoComplete="current-password"
+                                editable={!isBusy}
+                                onSubmitEditing={onSubmit}
+                            />
+                            <PasswordRevealButton
+                                reveal={passwordReveal}
+                                testID="login-password-reveal"
+                            />
+                        </View>
                     )}
                 />
             </View>
