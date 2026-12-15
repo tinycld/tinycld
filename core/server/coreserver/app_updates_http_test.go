@@ -2,6 +2,8 @@ package coreserver
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,6 +17,21 @@ import (
 // (RegisterAppUpdateEndpoints → currentBuildBundles → resolveManifest /
 // serveBuildFile), which the pure-function unit tests don't cover.
 func newAppUpdateTestApp(t *testing.T) *tests.TestApp {
+	t.Helper()
+	root := t.TempDir()
+	bundle := filepath.Join(root, "native", "ios", "_expo", "static", "js", "ios", "index.hbc")
+	if err := os.MkdirAll(filepath.Dir(bundle), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bundle, []byte("hbc"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return newAppUpdateTestAppWithRoot(t, root)
+}
+
+// newAppUpdateTestAppWithRoot is newAppUpdateTestApp with the build archive
+// root the endpoints serve native files from.
+func newAppUpdateTestAppWithRoot(t *testing.T, nativeRoot string) *tests.TestApp {
 	t.Helper()
 	app := newPkgBuildTestApp(t) // gives us the pkg_build collection incl. `bundles`
 
@@ -46,7 +63,7 @@ func newAppUpdateTestApp(t *testing.T) *tests.TestApp {
 	// seams are substituted — and `bundles` is the genuine host source.
 	RegisterAppUpdateEndpointsWith(app, AppUpdateSources{
 		Bundles:    currentBuildBundles,
-		NativeRoot: func(string) string { return t.TempDir() },
+		NativeRoot: func(string) string { return nativeRoot },
 	})
 	return app
 }
@@ -70,6 +87,19 @@ func TestAppUpdate_ServesManifestForNewerBundle(t *testing.T) {
 			`"bundleHash":"deadbeef"`,
 			`/api/app/bundle/build-200/ios/_expo/static/js/ios/index.hbc`,
 		},
+	})
+}
+
+// A current build whose bundle file is not in its archive (the archive was
+// removed or never written) must not be advertised: the client would find
+// the update, get a 404 for the bundle, and fail on every check.
+func TestAppUpdate_204WhenBundleFileMissing(t *testing.T) {
+	app := newAppUpdateTestAppWithRoot(t, t.TempDir())
+	runAppUpdateScenario(t, app, &tests.ApiScenario{
+		Name:           "204 when the bundle file is not in the build archive",
+		Method:         http.MethodGet,
+		URL:            "/api/app/update?platform=ios&runtimeVersion=1.13.7&currentId=build-100-ios",
+		ExpectedStatus: http.StatusNoContent,
 	})
 }
 

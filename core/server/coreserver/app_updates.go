@@ -2,6 +2,7 @@ package coreserver
 
 import (
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
@@ -164,6 +165,23 @@ func fillManifestURLs(m *clientManifest, buildID, platform string) {
 	for i := range m.Assets {
 		m.Assets[i].URL = path.Join("/api/app/asset", buildID, platform, m.Assets[i].File)
 	}
+}
+
+// missingNativeFile returns the first file of m (the bundle, then each asset)
+// that is not under <nativeRoot>/native/<platform>, the dir serveBuildFile
+// reads, or "" when all are there.
+func missingNativeFile(nativeRoot, platform string, m clientManifest) string {
+	fsys := os.DirFS(filepath.Join(nativeRoot, "native", platform))
+	files := []string{m.BundleFile}
+	for _, a := range m.Assets {
+		files = append(files, a.File)
+	}
+	for _, f := range files {
+		if _, err := fs.Stat(fsys, f); err != nil {
+			return f
+		}
+	}
+	return ""
 }
 
 // currentBuildBundles loads the pkg_build "current" record and returns its
@@ -341,6 +359,14 @@ func RegisterAppUpdateEndpointsWith(app core.App, src AppUpdateSources) {
 					"status", manifestStatusName(status),
 					"q.platform", platform, "q.runtimeVersion", runtime,
 					"q.currentId", currentID, "q.currentHash", currentHash)
+				return re.NoContent(204)
+			}
+			if missing := missingNativeFile(src.NativeRoot(buildID), platform, m); missing != "" {
+				// The row names files its archive does not hold, so every download
+				// would 404. Advertise nothing; the log says which build lost what.
+				srvLog.WarnContext(re.Request.Context(), "app-update: current build's native file missing; not advertised",
+					"buildID", buildID, "liveBuild", currentBuildID(), "platform", platform,
+					"bundleID", m.ID, "file", missing)
 				return re.NoContent(204)
 			}
 			fillManifestURLs(&m, buildID, platform)
