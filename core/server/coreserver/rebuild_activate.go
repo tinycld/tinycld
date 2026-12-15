@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
+
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 func currentLinkPath() string { return filepath.Join(resolveStateDir(), "current") }
@@ -57,11 +60,20 @@ func currentBuildID() string {
 	return filepath.Base(filepath.Dir(dest))
 }
 
-// pruneBuilds keeps the `keep` newest build dirs plus the current one,
-// removing the rest. Build ids sort lexicographically by their build-<millis>
-// suffix, so newest = lexicographically-last.
+// previousBuildID returns the rollback target .previous-build records, or "".
+func previousBuildID() string {
+	data, err := os.ReadFile(previousBuildPath())
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+// pruneBuilds keeps the current build, the rollback target and the `keep`
+// newest other build dirs, and removes the rest. Newest is by modification
+// time, not by name: an in-app build is named build-<millis> and an adopted
+// image build-baked-<release id>, and those two shapes do not sort by age.
 func pruneBuilds(keep int) error {
-	cur := currentBuildID()
 	entries, err := os.ReadDir(stateBuildsDir())
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -69,33 +81,61 @@ func pruneBuilds(keep int) error {
 		}
 		return err
 	}
-	var ids []string
+	type build struct {
+		id      string
+		modTime time.Time
+	}
+	var builds []build
 	for _, e := range entries {
-		if e.IsDir() {
-			ids = append(ids, e.Name())
+		if !e.IsDir() {
+			continue
 		}
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		builds = append(builds, build{e.Name(), info.ModTime()})
 	}
-	sort.Strings(ids) // oldest-first
-	// Survivors = the newest `keep` ids, unioned with the current one (which
-	// must never be pruned even if it's older than the newest `keep`).
-	survive := map[string]bool{}
-	if cur != "" {
-		survive[cur] = true
-	}
-	for i := len(ids) - 1; i >= 0 && len(ids)-1-i < keep; i-- {
-		survive[ids[i]] = true
-	}
+	sort.Slice(builds, func(i, j int) bool { return builds[i].modTime.After(builds[j].modTime) })
+
+	cur := currentBuildID()
+	prev := previousBuildID()
+	survive := map[string]bool{cur: true, prev: true}
+	kept := 0
 	var pruned []string
-	for _, id := range ids {
-		if !survive[id] {
-			if err := os.RemoveAll(filepath.Join(stateBuildsDir(), id)); err != nil {
-				return err
-			}
-			pruned = append(pruned, id)
+	for _, b := range builds {
+		if survive[b.id] {
+			continue
 		}
+		if kept < keep {
+			kept++
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(stateBuildsDir(), b.id)); err != nil {
+			return err
+		}
+		pruned = append(pruned, b.id)
 	}
 	if len(pruned) > 0 {
-		srvLog.Info("prune: removed old builds", "count", len(pruned), "removed", strings.Join(pruned, ", "), "kept", orNone(cur), "keepCount", keep)
+		srvLog.Info("prune: removed old builds", "count", len(pruned), "removed", strings.Join(pruned, ", "), "current", orNone(cur), "rollbackTarget", orNone(prev), "keepCount", keep)
 	}
 	return nil
+}
+
+// registerStartupBuildPrune prunes old builds once the server is up. A deploy
+// adopts a new image build in the entrypoint, outside the rebuild path that
+// otherwise prunes, so without this every deploy left one more full build on
+// the volume until the disk filled. Only a deployed layout (one with a
+// `current` link) is pruned; a dev checkout has none.
+func registerStartupBuildPrune(app core.App) {
+	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
+		if currentBuildID() != "" {
+			go func() {
+				if err := pruneBuilds(buildsToKeep); err != nil {
+					srvLog.Warn("prune: startup prune failed; old builds retained", "err", err)
+				}
+			}()
+		}
+		return e.Next()
+	})
 }

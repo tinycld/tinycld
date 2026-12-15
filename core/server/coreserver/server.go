@@ -338,6 +338,10 @@ func Register(app *pocketbase.PocketBase, opts Options) {
 	// Static serving on a managed deployment is separate open work: the
 	// supervisor materializes pb_public but nothing serves it yet.
 	registerStaticServe(app, opts)
+
+	// Old build dirs live on this deployment's own volume; an org process on a
+	// managed deployment has no builds/ dir or current link.
+	registerStartupBuildPrune(app)
 }
 
 // registerSharedMiddleware binds the router middleware every composition
