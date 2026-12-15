@@ -33,6 +33,8 @@ func Register(app *pocketbase.PocketBase, sources []Source, limits LimitsFunc) e
 		bindCreate(app, sources, src, limits)
 		bindUpdate(app, sources, src, limits)
 	}
+	bindEarlyRefusal(app, sources, limits)
+	bindHeadroomEndpoint(app, sources, limits)
 	return nil
 }
 
