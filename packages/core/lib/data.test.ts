@@ -273,6 +273,50 @@ describe('the Db of the app', () => {
         expect(seen).toEqual([null])
     })
 
+    // The change of the row can arrive before the answer of its write. The database then holds the row back until the
+    // answer, and the end of the user takes it away.
+    test('a sign-out while a save is on the wire gives no unhandled rejection', async () => {
+        const unhandled: unknown[] = []
+        const onUnhandled = (reason: unknown) => unhandled.push(reason)
+        process.on('unhandledRejection', onUnhandled)
+        onTestFinished(() => {
+            process.off('unhandledRejection', onUnhandled)
+        })
+        const changed = vi.fn()
+        class NoAnswerSocket extends WebSocket {
+            constructor(url: string) {
+                super(url)
+                // The first listener, so it runs before the one of the connection
+                this.addEventListener('message', event => {
+                    const { t } = JSON.parse(String(event.data))
+                    if (t === 'writeResult') event.stopImmediatePropagation()
+                    if (t === 'change') changed()
+                })
+            }
+        }
+        vi.stubGlobal('WebSocket', NoAnswerSocket)
+        onTestFinished(() => {
+            vi.unstubAllGlobals()
+        })
+
+        setActiveServer(server.url)
+        const db = await signIn(OWNER)
+        const live = liveOf(db, 'settings')
+        await live.preload()
+        const save = atomic(() => collectionOf(db, 'settings').insert(setting('sign-out')))
+        const failed = expect(save.when('settled')).rejects.toMatchObject({
+            code: 'unknown_outcome',
+        })
+        await vi.waitFor(() => expect(changed).toHaveBeenCalled())
+        await currentSession()?.auth.signOut()
+        await failed
+        // Node reports an unhandled rejection before the next turn
+        await new Promise(resolve => setImmediate(resolve))
+        expect(currentDb()).toBeNull()
+        expect(live.size).toBe(0)
+        expect(unhandled).toEqual([])
+    })
+
     // The refresh token of the browser is one cookie for all tabs, so another tab can change its user
     test('follows a refresh that gives another user', async () => {
         setActiveServer(server.url)
