@@ -15,14 +15,16 @@ export function uploadFileFromUri(_uri: string, _name: string, _type: string): U
 /** A URI that shows the file, for a preview. Release it with `URL.revokeObjectURL`. */
 export const uploadFileUri = (file: UploadFile): string => URL.createObjectURL(asBlob(file))
 
-/** The file behind a URI that the app itself made, such as the `blob:` URI of an image that it made smaller. */
+/**
+ * For native, as `uploadFileFromUri`. On web the page policy of the server refuses a `fetch` of a `blob:` URI, so keep
+ * the `Blob` of an image that the app made, and make a `File` from it.
+ */
 export async function uploadFileFromLocalUri(
-    uri: string,
-    name: string,
-    type: string
+    _uri: string,
+    _name: string,
+    _type: string
 ): Promise<UploadFile> {
-    const blob = await (await fetch(uri)).blob()
-    return new File([blob], name, { type })
+    throw new Error('uploadFileFromLocalUri is for only native: on web, make a File from the Blob')
 }
 
 /**

@@ -685,12 +685,13 @@ describe('the source of a file on web', () => {
         expect(() => uploadFileFromUri('blob:x', 'family.jpg', 'image/jpeg')).toThrow(/only native/)
     })
 
-    test('a file has a URI for a preview, and a URI of the app becomes a file again', async () => {
+    test('a file has a URI for a preview, which does not become a file again', async () => {
         const uri = uploadFileUri(textFile('hello'))
-        const file = await uploadFileFromLocalUri(uri, 'avatar.txt', 'text/plain')
+        const preview = await fetch(uri)
+        expect(await preview.text()).toBe('hello')
+        const file = uploadFileFromLocalUri(uri, 'avatar.txt', 'text/plain')
+        await expect(file).rejects.toThrow(/only native/)
         URL.revokeObjectURL(uri)
-        expect(file).toMatchObject({ name: 'avatar.txt', type: 'text/plain', size: 5 })
-        expect(await files().uploadFile(file)).toMatchObject({ name: 'avatar.txt', size: 5 })
     })
 })
 
