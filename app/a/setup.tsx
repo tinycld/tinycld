@@ -17,6 +17,8 @@ import { type Control, TextInput, type z } from '@tinycld/core/ui/form'
 import { Redirect, router } from 'one'
 import { useState } from 'react'
 
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
+
 type FirstOwner = z.infer<typeof firstOwnerSchema>
 
 /** The first start of a server: nobody can sign in until the owner that this page makes is there. */

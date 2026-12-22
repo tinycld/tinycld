@@ -17,6 +17,8 @@ import { router } from 'one'
 import { useState } from 'react'
 import { View } from 'react-native'
 
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
+
 export default function ResetPassword() {
     return (
         <>

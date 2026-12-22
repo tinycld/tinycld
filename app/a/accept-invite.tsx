@@ -19,6 +19,8 @@ import { TextInput } from '@tinycld/core/ui/form'
 import { router } from 'one'
 import { Text, View } from 'react-native'
 
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
+
 /** The invite of `token`. Null when the server does not know the token, or not any more. */
 async function inspectInvite(token: string): Promise<InviteView | null> {
     try {

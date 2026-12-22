@@ -10,6 +10,8 @@ import { hostOf } from '@tinycld/core/lib/server-origin'
 import { useServersStore } from '@tinycld/core/lib/servers'
 import { View } from 'react-native'
 
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
+
 const DEMO_SERVER = 'https://demo.tinycld.org'
 
 const copyOf = (isFirstServer: boolean, brandName: string) =>

@@ -1,6 +1,8 @@
 import { ConnectScreen } from '@tinycld/core/components/connect/ConnectScreen'
 import { getCoreConfigOptional } from '@tinycld/core/lib/core-config'
 
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
+
 /** A web page is always on a server, so here the user only adds another one or goes to it. */
 export default function ConnectWeb() {
     const brandName = getCoreConfigOptional()?.brandName ?? 'TinyCld'
