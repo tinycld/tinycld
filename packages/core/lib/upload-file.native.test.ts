@@ -7,7 +7,12 @@ import {
     resetServerReachable,
     useConnectivityStore,
 } from '@tinycld/core/lib/stores/connectivity-store'
-import { type Files, filesOf, uploadFileFromUri } from '@tinycld/core/lib/upload-file'
+import {
+    type Files,
+    filesOf,
+    uploadFileFromLocalUri,
+    uploadFileFromUri,
+} from '@tinycld/core/lib/upload-file'
 import { type FileServer, startFileServer } from '@tinycld/core/server/test-files'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -339,6 +344,17 @@ describe('the size that a device can send', () => {
         device.os = 'android'
         const file = localFile('limit.bin', { zeros: 50 * MIB })
         expect(await files().uploadFile(file)).toMatchObject({ size: 50 * MIB })
+    })
+})
+
+test('a URI that the app made is a file again', async () => {
+    const path = join(fileServer.directory, 'small.jpg')
+    writeFileSync(path, '12345')
+    expect(await uploadFileFromLocalUri(path, 'avatar.jpg', 'image/jpeg')).toEqual({
+        uri: path,
+        name: 'avatar.jpg',
+        type: 'image/jpeg',
+        size: 5,
     })
 })
 

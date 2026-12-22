@@ -257,8 +257,7 @@
                 "**/core/lib/server-fetch.ts",
                 "**/core/lib/server-address.ts",
                 "**/core/lib/progress-fetch.ts",
-                "**/core/lib/progress-fetch.native.ts",
-                "**/core/lib/upload-source.ts"
+                "**/core/lib/progress-fetch.native.ts"
             ],
             "linter": {
                 "rules": {
