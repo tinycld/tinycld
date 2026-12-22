@@ -5,6 +5,12 @@ overrides:
     rolldown: 1.3.3
     # One needs exactly this version, and @react-navigation/native takes a newer one: two copies are two navigation states.
     "@react-navigation/core": 8.0.0-alpha.41
+    # yjs and y-protocols take a range, and the patch below is only for this version.
+    lib0: 0.2.119
+# On native, lib0 requires `isomorphic-webcrypto`, which it does not declare and which falls back to `Math.random`.
+# The patch gives native the file that uses the global `crypto`, which One installs at the start of the app.
+patchedDependencies:
+    lib0@0.2.119: patches/lib0@0.2.119.patch
 # No install script runs: the packages work without theirs, and pnpm refuses an install that leaves a build script
 # without a decision.
 allowBuilds:

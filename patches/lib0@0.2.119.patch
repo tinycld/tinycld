@@ -1,0 +1,13 @@
+diff --git a/package.json b/package.json
+index 735a40b..468f832 100644
+--- a/package.json
++++ b/package.json
+@@ -458,7 +458,7 @@
+       "types": "./webcrypto.d.ts",
+       "deno": "./webcrypto.deno.js",
+       "bun": "./webcrypto.js",
+-      "react-native": "./dist/webcrypto.react-native.cjs",
++      "react-native": "./dist/webcrypto.cjs",
+       "browser": {
+         "module": "./webcrypto.js",
+         "require": "./dist/webcrypto.cjs",
