@@ -101,6 +101,12 @@ function initialize(sentry: SentryLibrary, dsn: string, environment: string): vo
         // The handlers of the library also report what nothing caught, with no call of `logFailure`
         beforeSend: (event, hint) => scrubEvent(hideFailureTexts(event, hint.originalException)),
         beforeBreadcrumb: scrub,
+        // The native library sends the report of a native crash itself, with no `beforeSend`. So it must make no
+        // breadcrumb of its own: the one of a request has the address, and the one of a touch on iOS has the text of the
+        // view. The breadcrumbs of `send` are in that report too, and they are scrubbed.
+        enableNetworkBreadcrumbs: false,
+        enableAutoBreadcrumbTracking: false,
+        enableSystemEventBreadcrumbs: false,
         integrations: defaults => [
             ...defaults.filter(({ name }) => name !== 'Breadcrumbs'),
             // `send` already makes a breadcrumb of each event. One of `dom` holds the label of the element, which can be
@@ -118,11 +124,11 @@ function stopKeeping(): void {
 
 /**
  * Starts the reports as the server asks, and sends the records that wait. With no DSN, nothing is kept from now on. When
- * the platform cannot load the library, the records stay.
+ * the library does not load, it rejects and the records stay.
  */
 export async function startReports(
     { sentryDsn, environment }: Pick<PublicConfig, 'sentryDsn' | 'environment'>,
-    load: () => Promise<SentryLibrary | null> = loadSentry
+    load: () => Promise<SentryLibrary> = loadSentry
 ): Promise<void> {
     if (sentryDsn === null) {
         stopKeeping()
@@ -130,7 +136,7 @@ export async function startReports(
     }
     const started = generation
     const sentry = await load()
-    if (sentry === null || started !== generation) return
+    if (started !== generation) return
     try {
         initialize(sentry, sentryDsn, environment)
     } catch (error) {

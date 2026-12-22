@@ -114,15 +114,6 @@ describe('the records before the answer of the server', () => {
         expect(event?.exception?.values[0]?.value).toBe('later')
     })
 
-    test('stay when the platform cannot load the library', async () => {
-        log.error('gizmos.send', new Error('boom'))
-        await startReports({ sentryDsn: DSN, environment: 'production' }, async () => null)
-        expect(sent).toEqual([])
-        expect(consoleError).toHaveBeenCalledTimes(1)
-        await start()
-        await eventsAfter(1)
-    })
-
     test('stay when the load of the library fails, and go out after the next start', async () => {
         log.error('gizmos.send', new Error('boom'))
         const load = () => Promise.reject(new TypeError('Failed to fetch'))
@@ -226,6 +217,23 @@ describe('the log', () => {
             message: 'refused',
             extra: { unreadable: 'A value of this line could not be read' },
         })
+    })
+
+    // The native library makes these itself, and the scrub does not see them
+    test('the breadcrumbs of the native library are off', async () => {
+        const sentry = await import('@sentry/react-native')
+        const init = vi.fn(sentry.init)
+        await startReports({ sentryDsn: DSN, environment: 'production' }, async () => ({
+            ...sentry,
+            init,
+        }))
+        expect(init).toHaveBeenCalledWith(
+            expect.objectContaining({
+                enableNetworkBreadcrumbs: false,
+                enableAutoBreadcrumbTracking: false,
+                enableSystemEventBreadcrumbs: false,
+            })
+        )
     })
 
     // A route or a rule writes the text of these errors for the user, with values of the record in it
