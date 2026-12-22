@@ -57,10 +57,10 @@ const MIN_MS = 2 * 60 * 1000
 
 /**
  * The time that a try can take: 29 minutes for 50 MB. Native gives no progress (G20), so it is for the full try. Without
- * it, one upload with no answer stops all others: the network client of Android has no time limit of its own.
+ * it, one upload with no answer stops all others: the network client of Android has no time limit of its own. A second
+ * send of the body in the same try has no extra time.
  */
-export const uploadTimeLimit = (size: number, _hasProgress: boolean): number | null =>
-    MIN_MS + size / SLOWEST_BYTES_PER_MS
+export const uploadTimeLimit = (size: number): number => MIN_MS + size / SLOWEST_BYTES_PER_MS
 
 /**
  * The body of the request: the full file. Each try of an upload reads it again, so the wait after a 429 holds no memory.

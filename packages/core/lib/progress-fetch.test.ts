@@ -126,10 +126,11 @@ test('it reports the end when the request gave no step', async () => {
     ])
 })
 
-test('an upload with no listener does not use it', async () => {
+// The time limit of an upload needs the steps
+test('an upload with no listener also uses it', async () => {
     const requests = watchRequests()
     await files().uploadFile(file())
-    expect(requests).toEqual([])
+    expect(requests).toHaveLength(1)
 })
 
 test('the answer has its status, its headers and its body', async () => {
@@ -155,7 +156,10 @@ test('a request with no answer means that the server cannot be reached', async (
     await refused
 })
 
-test('it ends 2 minutes after its last progress, and not after its last byte', async () => {
+test.each([
+    ['with a listener', () => {}],
+    ['with no listener', undefined],
+])('it ends 2 minutes after its last progress, and 5 after its last byte: %s', async (_, onProgress) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     onTestFinished(() => {
         vi.useRealTimers()
@@ -165,7 +169,7 @@ test('it ends 2 minutes after its last progress, and not after its last byte', a
     const startUpload = () => {
         const state = { error: undefined as unknown }
         files()
-            .uploadFile(file(), { onProgress: () => {} })
+            .uploadFile(file(), { onProgress })
             .catch(error => {
                 state.error = error
             })
@@ -181,15 +185,38 @@ test('it ends 2 minutes after its last progress, and not after its last byte', a
     await minutes(1.9)
     expect(stalled.error).toBeUndefined()
     await minutes(0.2)
-    expect(stalled.error).toBeInstanceOf(ServerUnreachableError)
+    expect(stalled.error).toMatchObject({ code: 'upload_timeout' })
 
     const storing = startUpload()
     await vi.waitFor(() => expect(requests).toHaveLength(2))
     requests[1].upload.dispatchEvent(step(5))
-    await minutes(60)
+    await minutes(4.9)
     expect(storing.error).toBeUndefined()
-    requests[1].abort()
-    await vi.waitFor(() => expect(storing.error).toBeDefined())
+    await minutes(0.2)
+    expect(storing.error).toMatchObject({ code: 'upload_timeout' })
+})
+
+test('the server gets more time to store a larger file', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => {
+        vi.useRealTimers()
+    })
+    const requests = holdRequests()
+    const mebibytes = 120
+    const large = new File([new Uint8Array(mebibytes * 1024 * 1024)], 'large.bin')
+    let error: unknown
+    files()
+        .uploadFile(large)
+        .catch(cause => {
+            error = cause
+        })
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    requests[0].upload.dispatchEvent(step(5))
+    // 5 minutes, and 1 s for each MB
+    await vi.advanceTimersByTimeAsync(6.9 * 60_000)
+    expect(error).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(0.2 * 60_000)
+    expect(error).toMatchObject({ code: 'upload_timeout' })
 })
 
 test('a listener that throws does not change the result, and gives one line in the log', async () => {

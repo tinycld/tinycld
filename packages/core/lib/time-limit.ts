@@ -1,45 +1,46 @@
-import { ServerUnreachableError } from '@tinycld/core/lib/server-fetch'
-
-export interface TimeLimit {
-    /** Starts the time again. */
-    restart: () => void
-    /** Ends the limit, until the next `restart`. */
-    stop: () => void
+interface TimeLimit {
+    ms: number
+    /** The caller can abort the work. At the limit this signal stays as it is: it can be for the next try too. */
+    signal: AbortSignal
+    errorAtLimit: () => Error
 }
 
+/** Starts the time again, with the same limit or with `ms`. */
+export type RestartLimit = (ms?: number) => void
+
 /**
- * Runs `work` for at most `ms`, or with no limit when `ms` is null. At the limit it rejects with a
- * `ServerUnreachableError`, also when `work` never ends. `cut` aborts at the limit and at an abort of `signal`, and
- * `signal` itself stays as it is: the caller can use it for the next try.
+ * Runs `work` for a limited time. At the limit it rejects, also when `work` never ends. `cut` aborts at the limit and at
+ * an abort of `signal`.
  */
 export async function withTimeLimit<T>(
-    ms: number | null,
-    signal: AbortSignal,
-    work: (cut: AbortSignal, limit: TimeLimit) => Promise<T>
+    { ms, signal, errorAtLimit }: TimeLimit,
+    work: (cut: AbortSignal, restart: RestartLimit) => Promise<T>
 ): Promise<T> {
     const controller = new AbortController()
     const forward = () => controller.abort(signal.reason)
     let timer: ReturnType<typeof setTimeout> | undefined
+    let isEnded = false
     let end = () => {}
     const atLimit = new Promise<never>((_, reject) => {
         end = () => {
             // Before the abort, whose error must not be the result
-            reject(new ServerUnreachableError('The server gave no answer in time'))
+            reject(errorAtLimit())
             controller.abort()
         }
     })
-    const stop = () => clearTimeout(timer)
-    const restart = () => {
-        stop()
-        if (ms !== null) timer = setTimeout(end, ms)
+    const restart: RestartLimit = (after = ms) => {
+        clearTimeout(timer)
+        // A request can give a late event after its end
+        if (!isEnded) timer = setTimeout(end, after)
     }
     if (signal.aborted) forward()
     signal.addEventListener('abort', forward)
     restart()
     try {
-        return await Promise.race([work(controller.signal, { restart, stop }), atLimit])
+        return await Promise.race([work(controller.signal, restart), atLimit])
     } finally {
-        stop()
+        isEnded = true
+        clearTimeout(timer)
         signal.removeEventListener('abort', forward)
     }
 }

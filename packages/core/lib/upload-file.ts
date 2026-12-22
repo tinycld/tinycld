@@ -1,4 +1,5 @@
 import { FerrobaseError } from '@ferrobase/client'
+import { REQUEST_TIMEOUT_MS } from '@ferrobase/client/auth'
 import type { Db } from '@tinycld/core/lib/data'
 import { isRecord, sessionEnded } from '@tinycld/core/lib/errors'
 import { log } from '@tinycld/core/lib/logger'
@@ -9,7 +10,7 @@ import {
     ServerUnreachableError,
     wait,
 } from '@tinycld/core/lib/server-fetch'
-import { type TimeLimit, withTimeLimit } from '@tinycld/core/lib/time-limit'
+import { type RestartLimit, withTimeLimit } from '@tinycld/core/lib/time-limit'
 import type { UploadedFile, UploadFile, UploadProgress } from '@tinycld/core/lib/upload-file-types'
 import {
     checkUploadSize,
@@ -54,9 +55,12 @@ export interface Files {
      * Stores a file with no record. The server deletes it after a day when no record has its id in a `file` field.
      *
      * It rejects with a `FerrobaseError` whose message is a text for the user: `too_large`, `no_space`,
-     * `too_many_uploads`, `file_unreadable` and the other codes of the server. With no answer of the server it rejects
-     * with a `ServerUnreachableError`. On native it waits for the answer 2 minutes and 32 s for each MB. On web, with
-     * `onProgress`, it waits 2 minutes from the last step before the end of the file.
+     * `too_many_uploads`, `file_unreadable` and the other codes of the server. When the server cannot be reached it
+     * rejects with a `ServerUnreachableError`.
+     *
+     * A try that takes too long ends with `upload_timeout`, so that it does not stop the uploads that wait. On native
+     * that is after 2 minutes and 32 s for each MB. On web it is after 2 minutes with no progress, or, when all bytes
+     * left the device, after 5 minutes and 1 s for each MB.
      *
      * The caller can start many at once: the app sends 4 at a time on web and 1 on native, and the others wait. On
      * native the full file is in memory until G20, so a file over 50 MB on Android and over 200 MB on iOS gives
@@ -76,7 +80,10 @@ export interface Files {
 export const filesOf = (db: Db): Files => ({
     uploadFile: (file, { onProgress, signal } = {}) =>
         whileOpen(db, signal, cut => upload(db, file, progressOf(file, onProgress), cut)),
-    fileUrl: id => whileOpen(db, undefined, cut => signedUrl(db, id, cut)),
+    fileUrl: id =>
+        whileOpen(db, undefined, signal =>
+            withTimeLimit(forSmallRequest(signal), cut => signedUrl(db, id, cut))
+        ),
 })
 
 /**
@@ -119,6 +126,21 @@ const inTurn = createWorkQueue(MAX_PARALLEL_UPLOADS)
 // again with a new token: 40 at most.
 const MAX_TRIES = 5
 
+/**
+ * The time for the answer after the last byte: the server then stores the file, and nothing shows how far it is. 5 minutes,
+ * and the size at 1 MB in a second, as on a slow store: 28 hours for 100 GB.
+ */
+const storeLimit = (size: number) => 5 * 60 * 1000 + size / ((1024 * 1024) / 1000)
+
+/** For a small request, whose `fetch` has no limit: the limit of Ferrobase for a renewal of the token, and once more. */
+const MAX_SMALL_REQUEST_MS = 2 * REQUEST_TIMEOUT_MS
+
+const forSmallRequest = (signal: AbortSignal) => ({
+    ms: MAX_SMALL_REQUEST_MS,
+    signal,
+    errorAtLimit: () => new ServerUnreachableError('The server gave no answer in time'),
+})
+
 async function upload(
     db: Db,
     file: UploadFile,
@@ -130,13 +152,11 @@ async function upload(
         'Content-Type': file.type || 'application/octet-stream',
         'X-File-Name': encodeURIComponent(fittingName(file.name)),
     }
-    const { report } = progress
-    async function readAndSend(cut: AbortSignal, limit: TimeLimit): Promise<Answer> {
+    async function readAndSend(cut: AbortSignal, restart: RestartLimit): Promise<Answer> {
         const onUploadProgress: UploadProgress = (sent, total) => {
-            // After its last byte the server can need a long time to store a large file, and nothing shows that
-            if (sent < total) limit.restart()
-            else limit.stop()
-            report?.(sent, total)
+            if (sent < total) restart()
+            else restart(storeLimit(file.size))
+            progress.report(sent, total)
         }
         const response = await sendUpload(db, {
             method: 'POST',
@@ -145,16 +165,20 @@ async function upload(
             signal: cut,
             // A refused upload leaves no file, and `UploadFile` is never a stream
             repeatable: true,
-            onUploadProgress: report && onUploadProgress,
+            onUploadProgress,
         })
         if (response.ok) return { uploaded: uploadedFileOf(await response.json()) }
         const refusal = await refusalOf(response)
         return { refusal, retryAfter: response.headers.get('Retry-After') }
     }
-    const timeLimit = uploadTimeLimit(file.size, report !== undefined)
+    const timeLimit = {
+        ms: uploadTimeLimit(file.size),
+        signal,
+        errorAtLimit: () => new FerrobaseError('upload_timeout', TEXTS.upload_timeout),
+    }
     for (let tries = 1; ; tries++) {
         // The wait after a refusal is outside: it needs no memory, so another file can go
-        const answer = await inTurn(signal, () => withTimeLimit(timeLimit, signal, readAndSend))
+        const answer = await inTurn(signal, () => withTimeLimit(timeLimit, readAndSend))
         if ('uploaded' in answer) {
             progress.end()
             return answer.uploaded
@@ -172,15 +196,17 @@ type Answer = { uploaded: UploadedFile } | { refusal: Error; retryAfter: string 
  * The server closes the connection soon after it refused a file that is too large. The device can then lose the refusal
  * while it still sends, and the error looks like a server that is down. One small request tells the two apart.
  */
-async function sendUpload(db: Db, request: ServerRequest): Promise<Response> {
+async function sendUpload(
+    db: Db,
+    request: ServerRequest & { signal: AbortSignal }
+): Promise<Response> {
     try {
         return await db.fetch('/api/files', request)
     } catch (error) {
         if (!(error instanceof ServerUnreachableError)) throw error
-        const { signal } = request
-        const probe = await db
-            .fetch('/api/auth/me', { signal, isRepeatOfFailure: true })
-            .catch(() => null)
+        const probe = await withTimeLimit(forSmallRequest(request.signal), signal =>
+            db.fetch('/api/auth/me', { signal, isRepeatOfFailure: true })
+        ).catch(() => null)
         if (probe === null || isUnreachedStatus(probe.status)) throw error
         throw Object.assign(new FerrobaseError('upload_cut', TEXTS.upload_cut), { cause: error })
     }
@@ -196,8 +222,7 @@ async function readable(file: UploadFile, signal: AbortSignal): Promise<BodyInit
 }
 
 /** Calls `onProgress` for the end one time only: the last event of a request can already have told it. */
-function progressOf({ size }: UploadFile, onProgress: UploadProgress | undefined) {
-    if (onProgress === undefined) return { report: undefined, end: () => {} }
+function progressOf({ size }: UploadFile, onProgress: UploadProgress = () => {}) {
     let isAtEnd = false
     let hasFailed = false
     // A defect of the caller must not make a stored file look like a failed upload
@@ -261,6 +286,7 @@ const TEXTS: Record<string, string> = {
     too_many_uploads: 'Too many uploads run at this time. Try again later.',
     upload_idle: 'The upload stopped before its end. Try again.',
     upload_cut: 'The upload stopped before its end. Try again, or select a smaller file.',
+    upload_timeout: 'The upload took too long and was stopped. Try again on a faster network.',
 }
 
 function tooLargeText(limit: unknown): string {

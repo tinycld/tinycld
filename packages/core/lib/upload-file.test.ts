@@ -20,17 +20,7 @@ import {
 } from '@tinycld/core/lib/upload-source'
 import { type FileServer, startFileServer } from '@tinycld/core/server/test-files'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
-import {
-    afterAll,
-    afterEach,
-    beforeAll,
-    beforeEach,
-    describe,
-    expect,
-    onTestFinished,
-    test,
-    vi,
-} from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const OWNER = 'user@tinycld.org'
 const MEMBER = 'collaborator@tinycld.org'
@@ -53,6 +43,7 @@ afterAll(async () => {
 })
 
 beforeEach(async () => {
+    vi.stubGlobal('XMLHttpRequest', RequestOverFetch)
     setActiveServer(server.url)
     await currentSession()?.signIn(OWNER, PASSWORD)
     resetServerReachable()
@@ -61,6 +52,7 @@ beforeEach(async () => {
 afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
 })
 
 /** The files of the user who is signed in now. */
@@ -168,13 +160,18 @@ class SilentSocket extends EventTarget {
     close() {}
 }
 
-/** Node has no `XMLHttpRequest`, which an upload with progress uses. This one sends with the `fetch` of the test. */
+/**
+ * Node has no `XMLHttpRequest`, which each upload on web uses. This one sends with the `fetch` of the test. It gives no
+ * progress: `progress-fetch.test.ts` has the tests of that.
+ */
 class RequestOverFetch extends EventTarget {
     readonly upload = new EventTarget()
     readonly headers: Record<string, string> = {}
     status = 0
     responseText = ''
     private url = ''
+    private readonly answerHeaders: string[] = []
+    private readonly controller = new AbortController()
     open(_method: string, url: string) {
         this.url = url
     }
@@ -182,13 +179,31 @@ class RequestOverFetch extends EventTarget {
         this.headers[name] = value
     }
     getAllResponseHeaders() {
-        return ''
+        return this.answerHeaders.join('\r\n')
+    }
+    abort() {
+        this.controller.abort()
+        this.dispatchEvent(new Event('abort'))
+        this.dispatchEvent(new Event('loadend'))
     }
     async send(body: Blob) {
-        const answer = await fetch(this.url, { method: 'POST', headers: this.headers, body })
-        this.status = answer.status
-        this.responseText = await answer.text()
-        this.dispatchEvent(new Event('load'))
+        const { headers } = this
+        const { signal } = this.controller
+        try {
+            const answer = await fetch(this.url, { method: 'POST', headers, body, signal })
+            this.status = answer.status
+            for (const [name, value] of answer.headers) {
+                this.answerHeaders.push(`${name}: ${value}`)
+            }
+            this.responseText = await answer.text()
+        } catch {
+            if (!signal.aborted) this.end('error')
+            return
+        }
+        this.end('load')
+    }
+    private end(event: 'load' | 'error') {
+        this.dispatchEvent(new Event(event))
         this.dispatchEvent(new Event('loadend'))
     }
 }
@@ -359,29 +374,6 @@ describe('cancel', () => {
         expect(sent).toHaveBeenCalledTimes(2)
     })
 
-    // Without progress nothing tells a slow upload from a dead one
-    test('an upload with no progress to see has no time limit, and a cancel ends it', async () => {
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-        const sent = vi.spyOn(globalThis, 'fetch').mockImplementation(
-            (_, init) =>
-                new Promise((_resolve, reject) => {
-                    init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
-                })
-        )
-        const controller = new AbortController()
-        let isEnded = false
-        const upload = files().uploadFile(textFile(), { signal: controller.signal })
-        const refused = expect(upload).rejects.toMatchObject({ name: 'AbortError' })
-        upload.catch(() => {
-            isEnded = true
-        })
-        await vi.waitFor(() => expect(sent).toHaveBeenCalled())
-        await vi.advanceTimersByTimeAsync(3 * 60 * 60 * 1000)
-        expect(isEnded).toBe(false)
-        controller.abort()
-        await refused
-    })
-
     test('an upload leaves nothing on the signal of the caller', async () => {
         const { signal } = new AbortController()
         const added = vi.spyOn(signal, 'addEventListener')
@@ -416,6 +408,72 @@ test('at most 4 uploads run at the same time', async () => {
     finish()
     expect((await uploads).map(({ name }) => name)).toEqual(names)
     expect(Math.max(...counts)).toBe(4)
+})
+
+describe('a server that gives no answer', () => {
+    /** Counts the requests that `isSilent` holds without end. `isLost` fail at once, and the others go to the server. */
+    function holdForEver(isSilent: (url: string) => boolean, isLost = (_url: string) => false) {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const real = globalThis.fetch
+        const held = { count: 0 }
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+            if (isLost(String(input))) throw new TypeError('Failed to fetch')
+            if (!isSilent(String(input))) return real(input, init)
+            held.count += 1
+            return new Promise(() => {})
+        })
+        return held
+    }
+
+    /** The error of `work` in `result`, when it has one. */
+    function watch(work: Promise<unknown>) {
+        const result = { error: undefined as unknown }
+        work.catch(error => {
+            result.error = error
+        })
+        return result
+    }
+
+    test('4 dead uploads without progress end, and the next one goes out', async () => {
+        const held = holdForEver(isUpload)
+        const dead = Array.from({ length: 4 }, () => watch(files().uploadFile(textFile())))
+        const next = watch(files().uploadFile(textFile()))
+        await vi.waitFor(() => expect(held.count).toBe(4))
+        await vi.advanceTimersByTimeAsync(119_000)
+        expect(dead.map(({ error }) => error)).toEqual([undefined, undefined, undefined, undefined])
+        await vi.advanceTimersByTimeAsync(2_000)
+        for (const { error } of dead) {
+            expect(error).toMatchObject({
+                code: 'upload_timeout',
+                message: 'The upload took too long and was stopped. Try again on a faster network.',
+            })
+        }
+        await vi.waitFor(() => expect(held.count).toBe(5))
+        await vi.advanceTimersByTimeAsync(121_000)
+        expect(next.error).toMatchObject({ code: 'upload_timeout' })
+        // A slow line is not a server that is down
+        expect(useConnectivityStore.getState().isServerReachable).toBe(true)
+    })
+
+    test('the check after a lost upload ends after 1 minute', async () => {
+        const held = holdForEver(url => url.endsWith('/api/auth/me'), isUpload)
+        const lost = watch(files().uploadFile(textFile()))
+        await vi.waitFor(() => expect(held.count).toBe(1))
+        await vi.advanceTimersByTimeAsync(59_000)
+        expect(lost.error).toBeUndefined()
+        await vi.advanceTimersByTimeAsync(2_000)
+        expect(lost.error).toBeInstanceOf(ServerUnreachableError)
+    })
+
+    test('the request for a URL ends after 1 minute', async () => {
+        const held = holdForEver(url => url.endsWith('/sign'))
+        const unsigned = watch(files().fileUrl('f1'))
+        await vi.waitFor(() => expect(held.count).toBe(1))
+        await vi.advanceTimersByTimeAsync(59_000)
+        expect(unsigned.error).toBeUndefined()
+        await vi.advanceTimersByTimeAsync(2_000)
+        expect(unsigned.error).toBeInstanceOf(ServerUnreachableError)
+    })
 })
 
 describe('while the user has too many uploads', () => {
@@ -499,9 +557,6 @@ describe('the user of an upload', () => {
         // An open sync connection renews the token for its own user, without the cookie. The first `Db` has one.
         await currentSession()?.auth.signOut()
         vi.stubGlobal('WebSocket', SilentSocket)
-        onTestFinished(() => {
-            vi.unstubAllGlobals()
-        })
         await currentSession()?.signIn(OWNER, PASSWORD)
         const ownerId = currentDb()?.userId
         const { uploadFile } = files()
@@ -520,7 +575,6 @@ describe('the user of an upload', () => {
             // A second one goes to the server, which would store it
             return uploads === 1 ? refusal(401, 'token_expired') : real(input, init)
         })
-        vi.stubGlobal('XMLHttpRequest', RequestOverFetch)
         // The token in memory is old by then
         if (params.sends === 0) {
             vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * 60 * 1000)

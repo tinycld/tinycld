@@ -1,9 +1,12 @@
 import { closeSync, openSync, readSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { currentDb } from '@tinycld/core/lib/data'
-import { ServerUnreachableError } from '@tinycld/core/lib/server-fetch'
 import { setActiveServer } from '@tinycld/core/lib/servers'
 import { currentSession } from '@tinycld/core/lib/session'
+import {
+    resetServerReachable,
+    useConnectivityStore,
+} from '@tinycld/core/lib/stores/connectivity-store'
 import { type Files, filesOf, uploadFileFromUri } from '@tinycld/core/lib/upload-file'
 import { type FileServer, startFileServer } from '@tinycld/core/server/test-files'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -239,7 +242,10 @@ describe('an upload with no answer', () => {
         const { signal } = new AbortController()
         let isEnded = false
         const silent = files().uploadFile(localFile('silent.bin', { zeros: MIB }), { signal })
-        const refused = expect(silent).rejects.toBeInstanceOf(ServerUnreachableError)
+        const refused = expect(silent).rejects.toMatchObject({
+            code: 'upload_timeout',
+            message: 'The upload took too long and was stopped. Try again on a faster network.',
+        })
         silent.catch(() => {
             isEnded = true
         })
@@ -254,6 +260,53 @@ describe('an upload with no answer', () => {
         expect(signals[0]?.aborted).toBe(true)
         expect(signal.aborted).toBe(false)
         expect(await next).toMatchObject({ name: 'after-silence.txt' })
+    })
+
+    test('two of them do not make the server count as down', async () => {
+        resetServerReachable()
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const real = globalThis.fetch
+        vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
+            isUpload(input) ? new Promise(() => {}) : real(input, init)
+        )
+        for (const name of ['dead-1.txt', 'dead-2.txt']) {
+            const refused = expect(files().uploadFile(localFile(name))).rejects.toMatchObject({
+                code: 'upload_timeout',
+            })
+            await vi.advanceTimersByTimeAsync(LIMIT_MS)
+            await refused
+        }
+        expect(useConnectivityStore.getState().isServerReachable).toBe(true)
+    })
+
+    test('a try after a refusal gets the full time again', async () => {
+        let error: unknown
+        const busy = Response.json(
+            { error: { code: 'too_many_uploads', message: '' } },
+            { status: 429, headers: { 'Retry-After': '1' } }
+        )
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const real = globalThis.fetch
+        let tries = 0
+        vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+            if (!isUpload(input)) return real(input, init)
+            tries += 1
+            if (tries > 1) return new Promise(() => {})
+            return new Promise(resolve => setTimeout(() => resolve(busy), LIMIT_MS - 10_000))
+        })
+        files()
+            .uploadFile(localFile('again.bin', { zeros: MIB }))
+            .catch(cause => {
+                error = cause
+            })
+        await vi.waitFor(() => expect(tries).toBe(1))
+        await vi.advanceTimersByTimeAsync(LIMIT_MS - 10_000)
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(tries).toBe(2)
+        await vi.advanceTimersByTimeAsync(LIMIT_MS - 5_000)
+        expect(error).toBeUndefined()
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(error).toMatchObject({ code: 'upload_timeout' })
     })
 })
 
