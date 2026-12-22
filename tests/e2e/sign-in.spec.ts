@@ -38,10 +38,7 @@ test('an empty form names the fields and sends nothing', async ({ page }) => {
     expect(requests).toEqual([])
 })
 
-// G9: the client of Ferrobase signs in with an email only, and a username gets the answer of a wrong password. Only the
-// last line is expected to fail, and each line before it must pass. The run goes red when a username works: then the
-// status is not 401. Delete the check of the status and `test.fail()`.
-test('a username signs in (G9)', async ({ page, server }) => {
+test('a username does not sign in yet (G9)', async ({ page, server }) => {
     // The username is of this user, and the password is correct
     expect(await usernameOf(server, TEST_USER_EMAIL)).toBe(TEST_USER_USERNAME)
     await login(page)
@@ -50,9 +47,10 @@ test('a username signs in (G9)', async ({ page, server }) => {
     await page.goto('/')
     const answered = page.waitForResponse('**/api/auth/sign-in')
     await signInWith(page, TEST_USER_USERNAME, TEST_USER_PASSWORD)
+    // G9: the client of Ferrobase signs in with an email only, and a username gets the answer of a wrong password. The
+    // check of the 401 goes red when the gap closes: then expect the app shell here in place of these two lines.
     expect((await answered).status()).toBe(401)
-    test.fail()
-    await expect(appShell(page)).toBeVisible()
+    await expect(page.getByTestId('sign-in-error')).toBeVisible()
 })
 
 test('each form that takes an account names the server', async ({ page, server }) => {
