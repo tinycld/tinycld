@@ -92,9 +92,11 @@ function cutAtChange({ auth, userId }: RequestUser, signal?: AbortSignal | null)
     })
     const forward = () => controller.abort(signal?.reason)
     if (signal?.aborted) forward()
-    // It stays after the answer came: the caller can also cancel while it reads the body
+    // After an answer it stays, because the caller can also cancel while it reads the body. So the signal of a caller is
+    // for one request: on one that lives longer, each request leaves a listener.
     else signal?.addEventListener('abort', forward, { once: true })
-    return { signal: controller.signal, isCut: () => isCut, stop }
+    const release = () => signal?.removeEventListener('abort', forward)
+    return { signal: controller.signal, isCut: () => isCut, stop, release }
 }
 
 async function send(user: RequestUser, path: string, init?: RequestInit): Promise<Response> {
@@ -108,12 +110,15 @@ async function send(user: RequestUser, path: string, init?: RequestInit): Promis
         await auth.accessToken()
         checkUser(user)
         const response = await auth.fetch(path, { ...init, signal: cut.signal })
+        // When the session ends in the renewal, `auth.fetch` gives the 401 from before, whose body our abort destroyed
+        if (cut.isCut()) throw otherUser()
         const isUnreached = isUnreachedStatus(response.status)
         recordServerResult(
             isUnreached ? new FerrobaseError('offline', 'A proxy did not reach the server') : null
         )
         return response
     } catch (error) {
+        cut.release()
         // Our own abort says nothing about the server
         if (cut.isCut()) {
             checkUser(user)

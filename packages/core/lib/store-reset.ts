@@ -1,11 +1,12 @@
 import { currentDb, subscribeDb } from '@tinycld/core/lib/data'
 import { getKeyValueStorage } from '@tinycld/core/lib/key-value-storage'
+import { log } from '@tinycld/core/lib/logger'
 
 interface ResettableStore<T> {
     getInitialState(): T
     setState(state: T, replace: true): void
     /** Of a `persist` store. It is not there when the browser blocks site data: then nothing is saved. */
-    persist?: { getOptions(): { name?: string } }
+    persist?: { getOptions(): { name?: string }; hasHydrated(): boolean }
 }
 
 /** The user whose content a `persist` store saved on this device. Null for a store that saves nothing. */
@@ -14,11 +15,14 @@ function savedOwnerOf<T>({ persist }: ResettableStore<T>) {
     if (name === undefined) return null
     const key = `${name}.owner`
     return {
-        isOther(owner: string): boolean {
-            const saved = getKeyValueStorage().getItem(key)
-            return saved !== null && saved !== owner
+        // Also true with no saved owner: nobody knows whose content it is then
+        isOther: (owner: string) => getKeyValueStorage().getItem(key) !== owner,
+        save(owner: string): void {
+            const storage = getKeyValueStorage()
+            // First, so that a failed write does not leave the id of the user before
+            storage.removeItem(key)
+            storage.setItem(key, owner)
         },
-        save: (owner: string) => getKeyValueStorage().setItem(key, owner),
     }
 }
 
@@ -45,14 +49,23 @@ export function resetOnUserChange<T>(store: ResettableStore<T>): void {
         const db = currentDb()
         const owner = db === null ? null : `${db.url} ${db.userId}`
         // The first sign-in after a start of the app takes nothing from the user who saved it
-        if (hadUser || (owner !== null && savedOwner?.isOther(owner))) {
-            store.setState(store.getInitialState(), true)
-        }
+        const isReset = hadUser || (owner !== null && savedOwner?.isOther(owner))
         hadUser = owner !== null
-        // After the reset: when the app ends between the two, the next start resets again
-        if (owner !== null) savedOwner?.save(owner)
+        try {
+            if (isReset) store.setState(store.getInitialState(), true)
+            // Only after a reset that was saved: until then the saved content is of the user before
+            if (owner !== null) savedOwner?.save(owner)
+        } catch (error) {
+            log.error('core.store-reset.owner', error)
+        }
     }
 
-    followUser()
+    if (store.persist && !store.persist.hasHydrated()) {
+        const name = store.persist.getOptions().name
+        log.error('core.store-reset', new Error('The store must use asyncStorage of lib/store'), {
+            name,
+        })
+    }
     subscribeDb(followUser)
+    followUser()
 }

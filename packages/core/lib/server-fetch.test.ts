@@ -248,6 +248,49 @@ test('a request does not go out as the next user when the clock of the device is
     expect(sent).toEqual([])
 })
 
+test('a request rejects when the session ends in the renewal after a 401', async () => {
+    const serverFetch = fetchOfUser()
+    const real = globalThis.fetch
+    const answer = (code: string) =>
+        Response.json({ error: { code, message: '' } }, { status: 401 })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        if (String(input).endsWith(ROUTE)) return answer('token_expired')
+        if (String(input).endsWith('/refresh')) return answer('invalid_refresh')
+        return real(input, init)
+    })
+    await expect(serverFetch(ROUTE)).rejects.toMatchObject({ code: 'other_user' })
+    expect(currentSession()?.auth.state).toBe('signedOut')
+})
+
+test('a sign-out cuts a request on the wire', async () => {
+    const serverFetch = fetchOfUser()
+    const real = globalThis.fetch
+    let isSent = false
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+        if (!String(input).endsWith(ROUTE)) return real(input, init)
+        isSent = true
+        // It ends only with its signal, as a request that the server does not answer
+        return new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+        })
+    })
+    const refused = expect(serverFetch(ROUTE)).rejects.toMatchObject({ code: 'other_user' })
+    await vi.waitFor(() => expect(isSent).toBe(true))
+    await currentSession()?.auth.signOut()
+    await refused
+    expect(isReachable()).toBe(true)
+})
+
+test('a request that fails leaves nothing on the signal of the caller', async () => {
+    answerWith(() => Promise.reject(new TypeError('Failed to fetch')))
+    const { signal } = new AbortController()
+    const added = vi.spyOn(signal, 'addEventListener')
+    const removed = vi.spyOn(signal, 'removeEventListener')
+    await expect(serverFetch(ROUTE, { signal })).rejects.toBeInstanceOf(ServerUnreachableError)
+    expect(added).toHaveBeenCalledTimes(1)
+    expect(removed).toHaveBeenCalledWith('abort', added.mock.calls[0][1])
+})
+
 test('the caller can cancel a request, also while it reads the answer', async () => {
     let signal: AbortSignal | null | undefined
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {

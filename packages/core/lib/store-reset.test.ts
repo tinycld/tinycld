@@ -61,6 +61,56 @@ test('the next user does not get a saved draft, with a store that loads after th
     expect(localStorage.getItem('draft_test')).not.toContain('of the owner')
 })
 
+test('a saved draft with no known owner goes to nobody', async () => {
+    await leaveDraft()
+    localStorage.removeItem('draft_test.owner')
+    const app = await startApp()
+    const useDraft = app.loadDraftStore()
+    await app.signIn(OWNER)
+    expect(useDraft.getState()).toEqual({ text: '' })
+})
+
+test('a failed write of the owner stops neither the import nor the later resets', async () => {
+    const app = await startApp()
+    await app.signIn(OWNER)
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const save = Storage.prototype.setItem
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+        this: Storage,
+        key,
+        value
+    ) {
+        if (key === 'draft_test.owner') throw new Error('The quota has been exceeded.')
+        save.call(this, key, value)
+    })
+    onTestFinished(() => {
+        full.mockRestore()
+        logged.mockRestore()
+    })
+    const useDraft = app.loadDraftStore()
+    expect(logged).toHaveBeenCalledWith('[core.store-reset.owner]', expect.any(Error))
+    useDraft.setState({ text: 'of the owner' })
+    await app.signIn(MEMBER)
+    expect(useDraft.getState()).toEqual({ text: '' })
+    // Not the id of an earlier user, who would get what this one saves
+    expect(localStorage.getItem('draft_test.owner')).toBeNull()
+})
+
+test('a store whose saved state comes later is an error in the log', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    const { create, persist } = await import('@tinycld/core/lib/store')
+    const { resetOnUserChange } = await import('@tinycld/core/lib/store-reset')
+    const storage = { getItem: async () => null, setItem: () => {}, removeItem: () => {} }
+    const useLate = create<{ text: string }>()(
+        persist(() => ({ text: '' }), { name: 'late_test', storage })
+    )
+    resetOnUserChange(useLate)
+    expect(logged).toHaveBeenCalledWith('[core.store-reset]', expect.any(Error), {
+        name: 'late_test',
+    })
+})
+
 test('the same user gets the saved draft back, in both orders', async () => {
     await leaveDraft()
     const before = await startApp()

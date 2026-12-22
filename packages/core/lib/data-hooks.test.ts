@@ -179,15 +179,15 @@ describe('useMutation', () => {
 
     test('an answer that comes after the close does not reach the old screen', async () => {
         const settings = settingsOf()
-        let isAnswered = false
+        let answers = 0
         let letAnswerIn = () => {}
         const held = new Promise<void>(resolve => {
             letAnswerIn = resolve
         })
         const send = db.connection.write.bind(db.connection)
-        const write = vi.spyOn(db.connection, 'write').mockImplementation(async (...args) => {
+        vi.spyOn(db.connection, 'write').mockImplementation(async (...args) => {
             await send(...args)
-            isAnswered = write.mock.calls.length === 2
+            answers += 1
             await held
         })
         const onSuccess = vi.fn()
@@ -213,7 +213,7 @@ describe('useMutation', () => {
             result.current.save.mutate()
             result.current.staged.mutate()
         })
-        await waitFor(() => expect(isAnswered).toBe(true))
+        await waitFor(() => expect(answers).toBe(2))
         db.close()
         letAnswerIn()
         await waitFor(() => expect(result.current.save.isPending).toBe(false))
