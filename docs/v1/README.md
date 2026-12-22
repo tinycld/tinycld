@@ -84,6 +84,23 @@ diff <(lane 3) <(awk -F'|' '/^## Modules/{on=1} /^## Files of/{on=0} on && $5=="
 diff <(lane 4) <(awk -F'|' '/^## Core collections by area/{on=1} on && ($5==" no "||$5==" open "){print $3}' docs/v1/schema-inventory.md | tr -d ' `' | sort)
 ```
 
+## Error reports of the app
+
+The app sends its errors to the Sentry service of the operator, and to no other place. With no DSN it sends nothing, and the browser does not load the library. The operator sets three values:
+
+| Setting | Value |
+|---|---|
+| `FERROBASE_PKG_CORE_SENTRY_DSN` | The DSN of the project. Each visitor can read it |
+| `FERROBASE_PKG_CORE_ENVIRONMENT` | The name of the environment in the reports. The default is `production` |
+| `FERROBASE_HTTP_CSP` | `{"connect-src":["https://<host of the DSN>"]}`. Without it, the policy of the page refuses each report |
+
+- The app reads the first two from `GET /api/core/public-config` after the first paint. It keeps at most 100 log records until then.
+- The native app sends nothing until G39 is in the pin. It keeps its last 100 log records in memory.
+- A development build sends nothing.
+- `packages/core/lib/sentry-scrub.ts` removes tokens, cookies, `Authorization` headers, signatures of file addresses and private fields before a report goes out.
+- Ferrobase does not serve source maps, so the stack of a web report has the names of the build.
+- The errors of the server go to Sentry through Ferrobase, with settings of its own.
+
 ## Open before the switch: security checks
 
 `security.yml` checked the old stack and is not on `v1`. The CI of `v1` has one of its checks, `pnpm audit`. These are open:

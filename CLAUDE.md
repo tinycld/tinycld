@@ -2,7 +2,7 @@
 
 TinyCld is an app of the Ferrobase server framework, with core and a set of feature packages. It runs on web, iOS and Android. This file is for all work on the branch `v1`, in this repo and in each feature clone below `packages/`. Start each session in the root of this repo.
 
-**Not built yet (2026-12-22):** the public pages (`app/p/`); the help viewer (`openHelp`, `HelpIcon`); the settings screens of core; the error reports; `file-viewer/` and `reports/` of core; `@tinycld/core/e2e-helpers`; registries between packages (G5, G32, G35); imports of core and of peers from a feature (G25); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
+**Not built yet (2026-12-22):** the public pages (`app/p/`); the help viewer (`openHelp`, `HelpIcon`); the settings screens of core; the error reports of the native app (G39); `file-viewer/` and `reports/` of core; `@tinycld/core/e2e-helpers`; registries between packages (G5, G32, G35); imports of core and of peers from a feature (G25); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
 
 A lane that changes a rule, a command or a path changes this file in the same PR. A lane that finds a new kind of change writes the recipe in `CONVERSION.md`.
 
@@ -237,7 +237,9 @@ Before you make a component, look in the kit. See [UI kit](CONTRIBUTING.md#ui-ki
 
 ### Client log
 
-Use `log` from `@tinycld/core/lib/logger`, never `console`. The first argument is a short fixed name with dots, because the error reports group on it: `log.error('mail.send', err, { messageId })`. `log.error` takes the error itself, so the report has the stack.
+Use `log` from `@tinycld/core/lib/logger`, never `console`. The first argument is a short fixed name with dots, because the error reports group on it: `log.error('mail.send', err, { messageId })`. `log.error` takes the error itself, so the report has the stack. Each call is a breadcrumb of the later reports, and `log.warn` and `log.error` are also reports. The scrub (`packages/core/lib/sentry-scrub.ts`) removes tokens and private fields, but do not rely on it: give ids, not contents.
+
+Each route file exports the error boundary, and `pnpm run check` fails without it: `export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'`.
 
 ## In-app help
 

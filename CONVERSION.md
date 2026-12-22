@@ -280,6 +280,8 @@ import { useUrl } from '@tinycld/core/lib/use-url'
 import { Archive, Inbox } from 'lucide-react-native'
 import { type Href, router } from 'one'
 
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
+
 function WidgetsSidebar() {
     const { pathname } = useUrl()
     const home = packageHref('widgets')
@@ -311,6 +313,7 @@ export default function WidgetsLayout() {
 }
 ```
 
+- **Each file in `routes/` has the line with `ErrorBoundary`,** also a page. When a page throws, the user then sees the error in the place of the page, with a button for another try, and the log gets it. Without the line, One shows a view of its own and nothing reports the error. `scripts/route-files.test.mjs` finds a file with no line.
 - On a phone, the sidebar is a drawer. Open it with `setDrawerOpen(true)` of `useWorkspaceStore`. A press on a `SidebarItem` closes it.
 - Each user sees each settings screen of a package. The old app showed the screens of the organization only to an owner or an admin. A screen that writes `settings` must read the role with `useCurrentRole` of `lib/use-current-role` and show a text to the others. The rules of the collection protect the data.
 - The provider, the event source and the setup step of the old manifest wait for G32.
@@ -431,7 +434,105 @@ No recipe yet. The first lane that needs it writes it.
 
 ## Go route to route or RPC
 
-No recipe yet. Task 18 of the base lane writes it.
+Example: `packages/core/server/shell/public-config.ts`, with its test `packages/core/server/public-config.test.ts`.
+
+**Do you need one?** Take the first that is enough: a rule in the schema and a normal write of the client, then a hook, then a function (`rpc.define`), then a route.
+
+- **A function** is for our own client. The answer comes after the changes of the call are in the live queries, so the screen needs no reload of its data.
+- **A route** is for a caller that is not our client, a page with no user, a file, a body that streams, or an answer larger than 1 MiB.
+
+`packages/widgets/server/index.ts`:
+
+```ts
+import './routes'
+import './rpc'
+```
+
+`packages/widgets/server/routes.ts`:
+
+```ts
+import { routes } from 'ferrobase:server'
+
+const notFound = () => new Response('Not found', { status: 404 })
+
+// GET /api/widgets/orders/<id>/export, for each user whom the read rule lets see the order
+routes.get('/orders/:id/export', async (_request, ctx) => {
+    const order = await ctx.db.get('widgets/orders', ctx.params.id ?? '')
+    if (order === null) return notFound()
+    return new Response(`${order.title},${order.due}\n`, {
+        headers: { 'content-type': 'text/csv' },
+    })
+})
+
+// GET /api/widgets/orders/<id>/status, for a visitor with no user
+routes.get(
+    '/orders/:id/status',
+    async (_request, ctx) => {
+        // No user, so the rules cannot apply. The visitor must know the id, and gets the status and nothing else.
+        const order = await ctx.admin.db.get('widgets/orders', ctx.params.id ?? '')
+        if (order === null) return notFound()
+        return Response.json({ status: order.status })
+    },
+    { public: true }
+)
+```
+
+`packages/widgets/server/rpc.ts`:
+
+```ts
+import { reject, rpc } from 'ferrobase:server'
+import { z } from 'zod'
+
+const closeOrderArgs = z.object({ id: z.string() })
+
+export const closeOrder = rpc.define('widgets.closeOrder', async (args: { id: string }, ctx) => {
+    const { success, data } = closeOrderArgs.safeParse(args)
+    if (!success) throw reject('bad_arguments', 'This order cannot be closed.')
+    const order = await ctx.db.get('widgets/orders', data.id)
+    if (order?.status === 'closed') {
+        throw reject('already_closed', 'This order is closed already.', { field: 'status' })
+    }
+    // The update rule of the collection refuses a user who is not the author
+    await ctx.db.update('widgets/orders', data.id, { status: 'closed', sent_at: Date.now() })
+    return { closed: data.id }
+})
+```
+
+`packages/widgets/hooks/useCloseOrder.ts`:
+
+```ts
+import { useFerrobase } from '@ferrobase/client/react'
+import { useMutation } from '@tinycld/core/lib/mutations'
+
+export function useCloseOrder() {
+    const { connection } = useFerrobase()
+    return useMutation({
+        mutationFn: (id: string) => connection.call('widgets.closeOrder', { id }),
+    })
+}
+```
+
+| Old | New |
+|---|---|
+| The registration of `GET /api/widgets/orders/{id}/export` | `routes.get('/orders/:id/export', …)`. The path starts after `/api/widgets`. A package has no route at another path |
+| `apis.RequireAuth()` | Nothing: a route takes only a signed-in user |
+| No `RequireAuth` | `{ public: true }`. `ctx.user` can then be null |
+| `e.Auth` | `ctx.user`: `id` and `role` |
+| `e.Request.PathValue("id")` | `ctx.params.id` |
+| `e.App.FindRecordById(…)`, then a check of the owner or the role by hand | `ctx.db.get(…)`. It gives null for a row that the user cannot read |
+| `e.App.Save(record)` after such a check | `ctx.db.update(…)`. The rule refuses it |
+| `e.JSON(200, x)` | `Response.json(x)`, or the return value of the function |
+| `apis.NewBadRequestError("…")` | `throw reject('<code>', '<text for the user>', { field })` |
+| An environment variable, or a row of `settings` for a value of the operator | `config` of `manifest.ts`, read with `config.get('<name>')`. A secret goes in `secrets` |
+
+- **A route with a user uses `ctx.db`. A public route uses `ctx.admin.db`,** because it has no user. A comment says what protects the data.
+- **Write a rule in place of a check by hand.** When the old route checks the owner, the role or the membership, move the check to `rules` of the collection. Then the route, the function and the client all have it.
+- The answer of a public route names each field. Never copy a row, a `settings` value or the whole `config` into it: a field that a later version adds would then be public. Test it: add a setting, and expect the same answer.
+- A public route is open to each visitor of the web. Make it hard to guess what it takes: an id shows its time of creation, so it is no secret. For private data, use a link with a signed token (`tokens`).
+- Check the arguments of a function, and the body of a route, with zod.
+- Errors that the client gets: `rejected` with your code as `reason`, or the code of the server, such as `rule_denied` and `not_found`. Each other `throw` is `server_error` with no detail.
+- The client never sends a call again. After `unknown_outcome`, nobody knows if the function ran.
+- The server part of this example ran on a test server, and all of it compiles.
 
 ## Cron to job
 
@@ -990,6 +1091,8 @@ The import texts `@tinycld/core/ui/*` and `@tinycld/core/components/*` are the s
 | `type: 'number'` | `int()` or `real()` |
 | `new Date().toISOString()` as a value | `Date.now()` |
 | `''` as an empty date | `null` |
+| `formatDate(row.updated)` and the others of `lib/format-utils`, with a text | The same functions, with the number or null of a `date` field. For a `YYYY-MM-DD` text, use `fromDateString` of `lib/dates` |
+| `formatTimeAgo(iso, new Date())` | `formatTimeAgo(row.sent_at, Date.now())`. The second value can be left out |
 
 - A date is a number: milliseconds since 1970 UTC. For a day with no time, use a `text` field with `YYYY-MM-DD`.
 - An empty optional field is null, not `''` or `0`.
@@ -1021,6 +1124,10 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Clean-up of the push registration at a sign-out | Lane 1e |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
 | The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It already shows only to an owner or an admin (`isAdmin`): keep that check, and use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |
+| The total storage limit (old `core` / `org_storage_limit_bytes`) is a server setting that the operator sets, not a row of `settings` (owner decision). A `settings` row has no delete (owner decision). | Lane 1f, with `quota` |
+| The public key for Web Push. The old app read it from the build (`vapidPublicKey` of the core config), and `lib/core-config` has it no more. Lane 1e gives it to the client | Lane 1e |
+| The first render of One removes `<meta name="ferrobase-build">` from the page. The client of Ferrobase reads it later, at the connect, and then sends no build to the server. `lib/sentry-library.ts` reads it when it loads. Check that an open page loads again after a new version of the server, and give the build in `lib/client-build.ts` if not | Before the switch |
+| `lib/symbolicate-stack`, `lib/use-chunk-load-recovery`, `app/crash-test.tsx` and `tests/e2e/sourcemaps.spec.ts` in `legacy/` have no use: Ferrobase serves no source maps, and One loads the page again when a file of the app is gone. Delete them | Decided by the owner |
 | `hooks/useAutoVersions.ts` of `drive` writes `auto_versions_default` in `settings`. It is a value of the organization too: the same control | `drive` lane |
 | The helper that makes an image smaller (`legacy/core/lib/downscale-image.web.ts`) gives a `blob:` address on web. It must give the `Blob`, and `avatar-upload.ts` makes a `File` from it. The section of the organization branding (lane 1g) uses the result | Lane 1a, with the avatar section |
 | The security checks of the old stack | Before the switch. See "Open before the switch" in `docs/v1/README.md` |
