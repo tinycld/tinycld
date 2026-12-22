@@ -62,14 +62,27 @@ test('a second read of the first link does not bring back a token that was used'
 test.each([
     ['tinycld://a/accept-invite', null],
     ['tinycld:///a/accept-invite', null],
-    // The app refuses plain http to another machine, also from a link
-    ['tinycld://a/accept-invite?server=http%3A%2F%2Fevil.example.com', null],
     ['tinycld://a/accept-invite?server=http%3A%2F%2F127.0.0.1%3A4200', 'http://127.0.0.1:4200'],
     ['HTTPS://Cloud.Example.com:8443/a/accept-invite/', 'https://cloud.example.com:8443'],
 ])('the server of the link %s', async (url, server) => {
     const { Linking, keptLink } = await startApp(`${url}#token=${TOKEN}`)
     expect(await Linking.getInitialURL()).toBe(url)
-    expect(keptLink('/a/accept-invite')).toMatchObject({ token: TOKEN, server })
+    expect(keptLink('/a/accept-invite')).toEqual({ page: '/a/accept-invite', token: TOKEN, server })
+})
+
+// Without the refusal, the link would open on the current server, which would then get the password
+test.each([
+    ['tinycld://a/accept-invite?server=http%3A%2F%2Fevil.example.com', 'needs https'],
+    ['tinycld://a/accept-invite?server=http%3A%2F%2F192.168.1.5', 'needs https'],
+    ['tinycld://a/accept-invite?server=', 'not a server address'],
+    ['http://evil.example.com/a/accept-invite', 'needs https'],
+])('the link %s names a server that the app refuses', async (url, reason) => {
+    const { Linking, keptLink } = await startApp(`${url}#token=${TOKEN}`)
+    expect(await Linking.getInitialURL()).toBe(url)
+    expect(keptLink('/a/accept-invite')).toMatchObject({
+        server: null,
+        refusal: expect.stringContaining(reason),
+    })
 })
 
 test.each([

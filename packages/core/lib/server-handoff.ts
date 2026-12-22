@@ -1,5 +1,6 @@
+import { isLastLink } from '@tinycld/core/lib/link-token'
 import { pageOrigin } from '@tinycld/core/lib/page-origin'
-import { probeServer } from '@tinycld/core/lib/server-address'
+import { getResolvedAddress, probeServer } from '@tinycld/core/lib/server-address'
 import { normalizeAddress, requireAddress, usableAddress } from '@tinycld/core/lib/server-origin'
 import {
     addServer,
@@ -50,16 +51,18 @@ export async function connectToServer(address: string): Promise<void> {
 }
 
 /**
- * Goes to the server that an app link names, which must answer as a TinyCld server. It rejects with a text for the user.
- * The user did not type the address, so it never takes the place of a saved server. The page of the link shows the name
- * of the server before the user types a password.
+ * Goes to the server that an app link names, after the user agreed to it (`useLinkServer`). The server must answer as a
+ * TinyCld server. It rejects with a text for the user. The user did not type the address, so it never takes the place of
+ * a saved server.
  */
-export async function openLinkServer(origin: string): Promise<void> {
+export async function openLinkServer(origin: string, linkNumber: number): Promise<void> {
     if (!hasSpaceFor(origin)) {
         throw new Error('Your list of servers is full. Remove a server, then open the link again.')
     }
+    const before = getResolvedAddress()
     await probeServer(origin)
-    setActiveServer(origin)
+    // The answer can take seconds. A second link, or another server that the user chose meanwhile, is the newer wish.
+    if (isLastLink(linkNumber) && getResolvedAddress() === before) setActiveServer(origin)
 }
 
 /**
