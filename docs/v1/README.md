@@ -15,7 +15,7 @@ Phase 0 documents. Paths are from the root of this repo.
 - `docs/v1/test-harness.md`: the test harness.
 - `docs/v1/feature-ci.yml`: the CI workflow that a feature repo copies.
 
-The conversion guide is `CONVERSION.md`.
+The conversion guide is `CONVERSION.md`. Its section "Open items" lists work that is decided but not done. The section "Next pin raise" of `FERROBASE-GAPS.md` lists the work for the next version of Ferrobase.
 
 ## Lanes of phase 1
 
@@ -24,7 +24,7 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 - Each Go module with the outcome `ts` (`core-go-triage.md`) and each core collection that does not go away (`schema-inventory.md`, "no" and "open") is in exactly one lane.
 - **Files of `coreserver`** are the files that become TS. They are not modules, so they are not in the count.
 - **Areas** are the target areas of `core-import-map.md`.
-- **Gaps** are rows of `FERROBASE-GAPS.md`. A lane starts before its gaps close, and leaves the part that waits to the end. All the lanes needed G1, which is merged. G3 is also merged, at `5307f550`: a lane that names it does not wait. The specs of 1b, 1c, 1f and 1g that use a stub package also need G25, and G33 when the stub has a screen. "Interim in Plan 1" means that the base lane does not wait: it has an interim, and changes it when the gap closes. G2 and G12 wait only for package lanes. No lane waits for G4 and G24 (not needed) and for G29 (a script replaces it).
+- **Gaps** are rows of `FERROBASE-GAPS.md`. A lane starts before its gaps close, and leaves the part that waits to the end. All the lanes needed G1, which is merged. G3 is also merged, at `5307f550`, and the pin has it: a lane that names it does not wait. The specs of 1b, 1c, 1f and 1g that use a stub package also need G25, and G33 when the stub has a screen. "Interim in Plan 1" means that the base lane does not wait: it has an interim, and changes it when the gap closes. G2 and G12 wait only for package lanes. No lane waits for G4 and G24 (not needed) and for G29 (a script replaces it).
 
 | Lane | Modules | Collections | Areas | Files of `coreserver` | Gaps |
 |---|---|---|---|---|---|
@@ -48,6 +48,10 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 | G46: `secureStorage` takes the platform | `9b9b8aae` | `token-storage.native.ts` gives `Platform.OS`, and the patch of `react-native-keychain` is gone |
 
 `confirmMfaEnrol` also gives the recovery codes when the device cannot save the sign-in (`08e87114`). The app shows them, and asks the user to sign in again.
+
+**Merged in Ferrobase, but not in the pin:** G39 (`7bbb5c6f`), G48 (`9bc76e8a`), G54 (`edffd40e`) and G55 (`d3df5485`). The PR that raises the pin does the work in "Next pin raise" of `FERROBASE-GAPS.md`.
+
+**Drag and drop does not work on the web until G52 is in the pin.** Native works. See `native-trial.md`, "Drag and drop on the web".
 
 **Open until G9 merges:** the sign-in form accepts an email only. The PR that raises the pin to the commit with G9 closes this item:
 
