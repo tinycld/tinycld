@@ -22,18 +22,18 @@ The base lane (Plan 1) goes first: `~/code/tinycld/docs/superpowers/plans/2026-1
 - Each Go module with the outcome `ts` (`core-go-triage.md`) and each core collection that does not go away (`schema-inventory.md`, "no" and "open") is in exactly one lane.
 - **Files of `coreserver`** are the files that become TS. They are not modules, so they are not in the count.
 - **Areas** are the target areas of `core-import-map.md`.
-- **Gaps** are rows of `FERROBASE-GAPS.md`. A lane starts before its gaps close, and leaves the part that waits to the end. All the lanes need G1. The specs of 1b, 1c, 1f and 1g that use a stub package also need G25, and G33 when the stub has a screen.
+- **Gaps** are rows of `FERROBASE-GAPS.md`. A lane starts before its gaps close, and leaves the part that waits to the end. All the lanes need G1. The specs of 1b, 1c, 1f and 1g that use a stub package also need G25, and G33 when the stub has a screen. "Interim in Plan 1" means that the base lane does not wait: it has an interim, and changes it when the gap closes. G2 and G12 wait only for package lanes. No lane waits for G4 and G24 (not needed) and for G29 (a script replaces it).
 
 | Lane | Modules | Collections | Areas | Files of `coreserver` | Gaps |
 |---|---|---|---|---|---|
-| Base | `approutes`, `emoji`, `pb_migrations` | `settings`, `user_preferences`, `users` | `ui`, `data`, `shell` (the frame, sign-in, navigation), `lib`, `testing`, the upload part of `files` | `static.go` (public config) | G1, G3, G9, G25, G33 |
-| 1a org | `audit`, `offboard`, `pkgaccess`, `usernames` | `audit_logs`, `demo_leads`, `label_assignments`, `labels`, `oauth_clients`, `oauth_grants`, `org_pkg_access`, `passkeys` | `org` (without the logo and the name of the organization) | `account_delete.go`, `admin_offboard.go`, `audit.go`, `demo.go`, `demo_lead.go`, `demo_start.go`, `users_guard.go` | G3, G5, G6, G7, G10, G17, G18, G19, G26, G27 |
-| 1b forms | `forms`, `webforms` | `form_publications`, `form_submission_files`, `form_submissions`, `forms` | `forms` | - | G5, G11, G19, G20, G32 |
-| 1c reports | `reports` | `report_shares`, `reports` | `reports` | - | G5, G13, G14, G27, G32 |
-| 1d automation | `automation`, `classifier`, `webhookin` | `automation_catalog`, `classifications`, `classifier_labels`, `classifier_usage`, `rule_runs`, `rules`, `webhook_deliveries` | `automation` | - | G5, G14 |
+| Base | `approutes`, `emoji`, `pb_migrations` | `settings`, `user_preferences`, `users` | `ui`, `data`, `shell` (the frame, sign-in, navigation), `lib`, `testing`, the upload part of `files`, and from `org` only `components/Avatar`, `components/AvatarStack`, `lib/avatar` and `lib/use-avatar-url` (Plan 1, Task 20) | `static.go` (public config) | G1, G3, G9, G25, G33. Interim in Plan 1: G20, G22, G23, G26, G27, G28, G36 |
+| 1a org | `audit`, `offboard`, `pkgaccess`, `usernames` | `audit_logs`, `demo_leads`, `label_assignments`, `labels`, `oauth_clients`, `oauth_grants`, `org_pkg_access`, `passkeys` | `org` (without the logo and the name of the organization, and without the four avatar paths of the base lane) | `account_delete.go`, `admin_offboard.go`, `audit.go`, `demo.go`, `demo_lead.go`, `demo_start.go`, `users_guard.go` | G3, G5, G6, G7, G10, G17, G18, G19, G26, G27, G35 |
+| 1b forms | `forms`, `webforms` | `form_publications`, `form_submission_files`, `form_submissions`, `forms` | `forms` | - | G5, G11, G19, G20, G25, G32, G33 |
+| 1c reports | `reports` | `report_shares`, `reports` | `reports` | - | G5, G13, G14, G25, G27, G32, G33, G35 |
+| 1d automation | `automation`, `classifier`, `webhookin` | `automation_catalog`, `classifications`, `classifier_labels`, `classifier_usage`, `rule_runs`, `rules`, `webhook_deliveries` | `automation` | - | G5, G14, G35 |
 | 1e notify and editor | `blankfile`, `html`, `htmldiff`, `markdown`, `notify`, `versionhooks` | `comment_mentions`, `notifications`, `push_subscriptions` | `notify`, `editor`, `comments` | - | G5, G8, G22, G32 |
-| 1f search and sharing | `addressbook`, `quota`, `search`, `sharelink`, `sharequota` | - | `search`, `sharing`, `files` (the viewer, download and print) | `seats_endpoint.go`, `storage_usage.go` | G5, G10, G19, G21, G31 (the limit part of `sharequota`), G32 |
-| 1g settings and help | `branding`, `pkgterms` | `autoupgrade_state`, `org_branding`, `pkg_terms`, `pkg_terms_decisions` | `help`, `shell` (the settings and setup screens), the logo and the name of the organization, and the commands of core for the command line | `cli_downloads.go`, `org_info.go`, `org_name.go`, `setup_wizard_state.go` | G15, G16, G27, G30, G32, G34 |
+| 1f search and sharing | `addressbook`, `quota`, `search`, `sharelink`, `sharequota` | - | `search`, `sharing`, `files` (the viewer, download and print) | `seats_endpoint.go`, `storage_usage.go` | G5, G10, G19, G21, G25, G31 (the limit part of `sharequota`), G32, G33, G35 |
+| 1g settings and help | `branding`, `pkgterms` | `autoupgrade_state`, `org_branding`, `pkg_terms`, `pkg_terms_decisions` | `help`, `shell` (the settings and setup screens), the logo and the name of the organization, and the commands of core for the command line | `cli_downloads.go`, `org_info.go`, `org_name.go`, `setup_wizard_state.go` | G15, G16, G25, G27, G30, G32, G33, G34 |
 
 Order inside the lanes:
 
@@ -49,6 +49,7 @@ Plan decisions. The design names seven lanes, and these parts had no lane:
 - **Plan decision:** `passkeys` go to 1a, not to the base lane. Reason: they wait for an open gap with no brief (G6), and sign-in works without them. The sign-in with a username or an email (G9) is in the base lane.
 - **Plan decision:** `labels` go to 1a. Reason: the import map puts their components in `org`. This lane also moves `ui/hooks` to `lib/labels/`.
 - **Plan decision:** no lane converts the Go CLI (`cli/`). Reason: its generic half moves to Ferrobase (G34, decided by the owner, 2026-12-21). After G34, a small task of 1g writes the feature commands of core in TypeScript and deletes `cli/`, because 1g has the CLI downloads. Each package lane writes its own commands. The Go CLI does not build on `v1`.
+- **Plan decision:** the four avatar paths of `org` go to the base lane. Reason: they read the extra fields of `users` (G3), which the base lane declares (Plan 1, Task 20).
 
 Check of the list (run in the root of this repo; each command prints nothing when the list is complete):
 

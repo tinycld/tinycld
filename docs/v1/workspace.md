@@ -56,7 +56,7 @@ pnpm exec tsc --noEmit
 ../ferrobase/ferrobase build --app . --out ../build
 ```
 
-This sequence was run with the Ferrobase example app in place of `tinycld`, and its `notes` package in place of `mail`. The two were local git repos with a `v1` branch. Exit 0 for each command, and `git status` was empty in both clones. It was not run with the real repos: they are not Ferrobase apps yet, and no `v1` branch is on their remotes.
+This sequence was run with the Ferrobase example app in place of `tinycld`, and its `notes` package in place of `mail`. The two were local git repos with a `v1` branch. Exit 0 for each command, and `git status` was empty in both clones. It was not run with the real repos: they are not Ferrobase apps yet.
 
 A lane that needs a peer of its feature clones that peer too. `ferrobase package check` gives `peer_missing` for a peer that is absent.
 
@@ -118,7 +118,7 @@ Stop the servers of the lane first, by process id. The loop was run two times. W
 ```sh
 git clone https://github.com/nathanstitt/ferrobase "$SRC"
 cd "$SRC" && git checkout --detach "$COMMIT"
-tools/build-hermesc.sh                  # only for a native bundle; a web build does not need it
+tools/build-hermesc.sh                  # always: the cache key is only the commit, so one entry serves web and native
 cargo build --release -p ferrobase
 # Then copy target/release/ferrobase and client/ to ~/.cache/tinycld-ferrobase/<commit>/
 ```
@@ -126,7 +126,7 @@ cargo build --release -p ferrobase
 | Topic | Fact |
 |---|---|
 | Toolchain | `rustup`. It installs the pinned Rust 1.100.1 (`rust-toolchain.toml`). The Hermes compiler also needs git, CMake, Ninja and a C++ compiler (`README.md:724`) |
-| Time | Three CI runs of Ferrobase, job `release`: 20 to 28 minutes on Linux x64, 12 to 20 on Linux arm64, 26 to 37 on macOS. That step builds two binaries and starts with a Rust cache, so it is only a guide. The Hermes compiler is 3 to 7 minutes more. No time is known for a build with no cache |
+| Time | Three CI runs of Ferrobase, job `release`: 20 to 28 minutes on Linux x64, 12 to 20 on Linux arm64, 26 to 37 on macOS. These runs had no Rust cache, so the times are for a cold build. That step builds two binaries; the product binary alone took about 7 to 22 minutes. The runs are at older commits, so this is only a guide. The Hermes compiler is 3 to 7 minutes more |
 | Developer machine | One build for each new pin. All lanes share the cache of the user |
 | CI | A job `ferrobase` runs the script, and `actions/cache` keeps the result with the key `ferrobase-<os>-<arch>-<commit>`. The other jobs need this job and restore that key. Give the job its own time limit of 60 minutes, as Ferrobase does |
 
@@ -194,7 +194,7 @@ More facts from the same proof:
 - The shell can import client files of a package: `app/index.tsx` with `@tinycld/base/ui/label` gave exit 0.
 - The copy in `node_modules` can import the schema of the package `base`: exit 0.
 
-**Decision: G25 is a Ferrobase addition, and the base lane needs it.** A package publishes client modules, and a package that has it as a required peer can import them. Then the UI of core stays in `packages/core/` and the import paths stay.
+**Decision: G25 is a Ferrobase addition. Task 21 of Plan 1 and all package lanes need it.** A package publishes client modules, and a package that has it as a peer imports them by the npm name (`@tinycld/core/...`). The import of an optional peer has the marker `?optional`, and it is safe when that package is not present (decided by the owner, 2026-12-21). Then the UI of core stays in `packages/core/` and the import paths stay.
 
 **The copy is the fallback, not the plan.** `dev` watches nothing under `node_modules` (`README.md:2170`), so a change of a core component would not show in the running app. The lane that edits core has the largest cost.
 
@@ -242,6 +242,6 @@ So a local package outside the app directory is accepted. It needs no gap row. I
 
 ## Work for other lanes
 
-- **Before the first lane:** push a `v1` branch to each repo. On 2026-12-21, `git ls-remote --heads origin v1` gave nothing for `tinycld` and the nine feature repos.
+- **Before the first lane:** nothing. The `v1` branch is on the remote of `tinycld` and of the nine feature repos (2026-12-21).
 - **Base lane:** `ferrobase-version.json`, `scripts/get-ferrobase.mjs`, `scripts/lane.mjs`, `.gitignore`, `pnpm-workspace.yaml`, the v1 workflows, and `CLAUDE.md`, the rules file of v1. The change of the `detached-dev` skill waits for the switch.
 - **Each package lane:** put `server/ferrobase-env.d.ts` and `server/ferrobase-fields.ts` in the `.gitignore` of the repo.

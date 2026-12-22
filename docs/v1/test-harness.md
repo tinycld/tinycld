@@ -24,7 +24,7 @@ This document lists each part of the test harness of today and gives its replace
 2. **Specs in one worker still share a database.** A spec that changes shared state gets a server of its own, or a reset to the snapshot (G27).
 3. **Fixtures come from seeds.** A row that the UI cannot make goes in the `seed.ts` of the package that owns it, for the environment `test` or for a named environment. This replaces the superuser writes.
 4. **Until G26 closes,** the base lane writes a small Playwright fixture on `startServer` of `@ferrobase/client/testing`. It stays in core, and G26 replaces it.
-5. **The helpers stay in `@tinycld/core/e2e-helpers`,** with the same names. So a ported spec keeps its imports. Playwright reads them through Node, not through the Ferrobase build, so G25 does not apply.
+5. **The helpers stay in `@tinycld/core/e2e-helpers`,** with the same names. So a ported spec keeps its imports of the helpers. One import changes in each spec: `test` and `expect` come from the harness (`@tinycld/core/e2e-helpers`; in core, `tests/e2e/harness/test.ts`), not from `@playwright/test`, because only a fixture can give the address of the server of a worker (Plan 1, Task 5). Playwright reads them through Node, not through the Ferrobase build, so G25 does not apply.
 
 ## How the uses were counted
 
@@ -77,7 +77,7 @@ rg -oP "(?<!function )(?<![\w.])<name>\(" <dirs> --glob '*.spec.ts' --no-filenam
 | `inviteFromSetup` | `core/e2e-setup-helpers.ts` | 0 | Keep, as above | - |
 | `setupDone` | `core/e2e-setup-helpers.ts` | 0; helpers only | Keep, as above | - |
 | `trackRealtimeClients` | `tests/e2e/realtime-release.ts` | 15 files, 31 calls | Remove. It works around the kept clients of the PocketBase fork. A Ferrobase client resumes with a session and a commit number (`README.md:2504`), and each worker has its own server | - |
-| `settleRealtimeReleases` | `tests/e2e/realtime-release.ts` | 1 file, 1 call | Remove, as above. The one spec, `realtime-release.spec.ts`, tests this helper and goes away with it (owner approval) | - |
+| `settleRealtimeReleases` | `tests/e2e/realtime-release.ts` | 1 file, 1 call | Remove, as above. The one spec, `realtime-release.spec.ts`, tests this helper and goes away with it (approved by the owner, 2026-12-21) | - |
 
 ## Exported constants and types
 
@@ -122,7 +122,7 @@ The paragraph "The one exception" of the workspace rules names these specs. On `
 | Sets the setup markers of a book back | `books/tests/e2e/books-settings.spec.ts` | 2 tests | A named seed environment with a book that is not set up. A new server for each test, or a reset | G27 |
 | Sets the terms state of a stub package back | `tests/e2e/package-terms-owner.spec.ts` | 1 spec | The seed of the stub package records the state. A new server for each test, or a reset | G27 |
 | Makes the wizard settings row and turns the stub off | `tests/e2e/package-terms-owner.spec.ts` | 1 test | A named seed environment of core with an owner who has not done the wizard | G27 |
-| Makes a comment with an old mark in the document | `text/tests/commentor-comments.spec.ts` | 1 test | None. `v1` starts with empty data, so no old comment exists. Propose to remove the test (owner approval) | - |
+| Makes a comment with an old mark in the document | `text/tests/commentor-comments.spec.ts` | 1 test | None. `v1` starts with empty data, so no old comment exists. Removed on `v1` (owner, 2026-12-21) | - |
 
 These specs also sign in as a superuser, but the paragraph does not name them. The package lane converts each one.
 
@@ -171,7 +171,7 @@ A linked fixture package is outside `packages/`, but it is inside the app, so it
 |---|---|---|---|---|
 | Job `checks`: lint, types, unit tests, core isolation | `.github/workflows/ci.yml` (tinycld) | Each PR and push | One script of core: `ferrobase types`, `package check`, `migrate check`, `tsc`, biome, `ferrobase build`, `playwright --list`, core isolation | G29 |
 | Job `go`: build and test of the server, core, the PocketBase fork and the CLI | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Remove the server parts. TS server code has vitest tests on `@ferrobase/client/testing`. The Go CLI does not build on `v1` and has no job, because its `go.mod` needs `core/server/backup/format`, which goes with `core/server/`. No lane converts it: Ferrobase gets a remote command line (G34), and the commands of core and of the packages are then TypeScript, with vitest server tests | G34 |
-| Job `e2e-plan`: selects the specs and the shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Keep `scripts/e2e-select.ts`, with the new directories | - |
+| Job `e2e-plan`: selects the specs and the shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Remove the job. Each PR runs all specs, in two shards with `--shard` (Plan 1, Task 7). `scripts/e2e-select.ts` goes to `legacy/`, and no job uses it | - |
 | Job `e2e`: assembly, stubs, bundle, server, Playwright shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Build one time, share the build as an artifact, then `test-server --prebuilt` in each shard | G26 |
 | Job `e2e-result`: one check with a fixed name | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Keep | - |
 | Job `check`: assembly, types, unit tests, Go build and tests | `mail/.github/workflows/ci.yml` | Each PR to `main` and push | The script of core for the package `mail`, and the vitest server tests. The Go steps go away with the Go code | G29 |

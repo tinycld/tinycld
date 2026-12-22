@@ -37,10 +37,10 @@ This document gives one outcome to each directory of `core/server/`.
 | `audit` | 476 | mail, drive, calendar, contacts, books | ts | org | Ferrobase has auth events but no audit log of records: `docs/specs/2026-12-14-js-3c-registries-listeners-design.md:100`. The diff, the redaction and the labels are TinyCld logic in `after` hooks |
 | `authfactor` | 236 | drive (tests), boards (tests) | removed | - | Built. App passwords: `README.md:91`. Second factor: `README.md:61`. Check for a protocol: `verify_basic`, `README.md:98` |
 | `authidentity` | 99 | mail | ferrobase | - | Not in Ferrobase: `docs/specs/2026-12-10-auth-1c-design.md:25` puts a resolver for sign-in names off. Gap G9. For IMAP and SMTP only, `docs/specs/2026-12-17-mail-package-design.md` section 19 maps an address (planned) |
-| `automation` | 4035 | mail, drive, calendar, boards, text, calc | ts | automation | The rule engine, the catalog and the actions are TinyCld logic. Schedules use `cron` and `jobs`. Needs G5 |
+| `automation` | 4035 | mail, drive, calendar, boards, text, calc | ts | automation | The rule engine, the catalog and the actions are TinyCld logic. Schedules use `cron` and `jobs`. Needs G5 and G35 |
 | `autoupgrade` | 133 | - | ferrobase | - | Ferrobase upgrades a package only on a command: `README.md:1323`. Gap G15. The screen for the choice of the owner stays in `org` |
 | `background` | 245 | mail, drive, calendar, boards, books | removed | - | Built. Jobs with retries, and `after` hooks: `README.md:4342` and `README.md:4282` |
-| `backup` | 5751 | - | removed | - | Built. Sets, schedule, local and S3 targets, restore: `README.md:3699`. Left: the Proxmox target (`backup/pbs`), see "For the owner"; the screens need G16 |
+| `backup` | 5751 | - | removed | - | Built. Sets, schedule, local and S3 targets, restore: `README.md:3699`. Left: the Proxmox target (`backup/pbs`), which is G30; the screens need G16 |
 | `blankfile` | 89 | text, calc | ts | editor | The choice of a skeleton file for each MIME type is TinyCld logic. `files.put` does not work in a `before` hook (`README.md:3252`), so this is an `after` hook or a job. Needs G5 |
 | `branding` | 116 | books | ts | org | The name, the logo and the color of the organization are TinyCld data |
 | `caldav` | 2500 | calendar | removed | - | Planned (dav-3 and dav-5): `docs/specs/2026-12-17-dav-package-design.md` section 14 and `docs/specs/2026-12-17-dav-package-design.md:784`. At this commit `dav` serves files only: `README.md:1849`. Left: the field map, in `calendar` |
@@ -70,9 +70,9 @@ This document gives one outcome to each directory of `core/server/`.
 | `installjob` | 293 | - | removed | - | Built. One operation at a time (`operation_running`) and a record of each one: `README.md:1224` |
 | `listeners` | 454 | mail | removed | - | Built. `listeners.bind` and `ferrobase-listen`: `README.md:1654` and `README.md:3984` |
 | `logging` | 709 | mail, drive, calendar, boards, books, text | removed | - | Built. Log to stderr, a log database and Sentry: `README.md:3620` and `README.md:3670` |
-| `maildomains` | 699 | mail | removed | - | Planned (mail-4 and mail-5). Domains, records, checks, and the domain calls of Postmark: `docs/specs/2026-12-17-mail-package-design.md` sections 20 and 16.6 |
+| `maildomains` | 699 | mail | removed | - | Planned (mail-4 and mail-5). Domains, records, checks, and the domain calls of Postmark: `docs/specs/2026-12-17-mail-package-design.md` sections 20 and 16.6. The operator part (the seam for the domain calls) is G31 |
 | `mailer` | 1268 | mail, drive, books | removed | - | Built. SMTP, templates and a capture mode: `README.md:3271`. Left: attachments, Cc and a sender name, which `mail.send` refuses (`README.md:3389`): gap G14 |
-| `mailhost` | 104 | mail | removed | - | Planned (mail-2). The setting `pkg.mail.hostname`: `docs/specs/2026-12-17-mail-package-design.md` section 27 |
+| `mailhost` | 104 | mail | removed | - | Planned (mail-2). The setting `pkg.mailproto.hostname`: `docs/specs/2026-12-17-mail-package-design.md` section 27, which still has the name `pkg.mail.hostname` from before the rename (G2) |
 | `mailproto` | 1869 | mail | removed | - | The listen layer is built (mail-1a): `docs/specs/2026-12-17-mail-package-design.md` sections 8.1 and 34. SMTP and IMAP are planned (mail-3, mail-6, mail-7): `docs/specs/2026-12-17-mail-package-design.md` sections 12, 17 and 18 |
 | `markdown` | 1243 | boards | ts | editor | The map of ProseMirror to Markdown is app code: `docs/specs/2026-12-17-sync-2d-design.md` section 18.4. The text must stay equal byte for byte |
 | `maskedviews` | 216 | - | removed | - | Built. A field with a read rule reads as null where it is hidden, also in a filter: `README.md:2735`. Ferrobase has no view collections, so there is no view to refuse |
@@ -81,8 +81,8 @@ This document gives one outcome to each directory of `core/server/`.
 | `nativeauth` | 274 | - | ferrobase | - | The browser hand-over exists for providers only. It is necessary for passkeys on native. Gap G6 (`docs/specs/2026-12-10-auth-1c-design.md:27`) |
 | `notify` | 577 | mail, drive, calendar, boards | ts | notify | The choice of a channel, mute, mentions and the notification rows are TinyCld logic. The send uses `push.send` and `mail.send` |
 | `oauth` | 2972 | mail, drive, calendar, contacts, boards, books, text, calc | ferrobase | - | The OAuth-provider role is "Later": `docs/specs/2026-12-10-auth-1c-design.md:28` and `docs/specs/2026-11-30-ferrobase-design.md:170`. Gap G7. Left for TS in `org`: the consent screen, the scope labels and the CLI client |
-| `offboard` | 530 | mail, drive, calendar, boards, books, text, calc | ts | org | Ferrobase has no successor for the rows of a user: `docs/specs/2026-12-14-js-3c-registries-listeners-design.md:99`. Needs G5, with an entry that runs in a write transaction |
-| `outboundstats` | 131 | mail | removed | - | Planned (mail-4). The send log and the `deliveries` rows hold the counts: `docs/specs/2026-12-17-mail-package-design.md` sections 9.3 and 16.9. See "For the owner" |
+| `offboard` | 530 | mail, drive, calendar, boards, books, text, calc | ts | org | Ferrobase has no successor for the rows of a user: `docs/specs/2026-12-14-js-3c-registries-listeners-design.md:99`. Needs G5, with an entry that runs in a write transaction, and G35 |
+| `outboundstats` | 131 | mail | removed | - | Planned (mail-4). The send log and the `deliveries` rows hold the counts: `docs/specs/2026-12-17-mail-package-design.md` sections 9.3 and 16.9. The operator part is G31 |
 | `passkey` | 706 | - | ferrobase | - | Passkeys are "Later": `docs/specs/2026-12-10-auth-1c-design.md:27` and `docs/specs/2026-11-30-ferrobase-design.md:170`. Gap G6 |
 | `payloadgen` | 498 | - | removed | - | Built. `ferrobase types` writes typed calls from `server/rpc.ts`: `README.md:1106` |
 | `pb_migrations` | 0 | - | ts | org | JS migrations, no Go. The tables are TinyCld tables. Each area gets its collections in `schema.ts`; most rows (users, roles, invites, audit) are in `org`. Ferrobase writes the SQL migrations: `README.md:1022` |
@@ -93,19 +93,19 @@ This document gives one outcome to each directory of `core/server/`.
 | `previewqueue` | 67 | drive, text, calc | removed | - | Built. A job carries the data to the later step: `README.md:4342`. Module state is empty at each call on a shared thread, so a queue in memory does not work: `README.md:4517` |
 | `procgroup` | 219 | - | removed | - | Built. No server child processes: an operation swaps the code in the process (`README.md:1233`). The converter has its own worker control: `README.md:3601` |
 | `push` | 163 | - | ferrobase | - | The module sends Web Push to browsers. Ferrobase sends to APNs and FCM only: `README.md:3407`. Gap G8 |
-| `quota` | 859 | mail, drive, books | ts | org | Ferrobase has no quota: `docs/specs/2026-12-14-js-3c-registries-listeners-design.md:98`. Needs G5, with an entry that runs in a write transaction |
+| `quota` | 859 | mail, drive, books | ts | org | Ferrobase has no quota: `docs/specs/2026-12-14-js-3c-registries-listeners-design.md:98`. Needs G5, with an entry that runs in a write transaction, and G35 |
 | `ratelimit` | 167 | drive, boards, books | removed | - | Built in part. All routes share one fixed limit, 3,000 requests in 5 minutes for each address: `client/README.md:195`. Left: core's limiter takes a chosen limit for each endpoint. Each such limit, for a key (a link, an email, a user) or for an address, is a counter in `kv`: `client/README.md:244`. A limit for an address also needs the client address in a route, which `RouteContext` does not have (`client/src/server.d.ts:341`): gap G19. The header `X-Forwarded-For` reaches a route unchecked, so a client can write a false address in it |
 | `readonly` | 522 | mail, drive, calendar, boards, books | removed | - | Built. In an operation the writer holds the client writes: `README.md:1240`. For an org of a shard: `README.md:4715` |
 | `realtime` | 4547 | drive, boards, text, calc | removed | - | Planned (2d-3). Rooms, awareness, access, checkpoints and share visitors: `docs/specs/2026-12-17-sync-2d-design.md` sections 11, 12 and 14. Not built at this commit (`docs/specs/2026-12-17-sync-2d-design.md` section 22.3) |
 | `render` | 692 | books, text, calc | ferrobase | - | Server code has no HTML sanitizer. The Rust `mail` package plans `ammonia` for its own use (`docs/specs/2026-12-17-mail-package-design.md` section 10.5). Gap G12. Left: the allow lists, in `text` and `calc` |
-| `reports` | 27126 | books | ts | reports | The report engine is TinyCld logic. Heavy work is in SQL. Needs G5 and G13 |
+| `reports` | 27126 | books | ts | reports | The report engine is TinyCld logic. Heavy work is in SQL. Needs G5, G13 and G35 |
 | `rlstest` | 1447 | mail (tests), drive (tests), calendar (tests), contacts (tests), boards (tests), books (tests), text (tests), calc (tests) | removed | - | Built. `startServer` runs the shipped schema and rules, and `signIn` gives a user of each role: `client/README.md:303` |
 | `safehttp` | 166 | - | removed | - | Built. `fetch` refuses private addresses: `README.md:4336`. `redirect: "manual"` stops redirects: `crates/ferrobase-js/src/fetch.rs:183` |
-| `search` | 659 | mail, drive, calendar, contacts, boards, books | ts | search | One query over all packages, with one score. TinyCld logic. Needs G5 |
-| `sendercontainment` | 180 | mail | removed | - | Planned (mail-4). The containment task: `docs/specs/2026-12-17-mail-package-design.md` section 16.9. See "For the owner" |
-| `sendquota` | 119 | mail | removed | - | Planned (mail-4). A day limit for the deployment, and hour and day limits for a user: `docs/specs/2026-12-17-mail-package-design.md` section 16.9. Left: an hour limit for the deployment, see "For the owner" |
+| `search` | 659 | mail, drive, calendar, contacts, boards, books | ts | search | One query over all packages, with one score. TinyCld logic. Needs G5 and G35 |
+| `sendercontainment` | 180 | mail | removed | - | Planned (mail-4). The containment task: `docs/specs/2026-12-17-mail-package-design.md` section 16.9. The operator part is G31 |
+| `sendquota` | 119 | mail | removed | - | Planned (mail-4). A day limit for the deployment, and hour and day limits for a user: `docs/specs/2026-12-17-mail-package-design.md` section 16.9. The operator part is G31, with the hour limit for the deployment |
 | `sharelink` | 389 | drive, text, calc | ts | sharing | The link rows and the names of visitors are TinyCld logic. Sessions use `tokens.sign` (`client/README.md:202`), and rooms use `yjs.shareToken` (planned, `docs/specs/2026-12-17-sync-2d-design.md` section 14.5) |
-| `sharequota` | 229 | drive, boards | ts | sharing | The download limit of a share link is TinyCld logic. The count is in the route that serves the file |
+| `sharequota` | 229 | drive, boards | ts | sharing | The download limit of a share link is TinyCld logic. The count is in the route that serves the file. The operator part is G31 |
 | `shutdown` | 175 | - | removed | - | Built. `serve` stops in a fixed order: `README.md:4613`. A job that a stop cuts runs again: `README.md:4363` |
 | `supervise` | 2612 | - | removed | - | Built: an operation swaps the code with no restart (`README.md:1233`). Planned: a new binary with no refused connection (`docs/specs/2026-11-30-ferrobase-design.md:514`) |
 | `syscfg` | 179 | mail | removed | - | Built. Each setting has one key and an order of sources, and secrets are sealed: `README.md:113`. A screen for them needs G16 |
@@ -128,7 +128,7 @@ The module has 93 Go files without tests. All of these files go to the area `org
 | `account_delete.go` | 212 | A user deletes or disables the own account, after the user types the own email. An omitted plan keeps the content. Ferrobase has the enable (R43), but no route for the own account. The disable needs G18 |
 | `admin_offboard.go` | 83 | An admin removes another user, with a plan for the content. It refuses the own account |
 | `audit.go` | 52 | The list of core collections in the audit log, with labels and redacted fields |
-| `cli_downloads.go` | 102 | The list of CLI programs and their download links. The programs can be files of `public/` (`README.md:684`). Not decided: the design does not name the CLI |
+| `cli_downloads.go` | 102 | The list of CLI programs and their download links. The programs can be files of `public/` (`README.md:684`). Lane 1g, after G34 |
 | `demo.go` | 28 | `IsDemoUser`, the demo guard (below) |
 | `demo_lead.go` | 86 | `POST /api/demo/lead`, a public route. It stores the email, the reason, the source, the user agent and the address of a visitor in `demo_leads`. The address needs G19 |
 | `demo_start.go` | 122 | `POST /api/demo/start`, a public route. It finds or makes the one demo user and gives a session with no password. Needs G10 |
@@ -145,7 +145,7 @@ Two more files are TS in part:
   - Only a manager changes the demo flag, and the audit log records each change. The design puts `is_demo` into `metadata`. If a user can write the own `metadata`, a demo user can remove the flag. Thus the flag needs a field of its own, or `metadata` needs a write rule for managers only.
   - An owner or admin changes the username of another user, and only an owner changes that of an owner. In Ferrobase no operation changes a username (`crates/ferrobase-auth/src/ops.rs:747`): gap G17.
   - The prefix `deleted-` is reserved for removed accounts that keep their row. It is necessary only if offboarding keeps the row.
-  - The temporary password that an admin sets is gap G4.
+  - The temporary password that an admin sets goes: links only (G4, not needed).
 - **`static.go` (448 lines).** `publicConfigScript` gives the web client the Sentry DSN and the public key for Web Push. The client needs another source for them, such as a public route. The key is part of G8.
 
 **The demo guard.** A demo account must send nothing to the outside. These places check it today:
@@ -164,9 +164,9 @@ The other files are `removed`. `boot_notices.go`, `unrestored.go` and the `autou
 
 ## Limits of Ferrobase that shape the TS rows
 
-1. **A package cannot import the server code of another package** (`README.md:4140`). A feature cannot call a server function of `core`. Shared code goes into an npm module that does not import `ferrobase:server`. The caller gives it `db`, `hooks` and the other functions as arguments.
-2. **A JS package cannot declare a registry** (`docs/specs/2026-12-14-packages-4-design.md:593`). Thus the Go registries of core have no direct replacement. This is gap G5, and 9 `ts` rows need it.
-3. **A package can address only its own collections, the core collections and those of its peers** (`README.md:4141`). `core` cannot name a feature as a peer. Thus `core` cannot read, hook or join the collections of a feature. `reports`, `quota`, `offboard`, `search` and `automation` do this today. G5 includes this access.
+1. **A package cannot import the server code of another package** (`README.md:4140`). A feature cannot call a server function of `core`. Shared code goes into an npm module that does not import `ferrobase:server`. The caller gives it `db`, `hooks` and the other functions as arguments. This is true at `9d72e487`. G5 and G25 change it (decided by the owner, 2026-12-21).
+2. **A JS package cannot declare a registry** (`docs/specs/2026-12-14-packages-4-design.md:593`). Thus the Go registries of core have no direct replacement. This is true at `9d72e487`. G5 and G25 change it, and 9 `ts` rows need G5.
+3. **A package can address only its own collections, the core collections and those of its peers** (`README.md:4141`). `core` cannot name a feature as a peer. Thus `core` cannot read, hook or join the collections of a feature. `reports`, `quota`, `offboard`, `search` and `automation` do this today. This access is gap G35. The brief of G5 does not cover it.
 4. **Module state is empty at each call on a shared thread** (`README.md:4517`). A cache or a counter in memory does not work there. Use `kv` or a table.
 
 ## Changes from the first pass of the design
@@ -194,7 +194,7 @@ The other files are `removed`. `boot_notices.go`, `unrestored.go` and the `autou
 
 These modules were not in the first pass: `approutes`, `appstate`, `background`, `cmd`, `coreserver`, `pb_migrations`.
 
-## For the owner
+## For the owner: questions, all answered below
 
 1. **`backup`:** TinyCld can write backups to a Proxmox Backup Server. Ferrobase has local and S3 targets only. Is the Proxmox target necessary in v1? If yes, it is one more gap.
 2. **`fts`:** TinyCld orders the results of a search by relevance. Ferrobase does not, by design: the rank tells about rows that the user cannot read. Is an order by a field sufficient?

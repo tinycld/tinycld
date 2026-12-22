@@ -22,7 +22,7 @@ Differences from `core-go-triage.md`:
 - `editor` there holds document maps and versions. Here it also holds the rich editor, the Yjs rooms (`lib/realtime`) and presence.
 - `settings` is in a lane of the design, but no document gives it a directory. Here the settings and setup screens are in `shell`.
 
-A target area is a proposal. The planners can move a path between areas. An import path does not show its area: for example, `lib/forms` goes to `forms`. The conversion must move or alias each path.
+A target area is a proposal. The planners can move a path between areas. An import path does not show its area: for example, `lib/forms` goes to `forms`. The client files keep their present paths, with a few exceptions (decided by the owner, 2026-12-21): see "Client files that move" in Plan 1.
 
 ## Import map
 

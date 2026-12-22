@@ -138,7 +138,9 @@ The name patterns of the sources do not find these two modules. A check of each 
 
 One 2.24.0 supplies its native modules itself. Ferrobase has no ports of them, and it patches One only for updates. Ferrobase also has no app scaffold yet (sub-project 7). The spec said that Ferrobase uses its own built-in ports. The spec is corrected to say this.
 
-### Decided (owner, 2026-12-21)
+### Decided (2026-12-21)
+
+Items 1 and 2 are decided by the plan (delegated by the owner). Item 3 is decided by the owner.
 
 1. **Libraries with no Expo stay app dependencies** of the core app project. Their versions are in the one version-pin file. None becomes a Ferrobase module. If a library fails in a Ferrobase bundle, it gets a gap row at that time.
 2. **G24 (the report of a failed update) is not needed for `v1`.** The update part of Ferrobase left it out on purpose, and the Sentry of the app reports start errors. Open it again if a failed update is invisible in practice.
