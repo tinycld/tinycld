@@ -326,12 +326,12 @@ The proof (2026-12-22, Ferrobase `4f345674`) used one probe file for each form: 
 
 ### The list of import texts
 
-`scripts/import-texts.txt` has each text that the features import from the areas `ui` and `shell` of core, for the files that are moved. It also has the new files of `shell` that the features need: `PageStack`, `PressableLink`, `PackageSidebar` and `lib/packages`. `scripts/prove-imports.mjs` builds a temporary route with all of them, because the build of the app reads only what a route imports. `pnpm run check` runs `tsc` and the web build, and the CI job `import-proof` also makes the iOS and the Android bundles.
+`scripts/import-texts.txt` has each text that the features import from the areas `ui`, `shell` and `lib` of core, for the files that are moved. `lib/load-env` is not in it, because it reads files with Node and no build of the app can hold it. It also has the new files of `shell` that the features need: `PageStack`, `PressableLink`, `PackageSidebar` and `lib/packages`. `scripts/prove-imports.mjs` builds a temporary route with all of them, because the build of the app reads only what a route imports. `pnpm run check` runs `tsc` and the web build, and the CI job `import-proof` also makes the iOS and the Android bundles.
 
 A lane that moves an area adds the texts of that area. To make the list again, set `REPOS` to the directory that holds the clones of the feature repos, and add the names of the areas that are moved to `AREAS`:
 
 ```bash
-REPOS=<directory> AREAS='ui|shell' SCRATCH=$(mktemp -d)
+REPOS=<directory> AREAS='ui|shell|lib' SCRATCH=$(mktemp -d)
 for r in mail drive calendar contacts boards books text calc google-takeout-import; do
     git -C "$REPOS/$r" grep -hoE "@tinycld/core/[A-Za-z0-9/_.-]+['\"]" origin/main -- '*.ts' '*.tsx'
 done | tr -d "'\"" | sort -u > "$SCRATCH/texts.txt"
