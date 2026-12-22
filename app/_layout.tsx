@@ -14,7 +14,7 @@ import { startErrorReports } from '@tinycld/core/lib/error-reports'
 import { isPublicPath } from '@tinycld/core/lib/org-routes'
 import { acceptServerHandoff } from '@tinycld/core/lib/server-handoff'
 import { ShortcutHelp } from '@tinycld/core/lib/shortcuts'
-import { useUrl } from '@tinycld/core/lib/use-url'
+import { urlFromState } from '@tinycld/core/lib/url-from-state'
 import { Navigator, Slot } from 'one'
 
 export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
@@ -47,7 +47,10 @@ export default function Layout() {
  * pages of the packages and the Not found page are outside that directory and need them too.
  */
 function Page() {
-    const { pathname } = useUrl()
+    // The state that `Slot` draws, and not `useUrl`: that one changes after the page, so the page of a "back" would show
+    // one time outside the gate, where the hooks for records throw
+    const { state } = Navigator.useContext()
+    const { pathname } = urlFromState(state)
     if (isPublicPath(pathname)) return <Slot />
     return (
         <AuthGate>
