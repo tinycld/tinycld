@@ -1,7 +1,8 @@
 import type { LogLevel } from '@tinycld/core/lib/core-config'
 import { hideFailureTexts, textOfDetail } from '@tinycld/core/lib/failure-text'
 import type { PublicConfig } from '@tinycld/core/lib/public-config'
-import { loadSentry, runningBuild } from '@tinycld/core/lib/sentry-library'
+import { runningBuild } from '@tinycld/core/lib/running-build'
+import { loadSentry } from '@tinycld/core/lib/sentry-library'
 import { scrub, scrubEvent } from '@tinycld/core/lib/sentry-scrub'
 
 // Only its types: `sentry-library` loads it
