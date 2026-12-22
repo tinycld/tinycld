@@ -194,7 +194,6 @@ pnpm run e2e --skip-build <files…>  # only when no source file changed since t
 - **No `page.goto()` for navigation in the app.** It loads the app again and stops the requests that run. Use it for the first load, or when the reload is the subject. Then use the helpers (`login`, `navigateToPackage`, `clickSidebarItem`).
 - **Wait for what the screen shows, never for the URL.** The URL changes before the screen is there.
 - **Test the phone layout.** Below the mobile breakpoint the app renders other components (`MobileLayout`, `MobileTabBar`, cards, sheets). When a flow uses them, run it also at `{ width: 390, height: 844 }`. `navigateToPackage` needs the desktop rail, so navigate first and then call `page.setViewportSize`. A phone run of the same code is a duplicate.
-- Move time with `clock.advance(ms)` of a server, not with a sleep. The clock never goes back, so use a second server. A link in a mail has no port. Take only the part after `#` from it.
 
 ## Code style
 

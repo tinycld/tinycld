@@ -12,7 +12,7 @@ This document decides how a developer, a lane and a CI job put core and a set of
 1. **The app is the workspace.** The `tinycld` repo is the Ferrobase app and the pnpm workspace root. There is no generated root above it.
 2. **A feature repo is a git clone in `packages/<name>/` of the app.** Core is `packages/core/`, in the `tinycld` repo itself. The set of packages is the set of directories in `packages/`. No file lists the features.
 3. **Git ignores the feature clones.** `.gitignore` of the `tinycld` repo has `/packages/*` and `!/packages/core/`. Each clone keeps its own `.git`, branch and remote.
-4. **One install.** `pnpm-workspace.yaml` of the app has `packages: ["packages/*"]` and `nodeLinker: hoisted`. A feature declares its own pure JS libraries in its `package.json`. Native modules and the shared stack are in the `package.json` of the app. `pnpm-lock.yaml` is local state, as today, because it changes with the set of clones.
+4. **One install.** `pnpm-workspace.yaml` of the app has `packages: ["packages/*"]` and `nodeLinker: hoisted`. A feature declares its own pure JS libraries in its `package.json`. Native modules and the shared stack are in the `package.json` of the app. `pnpm-lock.yaml` is local state and git ignores it, because it changes with the set of clones. The `tinycld` repo commits `pnpm-lock.core.yaml`, the lockfile of the install with no feature clone. Each install starts from a copy of it: core CI then runs `pnpm install --frozen-lockfile`, and a lane or the CI of a feature runs a normal install, which keeps the locked versions and adds those of the feature. A lane keeps a `pnpm-lock.yaml` that it has. Reason: with no lockfile, two runs of one commit can install different trees. This gave two copies of `@react-navigation/core` in the base lane.
 5. **The generated type files are not committed.** `server/ferrobase-env.d.ts` and `server/ferrobase-fields.ts` hold the fields of the peers. After a change of a core schema, the build refuses the old text. Each assembly and each CI job runs `ferrobase types --app .` after the install.
 6. **The Ferrobase version pin is one file: `ferrobase-version.json`, in the root of the `tinycld` repo.** It holds one full commit id. No feature repo has a pin. A feature gives only a range, in `peerVersions.ferrobase` of its manifest.
 7. **The binary and its client are beside the app,** in `<lane>/ferrobase/`. They come from the same commit. The app has `"@ferrobase/client": "link:../ferrobase/client"`.
@@ -59,6 +59,7 @@ CI runs the same commands (see "The CI of a feature repo").
 
 ```sh
 node scripts/get-ferrobase.mjs   # see "The version pin"
+[ -f pnpm-lock.yaml ] || cp pnpm-lock.core.yaml pnpm-lock.yaml   # decision 4
 pnpm install
 ../ferrobase/ferrobase types --app .
 ../ferrobase/ferrobase package check --app .
@@ -69,7 +70,7 @@ pnpm exec tsc --noEmit
 
 The first command that fails stops the script. The lane directory stays, and the message gives the `remove` command. Remove the lane, or correct the cause and run the remaining commands.
 
-`add` clones the feature, then runs the first four commands of the list. If a command fails, run the same `add` again: it keeps the clone.
+`add` clones the feature, then runs the first five commands of the list. If a command fails, run the same `add` again: it keeps the clone.
 
 The command sequence was run by hand with the Ferrobase example app in place of `tinycld`, and its `notes` package in place of `mail`. The two were local git repos with a `v1` branch. Exit 0 for each command, and `git status` was empty in both clones. The script was not run with the real repos: its tests use local git repos, and they do not run the install, the pin or Ferrobase.
 
@@ -174,7 +175,7 @@ The checkout is the reverse of today: the app first, then the feature in its pla
 2. Check out `tinycld/tinycld` at that ref into `ws/tinycld`.
 3. Check out the feature repo into `ws/tinycld/packages/<name>`.
 4. Run `scripts/get-ferrobase.mjs`. The pin comes from the core that step 2 found, so core and the feature always use one Ferrobase.
-5. Run the commands of "What `make` runs" from `pnpm install`, then the tests.
+5. Run the commands of "What `make` runs" from the copy of the lockfile, then the tests. CI runs `pnpm install --no-frozen-lockfile`, because pnpm freezes the lockfile by default in CI.
 
 ```sh
 core_ref=v1
@@ -186,7 +187,7 @@ for ref in "${GITHUB_HEAD_REF:-}" "${GITHUB_BASE_REF:-}"; do
 done
 ```
 
-A feature with a required peer finds that peer in the same way. The workflow must also start on `v1`: the `mail` workflow of today starts only for `main`. This job was not run.
+A feature with a required peer finds that peer in the same way. The workflow must also start on `v1`: the `mail` workflow of today starts only for `main`. `feature-ci.yml` in this directory is the workflow that a feature repo copies. It was not run.
 
 ### The role of `@tinycld/bootstrap`
 
@@ -279,4 +280,4 @@ So a local package outside the app directory is accepted. It needs no gap row. I
 - **Before the first lane:** nothing. The `v1` branch is on the remote of `tinycld` and of the nine feature repos (2026-12-21).
 - **Base lane:** `ferrobase-version.json`, `scripts/get-ferrobase.mjs`, `scripts/lane.mjs`, `.gitignore`, `pnpm-workspace.yaml`, the v1 workflows, and `CLAUDE.md`, the rules file of v1. The change of the `detached-dev` skill waits for the switch.
 - **Each lane** ("this file" is `CLAUDE.md`): A lane that changes a rule, a command or a path changes this file in the same PR. A lane that finds a new kind of change writes the recipe in `CONVERSION.md`.
-- **Each package lane:** put `server/ferrobase-env.d.ts` and `server/ferrobase-fields.ts` in the `.gitignore` of the repo.
+- **Each package lane:** put `server/ferrobase-env.d.ts`, `server/ferrobase-fields.ts` and `server/tsconfig.json` in the `.gitignore` of the repo. `ferrobase types` writes all three.

@@ -3,6 +3,7 @@
 // It runs before the first `pnpm install` of the new lane, so it imports only Node built-ins.
 import { execFileSync } from 'node:child_process'
 import {
+    copyFileSync,
     existsSync,
     lstatSync,
     mkdirSync,
@@ -219,9 +220,17 @@ function ferrobase(run, appDir, args) {
 function assemble(run, appDir) {
     // The script of the lane's own clone reads the lane's own pin
     run('node', ['scripts/get-ferrobase.mjs'], { cwd: appDir })
+    seedLockfile(appDir)
     run('pnpm', ['install'], { cwd: appDir })
     ferrobase(run, appDir, ['types', '--app', '.'])
     ferrobase(run, appDir, ['package', 'check', '--app', '.'])
+}
+
+// With no lockfile, two installs of one commit can give different trees. pnpm keeps the versions of core and adds
+// those of the features. A lockfile that exists is the state of this lane, and it stays.
+function seedLockfile(appDir) {
+    const lockfile = join(appDir, 'pnpm-lock.yaml')
+    if (!existsSync(lockfile)) copyFileSync(join(appDir, 'pnpm-lock.core.yaml'), lockfile)
 }
 
 // Only an absent directory counts as empty. Each other read error must stop a removal.

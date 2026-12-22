@@ -28,6 +28,7 @@ Object.assign(process.env, {
 
 // The ignore rules of the real repos for work that only a lane holds
 const IGNORED = '.superpowers/\ndocs/superpowers/\n.env*\nnode_modules/\n'
+const LOCKFILE = 'lockfileVersion: core\n'
 
 let root
 let remoteBase
@@ -115,7 +116,8 @@ before(() => {
     mkdirSync(remoteBase)
     mkdirSync(parent)
     makeRemote('tinycld', {
-        '.gitignore': `/packages/*\n!/packages/core/\n.worktrees/\n${IGNORED}`,
+        '.gitignore': `/packages/*\n!/packages/core/\n/pnpm-lock.yaml\n.worktrees/\n${IGNORED}`,
+        'pnpm-lock.core.yaml': LOCKFILE,
         'packages/core/README.md': 'core',
     })
     for (const repo of ['mail', 'drive', 'google-takeout-import']) {
@@ -179,6 +181,28 @@ test('make stops at the first command that fails, and remove can delete the lane
     )
     await remove(join(parent, 'tinycld-v1-broken'))
     assert.equal(existsSync(join(parent, 'tinycld-v1-broken')), false)
+})
+
+// With no lockfile, two installs of one commit can give different trees
+test('make and add give the install the lockfile of core, and keep one that exists', async () => {
+    const seen = []
+    const installing = (command, args, options) => {
+        if (args.includes('install')) {
+            seen.push(readFileSync(join(options.cwd, 'pnpm-lock.yaml'), 'utf8'))
+        }
+        run(command, args, options)
+    }
+    const laneDir = await makeLane({
+        lane: 'locked',
+        repos: [],
+        parent,
+        remoteBase,
+        run: installing,
+    })
+    const appDir = join(laneDir, 'tinycld')
+    writeFileSync(join(appDir, 'pnpm-lock.yaml'), 'local state')
+    await addRepo({ repo: 'mail', appDir, remoteBase, run: installing })
+    assert.deepEqual(seen, [LOCKFILE, 'local state'])
 })
 
 test('make does not use a directory that exists', async () => {
