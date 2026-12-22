@@ -80,7 +80,7 @@ function isTextInputFocused(): boolean {
     // A rich editor is a WebView, and TextInput.State cannot see inside one, so
     // it reports "nothing focused" while the user is typing a description. Every
     // plain letter then reached the matcher as a global shortcut — `e` opened
-    // the card title and swallowed the rest of the sentence. Ask the editor
+    // the title for editing and swallowed the rest of the sentence. Ask the editor
     // registry first.
     if (isEditorFocused()) return true
     // React Native exposes a single global text input focus state via

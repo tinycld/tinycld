@@ -19,7 +19,7 @@ export interface ShortcutsProviderProps {
  * blurs or unmounts it. React flushes discrete-event updates synchronously
  * while the event is still propagating, so by the time a plain key reaches
  * the bubble-phase window listener the editor is gone and `activeElement` is
- * BODY — and a shortcut like the card peek's Escape would fire on the very
+ * BODY — and a shortcut like the Escape of a side panel would fire on the very
  * keystroke the editor already handled, closing the panel on the FIRST Escape
  * instead of the second. The target is immutable for the dispatch, so it
  * still names the input the key was actually typed into. (`isContentEditable`

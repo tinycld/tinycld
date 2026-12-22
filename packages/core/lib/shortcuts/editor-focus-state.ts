@@ -6,10 +6,10 @@
  * `TextInput.State.currentlyFocusedInput()`, which only knows about React
  * Native `TextInput`s. A rich editor is a WebView, so that check reports "no
  * input focused" while the user is mid-sentence, and every plain letter is
- * offered to the matcher as a shortcut — `e` opened the card title for editing
- * and swallowed the rest of the sentence.
+ * offered to the matcher as a shortcut — `e` opened the title for editing and
+ * swallowed the rest of the sentence.
  *
- * The count is a COUNT, not a boolean: a card detail mounts several editors
+ * The count is a COUNT, not a boolean: one screen can mount several editors
  * (description, comment composer, inline comment edit) and moving focus between
  * two of them interleaves the new one's focus with the old one's blur. A
  * boolean would be left false by that trailing blur even though an editor is

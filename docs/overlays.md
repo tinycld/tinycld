@@ -50,7 +50,7 @@ The engine (`core/ui/overlay/`, internal) owns:
   topmost.
 - **The keyboard.** A Dialog or Sheet pushes the `modal` shortcut scope, so
   the screen's own shortcuts (a list's j/k) are muted while it is up. A
-  Popover or Menu does NOT: a picker open on a board still yields to `j`,
+  Popover or Menu does NOT: a picker open over a list still yields to `j`,
   which moves the focus ring and closes it. A menu's own keys (arrows,
   Home/End, typeahead) are handled on its surface and stop there.
 - **Focus.** Trap inside a dialog, restore to the trigger on close, and the
@@ -67,7 +67,7 @@ The engine (`core/ui/overlay/`, internal) owns:
 ## Dialog
 
 ```tsx
-<Dialog isOpen={isOpen} onClose={close} title="Board settings" size="sm">
+<Dialog isOpen={isOpen} onClose={close} title="Project settings" size="sm">
     <Dialog.Body>…fields…</Dialog.Body>
     <Dialog.Footer>
         <Dialog.CancelButton onPress={close} />
@@ -121,7 +121,8 @@ The engine (`core/ui/overlay/`, internal) owns:
 
 - `trigger` is cloned with `onPress` and a ref; it must be a Pressable-like
   element. Controlled use: `isOpen`, `onOpenChange`, and `anchor` — a trigger
-  ref, or `{ x, y }` for a point (context menus, the calc grid).
+  ref, or `{ x, y }` for a point (a context menu, a cell of a
+  grid).
 - `placement`: `top|bottom|left|right` × `start|center|end`. The engine flips
   to the side with more room and caps height to what that side has; the
   content scrolls internally.
@@ -134,9 +135,8 @@ The engine (`core/ui/overlay/`, internal) owns:
 - `width` is **popover-only**. A sheet is as wide as the screen, and
   `Sheet.Body` stretches its content to fill it, so a body fills by default. A
   body that wants a fixed width in a popover and a fluid one in a sheet reads
-  `usePopoverContext().isSheet` and drops its own width — boards' `FilterPanel`
-  and the emoji grid are the two worked examples. Do not size sheet content
-  with `width`.
+  `usePopoverContext().isSheet` and drops its own width — the emoji grid is the
+  worked example. Do not size sheet content with `width`.
 
 Placement is a pure function, `placePopover()` in `core/ui/popover/place.ts`,
 with unit tests. Do not put positioning arithmetic anywhere else.
@@ -177,7 +177,7 @@ the whole chain when chosen.
   surface is a row.
 - Controlled use and `anchor` work as on Popover. `ContextMenu` wraps a Menu
   in the right-click (web) and long-press (native) gestures; the menubar and
-  the calc grid menus are controlled Menus in the single-open registry.
+  the menus of a grid are controlled Menus in the single-open registry.
 - On the mobile breakpoint a Menu renders its items as a sheet hanging from
   the edge nearest its trigger, derived from the measured anchor exactly as a
   Popover's is. Pin `presentation="popover"` for a menu of two or three items
@@ -202,13 +202,13 @@ edge.
 `Drawer` (`core/ui/drawer`) predates this engine and is not built on it — it is
 gluestack's modal creator with an `anchor` prop. It is listed here because it is
 the one edge a `Sheet` cannot cover: `Sheet` is `top | bottom` only, and every
-`Drawer` in the ecosystem is `anchor="right"` (help, comments, members, mail's
-mailbox, drive's detail panel, calc's pivot and conditional-format). If you need
-a right-edge panel, use `Drawer` — do not hand-roll a third one.
+`Drawer` in the ecosystem is `anchor="right"` (help, comments, members, the
+detail panel of a file). If you need a right-edge panel, use `Drawer` — do not
+hand-roll a third one.
 
 On native it can be swiped toward its own edge to dismiss, via
-`useSwipeToDismiss` (`core/ui/swipe-dismiss`), the same hook the boards card
-peek uses. The hook is anchor-aware, so a drawer on any edge gets the gesture
+`useSwipeToDismiss` (`core/ui/swipe-dismiss`), which a panel of a feature can
+use too. The hook is anchor-aware, so a drawer on any edge gets the gesture
 from the anchor it already declares. Its thresholds and spring match `Sheet`'s
 so every edge surface settles identically, and `should-dismiss.ts` holds the
 threshold as a pure function because the gesture's `onEnd` is a UI-thread

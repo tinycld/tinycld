@@ -29,7 +29,7 @@ Four plugins in `biome-plugins/` find errors that web and e2e runs do not show:
 | Plugin | It refuses | Reason, and what to use |
 |---|---|---|
 | `a11y-state-on-web.grit` | A radio, checkbox, switch or selected item with no ARIA state | `accessibilityState` does not reach the browser, so a screen reader and `getByRole(..., { checked })` see the control as unchecked. Spread a helper of `@tinycld/core/lib/a11y-state`: `choiceA11y(role, checked, disabled?)` for a radio, checkbox or switch; `selectedA11y(selected, disabled?)` for the selected tab, row or option; `pressedA11y(pressed, disabled?)` for a toggle button |
-| `animated-hook-dependencies.grit` | `useAnimatedStyle`, `useAnimatedProps` or `useDerivedValue` with no dependency array | The web build does not run the worklets transform. Without the array, Reanimated does not know which shared values the function reads, and nothing moves on the web. Give an array with each shared value |
+| `animated-hook-dependencies.grit` | `useAnimatedStyle`, `useAnimatedProps`, `useDerivedValue` or `useAnimatedReaction` with no dependency array | The web build does not run the worklets transform. Without the array, Reanimated does not know which shared values the function reads, and nothing moves on the web. Give an array with each shared value, as the second argument (the third of `useAnimatedReaction`) |
 | `hermes-intl.grit` | `formatToParts`, `formatRange`, `PluralRules`, `RelativeTimeFormat`, `ListFormat`, `Segmenter`, `DisplayNames`, `Locale` | Hermes does not have them on each platform, so the app throws on the phone. Build the text from `format()`. Web-only files, tests, scripts and server code are free |
 | `no-typeof-dom-global.grit` | `typeof` of `window`, `document`, `navigator` or `location` | These globals exist on native but are not the DOM. Use `Platform.OS === 'web'`. A `typeof` is permitted in the same expression after that check |
 
@@ -92,12 +92,14 @@ The kit is Gluestack UI (headless parts) with Uniwind (Tailwind 4 for React Nati
 
 ### Pictures and addresses
 
-- Show a picture with `Image` from `@tinycld/core/components/Image`: `url`, `cacheKey`, `fit` (`cover` or `contain`). The address of a file changes with each signature, so give a `cacheKey` that stays the same, for example the file id. On the web, the policy of the server refuses a picture of another origin.
+- Show a picture with `Image` from `@tinycld/core/components/Image`: `url`, `cacheKey`, `fallback`, `fit` (`cover` or `contain`). It has no prop for a load or an error: give the `fallback` that shows when there is no `url` or when the picture does not load, for example the initials of a person.
+- The device keeps a picture by its key. Without a `cacheKey`, the key is the address with no query, so a new signature of a file loads nothing again. Give a `cacheKey` when the rest of the address changes too. One key is one content: when the picture changes, the key must change, so use the id of the file and not the id of the person. The key is only for the current server and user. On the web, the policy of the server refuses a picture of another origin.
 - Read the address with `useUrl()` from `@tinycld/core/lib/use-url`. The lint refuses the hooks of One for this in a component.
 
 ### Messages
 
 - A failed `useMutation` with no `onError` shows one message at the edge of the screen. Do not add a second one. For a message of your own, use `useToastStore` from `@tinycld/core/lib/stores/toast-store`.
+- The user sees the text of a refusal of the server (`FerrobaseError`) and of a `UserError` from `@tinycld/core/lib/user-error`. The message of any other error goes to the log, and the user gets a general text. So throw a `UserError` when your own code has a text for the user.
 
 ### Import paths
 

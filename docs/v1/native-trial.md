@@ -42,7 +42,7 @@ One native debug binary for each platform, with the libraries that `native-modul
 | `react-native-external-keyboard` 2.0.2 | works | works | works | not run: needs a hand. The view shows. No tool here sends a hardware key to the simulator | works: key down, key up and Ctrl |
 | `react-native-worklets` 0.14.1, `react-native-reanimated` 4.8.1 | works | works | works | works: a worklet of the app gives its value, a view turns, and `withTiming` moves a view to its end value | works: `withTiming` moves a view to its end value |
 | `react-native-gesture-handler` 3.5.0 | works | works | works | works since `9ac16922` (G43): the callbacks run on the UI thread. See "Gestures" | works, the same |
-| `react-native-drax` (fork) | works | works | works | failed at `9d72e487` by G43, which is merged: `[Reanimated] Passed handlers that are not worklets`. Not run since | the same |
+| `react-native-drax` (fork) | builds, but a drag does not work: see "Drag and drop on the web" | works | works | works since `9ac16922` (G43): a drag sorts the rows of `SortableList` | works, the same |
 | `react-native-marked` 8.3.2 | works | works | works | **fails:** `property is not configurable` (G41) | **fails:** the same |
 | `FlatList` of `react-native` 0.88.0 | works | works | works | **fails:** `property is not configurable` (G41), also in a release bundle | **fails:** the same, also in a release bundle |
 | `react-native-safe-area-context`, not listed in `package.json` | works | works | works | works since `9ac16922` (G42), inside `Stack`: the build takes the copy of One. In your code, import from `one` | the same |
@@ -145,6 +145,25 @@ Three repairs were necessary, two for native and one for web:
 - With the same `cacheKey` and another URL, both platforms show the cached image. On iOS the image also stays after a new start.
 - iOS: an animated GIF and WebP load with `loadImage` and with the image loader form.
 - Android: `loadImage` refuses both, with `Requested Image is not a Bitmap!`. The image loader form shows both, and they move. The image component must use the image loader form for them.
+
+## Drag and drop on the web
+
+- **Drag and drop does not work on the web until the pin has the worklets transform in the web build. Native works.**
+- The library calls the hooks of Reanimated with no dependency array, because the transform finds the shared values. The web build does not run it. Do not work around this in a feature, and do not patch the library.
+- **Date:** 2026-12-22. **Ferrobase commit:** `9ac16922`. The screen: a `SortableList` with four rows and `SortableDragHandle`, below `GestureHandlerRootView` and `DraxProvider`, at 1280 and at 390 px. The mouse took row one by its handle and moved it 120 px down.
+
+| Build | Result at both widths |
+|---|---|
+| `ferrobase dev` | The route does not show. The console has: ``[Reanimated] `useAnimatedStyle` was used without a dependency array or Babel plugin.`` The stack names `useViewStyles` of `react-native-drax` |
+| `ferrobase build` | No line in the console. Nothing moves during the drag: no row makes space, and the copy of the row below the pointer stays hidden. The release does change the order, from one, two, three, four to two, three, four, one |
+
+After a change of the pin, do the check in "The version pin" of `workspace.md`.
+
+## Underlined text on Android
+
+- With React Native 0.88.0, `underline` and `line-through` can go away when the screen renders again after its first render. The theme and the color of the line have no effect. Selectable text keeps its line.
+- **Cause:** a defect of React Native, which 0.89.0 corrects (commit `7b6e7909b1`, "Draw text decorations after a text update that did not change the view's frame"). There is no workaround in our code.
+- Until the pin has React Native 0.89, do not make an underline the only sign of a link.
 
 ## The web view that moves (G22)
 
