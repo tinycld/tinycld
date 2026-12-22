@@ -1,0 +1,38 @@
+---
+title: Signing in
+summary: Sign in with your password and a second step, reset a password you forgot, and sign out
+tags: [sign in, password, reset, two-step verification, recovery code, sign out]
+order: 20
+---
+
+## To sign in
+
+Enter your email and your password, then select **Sign in**. The page names the server that you sign in to. If it is not the correct one, select **Change server**. See [Servers](help://core:servers).
+
+If you opened a link to a page, you see that page after the sign-in.
+
+## If you use two-step verification
+
+After the password, type the 6-digit code from your authenticator app and select **Verify**.
+
+If you do not have your phone, select **Use a recovery code** and type one of the codes that you saved when you turned on two-step verification. Each recovery code works one time.
+
+## If your organization requires two-step verification
+
+The first time, the sign-in asks you to set it up:
+
+1. Select **Use an authenticator app**.
+2. Scan the QR code with your authenticator app, or type the key into the app.
+3. Type the 6-digit code that the app shows, and select **Turn on**.
+
+## If you forgot your password
+
+1. Select **Forgot password?**.
+2. Enter the email of your account and select **Send reset link**.
+3. Open the link in the email and choose a new password.
+
+The page shows the same answer for each address, also when no account has it. If no email comes, look at the address you typed, then ask an owner or an admin of your organization.
+
+## To sign out
+
+Open the user menu at the bottom of the rail and select **Sign out**. On a phone, open **More** and select **Sign out**. You stay signed in on your other servers.
