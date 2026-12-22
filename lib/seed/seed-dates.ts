@@ -24,6 +24,8 @@ interface Day {
     day: number
 }
 
+const DAY_MS = 86_400_000
+
 const pad = (value: number, length: number) => String(value).padStart(length, '0')
 const textOf = ({ year, month, day }: Day) => `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}`
 
@@ -71,7 +73,19 @@ function dayInYear(anchor: Day, years: number, month: number, day: number): Day 
     return found
 }
 
+// The type permits `{ days: 1, months: 1, day: 5 }`: a union of objects accepts the fields of each member
+function requireOneForm(date: SeedDate) {
+    const fields = Object.keys(date).filter(name => name !== 'hour' && name !== 'minute')
+    const form = fields.sort().join(', ')
+    if (!['days', 'day, months', 'day, month, years'].includes(form)) {
+        throw new Error(
+            `seed date: give days, or months and day, or years, month and day, not {${form}}`
+        )
+    }
+}
+
 function resolve(date: SeedDate, anchor: string): Day & Required<SeedTime> {
+    requireOneForm(date)
     const from = parseDay(anchor)
     if (from === null) {
         throw new Error(`seed date: the anchor must be a real YYYY-MM-DD day, not "${anchor}"`)
@@ -94,15 +108,29 @@ function resolve(date: SeedDate, anchor: string): Day & Required<SeedTime> {
 /** The day as `YYYY-MM-DD`, for a `text` field that holds a day. */
 export const seedDay = (date: SeedDate, anchor: string): string => textOf(resolve(date, anchor))
 
-/** The local time as a `Date`, for a text such as "March 2027". */
-export function seedDate(date: SeedDate, anchor: string): Date {
+/**
+ * The local time in milliseconds since 1970 UTC, for a `date` field.
+ *
+ * It does not use `new Date(year, month, …)`. In the engine of the server, that constructor is up to an hour wrong for
+ * the hours near a change of the clocks, and midnight can then be on the day before. `getTimezoneOffset` is right there.
+ */
+export function seedInstant(date: SeedDate, anchor: string): number {
     const { year, month, day, hour, minute } = resolve(date, anchor)
-    return new Date(year, month - 1, day, hour, minute)
+    const wall = Date.UTC(year, month - 1, day, hour, minute)
+    const offsetAt = (instant: number) => new Date(instant).getTimezoneOffset() * 60_000
+    // `wall` is less than a day from the instant, so these are the offsets on the two sides of a change
+    const before = offsetAt(wall - DAY_MS)
+    const after = offsetAt(wall + DAY_MS)
+    const first = wall + before
+    const second = wall + after
+    // As the constructor in a browser: of a time that exists two times, the first; for one that does not exist, the
+    // time after the change
+    return offsetAt(first) !== before && offsetAt(second) === after ? second : first
 }
 
-/** The local time in milliseconds since 1970 UTC, for a `date` field. */
-export const seedInstant = (date: SeedDate, anchor: string): number =>
-    seedDate(date, anchor).getTime()
+/** The local time as a `Date`, for a text such as "March 2027". */
+export const seedDate = (date: SeedDate, anchor: string): Date =>
+    new Date(seedInstant(date, anchor))
 
 /** The local day of `now`. */
 export const seedToday = (now: Date): string =>

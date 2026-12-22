@@ -76,6 +76,28 @@ describe.each(ZONES)('in the time zone $zone', ({ zone, offsets }) => {
         )
     })
 
+    // Node is right here. packages/core/server/seed-runtime.test.ts has the same test in the engine of the server.
+    test('each half hour near a change of the clocks is the time that Node gives', () => {
+        // The changes of 2027 in both zones, with the day before and after
+        const changes = [
+            [3, 14],
+            [4, 4],
+            [9, 26],
+            [11, 7],
+        ]
+        for (const [month, change] of changes) {
+            for (const day of [change - 1, change, change + 1]) {
+                for (let half = 0; half < 48; half++) {
+                    const [hour, minute] = [Math.floor(half / 2), (half % 2) * 30]
+                    expect(
+                        seedInstant({ years: 0, month, day, hour, minute }, '2027-01-15'),
+                        `${month}-${day} ${hour}:${minute}`
+                    ).toBe(new Date(2027, month - 1, day, hour, minute).getTime())
+                }
+            }
+        }
+    })
+
     test('a Date for a text has the local day', () => {
         const date = seedDate({ months: -1, day: 1 }, '2027-03-15')
         expect([date.getFullYear(), date.getMonth(), date.getDate(), date.getHours()]).toEqual([
@@ -133,6 +155,10 @@ test.each<[SeedDate, RegExp]>([
     [{ days: Number.NaN }, /days/],
     [{ days: 0, hour: 24 }, /hour/],
     [{ days: 0, minute: 60 }, /minute/],
+    [{ days: 1, months: 1, day: 5 }, /not \{day, days, months\}/],
+    [{ days: 1, day: 5 }, /not \{day, days\}/],
+    [{ months: 1, month: 2, day: 5 }, /not \{day, month, months\}/],
+    [{ years: 0, months: 1, month: 2, day: 5 }, /not \{day, month, months, years\}/],
 ])('%j is refused', (date, message) => {
     expect(() => seedInstant(date, '2027-01-15')).toThrow(message)
     // A time that is wrong is an error of the seed also where only the day is read
