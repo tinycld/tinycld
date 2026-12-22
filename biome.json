@@ -50,7 +50,7 @@
             "!ideas",
             "!**/core/types/pbSchema.ts",
             "!**/core/types/pbZodSchema.ts",
-            "!lib/emoji/canonical-forms.ts",
+            "!**/lib/emoji/canonical-forms.ts",
             "!lib/emoji/__fixtures__",
             "!**/core/ui/emoji-picker/emoji-data.ts",
             "!third_party",
