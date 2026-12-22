@@ -1120,6 +1120,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Drag and drop on the web (G52). Check: drag a row in a browser at 1280 and at 390 px | The PR that raises the pin to a commit with G52. See "The version pin" in `docs/v1/workspace.md` |
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | One emoji normalizer in place of two copies with the same text: `lib/emoji/` and `packages/core/lib/emoji/` | After G50 |
+| "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |

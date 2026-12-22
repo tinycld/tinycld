@@ -86,7 +86,9 @@ npx -y @tinycld/bootstrap@latest --assemble-only --with tinycld@"${VERSION}" ${W
 
 echo "[build] activating pnpm@${PNPM_VERSION}"
 # Node 25 and later do not bundle corepack, and one before 0.34.5 cannot start pnpm 12.
-printf '%s\n' 0.34.5 "$(corepack --version 2>/dev/null)" | sort -VC || npm install -g corepack@latest
+printf '%s\n' 0.34.5 "$(corepack --version 2>/dev/null)" | sort -VC ||
+    npm install -g corepack@latest ||
+    { echo "[build] run install.sh as root to update corepack" >&2; exit 1; }
 corepack enable
 corepack prepare "pnpm@${PNPM_VERSION}" --activate
 

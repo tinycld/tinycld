@@ -26,7 +26,7 @@ Decided by the owner (2026-12-21). The owner of a gap is the lane that adds it t
 
 | Owner | Gaps |
 |---|---|
-| Base lane (Plan 1) | G1, G3, G5, G9, G23, G25, G26, G27, G28, G33, G36, G37, G38, G39, G40, G41, G42, G43, G44, G45, G46, G47, G48, G49, G50, G51, G52, G53, G54, G55, G72, G73 |
+| Base lane (Plan 1) | G1, G3, G5, G9, G23, G25, G26, G27, G28, G33, G36, G37, G38, G39, G40, G41, G42, G43, G44, G45, G46, G47, G48, G49, G50, G51, G52, G53, G54, G55, G56, G72, G73 |
 | Lane 1a org | G6, G7, G10, G17, G18 |
 | Lane 1b forms | G11, G19, G32 |
 | Lane 1c reports | G13, G14, G35 |
@@ -120,6 +120,7 @@ The PR that raises the pin does these steps, with the steps in "The version pin"
 | G38: Flow types in each package | Build and run `react-native-blob-util` and `react-native-pdf` on iOS and Android. Correct their rows in `docs/v1/native-trial.md` |
 | G40: `dev` ignores a file that the app does not use | Remove the two texts with G40 in step 4 of "How a lane works" in `CLAUDE.md`, the comment about the build order in `scripts/native-debug.mjs`, and "Order of the commands" in `docs/v1/native-trial.md` |
 | G41: class fields with only a type | Run `FlatList` and `react-native-marked` on iOS and Android. Correct their rows in `docs/v1/native-trial.md`, and remove the limit on `FlatList` from "List screen" in `CONVERSION.md` |
+| G33: the mount of the package pages | With the pages of the packages inside `a/(app)`, build the root stack on native, so that "back" from a public page returns to the page before (today: "Open items" in `CONVERSION.md`). Use one root navigator for each platform: `RootPages.tsx` for web, as `Page` in `app/_layout.tsx` is today, and `RootPages.native.tsx` with `<Stack screenOptions={{ headerShown: false }} screenLayout={…} />`. The gate goes around each screen, by the route of that screen. Never use `Stack.Protected`. Then look again at the place of the frame and of the overlays, and at `lib/leave-public-page.ts`. Tests: (1) the four cases of `public-page-back.spec.ts` on web; (2) on iOS and Android, the swipe, the control and the system back, from `/a/connect` and from a nested settings page; (3) a cold and a warm deep link, with and without a user; (4) a sign-out, a change of the user, and a switch or removal of the server on `/a/connect`, each with a private page below; (5) the edge swipe of the sidebar; (6) the color of the status bar |
 | React Native 0.89 | Do the check of an underline on Android in "The version pin" of `docs/v1/workspace.md`. Then correct "Underlined text on Android" in `docs/v1/native-trial.md`, and remove the item from `CONVERSION.md` |
 | Coming, not merged: a deleted user keeps the row in `users`, with the name and a field `deleted` | Each query over `users` that offers persons must leave out the deleted ones. The author of an old row stays readable by name |
 | G47: one build of a package | Remove the alias and its test when the build no longer needs them |

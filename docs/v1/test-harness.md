@@ -166,6 +166,13 @@ A linked fixture package is outside `packages/`, but it is inside the app, so it
 - The command removes only links that go to `tests/fixtures/packages/`. It never removes a clone.
 - The command refuses to start while a `dev` server runs on the same app directory. To do both at one time, use a second lane directory for the e2e run.
 - Only the specs of core need the fixtures. The e2e run of a feature makes no link.
+- An option of `scripts/e2e.mjs` makes the links before the one build. There is no second build.
+
+These cases wait for the fixture packages, because core has no package with a page:
+
+- A spec for each of `navigateToPackage`, `packageScreen` and `openSettingsItem`.
+- A real settings screen of a package in `PackageSettingsScreen`.
+- "Back" from `/a/connect` to a private page that is not the landing target. In `public-page-back.spec.ts` the page before is `/a/settings`, which is also the landing target, so that spec looks at each address.
 
 ## CI jobs
 

@@ -15,7 +15,7 @@ One native debug binary for each platform, with the libraries that `native-modul
 - 2026-12-22: the script ran to its end with `--device` on both platforms: build, install and start.
 - **The Android emulator reaches a server of this computer through `adb reverse tcp:<port> tcp:<port>`**, at `http://127.0.0.1:<port>`. The app refuses `http://10.0.2.2`, because it is not a loopback address.
 - **The debug binary asks for its bundle on port 8081.** For another port on Android, use the same port number on the device and on the computer: `ferrobase dev` answers 403 to a request with another port in `Host`, and the app shows `Unable to load script`.
-- **Order of the commands:** stop `ferrobase dev` before a native build, and start it again after the build. The native build writes files into the app directory, and `ferrobase dev` shows an error screen that cannot be closed (G40).
+- **Order of the commands:** stop `ferrobase dev` before a native build, and start it again after the build. The native build writes files into the app directory, and `ferrobase dev` shows an error screen that cannot be closed (G40). An edit of another file in the app directory that the app does not use, such as a `.md` file, does the same. The native bundle stays broken until `ferrobase dev` starts again.
 - **The shell needs its own background and safe area.** The start route draws no background, so on Android the launch image stays visible behind the text. On both platforms, the status bar covers the text. The shell of core must draw both.
 - One shows a warning in development: `The ONE_SERVER_URL environment variable is not set`. One uses the address of the development server in its place.
 - Android 17 asks for access to nearby devices at the first start. The debug binary works without it on the emulator.
@@ -162,16 +162,18 @@ Three repairs were necessary:
 - **On iOS, the swipe from the left edge opened the sidebar in place of going back.** The edge area of the drawer now takes no touch when the stack has a page behind the one on the screen (`use-has-page-behind.ts`).
 - **The system back of Android left the page below an open sidebar drawer.** The drawer is now a layer, so back and Escape close it.
 
-**Icons with `css-select` 7.** `pnpm-workspace.yaml` puts version 7.0.0 below `react-native-svg`. After that change, on 2026-12-22, the same debug binaries ran with a new bundle of `ferrobase dev`. The icons of the sign-in form, the More drawer, the settings and the page of the servers show on both platforms, and the picture on the page of the servers also.
+**Icons with `css-select` 7.** `pnpm-workspace.yaml` puts version 7.0.0 below `react-native-svg`. After that change, on 2026-12-22, the same debug binaries ran with a new bundle of `ferrobase dev`. The icons of the sign-in form, the More drawer, the settings and the page of the servers show on both platforms, and the picture on the page of the servers also. The screenshots are `ios-20` to `ios-25` and `android-20` to `android-25` in `native-trial-shots/task17/` of the lane, not in this repo.
 
 **Back from the page of the servers** (`/a/settings`, More, "Add server", `/a/connect`), on 2026-12-22:
 
 | Way back | iOS | Android |
 |---|---|---|
-| The "Back" control of the page | works, no error on the screen | works, no error on the screen |
-| The system back | the swipe from the left edge does nothing: the page stays | works, no error on the screen |
+| The "Back" control of the page | goes to the landing page, no error on the screen | goes to the landing page, no error on the screen |
+| The system back | the swipe from the left edge does nothing: the page stays | goes to the landing page, no error on the screen |
 
-The swipe needs a stack, and the root of the app is a `Slot`. The swipe works inside the settings, which have a stack.
+- **The user does not return to the page before.** The state of a private page goes away when a public page opens, so `router.back()` starts at `/a`, and that page sends the user to the landing target. In this run the target was also `/a/settings`, so the screen did not show the difference. An e2e test showed the address `/a` for the same call on web, which now uses the history of the browser.
+- The swipe needs a stack, and the root of the app is a `Slot`. The swipe works inside the settings, which have a stack.
+- The root stack that corrects both waits for G33: see "Next pin raise" in `FERROBASE-GAPS.md`.
 
 **Not run:** a real phone, a release binary, a tablet or a phone in landscape, a change of the theme of the device while the app runs, the notice on iOS, and the return of the connection on a device: `ferrobase dev` loads the app again when it starts. The e2e specs test the last one on web.
 
