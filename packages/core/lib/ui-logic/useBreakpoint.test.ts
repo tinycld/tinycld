@@ -1,5 +1,5 @@
+import { breakpointFor } from '@tinycld/core/components/workspace/useBreakpoint'
 import { describe, expect, it } from 'vitest'
-import { breakpointFor } from '../useBreakpoint'
 
 describe('breakpointFor', () => {
     it('gives the bucket of a width, so a view can use its own width, not the window', () => {

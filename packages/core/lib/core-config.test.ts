@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 async function importFresh() {
     vi.resetModules()
-    return await import('../core-config')
+    return await import('./core-config')
 }
 
 describe('core-config', () => {

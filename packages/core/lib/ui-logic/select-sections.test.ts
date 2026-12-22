@@ -1,6 +1,6 @@
+import type { SelectOption } from '@tinycld/core/ui/form/ButtonGroup'
+import { selectSections } from '@tinycld/core/ui/form/select-sections'
 import { describe, expect, it } from 'vitest'
-import type { SelectOption } from '../ButtonGroup'
-import { selectSections } from '../select-sections'
 
 const none: SelectOption = { value: '', label: 'None' }
 const apple: SelectOption = { value: 'a', label: 'Apple', section: 'Fruit' }

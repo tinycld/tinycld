@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 
+import { zodResolver } from '@hookform/resolvers/zod'
 import { act, renderHook } from '@testing-library/react'
+import { isFormSubmittable } from '@tinycld/core/ui/form/form-submittable'
+import { useForm } from 'react-hook-form'
 import { describe, expect, it } from 'vitest'
-import { useForm, z, zodResolver } from '..'
-import { isFormSubmittable } from '../form-submittable'
+import { z } from 'zod'
 
 const schema = z.object({ name: z.string().trim().min(1) })
 

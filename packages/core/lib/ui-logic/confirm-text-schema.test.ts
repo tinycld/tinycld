@@ -1,5 +1,5 @@
+import { confirmTextSchema } from '@tinycld/core/ui/form/confirm-text-schema'
 import { describe, expect, it } from 'vitest'
-import { confirmTextSchema } from '../confirm-text-schema'
 
 describe('confirmTextSchema', () => {
     it('accepts the expected text with surrounding whitespace', () => {

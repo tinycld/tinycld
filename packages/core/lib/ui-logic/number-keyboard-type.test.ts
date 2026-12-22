@@ -1,5 +1,5 @@
+import { numberKeyboardType } from '@tinycld/core/ui/form/number-input-text'
 import { describe, expect, it } from 'vitest'
-import { numberKeyboardType } from '../number-input-text'
 
 describe('numberKeyboardType', () => {
     const wholeUnsigned = { min: 0 }

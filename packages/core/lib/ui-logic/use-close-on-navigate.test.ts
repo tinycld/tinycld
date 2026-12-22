@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { renderHook } from '@testing-library/react'
+import { useCloseOnNavigate } from '@tinycld/core/ui/drawer/use-close-on-navigate'
 import { afterEach, expect, test, vi } from 'vitest'
 
 // Drive useUrl's pathname from a mutable module-level value so each test can
@@ -17,8 +18,6 @@ vi.mock('@tinycld/core/lib/use-url', () => ({
     useUrl: () => ({ pathname, params: {}, href: pathname }),
     useReadCommittedUrl: () => readCommittedUrl,
 }))
-
-import { useCloseOnNavigate } from '../../ui/drawer/use-close-on-navigate'
 
 afterEach(() => {
     pathname = '/cogs'

@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest'
-import { keyboardCap, keyboardLiftFor, keyboardOverlap } from '../keyboard-cover'
+import {
+    keyboardCap,
+    keyboardLiftFor,
+    keyboardOverlap,
+} from '@tinycld/core/ui/sheet/keyboard-cover'
+import { describe, expect, it, vi } from 'vitest'
+
+// Only the hook of the file uses it, and Node cannot load it
+vi.mock('react-native-reanimated', () => ({ useSharedValue: vi.fn(), withTiming: vi.fn() }))
 
 // A phone host: below a 59pt status bar, ending at an 83pt tab bar on an 852pt screen.
 const host = { y: 59, height: 710 }

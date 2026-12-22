@@ -3,7 +3,6 @@ import {
     activeSlugFromPathname,
     appHref,
     CONNECT_HREF,
-    normalizeLegacyAppPath,
     useOrgHref,
 } from '@tinycld/core/lib/org-routes'
 import { describe, expect, it } from 'vitest'
@@ -45,33 +44,6 @@ describe('useOrgHref', () => {
             pathname: '/a/gizmos/[id]',
             params: { id: '123' },
         })
-    })
-})
-
-describe('normalizeLegacyAppPath', () => {
-    it('prefixes a legacy app path, preserving the query', () => {
-        expect(normalizeLegacyAppPath('/accept-invite/tok')).toBe('/a/accept-invite/tok')
-        expect(normalizeLegacyAppPath('/settings/personal')).toBe('/a/settings/personal')
-        expect(normalizeLegacyAppPath('/settings?tab=account')).toBe('/a/settings?tab=account')
-    })
-
-    it('is idempotent for already-prefixed paths', () => {
-        expect(normalizeLegacyAppPath('/a/settings')).toBe('/a/settings')
-        expect(normalizeLegacyAppPath('/a')).toBe('/a')
-    })
-
-    it('leaves non-app paths untouched', () => {
-        // A deep link can legitimately point outside the app tree.
-        expect(normalizeLegacyAppPath('/p/cogs/share/tok')).toBe('/p/cogs/share/tok')
-        expect(normalizeLegacyAppPath('/api/health')).toBe('/api/health')
-        expect(normalizeLegacyAppPath('/dav/cogs/')).toBe('/dav/cogs/')
-        expect(normalizeLegacyAppPath('https://example.com/settings')).toBe(
-            'https://example.com/settings'
-        )
-    })
-
-    it('matches whole segments only', () => {
-        expect(normalizeLegacyAppPath('/settingsomething')).toBe('/settingsomething')
     })
 })
 

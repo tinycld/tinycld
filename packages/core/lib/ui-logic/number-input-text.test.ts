@@ -1,5 +1,5 @@
+import { parseNumberText } from '@tinycld/core/ui/form/number-input-text'
 import { describe, expect, it } from 'vitest'
-import { parseNumberText } from '../number-input-text'
 
 describe('parseNumberText', () => {
     const decimal = { allowDecimal: true }
