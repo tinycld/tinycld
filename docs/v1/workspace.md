@@ -184,7 +184,8 @@ xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhos
 
 - A lane that needs a newer Ferrobase changes this file in a PR of the `tinycld` repo.
 - After a change of the pin, run `node scripts/get-ferrobase.mjs`, then `../ferrobase/ferrobase ota patch --app .`, then `pnpm install`. The second command writes the patch of One in `patches/`. After a new version of One, run the last two. `pnpm run check` fails when the installed One does not have the patch.
-- Ferrobase has no upgrade path for its data directory. After a change of the pin, a start can stop with the text `this data directory was made by an older Ferrobase`. Then delete `$L/data` and start again. The change from `9d72e487` to `4f345674` does this: the built-in schema got the name `ferrobase`.
+- Ferrobase has no upgrade path for its data directory. After a change of the pin, a start can stop with the text `this data directory was made by an older Ferrobase`. Then delete `$L/data` and start again. The change from `9d72e487` to `4f345674` does this: the built-in schema got the name `ferrobase`. The change from `4f345674` to `9ac16922` does not: the new binary opened the old directory of a test server.
+- `ferrobase seed` needs the public URL. Set `FERROBASE_HTTP_PUBLIC_URL=http://127.0.0.1:<port>` for the command: it has no flag for it.
 - `scripts/get-ferrobase.mjs` reads the pin and fills `<lane>/ferrobase/` from a cache of the user, `~/.cache/tinycld-ferrobase/<commit>/`. When the cache does not have the commit, the script fills the cache first. CI uses the same script.
 - `check`, `e2e` and `native-debug.mjs` stop when `<lane>/ferrobase/` does not hold the build of the pin, for example after a pull that changed the pin.
 - `FERROBASE_REPO` gives the script another source to clone, for example a local clone of the Ferrobase repository: `FERROBASE_REPO=<path> node scripts/get-ferrobase.mjs`. It saves the download. The source must have the commit of the pin.

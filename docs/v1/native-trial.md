@@ -30,22 +30,22 @@ One native debug binary for each platform, with the libraries that `native-modul
 | `react-native-webview` 14.0.1 | works | works | works | works: shows HTML, and a message from the page arrives | works: the same |
 | `react-native-screens` 4.30.1 | works | works | works | works: `Screen` and `FullWindowOverlay` | works: `Screen`. `FullWindowOverlay` is for iOS only: Android shows a warning and a usual view |
 | `@react-navigation/native` 8.0.0-alpha.51 | works | works | works | works: `useIsFocused()` in a route reads the state of One, so that part is one copy. Nothing else was run | works: the same |
-| `Stack` of One (`@react-navigation/native-stack` and `elements`) | works | works | works | **fails:** `native component 'RNCSafeAreaProvider' is not registered` (G42). Works with the interim of "Safe area": header, push, second screen | **fails:** `Can't find ViewManager 'RNCSafeAreaProvider'` (G42). Works with the interim, the same |
-| `Tabs` of One (`@react-navigation/bottom-tabs`) | works | works | works | **fails:** the same error. Works with the interim: tab bar and change of tab | **fails:** the same error. Works with the interim, the same |
+| `Stack` of One (`@react-navigation/native-stack` and `elements`) | works | works | works | works since `9ac16922` (G42): header, push, second screen, back with a swipe | works since `9ac16922` (G42): header, push, second screen, back |
+| `Tabs` of One (`@react-navigation/bottom-tabs`) | works | works | works | failed at `9d72e487` by G42, which is merged. Not run since | the same |
 | `react-native-web` 0.21.4 | works | works | works | not run: for web only | not run: for web only |
 | `@shopify/flash-list` (fork) | works | works | works | works: rows and scroll | works: rows and scroll |
 | `@op-engineering/op-sqlite` 18.2.5 | works | works | works | works: SQLite 3.53.4 | works: SQLite 3.53.4 |
-| `react-native-keychain` 11.0.0 | works | works | works | works: write, read, delete. `getSecurityLevel` **ends the app**: works with the patch of "Sign-in" | works: write, read, delete |
-| `@ferrobase/client/auth/native` | not run: for native only | works | works | works with the patch of "Sign-in" | works |
+| `react-native-keychain` 11.0.0 | works | works | works | works: write, read, delete. `getSecurityLevel` **ends the app**: do not call it on iOS | works: write, read, delete |
+| `@ferrobase/client/auth/native` | not run: for native only | works | works | works since `9ac16922` (G46), with `secureStorage({ platform: Platform.OS })` | works, the same |
 | `@tanstack/db`, `@tanstack/react-db` 1.0.0-rc.1.6 | works | works | works | works with the alias of "Sign-in" | the same |
 | `react-native-nitro-image`, `react-native-nitro-web-image` 0.15.2 | fails: `Could not resolve 'react-native/Libraries/NativeComponent/NativeComponentRegistry'`. For native only: web uses `<img>` | works | works | works: see "Images" | works, but `loadImage` refuses an animated image: see "Images" |
 | `react-native-external-keyboard` 2.0.2 | works | works | works | not run: needs a hand. The view shows. No tool here sends a hardware key to the simulator | works: key down, key up and Ctrl |
 | `react-native-worklets` 0.14.1, `react-native-reanimated` 4.8.1 | works | works | works | works: a worklet of the app gives its value, a view turns, and `withTiming` moves a view to its end value | works: `withTiming` moves a view to its end value |
-| `react-native-gesture-handler` 3.5.0 | works | works | works | works with `runOnJS(true)`: see "Gestures". **fails** with a callback on the UI thread: `[Worklets] Tried to synchronously call a Remote Function` (G43) | the same. The release bundle gives the same error |
-| `react-native-drax` (fork) | works | works | works | **fails:** `[Reanimated] Passed handlers that are not worklets` (G43) | **fails:** the same |
+| `react-native-gesture-handler` 3.5.0 | works | works | works | works since `9ac16922` (G43): the callbacks run on the UI thread. See "Gestures" | works, the same |
+| `react-native-drax` (fork) | works | works | works | failed at `9d72e487` by G43, which is merged: `[Reanimated] Passed handlers that are not worklets`. Not run since | the same |
 | `react-native-marked` 8.3.2 | works | works | works | **fails:** `property is not configurable` (G41) | **fails:** the same |
 | `FlatList` of `react-native` 0.88.0 | works | works | works | **fails:** `property is not configurable` (G41), also in a release bundle | **fails:** the same, also in a release bundle |
-| `react-native-safe-area-context`, not listed in `package.json` | works | works | works | **fails:** `native component 'RNCSafeAreaProvider' is not registered` (G42). The hook of `one` works | **fails:** `Can't find ViewManager 'RNCSafeAreaProvider'` (G42). The hook of `one` works |
+| `react-native-safe-area-context`, not listed in `package.json` | works | works | works | works since `9ac16922` (G42), inside `Stack`: the build takes the copy of One. In your code, import from `one` | the same |
 | `@gluestack-ui/core` 5.0.15, `@gluestack-ui/utils` 5.0.6 | works since `4f345674` (G37): the button builds and shows. Others: not run | works | works | works: button. Others: not run | works: button. Others: not run |
 | `@sentry/react-native` 8.34.0 | works | **fails** with the full library: `async generators are unsupported` (G39). Works with `init` and `addBreadcrumb` only | the same | **fails** in development: `async generators are unsupported`, and the app does not start. Works in a release bundle: native device data and a breadcrumb in the event | the same |
 | `react-native-blob-util` 0.25.1 | works | **fails:** ``fs.js:59:22: Expected `,` or `)` but found `:` `` (G38) | **fails:** the same | not run: no bundle | not run: no bundle |
@@ -106,16 +106,35 @@ The run in a release bundle used the debug binary with the output of `build-nati
 - **Links open the app only through `tinycld:` links, and no server sends one now (G48).** Ferrobase accepts a link template of a mail only with the origin of the public URL (`crates/ferrobase-auth/src/links.rs:50` at `4f345674`). Its `native` mode needs a scheme with a period (`links.rs:46`), so it also refuses `tinycld:`.
 - **The domain in `vite.config.ts` serves one server only.** An `https` link of a mail opens the app for `demo.tinycld.org`. For each other server it opens the browser. **Not run:** an `https` link on a device.
 - **The keyboard covered the button on both platforms.** `KeyboardAvoidingView` in `PreAuthScreen` repairs it. `automaticallyAdjustKeyboardInsets` of iOS moves only the field into view, not the button.
-- **The app has `<Slot>` only,** so there is no header and no back gesture on iOS. The list of servers has its own "Back" control. A screen that a user can leave needs one until the shell has a `Stack` (G42).
+- **The app has `<Slot>` only,** so there is no header and no back gesture on iOS. The list of servers has its own "Back" control. A screen that a user can leave needs one until the shell has a `Stack`. `Stack` works since `9ac16922`.
 - iOS asks to save the password after a sign-in.
 - The Android emulator has no secure hardware, so the log has one warning: `The key store of this device has no SECURE_HARDWARE level`. Before the first unlock after a start of the device, Android does not start the app. After it, the user is still signed in.
 - **Not run:** a real phone, a device with no network at all (the server was stopped), HTTPS.
 
 Three repairs were necessary, two for native and one for web:
 
-- **iOS ended the app at the first write of the refresh token.** `@ferrobase/client/auth/native` calls `getSecurityLevel` of `react-native-keychain`. The spec of the package names it for both platforms, but its iOS module does not have it. `patches/react-native-keychain@11.0.0.patch` calls it on Android only.
-- **Each live query failed on native**, with `The value provided for alias "user" is not a Collection`. The alias of `@tanstack/db` in `tsconfig.json` named the directory of the package, and native then takes its CommonJS file. `@tanstack/react-db` takes the ES module. The alias now names the ES module. `scripts/one-query-db.test.mjs` keeps it so.
+- **iOS ended the app at the first write of the refresh token.** `@ferrobase/client/auth/native` calls `getSecurityLevel` of `react-native-keychain`. The spec of the package names it for both platforms, but its iOS module does not have it. A patch of the package repaired it. Since `9ac16922` (G46), `secureStorage` takes the platform and does not make the call on iOS, so the patch is gone.
+- **Each live query failed on native**, with `The value provided for alias "user" is not a Collection`. The alias of `@tanstack/db` in `tsconfig.json` named the directory of the package, and native then takes its CommonJS file. `@tanstack/react-db` takes the ES module. The alias now names the ES module. `scripts/one-query-db.test.mjs` keeps it so. The resolver is the same at `9ac16922` (G47), so the alias stays.
 - **`useThemeColor` gave no color on web.** `uniwind` reads a color from a hidden element, and that element was not in the document. `patches/uniwind@1.14.0.patch` puts it back into the document before each read. Native does not use this code.
+
+### Run at `9ac16922`
+
+- **Date:** 2026-12-22. **iOS:** simulator iPhone 17. **Android:** emulator with API 37, arm64.
+- New debug binaries, made by `scripts/native-debug.mjs` with the package `react-native-keychain` as it is published. The bundle was "plain". Two `ferrobase serve` processes of the new binary were the servers.
+
+| Point | iOS | Android |
+|---|---|---|
+| Sign in, stop and start: still signed in | works | works |
+| Sign out, stop and start: signed out | works | works |
+| The server gives `refreshToken` in the body and no cookie, and the app renews its session with it after a start | works | works |
+| Delete the app, install it again, choose the same server: the password is necessary | works | not run. After the data of the app was cleared, the password is necessary |
+| `tinycld://a/reset-password?server=<other origin>#token=x` shows the card, and the other server gets 0 requests before "Open" | works | works |
+| Soft keyboard open on the sign-in form: the field and the button are visible | not run | works |
+| `<Stack>` of One in a temporary route: header, push, back | works | works |
+| Pan gesture on the UI thread in a temporary route | works, see "Gestures" | works |
+
+- After "Open", the first request to the other server is `GET /api/core/public-config`.
+- **Not run on a device:** the recovery codes when the device cannot keep the sign-in. `tests/e2e/invite-links.spec.ts` runs it on web.
 
 ## Crypto on a device
 
@@ -143,34 +162,31 @@ G22 stays open. A possible interim: 50 ms after the move, call `requestFocus()` 
 
 ## Safe area
 
-`node_modules` has one copy of `react-native-safe-area-context`, and One has its own copy inside. They are two contexts. One removes the native code of the npm copy from the binary. `useSafeAreaInsets` of the npm package throws `No safe area value available`. In your code, import from `one`.
+`node_modules` has one copy of `react-native-safe-area-context`, and One has its own copy inside. One removes the native code of the npm copy from the binary. In your code, import from `one`.
 
-These packages import the npm copy: `@react-navigation/elements`, `@react-navigation/native-stack`, `@react-navigation/bottom-tabs`, `react-native-screens/reanimated` and the toast of `@gluestack-ui/core`. So `Stack` and `Tabs` of One fail (G42).
+These packages import the npm name: `@react-navigation/elements`, `@react-navigation/native-stack`, `@react-navigation/bottom-tabs`, `react-native-screens/reanimated` and the toast of `@gluestack-ui/core`. Since `9ac16922` (G42), the native build and the web build give them the copy of One.
 
-**Interim, proved with `Stack` and `Tabs` on iOS and Android in development bundles.** Put the insets of One in the context of the npm package, above the navigator:
-
-```tsx
-import { Stack, useSafeAreaInsets } from 'one'
-import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
-
-export default function Layout() {
-    const insets = useSafeAreaInsets()
-    return (
-        <SafeAreaInsetsContext.Provider value={insets}>
-            <Stack />
-        </SafeAreaInsetsContext.Provider>
-    )
-}
-```
-
-- `SafeAreaProviderCompat` of `@react-navigation/elements` finds the insets, so it draws a usual `View` and not the native provider. The interim uses only the JS of the npm package.
-- Do not add `react-native-safe-area-context` to `package.json`: One then links its native code, and the binary changes. That way was not tried.
-- The app does not use the interim now, because its shell has no `Stack` or `Tabs`. Remove it when G42 closes.
-- The web build accepts this layout. It was not run on web. The toast was not run.
+- **`<Stack>` of One needs no other code.** The interim that this section had, a second provider for the insets, is not necessary. The app never used it.
+- **Do not add `react-native-safe-area-context` to `dependencies` or `devDependencies`.** The build then takes the npm copy again, and One links its native code.
+- `useSafeAreaInsets` of `one` gives the insets below a `Stack`.
+- Not run: `Tabs`, the toast.
 
 ## Gestures
 
-A pan gesture with `runOnJS(true)` that sets a shared value from JS, as a sheet or a drawer needs. A script made the swipes. A frame callback counted the frames on the UI thread and the frames in which the view moved. This is a development bundle on a simulator and an emulator.
+**Since `9ac16922` (G43), the callbacks of a gesture run on the UI thread.** The date of this run is 2026-12-22. A pan gesture with no `runOnJS(true)` sets a shared value in `onUpdate`. Its `onEnd` reads `_WORKLET`, which was true on both platforms, and gives the numbers to JS with `runOnJS(fn)()`. A script made each swipe, of 1.5 s, in a plain bundle.
+
+| JS thread | iOS: moved in | Android: moved in | Longest stop, iOS / Android |
+|---|---|---|---|
+| free, first run | 90 of 90 frames | 43 of 87 frames | 0 / 2 frames |
+| free, second run | 67 of 89 frames | 87 of 88 frames | 1 / 1 frame |
+| busy: 60 ms of each 100 ms | 81 of 90 frames | 51 of 88 frames | 1 / 1 frame |
+
+- A busy JS thread does not stop the view: the longest stop is 1 frame. With `runOnJS(true)` it was 3 frames for the same swipe.
+- No frame took more than 25 ms.
+- The view moved at almost each update of the gesture. So the frames with no movement come from the number of updates, and the swipe tool can be the cause.
+- Use this form for a new gesture. No person looked at the movement, and no real phone was used.
+
+**The earlier run, at `9d72e487`.** A pan gesture with `runOnJS(true)` that sets a shared value from JS, as a sheet or a drawer needs. A script made the swipes. A frame callback counted the frames on the UI thread and the frames in which the view moved. This is a development bundle on a simulator and an emulator.
 
 | JS thread | Swipe | iOS: moved in | Android: moved in | Longest stop, iOS / Android |
 |---|---|---|---|---|

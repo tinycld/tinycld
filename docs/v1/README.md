@@ -24,7 +24,7 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 - Each Go module with the outcome `ts` (`core-go-triage.md`) and each core collection that does not go away (`schema-inventory.md`, "no" and "open") is in exactly one lane.
 - **Files of `coreserver`** are the files that become TS. They are not modules, so they are not in the count.
 - **Areas** are the target areas of `core-import-map.md`.
-- **Gaps** are rows of `FERROBASE-GAPS.md`. A lane starts before its gaps close, and leaves the part that waits to the end. All the lanes needed G1, which is merged. The specs of 1b, 1c, 1f and 1g that use a stub package also need G25, and G33 when the stub has a screen. "Interim in Plan 1" means that the base lane does not wait: it has an interim, and changes it when the gap closes. G2 and G12 wait only for package lanes. No lane waits for G4 and G24 (not needed) and for G29 (a script replaces it).
+- **Gaps** are rows of `FERROBASE-GAPS.md`. A lane starts before its gaps close, and leaves the part that waits to the end. All the lanes needed G1, which is merged. G3 is also merged, at `5307f550`: a lane that names it does not wait. The specs of 1b, 1c, 1f and 1g that use a stub package also need G25, and G33 when the stub has a screen. "Interim in Plan 1" means that the base lane does not wait: it has an interim, and changes it when the gap closes. G2 and G12 wait only for package lanes. No lane waits for G4 and G24 (not needed) and for G29 (a script replaces it).
 
 | Lane | Modules | Collections | Areas | Files of `coreserver` | Gaps |
 |---|---|---|---|---|---|
@@ -36,6 +36,18 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 | 1e notify and editor | `blankfile`, `html`, `htmldiff`, `markdown`, `notify`, `versionhooks` | `comment_mentions`, `notifications`, `push_subscriptions` | `notify`, `editor`, `comments` | - | G5, G8, G22, G32 |
 | 1f search and sharing | `addressbook`, `quota`, `search`, `sharelink`, `sharequota` | - | `search`, `sharing`, `files` (the viewer, download and print) | `seats_endpoint.go`, `storage_usage.go` | G5, G10, G19, G21, G25, G31 (the limit part of `sharequota`), G32, G33, G35 |
 | 1g settings and help | `branding`, `pkgterms` | `autoupgrade_state`, `org_branding`, `pkg_terms`, `pkg_terms_decisions` | `help`, `shell` (the settings and setup screens), the logo and the name of the organization, and the commands of core for the command line | `cli_downloads.go`, `org_info.go`, `org_name.go`, `setup_wizard_state.go` | G15, G16, G25, G27, G30, G32, G33, G34 |
+
+**Merged for native and the client,** all in the pin `9ac16922` (device run: `native-trial.md`):
+
+| Gap | Merged at | What the app does now |
+|---|---|---|
+| G42: `Stack` and `Tabs` find the safe area | `daba6a7f` | The shell can use `<Stack>` with no interim. It still has `<Slot>` only: Task 17 of Plan 1 |
+| G43: a gesture callback runs on the UI thread | `6ae6d93b` | New gestures need no `runOnJS(true)` |
+| G44: a sign-out during a save gives no unhandled rejection | `579572dd` | `packages/core/lib/data.test.ts` has a test for it |
+| G45: `auth.fetch` does not send with the token of another user | `5769e7bb` | `packages/core/lib/server-fetch.ts` keeps its guard: it also ends a request on the wire, and it gives one code, `other_user` |
+| G46: `secureStorage` takes the platform | `9b9b8aae` | `token-storage.native.ts` gives `Platform.OS`, and the patch of `react-native-keychain` is gone |
+
+`confirmMfaEnrol` also gives the recovery codes when the device cannot save the sign-in (`08e87114`). The app shows them, and asks the user to sign in again.
 
 **Open until G9 merges:** the sign-in form accepts an email only. The PR that raises the pin to the commit with G9 closes this item:
 
