@@ -1,0 +1,182 @@
+# Test harness on Ferrobase
+
+This document lists each part of the test harness of today and gives its replacement on `v1`.
+
+- **Ferrobase commit:** `9d72e487` (`origin/main`). `README.md:<line>` is the Ferrobase README at that commit. "Master spec" is `docs/specs/2026-11-30-ferrobase-design.md` at that commit.
+- **tinycld:** branch `v1` at `7691cfb9`.
+- **Feature repos (local checkouts, `main`):** mail `e6d0063`, drive `0410f6e`, calendar `92d4692`, contacts `84b73d8`, boards `b1ac4f8`, books `1def4cb2`, text `38ec152`, calc `4c0f5c1`, google-takeout-import `45d638a`.
+
+## What Ferrobase has today
+
+| Part | State | Evidence |
+|---|---|---|
+| `ferrobase test-server` | Built. A free port, a temporary data directory, the seed snapshot, `--prebuilt` | `README.md:1556`; run in the proof of `workspace.md` |
+| Control routes: `settled`, `jobs-idle`, `clock` (forward only), `user`, `session` | Built | `crates/ferrobase/src/test_server.rs:356-367` |
+| `@ferrobase/client/testing` (`startServer`, `signIn`, `signInAs`) for tests in Node | Built | `client/src/testing.ts`; 6 tests of the example passed |
+| Captured mail and push | The server captures them. A test cannot read them: the ready line does not give the data directory | `README.md:3275`, `README.md:3413`; `test_server.rs:118` |
+| Reset to the snapshot, and routes that read mail and push | Not built. Planned | Master spec, line 548 |
+| `ferrobase test e2e` and `@ferrobase/playwright` | Not built. Planned | Master spec, lines 552 and 553; `ferrobase --help` has no `test` command |
+| `ferrobase check` | Not built. Planned | Master spec, line 499; `ferrobase --help` has no `check` command |
+
+## The v1 harness
+
+1. **One server for each Playwright worker.** All workers use one web build and one seed snapshot. Each worker has its own database. So a spec cannot change the data of a spec in another worker.
+2. **Specs in one worker still share a database.** A spec that changes shared state gets a server of its own, or a reset to the snapshot (G27).
+3. **Fixtures come from seeds.** A row that the UI cannot make goes in the `seed.ts` of the package that owns it, for the environment `test` or for a named environment. This replaces the superuser writes.
+4. **Until G26 closes,** the base lane writes a small Playwright fixture on `startServer` of `@ferrobase/client/testing`. It stays in core, and G26 replaces it.
+5. **The helpers stay in `@tinycld/core/e2e-helpers`,** with the same names. So a ported spec keeps its imports. Playwright reads them through Node, not through the Ferrobase build, so G25 does not apply.
+
+## How the uses were counted
+
+- `Uses` is `<spec files> files, <calls> calls`. It counts each spec file with a call of the function, and each call, in `$V1/tests/e2e/` and in `tests/` of the nine feature repos. That is 478 spec files.
+- "Helpers only" is a function that no spec calls, but that a helper file calls.
+
+```sh
+rg -lP "(?<!function )(?<![\w.])<name>\(" <dirs> --glob '*.spec.ts' | wc -l
+rg -oP "(?<!function )(?<![\w.])<name>\(" <dirs> --glob '*.spec.ts' --no-filename | wc -l
+```
+
+## Exported helper functions
+
+36 rows: 24 in `helpers.ts`, 10 in `e2e-setup-helpers.ts`, 2 in `realtime-release.ts`. `core/e2e-helpers.ts` has only re-exports.
+
+| Helper or pattern today | File | Uses | v1 replacement | Gap |
+|---|---|---|---|---|
+| `isPackageLinked` | `tests/e2e/helpers.ts` | 2 files, 2 calls | Keep. It looks for `packages/<slug>/manifest.ts` in the app | - |
+| `shortcutStubInstalled` | `tests/e2e/helpers.ts` | 0; helpers only | Remove. The stub is a fixture package (see "Stub packages") | - |
+| `skipWithoutShortcutStub` | `tests/e2e/helpers.ts` | 4 files, 4 calls | Remove. The e2e run always links the fixture packages | - |
+| `skipWithoutFormsStub` | `tests/e2e/helpers.ts` | 2 files, 3 calls | Remove, as above | - |
+| `skipWithoutReportsStub` | `tests/e2e/helpers.ts` | 33 files, 36 calls | Remove, as above | - |
+| `appShell` | `tests/e2e/helpers.ts` | 12 files, 23 calls | Keep. It uses test ids of the shell | - |
+| `packageScreen` | `tests/e2e/helpers.ts` | 3 files, 5 calls | Keep. The v1 shell must set `pkg-active-<name>` | - |
+| `login` | `tests/e2e/helpers.ts` | 316 files, 558 calls | Keep the name. The Playwright fixture gives a browser session of the seeded user. Until then, sign in through the UI with the seed password | G26 |
+| `signInAsCollaborator` | `tests/e2e/helpers.ts` | 26 files, 39 calls | Keep. A new browser context with the session of the second seeded user | G26 |
+| `newInvitedUser` | `tests/e2e/helpers.ts` | 0; helpers only | Keep. It only makes unique names | - |
+| `openMembers` | `tests/e2e/helpers.ts` | 1 file, 2 calls | Keep. It drives the UI | - |
+| `sendInvite` | `tests/e2e/helpers.ts` | 0; helpers only | Keep. The form and the pattern of the link change with the v1 invite screen | - |
+| `acceptInvite` | `tests/e2e/helpers.ts` | 0; helpers only | Keep. The accept page moves to the v1 route. The call of `trackRealtimeClients` goes away | - |
+| `createInvitedUser` | `tests/e2e/helpers.ts` | 16 files, 20 calls | Keep for the specs of the invite flow. Another spec that needs its own user gets one from the control route `/_test/user`, as a browser session | G26 |
+| `clearSession` | `tests/e2e/helpers.ts` | 5 files, 8 calls | `context.clearCookies()` and a clear of the browser storage. The refresh token is in an HttpOnly cookie (`README.md:44`), so a clear of the storage alone does not sign out | - |
+| `loginAs` | `tests/e2e/helpers.ts` | 20 files, 36 calls | Keep. It signs in through the UI with a password | - |
+| `navigateToPackage` | `tests/e2e/helpers.ts` | 280 files, 624 calls | Keep. The code that waits for Metro and for the redirect of `expo-router` is checked again on One | - |
+| `openSettingsItem` | `tests/e2e/helpers.ts` | 10 files, 12 calls | Keep. It uses test ids of the shell | - |
+| `shownReport` | `tests/e2e/helpers.ts` | 18 files, 26 calls | Keep. Move it to the report helpers | - |
+| `inStatement` | `tests/e2e/helpers.ts` | 7 files, 18 calls | Keep. Move it to the report helpers | - |
+| `waitForTableFit` | `tests/e2e/helpers.ts` | 20 files, 40 calls | Keep. Move it to the report helpers | - |
+| `openAccountSecurity` | `tests/e2e/helpers.ts` | 2 files, 4 calls | Keep. It drives the UI | - |
+| `clickSidebarItem` | `tests/e2e/helpers.ts` | 18 files, 49 calls | Keep. It drives the UI | - |
+| `realtimeOutage` | `tests/e2e/helpers.ts` | 1 file, 1 call | Keep, with the path of the Ferrobase socket. One socket carries all sync, so the outage stops more than the document. Port it with the live documents | - |
+| `setupStep` | `core/e2e-setup-helpers.ts` | 1 file, 1 call | Keep. It uses the step ids of the setup wizard | - |
+| `expectSetupStep` | `core/e2e-setup-helpers.ts` | 0; helpers only | Keep, if the v1 wizard keeps its steps | - |
+| `continueSetupStep` | `core/e2e-setup-helpers.ts` | 0; helpers only | Keep, as above | - |
+| `skipSetupStep` | `core/e2e-setup-helpers.ts` | 0 | Keep, as above. No use in these repos; a use elsewhere is out of scope here | - |
+| `continueSetupSteps` | `core/e2e-setup-helpers.ts` | 0 | Keep, as above | - |
+| `completeSetupBySkipping` | `core/e2e-setup-helpers.ts` | 0 | Keep, as above | - |
+| `setupWorkspaceName` | `core/e2e-setup-helpers.ts` | 0 | Keep, as above | - |
+| `attachSetupLogo` | `core/e2e-setup-helpers.ts` | 0 | Keep, as above | - |
+| `inviteFromSetup` | `core/e2e-setup-helpers.ts` | 0 | Keep, as above | - |
+| `setupDone` | `core/e2e-setup-helpers.ts` | 0; helpers only | Keep, as above | - |
+| `trackRealtimeClients` | `tests/e2e/realtime-release.ts` | 15 files, 31 calls | Remove. It works around the kept clients of the PocketBase fork. A Ferrobase client resumes with a session and a commit number (`README.md:2504`), and each worker has its own server | - |
+| `settleRealtimeReleases` | `tests/e2e/realtime-release.ts` | 1 file, 1 call | Remove, as above. The one spec, `realtime-release.spec.ts`, tests this helper and goes away with it (owner approval) | - |
+
+## Exported constants and types
+
+| Helper or pattern today | File | Uses | v1 replacement | Gap |
+|---|---|---|---|---|
+| `TEST_USER_EMAIL`, `TEST_USER_PASSWORD`, `TEST_USER_USERNAME`, `TEST_USER_NAME` | `tests/e2e/helpers.ts` | 3, 14, 18 and 8 files name them | Keep. The seed of core makes this user in the environment `test` | - |
+| `TEST_COLLABORATOR_EMAIL`, `_USERNAME`, `_NAME`, `_PASSWORD` | `tests/e2e/helpers.ts` | 19, 2, 10 and 2 files name them | Keep. The seed of core makes this user | - |
+| `LANDED_URL` | `tests/e2e/helpers.ts` | 0 | Remove. No spec uses it, and it holds a list of packages | - |
+| `InvitedUser` (type) | `tests/e2e/helpers.ts` | Not counted | Keep | - |
+| `CORE_STEP_IDS`, `SETUP_BACK_TEST_ID`, `SETUP_SKIP_TEST_ID`, `ONE_PIXEL_PNG_BASE64` | `core/e2e-setup-helpers.ts` | 1, 0, 0 and 0 files name them | Keep with the wizard helpers | - |
+
+## Other shared e2e files
+
+`core/e2e-helpers.ts` re-exports the first four rows.
+
+| Helper or pattern today | File | Uses | v1 replacement | Gap |
+|---|---|---|---|---|
+| `authStorageKey`, `authKeyInitScript` | `tests/e2e/auth-key-helpers.ts` | Not counted | Remove. The web session is a cookie, not a storage key | - |
+| `readEmailLog`, `waitForEmailTo`, `extractFirstLink` | `tests/e2e/email-log-helpers.ts` | 9 files (4 in core, 5 in books) | The server captures each mail. The test server gives them to a spec | G27 |
+| `test` with `p` and `freshMember`, `shareMember` | `tests/e2e/member-fixtures.ts` | Not counted | A user from the control route `/_test/user`, as a browser session | G26 |
+| Report and web form helpers | `tests/e2e/report-view-helpers.ts`, `web-forms-helpers.ts` | Not counted | Keep. They drive the UI | - |
+| The second deployment (`E2E_PORT_2`) | `playwright.config.ts` | 3 files | A second `startServer` in the spec that needs it | - |
+| Short time windows by env (`TINYCLD_EDIT_EVENT_WINDOW_MS`, `TINYCLD_VERSION_IDLE_MS`) | `playwright.config.ts` | Each run | `server.clock.advance(ms)` | - |
+| `webServer`, `e2e-serve.ts`, the seed before each run | `playwright.config.ts` | Each run | `ferrobase build` one time, then `test-server --prebuilt` for each worker | G26 |
+| `tinycld-pkg test:e2e <files>` over more than one member | `package-scripts/` | Each run | One Playwright config in the app. Its `testMatch` has `tests/e2e/` and `packages/*/tests/` | G26 |
+| `superuserClient` | `tests/e2e/reports-helpers.ts` | 3 files | Seeds for a write. For a read, assert on the UI, or read as a signed-in user | - |
+| `createSecondUser` (superuser writes) | `text/tests/helpers/seed-multi-user.ts` | 11 files | The second seeded user, or a user from `/_test/user` | G26 |
+
+## Superuser writes
+
+The paragraph "The one exception" of the workspace rules names these specs. On `v1`, a seed makes the row. No spec signs in as a superuser.
+
+| Helper or pattern today | File | Uses | v1 replacement | Gap |
+|---|---|---|---|---|
+| Makes users | `mail/tests/mail-shared-mailbox-admin.spec.ts` | 1 spec | Users in the seed of `mail` (`ctx.users.create`) | - |
+| Makes a custom mail domain, because the provider is absent in CI | `mail/tests/mail-custom-domain.spec.ts` | 1 spec | A domain row in the seed of `mail` | - |
+| Makes a verified mail domain | `mail/tests/mail-domain-rules.spec.ts` | 1 spec | A domain row in the seed of `mail` | - |
+| Makes a verified mail domain | `mail/tests/mail-group-domains.spec.ts` | 1 spec | A domain row in the seed of `mail` | - |
+| Makes a verified mail domain and posts a provider callback | One spec of another repo | 1 spec | Out of scope here | - |
+| Makes one broken report | `tests/e2e/reports-share.spec.ts` | 1 test | A report row in the seed of core, only for the environment `test` | - |
+| Makes about 60 rows for each list | `books/tests/e2e/list-paging.spec.ts` | 1 spec | Rows in a named seed environment of `books`, so other specs do not get longer lists. The spec starts its own server with `env` | - |
+| Sets the setup markers of a book back | `books/tests/e2e/books-settings.spec.ts` | 2 tests | A named seed environment with a book that is not set up. A new server for each test, or a reset | G27 |
+| Sets the terms state of a stub package back | `tests/e2e/package-terms-owner.spec.ts` | 1 spec | The seed of the stub package records the state. A new server for each test, or a reset | G27 |
+| Makes the wizard settings row and turns the stub off | `tests/e2e/package-terms-owner.spec.ts` | 1 test | A named seed environment of core with an owner who has not done the wizard | G27 |
+| Makes a comment with an old mark in the document | `text/tests/commentor-comments.spec.ts` | 1 test | None. `v1` starts with empty data, so no old comment exists. Propose to remove the test (owner approval) | - |
+
+These specs also sign in as a superuser, but the paragraph does not name them. The package lane converts each one.
+
+| Helper or pattern today | File | Uses | v1 replacement | Gap |
+|---|---|---|---|---|
+| Reads the owner of a report, and reads sale rows | `tests/e2e/reports-shipped.spec.ts`, `reports-zone-record-panel.spec.ts` | 2 specs | Assert on the UI, or read as a signed-in user | - |
+| Uses `termsSuperuser` | `tests/e2e/package-terms-blocked.spec.ts` | 1 spec | As `package-terms-owner.spec.ts` | G27 |
+| Reads the secret of the inbound mail webhook | `mail/tests/mail-attachments.spec.ts` | 1 spec | The seed sets a secret that the spec knows | - |
+| Signs in as a superuser through REST | `text/tests/comments.spec.ts`, `suggestion-thread-flow.spec.ts` | 2 specs | Seeded users and rows | - |
+| Install and first-boot specs | `tests/install/`, 3 specs | 3 specs | Package operations of Ferrobase have tests of their own. The `org` lane decides which specs stay | - |
+
+## Stubs for unit tests
+
+These are the files of `/Users/nas/code/tinycld/tests/`. The rule stays: UI behavior has e2e tests, and a unit test is only for a very complex hook or for code with no UI.
+
+| Helper or pattern today | File | Uses | v1 replacement | Gap |
+|---|---|---|---|---|
+| Clipboard stub | `tests/expo-clipboard-stub.ts` | vitest alias | Remove. `v1` has no Expo module | - |
+| Image stub | `tests/expo-image-stub.tsx` | vitest alias | Remove, as above | - |
+| `expo-router` stub | `tests/expo-router-stub.ts` | vitest alias | Remove. `v1` uses One. A hook test that needs navigation gets it as an argument | - |
+| Icon stub | `tests/lucide-react-native-stub.cjs` | vitest alias | Remove. A server test and a test of pure TS import no icon | - |
+| Set-up file with module mocks | `tests/unit-setup.ts` | vitest `setupFiles` | Remove. The generated config that it replaces does not exist on `v1`. The server tests use a real server | - |
+| Test of the member list | `tests/tinycld.packages.test.ts` | 1 test file | Remove. `ferrobase package check` finds the packages | - |
+
+The `tinycld` repo has more stubs of the same kind in `tests/*-stub.*`. The same rule applies: a stub stays only when a hook test needs it.
+
+## Stub packages
+
+| Helper or pattern today | File | Uses | v1 replacement | Gap |
+|---|---|---|---|---|
+| Scripts that write the packages `shortcut-stub`, two search stubs, `forms-host-stub`, `salesstub` and `termsstub` | `tests/scripts/scaffold-*.ts` | 5 CI steps | Fixture packages in the `tinycld` repo, in `tests/fixtures/packages/<name>/`. The e2e run links each one to `packages/<name>`. Ferrobase accepts such a link (`workspace.md`, row 1). Names have no hyphen: `shortcutstub`, `formsstub` | - |
+| Sources that the search and report stubs register from Go | `tests/scripts/reports-stub/`, `scaffold-search-stubs.ts` | 5 CI steps | TS entries in the registry of core | G5 |
+
+A linked fixture package is outside `packages/`, but it is inside the app, so its imports find the `node_modules` of the app. A small package `fixt` with one route, linked in this way in the copy of `workspace.md`, gave exit 0 for `ferrobase build`, and its route was in the output.
+
+## CI jobs
+
+| Helper or pattern today | File | Uses | v1 replacement | Gap |
+|---|---|---|---|---|
+| Job `checks`: lint, types, unit tests, core isolation | `.github/workflows/ci.yml` (tinycld) | Each PR and push | One script of core: `ferrobase types`, `package check`, `migrate check`, `tsc`, biome, `ferrobase build`, `playwright --list`, core isolation | G29 |
+| Job `go`: build and test of the server, core, the PocketBase fork and the CLI | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Remove the server parts. TS server code has vitest tests on `@ferrobase/client/testing`. The CLI stays Go until its lane decides, and keeps its own job | - |
+| Job `e2e-plan`: selects the specs and the shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Keep `scripts/e2e-select.ts`, with the new directories | - |
+| Job `e2e`: assembly, stubs, bundle, server, Playwright shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Build one time, share the build as an artifact, then `test-server --prebuilt` in each shard | G26 |
+| Job `e2e-result`: one check with a fixed name | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Keep | - |
+| Job `check`: assembly, types, unit tests, Go build and tests | `mail/.github/workflows/ci.yml` | Each PR to `main` and push | The script of core for the package `mail`, and the vitest server tests. The Go steps go away with the Go code | G29 |
+| Job `e2e`: assembly, bundle, Playwright | `mail/.github/workflows/ci.yml` | Each PR to `main` and push | As the `e2e` job of `tinycld`, with the specs of `mail` | G26 |
+| Step "Resolve sibling refs" | `mail/.github/workflows/ci.yml` | 2 jobs | The ref steps of `workspace.md`. The fallback is `v1` | - |
+| Assembly with `@tinycld/bootstrap` | Both workflows | 5 jobs | The steps of `workspace.md`: core first, then the feature in `packages/<name>` | - |
+| The Go toolchain, its cache, `go mod download` | Both workflows | 5 jobs | Get the pinned `ferrobase` binary and its client | G28 |
+| Action `configure-test-env`: Playwright browser and web bundle | `.github/actions/configure-test-env/action.yml` | 2 jobs | Keep the browser part. `ferrobase build` replaces the bundle part | - |
+
+## Not verified
+
+- No Playwright spec ran against `test-server` for this document. The run of `workspace.md` proves the start, the parallel servers, the prebuilt build and the vitest harness.
+- How a spec gives a package setting or a secret to `test-server`. The command has no `--set` flag.
+- The time of a full e2e run with one server for each worker.
+- A native e2e run is not part of the transition.

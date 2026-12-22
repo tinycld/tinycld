@@ -1,0 +1,225 @@
+# Workspace assembly on Ferrobase
+
+This document decides how a developer, a lane and a CI job put core and a set of feature repos into one Ferrobase app on disk.
+
+- **Ferrobase commit:** `9d72e487` (`origin/main`). `README.md:<line>` below is the Ferrobase README at that commit.
+- **Binary of the proof:** a copy of the debug binary `/Volumes/builds/cargo/ferrobase-mail-2/target/debug/ferrobase`, modified 2026-12-21 19:16:12, version `0.0.1`. Another lane built it, so its commit can differ from `9d72e487`.
+- **Date of the proof:** 2026-12-21, macOS, Node 24.11.1, pnpm 12.9.1.
+
+## Decision
+
+1. **The app is the workspace.** The `tinycld` repo is the Ferrobase app and the pnpm workspace root. There is no generated root above it.
+2. **A feature repo is a git clone in `packages/<name>/` of the app.** Core is `packages/core/`, in the `tinycld` repo itself. The set of packages is the set of directories in `packages/`. No file lists the features.
+3. **Git ignores the feature clones.** `.gitignore` of the `tinycld` repo has `/packages/*` and `!/packages/core/`. Each clone keeps its own `.git`, branch and remote.
+4. **One install.** `pnpm-workspace.yaml` of the app has `packages: ["packages/*"]` and `nodeLinker: hoisted`. A feature declares its own pure JS libraries in its `package.json`. Native modules and the shared stack are in the `package.json` of the app. `pnpm-lock.yaml` is local state, as today, because it changes with the set of clones.
+5. **The generated type files are not committed.** `server/ferrobase-env.d.ts` and `server/ferrobase-fields.ts` hold the fields of the peers. After a change of a core schema, the build refuses the old text. Each assembly and each CI job runs `ferrobase types --app .` after the install.
+6. **The Ferrobase version pin is one file: `ferrobase-version.json`, in the root of the `tinycld` repo.** It holds one full commit id. No feature repo has a pin. A feature gives only a range, in `peerVersions.ferrobase` of its manifest.
+7. **The binary and its client are beside the app,** in `<lane>/ferrobase/`. They come from the same commit. The app has `"@ferrobase/client": "link:../ferrobase/client"`.
+8. **`@tinycld/bootstrap` is not used on `v1`.** A script in the `tinycld` repo replaces it.
+
+**Condition: gap G25 must close before a feature can use the UI of core.** Today the build refuses each import of `@tinycld/core/...` client code from another package (see "Shared client code of core").
+
+### The directory of a lane
+
+```
+/Users/nas/code/tinycld-v1-<lane>/
+    ferrobase/
+        ferrobase            # the binary of the pinned commit
+        client/              # @ferrobase/client of the same commit
+    tinycld/                 # clone of the tinycld repo: the Ferrobase app
+        ferrobase-version.json
+        package.json  pnpm-workspace.yaml  app/
+        packages/
+            core/            # part of the tinycld repo
+            mail/            # clone of the mail repo, ignored by git here
+        .ferrobase/          # seed snapshots of this directory, ignored by git
+    data/                    # the data directory of `ferrobase dev`
+    build/                   # the output of `ferrobase build`
+```
+
+### Make a lane
+
+```sh
+set -euo pipefail
+L=/Users/nas/code/tinycld-v1-<lane>
+mkdir "$L"
+git clone -b v1 git@github.com:tinycld/tinycld.git "$L/tinycld"
+git clone -b v1 git@github.com:tinycld/mail.git "$L/tinycld/packages/mail"   # one line for each feature
+# Put the pinned binary and client in $L/ferrobase (see "The version pin").
+cd "$L/tinycld"
+pnpm install
+../ferrobase/ferrobase types --app .
+../ferrobase/ferrobase package check --app .
+../ferrobase/ferrobase migrate check --app .
+pnpm exec tsc --noEmit
+../ferrobase/ferrobase build --app . --out ../build
+```
+
+This sequence was run with the Ferrobase example app in place of `tinycld`, and its `notes` package in place of `mail`. The two were local git repos with a `v1` branch. Exit 0 for each command, and `git status` was empty in both clones. It was not run with the real repos: they are not Ferrobase apps yet, and no `v1` branch is on their remotes.
+
+A lane that needs a peer of its feature clones that peer too. `ferrobase package check` gives `peer_missing` for a peer that is absent.
+
+### Work in a lane
+
+| Task | Command (in `$L/tinycld`) |
+|---|---|
+| Dev server | `../ferrobase/ferrobase dev --app . --data ../data --port 0 --seed` |
+| Test server | `../ferrobase/ferrobase test-server --app . --prebuilt ../build` |
+| Server tests | `FERROBASE_BIN="$PWD/../ferrobase/ferrobase" pnpm exec vitest run` |
+| Commit in a feature | `git -C packages/mail commit ...` |
+
+A change that spans core and a feature uses the same branch name in both repos, as today.
+
+### Remove a lane
+
+```sh
+ok=1
+for g in "$L"/tinycld/.git "$L"/tinycld/packages/*/.git; do
+    d=${g%/.git}
+    changes=$(git -C "$d" status --porcelain) && [ -z "$changes" ] || { echo "changes: $d"; ok=0; }
+    ahead=$(git -C "$d" log HEAD --branches --not --remotes --oneline) && [ -z "$ahead" ] || { echo "not pushed: $d"; ok=0; }
+    stash=$(git -C "$d" stash list) && [ -z "$stash" ] || { echo "stash: $d"; ok=0; }
+done
+[ "$ok" = 1 ] && rm -rf "$L"
+```
+
+Stop the servers of the lane first, by process id. The loop was run two times. With a changed file in the clone, it named the clone and kept the directory (exit 1). With clean clones, it removed the directory. The checks for commits that are not pushed and for a stash ran, but only on clones that had none.
+
+**Danger:** `git clean -ffdx` in the app removes the feature clones. `git clean -fdx` does not remove them (it says `Would skip repository packages/notes`).
+
+### More than one lane at a time
+
+| Resource | Rule | Evidence |
+|---|---|---|
+| Port of `dev` | Use `--port 0` and read `url` of the `ready` line. Two servers on one port: the second one stops. | Two `dev` servers from two directories ran together on free ports. With one port: `cannot listen on 127.0.0.1:18080: Address already in use` |
+| Port of `test-server` | Always a free port. No setting is necessary. | Five servers ran together, three from one directory and two from another |
+| Data directory | One for each lane: `$L/data`. `test-server` makes its own temporary directory and removes it. | Two servers on one directory: `data_dir_locked` |
+| Seed snapshots | In `.ferrobase/cache/seed` of the app (`README.md:1556`), so each lane has its own. | 720 KB in the proof |
+| React Compiler cache | In the data directory, so each lane has its own. | `dev --help` |
+| Control socket | No clash. The name comes from the data directory (`README.md:54`). | Not run apart |
+| pnpm store | Shared by all lanes. pnpm makes this safe. | 683 packages in 6.5 s from the store, 0 downloads |
+| Ferrobase binary | A lane never builds Ferrobase. It uses its own copy of the pinned binary, so another lane cannot replace it. | - |
+| Native debug app | A stock debug app uses port 8081 (`README.md:179`), so one lane at a time can use the default. Other lanes use `ferrobase dev device`. | Not verified by a run |
+
+### The version pin
+
+`ferrobase-version.json`:
+
+```json
+{ "commit": "9d72e48711481fa3b2cba81066c5c309e1dacc07" }
+```
+
+- A lane that needs a newer Ferrobase changes this file in a PR of the `tinycld` repo.
+- The base lane writes one script, `scripts/get-ferrobase.mjs`. It reads the pin, keeps one copy for each commit in a cache of the user, and fills `<lane>/ferrobase/`. CI uses the same script.
+- **Ferrobase has no download for a commit** (gap G28). The repo has no release, and `@ferrobase/client` is private (`client/package.json`). Until G28 closes, the script takes the binary from the CI artifact `ferrobase-<os>` of the commit (`.github/workflows/ci.yml:360`) and the client from `git archive <commit> client`. A pull request run and a push run build Linux only. The daily run also builds macOS, so a macOS developer needs a commit that the daily run built, or a local build.
+
+### The CI of a feature repo
+
+The checkout is the reverse of today: the app first, then the feature in its place.
+
+1. Find the ref of core: the head branch of the PR, else its base branch, else `v1`. The fallback of today is the default branch. That is `main`, which is wrong for `v1`.
+2. Check out `tinycld/tinycld` at that ref into `ws/tinycld`.
+3. Check out the feature repo into `ws/tinycld/packages/<name>`.
+4. Run `scripts/get-ferrobase.mjs`. The pin comes from the core that step 2 found, so core and the feature always use one Ferrobase.
+5. Run the commands of "Make a lane" from `pnpm install`, then the tests.
+
+```sh
+core_ref=v1
+for ref in "${GITHUB_HEAD_REF:-}" "${GITHUB_BASE_REF:-}"; do
+    [ -n "$ref" ] || continue
+    if git ls-remote --exit-code --heads https://github.com/tinycld/tinycld "refs/heads/$ref" >/dev/null; then
+        core_ref=$ref; break
+    fi
+done
+```
+
+A feature with a required peer finds that peer in the same way. The workflow must also start on `v1`: the `mail` workflow of today starts only for `main`. This job was not run.
+
+### The role of `@tinycld/bootstrap`
+
+- **Until the switch:** no change. The CI of `main` runs `npx @tinycld/bootstrap@latest`, so a new major version for `v1` under `latest` would break production CI.
+- **On `v1`:** not used. Most of its work is the generated root, and this layout has none. What stays is the clone of the repos, the pinned binary and the first commands. The base lane writes them as `scripts/lane.mjs` in the `tinycld` repo, with `make`, `add <repo>` and `remove`.
+- **After the switch:** remove it. Its scaffold of a new package becomes `ferrobase new package`, which Ferrobase plans (`docs/specs/2026-12-14-packages-4-design.md:22`).
+- **The `detached-dev` skill** keeps its stages. It uses `scripts/lane.mjs` in place of the bootstrap command, `ferrobase dev --seed` in place of `db:reset`, and the remove loop above.
+
+### Names
+
+A package name matches `^[a-z][a-z0-9]{0,31}$` and must equal its directory name (`README.md:1155`).
+
+- `google-takeout-import` cannot be a package name. Proposal: `takeout`, cloned into `packages/takeout`. The owner decides, because the name is also the table prefix and the URL.
+- `core` is a reserved name until G1 closes, and `mail` until G2 closes.
+- The stub packages of the tests lose their hyphens (`test-harness.md`).
+
+## Shared client code of core
+
+The design keeps the import paths `@tinycld/core/ui/...`. The feature packages use 169 such paths (`core-import-map.md`). Ferrobase refuses them: a client file of a package can import its own files, npm modules and the schema of a required peer (`README.md:2084`).
+
+A page of the package `notes` imported a file of a shared library. The library was in five places:
+
+| Place of the library | Import | Result of `ferrobase build` |
+|---|---|---|
+| A required peer, `packages/base/ui/` | `@tinycld/base/ui/label` (workspace link) | `client_cross_package_import` |
+| The same | `../../base/ui/label` | `client_cross_package_import` |
+| The app, `lib/kit/`, linked in `node_modules` | `@tinycld/kit/label` | `client_cross_package_import`, "a file of the app" |
+| Outside the app, linked in `node_modules` | `@tinycld/outkit/label` | Refused: "is outside the package" |
+| A real copy in `node_modules` (`file:lib/kit`) | `@tinycld/kit/label` | Exit 0 |
+
+The full text of the first error:
+
+```
+error: packages/notes/routes/about.tsx: client_cross_package_import: packages/notes/routes/about.tsx (package notes) imports @tinycld/base/ui/label, a file of base; a client file of a package may import its own files, npm modules and the schema of a required peer
+```
+
+More facts from the same proof:
+
+- The shell can import client files of a package: `app/index.tsx` with `@tinycld/base/ui/label` gave exit 0.
+- The copy in `node_modules` can import the schema of the package `base`: exit 0.
+
+**Decision: G25 is a Ferrobase addition, and the base lane needs it.** A package publishes client modules, and a package that has it as a required peer can import them. Then the UI of core stays in `packages/core/` and the import paths stay.
+
+**The copy is the fallback, not the plan.** `dev` watches nothing under `node_modules` (`README.md:2170`), so a change of a core component would not show in the running app. The lane that edits core has the largest cost.
+
+**Server code** has the same rule (`server_cross_package_import`, `README.md:4140`), but a file of the app outside `packages/` that does not import `ferrobase:server` can be shared. `core-go-triage.md` puts shared server code in an npm module of core. That works for server code. For client code it works only as a real copy.
+
+## Evidence
+
+All work was in a scratch directory, with copies of `example/` and `client/` from `git archive origin/main`. `$FB` is the copied binary.
+
+| # | Layout | Commands | Result |
+|---|---|---|---|
+| 1 | `packages/notes` is a link to a directory outside the app. No `node_modules` above that directory. | `$FB package check --app example` | Exit 0. Order: `dav, drive, notes` |
+| 2 | The same | `$FB build --app example --out out1` | Exit 1: `Could not resolve '@ferrobase/client/seed' in ../notes/seed.ts`, and three more like it |
+| 3 | A pnpm workspace root above the app and `notes`, with the link | `pnpm install`, `$FB build` | Exit 1, the same error |
+| 4 | As 3, with `@ferrobase/client` also in the `package.json` of the root | `pnpm install`, `$FB build` | Exit 0 |
+| 5 | `notes` is a git repo in `packages/notes` of the app, with its own `package.json` | `pnpm install`, `$FB package check`, `$FB build` | Exit 0 |
+| 6 | As 5, and a peer of `notes` gets a new field | `$FB build` | Exit 1: `ferrobase-fields.ts differs from the text that ferrobase types writes`. `$FB types --app .` wrote the new field |
+| 7 | As 5 and as 4 | `dev` from both directories, then a change of `routes/about.tsx` in each `notes` | A `built` event for the changed file in each one |
+| 8 | The lane sequence, from two git repos | "Make a lane" above, then `pnpm exec vitest run` | Exit 0; 3 test files and 6 tests passed |
+
+So a local package outside the app directory is accepted. It needs no gap row. It needs its npm modules in a `node_modules` that is above it.
+
+## Alternatives refused
+
+| Alternative | Reason |
+|---|---|
+| Sibling repos, with a link `packages/<name>` to each one (rows 1 to 4) | It works, but it needs a generated root with a `package.json`, a workspace file and a second entry for `@ferrobase/client`. That is the work of bootstrap today. It also needs one link for each feature. It has no advantage over a clone in `packages/` |
+| Git submodules | The `tinycld` repo would name each feature, and core must not name a package. Each feature change would also need a commit in core |
+| npm packages in `ferrobase.packages` | Each change would need a publish. It is a good form for a release, not for development. A release lane decides it later |
+| A git URL or a `file:` or `link:` range as the package source | Ferrobase refuses them: `npm_spec_unsupported` (`README.md:1417`) |
+| `ferrobase package install <path>` | It makes an operator package in one data directory. `dev` and `test-server` run no operation: `operations_need_serve` (`README.md:1341`) |
+| One shared directory for all lanes | Lanes need different branches of core and of the same feature at one time |
+| Git worktrees in place of clones | The remove step must also clean the main repo, and one branch cannot be in two worktrees. A clone is independent |
+
+## Not verified
+
+- The real `tinycld` and feature repos in this layout.
+- The native build (`build-native`) and `dev --native` with this layout, and the refused imports in a native build.
+- Tailwind classes in the files of a feature clone that git ignores. The base lane must check that the CSS scan finds them.
+- Biome in a clone that the parent repo ignores.
+- The CI steps and `scripts/get-ferrobase.mjs`.
+
+## Work for other lanes
+
+- **Before the first lane:** push a `v1` branch to each repo. On 2026-12-21, `git ls-remote --heads origin v1` gave nothing for `tinycld` and the nine feature repos.
+- **Base lane:** `ferrobase-version.json`, `scripts/get-ferrobase.mjs`, `scripts/lane.mjs`, `.gitignore`, `pnpm-workspace.yaml`, the v1 workflows, and the change of the `detached-dev` skill.
+- **Each package lane:** put `server/ferrobase-env.d.ts` and `server/ferrobase-fields.ts` in the `.gitignore` of the repo.
