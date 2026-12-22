@@ -14,9 +14,15 @@ function textForUser(error: unknown): string | null {
     return isForUser && error.message !== '' ? error.message : null
 }
 
-/** The text of `error` for the user: the message of a `FerrobaseError` or a `UserError`, and `fallback` for the rest. */
-export const errorToString = (error: unknown, fallback = 'An unexpected error occurred'): string =>
-    textForUser(error) ?? fallback
+/**
+ * The text of `error` for the user: the message of a `FerrobaseError` or a `UserError`, a text of its own for a server
+ * that did not answer, and `fallback` for the rest.
+ */
+export function errorToString(error: unknown, fallback = 'An unexpected error occurred'): string {
+    // First: the message of these errors is the text of the network layer
+    if (isUnreached(error)) return 'The server could not be reached.'
+    return textForUser(error) ?? fallback
+}
 
 /** The messages of the fields at fault, or null when the error names no field. */
 export function extractValidationErrors(error: unknown): Record<string, string> | null {
@@ -87,7 +93,8 @@ export function logFailure(context: string, error: unknown, extra?: Record<strin
 
 /**
  * For an `onError` that shows the error with `errorToString` and writes no log: the user sees only the general text of
- * a defect, so the log must keep the defect itself. A refusal with a text for the user leaves no line.
+ * a defect, so the log must keep the defect itself. A refusal with a text for the user leaves no line, and a server that
+ * did not answer is no defect.
  */
 export function logDefect(operation: string, error: unknown): void {
     if (textForUser(error) !== null || isUnreached(error)) return

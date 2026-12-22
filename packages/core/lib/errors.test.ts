@@ -149,6 +149,13 @@ test('the text and the fields of an error', () => {
     expect(errorToString({ message: 'boom' })).toBe('An unexpected error occurred')
     expect(errorToString(rejected('limit', ''))).toBe('An unexpected error occurred')
     expect(errorToString(undefined, 'No answer')).toBe('No answer')
+    const unreached = [
+        new ServerUnreachableError(new TypeError('fetch failed')),
+        new FerrobaseError('offline', 'the connection is closed'),
+    ]
+    for (const error of unreached) {
+        expect(errorToString(error, 'No list')).toBe('The server could not be reached.')
+    }
     expect(extractValidationErrors(rejected('x', 'Wrong', 'title'))).toEqual({ title: 'Wrong' })
     expect(extractValidationErrors(errorsOfFields({ title: 'Wrong' }))).toEqual({ title: 'Wrong' })
     expect(extractValidationErrors(rejected('x', 'Wrong'))).toBeNull()
