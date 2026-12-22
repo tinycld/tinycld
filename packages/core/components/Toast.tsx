@@ -162,6 +162,8 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
         <Animated.View
             testID="toast-card"
             pointerEvents="box-none"
+            accessibilityLiveRegion="polite"
+            role={toast.variant === 'error' ? 'alert' : undefined}
             style={{
                 opacity,
                 transform: [{ translateY }],
