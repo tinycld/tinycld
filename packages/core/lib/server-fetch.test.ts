@@ -383,6 +383,54 @@ test('a request that the caller cancelled is no failure of the server', async ()
     expect(isReachable()).toBe(true)
 })
 
+test('a request that asks again after a failure counts only when it gets an answer', async () => {
+    const repeat = { isRepeatOfFailure: true }
+    const failures = [
+        () => new Response('<html>', { status: 502 }),
+        () => Promise.reject(new TypeError('Failed to fetch')),
+    ]
+    for (const failure of failures) {
+        resetServerReachable()
+        answerWith(failure, failure, failure, failure, () => new Response('ok'))
+        const ask = (request = {}) => serverFetch(ROUTE, request).catch(() => null)
+        await ask(repeat)
+        await ask(repeat)
+        await ask()
+        expect(isReachable()).toBe(true)
+        await ask()
+        expect(isReachable()).toBe(false)
+        await ask(repeat)
+        expect(isReachable()).toBe(true)
+        vi.restoreAllMocks()
+    }
+})
+
+test('a cancel does not wait for a renewal of the token, and sends nothing', async () => {
+    const serverFetch = fetchOfUser()
+    const real = globalThis.fetch
+    const { promise: held, resolve: release } = Promise.withResolvers<void>()
+    const sent: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        sent.push(new URL(String(input)).pathname)
+        await held
+        return real(input, init)
+    })
+    // The token in memory is old by then
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * 60 * 1000)
+    const controller = new AbortController()
+    const request = serverFetch(ROUTE, { signal: controller.signal })
+    const refused = expect(request).rejects.toMatchObject({ name: 'AbortError' })
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    controller.abort()
+    await refused
+    expect(isReachable()).toBe(true)
+    now.mockRestore()
+    release()
+    // The renewal itself goes on, for the next request
+    expect((await serverFetch('/api/auth/sessions')).status).toBe(200)
+    expect(sent).toEqual(['/api/auth/refresh', '/api/auth/sessions'])
+})
+
 test('only a defect of a query is an error in the log', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
     const lines = vi.spyOn(console, 'info').mockImplementation(() => {})

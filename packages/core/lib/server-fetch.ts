@@ -101,6 +101,17 @@ function cutAtChange({ auth, userId }: RequestUser, signal?: AbortSignal | null)
     return { signal: controller.signal, isCut: () => isCut, stop, release }
 }
 
+/** The result of `work`, but it rejects at once when `signal` aborts. A renewal of the token takes no signal. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+    let abort = () => {}
+    const aborted = new Promise<never>((_, reject) => {
+        abort = () => reject(signal.reason)
+    })
+    if (signal.aborted) abort()
+    signal.addEventListener('abort', abort)
+    return Promise.race([work, aborted]).finally(() => signal.removeEventListener('abort', abort))
+}
+
 async function send(
     user: RequestUser,
     path: string,
@@ -116,7 +127,8 @@ async function send(
     // ends a request that is on the wire at a sign-out or at a change of the user, which `auth.fetch` does not.
     const cut = cutAtChange(user, init.signal)
     try {
-        await auth.accessToken()
+        // The wait ends at an abort. The renewal itself goes on, and its token is for the next request.
+        await untilAborted(auth.accessToken(), cut.signal)
         checkUser(user)
         const response = await auth.fetch(path, { ...init, signal: cut.signal })
         // The answer can be there before the abort takes effect, and the abort then destroyed its body
