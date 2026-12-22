@@ -1,6 +1,6 @@
-import { keyValueStorage } from '@tinycld/core/lib/key-value-storage'
+import { getKeyValueStorage } from '@tinycld/core/lib/key-value-storage'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 
 export { create, persist }
-export const asyncStorage = createJSONStorage(() => keyValueStorage)
+export const asyncStorage = createJSONStorage(getKeyValueStorage)

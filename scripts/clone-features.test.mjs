@@ -5,7 +5,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import { cloneFeatures, featureRepos } from './clone-features.mjs'
 
-const PORTED = `import { defineManifest } from '@ferrobase/client/manifest'`
+const OLD = `export default { name: 'Veg', slug: 'veg' }`
+const PLAIN = `export default { name: 'fruit', version: '1.0.0' }`
+const SCHEMA = `export default defineSchema({})`
 
 let appDir
 beforeEach(() => {
@@ -25,10 +27,12 @@ const reader =
         return { status: statuses[path.split('/')[3]] ?? 404 }
     }
 
-const cloneWith = manifests => (repo, dir) => {
+const cloneWith = repos => (repo, dir) => {
     mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, 'manifest.ts'), manifests[repo])
+    for (const [file, text] of Object.entries(repos[repo])) writeFileSync(join(dir, file), text)
 }
+
+const fileOf = (name, file) => readFileSync(join(appDir, 'packages', name, file), 'utf8')
 
 test('a feature is a repo with a manifest on the branch', async () => {
     const repos = [
@@ -53,21 +57,39 @@ test('stops when GitHub refuses a read, and when there is no feature', async () 
     await assert.rejects(featureRepos(reader([{ name: 'fruit' }])), /no feature repo/)
 })
 
-test('keeps a ported feature, and only the name of another one', async () => {
+test('keeps a feature with a schema, and only the name of another one', async () => {
     const lines = []
     await cloneFeatures({
         appDir,
         read: reader([{ name: 'fruit' }, { name: 'veg' }], { fruit: 200, veg: 200 }),
-        clone: cloneWith({ fruit: PORTED, veg: `export default { slug: 'veg' }` }),
+        clone: cloneWith({
+            // A manifest with no import of `defineManifest` is valid too
+            fruit: { 'manifest.ts': PLAIN, 'schema.ts': SCHEMA },
+            veg: { 'manifest.ts': OLD },
+        }),
         print: line => lines.push(line),
     })
-    const manifestOf = name => readFileSync(join(appDir, 'packages', name, 'manifest.ts'), 'utf8')
-    assert.equal(manifestOf('fruit'), PORTED)
-    assert.match(manifestOf('veg'), /"name":"veg"/)
+    assert.equal(fileOf('fruit', 'manifest.ts'), PLAIN)
+    assert.equal(fileOf('fruit', 'schema.ts'), SCHEMA)
+    const stub = JSON.parse(fileOf('veg', 'manifest.ts').replace('export default ', ''))
+    assert.equal(stub.name, 'veg')
+    // The range of a dependant is `^1.0.0`
+    assert.equal(stub.version, '1.0.0')
     assert.deepEqual(lines, [
         'packages/fruit: name and collections',
-        'packages/veg: name only, not ported',
+        'packages/veg: name only, no schema.ts',
     ])
+})
+
+// Ferrobase refuses the old manifest, so the isolation check fails. A stub would hide the collections.
+test('keeps an old manifest that is beside a schema', async () => {
+    await cloneFeatures({
+        appDir,
+        read: reader([{ name: 'veg' }], { veg: 200 }),
+        clone: cloneWith({ veg: { 'manifest.ts': OLD, 'schema.ts': SCHEMA } }),
+        print: () => {},
+    })
+    assert.equal(fileOf('veg', 'manifest.ts'), OLD)
 })
 
 test('does not touch a clone that is there', async () => {

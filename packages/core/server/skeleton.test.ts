@@ -9,5 +9,5 @@ test('Ferrobase takes the package core', () => {
     const list = execFileSync(binary, ['package', 'check', '--app', app, '--json'], {
         encoding: 'utf8',
     })
-    expect(JSON.stringify(JSON.parse(list))).toContain('"core"')
+    expect(JSON.parse(list).order).toContain('core')
 })

@@ -4,7 +4,7 @@
 // The clones are only for that check. To work on a feature, use `node scripts/lane.mjs add`.
 import './node-version.mjs'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { childEnv, packageDirFor } from './lane.mjs'
@@ -57,13 +57,14 @@ export async function featureRepos(read = readGitHub) {
 }
 
 // Ferrobase reads each manifest of packages/ to print one schema, and it refuses that of the old stack. So a feature
-// that is not ported gets a package with only its name, and the check searches for that name.
+// with no `schema.ts` gets a package with only its name, and the check searches for that name.
 function writeNameOnly(target, name) {
     rmSync(target, { recursive: true })
     mkdirSync(target)
     const manifest = {
         name,
-        version: '0.0.0',
+        // A ported feature can have this one as a peer, with the range `^1.0.0`. Ferrobase refuses a version outside it.
+        version: '1.0.0',
         description: 'A feature that is not ported',
         peerVersions: { ferrobase: '>=0.0.1 <1' },
     }
@@ -78,10 +79,11 @@ export async function cloneFeatures({ appDir, read, clone = gitClone, print = co
         // A clone that is there can hold work, and this script can delete a clone
         if (existsSync(target)) throw new Error(`${dir} exists. Run this in a clone of its own.`)
         clone(repo, target)
-        const manifest = readFileSync(join(target, 'manifest.ts'), 'utf8')
-        const isPorted = manifest.includes('@ferrobase/client/manifest')
-        if (!isPorted) writeNameOnly(target, name)
-        print(`${dir}: ${isPorted ? 'name and collections' : 'name only, not ported'}`)
+        // The file that the isolation check reads the collections from. With an old manifest beside it, the clone also
+        // stays: Ferrobase then refuses that manifest, and the check fails.
+        const hasSchema = existsSync(join(target, 'schema.ts'))
+        if (!hasSchema) writeNameOnly(target, name)
+        print(`${dir}: ${hasSchema ? 'name and collections' : 'name only, no schema.ts'}`)
     }
 }
 

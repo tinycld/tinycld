@@ -2,6 +2,7 @@ type LogLevel = 'debug' | 'info' | 'warn' | 'error'
 
 type Extra = Record<string, unknown>
 
+// Until the error reports arrive (Task 18), each build writes to the console, also a release.
 function write(level: LogLevel, context: string, detail: unknown, extra?: Extra): void {
     const values = extra === undefined ? [detail] : [detail, extra]
     console[level](`[${context}]`, ...values)
