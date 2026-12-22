@@ -1,4 +1,5 @@
 import { create } from '@tinycld/core/lib/store'
+import { resetOnUserChange } from '@tinycld/core/lib/store-reset'
 
 export type ToastVariant = 'info' | 'success' | 'warning' | 'error'
 
@@ -29,3 +30,6 @@ export const useToastStore = create<ToastStoreState>()(set => ({
         set(s => ({ toasts: s.toasts.filter(t => t.id !== id) }))
     },
 }))
+
+// A message can name a record of the user, and its action works on that record
+resetOnUserChange(useToastStore)

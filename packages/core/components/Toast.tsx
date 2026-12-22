@@ -1,8 +1,10 @@
 import { railWidth } from '@tinycld/core/components/workspace/rail-width'
 import { useBreakpoint } from '@tinycld/core/components/workspace/useBreakpoint'
+import { type ErrorNotice, onErrorNotice } from '@tinycld/core/lib/error-notice'
 import { type Toast as ToastType, useToastStore } from '@tinycld/core/lib/stores/toast-store'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/lib/use-safe-area'
+import { useSurfaceShadow } from '@tinycld/core/ui/overlay/surface-shadow'
 import { useInertExempt } from '@tinycld/core/ui/overlay/use-inert-exempt'
 import { AlertTriangle, CheckCircle, Info, X, XCircle } from 'lucide-react-native'
 import { useEffect, useRef } from 'react'
@@ -16,11 +18,11 @@ type ToastEdge = 'top' | 'bottom'
 // 4–8s — nothing underneath it is clickable. That makes placement the whole
 // question: it must be a region no package puts time-critical controls in.
 //
-// Desktop/tablet web goes bottom-left, clear of the rail. Top-right was where
+// Desktop/tablet web goes bottom-left, clear of the rail. Top-right is where
 // every package's header action cluster lives, so a toast raised by an action
-// landed exactly on the controls a user reaches for next (boards' 6s "Sprint
-// completed" card sat on the sprint-scope pill). Bottom-right is mail's compose
-// window. Bottom-left past the rail covers only the tail of a sidebar list.
+// would land exactly on the controls a user reaches for next. Bottom-right is
+// for a compose window. Bottom-left past the rail covers only the tail of a
+// sidebar list.
 // Native and mobile-web keep the banner-style top placement: a bottom stack
 // there would sit on the mobile tab bar.
 function useToastPlacement(): { edge: ToastEdge; style: ViewStyle } {
@@ -44,8 +46,20 @@ function useToastPlacement(): { edge: ToastEdge; style: ViewStyle } {
     return { edge: 'bottom', style: { bottom: 16, left: railWidth(insets.left) + 16, width: 360 } }
 }
 
+const ERROR_NOTICE_MS = 8000
+
+// The browser has no such driver, and React Native writes a warning for the request
+const HAS_NATIVE_DRIVER = Platform.OS !== 'web'
+
+function showNotice({ title, body }: ErrorNotice) {
+    const { addToast } = useToastStore.getState()
+    addToast({ title, body, variant: 'error', duration: ERROR_NOTICE_MS })
+}
+
+/** The messages of the app, and each failure that no form shows. The root layout has the one instance. */
 export function ToastRenderer() {
     const toasts = useToastStore(s => s.toasts)
+    useEffect(() => onErrorNotice(showNotice), [])
     // Before the early return — hooks cannot be called conditionally.
     const placement = useToastPlacement()
     const inertExemptRef = useInertExempt()
@@ -96,6 +110,7 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
     const borderColor = useThemeColor('border')
     const mutedColor = useThemeColor('muted-foreground')
     const variantColor = useThemeColor(VARIANT_COLORS[toast.variant])
+    const shadow = useSurfaceShadow(6)
 
     // RN Animated ignores the OS reduced-motion setting, so the card reads it
     // (via reanimated, as the overlays do): reduced, it is drawn at rest and
@@ -115,12 +130,12 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
             Animated.timing(opacity, {
                 toValue: 1,
                 duration: 200,
-                useNativeDriver: true,
+                useNativeDriver: HAS_NATIVE_DRIVER,
             }),
             Animated.timing(translateY, {
                 toValue: 0,
                 duration: 200,
-                useNativeDriver: true,
+                useNativeDriver: HAS_NATIVE_DRIVER,
             }),
         ]).start()
 
@@ -128,7 +143,7 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
             Animated.timing(opacity, {
                 toValue: 0,
                 duration: 150,
-                useNativeDriver: true,
+                useNativeDriver: HAS_NATIVE_DRIVER,
             }).start(() => removeToast(toast.id))
         }, toast.duration)
 
@@ -158,15 +173,7 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
                 flexDirection: 'row',
                 alignItems: 'flex-start',
                 gap: 10,
-                ...(Platform.OS === 'web'
-                    ? { boxShadow: '0 4px 16px rgba(0,0,0,0.12)' }
-                    : {
-                          elevation: 6,
-                          shadowColor: '#000',
-                          shadowOffset: { width: 0, height: 4 },
-                          shadowOpacity: 0.12,
-                          shadowRadius: 12,
-                      }),
+                ...shadow,
             }}
         >
             <Icon size={18} color={variantColor} style={{ marginTop: 1 }} />

@@ -1,5 +1,6 @@
 import '../global.css'
 import { LateLink } from '@tinycld/core/components/connect/LateLink'
+import { ToastRenderer } from '@tinycld/core/components/Toast'
 import { acceptLinkToken } from '@tinycld/core/lib/accept-link-token'
 import { PublicDataProvider } from '@tinycld/core/lib/data-context'
 import { acceptServerHandoff } from '@tinycld/core/lib/server-handoff'
@@ -14,6 +15,7 @@ export default function Layout() {
         <PublicDataProvider>
             <Slot />
             <LateLink />
+            <ToastRenderer />
         </PublicDataProvider>
     )
 }
