@@ -2,7 +2,7 @@
 
 TinyCld is an app of the Ferrobase server framework, with core and a set of feature packages. It runs on web, iOS and Android. This file is for all work on the branch `v1`, in this repo and in each feature clone below `packages/`. Start each session in the root of this repo.
 
-**Not built yet (2026-12-21):** `packages/core/` with the sign-in, the data layer, the UI kit, the seeds and the e2e helpers; the routes in `app/a/` and `app/p/`; `lib/`; registries between packages (G5, G32, G35); imports of core and of peers from a feature (G25); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
+**Not built yet (2026-12-22):** the parts of `packages/core/`: the sign-in, the data layer, the UI kit, the seeds and the e2e helpers (now it has only `lib/logger`, `lib/store` and `lib/key-value-storage`); the routes in `app/a/` and `app/p/`; `lib/`; registries between packages (G5, G32, G35); imports of core and of peers from a feature (G25); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
 
 A lane that changes a rule, a command or a path changes this file in the same PR. A lane that finds a new kind of change writes the recipe in `CONVERSION.md`.
 
@@ -51,7 +51,7 @@ A lane that changes a rule, a command or a path changes this file in the same PR
 
 ### Imports
 
-- Import core by name, `@tinycld/core/...`, also from a file of core. Import the files of your own feature by a relative path.
+- Import core by name, `@tinycld/core/...`, also from a file of core, with no extension. See [Imports of core](docs/v1/workspace.md#imports-of-core). A unit test, a spec and a helper cannot import a file that reaches `react-native` or `one`. Import the files of your own feature by a relative path.
 - A client file of a package can import its own files, npm modules and the `schema.ts` of a required peer. After G25 it can also import what core and its other peers export. The build refuses each other file of a package or of the app.
 - Server code cannot import a file of another package. Client code can never import a file of `server/`. Packages meet through collections and registries.
 
@@ -96,8 +96,8 @@ This repo names no code outside it that serves more than one organization. This 
 
 - **A feature uses another feature only as a declared peer.** Name it in `peerVersions` of the manifest, and also in `optionalPeers` when the feature must work without it. Import by the npm name (`@tinycld/drive/...`), with `?optional` for an optional peer. For an optional peer, also give its npm name in `peerSources`. This works only after G25 closes. Until then, import only the `schema.ts` of a required peer, and do not copy its code. With no declared peer, a feature must build, typecheck and run alone. To know if another package is present, read the list at run time with `usePackages()` from `@tinycld/core/lib/packages`, which reads `ferrobase:packages`. Never write a list of packages.
 - **Core names no package:** no name, npm name, collection or `/api/<name>/` route of a feature in `app/`, `lib/`, `packages/core/`, `tests/` or a config file of the root. A table in core with one row for each package makes a core PR necessary for each package change, and it is wrong on a server without that package. Core declares a registry, each package gives its entries, and core reads them at run time. When no registry fits, add one, and test it with a package that does not exist. Registries wait for gaps: G5 (server), G32 (client) and G35 (access to the collections that an entry names). Until then, leave that part to the end of the lane. Do not name the package in core.
-- `pnpm run check` tests the second rule only when `packages/` has a feature clone. Without one it prints `skipped`, which proves nothing.
-- Never write the address of a package as text. Use `packageHref(name)`, or `useOrgHref()` inside a package. Both arrive with the package `core`. The mount of the packages can change.
+- `pnpm run check` tests the second rule only when `packages/` has a feature clone. Without one it prints `skipped`, which proves nothing. The CI job `isolation` tests it with the names of all features.
+- Never write the address of a package as text. Use `packageHref(name)`, or `useOrgHref()` inside a package. Both arrive with the shell of core. The mount of the packages can change.
 
 ## Data in the client
 
@@ -189,7 +189,7 @@ pnpm run e2e --skip-build <files…>  # only when no source file changed since t
 
 ### e2e
 
-- Import `test` and `expect` from `tests/e2e/harness/test.ts`, never from `@playwright/test`: only the harness knows the address of the server. A feature imports them from `@tinycld/core/e2e-helpers`, which arrives with the package `core`.
+- Import `test` and `expect` from `tests/e2e/harness/test.ts`, never from `@playwright/test`: only the harness knows the address of the server. A feature imports them from `@tinycld/core/e2e-helpers`, which arrives with the e2e helpers of core.
 - **Each worker has one server and one database.** The specs of a worker share them. A spec that changes shared state starts its own server with `startSecondServer()`.
 - **Fixtures come from seeds.** A row that the UI cannot make goes in the `seed.ts` of its package, in the environment `test`. For rows that other specs must not see, use a named environment, with `test.use({ seedEnv: '<name>' })` at the top of the file. A spec writes no rows around the UI.
 - **No `page.goto()` for navigation in the app.** It loads the app again and stops the requests that run. Use it for the first load, or when the reload is the subject. Then use the helpers (`login`, `navigateToPackage`, `clickSidebarItem`).

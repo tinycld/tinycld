@@ -1,0 +1,3 @@
+# The class scan of the web and native builds skips what .gitignore names, but it reads this file, and git does not.
+# Without this line, the classes of a feature clone are not in the CSS.
+!/packages/*

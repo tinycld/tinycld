@@ -2,7 +2,7 @@
 
 The rules for work on `v1` are in [CLAUDE.md](CLAUDE.md). Read that file first. This file has only the detail that it links: users and roles, lint, forms, the UI kit, and dependency scans.
 
-Paths below `packages/core/` arrive with the package `core`. Until then, the same file is in `legacy/core/`.
+The files of core move from `legacy/core/` to `packages/core/`, one area after the other. If a path below `packages/core/` does not exist yet, the same file is in `legacy/core/`.
 
 ## Users and roles
 
