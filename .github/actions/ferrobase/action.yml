@@ -33,7 +33,8 @@ runs:
     - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/tinycld-ferrobase
-        key: ferrobase-${{ runner.os }}-${{ runner.arch }}-${{ steps.pin.outputs.commit }}
+        # The same key as in the job `ferrobase`. The script is the build recipe, so a change of it makes a new build.
+        key: ferrobase-${{ runner.os }}-${{ runner.arch }}-${{ steps.pin.outputs.commit }}-${{ hashFiles(format('{0}/scripts/get-ferrobase.mjs', inputs.app)) }}
         fail-on-cache-miss: true
 
     - name: Copy Ferrobase beside the app

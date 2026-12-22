@@ -42,7 +42,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/tinycld-ferrobase
-          key: ferrobase-${{ runner.os }}-${{ runner.arch }}-${{ steps.pin.outputs.commit }}
+          # The same key as in .github/actions/ferrobase
+          key: ferrobase-${{ runner.os }}-${{ runner.arch }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('ws/tinycld/scripts/get-ferrobase.mjs') }}
           lookup-only: true
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
