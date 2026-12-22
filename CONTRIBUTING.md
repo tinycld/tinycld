@@ -104,7 +104,7 @@ The kit is Gluestack UI (headless parts) with Uniwind (Tailwind 4 for React Nati
 
 ## Dependency scans
 
-`pnpm audit --prod --audit-level high` checks the npm packages that we ship. The CI of `v1` runs it when its workflows arrive. The workflow `security.yml` of today checks the old stack.
+`pnpm audit --prod --audit-level high` checks the npm packages that we ship. The CI of `v1` runs it in the job `check`.
 
 - The audit of this repo sees only the dependencies of the app and of core. The CI of a feature audits the libraries that the feature adds.
 - A finding in a development dependency does not block: it is not in the app and not on the server.
@@ -116,6 +116,7 @@ The kit is Gluestack UI (headless parts) with Uniwind (Tailwind 4 for React Nati
 
 - **No scanner sees a fork.** A pin to a commit has no published version, so `pnpm audit` does not report it as safe: it does not report it at all. When upstream corrects a security problem, nothing tells us.
 - Thus a person compares each fork with upstream. `forkReviews` in `.github/security-ignores.yml` has the date of the last comparison and the number of days that it is good for. Each new fork needs an entry.
+- Nothing on `v1` enforces the review window of a fork today (see "Open before the switch: security checks" in `docs/v1/README.md`).
 - Never replace the pin with an npm version. This drops our fixes.
 - The `main` branch of `nathanstitt/flash-list` is an upstream release, plus open upstream PRs that we need, plus our fixes. To change it, open a PR there. Its last commit builds `dist/` again, because a pin to a commit installs with no build. Merge it, then change the pin here to the merged commit, and `pnpm-lock.core.yaml` with it.
 

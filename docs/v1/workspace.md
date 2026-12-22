@@ -165,13 +165,21 @@ cargo build --release -p ferrobase
 | Developer machine | One build for each new pin. All lanes share the cache of the user |
 | CI | A job `ferrobase` runs the script, and `actions/cache` keeps the result with the key `ferrobase-<os>-<arch>-<commit>`. The other jobs need this job and restore that key. Give the job its own time limit of 60 minutes, as Ferrobase does |
 
-The cost in CI is one build for each repo after each change of the pin, because GitHub keeps a cache for one repo. A cache that a PR makes is only for that PR, so the job must also run on a push to `v1`. Its cache is then available to each PR to `v1`. GitHub removes a cache that no job used for 7 days, and the next run builds again. This is slow, but it does not fail. G28 removes the cost. It is not a blocker.
+The cost in CI is more than one build for each pin:
+
+- GitHub keeps a cache for one repo. A feature repo cannot read the cache of `tinycld`, so it builds Ferrobase itself (20 to 50 minutes).
+- A cache that a run of a PR saves is visible only to that PR. A cache that a run on `v1` saves is visible to each PR to `v1` of the same repo.
+- So in a feature repo, after a change of the pin, **each** PR builds until one PR merges to its `v1`, or until a person runs the workflow on `v1`. A later run of the same PR finds the cache of that PR.
+- GitHub removes a cache that no job used for 7 days. Then the same is true again.
+- Both workflows run on a push to `v1`, and have `workflow_dispatch`, so that a person can fill the cache on `v1`. GitHub documents that a workflow with this trigger must be on the default branch, so a run by hand may not be possible before the switch. Not verified.
+
+This is slow, but it does not fail. G28 removes the cost. It is not a blocker.
 
 ### The CI of a feature repo
 
 The checkout is the reverse of today: the app first, then the feature in its place.
 
-1. Find the ref of core: the head branch of the PR, else its base branch, else `v1`. The fallback of today is the default branch. That is `main`, which is wrong for `v1`.
+1. Find the ref of core: the head branch of the PR, else its base branch, else `v1`. Never `main`: it is the old stack, and a PR from a fork can have a branch with that name. The fallback of today is the default branch. That is `main`, which is wrong for `v1`.
 2. Check out `tinycld/tinycld` at that ref into `ws/tinycld`.
 3. Check out the feature repo into `ws/tinycld/packages/<name>`.
 4. Run `scripts/get-ferrobase.mjs`. The pin comes from the core that step 2 found, so core and the feature always use one Ferrobase.
@@ -180,10 +188,10 @@ The checkout is the reverse of today: the app first, then the feature in its pla
 ```sh
 core_ref=v1
 for ref in "${GITHUB_HEAD_REF:-}" "${GITHUB_BASE_REF:-}"; do
-    [ -n "$ref" ] || continue
-    if git ls-remote --exit-code --heads https://github.com/tinycld/tinycld "refs/heads/$ref" >/dev/null; then
-        core_ref=$ref; break
-    fi
+    if [ -z "$ref" ] || [ "$ref" = main ]; then continue; fi
+    # A failed read stops the job: the next name would be the wrong core
+    found=$(git ls-remote --heads https://github.com/tinycld/tinycld "refs/heads/$ref") || exit 1
+    if [ -n "$found" ]; then core_ref=$ref; break; fi
 done
 ```
 

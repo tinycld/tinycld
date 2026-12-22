@@ -6,6 +6,8 @@ on:
     branches: [v1]
   # Each pull request, whatever its base: a stacked pull request with no run reads as one that passed
   pull_request:
+  # To fill the Ferrobase cache of `v1` by hand
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,11 +26,16 @@ jobs:
         with:
           path: ws/tinycld
 
+      # An assignment of its own, so that a failed read stops the step and does not give an empty key
       - name: Read the pin
         id: pin
         working-directory: ws/tinycld
-        run: echo "commit=$(jq -r .commit ferrobase-version.json)" >> "$GITHUB_OUTPUT"
+        run: |
+          commit=$(jq -er .commit ferrobase-version.json)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
+      # The cache that a pull request saves is only for that pull request. The one that a run on `v1` saves is for each
+      # pull request to `v1` of this repo, until GitHub removes it after 7 days with no use. No other repo can read it.
       # `lookup-only`: this job only has to know that the entry exists. A new entry is saved at the end of the job.
       - name: Look up the build of the pin
         id: build
@@ -54,10 +61,9 @@ jobs:
         working-directory: ws/tinycld
         run: node scripts/get-ferrobase.mjs
 
-  check:
+  # No `always()`: a newer commit must be able to cancel this job. The job `check` gives its result.
+  check-run:
     needs: ferrobase
-    # GitHub counts a skipped required check as passed, so this job also runs, and fails, after a failed build
-    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -79,6 +85,21 @@ jobs:
       - name: Audit the npm packages that ship
         working-directory: ws/tinycld
         run: pnpm audit --prod --audit-level high
+
+  # The required check. It always runs, because GitHub counts a skipped required check as passed, and `check-run` is
+  # skipped after a failed build and after a cancel by hand.
+  check:
+    needs: check-run
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The check passed
+        env:
+          RESULT: ${{ needs.check-run.result }}
+        run: |
+          echo "check-run: $RESULT"
+          test "$RESULT" = success
 
   e2e:
     needs: ferrobase
@@ -107,7 +128,11 @@ jobs:
       - name: Read the Playwright version
         id: playwright
         working-directory: ws/tinycld
-        run: echo "version=$(pnpm exec playwright --version | awk '{print $NF}')" >> "$GITHUB_OUTPUT"
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(pnpm exec playwright --version | awk '{print $NF}')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

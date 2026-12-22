@@ -1,12 +1,19 @@
-# The CI of a feature repo on `v1`. Copy this file to .github/workflows/ci.yml of the repo, then set the two
-# values of `env`. The app is checked out first and the feature into its packages/ (docs/v1/workspace.md,
-# "The CI of a feature repo"). A repo with no Playwright spec removes the jobs `e2e` and `e2e-result`.
+# The CI of a feature repo on `v1`. Copy this file to .github/workflows/ci.yml of the repo, then set the values
+# of `env`. The app is checked out first and the feature into its packages/ (docs/v1/workspace.md,
+# "The CI of a feature repo"). The required checks are `check` and `e2e-result`.
+#
+# Cost of the Ferrobase build: this repo cannot read the cache of tinycld/tinycld, so it builds Ferrobase itself,
+# in 20 to 50 minutes. The cache that a pull request saves is only for that pull request. So, after a change of the
+# pin, EACH pull request builds until a run on `v1` of this repo (a merge, or a run by hand) has saved the cache.
+# GitHub removes a cache after 7 days with no use, and then the same is true again.
 name: CI
 
 on:
   push:
     branches: [v1]
   pull_request:
+  # To fill the Ferrobase cache of `v1` by hand
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,6 +27,8 @@ env:
   PACKAGE: mail
   # Repo names of the required peers, with a space between them
   PEERS: ''
+  # 'false' only for a feature with no Playwright spec: the jobs `e2e` and `e2e-result` are then skipped
+  HAS_E2E: 'true'
 
 jobs:
   # One job finds each ref, so that all jobs of a run use the same commit of core and of each peer
@@ -29,14 +38,23 @@ jobs:
     outputs:
       core: ${{ steps.refs.outputs.core }}
       peers: ${{ steps.refs.outputs.peers }}
+      has_e2e: ${{ steps.refs.outputs.has_e2e }}
     steps:
       - name: Find the commits of core and of the peers
         id: refs
+        shell: bash
         run: |
+          set -euo pipefail
+          # A job condition cannot read `env`
+          echo "has_e2e=$HAS_E2E" >> "$GITHUB_OUTPUT"
+
+          # `main` is the old stack, also when a pull request from a fork has that name for its branch. A failed
+          # `ls-remote` stops the run: the next name would be the wrong core or peer.
           commit_of() {
               for ref in "${GITHUB_HEAD_REF:-}" "${GITHUB_BASE_REF:-}" v1; do
-                  [ -n "$ref" ] || continue
-                  found=$(git ls-remote --heads "https://github.com/tinycld/$1" "refs/heads/$ref" | cut -f1)
+                  if [ -z "$ref" ] || [ "$ref" = main ]; then continue; fi
+                  found=$(git ls-remote --heads "https://github.com/tinycld/$1" "refs/heads/$ref") || return 1
+                  found=${found%%[[:space:]]*}
                   if [ -n "$found" ]; then
                       echo "$found"
                       return
@@ -64,7 +82,9 @@ jobs:
       - name: Read the pin
         id: pin
         working-directory: ws/tinycld
-        run: echo "commit=$(jq -r .commit ferrobase-version.json)" >> "$GITHUB_OUTPUT"
+        run: |
+          commit=$(jq -er .commit ferrobase-version.json)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
       - name: Look up the build of the pin
         id: build
@@ -89,18 +109,16 @@ jobs:
         working-directory: ws/tinycld
         run: node scripts/get-ferrobase.mjs
 
-  check:
+  # No `always()`: a newer commit must be able to cancel this job. The job `check` gives its result.
+  check-run:
     needs: ferrobase
-    # GitHub counts a skipped required check as passed
-    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: tinycld/tinycld
-          # Empty only when the refs were not found, and then the next steps fail for want of the pin
-          ref: ${{ needs.ferrobase.outputs.core || 'v1' }}
+          ref: ${{ needs.ferrobase.outputs.core }}
           path: ws/tinycld
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -120,10 +138,6 @@ jobs:
               git -C "$dir" checkout --detach "${entry#*:}"
           done
 
-      - name: Stop when core or a peer has no commit
-        if: needs.ferrobase.result != 'success'
-        run: exit 1
-
       - uses: ./ws/tinycld/.github/actions/ferrobase
 
       # A normal install keeps the versions of core and adds those of the feature. pnpm freezes by default in CI.
@@ -140,8 +154,24 @@ jobs:
         working-directory: ws/tinycld
         run: pnpm audit --prod --audit-level high
 
+  # The required check. It always runs, because GitHub counts a skipped required check as passed, and `check-run` is
+  # skipped after a failed build and after a cancel by hand.
+  check:
+    needs: check-run
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The check passed
+        env:
+          RESULT: ${{ needs.check-run.result }}
+        run: |
+          echo "check-run: $RESULT"
+          test "$RESULT" = success
+
   e2e:
     needs: ferrobase
+    if: needs.ferrobase.outputs.has_e2e != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -185,7 +215,11 @@ jobs:
       - name: Read the Playwright version
         id: playwright
         working-directory: ws/tinycld
-        run: echo "version=$(pnpm exec playwright --version | awk '{print $NF}')" >> "$GITHUB_OUTPUT"
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(pnpm exec playwright --version | awk '{print $NF}')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -195,6 +229,11 @@ jobs:
       - name: Install Chromium
         working-directory: ws/tinycld
         run: pnpm exec playwright install --with-deps chromium
+
+      # A shard with no spec passes, so this fails when the feature has no spec at all
+      - name: List the specs of the feature
+        working-directory: ws/tinycld
+        run: pnpm exec playwright test --list "packages/$PACKAGE/"
 
       - name: Run the e2e specs of the feature
         working-directory: ws/tinycld
@@ -208,8 +247,8 @@ jobs:
           retention-days: 7
 
   e2e-result:
-    needs: e2e
-    if: always()
+    needs: [ferrobase, e2e]
+    if: always() && needs.ferrobase.outputs.has_e2e != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

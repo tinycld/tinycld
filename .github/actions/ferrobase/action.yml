@@ -25,7 +25,9 @@ runs:
       id: pin
       shell: bash
       working-directory: ${{ inputs.app }}
-      run: echo "commit=$(node -p 'require("./ferrobase-version.json").commit')" >> "$GITHUB_OUTPUT"
+      run: |
+        commit=$(node -p 'require("./ferrobase-version.json").commit')
+        echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
     # A job that builds Ferrobase by itself would hide a broken `ferrobase` job and cost its time again
     - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

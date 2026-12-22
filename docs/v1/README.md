@@ -60,3 +60,15 @@ lane() { awk -F'|' -v c="$1" '/^## Lanes/{on=1} on && /^\| (Base|1[a-g]) /{print
 diff <(lane 3) <(awk -F'|' '/^## Modules/{on=1} /^## Files of/{on=0} on && $5==" ts "{print $2}' docs/v1/core-go-triage.md | tr -d ' `' | sort)
 diff <(lane 4) <(awk -F'|' '/^## Core collections by area/{on=1} on && ($5==" no "||$5==" open "){print $3}' docs/v1/schema-inventory.md | tr -d ' `' | sort)
 ```
+
+## Open before the switch: security checks
+
+`security.yml` checked the old stack and is not on `v1`. The CI of `v1` has one of its checks, `pnpm audit`. These are open:
+
+- **`govulncheck` of the Go modules:** nothing runs it on `v1`, which still has `cli/go.mod` and Go below `legacy/`. It is needed while the Go code stays, and it goes when `cli/` and `legacy/` go.
+- **The image scan (Trivy on the runtime image):** nothing runs it on `v1`, and `Dockerfile` and `docker-publish.yml` are still the old ones. Add a scan with the new image (release work, spec section 11a).
+- **The review windows of the forks (`flash-list`, `drax`):** `check-fork-drift.ts` is in `legacy/` and nothing runs it. Port it or replace it.
+- **The ignore list of the audit** (`.github/security-ignores.yml`, entries with `reason` and `expires`): the audit step cannot read it, so an advisory with no patch makes `check` red with no approved way to wait. Its three entries came with the tooling of the old stack: `node-forge` is not in the lockfile of `v1`, but `braces` and `picomatch` are. Design the new list when the first such advisory comes.
+- **The weekly scheduled run:** a schedule runs only on the default branch. Add a schedule to the `v1` workflow at the switch.
+- **The audit in each feature repo:** it runs only when the repo copies `docs/v1/feature-ci.yml`, which has the step.
+- **`main`:** it keeps its `security.yml` until the switch.

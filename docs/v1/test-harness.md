@@ -174,14 +174,14 @@ A linked fixture package is outside `packages/`, but it is inside the app, so it
 | Job `checks`: lint, types, unit tests, core isolation | `.github/workflows/ci.yml` (tinycld) | Each PR and push | One script of core: `ferrobase types`, `package check`, `migrate check`, `tsc`, biome, `ferrobase build`, `playwright --list`, core isolation | G29 |
 | Job `go`: build and test of the server, core, the PocketBase fork and the CLI | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Remove the server parts. TS server code has vitest tests on `@ferrobase/client/testing`. The Go CLI does not build on `v1` and has no job, because its `go.mod` needs `core/server/backup/format`, which goes with `core/server/`. No lane converts it: Ferrobase gets a remote command line (G34), and the commands of core and of the packages are then TypeScript, with vitest server tests | G34 |
 | Job `e2e-plan`: selects the specs and the shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Remove the job. Each PR runs all specs, in two shards with `--shard` (Plan 1, Task 7). `scripts/e2e-select.ts` goes to `legacy/`, and no job uses it | - |
-| Job `e2e`: assembly, stubs, bundle, server, Playwright shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Each of the two shards builds one time, then `test-server --prebuilt` for each worker. One shared build waits for G26 | G26 |
+| Job `e2e`: assembly, stubs, bundle, server, Playwright shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Each of the two shards builds one time, then `test-server --prebuilt` for each worker, because the job set is small today. Share `../build` through an artifact when the build time matters | G26 |
 | Job `e2e-result`: one check with a fixed name | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Keep | - |
 | Job `check`: assembly, types, unit tests, Go build and tests | `mail/.github/workflows/ci.yml` | Each PR to `main` and push | The script of core for the package `mail`, and the vitest server tests. The Go steps go away with the Go code | G29 |
 | Job `e2e`: assembly, bundle, Playwright | `mail/.github/workflows/ci.yml` | Each PR to `main` and push | As the `e2e` job of `tinycld`, with the specs of `mail` | G26 |
 | Step "Resolve sibling refs" | `mail/.github/workflows/ci.yml` | 2 jobs | The ref steps of `workspace.md`. The fallback is `v1` | - |
 | Assembly with `@tinycld/bootstrap` | Both workflows | 5 jobs | The steps of `workspace.md`: core first, then the feature in `packages/<name>` | - |
 | The Go toolchain, its cache, `go mod download` | Both workflows | 5 jobs | Get the pinned `ferrobase` binary and its client | G28 |
-| Action `configure-test-env`: Playwright browser and web bundle | `.github/actions/configure-test-env/action.yml` | 2 jobs | Keep the browser part. `ferrobase build` replaces the bundle part | - |
+| Action `configure-test-env`: Playwright browser and web bundle | `.github/actions/configure-test-env/action.yml` | 2 jobs | The `e2e` job of the v1 workflows installs the browser itself, and `ferrobase build` replaces the bundle part. The action is not on `v1` | - |
 
 ## Not verified
 
