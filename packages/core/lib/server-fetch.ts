@@ -101,8 +101,8 @@ function cutAtChange({ auth, userId }: RequestUser, signal?: AbortSignal | null)
     return { signal: controller.signal, isCut: () => isCut, stop, release }
 }
 
-/** The result of `work`, but it rejects at once when `signal` aborts. A renewal of the token takes no signal. */
-function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+/** The result of `work`, but it rejects at once when `signal` aborts. For work that takes no signal. */
+export function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
     let abort = () => {}
     const aborted = new Promise<never>((_, reject) => {
         abort = () => reject(signal.reason)
@@ -127,7 +127,7 @@ async function send(
     // ends a request that is on the wire at a sign-out or at a change of the user, which `auth.fetch` does not.
     const cut = cutAtChange(user, init.signal)
     try {
-        // The wait ends at an abort. The renewal itself goes on, and its token is for the next request.
+        // The wait ends at an abort. The renewal takes no signal: it goes on, and its token is for the next request.
         await untilAborted(auth.accessToken(), cut.signal)
         checkUser(user)
         const response = await auth.fetch(path, { ...init, signal: cut.signal })
@@ -164,8 +164,8 @@ export interface ServerRequest extends RequestInit {
     /** For a body that is a blob. It works on web only (G20). */
     onUploadProgress?: UploadProgress
     /**
-     * For a request that only asks again after one that failed. A second failure is then the same one, and must not make
-     * the server count as down. An answer does count.
+     * For a request that only asks again after one that failed, or that only prepares the next one. The two failures are
+     * then the same one, and must not make the server count as down. An answer does count.
      */
     isRepeatOfFailure?: boolean
 }

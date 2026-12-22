@@ -1,7 +1,5 @@
 import { openAsBlob, rmSync, writeFileSync } from 'node:fs'
-import { request } from 'node:http'
 import { join } from 'node:path'
-import { text } from 'node:stream/consumers'
 import { createAuth, memoryStorage } from '@ferrobase/client/auth'
 import { currentDb } from '@tinycld/core/lib/data'
 import { ServerUnreachableError } from '@tinycld/core/lib/server-fetch'
@@ -134,25 +132,6 @@ async function takeSlots(): Promise<() => Promise<unknown>> {
     }
 }
 
-/** Declares the size of each upload, and sends no byte of it: the refusal of the size then always arrives. */
-function declareUploads() {
-    const real = globalThis.fetch
-    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
-        if (!isUpload(input)) return real(input, init)
-        const size = init?.body instanceof Blob ? init.body.size : 0
-        const given = Object.fromEntries(new Headers(init?.headers))
-        const headers = { ...given, 'content-length': size }
-        return new Promise((resolve, reject) => {
-            const sent = request(String(input), { method: 'POST', headers }, answer => {
-                const { statusCode: status } = answer
-                text(answer).then(body => resolve(new Response(body, { status })), reject)
-            })
-            sent.on('error', reject)
-            sent.flushHeaders()
-        })
-    })
-}
-
 /** A network that lets no sync connection open. */
 class SilentSocket extends EventTarget {
     readonly readyState = 0
@@ -257,12 +236,106 @@ test('it changes a name that is no name of a file', async () => {
     expect(await nameOf('日本 😀 100%.txt')).toBe('日本 😀 100%.txt')
 })
 
-test('it says how large a file can be', async () => {
-    declareUploads()
-    const tooLarge = new File([new Uint8Array(100 * MIB + 1)], 'large.bin')
-    await expect(files().uploadFile(tooLarge)).rejects.toMatchObject({
+describe('a file over the limit of the server', () => {
+    const TOO_LARGE = {
         code: 'too_large',
         message: 'This file is too large. The limit is 100 MB.',
+    }
+    const tooLarge = () => new File([new Uint8Array(100 * MIB + 1)], 'large.bin')
+    const overOneMib = (name = 'over.bin') => new File([new Uint8Array(MIB + 1)], name)
+    const isLimits = (input: unknown) => String(input).endsWith('/api/files/limits')
+
+    async function signInAgain() {
+        await currentSession()?.auth.signOut()
+        await currentSession()?.signIn(OWNER, PASSWORD)
+    }
+
+    // The app keeps the limit until a sign-out, so the test before could have left one
+    beforeEach(signInAgain)
+
+    /** Counts the requests. `answerLimits` answers the question for the limit, and the server all others. */
+    function countRequests(answerLimits?: (init?: RequestInit) => Promise<Response>) {
+        const real = globalThis.fetch
+        const count = { limits: 0, uploads: 0 }
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+            if (isUpload(input)) count.uploads += 1
+            if (!isLimits(input)) return real(input, init)
+            count.limits += 1
+            return answerLimits ? answerLimits(init) : real(input, init)
+        })
+        return count
+    }
+
+    test('is refused before a byte goes out, and the app asks for the limit one time', async () => {
+        const count = countRequests()
+        const { uploadFile } = files()
+        await Promise.all(
+            [tooLarge(), tooLarge()].map(file =>
+                expect(uploadFile(file)).rejects.toMatchObject(TOO_LARGE)
+            )
+        )
+        await expect(uploadFile(tooLarge())).rejects.toMatchObject(TOO_LARGE)
+        expect(count).toEqual({ limits: 1, uploads: 0 })
+        expect(await uploadFile(overOneMib())).toMatchObject({ size: MIB + 1 })
+        expect(count).toEqual({ limits: 1, uploads: 1 })
+    })
+
+    // The setting of the server is at least 1 MB
+    test('a file of 1 MB fits each server, so the app does not ask', async () => {
+        const count = countRequests()
+        await files().uploadFile(new File([new Uint8Array(MIB)], 'small.bin'))
+        expect(count).toEqual({ limits: 0, uploads: 1 })
+    })
+
+    test('each sign-in asks again', async () => {
+        const count = countRequests()
+        await files().uploadFile(overOneMib())
+        await signInAgain()
+        await files().uploadFile(overOneMib())
+        expect(count.limits).toBe(2)
+    })
+
+    test.each([
+        ['a refusal', async () => refusal(404, 'not_found')],
+        ['an answer with no limit', async () => Response.json({ maxUploadBytes: 'much' })],
+        ['no answer', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ])('is refused by the server when the limit is not known: %s', async (_, answerLimits) => {
+        const count = countRequests(answerLimits)
+        // The full body goes out here: the refusal arrives also while the device still sends
+        await expect(files().uploadFile(tooLarge())).rejects.toMatchObject(TOO_LARGE)
+        expect(count).toEqual({ limits: 1, uploads: 1 })
+        expect(useConnectivityStore.getState().isServerReachable).toBe(true)
+
+        // An answer that failed is not kept
+        await files().uploadFile(overOneMib())
+        expect(count.limits).toBe(2)
+    })
+
+    test('a server that gives no limit holds an upload for 10 s only', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const count = countRequests(() => new Promise(() => {}))
+        const upload = files().uploadFile(overOneMib())
+        await vi.waitFor(() => expect(count.limits).toBe(1))
+        await vi.advanceTimersByTimeAsync(9_000)
+        expect(count.uploads).toBe(0)
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(await upload).toMatchObject({ size: MIB + 1 })
+    })
+
+    test('a cancel ends only its own wait for the limit', async () => {
+        const { promise: limits, resolve: giveLimits } = Promise.withResolvers<Response>()
+        const count = countRequests(() => limits)
+        const controller = new AbortController()
+        const { uploadFile } = files()
+        const cancelled = uploadFile(overOneMib('cancelled.bin'), { signal: controller.signal })
+        const refused = expect(cancelled).rejects.toMatchObject({ name: 'AbortError' })
+        const other = uploadFile(overOneMib('other.bin'))
+        await vi.waitFor(() => expect(count.limits).toBe(1))
+        controller.abort()
+        await refused
+        giveLimits(Response.json({ maxUploadMb: 100, maxUploadBytes: 100 * MIB }))
+        expect(await other).toMatchObject({ name: 'other.bin' })
+        expect(count).toEqual({ limits: 1, uploads: 1 })
     })
 })
 

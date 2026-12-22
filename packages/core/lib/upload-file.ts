@@ -12,6 +12,7 @@ import {
 } from '@tinycld/core/lib/server-fetch'
 import { type RestartLimit, withTimeLimit } from '@tinycld/core/lib/time-limit'
 import type { UploadedFile, UploadFile, UploadProgress } from '@tinycld/core/lib/upload-file-types'
+import { exceededLimit } from '@tinycld/core/lib/upload-limit'
 import {
     checkUploadSize,
     MAX_PARALLEL_UPLOADS,
@@ -64,7 +65,8 @@ export interface Files {
      *
      * The caller can start many at once: the app sends 4 at a time on web and 1 on native, and the others wait. On
      * native the full file is in memory until G20, so a file over 50 MB on Android and over 200 MB on iOS gives
-     * `too_large` at once. On web only the server has a limit.
+     * `too_large` at once. On web only the server has a limit. The app asks the server for it one time for each sign-in,
+     * so a file over it also gives `too_large` before a byte goes out.
      */
     uploadFile(file: UploadFile, options?: UploadOptions): Promise<UploadedFile>
     /**
@@ -148,6 +150,8 @@ async function upload(
     signal: AbortSignal
 ): Promise<UploadedFile> {
     checkUploadSize(file)
+    const exceeded = await exceededLimit(db, file.size, signal)
+    if (exceeded !== null) throw new FerrobaseError('too_large', tooLargeText(exceeded))
     const headers = {
         'Content-Type': file.type || 'application/octet-stream',
         'X-File-Name': encodeURIComponent(fittingName(file.name)),
@@ -193,8 +197,9 @@ async function upload(
 type Answer = { uploaded: UploadedFile } | { refusal: Error; retryAfter: string | null }
 
 /**
- * The server closes the connection soon after it refused a file that is too large. The device can then lose the refusal
- * while it still sends, and the error looks like a server that is down. One small request tells the two apart.
+ * After a refusal the server still reads the body, but only for 20 s, or 5 s with no data. Then it closes the
+ * connection. A proxy can close it at once. A device that still sends then loses the refusal, and the error looks like a
+ * server that is down. One small request tells the two apart.
  */
 async function sendUpload(
     db: Db,
