@@ -7,10 +7,11 @@ export type { TestServer }
 
 const app = resolve(import.meta.dirname, '../../..')
 
-/** The server of a server test of core. The test stops it in `afterAll`. */
-export const startCoreServer = (): Promise<TestServer> =>
+/** The server of a server test of core, with the seed of `env`. The test stops it in `afterAll`. */
+export const startCoreServer = (env = 'test'): Promise<TestServer> =>
     startServer({
         app,
+        env,
         binary: process.env.FERROBASE_BIN ?? resolve(app, '../ferrobase/ferrobase'),
     })
 
