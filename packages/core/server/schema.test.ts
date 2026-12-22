@@ -10,6 +10,7 @@ import { SEED_ANCHOR } from '../../../lib/seed/seed-anchor'
 
 type Role = 'owner' | 'admin' | 'member' | 'guest'
 type Name = 'settings' | 'user_preferences'
+type Where = Parameters<Connection['subscribe']>[1]['where']
 
 interface Client {
     id: string
@@ -40,11 +41,11 @@ const remove = ({ connection }: Client, name: Name, id: string) =>
     connection.write([{ op: 'delete', collection: `core/${name}`, id }])
 
 /** The rows that the server gives to this user. */
-function rows({ connection }: Client, name: Name): Promise<Row[]> {
+function rows({ connection }: Client, name: Name, where: Where = null): Promise<Row[]> {
     return new Promise((resolve, reject) => {
         const end = connection.subscribe(
             `core/${name}`,
-            { where: null },
+            { where },
             {
                 onSnapshot(found) {
                     resolve(found)
@@ -181,6 +182,21 @@ describe('settings', () => {
             const second = { ...setting(newId()), ...anchor }
             await expect(insert(client, 'settings', second)).rejects.toMatchObject(denied)
         }
+        const ordinary = setting(newId())
+        await insert(owner, 'settings', ordinary)
+        await expect(
+            update(member, 'settings', ordinary.id, { name: anchor.name })
+        ).rejects.toMatchObject(denied)
+        // Names differ by case, so this row is another setting, and the seed does not read it
+        const variant = { ...setting(anchor.name), app: 'Core' }
+        await insert(owner, 'settings', variant)
+        const asAnchor = {
+            and: [
+                { eq: [{ field: 'app' }, { value: anchor.app }] },
+                { eq: [{ field: 'name' }, { value: anchor.name }] },
+            ],
+        } satisfies Where
+        expect(await rows(owner, 'settings', asAnchor)).toEqual([found])
         for (const client of [owner, admin]) {
             for (const change of changes) {
                 await expect(update(client, 'settings', id, change)).rejects.toMatchObject(denied)

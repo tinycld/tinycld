@@ -20,7 +20,17 @@ import { UserError } from '@tinycld/core/lib/user-error'
 import schema from '@tinycld/core/schema'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
 import { createElement, type ReactNode } from 'react'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import {
+    afterAll,
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    onTestFinished,
+    test,
+    vi,
+} from 'vitest'
 
 let server: TestServer
 let db: Db
@@ -458,6 +468,24 @@ describe('the hooks that read', () => {
             isMember: false,
             isAdmin: true,
             canManageOrg: true,
+        })
+    })
+
+    test('useCurrentRole gives a member no right to manage', async () => {
+        const { id, token } = await server.signIn({ role: 'member' })
+        const auth = (() => token) as unknown as Parameters<typeof openDb>[0]['auth']
+        const memberDb = openDb({ url: server.url, auth }, id)
+        onTestFinished(() => memberDb.close())
+        const { result } = renderHook(() => useCurrentRole(), {
+            wrapper: ({ children }: { children: ReactNode }) =>
+                createElement(DbProvider, { db: memberDb }, children),
+        })
+        await waitFor(() => expect(result.current.isReady).toBe(true))
+        expect(result.current).toMatchObject({
+            role: 'member',
+            isMember: true,
+            isAdmin: false,
+            canManageOrg: false,
         })
     })
 })
