@@ -1,4 +1,3 @@
-import { FerrobaseError } from '@ferrobase/client'
 import { createTransaction, type Transaction } from '@tanstack/db'
 import {
     type UseMutationOptions,
@@ -13,7 +12,9 @@ import {
     isSessionEnd,
     isUnreached,
     logFailure,
+    logSessionEnd,
     SERVER_UNREACHED_MESSAGE,
+    sessionEnded,
 } from '@tinycld/core/lib/errors'
 import { log } from '@tinycld/core/lib/logger'
 import { useConnectivityStore } from '@tinycld/core/lib/stores/connectivity-store'
@@ -99,16 +100,19 @@ async function run<TData, TVariables>(
 }
 
 /**
- * After a change of the user, an error of a save of the old user is no message for the new one. Its code does not tell
- * that: a write that was on the wire ends with `unknown_outcome`, and one that had not left ends with `offline`.
+ * After a change of the user, the end of a save of the old user is nothing for the new one: each result becomes the
+ * error `other_user`. The code of an error does not tell that by itself (`unknown_outcome` for a write on the wire,
+ * `offline` for one that had not left), and an answer that still comes in must not run `onSuccess` of the old screen.
  */
 async function ofUser<TData>(db: Db | null, work: () => Promise<TData>): Promise<TData> {
     try {
-        return await work()
+        const data = await work()
+        if (!db?.isClosed) return data
     } catch (error) {
         if (!db?.isClosed) throw error
-        throw new FerrobaseError('other_user', 'The user changed before the save ended')
+        throw sessionEnded(error)
     }
+    throw sessionEnded()
 }
 
 /** Makes an async function of a generator function that yields transactions. */
@@ -123,7 +127,7 @@ function reportMutationError(mutationKey: readonly unknown[] | undefined) {
     const operation = mutationKey ? mutationKey.join('.') : 'unhandled'
     return (error: unknown): void => {
         if (isSessionEnd(error)) {
-            log.info('mutation.session-ended', 'the user left before the save ended', { operation })
+            logSessionEnd(operation, error)
             return
         }
         const writes = writesAvailability(useConnectivityStore.getState())
@@ -149,6 +153,10 @@ type MutationOptions<TData, TError, TVariables> = Omit<
  * `performMutations`), or give the transaction of `atomic`. It succeeds when the server took the writes.
  *
  * With no `onError`, a failure is a message for the user and an error in the log. Your own `onError` replaces both.
+ *
+ * After a sign-out or a change of the user, `onSuccess` does not run, also when the save succeeded. Your own `onError`
+ * and `onSettled` still run, with the error `other_user`. When they do more than `handleMutationErrorsWithForm`, they
+ * must return first when `isSessionEnd(error)` is true: another user can be on the screen.
  *
  *     const create = useMutation({
  *         mutationFn: function* (values: FormValues) {

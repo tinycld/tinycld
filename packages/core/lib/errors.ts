@@ -41,6 +41,19 @@ const SESSION_END_CODES = new Set(['closed', 'signed_out', 'other_user'])
 export const isSessionEnd = (error: unknown): boolean =>
     error instanceof FerrobaseError && SESSION_END_CODES.has(error.code)
 
+/** The error of a save whose user is gone. `original` is its own error, if it had one: the log gets only the code. */
+export function sessionEnded(original?: unknown): FerrobaseError {
+    const error = new FerrobaseError('other_user', 'The user changed before the answer came')
+    if (original instanceof FerrobaseError) error.cause = original.code
+    return error
+}
+
+/** The line in the log for a save whose user is gone. The save itself can have succeeded. */
+export function logSessionEnd(operation: string, error: unknown): void {
+    const code = error instanceof FerrobaseError ? (error.cause ?? error.code) : undefined
+    log.info('mutation.session-ended', 'the user changed while a save ran', { operation, code })
+}
+
 /**
  * `log.error` for a failure of a request. The message of a `FerrobaseError` can be a text that a route or a rule of the
  * app wrote for the user, with a value of the record in it, so the log gets only the code, the reason and the field.
@@ -51,6 +64,11 @@ export function logFailure(context: string, error: unknown, extra?: Record<strin
         return
     }
     const { code, reason, field } = error
+    if (code === 'impersonating') {
+        // A refusal of our own, which the user sees: no defect
+        log.info(context, 'a route was refused during an impersonation', extra)
+        return
+    }
     const text = `the request failed (${reason ?? code})`
     log.error(context, new FerrobaseError(code, text, undefined, { reason, field }), extra)
 }
@@ -124,7 +142,7 @@ export function handleMutationErrorsWithForm<T extends FieldValues = FieldValues
     const operation = form.operation ?? 'unknown'
     return (error: unknown): void => {
         if (isSessionEnd(error)) {
-            log.info('mutation.session-ended', 'the user left before the save ended', { operation })
+            logSessionEnd(operation, error)
             return
         }
         const fieldErrors = belongsToForm(error, form.collection)

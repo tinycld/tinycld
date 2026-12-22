@@ -72,29 +72,59 @@ function checkUser({ auth, userId }: RequestUser): void {
         const text = 'You cannot do this while you act as another user.'
         throw new FerrobaseError('impersonating', text)
     }
-    throw new FerrobaseError('other_user', 'The user of this request is no longer signed in')
+    throw otherUser()
+}
+
+const otherUser = () =>
+    new FerrobaseError('other_user', 'The user of this request is no longer signed in')
+
+/**
+ * A signal that aborts when the caller cancels, or when `auth` gets another user than `userId`. By hand, because React
+ * Native has no `AbortSignal.any`.
+ */
+function cutAtChange({ auth, userId }: RequestUser, signal?: AbortSignal | null) {
+    const controller = new AbortController()
+    let isCut = false
+    const stop = auth.subscribe(() => {
+        if (auth.user?.id === userId) return
+        isCut = true
+        controller.abort()
+    })
+    const forward = () => controller.abort(signal?.reason)
+    if (signal?.aborted) forward()
+    // It stays after the answer came: the caller can also cancel while it reads the body
+    else signal?.addEventListener('abort', forward, { once: true })
+    return { signal: controller.signal, isCut: () => isCut, stop }
 }
 
 async function send(user: RequestUser, path: string, init?: RequestInit): Promise<Response> {
     const { auth } = user
+    // A renewal of the token can give another user: the browser has one cookie for all tabs. The first one is before the
+    // check. `auth.fetch` can renew again by itself: after a 401 `token_expired`, and when the new token is already old
+    // because the clock of the device is ahead. Ferrobase tells its listeners of the new user before it sends with that
+    // token, so the cut comes in time.
+    const cut = cutAtChange(user, init?.signal)
     try {
-        // A renewal of the token can give another user: the browser has one cookie for all tabs. So it comes first, and
-        // `auth.fetch` then takes the token that this call left in memory. One case stays open, which only Ferrobase can
-        // close: after a 401 `token_expired`, `auth.fetch` renews the token by itself and sends the request again with
-        // no check of the user.
         await auth.accessToken()
         checkUser(user)
-        const response = await auth.fetch(path, init)
+        const response = await auth.fetch(path, { ...init, signal: cut.signal })
         const isUnreached = isUnreachedStatus(response.status)
         recordServerResult(
             isUnreached ? new FerrobaseError('offline', 'A proxy did not reach the server') : null
         )
         return response
     } catch (error) {
+        // Our own abort says nothing about the server
+        if (cut.isCut()) {
+            checkUser(user)
+            throw otherUser()
+        }
         recordServerResult(error, init?.signal)
         // An error of Ferrobase has its own code, and an abort is the choice of the caller
         if (error instanceof FerrobaseError || init?.signal?.aborted) throw error
         throw new ServerUnreachableError(error)
+    } finally {
+        cut.stop()
     }
 }
 

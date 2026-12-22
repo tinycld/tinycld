@@ -191,6 +191,76 @@ test('the second request of a mutation does not go out as the next user', async 
     expect(sent).toHaveLength(1)
 })
 
+/**
+ * Makes the renewal of the token with the number `turn` give the member, as a browser whose cookie another tab changed.
+ * `answer` is the one of the server for each request to `ROUTE` that leaves the device.
+ */
+async function renewAsMember(turn: number, answer: () => Response) {
+    let memberToken: string | null = null
+    const otherTab = createAuth({
+        url: server.url,
+        storage: {
+            get: async () => null,
+            set: async (_key, value) => {
+                memberToken = value
+            },
+        },
+        plainStorage: memoryStorage(),
+    })
+    await otherTab.signIn(MEMBER, PASSWORD)
+    const real = globalThis.fetch
+    const sent: (string | null)[] = []
+    let renewals = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        init?.signal?.throwIfAborted()
+        if (String(input).endsWith(ROUTE)) {
+            sent.push(new Headers(init?.headers).get('authorization'))
+            return answer()
+        }
+        if (!String(input).endsWith('/refresh')) return real(input, init)
+        renewals += 1
+        if (renewals !== turn) return real(input, init)
+        return real(input, { ...init, body: JSON.stringify({ refreshToken: memberToken }) })
+    })
+    return { sent, memberId: otherTab.user?.id }
+}
+
+test('a request does not go out again as the user that a renewal after a 401 gives', async () => {
+    const serverFetch = fetchOfUser()
+    const expired = () =>
+        Response.json({ error: { code: 'token_expired', message: '' } }, { status: 401 })
+    const { sent, memberId } = await renewAsMember(1, expired)
+    const request = serverFetch(ROUTE, { method: 'POST', body: 'of the owner' })
+    await expect(request).rejects.toMatchObject({ code: 'other_user' })
+    expect(currentSession()?.auth.user?.id).toBe(memberId)
+    expect(sent).toHaveLength(1)
+    expect(isReachable()).toBe(true)
+})
+
+// With such a clock each token is old at once, so the token is renewed for each use
+test('a request does not go out as the next user when the clock of the device is ahead', async () => {
+    const serverFetch = fetchOfUser()
+    const { sent, memberId } = await renewAsMember(2, () => new Response('ok'))
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 9.5 * 60 * 1000)
+    const request = serverFetch(ROUTE, { method: 'POST', body: 'of the owner' })
+    await expect(request).rejects.toMatchObject({ code: 'other_user' })
+    expect(currentSession()?.auth.user?.id).toBe(memberId)
+    expect(sent).toEqual([])
+})
+
+test('the caller can cancel a request, also while it reads the answer', async () => {
+    let signal: AbortSignal | null | undefined
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+        signal = init?.signal
+        return new Response('ok')
+    })
+    const controller = new AbortController()
+    await serverFetch(ROUTE, { signal: controller.signal })
+    expect(signal?.aborted).toBe(false)
+    controller.abort()
+    expect(signal?.aborted).toBe(true)
+})
+
 test('two failures in a row make the server unreachable, and an answer ends that', async () => {
     const cause = new TypeError('Failed to fetch')
     const fail = () => Promise.reject(cause)

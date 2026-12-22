@@ -333,6 +333,53 @@ describe('the Db of the app', () => {
         expect((await member.fetch('/api/auth/sessions')).status).toBe(200)
     })
 
+    test('a route call that waits for its turn does not go out as the next user', async () => {
+        setActiveServer(server.url)
+        const owner = await signIn(OWNER)
+        const { queryClient } = owner
+        const runs: string[] = []
+        /** A call of a mutation with a scope: each one waits for the one before. */
+        const call = (name: string, mutationFn: () => Promise<unknown>) =>
+            queryClient
+                .getMutationCache()
+                .build(queryClient, {
+                    scope: { id: 'calls' },
+                    mutationFn: () => {
+                        runs.push(name)
+                        return mutationFn()
+                    },
+                })
+                .execute(undefined)
+        let endFirst = () => {}
+        const first = call('first', () => new Promise<void>(resolve => (endFirst = resolve)))
+        const second = call('second', () => owner.fetch('/api/auth/sessions'))
+        await vi.waitFor(() => expect(runs).toEqual(['first']))
+        await signIn(MEMBER)
+        const refused = expect(second).rejects.toMatchObject({ code: 'other_user' })
+        endFirst()
+        await first
+        await refused
+        expect(runs).toEqual(['first', 'second'])
+    })
+
+    test('a listener that throws does not stop the others', async () => {
+        setActiveServer(server.url)
+        await currentSession()?.auth.signOut()
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        onTestFinished(() => logged.mockRestore())
+        const failure = new Error('boom')
+        onTestFinished(
+            subscribeDb(() => {
+                throw failure
+            })
+        )
+        const heard = vi.fn()
+        onTestFinished(subscribeDb(heard))
+        await signIn(OWNER)
+        expect(heard).toHaveBeenCalledTimes(1)
+        expect(logged).toHaveBeenCalledWith('[core.data.listener]', failure)
+    })
+
     test('an impersonation has the rows of the target, and its fetch refuses', async () => {
         setActiveServer(server.url)
         const target = await signIn(MEMBER)

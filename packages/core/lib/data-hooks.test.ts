@@ -177,6 +177,55 @@ describe('useMutation', () => {
         expect(notices).toEqual([])
     })
 
+    test('an answer that comes after the close does not reach the old screen', async () => {
+        const settings = settingsOf()
+        let isAnswered = false
+        let letAnswerIn = () => {}
+        const held = new Promise<void>(resolve => {
+            letAnswerIn = resolve
+        })
+        const send = db.connection.write.bind(db.connection)
+        const write = vi.spyOn(db.connection, 'write').mockImplementation(async (...args) => {
+            await send(...args)
+            isAnswered = write.mock.calls.length === 2
+            await held
+        })
+        const onSuccess = vi.fn()
+        const onError = vi.fn()
+        const { result } = render(() => ({
+            save: useMutation({
+                mutationFn: function* () {
+                    yield settings.insert(setting('late', 'plain'))
+                },
+                onSuccess,
+                onError,
+            }),
+            staged: useStagedMutation({
+                scope: { id: 'late' },
+                stage: () => {
+                    settings.insert(setting('late', 'staged'))
+                },
+                onSuccess,
+                onError,
+            }),
+        }))
+        act(() => {
+            result.current.save.mutate()
+            result.current.staged.mutate()
+        })
+        await waitFor(() => expect(isAnswered).toBe(true))
+        db.close()
+        letAnswerIn()
+        await waitFor(() => expect(result.current.save.isPending).toBe(false))
+        await waitFor(() => expect(result.current.staged.isPending).toBe(false))
+        expect(onSuccess).not.toHaveBeenCalled()
+        expect(onError.mock.calls.map(([error]) => error.code)).toEqual([
+            'other_user',
+            'other_user',
+        ])
+        expect(notices).toEqual([])
+    })
+
     test('a finished mutation leaves nothing of its values in memory', async () => {
         const { result, unmount } = render(() =>
             useMutation({ mutationFn: async (_password: string) => {} })

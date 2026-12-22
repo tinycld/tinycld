@@ -126,6 +126,22 @@ test('the log of a refused request has its code and not its text', () => {
     expect(logged.mock.calls[2]).toEqual(['[test.save]', failure])
 })
 
+test('a refusal during an impersonation is a message, and no error in the log', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const lines = vi.spyOn(console, 'info').mockImplementation(() => {})
+    onTestFinished(() => {
+        errors.mockRestore()
+        lines.mockRestore()
+    })
+    const error = new FerrobaseError('impersonating', 'Not while you act as another user')
+    logFailure('test.save', error)
+    expect(errors).not.toHaveBeenCalled()
+    expect(lines).toHaveBeenCalledTimes(1)
+    const { notices, handle } = setup()
+    handle(error)
+    expect(notices.map(({ body }) => body)).toEqual(['Not while you act as another user'])
+})
+
 test('a failure that no part of the app shows leaves a line in the log', () => {
     const logged = vi.spyOn(console, 'warn').mockImplementation(() => {})
     onTestFinished(() => logged.mockRestore())

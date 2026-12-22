@@ -18,6 +18,8 @@ import {
 export interface Db {
     /** Another value for each `Db`. Two servers can have a user with the same id. */
     readonly key: string
+    /** The origin of the server. */
+    readonly url: string
     readonly userId: string
     /** The value of `FerrobaseProvider`. */
     readonly context: FerrobaseContextValue
@@ -85,7 +87,9 @@ export function openDb({ url, auth }: Pick<Session, 'url' | 'auth'>, userId: str
         isClosed = true
         connection.close()
         // Not `queryClient.clear()`: it forgets the mutations that wait for their turn, and those would never end. They
-        // run now, and the closed connection and `fetch` refuse them.
+        // still run: the closed connection refuses their writes, and `fetch` refuses their route calls when the user is
+        // another one. A route call of the same user on the same `Auth` (a server switch and back, the start of an
+        // impersonation) does go out, as its own user.
         queryClient.getQueryCache().clear()
         // A closed connection keeps its rows, and a mounted live query keeps its own copy of them
         for (const store of made) {
@@ -99,6 +103,7 @@ export function openDb({ url, auth }: Pick<Session, 'url' | 'auth'>, userId: str
     opened += 1
     return {
         key: `${userId}-${opened}`,
+        url,
         userId,
         context: { connection, userId, collection },
         connection,
@@ -162,7 +167,18 @@ function followUser(): void {
     try {
         if (session !== null && userId !== null) db = openDb(session, userId)
     } finally {
-        for (const listener of [...listeners]) listener()
+        notify()
+    }
+}
+
+function notify(): void {
+    for (const listener of [...listeners]) {
+        try {
+            listener()
+        } catch (error) {
+            // One of them takes the content of the old user out of a store, so a failure must not stop the others
+            log.error('core.data.listener', error)
+        }
     }
 }
 
@@ -189,7 +205,7 @@ function followSession(): void {
 
     stopFollowing = auth?.subscribe(followUser)
     followUser()
-    if (hadDb && db === null) for (const listener of [...listeners]) listener()
+    if (hadDb && db === null) notify()
 }
 
 /** The `Db` of the signed-in user of the current server, or null. Another user, or another server, gives another one. */
