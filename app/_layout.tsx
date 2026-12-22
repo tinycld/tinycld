@@ -4,6 +4,7 @@ import { ConnectionIndicator } from '@tinycld/core/components/ConnectionIndicato
 import { CoreShortcuts } from '@tinycld/core/components/CoreShortcuts'
 import { LateLink } from '@tinycld/core/components/connect/LateLink'
 import { Providers } from '@tinycld/core/components/Providers'
+import { RootErrorBoundary } from '@tinycld/core/components/RootErrorBoundary'
 import { ThemeSync } from '@tinycld/core/components/ThemeSync'
 import { ToastRenderer } from '@tinycld/core/components/Toast'
 import { AuthGate } from '@tinycld/core/components/workspace/AuthGate'
@@ -17,8 +18,6 @@ import { ShortcutHelp } from '@tinycld/core/lib/shortcuts'
 import { urlFromState } from '@tinycld/core/lib/url-from-state'
 import { Navigator, Slot } from 'one'
 
-export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
-
 // Here and not in an effect: One reads the address after this module loads, and would write these parts back
 acceptServerHandoff()
 acceptLinkToken()
@@ -28,16 +27,19 @@ startErrorReports()
 export default function Layout() {
     return (
         <Providers>
-            {/* Always there, also while the sign-in shows: it holds the address, so the page of a link opens after the
-                sign-in with all its params */}
-            <Navigator>
-                <Page />
-            </Navigator>
-            <LateLink />
-            <ToastRenderer />
-            <ConnectionIndicator />
-            <ShortcutHelp />
-            <CoreShortcuts />
+            {/* Below the providers, because the view of the error needs the theme */}
+            <RootErrorBoundary>
+                {/* Always there, also while the sign-in shows: it holds the address, so the page of a link opens after
+                    the sign-in with all its params */}
+                <Navigator>
+                    <Page />
+                </Navigator>
+                <LateLink />
+                <ToastRenderer />
+                <ConnectionIndicator />
+                <ShortcutHelp />
+                <CoreShortcuts />
+            </RootErrorBoundary>
         </Providers>
     )
 }

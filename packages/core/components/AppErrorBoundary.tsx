@@ -1,26 +1,28 @@
-import { log } from '@tinycld/core/lib/logger'
+import { reportRenderError } from '@tinycld/core/lib/render-error'
+import { scrub } from '@tinycld/core/lib/sentry-scrub'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/ui/button'
 import { AlertTriangle } from 'lucide-react-native'
 import { type ErrorBoundaryProps, isChunkLoadError } from 'one'
 import { useEffect } from 'react'
-import { ScrollView, Text, View } from 'react-native'
+import { Platform, ScrollView, Text, View } from 'react-native'
 
-const CONTEXT = 'core.error-boundary'
-
-function reportError(error: Error): void {
-    // The usual cause is a new version on the server, and One loads the page again
-    if (isChunkLoadError(error)) log.warn(CONTEXT, error.message)
-    else log.error(CONTEXT, error)
-}
+/** Another render cannot get a file that did not load, so the page must load again. A native app has all its files. */
+const actionFor = ({ error, retry }: ErrorBoundaryProps) =>
+    Platform.OS === 'web' && isChunkLoadError(error)
+        ? { label: 'Reload', run: () => location.reload() }
+        : { label: 'Try again', run: () => void retry() }
 
 /**
  * Shows in the place of a page that threw while it rendered, and reports the error. Each route file exports it as
- * `ErrorBoundary`: for a file that has none, One shows a view of its own and reports nothing.
+ * `ErrorBoundary`: for a file that has none, One shows a view of its own and reports nothing. One uses no such export of
+ * the root layout, so that file has `RootErrorBoundary`.
  */
-export function AppErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+export function AppErrorBoundary(props: ErrorBoundaryProps) {
+    const { error } = props
+    const action = actionFor(props)
     const dangerColor = useThemeColor('danger')
-    useEffect(() => reportError(error), [error])
+    useEffect(() => reportRenderError(error), [error])
     return (
         <View
             testID="error-boundary"
@@ -34,16 +36,16 @@ export function AppErrorBoundary({ error, retry }: ErrorBoundaryProps) {
                 <Text className="text-center text-sm text-muted-foreground">
                     This page had an unexpected error.
                 </Text>
-                <Button testID="error-boundary-retry" onPress={() => void retry()}>
-                    <ButtonText>Try again</ButtonText>
+                <Button testID="error-boundary-retry" onPress={action.run}>
+                    <ButtonText>{action.label}</ButtonText>
                 </Button>
-                {/* For a user who tells another person about the error */}
+                {/* For a user who sends it to another person, so it has no secret */}
                 <ScrollView
                     testID="error-boundary-stack"
                     className="max-h-40 w-full rounded-lg bg-muted p-3"
                 >
                     <Text className="text-xs text-muted-foreground" selectable>
-                        {error.stack ?? error.message}
+                        {scrub(error.stack ?? error.message)}
                     </Text>
                 </ScrollView>
             </View>

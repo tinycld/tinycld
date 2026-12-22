@@ -62,18 +62,39 @@ const settingsFor = ({ origin }: ReportService) => ({
  * Makes the settings page throw while it renders. No page of the app has a known defect, so the file of the route gets
  * one here: its component throws until the page sets `isRepaired`.
  */
-async function breakSettingsPage(page: Page): Promise<void> {
+async function breakSettingsPage(
+    page: Page,
+    message = 'broken by the test, token='
+): Promise<void> {
     await page.route(/\/assets\/route-a-settings-(?!package)[^/]+\.js$/, async route => {
         const response = await route.fetch()
         const source = await response.text()
         const [, component] = /([\w$]+) as default/.exec(source) ?? []
         if (component === undefined) throw new Error('the file of the route has no default export')
         const broken = `const brokenPage = props => {
-            if (!globalThis.isRepaired) throw new Error('broken by the test, token=')
+            if (!globalThis.isRepaired) throw new Error(${JSON.stringify(message)})
             return ${component}(props)
         };`
         const body = broken + source.replace(`${component} as default`, 'brokenPage as default')
         await route.fulfill({ response, body })
+    })
+}
+
+/**
+ * Makes the frame around the pages throw while it renders, until the page sets `isRepaired`. The file of the root layout
+ * holds the frame, and the item `nav-home` of its rail throws here.
+ */
+async function breakFrame(page: Page): Promise<void> {
+    await page.route(/\/assets\/route-layout-[^/]+\.js$/, async route => {
+        const response = await route.fetch()
+        const source = await response.text()
+        const item = /testID:([`'"])nav-home\1/
+        if (!item.test(source)) throw new Error('the file of the layout has no item nav-home')
+        const broken = `testID:(() => {
+            if (!globalThis.isRepaired) throw new Error('broken frame, fb_rt_secret')
+            return 'nav-home'
+        })()`
+        await route.fulfill({ response, body: source.replace(item, () => broken) })
     })
 }
 
@@ -95,6 +116,23 @@ test.describe('a page that throws', () => {
         await page.getByTestId('error-boundary-retry').click()
         await expect(page.getByTestId('settings-index')).toBeVisible()
         await expect(page.getByTestId('error-boundary')).toHaveCount(0)
+    })
+
+    // A render cannot get a file that is gone from the server, so another try would fail again
+    test('for a file that did not load, the button loads the page again', async ({ page }) => {
+        let documents = 0
+        page.on('request', request => {
+            if (request.resourceType() === 'document') documents += 1
+        })
+        await breakSettingsPage(page, 'Failed to fetch dynamically imported module: /assets/a.js')
+        await login(page)
+        await page.getByTestId('nav-settings').click()
+        // One does it the first time, and not again in the next ten seconds
+        await expect.poll(() => documents).toBe(2)
+        await expect(page.getByTestId('error-boundary')).toBeVisible()
+        await expect(page.getByTestId('error-boundary-retry')).toHaveText('Reload')
+        await page.getByTestId('error-boundary-retry').click()
+        await expect.poll(() => documents).toBe(3)
     })
 })
 
@@ -122,6 +160,31 @@ test.describe('the error reports', () => {
         // The files of the stack, which the scrub must not take away
         expect(report()).toMatch(/"filename":"[^"]+\/route-a-settings-/)
         expect(report()).toMatch(/"release":"tinycld@[^"]+"/)
+    })
+
+    // An error outside the pages: no route file has a boundary there
+    test('get one report when the frame throws, and the app works again after a retry', async ({
+        page,
+    }) => {
+        await breakFrame(page)
+        await page.goto(server.url)
+        await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
+        await expect(page.getByTestId('error-boundary')).toBeVisible()
+        await expect(page.getByTestId('error-boundary-stack')).toContainText('broken frame')
+        await expect(page.getByTestId('error-boundary-stack')).not.toContainText('secret')
+        const reports = () =>
+            service.bodies.filter(
+                body => body.includes('"exception"') && body.includes('broken frame')
+            )
+        await expect.poll(reports).toHaveLength(1)
+        expect(reports()[0]).toContain('"context":"core.error-boundary"')
+        expect(reports()[0]).not.toContain('secret')
+
+        await page.evaluate(() => Object.assign(globalThis, { isRepaired: true }))
+        await page.getByTestId('error-boundary-retry').click()
+        await openSettings(page)
+        await expect(page.getByTestId('error-boundary')).toHaveCount(0)
+        expect(reports()).toHaveLength(1)
     })
 })
 
