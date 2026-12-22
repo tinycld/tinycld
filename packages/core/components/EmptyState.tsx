@@ -1,5 +1,4 @@
-import type { Href } from 'expo-router'
-import { Link } from 'expo-router'
+import { type Href, Link } from 'one'
 import { Pressable, Text, View } from 'react-native'
 
 interface EmptyStateActionPress {

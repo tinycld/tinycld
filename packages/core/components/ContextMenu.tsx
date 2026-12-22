@@ -10,7 +10,7 @@ interface ContextMenuProps {
      * Menu rows shown when the user opens the context menu. Accepts a
      * function so callers can avoid building the JSX tree until the menu
      * is actually opened — important when many ContextMenu wrappers are
-     * mounted at once (e.g. one per drive list row).
+     * mounted at once (e.g. one per row of a long list).
      */
     content: ReactNode | (() => ReactNode)
     /**
@@ -142,7 +142,7 @@ function OpenContextMenu({
 // Native path: open the context menu via a long-press gesture (~400ms
 // hold), mirroring the iOS / Android system context-menu gesture.
 //
-// Why we don't wrap in a Pressable: drive/mail/etc. rows already have their
+// Why we don't wrap in a Pressable: the rows of a list already have their
 // own <Pressable onPress={…}> for select/preview. Adding an outer Pressable
 // wins the responder via RN's bubble-up rules (outer becomes responder,
 // inner's onPress never fires). Instead we observe touches without claiming

@@ -1,3 +1,4 @@
+import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import type { ReactNode } from 'react'
 import { Platform, View } from 'react-native'
 
@@ -7,11 +8,12 @@ interface ScreenHeaderProps {
 }
 
 export function ScreenHeader({ children, isScrolled = false }: ScreenHeaderProps) {
+    const shadowColor = useThemeColor('shadow')
     const webShadow =
         Platform.OS === 'web'
             ? ({
                   transition: 'box-shadow 0.2s ease',
-                  boxShadow: isScrolled ? '0 1px 3px rgba(0, 0, 0, 0.08)' : 'none',
+                  boxShadow: isScrolled ? `0 1px 3px ${shadowColor}` : 'none',
               } as Record<string, string>)
             : undefined
 

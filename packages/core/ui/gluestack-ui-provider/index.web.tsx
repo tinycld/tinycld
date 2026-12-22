@@ -55,9 +55,8 @@ export function GluestackUIProvider({
         return () => media.removeListener(handleMediaQuery)
     }, [handleMediaQuery, validMode])
 
-    // No inline theme-init <script>: the web output is a client-rendered SPA
-    // (app.json `web.output: "single"`), and a script React renders on the client
-    // never runs. The layout effects above apply the theme before paint.
+    // No inline theme-init <script>: the browser renders the app, and a script
+    // that React renders there never runs. The layout effects above apply the theme before paint.
     return (
         <>
             {/* Our own overlay host (dialogs, sheets, popovers, menus) wraps

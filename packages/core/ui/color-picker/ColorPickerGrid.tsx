@@ -22,7 +22,7 @@ export interface ColorPickerGridProps {
     // when the host context needs a compact picker.
     palette?: readonly Swatch[]
     // When true, prepend a Clear row above the grid that calls
-    // onSelect(''). Used by calc fill/text pickers — the empty string
+    // onSelect(''). For a cell fill or a text color — the empty string
     // means "no override; inherit from cell defaults". Label and form
     // contexts where a color is required leave this false.
     showClear?: boolean

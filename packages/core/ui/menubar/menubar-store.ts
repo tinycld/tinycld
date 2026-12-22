@@ -8,8 +8,8 @@ import { useOpenMenuStore } from './open-menu-store'
 //
 // Registry ids are scoped per menubar instance: `menubar:<scope>:<menuId>`.
 // The scope is a stable per-MenuBar id (see MenuBarScopeContext) so that two
-// menubars that happen to be mounted at the same time — e.g. a frozen calc
-// screen still in the tree behind an active text screen — don't collide on a
+// menubars that happen to be mounted at the same time — e.g. a frozen
+// screen still in the tree behind the active one — don't collide on a
 // shared menuId like "format" and both light up at once.
 
 const MENUBAR_PREFIX = 'menubar:'

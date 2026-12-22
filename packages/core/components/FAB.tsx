@@ -1,5 +1,6 @@
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/lib/use-safe-area'
+import { useSurfaceShadow } from '@tinycld/core/ui/overlay/surface-shadow'
 import type { LucideIcon } from 'lucide-react-native'
 import { Pressable } from 'react-native'
 
@@ -19,9 +20,8 @@ const BOTTOM_BAR_CONTENT_HEIGHT = 56
 const FAB_GAP_ABOVE_BAR = 16
 
 // All FABs anchor to the bottom-RIGHT corner for consistency across packages
-// (compose in mail, "+" in calendar, etc.) and sit just above the bottom tab
-// bar. The bottom offset tracks the safe-area inset so the gap above the bar
-// is uniform on notched and non-notched devices alike.
+// and sit just above the bottom tab bar. The bottom offset tracks the safe-area
+// inset so the gap above the bar is uniform on notched and non-notched devices.
 export function FAB({
     icon: Icon,
     onPress,
@@ -32,6 +32,7 @@ export function FAB({
 }: FABProps) {
     const primaryFg = useThemeColor('primary-foreground')
     const insets = useDeviceInsets()
+    const shadow = useSurfaceShadow(4)
 
     if (!isVisible) return null
 
@@ -44,14 +45,11 @@ export function FAB({
                 width: size,
                 height: size,
                 borderRadius: size / 2,
-                elevation: 4,
-                shadowColor: '#000',
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 0.25,
-                shadowRadius: 4,
+                ...shadow,
                 zIndex: 50,
             }}
             onPress={onPress}
+            accessibilityRole="button"
             accessibilityLabel={accessibilityLabel}
         >
             <Icon size={iconSize} color={primaryFg} />

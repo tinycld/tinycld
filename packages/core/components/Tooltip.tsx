@@ -7,10 +7,9 @@ import { Platform } from 'react-native'
  * The label an icon-only control shows on hover.
  *
  * WEB ONLY, and deliberately so. A tooltip is a hover affordance and touch has
- * no hover; the alternative gestures are all spoken for — a long press is the
- * card drag on boards (lib/dnd.ts's CARD_DRAG_ACTIVATION_MS, tuned so a quick
- * swipe still reads as a scroll), and taking it for a label would cost a
- * shipped interaction to state something the platform already reads aloud. On
+ * no hover; the alternative gestures are all spoken for — a long press drags a
+ * row or opens its menu, and taking it for a label would cost that
+ * interaction to state something the platform already reads aloud. On
  * native this is a passthrough and the control's own `accessibilityLabel` is
  * what TalkBack and VoiceOver announce — so pass BOTH, from the same string.
  *
@@ -18,12 +17,10 @@ import { Platform } from 'react-native'
  * and none of them may render, measure, or take focus from the surface the
  * toolbar acts on. `::after` costs nothing until hover.
  *
- * Consolidates three copies that had already drifted — core's own HoverAction,
- * text's ToolbarTooltip and a private one in mail's EmailHeader — which is why
- * it carries the union of what they each learned:
+ * What it does, and why:
  *
- *  - the 200ms delay (text's), so scanning a toolbar does not strobe;
- *  - `above` / `below` (HoverAction's), because react-native-web leaves
+ *  - a 200ms delay, so scanning a toolbar does not strobe;
+ *  - `above` / `below`, because react-native-web leaves
  *    `overflow: hidden` on sibling rows and an above-tooltip on the first row
  *    is clipped by the row above it;
  *  - theme colors through CSS custom properties, so the sheet stays one

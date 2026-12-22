@@ -2,8 +2,7 @@ import { useWritesAvailable } from '@tinycld/core/lib/use-writes-available'
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/ui/dialog'
 import { Controller, useForm, z, zodResolver } from '@tinycld/core/ui/form'
 import { PlainInput } from '@tinycld/core/ui/PlainInput'
-import { useEffect, useRef } from 'react'
-import { Text, type TextInputInstance, View } from 'react-native'
+import { Text, View } from 'react-native'
 
 export type PromptDialogProps = {
     isOpen: boolean
@@ -75,7 +74,6 @@ function PromptFormFields({
     requiresServer = true,
     confirmTestID,
 }: Omit<PromptFormProps, 'isVisible'>) {
-    const inputRef = useRef<TextInputInstance>(null)
     const {
         control,
         handleSubmit,
@@ -85,15 +83,6 @@ function PromptFormFields({
         defaultValues: { value: defaultValue },
         mode: 'onChange',
     })
-
-    // GlueStack's overlay installs its own focus trap after mount and the
-    // ModalContent enters with a fade animation, so the input's `autoFocus`
-    // prop alone gets clobbered. Imperatively focus on the next frame, once
-    // the trap has settled and the content has painted.
-    useEffect(() => {
-        const raf = requestAnimationFrame(() => inputRef.current?.focus())
-        return () => cancelAnimationFrame(raf)
-    }, [])
 
     // The button disables itself; this also stops the Enter key.
     const writes = useWritesAvailable()
@@ -116,7 +105,6 @@ function PromptFormFields({
                         name="value"
                         render={({ field }) => (
                             <PlainInput
-                                ref={inputRef}
                                 value={field.value}
                                 onChangeText={field.onChange}
                                 onBlur={field.onBlur}

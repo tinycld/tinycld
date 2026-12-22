@@ -630,8 +630,8 @@ function OpenPopoverLayer({
     )
 
     // No shortcut-scope bridge here, on purpose: a popover or menu does not
-    // take the keyboard from the screen the way a dialog does. The board's
-    // `j` still moves the focus ring while a card picker is open (and closes
+    // take the keyboard from the screen the way a dialog does. The `j` of a
+    // list still moves the focus ring while a picker is open (and closes
     // it); a menu's own keys are handled on its surface. Escape is the
     // engine's capture-phase listener, which needs no scope.
     if (Platform.OS === 'web') {

@@ -1,9 +1,8 @@
-// Color palettes shared by the in-app color pickers (calc cell fill,
-// calc text color, calc borders, text-editor color marks, label
-// settings dialog). Hex values come from Google Sheets' default
-// palette — the 80-color grid is the wide one used by most pickers;
-// BORDERS_PALETTE is a compact 10-color subset used where a single
-// row fits the surrounding UI better (calc's borders submenu).
+// Color palettes shared by the in-app color pickers. Hex values come
+// from Google Sheets' default palette — the 80-color grid is the wide
+// one used by most pickers; BORDERS_PALETTE is a compact 10-color
+// subset used where a single row fits the surrounding UI better (a
+// submenu for cell borders).
 //
 // `hex` (rather than `value`) because Reanimated's Babel plugin warns
 // whenever it sees `.value` accessed inside an inline `style={…}`

@@ -3,13 +3,7 @@ import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import type { LucideIcon } from 'lucide-react-native'
 import { Pressable } from 'react-native'
 
-/**
- * A row's trailing icon action, labelled on hover.
- *
- * The tooltip is core's shared Tooltip — this file used to carry its own copy
- * of the CSS, one of three that had drifted apart (text's ToolbarTooltip had a
- * hover delay this lacked; this had the above/below flip that one lacked).
- */
+/** A row's trailing icon action, labelled on hover. */
 export function HoverAction({
     icon: Icon,
     label,

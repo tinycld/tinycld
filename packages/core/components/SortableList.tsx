@@ -25,10 +25,10 @@ interface SortableListProps<T> {
 
 /**
  * Handle-activated, single-list reorder built on react-native-drax's sortable
- * primitives. Replaces react-native-draggable-flatlist for the app's short,
- * non-scrolling reorder editors (package order, nav order). The list never
- * scrolls itself — it sizes to its content inside a scrollEnabled={false}
- * ScrollView, matching the previous behaviour.
+ * primitives, for the app's short, non-scrolling reorder editors (package
+ * order, nav order). The list never scrolls itself — it sizes to its content
+ * inside a scrollEnabled={false} ScrollView. It works only below a
+ * `DraxProvider`.
  */
 export function SortableList<T>({
     data,

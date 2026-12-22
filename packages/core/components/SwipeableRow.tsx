@@ -1,8 +1,11 @@
+import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import type { LucideIcon } from 'lucide-react-native'
 import type { ReactNode, RefObject } from 'react'
-import { createContext, useCallback, useContext, useRef } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react'
 import { Platform, Pressable, Text, View } from 'react-native'
-import type { SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable'
+import ReanimatedSwipeable, {
+    type SwipeableMethods,
+} from 'react-native-gesture-handler/ReanimatedSwipeable'
 
 export interface SwipeAction {
     icon: LucideIcon
@@ -36,11 +39,13 @@ export function SwipeableRowProvider({ children }: { children: ReactNode }) {
         }
     }, [])
 
-    return (
-        <SwipeableRowContext.Provider value={{ register, unregister, closeOthers }}>
-            {children}
-        </SwipeableRowContext.Provider>
+    // The effect of each row depends on it
+    const value = useMemo(
+        () => ({ register, unregister, closeOthers }),
+        [register, unregister, closeOthers]
     )
+
+    return <SwipeableRowContext.Provider value={value}>{children}</SwipeableRowContext.Provider>
 }
 
 function RightActions({
@@ -50,6 +55,7 @@ function RightActions({
     actions: SwipeAction[]
     onActionPress: (action: SwipeAction) => void
 }) {
+    const iconColor = useThemeColor('primary-foreground')
     return (
         <View className="flex-row">
             {actions.map(action => (
@@ -57,10 +63,13 @@ function RightActions({
                     key={action.label}
                     className="w-[72px] justify-center items-center gap-1"
                     style={{ backgroundColor: action.backgroundColor }}
+                    accessibilityRole="button"
                     onPress={() => onActionPress(action)}
                 >
-                    <action.icon size={20} color="#ffffff" />
-                    <Text className="text-white text-[10px] font-semibold">{action.label}</Text>
+                    <action.icon size={20} color={iconColor} />
+                    <Text className="text-primary-foreground text-[10px] font-semibold">
+                        {action.label}
+                    </Text>
                 </Pressable>
             ))}
         </View>
@@ -76,19 +85,13 @@ function NativeSwipeableRow({
     children: ReactNode
     enabled?: boolean
 }) {
-    // Dynamic import to avoid loading reanimated on web
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const ReanimatedSwipeable: typeof import('react-native-gesture-handler/ReanimatedSwipeable').default =
-        require('react-native-gesture-handler/ReanimatedSwipeable').default
-
     const swipeableRef = useRef<SwipeableMethods | null>(null)
     const ctx = useContext(SwipeableRowContext)
 
-    const registerRef = useRef(false)
-    if (!registerRef.current && ctx) {
-        ctx.register(swipeableRef)
-        registerRef.current = true
-    }
+    useEffect(() => {
+        ctx?.register(swipeableRef)
+        return () => ctx?.unregister(swipeableRef)
+    }, [ctx])
 
     const handleOpen = useCallback(() => {
         ctx?.closeOthers(swipeableRef)

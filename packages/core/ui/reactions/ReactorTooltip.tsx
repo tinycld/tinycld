@@ -6,7 +6,7 @@ import { Platform, Pressable, Text, View } from 'react-native'
 const LONG_PRESS_MS = 400
 
 export interface ReactorTooltipProps {
-    /** The finished sentence, e.g. "You and Nathan reacted 👍". */
+    /** The finished sentence, e.g. "You and Kim reacted 👍". */
     text: string
     /** The chip this describes. */
     children: ReactElement
@@ -18,8 +18,7 @@ export interface ReactorTooltipProps {
  *
  * A Popover rather than core's Tooltip: that one is web-only CSS and returns
  * its children unchanged on native, so it cannot carry this at all. Popover
- * works on both platforms and becomes a sheet on the mobile breakpoint, which
- * is the right shape for a touch device anyway.
+ * works on both platforms. On a native phone it is a sheet.
  *
  * WEB HOVER IS A RAW DOM LISTENER, not Pressable's onHoverIn. RNW's synthetic
  * hover never fires for this wrapper — the chip inside is itself a Pressable
@@ -114,6 +113,9 @@ function TooltipSurface({
             }}
             placement="top-start"
             focus="none"
+            // A tap in a phone browser also gives `mouseenter`, before the
+            // press: a sheet's backdrop would take the press from the chip.
+            presentation={Platform.OS === 'web' ? 'popover' : 'auto'}
             // The surface is placed against the very chip the pointer is on,
             // so an interactive one lands between a press and its release:
             // the chip gets pointerdown, this appears, and mouseup goes here

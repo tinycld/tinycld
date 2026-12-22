@@ -23,7 +23,7 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
  * buttons stay put. On the mobile breakpoint the same parts render as a
  * Sheet. See docs/overlays.md.
  *
- *     <Dialog isOpen={isOpen} onClose={close} title="Board settings" size="sm">
+ *     <Dialog isOpen={isOpen} onClose={close} title="Notebook settings" size="sm">
  *         <Dialog.Body>…fields…</Dialog.Body>
  *         <Dialog.Footer>
  *             <Dialog.CancelButton onPress={close} />

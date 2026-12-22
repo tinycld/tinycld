@@ -4,9 +4,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react-native'
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 
-// Promoted from the calendar package so any package can render a month grid
-// without depending on a sibling. Renders on web and native alike — it is
-// ordinary RN views, not a native module, which is why the workspace uses this
+// A month grid for every package. Renders on web and native alike — it is
+// ordinary RN views, not a native module, which is why the app uses this
 // rather than one of the platform date pickers (all native-only).
 
 const DAY_LETTERS = [

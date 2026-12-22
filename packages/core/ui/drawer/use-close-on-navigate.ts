@@ -6,8 +6,7 @@ import { useEffect, useRef } from 'react'
 // native — where nothing unmounts them — they otherwise linger across
 // navigation (the left workspace drawer avoids this only because the org layout
 // closes it by hand on every pathname change). The shared Drawer wires this in
-// so every right-anchored drawer is fixed at once: help, drive details, calc
-// pivot / conditional-format / comments, mailbox and members.
+// so every right-anchored drawer has it.
 //
 // onClose is read through a ref so a caller passing an inline closure (its
 // identity changing each render) doesn't re-arm the effect; the effect depends
@@ -16,8 +15,8 @@ import { useEffect, useRef } from 'react'
 // each time the drawer reopens.
 //
 // The baseline is read from the committed URL, not from the render's. A drawer
-// that mounts open as part of a navigation (drive opened from another app with
-// its details panel showing) first renders while useUrl still answers the
+// that mounts open as part of a navigation (a package opened from another one
+// with its details panel showing) first renders while useUrl still answers the
 // route being left; taking that as the baseline made the next render, with the
 // real route, read as a navigation away and close the drawer at once.
 export function useCloseOnNavigate(isOpen: boolean | undefined, onClose?: () => void) {

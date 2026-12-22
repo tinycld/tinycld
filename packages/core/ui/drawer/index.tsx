@@ -3,6 +3,7 @@ import { createModal as createDrawer } from '@gluestack-ui/core/modal/creator'
 import { ExitAnimationContext } from '@gluestack-ui/core/overlay/creator'
 import type { VariantProps } from '@gluestack-ui/utils/nativewind-utils'
 import { tva, useStyleContext, withStyleContext } from '@gluestack-ui/utils/nativewind-utils'
+import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/lib/use-safe-area'
 import { useCarriedValues, withCarriedValues } from '@tinycld/core/ui/overlay/carried-contexts'
 import { useOverlayLayer, wasConsumedByLayerDismissal } from '@tinycld/core/ui/overlay/layer-stack'
@@ -58,7 +59,7 @@ const AnimatedView = Animated.createAnimatedComponent(View)
 // drawer is "closed". This shim renders children as-is (our enter/exit
 // animations live on Backdrop/Content via Reanimated props) and flips `exited`
 // in the ExitAnimationContext whenever children go null, letting the Overlay
-// unmount immediately on close. Same fix as core/ui/modal.
+// unmount immediately on close.
 const AnimatePresenceShim = React.forwardRef<unknown, { children?: React.ReactNode }>(
     function AnimatePresenceShim({ children }, _ref) {
         const { setExited } = React.useContext(ExitAnimationContext)
@@ -100,7 +101,7 @@ const drawerStyle = tva({
 })
 
 const drawerBackdropStyle = tva({
-    base: 'absolute left-0 top-0 right-0 bottom-0 bg-[#000]/50 web:cursor-default',
+    base: 'absolute left-0 top-0 right-0 bottom-0 web:cursor-default',
 })
 
 // Side drawers take 80% of the viewport, capped at 32rem (~512px) on wide
@@ -365,9 +366,8 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
     // at z-9999) lingers in the DOM after onClose() — silently intercepting
     // every click in the content area behind it (Playwright sees the target as
     // unhittable; users can't click anything until a reload). Callers keep the
-    // Drawer permanently mounted and just toggle `isOpen` (PivotSidePanel,
-    // HelpDrawer, drive DetailPanel), so the Overlay can never unmount on its
-    // own. Gating the whole tree on isOpen guarantees the overlay is gone the
+    // Drawer permanently mounted and just toggle `isOpen`, so the Overlay can
+    // never unmount on its own. Gating the whole tree on isOpen guarantees the overlay is gone the
     // moment the drawer closes — mirroring how PromptDialog/ConfirmDialog
     // (which return null when closed) avoid the same leak. The enter slide
     // still animates on mount; the exit slide is dropped (it was already a
@@ -418,7 +418,8 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
 const DrawerBackdrop = React.forwardRef<
     React.ComponentRef<typeof UIDrawer.Backdrop>,
     IDrawerBackdropProps
->(function DrawerBackdrop({ className, onPress, ...props }, ref) {
+>(function DrawerBackdrop({ className, style, onPress, ...props }, ref) {
+    const backgroundColor = useThemeColor('overlay-backdrop')
     const presentation = React.useContext(DrawerPresentationContext)
     const onBackdropPress = React.useContext(DrawerBackdropPressContext)
     if (presentation === 'inline') return null
@@ -433,6 +434,7 @@ const DrawerBackdrop = React.forwardRef<
             exiting={FadeOut.duration(150)}
             {...props}
             onPress={close}
+            style={[{ backgroundColor }, style]}
             className={drawerBackdropStyle({
                 class: className,
             })}

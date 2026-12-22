@@ -72,9 +72,9 @@ export function ReactionBar({
                     canReact={interactive}
                     onPress={e => {
                         // A bar is almost always inside something else that is
-                        // itself pressable — a board tile that opens the card,
-                        // a row that opens a thread. Toggling a reaction must
-                        // never also trigger that, in any package.
+                        // itself pressable — a tile that opens a record, a row
+                        // that opens a thread. Toggling a reaction must never
+                        // also trigger that, in any package.
                         e.stopPropagation()
                         onToggle(group.emoji)
                     }}
