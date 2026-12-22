@@ -4,7 +4,8 @@ This document decides how a developer, a lane and a CI job put core and a set of
 
 - **Ferrobase commit:** `9d72e487` (`origin/main`). `README.md:<line>` below is the Ferrobase README at that commit.
 - **Binary of the proof:** a copy of the debug binary `/Volumes/builds/cargo/ferrobase-mail-2/target/debug/ferrobase`, modified 2026-12-21 19:16:12, version `0.0.1`. Another lane built it, so its commit can differ from `9d72e487`.
-- **Date of the proof:** 2026-12-21, macOS, Node 24.11.1, pnpm 12.9.1.
+- **Date of the proof:** 2026-12-21, macOS, pnpm 12.9.1. The first runs used Node 24.11.1. The lane sequence (row 8 of "Evidence") then ran again with Node 26.14.0.
+- **Node for a lane:** 26 or later. `@ferrobase/client` and the `package.json` of `tinycld` both have `"node": ">=26"`. `.node-version` of `tinycld` has 26.14.0.
 
 ## Decision
 
@@ -98,7 +99,7 @@ Stop the servers of the lane first, by process id. The loop was run two times. W
 | React Compiler cache | In the data directory, so each lane has its own. | `dev --help` |
 | Control socket | No clash. The name comes from the data directory (`README.md:54`). | Not run apart |
 | pnpm store | Shared by all lanes. pnpm makes this safe. | 683 packages in 6.5 s from the store, 0 downloads |
-| Ferrobase binary | A lane never builds Ferrobase. It uses its own copy of the pinned binary, so another lane cannot replace it. | - |
+| Ferrobase binary | A lane uses its own copy of the pinned binary, so another lane cannot replace it. The copy comes from the cache of the user, which is built one time for each commit (see "The version pin"). | - |
 | Native debug app | A stock debug app uses port 8081 (`README.md:179`), so one lane at a time can use the default. Other lanes use `ferrobase dev device`. | Not verified by a run |
 
 ### The version pin
@@ -110,8 +111,26 @@ Stop the servers of the lane first, by process id. The loop was run two times. W
 ```
 
 - A lane that needs a newer Ferrobase changes this file in a PR of the `tinycld` repo.
-- The base lane writes one script, `scripts/get-ferrobase.mjs`. It reads the pin, keeps one copy for each commit in a cache of the user, and fills `<lane>/ferrobase/`. CI uses the same script.
-- **Ferrobase has no download for a commit** (gap G28). The repo has no release, and `@ferrobase/client` is private (`client/package.json`). Until G28 closes, the script takes the binary from the CI artifact `ferrobase-<os>` of the commit (`.github/workflows/ci.yml:360`) and the client from `git archive <commit> client`. A pull request run and a push run build Linux only. The daily run also builds macOS, so a macOS developer needs a commit that the daily run built, or a local build.
+- The base lane writes one script, `scripts/get-ferrobase.mjs`. It reads the pin and fills `<lane>/ferrobase/` from a cache of the user, `~/.cache/tinycld-ferrobase/<commit>/`. When the cache does not have the commit, the script fills the cache first. CI uses the same script.
+- **Ferrobase has no download for a commit** (gap G28). The repo has no release, and `@ferrobase/client` is private (`client/package.json`). The CI artifact `ferrobase-<os>` is not a source: it has `retention-days: 1` (`.github/workflows/ci.yml:364`), so it is gone one day after the run, for Linux and for macOS.
+- **Until G28 closes, the script builds from source at the pinned commit:**
+
+```sh
+git clone https://github.com/nathanstitt/ferrobase "$SRC"
+cd "$SRC" && git checkout --detach "$COMMIT"
+tools/build-hermesc.sh                  # only for a native bundle; a web build does not need it
+cargo build --release -p ferrobase
+# Then copy target/release/ferrobase and client/ to ~/.cache/tinycld-ferrobase/<commit>/
+```
+
+| Topic | Fact |
+|---|---|
+| Toolchain | `rustup`. It installs the pinned Rust 1.100.1 (`rust-toolchain.toml`). The Hermes compiler also needs git, CMake, Ninja and a C++ compiler (`README.md:724`) |
+| Time | Three CI runs of Ferrobase, job `release`: 20 to 28 minutes on Linux x64, 12 to 20 on Linux arm64, 26 to 37 on macOS. That step builds two binaries and starts with a Rust cache, so it is only a guide. The Hermes compiler is 3 to 7 minutes more. No time is known for a build with no cache |
+| Developer machine | One build for each new pin. All lanes share the cache of the user |
+| CI | A job `ferrobase` runs the script, and `actions/cache` keeps the result with the key `ferrobase-<os>-<arch>-<commit>`. The other jobs need this job and restore that key. Give the job its own time limit of 60 minutes, as Ferrobase does |
+
+The cost in CI is one build for each repo after each change of the pin, because GitHub keeps a cache for one repo. A cache that a PR makes is only for that PR, so the job must also run on a push to `v1`. Its cache is then available to each PR to `v1`. GitHub removes a cache that no job used for 7 days, and the next run builds again. This is slow, but it does not fail. G28 removes the cost. It is not a blocker.
 
 ### The CI of a feature repo
 
@@ -194,7 +213,7 @@ All work was in a scratch directory, with copies of `example/` and `client/` fro
 | 5 | `notes` is a git repo in `packages/notes` of the app, with its own `package.json` | `pnpm install`, `$FB package check`, `$FB build` | Exit 0 |
 | 6 | As 5, and a peer of `notes` gets a new field | `$FB build` | Exit 1: `ferrobase-fields.ts differs from the text that ferrobase types writes`. `$FB types --app .` wrote the new field |
 | 7 | As 5 and as 4 | `dev` from both directories, then a change of `routes/about.tsx` in each `notes` | A `built` event for the changed file in each one |
-| 8 | The lane sequence, from two git repos | "Make a lane" above, then `pnpm exec vitest run` | Exit 0; 3 test files and 6 tests passed |
+| 8 | The lane sequence, from two git repos | "Make a lane" above, then `pnpm exec vitest run` | Exit 0; 3 test files and 6 tests passed. The same result on Node 24.11.1 and on Node 26.14.0 |
 
 So a local package outside the app directory is accepted. It needs no gap row. It needs its npm modules in a `node_modules` that is above it.
 
@@ -204,8 +223,10 @@ So a local package outside the app directory is accepted. It needs no gap row. I
 |---|---|
 | Sibling repos, with a link `packages/<name>` to each one (rows 1 to 4) | It works, but it needs a generated root with a `package.json`, a workspace file and a second entry for `@ferrobase/client`. That is the work of bootstrap today. It also needs one link for each feature. It has no advantage over a clone in `packages/` |
 | Git submodules | The `tinycld` repo would name each feature, and core must not name a package. Each feature change would also need a commit in core |
-| npm packages in `ferrobase.packages` | Each change would need a publish. It is a good form for a release, not for development. A release lane decides it later |
-| A git URL or a `file:` or `link:` range as the package source | Ferrobase refuses them: `npm_spec_unsupported` (`README.md:1417`) |
+| npm packages in `ferrobase.packages`, from the registry | Each change would need a publish. It is a good form for a release, not for development. A release lane decides it later |
+| npm packages in `ferrobase.packages`, from a git URL or a `file:` range in the `package.json` of the app | Ferrobase accepts what pnpm puts in `node_modules` (`README.md:1436`): `package check` gave exit 0 for a git range. But the files there are a copy, not a clone that a developer can edit and commit. `dev` watches nothing under `node_modules` (`README.md:2170`), and `ferrobase types` writes no file there (`README.md:1436`) |
+| The same with a `link:` range to a sibling clone | `package check` gave exit 0. `build` gave exit 1 with the error of row 2, so it also needs a root above the sibling. `types` writes no file into it. It has no advantage over a clone in `packages/` |
+| A git source of Ferrobase itself | It does not exist. It is sub-part 4h, "planned only when an app needs it" (`docs/specs/2026-12-14-packages-4-design.md:29` and `:71`) |
 | `ferrobase package install <path>` | It makes an operator package in one data directory. `dev` and `test-server` run no operation: `operations_need_serve` (`README.md:1341`) |
 | One shared directory for all lanes | Lanes need different branches of core and of the same feature at one time |
 | Git worktrees in place of clones | The remove step must also clean the main repo, and one branch cannot be in two worktrees. A clone is independent |
@@ -216,7 +237,8 @@ So a local package outside the app directory is accepted. It needs no gap row. I
 - The native build (`build-native`) and `dev --native` with this layout, and the refused imports in a native build.
 - Tailwind classes in the files of a feature clone that git ignores. The base lane must check that the CSS scan finds them.
 - Biome in a clone that the parent repo ignores.
-- The CI steps and `scripts/get-ferrobase.mjs`.
+- The CI steps, `scripts/get-ferrobase.mjs`, and the build of Ferrobase from source.
+- Rows 1 to 7 of "Evidence" on Node 26. They ran on Node 24.11.1, which is older than the `>=26` that the client and `tinycld` need. Only row 8 ran on both.
 
 ## Work for other lanes
 
