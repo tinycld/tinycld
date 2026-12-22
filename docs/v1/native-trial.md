@@ -78,7 +78,7 @@ The run in a release bundle used the debug binary with the output of `build-nati
 | Reset link, app running: sets the new password, and the sign-in with it works | plain | works | works |
 | Link to another server than the current one, or with no server saved: a card asks first. Before "Open", the log of that server has no request. "Cancel" changes nothing. "Open" goes on with the invite | plain | works | works |
 | Link in the first second after the start of the app | plain | can be lost, see below | can be lost, see below |
-| Link that starts a new activity while the process of the app still runs: the page of that link opens | plain | - | works |
+| Link that starts a new activity while the process of the app still runs: the page of that link opens, also for the same link a second time | plain | - | works |
 | Link that names `http://192.168.1.5`: a message with the reason, and no form | plain | works | works |
 | Soft keyboard open on the sign-in form: the field and the button are visible | plain | not run | works |
 | Soft keyboard open on the invite form: the field and the button are visible | plain | works | works. With the notice about another signed-in user, the lower edge of the button is below the keyboard |
@@ -88,7 +88,10 @@ The run in a release bundle used the debug binary with the output of `build-nati
 - **iOS keeps the Keychain items when the user deletes the app.** So the first run of an installation on iOS deletes the refresh tokens of an earlier one, before the app reads a token (`packages/core/lib/token-storage.native.ts`).
 - **Links to the app:** `tinycld://a/accept-invite?server=<origin, URL-encoded>#token=<token>`, and the same for `reset-password` and `setup`. The app takes the token out of the link before One reads the link. The token was not in the log of the device, and not in the files of the app. With no `server`, the link opens on the current server.
 - **Each web page and each app can open such a link.** So a link to another server than the current one shows a card first. Before the user presses "Open", the app sends nothing to that server and saves nothing. A link that names a server that the app refuses opens no form.
-- **A link that comes before the JavaScript of the app runs is lost (G49).** The native code drops it: the generated `MainActivity` does not keep the new intent, and the generated `SceneDelegate` does not keep the URL. The app then shows its start page, and the user must open the link again. From the moment that the JavaScript runs, the app keeps each link. The table shows how many of ten links opened, by the time after the start of the app. The debug binary loads its bundle from a server, so a release binary has other times: not run.
+- **A link that comes before the root layout is loaded is lost (G49).** The app then shows its start page, and the user must open the link again. From the moment that the root layout is loaded, the app keeps each link. There are two causes:
+  - Before React Native has a context, the native code drops the link. `MainActivity` does not keep the new intent, and `SceneDelegate` does not keep the URL. The prebuild of One generates both files (`vxrn` 2.24.0, `src/exports/prebuildWithoutExpo.ts:3602` and `:204-235`), not Ferrobase.
+  - After that, on Android at 1 s, the `url` event reaches the JavaScript before code of the app listens. The native entry (`entry_module` in `crates/ferrobase-build/src/native/entry.rs` at `4f345674`) loads the root layout only at the first render.
+- The table shows how many of ten links opened, by the time after the start of the app. The debug binary loads its bundle from a server, so a release binary has other times: not run.
 
   | Time | iOS | Android | Android before the repair |
   |---|---|---|---|
@@ -97,7 +100,7 @@ The run in a release bundle used the debug binary with the output of `build-nati
   | 1 s | 8 | 3 | 0 |
   | 2 s | 10 | 10 | 6, with other work on the computer |
 
-- **The log names the page of each link that the app takes** (`core.link-token`), and not the token or the server. A lost link with no such line did not reach the JavaScript.
+- **The log names the page of each link that the app takes** (`core.link-token`), and not the token or the server. A lost link with no such line did not reach our listener.
 - **Another app can claim the scheme `tinycld`.** It then gets the link, with the one-time token and the name of the server. The system gives no protection against this: only an `https` link with a checked domain does.
 - **Links open the app only through `tinycld:` links, and no server sends one now (G48).** Ferrobase accepts a link template of a mail only with the origin of the public URL (`crates/ferrobase-auth/src/links.rs:50` at `4f345674`). Its `native` mode needs a scheme with a period (`links.rs:46`), so it also refuses `tinycld:`.
 - **The domain in `vite.config.ts` serves one server only.** An `https` link of a mail opens the app for `demo.tinycld.org`. For each other server it opens the browser. **Not run:** an `https` link on a device.
