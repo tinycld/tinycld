@@ -37,6 +37,11 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 | 1f search and sharing | `addressbook`, `quota`, `search`, `sharelink`, `sharequota` | - | `search`, `sharing`, `files` (the viewer, download and print) | `seats_endpoint.go`, `storage_usage.go` | G5, G10, G19, G21, G25, G31 (the limit part of `sharequota`), G32, G33, G35 |
 | 1g settings and help | `branding`, `pkgterms` | `autoupgrade_state`, `org_branding`, `pkg_terms`, `pkg_terms_decisions` | `help`, `shell` (the settings and setup screens), the logo and the name of the organization, and the commands of core for the command line | `cli_downloads.go`, `org_info.go`, `org_name.go`, `setup_wizard_state.go` | G15, G16, G25, G27, G30, G32, G33, G34 |
 
+**Open until G9 merges:** the sign-in form accepts an email only. The PR that raises the pin to the commit with G9 closes this item:
+
+- Change the label of the field `identifier` from "Email" to "Email or username", and its message in `packages/core/lib/sign-in-schemas.ts` (`loginSchema`).
+- Change the `test.fixme` with the text `G9` in `tests/e2e/sign-in.spec.ts` to `test`.
+
 Each gap has one owner lane, which adds it to Ferrobase when the lane ports: see "Owners" in `FERROBASE-GAPS.md`. The Gaps column above lists what a lane waits for, not what it owns.
 
 Order inside the lanes:

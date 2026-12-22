@@ -1,0 +1,101 @@
+// Users that a spec makes for itself, with the admin API: the screens that invite a user come with a later lane.
+import { randomBytes } from 'node:crypto'
+import { type Auth, createAuth, memoryStorage } from '@ferrobase/client/auth'
+import type { Page } from '@playwright/test'
+import { TEST_USER_EMAIL, TEST_USER_PASSWORD } from '../helpers'
+import type { TestServer } from './test'
+import { totpCode } from './totp'
+
+export const NEW_PASSWORD = 'NewUser12345!'
+
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+
+/** A ULID. Not `newId` of `@ferrobase/client`: Node does not find the packages that its module imports. */
+function newId(): string {
+    const digits = (value: bigint, count: number) =>
+        Array.from({ length: count }, (_, index) => {
+            const shift = BigInt(5 * (count - 1 - index))
+            return CROCKFORD[Number((value >> shift) & 31n)]
+        }).join('')
+    return `${digits(BigInt(Date.now()), 10)}${digits(BigInt(`0x${randomBytes(10).toString('hex')}`), 16)}`
+}
+
+const authOf = ({ url }: TestServer): Auth =>
+    createAuth({ url, storage: memoryStorage(), plainStorage: memoryStorage() })
+
+async function owner(server: TestServer): Promise<Auth> {
+    const auth = authOf(server)
+    await auth.signIn(TEST_USER_EMAIL, TEST_USER_PASSWORD)
+    return auth
+}
+
+export interface Invite {
+    id: string
+    email: string
+    token: string
+    /** The path of the page, with the token. */
+    path: string
+}
+
+/** The link of the server has no port (`global-setup.ts`), so a spec opens the path on the address of its server. */
+function pathOf(link: string | null): string {
+    if (link === null) throw new Error('the server has no template for this link')
+    const { pathname, hash } = new URL(link)
+    return `${pathname}${hash}`
+}
+
+export async function inviteAsOwner(server: TestServer, role: string): Promise<Invite> {
+    const id = newId()
+    const email = `${id.toLowerCase()}@example.com`
+    const { invite } = await (await owner(server)).admin.invite({ id, email, role })
+    return { id, email, token: invite.token, path: pathOf(invite.link) }
+}
+
+/** Fills the two fields of a form that sets a password, and sends it. */
+export async function setPassword(page: Page, password: string): Promise<void> {
+    await page.getByTestId('password').fill(password)
+    await page.getByTestId('confirmPassword').fill(password)
+    await page.getByTestId('password-submit').click()
+}
+
+/** Fills the page of an invite link and sends it. */
+export async function acceptInvite(page: Page): Promise<void> {
+    await page.getByTestId('name').fill('Invited User')
+    await setPassword(page, NEW_PASSWORD)
+}
+
+/** A user of this test only, who has a password. */
+export async function newUser(server: TestServer): Promise<{ id: string; email: string }> {
+    const { id, email, token } = await inviteAsOwner(server, 'member')
+    await authOf(server).acceptInvite(token, 'New User', NEW_PASSWORD)
+    return { id, email }
+}
+
+/** A new user with a second factor. The code of the current time step is used. */
+export async function userWithTotp(server: TestServer) {
+    const { email, token } = await inviteAsOwner(server, 'member')
+    const auth = authOf(server)
+    await auth.acceptInvite(token, 'New User', NEW_PASSWORD)
+    const { secret } = await auth.startMfaEnrol()
+    const { recoveryCodes } = await auth.confirmMfaEnrol(totpCode(secret))
+    return { email, password: NEW_PASSWORD, secret, recoveryCodes }
+}
+
+/** A password reset link of a new user. */
+export async function resetLinkAsOwner(
+    server: TestServer
+): Promise<{ email: string; path: string }> {
+    const { id, email } = await newUser(server)
+    const auth = await owner(server)
+    await auth.reauth({ password: TEST_USER_PASSWORD })
+    const { link } = await auth.admin.passwordResetLink(id)
+    return { email, path: pathOf(link) }
+}
+
+/** Each user of the server then needs a second factor. Only for a server that the spec started for itself. */
+export async function requireMfa(server: TestServer): Promise<void> {
+    const auth = authOf(server)
+    await auth.signIn('admin@tinycld.org', 'AdminPass1234!')
+    await auth.reauth({ password: 'AdminPass1234!' })
+    await auth.admin.updateSettings({ requireMfa: true })
+}

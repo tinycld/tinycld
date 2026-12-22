@@ -1,0 +1,191 @@
+import type { Page } from '@playwright/test'
+import { newUser, userWithTotp } from './harness/accounts'
+import { expect, test } from './harness/test'
+import { totpCode } from './harness/totp'
+import {
+    appShell,
+    login,
+    signInWith,
+    TEST_USER_EMAIL,
+    TEST_USER_PASSWORD,
+    TEST_USER_USERNAME,
+} from './helpers'
+
+const PHONE = { width: 390, height: 844 }
+
+/** Everything that a script of the page can read of what the browser keeps. */
+const readableStores = (page: Page) =>
+    page.evaluate(() => ({
+        cookie: document.cookie,
+        local: Object.entries(localStorage),
+        session: Object.entries(sessionStorage),
+    }))
+
+test('a wrong password shows one message and keeps the email', async ({ page }) => {
+    await page.goto('/')
+    await signInWith(page, 'user@tinycld.org', 'Wrong1234567!')
+    await expect(page.getByTestId('sign-in-error')).toContainText('Failed to authenticate')
+    await expect(page.getByTestId('sign-in-error')).toHaveCount(1)
+    await expect(page.getByTestId('identifier')).toHaveValue('user@tinycld.org')
+
+    // The form works again after the refusal
+    await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
+    await expect(appShell(page)).toBeVisible()
+})
+
+test('an empty form names the fields and sends nothing', async ({ page }) => {
+    const requests: string[] = []
+    page.on('request', request => {
+        if (request.url().endsWith('/api/auth/sign-in')) requests.push(request.url())
+    })
+    await page.goto('/')
+    await page.getByTestId('login-submit').click()
+    await expect(page.getByText('Enter your email', { exact: true })).toBeVisible()
+    await expect(page.getByText('Enter your password', { exact: true })).toBeVisible()
+    expect(requests).toEqual([])
+})
+
+// G9: the client of Ferrobase signs in with an email only, and a username gets the answer of a wrong password
+test.fixme('a username signs in (G9)', async ({ page }) => {
+    await page.goto('/')
+    await signInWith(page, TEST_USER_USERNAME, TEST_USER_PASSWORD)
+    await expect(appShell(page)).toBeVisible()
+})
+
+test('the session survives a reload', async ({ page }) => {
+    await login(page)
+    await page.reload()
+    await expect(appShell(page)).toBeVisible()
+    await expect(page.getByTestId('identifier')).toHaveCount(0)
+})
+
+test('a script of the page can read no token and no password', async ({ page }) => {
+    const lines: string[] = []
+    page.on('console', message => lines.push(message.text()))
+    const addresses: string[] = []
+    page.on('request', request => addresses.push(request.url()))
+    const answered = page.waitForResponse('**/api/auth/sign-in')
+    await login(page)
+    const { accessToken } = await (await answered).json()
+    expect(accessToken).toBeTruthy()
+
+    const { cookie, local, session } = await readableStores(page)
+    expect(cookie).toBe('')
+    expect(session).toEqual([])
+    // Ferrobase keeps the id of the last user, which is no secret, and nothing else
+    const kept = local.map(([key]) => key).filter(key => key.startsWith('ferrobase.'))
+    expect(kept).toHaveLength(1)
+    expect(kept[0]).toMatch(/^ferrobase\.user\.[0-9a-f]{16}$/)
+
+    const cookies = await page.context().cookies()
+    expect(cookies.length).toBeGreaterThan(0)
+    expect(cookies.filter(({ httpOnly }) => !httpOnly)).toEqual([])
+    const secrets = [accessToken, TEST_USER_PASSWORD, ...cookies.map(({ value }) => value)]
+    const readable = JSON.stringify([local, lines, addresses])
+    for (const secret of secrets) expect(readable).not.toContain(secret)
+})
+
+test('a sign-in in one tab opens the app in the other tab', async ({ context }) => {
+    const first = await context.newPage()
+    const second = await context.newPage()
+    await first.goto('/')
+    await second.goto('/')
+    await expect(second.getByTestId('identifier')).toBeVisible()
+    let loads = 0
+    second.on('load', () => {
+        loads += 1
+    })
+
+    await signInWith(first, TEST_USER_EMAIL, TEST_USER_PASSWORD)
+    await expect(appShell(first)).toBeVisible()
+    await expect(appShell(second)).toBeVisible()
+    await expect(second.getByTestId('shell-user')).toHaveText(TEST_USER_EMAIL)
+    expect(loads).toBe(0)
+})
+
+test('a user with a second factor gets the code step', async ({ page, server }) => {
+    const { email, password, secret } = await userWithTotp(server)
+    await page.goto('/')
+    await signInWith(page, email, password)
+    await expect(page.getByTestId('mfa-step')).toBeVisible()
+    await expect(page.getByTestId('identifier')).toHaveCount(0)
+
+    // The sixth digit sends the code
+    await page.getByTestId('mfa-code').fill(totpCode(secret, 1))
+    await expect(appShell(page)).toBeVisible()
+})
+
+test('a wrong code shows a message, and a recovery code signs in', async ({ page, server }) => {
+    const { email, password, recoveryCodes } = await userWithTotp(server)
+    await page.goto('/')
+    await signInWith(page, email, password)
+    await page.getByTestId('mfa-code').fill('000000')
+    await expect(page.getByTestId('mfa-error')).toContainText('That code is not correct')
+
+    await page.getByTestId('mfa-switch').click()
+    await page.getByTestId('mfa-recovery-code').fill(recoveryCodes[0])
+    await page.getByTestId('mfa-recovery-submit').click()
+    await expect(appShell(page)).toBeVisible()
+})
+
+test('the code step leads back to the sign-in form', async ({ page, server }) => {
+    const { email, password } = await userWithTotp(server)
+    await page.goto('/')
+    await signInWith(page, email, password)
+    await page.getByTestId('mfa-back').click()
+    await expect(page.getByTestId('login-password')).toHaveValue('')
+    await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
+    await expect(appShell(page)).toBeVisible()
+})
+
+test('a browser store that fails leaves the form open', async ({ page, server }) => {
+    const { email } = await newUser(server)
+    await page.addInitScript(() => {
+        const read = Storage.prototype.getItem
+        Storage.prototype.getItem = function (key) {
+            if (key.startsWith('ferrobase.')) throw new Error('the store is damaged')
+            return read.call(this, key)
+        }
+    })
+    await page.goto('/')
+    await signInWith(page, email, 'NewUser12345!')
+    await expect(appShell(page)).toBeVisible()
+})
+
+test('with no answer from the server the user can choose another one, and the app goes on by itself', async ({
+    page,
+}) => {
+    await login(page)
+    await page.route('**/api/auth/refresh', route => route.abort())
+    await page.reload()
+    await expect(page.getByTestId('server-unreachable')).toBeVisible()
+    await expect(page.getByTestId('identifier')).toHaveCount(0)
+
+    await page.getByTestId('change-server').click()
+    await expect(page.getByTestId('server-address')).toBeVisible()
+    await page.goBack()
+    await expect(page.getByTestId('server-unreachable')).toBeVisible()
+
+    await page.unroute('**/api/auth/refresh')
+    await expect(appShell(page)).toBeVisible({ timeout: 20_000 })
+})
+
+test.describe('on a phone', () => {
+    test.use({ viewport: PHONE })
+
+    test('the form fits, refuses a wrong password and signs in', async ({ page, server }) => {
+        const { email } = await newUser(server)
+        await page.goto('/')
+        await signInWith(page, email, 'Wrong1234567!')
+        await expect(page.getByTestId('sign-in-error')).toContainText('Failed to authenticate')
+        await expect(page.getByTestId('login-submit')).toBeInViewport({ ratio: 1 })
+        await expect(page.getByTestId('change-server')).toBeInViewport({ ratio: 1 })
+        const surplus = await page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth
+        )
+        expect(surplus).toBeLessThanOrEqual(0)
+
+        await signInWith(page, email, 'NewUser12345!')
+        await expect(appShell(page)).toBeVisible()
+    })
+})

@@ -1,0 +1,104 @@
+import { useMutation } from '@tinycld/core/lib/mutations'
+import { openCurrentServer } from '@tinycld/core/lib/open-current-server'
+import { canSwitchInPlace } from '@tinycld/core/lib/server-handoff'
+import type { SavedServer } from '@tinycld/core/lib/servers'
+import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
+import { useSavedServers } from '@tinycld/core/lib/use-saved-servers'
+import { Server, X } from 'lucide-react-native'
+import { router } from 'one'
+import { Pressable, Text, View } from 'react-native'
+
+function useServerRows() {
+    const { servers, activeOrigin, switchTo, remove } = useSavedServers()
+    const removal = useMutation({ mutationFn: remove })
+
+    function open(origin: string): void {
+        if (origin === activeOrigin) {
+            router.replace('/')
+            return
+        }
+        switchTo(origin)
+        openCurrentServer()
+    }
+
+    return servers.map(server => {
+        const isActive = server.origin === activeOrigin
+        return {
+            server,
+            isActive,
+            // A web page is always on its own server
+            canRemove: canSwitchInPlace() || !isActive,
+            onOpen: () => open(server.origin),
+            onRemove: () => removal.mutate(server.origin),
+        }
+    })
+}
+
+/** The servers of this device. A press opens one. Each keeps its own sign-in. */
+export function SavedServerList() {
+    const rows = useServerRows()
+    if (rows.length === 0) return null
+    const items = rows.map(row => <ServerRow key={row.server.origin} {...row} />)
+    return (
+        <View testID="saved-servers">
+            <Text className="mb-1.5 text-sm font-semibold text-foreground">Your servers</Text>
+            <View className="gap-2">{items}</View>
+        </View>
+    )
+}
+
+interface ServerRowProps {
+    server: SavedServer
+    isActive: boolean
+    canRemove: boolean
+    onOpen: () => void
+    onRemove: () => void
+}
+
+function ServerRow({ server, isActive, canRemove, onOpen, onRemove }: ServerRowProps) {
+    const color = useThemeColor('muted-foreground')
+    return (
+        <View className="flex-row items-center rounded-xl border border-border bg-surface">
+            <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={server.label}
+                onPress={onOpen}
+                className="min-w-0 flex-1 flex-row items-center gap-3 px-4 py-3.5"
+            >
+                <Server size={16} color={color} />
+                <Text numberOfLines={1} className="shrink text-sm font-medium text-foreground">
+                    {server.label}
+                </Text>
+                <CurrentMark isVisible={isActive} />
+            </Pressable>
+            <RemoveButton isVisible={canRemove} label={server.label} onPress={onRemove} />
+        </View>
+    )
+}
+
+function CurrentMark({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return <Text className="text-xs text-muted-foreground">Current</Text>
+}
+
+interface RemoveButtonProps {
+    isVisible: boolean
+    label: string
+    onPress: () => void
+}
+
+function RemoveButton({ isVisible, label, onPress }: RemoveButtonProps) {
+    const color = useThemeColor('muted-foreground')
+    if (!isVisible) return null
+    return (
+        <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Remove ${label}`}
+            onPress={onPress}
+            hitSlop={6}
+            className="px-4 py-3.5"
+        >
+            <X size={16} color={color} />
+        </Pressable>
+    )
+}

@@ -1,4 +1,6 @@
 import { FerrobaseError } from '@ferrobase/client'
+import type { Auth } from '@ferrobase/client/auth'
+import { errorToString } from '@tinycld/core/lib/errors'
 import { log } from '@tinycld/core/lib/logger'
 import {
     currentSession,
@@ -53,34 +55,84 @@ interface AuthActions {
 const isNoAnswer = (error: unknown) =>
     error instanceof TypeError || (error instanceof Error && error.name === 'AbortError')
 
-function errorText(error: unknown): string {
-    if (isNoAnswer(error)) {
-        return 'The server did not answer. Check your connection and try again.'
+interface Refusal {
+    text: string
+    /** The field of the form that is at fault. */
+    field?: string
+}
+
+/** The refusals that the user can do something about. They are no failure of the app, so they are not in the log. */
+const REFUSALS: Partial<Record<string, Partial<Refusal>>> = {
+    invalid_credentials: { text: 'Failed to authenticate. Check your email and your password.' },
+    invalid_code: { text: 'That code is not correct. Try the next one.' },
+    invalid_token: { text: 'This link is no longer valid. Ask for a new one.' },
+    pending_expired: { text: 'The sign-in took too long. Sign in again.' },
+    user_disabled: { text: 'This account is disabled. Ask an administrator.' },
+    rate_limited: { text: 'Too many attempts. Wait some minutes and try again.' },
+    // The text of the server names the rule
+    weak_password: { field: 'password' },
+    invalid_email: { text: 'Enter a valid email address.', field: 'email' },
+}
+
+/** A step of a sign-in that failed, with a text for the user. A form takes it in `handleMutationErrorsWithForm`. */
+export class SignInError extends Error {
+    /** The text for each field at fault. */
+    readonly errors: Record<string, string> | undefined
+
+    constructor(
+        readonly code: string,
+        { text, field }: Refusal
+    ) {
+        super(text)
+        this.name = 'SignInError'
+        this.errors = field === undefined ? undefined : { [field]: text }
     }
-    if (!(error instanceof FerrobaseError)) return 'The sign-in failed. Try again.'
-    if (error.code === 'invalid_credentials') {
-        return 'Failed to authenticate. Check your email and your password.'
+}
+
+function signInErrorOf(error: unknown): SignInError {
+    if (isNoAnswer(error)) {
+        const text = 'The server did not answer. Check your connection and try again.'
+        return new SignInError('offline', { text })
+    }
+    if (!(error instanceof FerrobaseError)) {
+        return new SignInError('unknown', { text: 'The sign-in failed. Try again.' })
     }
     if (error.code === 'storage') {
-        return 'This device could not save the sign-in. Unlock the device and try again.'
+        const text = 'This device could not save the sign-in. Unlock the device and try again.'
+        return new SignInError('storage', { text })
     }
-    return error.message
+    // The server writes "a password has at least 12 characters"
+    const text = `${error.message.charAt(0).toUpperCase()}${error.message.slice(1)}`
+    return new SignInError(error.code, { text, ...REFUSALS[error.code] })
+}
+
+/**
+ * Runs a step that can end in a sign-in, on the current server. It rejects with a `SignInError`.
+ *
+ *     await signInStep(auth => auth.verifyMfa({ code }))
+ */
+export async function signInStep<T>(work: (auth: Auth) => Promise<T>): Promise<T> {
+    const session = currentSession()
+    if (session === null) throw new SignInError('no_server', { text: 'Choose a server first.' })
+    try {
+        return await session.runSignIn(work)
+    } catch (error) {
+        const failure = signInErrorOf(error)
+        if (REFUSALS[failure.code] === undefined) {
+            log.warn('core.auth.sign-in', 'a step of the sign-in failed', { error })
+        }
+        throw failure
+    }
 }
 
 async function login(email: string, password: string): Promise<LoginResult> {
-    const session = currentSession()
-    if (session === null) return { error: 'Choose a server first.' }
     try {
-        const answer = await session.signIn(email, password)
+        const answer = await signInStep(auth => auth.signIn(email, password))
         if (!('pending' in answer)) return { error: null }
         const { token, purpose } = answer.pending
         return { error: null, pending: { token, purpose } }
     } catch (error) {
-        // A wrong password is a case of the user. Each other failure is for us too.
-        if (!(error instanceof FerrobaseError && error.code === 'invalid_credentials')) {
-            log.warn('core.auth.login', 'the sign-in failed', { error })
-        }
-        return { error: errorText(error) }
+        return { error: errorToString(error) }
     }
 }
 
@@ -141,6 +193,15 @@ function subscribeAuth(listener: () => void): () => void {
         stop?.()
     }
 }
+
+const readPendingStep = () => currentSession()?.auth.pending?.purpose ?? null
+
+/**
+ * The second step that the server waits for after a correct password: a code (`mfa_verify`), or the setup of a second
+ * factor (`mfa_enrol`). Null when it waits for none. `logout` ends the step.
+ */
+export const usePendingStep = () =>
+    useSyncExternalStore(subscribeAuth, readPendingStep, readPendingStep)
 
 /**
  * The user of the current server. It throws `AuthRequiredError` when nobody is signed in, so a caller that reads
