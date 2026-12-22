@@ -66,7 +66,8 @@ function send(sentry: SentryLibrary, record: KeptRecord): void {
 /** Sends a record. Before the answer of the server it keeps the last ones, and `startReports` sends them. */
 export function report(record: LogRecord): void {
     if (isOff) return
-    const timed = { ...record, time: Date.now() }
+    // Here and not only in `beforeSend`: the library first changes an error in `extra` into an object with its message
+    const timed = { ...record, extra: scrub(record.extra), time: Date.now() }
     if (library !== null) send(library, timed)
     else kept = [...kept, timed].slice(-MAX_KEPT_RECORDS)
 }

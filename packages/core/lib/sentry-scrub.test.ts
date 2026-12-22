@@ -218,6 +218,67 @@ describe('scrub', () => {
         expect(scrub({ design: 'a', signal: 'b' })).toEqual({ design: 'a', signal: 'b' })
     })
 
+    it('removes the keys of a recovery code and of a one-time code, and keeps an error code', () => {
+        const secrets = ['recoveryCode', 'recovery_codes', 'recoveryCodes', 'otp', 'totp']
+        for (const key of [...secrets, 'mfaCode', 'mfa_code', 'otpCode']) {
+            expect(scrub({ [key]: 'x1' })).toEqual({ [key]: '[Filtered]' })
+        }
+        const benign = { code: 'not_found', hotpink: 'a', option: 'b' }
+        expect(scrub(benign)).toEqual(benign)
+    })
+
+    it('removes a recovery code from a text', () => {
+        expect(scrub('refused 3-7ZK2M-0QWXY, again')).toBe('refused [Filtered], again')
+        expect(scrub('refused 3-7zk2m-0qwxy')).toBe('refused [Filtered]')
+        // `U` is not in the alphabet of the codes
+        expect(scrub('build 3-7UK2M-0QWXY')).toBe('build 3-7UK2M-0QWXY')
+    })
+
+    it('removes a one-time code that a text names', () => {
+        expect(scrub('/f?totp=123456&mfaCode=1&recovery_code=2')).toBe(
+            '/f?totp=[Filtered]&mfaCode=[Filtered]&recovery_code=[Filtered]'
+        )
+        expect(scrub('sent {"totp":"123456"}')).toBe('sent {"totp":"[Filtered]"}')
+    })
+
+    it('removes a named secret at the start of a text and after a space', () => {
+        expect(scrub('token=abc')).toBe('token=[Filtered]')
+        expect(scrub('sent otp=123 now')).toBe('sent otp=[Filtered] now')
+        const names = ['refreshToken', 'accessToken', 'id_token', 'client_secret', 'otp']
+        for (const name of names) {
+            expect(scrub(`/f?${name}=abc&keep=1`)).toBe(`/f?${name}=[Filtered]&keep=1`)
+        }
+        expect(scrub('refused code=not_found')).toBe('refused code=not_found')
+    })
+
+    it('removes an escaped email address', () => {
+        expect(scrub('to ada%2Bwork%40example.com')).toBe('to [Filtered]')
+        expect(scrub('to ada%252Bwork%2540example.com')).toBe('to [Filtered]')
+    })
+
+    it('cuts a long text, and is fast with a text that somebody made to be slow', () => {
+        const started = performance.now()
+        const long = scrub('%23'.repeat(60_000))
+        expect(performance.now() - started).toBeLessThan(1_000)
+        expect(long.length).toBeLessThanOrEqual(10_000)
+        expect(long).toMatch(/\[Cut\]$/)
+        expect(scrub(long)).toBe(long)
+        expect(scrub('a '.repeat(5_000))).toHaveLength(10_000)
+        // A secret that the cut goes through
+        const email = `${'a '.repeat(4_990)}ada@example.com and more text`
+        expect(scrub(email)).not.toContain('ada')
+    })
+
+    it('keeps an object that is there two times, and the time of a date', () => {
+        const gizmo = { id: 'g1' }
+        expect(scrub({ before: gizmo, after: [gizmo] })).toEqual({ before: gizmo, after: [gizmo] })
+        const at = new Date(Date.UTC(2027, 0, 2))
+        expect(scrub({ at, none: new Date(Number.NaN) })).toEqual({
+            at: '2027-01-02T00:00:00.000Z',
+            none: 'Invalid Date',
+        })
+    })
+
     it('cleans the breadcrumb of a navigation', () => {
         const crumb = {
             category: 'navigation',

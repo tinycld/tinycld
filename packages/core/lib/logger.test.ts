@@ -1,4 +1,5 @@
 import { FerrobaseError } from '@ferrobase/client'
+import { SignInError } from '@tinycld/core/lib/auth'
 import { __resetCoreConfigForTests, configureCore } from '@tinycld/core/lib/core-config'
 import { captureException, logDefect } from '@tinycld/core/lib/errors'
 import { log } from '@tinycld/core/lib/logger'
@@ -236,6 +237,35 @@ describe('the log', () => {
             expect(values).toHaveLength(2)
             expect(values).toContain('no send')
             expect(values).toContain('the request failed (on_leave)')
+            expect(text()).not.toContain('Ada')
+        })
+
+        test('is not there as one of the errors of another error', async () => {
+            await start()
+            log.error('gizmos.send', new AggregateError([refusal(), new Error('one')], 'no send'))
+            const values = errorValues(await eventsAfter(1))
+            expect(values).toHaveLength(3)
+            expect(values).toContain('the request failed (on_leave)')
+            expect(text()).not.toContain('Ada')
+        })
+
+        test('is not in the values that go with a line of the log', async () => {
+            await start()
+            log.warn('gizmos.send', 'refused', { error: refusal(), all: [{ error: refusal() }] })
+            log.warn('gizmos.send', 'later')
+            const [event] = await eventsAfter(2)
+            const error = 'the request failed (on_leave)'
+            expect(event?.extra).toMatchObject({ error, all: [{ error }] })
+            expect(text()).not.toContain('Ada')
+        })
+
+        test('is not there after the sign-in made an error of its own from it', async () => {
+            await start()
+            const failed = new SignInError('banned', { text: 'Ada is on leave' })
+            log.error('gizmos.send', failed, { failed })
+            log.error('gizmos.send', new Error('later'))
+            const values = errorValues(await eventsAfter(2))
+            expect(values).toEqual(['the request failed (banned)'])
             expect(text()).not.toContain('Ada')
         })
 

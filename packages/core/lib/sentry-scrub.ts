@@ -1,10 +1,13 @@
+import { textOfDetail } from '@tinycld/core/lib/failure-text'
+
 // Keys whose *value* is private or a credential. Errors of queries and
 // breadcrumbs of requests carry secrets, such as a `['share-session', token]`
 // query key. `key` is anchored (word-boundary-ish) so it scrubs
 // `apiKey`/`api_key`/`s3_key` without swallowing benign identifiers like
-// `orgId` or `monkey`, and `sig` so that `design` and `signal` stay.
+// `orgId` or `monkey`, and `sig` so that `design` and `signal` stay. `code`
+// alone is not here: it is the code of an error.
 export const PII_KEY_PATTERN =
-    /email|body|subject|name|phone|address|content|filename|title|token|password|passwd|secret|authorization|auth|cookie|session|signature|apikey|api_key|(?:^|[_-])(?:key|sig)(?:$|[_-])/i
+    /email|body|subject|name|phone|address|content|filename|title|token|password|passwd|secret|authorization|auth|cookie|session|signature|apikey|api_key|recovery_?codes?|mfa_?code|(?:^|[_-])t?otp|(?:^|[_-])(?:key|sig)(?:$|[_-])/i
 
 // An array can put the secret in the place after a text that names it, as in
 // `['share-session', '<token>']` or a header `['Authorization', 'Bearer …']`.
@@ -18,19 +21,34 @@ const TOO_DEEP = '[Too deep]'
 // The stack of an event is at 6. The caller can give any object, and the library cuts it only after this.
 const MAX_DEPTH = 10
 
+// A person who makes a link chooses the text of an address, so the time of the patterns must have a limit
+const MAX_TEXT = 10_000
+const CUT = '[Cut]'
+
+// Also `refreshToken`, `client_secret` and the `X-Amz-…` of the address of a file in a bucket
+const NAMED_SECRET = String.raw`[\w-]*(?:token|password|passwd|secret|signature|api_?key|cookie|session|recovery_?codes?|mfa_?code)|t?otp`
+// `sig` is of the address of a file on the server
+const SECRET_PARAM = `${NAMED_SECRET}|x-amz-credential|authorization|auth|api-key|key|sig|email`
+
 const PRIVATE_IN_TEXT: [RegExp, string][] = [
     // The token of a link (`#token=…`, lib/link-token), as it is or escaped inside another address. The whole fragment
     // goes: what stays is the plain address of the page.
     [/#(?:[^\s"'<>#]*&)?token=[^\s"'<>,)]*/gi, ''],
-    [/%23(?:[^\s"'<>#&]*%26)?token%3D[^\s"'<>,)&]*/gi, ''],
-    // `sig` is of the address of a file on the server, and `X-Amz-…` of one in a bucket
+    [/%23(?:(?:(?!%23)[^\s"'<>#&])*%26)?token%3D[^\s"'<>,)&]*/gi, ''],
+    // After a space `code=` is the code of an error, and in an address it can be the one of a sign-in
     [
-        /([?&#](?:token|access_token|refresh_token|password|passwd|secret|authorization|auth|api[_-]?key|key|sig|signature|code|session|email|x-amz-(?:signature|credential|security-token))=)[^&#\s"'<>]+/gi,
+        new RegExp(
+            String.raw`((?:[?&#](?:code|${SECRET_PARAM})|(?:^|\s)(?:${SECRET_PARAM}))=)[^&#\s"'<>]+`,
+            'gi'
+        ),
         `$1${FILTERED}`,
     ],
     // The same in an address that is a param of another one. `%25` is there when it was escaped two times.
     [
-        /(%(?:25)*(?:3F|26|23)(?:token|access_token|refresh_token|password|secret|sig|signature|exp|code|session|email)%(?:25)*3D)(?:(?!%(?:25)*(?:26|23))[^&#\s"'<>,)])+/gi,
+        new RegExp(
+            String.raw`(%(?:25)*(?:3F|26|23)(?:code|exp|${SECRET_PARAM})%(?:25)*3D)(?:(?!%(?:25)*(?:26|23))[^&#\s"'<>,)])+`,
+            'gi'
+        ),
         `$1${FILTERED}`,
     ],
     // The cookies of the sign-in
@@ -48,22 +66,30 @@ const PRIVATE_IN_TEXT: [RegExp, string][] = [
     ],
     // The access token, a JWT
     [/\beyJ[\w-]+\.[\w-]+\.[\w-]*/g, FILTERED],
+    // A recovery code: its number and ten characters of Crockford base 32
+    [/\b\d-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}\b/gi, FILTERED],
     // JSON in a text, and JSON in a string of other JSON
+    [new RegExp(String.raw`("(?:${NAMED_SECRET})"\s*:\s*")(?:[^"\\]|\\.)*`, 'gi'), `$1${FILTERED}`],
     [
-        /("[\w-]*(?:token|password|passwd|secret|api_?key|signature|cookie|session)"\s*:\s*")(?:[^"\\]|\\.)*/gi,
+        new RegExp(
+            String.raw`(\\"(?:${NAMED_SECRET})\\"\s*:\s*\\")(?:\\\\\\"|[^"\\]|\\[^"])*`,
+            'gi'
+        ),
         `$1${FILTERED}`,
     ],
-    [
-        /(\\"[\w-]*(?:token|password|passwd|secret|api_?key|signature|cookie|session)\\"\s*:\s*\\")(?:\\\\\\"|[^"\\]|\\[^"])*/gi,
-        `$1${FILTERED}`,
-    ],
-    // An email address. The lengths keep the search fast in a long text. The end is of letters, so that the version of
-    // a library in a path (`react@19.0.0`) stays.
-    [/[\w.+-]{1,64}(?:@|%40)(?:[\w-]{1,63}\.){1,8}[a-z]{2,}/gi, FILTERED],
+    // An email address, also escaped. The lengths keep the search fast. The end is of letters, so that the version of a
+    // library in a path (`react@19.0.0`) stays.
+    [/(?:[\w.+-]|%(?:25)*2B){1,64}(?:@|%(?:25)*40)(?:[\w-]{1,63}\.){1,8}[a-z]{2,}/gi, FILTERED],
 ]
 
+function cut(text: string): string {
+    if (text.length <= MAX_TEXT) return text
+    // Not a part of a word: no pattern knows the first half of a secret
+    return text.slice(0, MAX_TEXT - CUT.length).replace(/\S{0,256}$/, '') + CUT
+}
+
 const scrubText = (text: string): string =>
-    PRIVATE_IN_TEXT.reduce((rest, [pattern, by]) => rest.replace(pattern, by), text)
+    PRIVATE_IN_TEXT.reduce((rest, [pattern, by]) => rest.replace(pattern, by), cut(text))
 
 type IsPrivate = (key: string) => boolean
 
@@ -71,7 +97,8 @@ const isPrivateKey: IsPrivate = key => PII_KEY_PATTERN.test(key)
 
 interface Walk {
     isPrivate: IsPrivate
-    seen: WeakSet<object>
+    /** The copy of each object. While the walk is inside an object it is `CIRCULAR`. */
+    copies: WeakMap<object, unknown>
 }
 
 function scrubArray(value: unknown[], walk: Walk, depth: number): unknown[] {
@@ -86,28 +113,39 @@ function scrubArray(value: unknown[], walk: Walk, depth: number): unknown[] {
     })
 }
 
-function scrubValue(value: unknown, walk: Walk, depth = 0): unknown {
-    if (typeof value === 'string') return scrubText(value)
-    if (typeof value !== 'object' || value === null) return value
-    if (walk.seen.has(value)) return CIRCULAR
-    if (depth === MAX_DEPTH) return TOO_DEEP
-    walk.seen.add(value)
-    if (Array.isArray(value)) return scrubArray(value, walk, depth + 1)
+function scrubObject(value: object, walk: Walk, depth: number): object {
+    if (Array.isArray(value)) return scrubArray(value, walk, depth)
     return Object.fromEntries(
         Object.entries(value).map(([key, inner]) => [
             key,
-            walk.isPrivate(key) ? FILTERED : scrubValue(inner, walk, depth + 1),
+            walk.isPrivate(key) ? FILTERED : scrubValue(inner, walk, depth),
         ])
     )
 }
 
+const textOfDate = (date: Date) =>
+    Number.isNaN(date.getTime()) ? 'Invalid Date' : date.toISOString()
+
+function scrubValue(value: unknown, walk: Walk, depth = 0): unknown {
+    if (typeof value === 'string') return scrubText(value)
+    if (typeof value !== 'object' || value === null) return value
+    if (value instanceof Error) return scrubText(textOfDetail(value))
+    if (value instanceof Date) return textOfDate(value)
+    if (walk.copies.has(value)) return walk.copies.get(value)
+    if (depth === MAX_DEPTH) return TOO_DEEP
+    walk.copies.set(value, CIRCULAR)
+    const copy = scrubObject(value, walk, depth + 1)
+    walk.copies.set(value, copy)
+    return copy
+}
+
 /** A copy of `value` with no private value and no credential. */
 export const scrub = <T>(value: T): T =>
-    scrubValue(value, { isPrivate: isPrivateKey, seen: new WeakSet() }) as T
+    scrubValue(value, { isPrivate: isPrivateKey, copies: new WeakMap() }) as T
 
 /** For a part that the library writes: it has keys such as `filename` and `name`, and only its texts can hold a secret. */
 const scrubTexts = (value: unknown): unknown =>
-    scrubValue(value, { isPrivate: () => false, seen: new WeakSet() })
+    scrubValue(value, { isPrivate: () => false, copies: new WeakMap() })
 
 const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null
 

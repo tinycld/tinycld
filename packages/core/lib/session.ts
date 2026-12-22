@@ -274,8 +274,8 @@ export async function signOutOf(auth: Auth): Promise<void> {
     const { server, storage } = await auth.signOut()
     void server.then(({ error }) => {
         if (error === null) return
-        const { code, message } = error
-        log.warn('core.session.sign-out', 'the server did not end the session', { code, message })
+        const { code } = error
+        log.warn('core.session.sign-out', 'the server did not end the session', { code })
     })
     const { error } = await storage
     if (error) log.error('core.session.sign-out', error)
