@@ -50,7 +50,7 @@ test.describe('Connection notice', () => {
     })
 })
 
-/** Takes the server away from the page and gives it back: its open connection, new ones, and the health check. */
+/** Takes the server away from the page and gives it back: its open connection, new ones, and each request. */
 async function serverSwitch(page: Page) {
     const sockets = new Set<WebSocketRoute>()
     let isDown = false
@@ -62,9 +62,7 @@ async function serverSwitch(page: Page) {
         socket.connectToServer()
         sockets.add(socket)
     })
-    await page.route('**/api/core/public-config', route =>
-        isDown ? route.abort() : route.continue()
-    )
+    await page.route('**/*', route => (isDown ? route.abort() : route.continue()))
     return {
         async start() {
             isDown = true

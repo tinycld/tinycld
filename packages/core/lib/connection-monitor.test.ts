@@ -25,8 +25,9 @@ afterEach(() => {
 
 function monitor(first: Status = 'open') {
     let status = first
+    let isActive = true
     const probe = vi.fn<() => Promise<void>>(() => Promise.resolve())
-    const stop = startConnectionMonitor({ status: () => status, probe })
+    const stop = startConnectionMonitor({ status: () => status, probe, isActive: () => isActive })
     onTestFinished(stop)
     return {
         probe,
@@ -34,8 +35,23 @@ function monitor(first: Status = 'open') {
         become: (next: Status) => {
             status = next
         },
+        setActive: (next: boolean) => {
+            isActive = next
+        },
     }
 }
+
+/** A server that does not answer. It gives the time of each check. */
+function deadServer(probe: ReturnType<typeof monitor>['probe']) {
+    const times: number[] = []
+    probe.mockImplementation(() => {
+        times.push(Date.now())
+        return Promise.reject(new Error('no answer'))
+    })
+    return times
+}
+
+const pauses = (times: number[]) => times.slice(1).map((time, index) => time - times[index])
 
 it('asks nothing of the server while the connection is open', async () => {
     const { probe } = monitor()
@@ -83,6 +99,51 @@ it('asks nothing while the device has no network', async () => {
     await vi.advanceTimersByTimeAsync(30_000)
     expect(probe).not.toHaveBeenCalled()
     expect(shown()).toBe('offline')
+})
+
+it('waits longer after each check that fails, up to a limit', async () => {
+    const { become, probe } = monitor()
+    const times = deadServer(probe)
+    become('closed')
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(pauses(times)).toEqual([3_000, 6_000, 12_000, 24_000, 30_000, 30_000])
+})
+
+it('asks nothing in the background, and soon after the return', async () => {
+    const { become, probe, setActive } = monitor()
+    const times = deadServer(probe)
+    become('closed')
+    await vi.advanceTimersByTimeAsync(60_000)
+    const before = times.length
+    setActive(false)
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(times).toHaveLength(before)
+
+    setActive(true)
+    const back = Date.now()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(times[before] - back).toBeLessThanOrEqual(MONITOR_TICK_MS)
+    // And with short pauses again
+    expect(pauses(times.slice(before))).toEqual([3_000, 6_000])
+})
+
+it.each([
+    ['the network comes back', 'closed'],
+    ['the connection opens', 'open'],
+] as const)('does not wait for the long pause when %s', async (_, status) => {
+    const { become, probe } = monitor()
+    deadServer(probe)
+    become('closed')
+    await vi.advanceTimersByTimeAsync(50_000)
+    expect(isReachable()).toBe(false)
+
+    probe.mockResolvedValue()
+    useConnectivityStore.getState().setOnline(status === 'open')
+    await vi.advanceTimersByTimeAsync(MONITOR_TICK_MS)
+    useConnectivityStore.getState().setOnline(true)
+    become(status)
+    await vi.advanceTimersByTimeAsync(PROBE_INTERVAL_MS + MONITOR_TICK_MS)
+    expect(isReachable()).toBe(true)
 })
 
 it('shows the end of an offline time at once', async () => {
