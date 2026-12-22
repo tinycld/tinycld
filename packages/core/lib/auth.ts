@@ -51,8 +51,11 @@ interface AuthActions {
     logout: () => void
 }
 
-// `fetch` rejects with a `TypeError`, and Ferrobase aborts a request that takes too long
-const isNoAnswer = (error: unknown) =>
+/**
+ * True for a request of the Ferrobase `auth` client that got no answer: `fetch` rejects with a `TypeError`, and
+ * Ferrobase aborts a request that takes too long.
+ */
+export const isNoAnswer = (error: unknown) =>
     error instanceof TypeError || (error instanceof Error && error.name === 'AbortError')
 
 interface Refusal {

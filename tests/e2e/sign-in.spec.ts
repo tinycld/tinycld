@@ -156,10 +156,19 @@ test('with no answer from the server the user can choose another one, and the ap
     page,
 }) => {
     await login(page)
+    const queryErrors: string[] = []
+    page.on('console', message => {
+        if (message.text().includes('query.error')) queryErrors.push(message.text())
+    })
     await page.route('**/api/auth/refresh', route => route.abort())
+    const setupCheck = page.waitForEvent('requestfailed', r => r.url().endsWith('/api/auth/config'))
+    await page.route('**/api/auth/config', route => route.abort())
     await page.reload()
+    await setupCheck
     await expect(page.getByTestId('server-unreachable')).toBeVisible()
     await expect(page.getByTestId('identifier')).toHaveCount(0)
+    // No network is no defect: the screen shows it
+    expect(queryErrors).toEqual([])
 
     await page.getByTestId('change-server').click()
     await expect(page.getByTestId('server-address')).toBeVisible()
