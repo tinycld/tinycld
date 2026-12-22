@@ -138,7 +138,7 @@ These specs also sign in as a superuser, but the paragraph does not name them. T
 
 ## Stubs for unit tests
 
-These are the files of `/Users/nas/code/tinycld/tests/`. The rule stays: UI behavior has e2e tests, and a unit test is only for a very complex hook or for code with no UI.
+These are the files of `tests/` in the workspace root of the old stack (the directory that holds the clones of `main`). The rule stays: UI behavior has e2e tests, and a unit test is only for a very complex hook or for code with no UI.
 
 | Helper or pattern today | File | Uses | v1 replacement | Gap |
 |---|---|---|---|---|
@@ -160,7 +160,7 @@ The `tinycld` repo has more stubs of the same kind in `tests/*-stub.*`. The same
 
 A linked fixture package is outside `packages/`, but it is inside the app, so its imports find the `node_modules` of the app. A small package `fixt` with one route, linked in this way in the copy of `workspace.md`, gave exit 0 for `ferrobase build`, and its route was in the output.
 
-**A link in `packages/` changes the base set of that directory for each command, also for `dev`.** A running `dev` finds a new link with no restart (`README.md:2169`), and its database then records the stub packages. When the links are gone, the next start on that database stops with `package_removed` (`README.md:1173`). So these rules apply:
+**A link in `packages/` changes the base set of that directory for each command, also for `dev`.** A running `dev` finds a new link with no restart (`README.md:2169`), and its database then records the stub packages. When the links are gone, the next start on that database stops with `package_removed` (`README.md:1173`). So these rules apply. **Not built yet (Task 21):** `scripts/e2e.mjs` makes no link and removes none.
 
 - The e2e command makes the links at its start and removes them at its end, also after a failure or an interrupt. At its start it also removes links that a stopped run left.
 - The command removes only links that go to `tests/fixtures/packages/`. It never removes a clone.

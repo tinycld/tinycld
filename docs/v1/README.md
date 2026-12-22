@@ -1,6 +1,6 @@
 # v1 documents
 
-Spec: `~/code/tinycld/docs/superpowers/specs/2026-12-21-ferrobase-transition-design.md`
+Spec: `docs/superpowers/specs/2026-12-21-ferrobase-transition-design.md` in the workspace root of the old stack (the directory that holds the clones of `main`).
 
 Phase 0 documents. Paths are from the root of this repo.
 
@@ -13,12 +13,13 @@ Phase 0 documents. Paths are from the root of this repo.
 - `docs/v1/schema-inventory.sql`: the SQL for the schema inventory.
 - `docs/v1/workspace.md`: the assembly of a v1 workspace.
 - `docs/v1/test-harness.md`: the test harness.
+- `docs/v1/feature-ci.yml`: the CI workflow that a feature repo copies.
 
 The conversion guide is `CONVERSION.md`.
 
 ## Lanes of phase 1
 
-The base lane (Plan 1) goes first: `~/code/tinycld/docs/superpowers/plans/2026-12-21-ferrobase-transition-core-base.md`. The lanes 1a to 1g start after its Task 19 and run in parallel.
+The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-transition-core-base.md`, in the same place as the spec. The lanes 1a to 1g start after its Task 19 and run in parallel.
 
 - Each Go module with the outcome `ts` (`core-go-triage.md`) and each core collection that does not go away (`schema-inventory.md`, "no" and "open") is in exactly one lane.
 - **Files of `coreserver`** are the files that become TS. They are not modules, so they are not in the count.
