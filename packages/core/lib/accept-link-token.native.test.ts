@@ -318,6 +318,50 @@ test.each([
     expect(keptLink('/a/accept-invite')).toEqual({ page: '/a/accept-invite', token: TOKEN, server })
 })
 
+// The page `/api/auth/open/<page>` of the server writes its own names of the pages into the link of the app
+test.each([
+    ['reset', '/a/reset-password'],
+    ['invite', '/a/accept-invite'],
+    ['setup', '/a/setup'],
+] as const)('the link of the server for "%s" opens the page %s', async (name, page) => {
+    const search = `?server=${encodeURIComponent(SERVER)}`
+    const { Linking, links } = await startApp(`tinycld://a/${name}${search}#token=${TOKEN}`)
+    // One opens the page from this URL
+    expect(await Linking.getInitialURL()).toBe(`tinycld:/${page}${search}`)
+    expect(links.keptLink(page)).toEqual({ page, token: TOKEN, server: SERVER })
+
+    links.letOneOpenLinks()
+    const seen: string[] = []
+    Linking.addEventListener('url', ({ url }) => seen.push(url))
+    openLink(`tinycld://a/${name}${search}#token=second`)
+    expect(seen).toEqual([`tinycld:/${page}${search}`])
+    expect(links.keptLink(page)).toMatchObject({ token: 'second', server: SERVER })
+})
+
+test('a web address with a name of the server is no page of the app', async () => {
+    const { Linking, links } = await startApp(`${SERVER}/a/reset#token=${TOKEN}`)
+    await Linking.getInitialURL()
+    expect(links.keptLink('/a/reset-password')).toBeNull()
+})
+
+// The app has no page for these two. The token stays unused, so the link in the mail still works.
+test.each([
+    'verify',
+    'email-change',
+])('the link of the server for "%s" opens a page that says so', async name => {
+    const { Linking, links } = await startApp(null)
+    await Linking.getInitialURL()
+    links.letOneOpenLinks()
+    openLink(`${INVITE}#token=${TOKEN}`)
+    const number = links.lastLinkNumber()
+    const seen: string[] = []
+    Linking.addEventListener('url', ({ url }) => seen.push(url))
+    openLink(`tinycld://a/${name}?server=https%3A%2F%2Fother.example.com#token=second`)
+    expect(seen).toEqual(['tinycld://a/unsupported-link?server=https%3A%2F%2Fother.example.com'])
+    expect(links.hasOpened('second')).toBe(false)
+    expect(links.lastLinkNumber()).toBe(number)
+})
+
 // Without the refusal, the link would open on the current server, which would then get the password
 test.each([
     ['tinycld://a/accept-invite?server=http%3A%2F%2Fevil.example.com', 'needs https'],

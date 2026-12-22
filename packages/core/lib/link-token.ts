@@ -73,26 +73,50 @@ function namedServer(named: string | null): Pick<TokenLink, 'server' | 'refusal'
     }
 }
 
+/** The page for a link that this app cannot use. It says that the link in the mail still works. */
+const UNSUPPORTED_LINK = '/a/unsupported-link'
+
+/**
+ * The page `/api/auth/open/<name>` of the server fills `{page}` of the setting `auth.app.link` with a name of its own,
+ * which is not the path of a page of the app.
+ */
+const PAGES_OF_THE_SERVER = new Map<string, string>([
+    ['/a/reset', '/a/reset-password'],
+    ['/a/invite', '/a/accept-invite'],
+    ['/a/verify', UNSUPPORTED_LINK],
+    ['/a/email-change', UNSUPPORTED_LINK],
+])
+
+interface UrlWithToken {
+    /** Null when the app has no page that uses the token. */
+    link: TokenLink | null
+    /** For One, which opens the page from it. */
+    urlWithoutToken: string
+}
+
 /**
  * The token link in a URL that opened the native app. An https link names its server by its host, and a `tinycld:` link
  * by a parameter:
  *
  *     https://cloud.example.com/a/accept-invite#token=…
  *     tinycld://a/accept-invite?server=https%3A%2F%2Fcloud.example.com#token=…
+ *     tinycld://a/invite?server=https%3A%2F%2Fcloud.example.com#token=…
  */
-export function linkInUrl(url: string): { link: TokenLink; urlWithoutToken: string } | null {
+export function linkInUrl(url: string): UrlWithToken | null {
     const [, scheme, place, search = '', hash = ''] = LINK.exec(url) ?? []
     if (scheme === undefined || place === undefined) return null
     const isWeb = /^https?$/i.test(scheme)
     const slash = place.indexOf('/')
-    const pathname = isWeb ? place.slice(slash) : `/${place.replace(/^\//, '')}`
-    const link = slash === -1 ? null : linkIn({ pathname, hash })
+    if (slash === -1) return null
+    const given = isWeb ? place.slice(slash) : `/${place.replace(/^\//, '')}`
+    const page = isWeb ? undefined : PAGES_OF_THE_SERVER.get(given)
+    const urlWithoutToken =
+        page === undefined ? url.slice(0, url.length - hash.length) : `${scheme}:/${page}${search}`
+    if (page === UNSUPPORTED_LINK) return { link: null, urlWithoutToken }
+    const link = linkIn({ pathname: page ?? given, hash })
     if (link === null) return null
     const named = isWeb ? `${scheme}://${place.slice(0, slash)}` : serverIn(search)
-    return {
-        link: { ...link, ...namedServer(named) },
-        urlWithoutToken: url.slice(0, url.length - hash.length),
-    }
+    return { link: { ...link, ...namedServer(named) }, urlWithoutToken }
 }
 
 /**

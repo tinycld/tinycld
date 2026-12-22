@@ -47,13 +47,13 @@ async function readStartLink(
     const url = await read()
     if (!url) return null
     const link = linkInUrl(url)?.link
-    if (link !== undefined && isLastLink(before)) takeStartLink(link, isNewActivity())
+    if (link && isLastLink(before)) takeStartLink(link, isNewActivity())
     return withoutToken(url)
 }
 
 function takeEventLink(url: string): void {
     const link = linkInUrl(url)?.link
-    if (link !== undefined) take(link, { isLate: !canOneOpenLinks() }, 'event')
+    if (link) take(link, { isLate: !canOneOpenLinks() }, 'event')
 }
 
 /**

@@ -29,26 +29,31 @@ async function owner(server: TestServer): Promise<Auth> {
     return auth
 }
 
-export interface Invite {
+export interface Invite extends LinkPaths {
     id: string
     email: string
     token: string
-    /** The path of the page, with the token. */
+}
+
+interface LinkPaths {
+    /** The path of the link in the mail: the page of the server that offers the app and the browser. */
+    openPath: string
+    /** The path of the page of the app, with the token. */
     path: string
 }
 
-/** The link of the server has no port (`global-setup.ts`), so a spec opens the path on the address of its server. */
-function pathOf(link: string | null): string {
-    if (link === null) throw new Error('the server has no template for this link')
+/** The link of the server has no port (`global-setup.ts`), so a spec opens a path on the address of its server. */
+function pathsOf(link: string | null, page: string): LinkPaths {
+    if (link === null) throw new Error('the server gave no link')
     const { pathname, hash } = new URL(link)
-    return `${pathname}${hash}`
+    return { openPath: `${pathname}${hash}`, path: `${page}${hash}` }
 }
 
 export async function inviteAsOwner(server: TestServer, role: string): Promise<Invite> {
     const id = newId()
     const email = `${id.toLowerCase()}@example.com`
     const { invite } = await (await owner(server)).admin.invite({ id, email, role })
-    return { id, email, token: invite.token, path: pathOf(invite.link) }
+    return { id, email, token: invite.token, ...pathsOf(invite.link, '/a/accept-invite') }
 }
 
 /** Fills the two fields of a form that sets a password, and sends it. */
@@ -90,14 +95,12 @@ export async function userWithTotp(server: TestServer) {
 }
 
 /** A password reset link of a new user. */
-export async function resetLinkAsOwner(
-    server: TestServer
-): Promise<{ email: string; path: string }> {
+export async function resetLinkAsOwner(server: TestServer): Promise<LinkPaths & { email: string }> {
     const { id, email } = await newUser(server)
     const auth = await owner(server)
     await auth.reauth({ password: TEST_USER_PASSWORD })
     const { link } = await auth.admin.passwordResetLink(id)
-    return { email, path: pathOf(link) }
+    return { email, ...pathsOf(link, '/a/reset-password') }
 }
 
 /** Each user of the server then needs a second factor. Only for a server that the spec started for itself. */

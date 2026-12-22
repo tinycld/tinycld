@@ -32,7 +32,7 @@ const test = base.extend<{ firstRun: FirstRun }>({
         try {
             const [url, token] = await Promise.all([
                 firstMatch(child.stdout, /"url":"([^"]+)"/),
-                firstMatch(child.stderr, /\/a\/setup#token=(\S+)/),
+                firstMatch(child.stderr, /\/api\/auth\/open\/setup#token=(\S+)/),
             ])
             await use({ url, token })
         } finally {

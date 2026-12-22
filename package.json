@@ -28,7 +28,11 @@
                 "admin"
             ],
             "firstRole": "owner",
-            "apiTokenPrefix": "tc_pat"
+            "apiTokenPrefix": "tc_pat",
+            "app": {
+                "scheme": "tinycld",
+                "link": "tinycld://a/{page}?server={server}"
+            }
         }
     },
     "dependencies": {

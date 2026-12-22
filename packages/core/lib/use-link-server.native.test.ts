@@ -45,9 +45,9 @@ function answerLater() {
 
 function linkTo(server: string): TokenLink {
     const url = `tinycld://a/reset-password?server=${encodeURIComponent(server)}#token=x`
-    const found = linkInUrl(url)
-    if (found === null) throw new Error('no link')
-    return found.link
+    const link = linkInUrl(url)?.link
+    if (!link) throw new Error('no link')
+    return link
 }
 
 /** The page of the last link. */

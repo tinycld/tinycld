@@ -120,6 +120,7 @@ describe('isPublicPath', () => {
             '/a/reset-password',
             '/a/setup',
             '/a/connect',
+            '/a/unsupported-link',
         ]) {
             expect(isPublicPath(path)).toBe(true)
         }
