@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 const TOKEN = 'the-token-of-the-link'
 const SERVER = 'https://cloud.example.com'
@@ -6,24 +6,52 @@ const INVITE = `tinycld://a/accept-invite?server=${encodeURIComponent(SERVER)}`
 
 type UrlListener = (event: { url: string }) => void
 
+type StateListener = (state: string) => void
+
 let listeners: UrlListener[] = []
+let stateListeners: StateListener[] = []
+/** The link that started the activity which is on the screen. */
+let startUrl: string | null = null
 
 /** A new start of the app. The result is the `Linking` that One reads. Node cannot load the one of React Native. */
 async function startApp(initialUrl: string | null) {
     listeners = []
+    startUrl = initialUrl
     const Linking = {
-        getInitialURL: async () => initialUrl,
+        getInitialURL: async () => startUrl,
         addEventListener: (_type: 'url', listener: UrlListener) => listeners.push(listener),
     }
     vi.resetModules()
-    vi.doMock('react-native', () => ({ Linking }))
+    stateListeners = []
+    const AppState = {
+        addEventListener: (_type: 'change', listener: StateListener) =>
+            stateListeners.push(listener),
+    }
+    vi.doMock('react-native', () => ({ AppState, Linking }))
     const { acceptLinkToken } = await import('@tinycld/core/lib/accept-link-token.native')
-    const { keptLink } = await import('@tinycld/core/lib/link-token')
+    const links = await import('@tinycld/core/lib/link-token')
     acceptLinkToken()
-    return { Linking, keptLink }
+    return { Linking, links, keptLink: links.keptLink }
 }
 
-beforeEach(() => localStorage.clear())
+function openLink(url: string) {
+    for (const listener of listeners) listener({ url })
+}
+
+async function becomeActive() {
+    for (const listener of stateListeners) listener('active')
+    await new Promise(resolve => setTimeout(resolve))
+}
+
+beforeEach(() => {
+    localStorage.clear()
+    vi.spyOn(console, 'debug').mockImplementation(() => {})
+})
+
+afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+})
 
 test('the link that starts the app gives its token to its own page only, and One gets it without the token', async () => {
     const { Linking, keptLink } = await startApp(`${INVITE}#token=${TOKEN}`)
@@ -42,21 +70,129 @@ test('a link that opens the running app takes the place of the last one', async 
     await Linking.getInitialURL()
     const seen: string[] = []
     Linking.addEventListener('url', ({ url }) => seen.push(url))
-    for (const listener of listeners) {
-        listener({ url: `${SERVER}/a/reset-password#token=second` })
-    }
+    openLink(`${SERVER}/a/reset-password#token=second`)
     expect(seen).toEqual([`${SERVER}/a/reset-password`])
     expect(keptLink('/a/reset-password')).toMatchObject({ token: 'second', server: SERVER })
     expect(keptLink('/a/accept-invite')).toBeNull()
 })
 
 test('a second read of the first link does not bring back a token that was used', async () => {
-    const { Linking } = await startApp(`${INVITE}#token=${TOKEN}`)
-    const links = await import('@tinycld/core/lib/link-token')
+    const { Linking, links } = await startApp(`${INVITE}#token=${TOKEN}`)
     await Linking.getInitialURL()
     links.forgetLinkToken()
     expect(await Linking.getInitialURL()).toBe(INVITE)
     expect(links.keptLink('/a/accept-invite')).toBeNull()
+})
+
+test('a token that was used while a second link opened does not come back', async () => {
+    const { Linking, links } = await startApp(`${INVITE}#token=${TOKEN}`)
+    await Linking.getInitialURL()
+    const first = links.lastLinkNumber()
+    openLink(`${SERVER}/a/reset-password#token=second`)
+    expect(links.finishLink(first)).toBe(false)
+    expect(await Linking.getInitialURL()).toBe(INVITE)
+    expect(links.keptLink('/a/reset-password')).toMatchObject({ token: 'second' })
+})
+
+// Else the page of the link would start again, and lose what the user typed
+test('a second read of a link that is still open is not a second link', async () => {
+    const { Linking, links } = await startApp(`${INVITE}#token=${TOKEN}`)
+    await Linking.getInitialURL()
+    const first = links.lastLinkNumber()
+    expect(await Linking.getInitialURL()).toBe(INVITE)
+    expect(links.lastLinkNumber()).toBe(first)
+})
+
+// On Android, a link can start a new activity in the process of the old one. Then no `url` event comes.
+test('a second read that gives another link takes the token of that link', async () => {
+    const { Linking, keptLink } = await startApp(`${INVITE}#token=${TOKEN}`)
+    await Linking.getInitialURL()
+    startUrl = `${SERVER}/a/reset-password#token=second`
+    expect(await Linking.getInitialURL()).toBe(`${SERVER}/a/reset-password`)
+    expect(keptLink('/a/reset-password')).toMatchObject({ token: 'second' })
+    expect(keptLink('/a/accept-invite')).toBeNull()
+})
+
+// Android gives the link of the old activity until the new one is on the screen
+test('the app takes the start link of a new activity when it becomes active', async () => {
+    const { Linking, links } = await startApp(null)
+    await Linking.getInitialURL()
+    startUrl = `${INVITE}#token=${TOKEN}`
+    await becomeActive()
+    expect(links.lateLinkPage()).toBe('/a/accept-invite')
+    expect(links.keptLink('/a/accept-invite')).toMatchObject({ token: TOKEN })
+})
+
+test('a return to the app does not bring back a link that opened before', async () => {
+    const { Linking, links } = await startApp(`${INVITE}#token=${TOKEN}`)
+    await Linking.getInitialURL()
+    openLink(`${SERVER}/a/reset-password#token=second`)
+    await becomeActive()
+    expect(links.keptLink('/a/reset-password')).toMatchObject({ token: 'second' })
+    links.forgetLinkToken()
+    await becomeActive()
+    expect(links.lateLinkPage()).toBeNull()
+    expect(links.keptLink('/a/accept-invite')).toBeNull()
+})
+
+test('a link is kept before One listens, and its page is late', async () => {
+    const { links } = await startApp(null)
+    openLink(`${INVITE}#token=${TOKEN}`)
+    expect(links.keptLink('/a/accept-invite')).toMatchObject({ token: TOKEN })
+    expect(links.lateLinkPage()).toBe('/a/accept-invite')
+})
+
+test('One opens the page of a link that comes when it is ready', async () => {
+    const { links } = await startApp(null)
+    links.setOneOpensLinks(true)
+    openLink(`${INVITE}#token=${TOKEN}`)
+    expect(links.keptLink('/a/accept-invite')).toMatchObject({ token: TOKEN })
+    expect(links.lateLinkPage()).toBeNull()
+})
+
+test('the start link does not take the place of a link that came during its read', async () => {
+    const { Linking, links } = await startApp(`${INVITE}#token=${TOKEN}`)
+    const read = Linking.getInitialURL()
+    openLink(`${SERVER}/a/reset-password#token=second`)
+    expect(await read).toBe(INVITE)
+    expect(links.lateLinkPage()).toBe('/a/reset-password')
+    expect(links.keptLink('/a/reset-password')).toMatchObject({ token: 'second' })
+})
+
+test('the log names the page of a link, and not its token or its server', async () => {
+    const { Linking } = await startApp(`${INVITE}#token=${TOKEN}`)
+    await Linking.getInitialURL()
+    openLink(`${SERVER}/a/reset-password#token=second`)
+    const lines = JSON.stringify(vi.mocked(console.debug).mock.calls)
+    expect(lines).toContain('/a/accept-invite')
+    expect(lines).toContain('/a/reset-password')
+    expect(lines).not.toMatch(/the-token-of-the-link|second|cloud\.example\.com/)
+})
+
+/** As `Libraries/Blob/URLSearchParams.js` of React Native: a name with no `=` has the value `undefined`. */
+class ReactNativeSearchParams {
+    private pairs: string[][]
+    constructor(search: string) {
+        const parts = search.replace(/^\?/, '').split('&')
+        this.pairs = parts.map(part => part.split('=').map(decodeURIComponent))
+    }
+    has(name: string) {
+        return this.pairs.some(([key]) => key === name)
+    }
+    get(name: string) {
+        const pair = this.pairs.find(([key]) => key === name)
+        return pair ? pair[1] : null
+    }
+}
+
+test('a link that names an empty server is refused with a text for the user', async () => {
+    vi.stubGlobal('URLSearchParams', ReactNativeSearchParams)
+    const { Linking, keptLink } = await startApp(`tinycld://a/accept-invite?server#token=${TOKEN}`)
+    await Linking.getInitialURL()
+    expect(keptLink('/a/accept-invite')).toMatchObject({
+        server: null,
+        refusal: expect.stringContaining('not a server address'),
+    })
 })
 
 test.each([
