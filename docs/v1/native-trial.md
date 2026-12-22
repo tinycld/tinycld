@@ -219,7 +219,8 @@ The date of this run is 2026-12-22, at `9ac16922`, on the simulator and the emul
 - In the first run iOS had no limit. It now refuses a file over 200 MB until G20: no larger file was measured. A real phone can end an app that uses almost 1 GB. That was not tested.
 - On native, `uploadFile` sends one file at a time, and the others wait. The queue is one for the app, because the memory is the one of the device. A change of the user ends the uploads of the old user, and frees their place.
 - On native, one upload that gets no answer would stop all others, and the network client of Android has no time limit of its own. So the app ends a try after 2 minutes and 32 s for each MB (29 minutes for 50 MB), and the next upload goes out. The user can cancel before that. The unit tests prove it with a false clock, and no device run has tested it.
-- On web the app ends an upload that made no progress for 2 minutes, but only when the screen shows the progress. It has no limit on the full time, and none after the last byte, because the server can need a long time to store a large file.
+- On web the app ends an upload that made no progress for 2 minutes, also when the screen does not show the progress. After the last byte the server has 5 minutes and 1 s for each MB to store the file and to answer (28 hours for 100 GB). There is no limit on the full time. The file storage lane must measure how long the store of a large file takes.
+- The user then sees "The upload took too long and was stopped. Try again on a faster network."
 - During the upload, the user sees no progress, only the end (G20). The screen stays usable: the longest stop of the JS thread was 30 ms on iOS.
 - The picker of Android gives a name such as `23.jpg`, and not the name of the file.
 
