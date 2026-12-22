@@ -27,7 +27,11 @@ function project(name: 'web' | 'native', files: TestFiles) {
 }
 
 // `scripts/check.mjs` reads it from the config below, to find a test that no project runs
-const include = ['packages/*/server/**/*.test.ts', 'packages/*/lib/**/*.test.ts']
+const include = [
+    'lib/**/*.test.ts',
+    'packages/*/server/**/*.test.ts',
+    'packages/*/lib/**/*.test.ts',
+]
 
 // The server tests start `ferrobase test-server` (`FERROBASE_BIN`), so their limits are those of the Ferrobase
 // example app. UI behavior has e2e tests and is not here.

@@ -1,5 +1,5 @@
-import { chooseSeedAnchor, requestedSeedAnchor, seedAnchorOf } from '@tinycld/core/lib/seed-anchor'
 import { describe, expect, test } from 'vitest'
+import { chooseSeedAnchor, requestedSeedAnchor, seedAnchorOf } from './seed-anchor'
 
 test('a seed that runs with no stored anchor gets an error, not today', async () => {
     const db = { find: async () => [] }

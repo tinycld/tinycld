@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { requestedSeedAnchor } from '@tinycld/core/lib/seed-anchor'
+import { requestedSeedAnchor } from '../../../lib/seed/seed-anchor'
 
 // The workers and their test servers take the environment of this process. `test-server` has no flag for a
 // setting, so a setting of the run goes here.

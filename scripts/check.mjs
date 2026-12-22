@@ -131,7 +131,7 @@ function biome() {
 async function strays() {
     const { default: vitestConfig } = await import('../vitest.config.ts')
     const { include } = vitestConfig.test
-    const root = only === undefined ? 'packages' : `packages/${only}`
+    const root = only === undefined ? undefined : `packages/${only}`
     const files = strayTests({ appDir: APP_DIR, include, root })
     if (files.length === 0) return { status: 'ok' }
     const rule = `Vitest does not run these files. It runs only ${include.join(' and ')}:`

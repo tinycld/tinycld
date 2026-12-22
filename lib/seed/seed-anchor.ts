@@ -1,8 +1,8 @@
-// The anchor: the day that each date of the seed data is an offset from (lib/seed-dates). A database has one, in the row
-// `seed.anchor` of `core/settings`. The seeds of all packages and the specs read that row, so they agree on the day also
-// when a seed runs again later. A new anchor on a database with rows would put its rows on two anchors.
+// The anchor: the day that each date of the seed data is an offset from (./seed-dates). A database has one, in the row
+// `seed.anchor` of `core/settings`. The seeds of all packages and the specs read that row, so they agree on the day.
+// A later run keeps it: a new anchor would move the seeded rows away from the rows that a person or a spec made.
 import type { SeedContext } from '@ferrobase/client/seed'
-import { isSeedAnchor } from '@tinycld/core/lib/seed-dates'
+import { isSeedAnchor } from './seed-dates'
 
 const APP = 'core'
 export const SEED_ANCHOR = 'seed.anchor'

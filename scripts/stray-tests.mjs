@@ -2,7 +2,7 @@
 import { globSync } from 'node:fs'
 
 // `include` is the list of vitest.config.ts. A glob with `**` does not enter a dot directory.
-export function strayTests({ appDir, include, root = 'packages' }) {
+export function strayTests({ appDir, include, root = '{lib,packages}' }) {
     const options = { cwd: appDir, exclude: ['**/node_modules/**'] }
     const run = new Set(globSync(include, options))
     return globSync(`${root}/**/*.test.{ts,tsx}`, options)

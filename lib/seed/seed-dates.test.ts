@@ -1,3 +1,4 @@
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import {
     isSeedAnchor,
     type SeedDate,
@@ -5,8 +6,7 @@ import {
     seedDay,
     seedInstant,
     seedToday,
-} from '@tinycld/core/lib/seed-dates'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+} from './seed-dates'
 
 // The anchors here are fixed: these tests pin calendar arithmetic, which must give the same result on each day.
 

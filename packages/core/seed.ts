@@ -1,7 +1,7 @@
 import { config } from 'ferrobase:server'
 import { defineSeed, type SeedUserInput } from '@ferrobase/client/seed'
-import { requestedSeedAnchor, storeSeedAnchor } from '@tinycld/core/lib/seed-anchor'
-import { seedToday } from '@tinycld/core/lib/seed-dates'
+import { requestedSeedAnchor, storeSeedAnchor } from '../../lib/seed/seed-anchor'
+import { seedToday } from '../../lib/seed/seed-dates'
 
 // Only while the module loads is `Date` the time of the system. In the seed it starts at midnight UTC (the setting
 // `seed.clock`), which is the day before in America.

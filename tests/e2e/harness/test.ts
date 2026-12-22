@@ -10,7 +10,7 @@ export type { TestServer }
 let workerAnchor: string | null = null
 
 /**
- * The day that the dates of the seeded rows are offsets from, for `seedDay` of `@tinycld/core/lib/seed-dates`. Call it in
+ * The day that the dates of the seeded rows are offsets from, for `seedDay` of lib/seed/seed-dates. Call it in
  * a test, not at the top of the file. It is for the server of the worker: for a further server, use `readSeedAnchor`.
  */
 export function seedAnchor(): string {

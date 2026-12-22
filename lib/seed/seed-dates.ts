@@ -1,6 +1,7 @@
-// Dates of seed data, as offsets from one anchor day (`seedAnchorOf` of lib/seed-anchor). A row with a fixed date goes
+// Dates of seed data, as offsets from one anchor day (`seedAnchorOf` of ./seed-anchor). A row with a fixed date goes
 // stale: an open invoice becomes overdue, and the list of this month becomes empty.
-// It has no dependency, because the seed runtime, the unit tests and the specs must all get the same day from it.
+// This directory is outside `packages/` because a server file of a package cannot import a file of another package,
+// not even of core. It must not import `ferrobase:server` or a file of a package.
 
 interface SeedTime {
     /** Local time. Without it, midnight. */

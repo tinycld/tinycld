@@ -1,9 +1,11 @@
 // The one place where the e2e tests read the anchor of the seed. When the Playwright fixture of Ferrobase starts the
 // servers, only the call of `readSeedAnchor` in `test.ts` moves: to where that fixture has a server with its seed.
 import type { TestServer } from '@ferrobase/client/testing'
-import { SEED_ANCHOR } from '@tinycld/core/lib/seed-anchor'
-import { isSeedAnchor } from '@tinycld/core/lib/seed-dates'
-// Not the main module of the client: it imports `@tanstack/db`, which Node does not find from the linked client
+import { SEED_ANCHOR } from '../../../lib/seed/seed-anchor'
+import { isSeedAnchor } from '../../../lib/seed/seed-dates'
+// Interim: a private file of the client. `/testing` and the test server have no way to read a row, and the main module
+// imports `@tanstack/db`, which Node does not find from the linked client. docs/v1/workspace.md ("The version pin")
+// says when to look at this again.
 import { connect } from '../../../node_modules/@ferrobase/client/src/connection'
 import { TEST_COLLABORATOR_EMAIL } from '../helpers'
 
