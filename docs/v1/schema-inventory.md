@@ -2,17 +2,23 @@
 
 This document shows how much schema conversion each package and each core area has. The queries are in `schema-inventory.sql`.
 
+Query: `@migrations` in `schema-inventory.sql` (the freshness counts). The other header values come from the comment block "Shell commands" at the top of that file.
+
 - **Source:** `tinycld/server/pb_data/data.db` of the checkout on `main`, read-only, on 2026-12-21.
 - **Commits of the checkouts:** tinycld `0f72c64c`, books `1def4cb2`, mail `e6d0063`, drive `0410f6e`, boards `b1ac4f8`, text `38ec152`, calc `4c0f5c1`, calendar `92d4692`, contacts `84b73d8`.
-- **Freshness:** the database is newer than the source by 2 migrations. `_migrations` has 288 rows: 8 are PocketBase system migrations in Go, and 280 are JS migrations. The migration directories (`*/pb-migrations/` and `tinycld/core/server/pb_migrations/`) have 278 files. The 2 extra names are `2090000100_forms_stub_widgets.js` and `2090000200_forms_stub_orders.js`. A test script (`tinycld/tests/scripts/scaffold-forms-host-stub.ts`) makes them for a test package. No file name is in the source only. The check does not find an edit in place of an applied migration.
+- **Freshness:** the database is newer than the source by 2 migrations. `_migrations` has 288 rows: 8 are PocketBase system migrations in Go, and 280 are JS migrations. The migration directories (`*/pb-migrations/` and `tinycld/core/server/pb_migrations/`) have 278 files. The 2 extra names are `2090000100_forms_stub_widgets.js` and `2090000200_forms_stub_orders.js`. A test script (`tinycld/tests/scripts/scaffold-forms-host-stub.ts`) makes them for a test package. No file name is in the source only. The count of files, the source-only check and the commits come from the shell commands at the top of `schema-inventory.sql`. The check does not find an edit in place of an applied migration.
 
 ## Summary
 
-| Type | All collections | Not system |
-|---|---|---|
-| auth | 2 | 1 |
-| base | 171 | 167 |
-| view | 12 | 12 |
+Query: `@all_types`, `@owner_totals`, `@field_types` in `schema-inventory.sql`.
+
+| Type | All collections | Not system | Product |
+|---|---|---|---|
+| auth | 2 | 1 | 1 |
+| base | 171 | 167 | 164 |
+| view | 12 | 12 | 12 |
+
+"Product" does not include the 3 collections of the test package `forms-stub`. All totals below are product totals.
 
 | Owner | Collections | base | auth | view | Fields | Indexes | Unique indexes |
 |---|---|---|---|---|---|---|---|
@@ -25,28 +31,28 @@ This document shows how much schema conversion each package and each core area h
 | drive | 5 | 5 | 0 | 0 | 60 | 19 | 5 |
 | mail | 12 | 12 | 0 | 0 | 141 | 28 | 12 |
 | text | 1 | 1 | 0 | 0 | 15 | 5 | 0 |
-| forms-stub (test) | 3 | 3 | 0 | 0 | 24 | 0 | 0 |
-| **Total** | 180 | 167 | 1 | 12 | 2331 | 530 | 110 |
+| forms-stub (test) (not converted) | 3 | 3 | 0 | 0 | 24 | 0 | 0 |
+| **Total (product)** | 177 | 164 | 1 | 12 | 2307 | 530 | 110 |
 
 `google-takeout-import` has no collections. The index counts do not include the full-text search tables, which are not in `_collections`.
 
 Fields by type and owner:
 
-| Type | core | boards | books | calc | calendar | contacts | drive | mail | text | forms-stub (test) | Total |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| autodate | 71 | 32 | 151 | 2 | 8 | 2 | 10 | 22 | 2 | 6 | 306 |
-| bool | 24 | 11 | 41 | 0 | 2 | 1 | 3 | 16 | 0 | 0 | 98 |
-| date | 15 | 13 | 32 | 1 | 4 | 1 | 4 | 5 | 2 | 1 | 78 |
-| editor | 1 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 2 |
-| email | 2 | 0 | 9 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 12 |
-| file | 3 | 1 | 4 | 0 | 0 | 0 | 4 | 4 | 0 | 0 | 16 |
-| json | 31 | 1 | 28 | 0 | 1 | 0 | 2 | 10 | 0 | 2 | 75 |
-| number | 20 | 34 | 248 | 2 | 1 | 0 | 5 | 15 | 0 | 5 | 330 |
-| password | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| relation | 40 | 52 | 307 | 3 | 5 | 1 | 14 | 28 | 3 | 3 | 456 |
-| select | 22 | 14 | 77 | 0 | 3 | 0 | 4 | 7 | 0 | 0 | 127 |
-| text | 181 | 53 | 502 | 4 | 15 | 7 | 14 | 34 | 8 | 7 | 825 |
-| url | 1 | 1 | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 5 |
+| Type | core | boards | books | calc | calendar | contacts | drive | mail | text | Total |
+|---|---|---|---|---|---|---|---|---|---|---|
+| autodate | 71 | 32 | 151 | 2 | 8 | 2 | 10 | 22 | 2 | 300 |
+| bool | 24 | 11 | 41 | 0 | 2 | 1 | 3 | 16 | 0 | 98 |
+| date | 15 | 13 | 32 | 1 | 4 | 1 | 4 | 5 | 2 | 77 |
+| editor | 1 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 2 |
+| email | 2 | 0 | 9 | 0 | 0 | 1 | 0 | 0 | 0 | 12 |
+| file | 3 | 1 | 4 | 0 | 0 | 0 | 4 | 4 | 0 | 16 |
+| json | 31 | 1 | 28 | 0 | 1 | 0 | 2 | 10 | 0 | 73 |
+| number | 20 | 34 | 248 | 2 | 1 | 0 | 5 | 15 | 0 | 325 |
+| password | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| relation | 40 | 52 | 307 | 3 | 5 | 1 | 14 | 28 | 3 | 453 |
+| select | 22 | 14 | 77 | 0 | 3 | 0 | 4 | 7 | 0 | 127 |
+| text | 181 | 53 | 502 | 4 | 15 | 7 | 14 | 34 | 8 | 818 |
+| url | 1 | 1 | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 5 |
 
 Owner rules and exceptions:
 
@@ -54,21 +60,27 @@ Owner rules and exceptions:
 - `contacts` is owned by the `contacts` package. Its name is the slug.
 - `comment_mentions` is core, but a package migration made it first (`drive/pb-migrations/1781000000_create_comment_mentions.js`). Core makes it if it is absent (`1985000003_create_comment_mentions_if_absent.js`).
 - `users` is core. PocketBase makes it; core migrations add fields.
-- `forms_stub_widgets`, `forms_stub_orders` and `forms_stub_order_lines` belong to the test package `forms-stub`. They are not core and not part of the product. v1 needs them only if the core forms tests keep a test package.
+- `forms_stub_widgets`, `forms_stub_orders` and `forms_stub_order_lines` belong to the test package `forms-stub`. They are not core and not part of the product. They are not converted: the totals do not include them. v1 needs a test package only if the core forms tests keep one.
 
 ## System collections
 
+Query: `@system_collections` in `schema-inventory.sql`.
+
 5 collections are PocketBase system collections. They are not in `## Collections`. Replacements:
+
+The Ferrobase tables are in `crates/ferrobase-auth/src/schema.rs` at commit `9d72e487`.
 
 | Collection | In Ferrobase |
 |---|---|
-| `_authOrigins` | see core-go-triage.md |
-| `_externalAuths` | see core-go-triage.md |
+| `_authOrigins` | not decided |
+| `_externalAuths` | Ferrobase auth owns the provider links (`_oauth_identities`) |
 | `_mfas` | Ferrobase second factor (core-go-triage.md, `mfa`) |
-| `_otps` | see core-go-triage.md |
+| `_otps` | Ferrobase auth owns the email codes (`_otp`) |
 | `_superusers` | the `superuser` field of Ferrobase `users` (design section 6) |
 
 ## Collections
+
+Query: `@collections` in `schema-inventory.sql`.
 
 How to read the last column:
 
@@ -257,29 +269,31 @@ How to read the last column:
 | `mail_thread_state` | mail | base | 12 | - |
 | `mail_threads` | mail | base | 12 | number: message_count (check) |
 | `text_comments` | text | base | 15 | - |
-| `forms_stub_order_lines` | forms-stub (test) | base | 9 | number: position (check), qty (check), rate (check), amount (check) |
-| `forms_stub_orders` | forms-stub (test) | base | 7 | number: subtotal (check) |
-| `forms_stub_widgets` | forms-stub (test) | base | 8 | - |
+| `forms_stub_order_lines` | forms-stub (test) | base | 9 | not converted |
+| `forms_stub_orders` | forms-stub (test) | base | 7 | not converted |
+| `forms_stub_widgets` | forms-stub (test) | base | 8 | not converted |
 
 The core area of each core collection is in `## Core collections by area`.
 
 ## Recipe demand
 
+Query: `@recipes` in `schema-inventory.sql`.
+
 The recipes are the headings of `CONVERSION.md`. A "place" is one item that the unit column names.
 
-| Recipe | Unit | core | boards | books | calc | calendar | contacts | drive | mail | text | forms-stub (test) | Total |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| PocketBase rule to rule expression | rule strings | 138 | 85 | 341 | 5 | 17 | 5 | 25 | 43 | 5 | 15 | 679 |
-| View collection | view collections | 0 | 0 | 12 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 12 |
-| Multi-value field | fields | 0 | 2 | 3 | 0 | 0 | 0 | 1 | 4 | 0 | 0 | 10 |
-| File field | fields | 3 | 1 | 4 | 0 | 0 | 0 | 4 | 4 | 0 | 0 | 16 |
-| Date and number fields | date fields | 15 | 13 | 32 | 1 | 4 | 1 | 4 | 5 | 2 | 1 | 78 |
-| Date and number fields | autodate fields | 71 | 32 | 148 | 2 | 8 | 2 | 10 | 22 | 2 | 6 | 303 |
-| Date and number fields | number fields | 20 | 34 | 225 | 2 | 1 | 0 | 5 | 15 | 0 | 5 | 307 |
-| Date and number fields | date, autodate, number fields in views | 0 | 0 | 26 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 26 |
-| Ids | id fields (tables) | 43 | 19 | 79 | 1 | 4 | 1 | 5 | 12 | 1 | 3 | 168 |
-| Ids | relation fields (tables) | 40 | 52 | 286 | 3 | 5 | 1 | 14 | 28 | 3 | 3 | 435 |
-| Ids | id and relation fields in views | 0 | 0 | 33 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 33 |
+| Recipe | Unit | core | boards | books | calc | calendar | contacts | drive | mail | text | Total |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| PocketBase rule to rule expression | rule strings | 138 | 85 | 341 | 5 | 17 | 5 | 25 | 43 | 5 | 664 |
+| View collection | view collections | 0 | 0 | 12 | 0 | 0 | 0 | 0 | 0 | 0 | 12 |
+| Multi-value field | fields | 0 | 2 | 3 | 0 | 0 | 0 | 1 | 4 | 0 | 10 |
+| File field | fields | 3 | 1 | 4 | 0 | 0 | 0 | 4 | 4 | 0 | 16 |
+| Date and number fields | date fields | 15 | 13 | 32 | 1 | 4 | 1 | 4 | 5 | 2 | 77 |
+| Date and number fields | autodate fields | 71 | 32 | 148 | 2 | 8 | 2 | 10 | 22 | 2 | 297 |
+| Date and number fields | number fields | 20 | 34 | 225 | 2 | 1 | 0 | 5 | 15 | 0 | 302 |
+| Date and number fields | date, autodate, number fields in views | 0 | 0 | 26 | 0 | 0 | 0 | 0 | 0 | 0 | 26 |
+| Ids | id fields (tables) | 43 | 19 | 79 | 1 | 4 | 1 | 5 | 12 | 1 | 165 |
+| Ids | relation fields (tables) | 40 | 52 | 286 | 3 | 5 | 1 | 14 | 28 | 3 | 432 |
+| Ids | id and relation fields in views | 0 | 0 | 33 | 0 | 0 | 0 | 0 | 0 | 0 | 33 |
 
 The schema cannot show the demand for these recipes, so they are not counted: "pbtsdb query to the Ferrobase adapter", "Mutation", "Go hook to TS hook", "Go route to route or RPC", "Cron to job", "Registry registration", "Seed", "e2e helper".
 
@@ -290,6 +304,8 @@ Notes:
 - "Ids" also applies to ids inside `json` and `text` fields. The schema does not show them.
 
 ### Rule strings
+
+Query: `@rules`, `@long_rules` in `schema-inventory.sql`.
 
 | Owner | Rules | Public (empty) | Longer than 200 characters | Longest |
 |---|---|---|---|---|
@@ -302,7 +318,8 @@ Notes:
 | drive | 25 | 0 | 6 | 608 |
 | mail | 43 | 0 | 2 | 484 |
 | text | 5 | 0 | 3 | 388 |
-| forms-stub (test) | 15 | 0 | 0 | 22 |
+| forms-stub (test) | not converted | not converted | not converted | not converted |
+| **Total (product)** | 664 | 2 | 444 | 1753 |
 
 Collections with a rule longer than 200 characters (number of such rules, longest):
 
@@ -315,6 +332,8 @@ Collections with a rule longer than 200 characters (number of such rules, longes
 - **text:** `text_comments` (3, 388)
 
 ### Multi-value fields
+
+Query: `@multi_fields` in `schema-inventory.sql`.
 
 | Owner | Field | Type | maxSelect |
 |---|---|---|---|
@@ -330,6 +349,8 @@ Collections with a rule longer than 200 characters (number of such rules, longes
 | mail | `mail_messages.attachments` | file | 20 |
 
 ### File fields
+
+Query: `@file_fields` in `schema-inventory.sql`.
 
 | Owner | Field | Values |
 |---|---|---|
@@ -354,6 +375,8 @@ Ferrobase `file` holds one file. The two `mail_messages` fields with many files 
 
 ### View collections
 
+Query: `@views` in `schema-inventory.sql`.
+
 12 view collections. Ferrobase has no view collections.
 
 | Owner | View | SQL length (characters) |
@@ -373,53 +396,68 @@ Ferrobase `file` holds one file. The two `mail_messages` fields with many files 
 
 ## Core collections by area
 
+Query: `@core_areas`, `@core_gone` in `schema-inventory.sql`.
+
 43 core collections. The area is a proposal and uses the area names of `core-import-map.md` and `core-go-triage.md`. Where Ferrobase supplies the function, the area is the one that keeps the screens or the calls, and the table of that collection can go away. The `Triage` column names the module row of `core-go-triage.md`, or the screens that use the collection when no module row applies.
 
-| Area | Collection | v1 name | Triage |
-|---|---|---|---|
-| `automation` | `automation_catalog` | `core_automation_catalog` | `automation`, TS |
-| `automation` | `classifications` | `core_classifications` | `classifier`, TS |
-| `automation` | `classifier_labels` | `core_classifier_labels` | `classifier`, TS |
-| `automation` | `classifier_usage` | `core_classifier_usage` | `classifier`, TS |
-| `automation` | `rule_runs` | `core_rule_runs` | `automation`, TS |
-| `automation` | `rules` | `core_rules` | `automation`, TS |
-| `editor` | `realtime_doc_checkpoints` | `core_realtime_doc_checkpoints` | Ferrobase Yjs (`realtime`, removed) |
-| `forms` | `form_publications` | `core_form_publications` | `webforms`, TS |
-| `forms` | `form_submission_files` | `core_form_submission_files` | `webforms`, TS |
-| `forms` | `form_submissions` | `core_form_submissions` | `webforms`, TS |
-| `forms` | `forms` | `core_forms` | `forms`, TS |
-| `lib` | `webhook_deliveries` | `core_webhook_deliveries` | `webhookin`, TS |
-| `notify` | `comment_mentions` | `core_comment_mentions` | mentions are part of `notify`, TS |
-| `notify` | `notifications` | `core_notifications` | `notify`, TS |
-| `notify` | `push_subscriptions` | `core_push_subscriptions` | `push`, Ferrobase addition |
-| `org` | `app_passwords` | `core_app_passwords` | Ferrobase app passwords (`authfactor`, removed) |
-| `org` | `audit_logs` | `core_audit_logs` | `audit`, TS |
-| `org` | `autoupgrade_state` | `core_autoupgrade_state` | `autoupgrade`, Ferrobase addition; the choice screen stays |
-| `org` | `demo_leads` | `core_demo_leads` | demo start (`coreserver`), TS |
-| `org` | `group_members` | `core_group_members` | Ferrobase `group_members` (`groups`, removed) |
-| `org` | `groups` | `core_groups` | Ferrobase `user_groups` (`groups`, removed) |
-| `org` | `invite_tokens` | `core_invite_tokens` | Ferrobase invites (`coreserver`, removed) |
-| `org` | `label_assignments` | `core_label_assignments` | see core-import-map.md (label components) |
-| `org` | `labels` | `core_labels` | see core-import-map.md (label components) |
-| `org` | `mfa_totp` | `core_mfa_totp` | Ferrobase TOTP (`mfa`, removed) |
-| `org` | `oauth_clients` | `core_oauth_clients` | `oauth`, Ferrobase addition |
-| `org` | `oauth_grants` | `core_oauth_grants` | `oauth`, Ferrobase addition |
-| `org` | `org_branding` | `core_org_branding` | `branding`, TS |
-| `org` | `org_pkg_access` | `core_org_pkg_access` | `pkgaccess`, TS |
-| `org` | `passkeys` | `core_passkeys` | `passkey`, Ferrobase addition |
-| `org` | `pkg_terms` | `core_pkg_terms` | `pkgterms`, TS |
-| `org` | `pkg_terms_decisions` | `core_pkg_terms_decisions` | `pkgterms`, TS |
-| `org` | `users` | `core_users` | Ferrobase `users` with extra fields (design section 6) |
-| `reports` | `report_shares` | `core_report_shares` | `reports`, TS |
-| `reports` | `reports` | `core_reports` | `reports`, TS |
-| `shell` | `backups` | `core_backups` | Ferrobase backups (`backup`, removed) |
-| `shell` | `pkg_bad_bundle` | `core_pkg_bad_bundle` | Ferrobase package operations (`pkgbuild`, `installjob`, removed) |
-| `shell` | `pkg_build` | `core_pkg_build` | Ferrobase package operations (`pkgbuild`, removed) |
-| `shell` | `pkg_install_log` | `core_pkg_install_log` | Ferrobase package operations (`installjob`, removed) |
-| `shell` | `pkg_registry` | `core_pkg_registry` | Ferrobase package operations (`coreserver`, removed) |
-| `shell` | `settings` | `core_settings` | settings screens |
-| `shell` | `system_settings` | `core_system_settings` | Ferrobase settings (`syscfg`, removed) |
-| `shell` | `user_preferences` | `core_user_preferences` | settings screens |
+| Area | Collection | v1 name | Table goes away | Triage |
+|---|---|---|---|---|
+| `automation` | `automation_catalog` | `core_automation_catalog` | no | `automation`, TS |
+| `automation` | `classifications` | `core_classifications` | no | `classifier`, TS |
+| `automation` | `classifier_labels` | `core_classifier_labels` | no | `classifier`, TS |
+| `automation` | `classifier_usage` | `core_classifier_usage` | no | `classifier`, TS |
+| `automation` | `rule_runs` | `core_rule_runs` | no | `automation`, TS |
+| `automation` | `rules` | `core_rules` | no | `automation`, TS |
+| `editor` | `realtime_doc_checkpoints` | `core_realtime_doc_checkpoints` | yes | Ferrobase Yjs (`realtime`): planned (sync 2d-3), not built |
+| `forms` | `form_publications` | `core_form_publications` | no | `webforms`, TS |
+| `forms` | `form_submission_files` | `core_form_submission_files` | no | `webforms`, TS |
+| `forms` | `form_submissions` | `core_form_submissions` | no | `webforms`, TS |
+| `forms` | `forms` | `core_forms` | no | `forms`, TS |
+| `lib` | `webhook_deliveries` | `core_webhook_deliveries` | no | `webhookin`, TS |
+| `notify` | `comment_mentions` | `core_comment_mentions` | no | mentions are part of `notify`, TS |
+| `notify` | `notifications` | `core_notifications` | no | `notify`, TS |
+| `notify` | `push_subscriptions` | `core_push_subscriptions` | open | `push`, Ferrobase addition |
+| `org` | `app_passwords` | `core_app_passwords` | yes | Ferrobase app passwords (`authfactor`, removed) |
+| `org` | `audit_logs` | `core_audit_logs` | no | `audit`, TS |
+| `org` | `autoupgrade_state` | `core_autoupgrade_state` | open | `autoupgrade`, Ferrobase addition; the choice screen stays |
+| `org` | `demo_leads` | `core_demo_leads` | no | demo start (`coreserver`), TS |
+| `org` | `group_members` | `core_group_members` | yes | Ferrobase `group_members` (`groups`, removed) |
+| `org` | `groups` | `core_groups` | yes | Ferrobase `user_groups` (`groups`, removed) |
+| `org` | `invite_tokens` | `core_invite_tokens` | yes | Ferrobase invites (`coreserver`, removed) |
+| `org` | `label_assignments` | `core_label_assignments` | no | `pb_migrations`, TinyCld table, TS |
+| `org` | `labels` | `core_labels` | no | `pb_migrations`, TinyCld table, TS |
+| `org` | `mfa_totp` | `core_mfa_totp` | yes | Ferrobase TOTP (`mfa`, removed) |
+| `org` | `oauth_clients` | `core_oauth_clients` | open | `oauth`, Ferrobase addition |
+| `org` | `oauth_grants` | `core_oauth_grants` | open | `oauth`, Ferrobase addition |
+| `org` | `org_branding` | `core_org_branding` | no | `branding`, TS |
+| `org` | `org_pkg_access` | `core_org_pkg_access` | no | `pkgaccess`, TS |
+| `org` | `passkeys` | `core_passkeys` | open | `passkey`, Ferrobase addition |
+| `org` | `pkg_terms` | `core_pkg_terms` | no | `pkgterms`, TS |
+| `org` | `pkg_terms_decisions` | `core_pkg_terms_decisions` | no | `pkgterms`, TS |
+| `org` | `users` | `core_users` | open | Ferrobase `users` with extra fields (design section 6) |
+| `reports` | `report_shares` | `core_report_shares` | no | `reports`, TS |
+| `reports` | `reports` | `core_reports` | no | `reports`, TS |
+| `shell` | `backups` | `core_backups` | yes | Ferrobase backups (`backup`, removed) |
+| `shell` | `pkg_bad_bundle` | `core_pkg_bad_bundle` | yes | Ferrobase package operations (`pkgbuild`, `installjob`, removed) |
+| `shell` | `pkg_build` | `core_pkg_build` | yes | Ferrobase package operations (`pkgbuild`, removed) |
+| `shell` | `pkg_install_log` | `core_pkg_install_log` | yes | Ferrobase package operations (`installjob`, removed) |
+| `shell` | `pkg_registry` | `core_pkg_registry` | yes | Ferrobase package operations (`coreserver`, removed) |
+| `shell` | `settings` | `core_settings` | no | `pb_migrations`, TinyCld table, TS; settings screens |
+| `shell` | `system_settings` | `core_system_settings` | yes | Ferrobase settings (`syscfg`, removed) |
+| `shell` | `user_preferences` | `core_user_preferences` | no | `pb_migrations`, TinyCld table, TS; settings screens |
+
+"Table goes away":
+
+- `yes`: the Go module is `removed` and Ferrobase keeps the data itself. Do not assign the collection to a lane.
+- `no`: the module is `ts`, or the table is a TinyCld table (`pb_migrations`, `coreserver` files that become TS).
+- `open`: not clear. The module is a Ferrobase addition that is not designed here, or the table is `users`, whose extra fields and rules need work.
+
+| Table goes away | Collections |
+|---|---|
+| yes | 12 |
+| no | 25 |
+| open | 6 |
+| **Total** | 43 |
 
 Open points:
 

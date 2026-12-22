@@ -4,6 +4,21 @@
 -- Each "-- @name" line marks one query. The comment under it names the section
 -- of the document that uses the result. The setup part makes temporary views only.
 
+--
+-- Shell commands. Some values in the document do not come from the database.
+-- Run these commands with bash from the workspace root of the checkout on `main`.
+--
+-- Count of migration files (header, "Freshness"):
+--   ls */pb-migrations/*.js tinycld/core/server/pb_migrations/*.js | wc -l
+-- Names in the source only (expected: none):
+--   comm -13 <(sqlite3 -readonly tinycld/server/pb_data/data.db "select file from _migrations where file like '%.js'" | sort) \
+--            <(ls */pb-migrations/*.js tinycld/core/server/pb_migrations/*.js | xargs -n1 basename | sort)
+-- Names in the database only (expected: the two test files):
+--   comm -23 <(sqlite3 -readonly tinycld/server/pb_data/data.db "select file from _migrations where file like '%.js'" | sort) \
+--            <(ls */pb-migrations/*.js tinycld/core/server/pb_migrations/*.js | xargs -n1 basename | sort)
+-- Commits of the checkouts (header):
+--   for m in tinycld books mail drive boards text calc calendar contacts; do echo "$m $(git -C $m rev-parse --short HEAD)"; done
+
 -- @setup
 CREATE TEMP VIEW coll AS
 SELECT id, name, type, fields, indexes, listRule, viewRule, createRule, updateRule, deleteRule, options,
@@ -37,51 +52,51 @@ UNION ALL SELECT owner, name, 'create', createRule FROM coll WHERE createRule IS
 UNION ALL SELECT owner, name, 'update', updateRule FROM coll WHERE updateRule IS NOT NULL
 UNION ALL SELECT owner, name, 'delete', deleteRule FROM coll WHERE deleteRule IS NOT NULL;
 
-CREATE TEMP VIEW area (collection, area, triage) AS
+CREATE TEMP VIEW area (collection, area, gone, triage) AS
 VALUES
-    ('app_passwords', 'org', 'Ferrobase app passwords (`authfactor`, removed)'),
-    ('audit_logs', 'org', '`audit`, TS'),
-    ('automation_catalog', 'automation', '`automation`, TS'),
-    ('autoupgrade_state', 'org', '`autoupgrade`, Ferrobase addition; the choice screen stays'),
-    ('backups', 'shell', 'Ferrobase backups (`backup`, removed)'),
-    ('classifications', 'automation', '`classifier`, TS'),
-    ('classifier_labels', 'automation', '`classifier`, TS'),
-    ('classifier_usage', 'automation', '`classifier`, TS'),
-    ('comment_mentions', 'notify', 'mentions are part of `notify`, TS'),
-    ('demo_leads', 'org', 'demo start (`coreserver`), TS'),
-    ('form_publications', 'forms', '`webforms`, TS'),
-    ('form_submission_files', 'forms', '`webforms`, TS'),
-    ('form_submissions', 'forms', '`webforms`, TS'),
-    ('forms', 'forms', '`forms`, TS'),
-    ('group_members', 'org', 'Ferrobase `group_members` (`groups`, removed)'),
-    ('groups', 'org', 'Ferrobase `user_groups` (`groups`, removed)'),
-    ('invite_tokens', 'org', 'Ferrobase invites (`coreserver`, removed)'),
-    ('label_assignments', 'org', 'see core-import-map.md (label components)'),
-    ('labels', 'org', 'see core-import-map.md (label components)'),
-    ('mfa_totp', 'org', 'Ferrobase TOTP (`mfa`, removed)'),
-    ('notifications', 'notify', '`notify`, TS'),
-    ('oauth_clients', 'org', '`oauth`, Ferrobase addition'),
-    ('oauth_grants', 'org', '`oauth`, Ferrobase addition'),
-    ('org_branding', 'org', '`branding`, TS'),
-    ('org_pkg_access', 'org', '`pkgaccess`, TS'),
-    ('passkeys', 'org', '`passkey`, Ferrobase addition'),
-    ('pkg_bad_bundle', 'shell', 'Ferrobase package operations (`pkgbuild`, `installjob`, removed)'),
-    ('pkg_build', 'shell', 'Ferrobase package operations (`pkgbuild`, removed)'),
-    ('pkg_install_log', 'shell', 'Ferrobase package operations (`installjob`, removed)'),
-    ('pkg_registry', 'shell', 'Ferrobase package operations (`coreserver`, removed)'),
-    ('pkg_terms', 'org', '`pkgterms`, TS'),
-    ('pkg_terms_decisions', 'org', '`pkgterms`, TS'),
-    ('push_subscriptions', 'notify', '`push`, Ferrobase addition'),
-    ('realtime_doc_checkpoints', 'editor', 'Ferrobase Yjs (`realtime`, removed)'),
-    ('report_shares', 'reports', '`reports`, TS'),
-    ('reports', 'reports', '`reports`, TS'),
-    ('rule_runs', 'automation', '`automation`, TS'),
-    ('rules', 'automation', '`automation`, TS'),
-    ('settings', 'shell', 'settings screens'),
-    ('system_settings', 'shell', 'Ferrobase settings (`syscfg`, removed)'),
-    ('user_preferences', 'shell', 'settings screens'),
-    ('users', 'org', 'Ferrobase `users` with extra fields (design section 6)'),
-    ('webhook_deliveries', 'lib', '`webhookin`, TS');
+    ('app_passwords', 'org', 'yes', 'Ferrobase app passwords (`authfactor`, removed)'),
+    ('audit_logs', 'org', 'no', '`audit`, TS'),
+    ('automation_catalog', 'automation', 'no', '`automation`, TS'),
+    ('autoupgrade_state', 'org', 'open', '`autoupgrade`, Ferrobase addition; the choice screen stays'),
+    ('backups', 'shell', 'yes', 'Ferrobase backups (`backup`, removed)'),
+    ('classifications', 'automation', 'no', '`classifier`, TS'),
+    ('classifier_labels', 'automation', 'no', '`classifier`, TS'),
+    ('classifier_usage', 'automation', 'no', '`classifier`, TS'),
+    ('comment_mentions', 'notify', 'no', 'mentions are part of `notify`, TS'),
+    ('demo_leads', 'org', 'no', 'demo start (`coreserver`), TS'),
+    ('form_publications', 'forms', 'no', '`webforms`, TS'),
+    ('form_submission_files', 'forms', 'no', '`webforms`, TS'),
+    ('form_submissions', 'forms', 'no', '`webforms`, TS'),
+    ('forms', 'forms', 'no', '`forms`, TS'),
+    ('group_members', 'org', 'yes', 'Ferrobase `group_members` (`groups`, removed)'),
+    ('groups', 'org', 'yes', 'Ferrobase `user_groups` (`groups`, removed)'),
+    ('invite_tokens', 'org', 'yes', 'Ferrobase invites (`coreserver`, removed)'),
+    ('label_assignments', 'org', 'no', '`pb_migrations`, TinyCld table, TS'),
+    ('labels', 'org', 'no', '`pb_migrations`, TinyCld table, TS'),
+    ('mfa_totp', 'org', 'yes', 'Ferrobase TOTP (`mfa`, removed)'),
+    ('notifications', 'notify', 'no', '`notify`, TS'),
+    ('oauth_clients', 'org', 'open', '`oauth`, Ferrobase addition'),
+    ('oauth_grants', 'org', 'open', '`oauth`, Ferrobase addition'),
+    ('org_branding', 'org', 'no', '`branding`, TS'),
+    ('org_pkg_access', 'org', 'no', '`pkgaccess`, TS'),
+    ('passkeys', 'org', 'open', '`passkey`, Ferrobase addition'),
+    ('pkg_bad_bundle', 'shell', 'yes', 'Ferrobase package operations (`pkgbuild`, `installjob`, removed)'),
+    ('pkg_build', 'shell', 'yes', 'Ferrobase package operations (`pkgbuild`, removed)'),
+    ('pkg_install_log', 'shell', 'yes', 'Ferrobase package operations (`installjob`, removed)'),
+    ('pkg_registry', 'shell', 'yes', 'Ferrobase package operations (`coreserver`, removed)'),
+    ('pkg_terms', 'org', 'no', '`pkgterms`, TS'),
+    ('pkg_terms_decisions', 'org', 'no', '`pkgterms`, TS'),
+    ('push_subscriptions', 'notify', 'open', '`push`, Ferrobase addition'),
+    ('realtime_doc_checkpoints', 'editor', 'yes', 'Ferrobase Yjs (`realtime`): planned (sync 2d-3), not built'),
+    ('report_shares', 'reports', 'no', '`reports`, TS'),
+    ('reports', 'reports', 'no', '`reports`, TS'),
+    ('rule_runs', 'automation', 'no', '`automation`, TS'),
+    ('rules', 'automation', 'no', '`automation`, TS'),
+    ('settings', 'shell', 'no', '`pb_migrations`, TinyCld table, TS; settings screens'),
+    ('system_settings', 'shell', 'yes', 'Ferrobase settings (`syscfg`, removed)'),
+    ('user_preferences', 'shell', 'no', '`pb_migrations`, TinyCld table, TS; settings screens'),
+    ('users', 'org', 'open', 'Ferrobase `users` with extra fields (design section 6)'),
+    ('webhook_deliveries', 'lib', 'no', '`webhookin`, TS');
 
 -- @migrations
 -- Header: freshness check (compare with the migration files, see the document).
@@ -97,7 +112,9 @@ SELECT name FROM _collections WHERE system = 1 ORDER BY name;
 
 -- @all_types
 -- Section "Summary".
-SELECT type, count(*) AS all_collections, sum(system = 0) AS not_system FROM _collections GROUP BY type ORDER BY type;
+SELECT type, count(*) AS all_collections, sum(system = 0) AS not_system,
+       sum(system = 0 AND name NOT GLOB 'forms_stub_*') AS product
+FROM _collections GROUP BY type ORDER BY type;
 
 -- @owner_totals
 -- Section "Summary".
@@ -113,7 +130,7 @@ FROM coll c GROUP BY c.owner ORDER BY c.owner;
 
 -- @field_types
 -- Section "Summary": field counts by type and owner.
-SELECT ftype AS type, owner, count(*) AS n FROM field GROUP BY ftype, owner ORDER BY ftype, owner;
+SELECT ftype AS type, owner, count(*) AS n FROM field WHERE owner != 'forms-stub (test)' GROUP BY ftype, owner ORDER BY ftype, owner;
 
 -- @collections
 -- Section "Collections".
@@ -154,20 +171,26 @@ FROM rule WHERE length(text) > 200 GROUP BY owner, name ORDER BY owner, name;
 
 -- @recipes
 -- Section "Recipe demand": places by owner.
-SELECT 'PocketBase rule to rule expression' AS recipe, 'rule strings' AS unit, owner, count(*) AS n FROM rule GROUP BY owner
-UNION ALL SELECT 'View collection', 'view collections', owner, count(*) FROM coll WHERE type = 'view' GROUP BY owner
-UNION ALL SELECT 'Multi-value field', 'fields', owner, count(*) FROM field WHERE max_select > 1 GROUP BY owner
-UNION ALL SELECT 'File field', 'fields', owner, count(*) FROM field WHERE ftype = 'file' GROUP BY owner
-UNION ALL SELECT 'Date and number fields', 'date fields', owner, count(*) FROM field WHERE ftype = 'date' AND ctype != 'view' GROUP BY owner
-UNION ALL SELECT 'Date and number fields', 'autodate fields', owner, count(*) FROM field WHERE ftype = 'autodate' AND ctype != 'view' GROUP BY owner
-UNION ALL SELECT 'Date and number fields', 'number fields', owner, count(*) FROM field WHERE ftype = 'number' AND ctype != 'view' GROUP BY owner
-UNION ALL SELECT 'Date and number fields', 'date, autodate, number fields in views', owner, count(*) FROM field WHERE ftype IN ('date', 'autodate', 'number') AND ctype = 'view' GROUP BY owner
-UNION ALL SELECT 'Ids', 'id fields (tables)', owner, count(*) FROM field WHERE field = 'id' AND ctype != 'view' GROUP BY owner
-UNION ALL SELECT 'Ids', 'relation fields (tables)', owner, count(*) FROM field WHERE ftype = 'relation' AND ctype != 'view' GROUP BY owner
-UNION ALL SELECT 'Ids', 'id and relation fields in views', owner, count(*) FROM field WHERE (field = 'id' OR ftype = 'relation') AND ctype = 'view' GROUP BY owner;
+SELECT 'PocketBase rule to rule expression' AS recipe, 'rule strings' AS unit, owner, count(*) AS n FROM rule WHERE owner != 'forms-stub (test)' GROUP BY owner
+UNION ALL SELECT 'View collection', 'view collections', owner, count(*) FROM coll WHERE owner != 'forms-stub (test)' AND type = 'view' GROUP BY owner
+UNION ALL SELECT 'Multi-value field', 'fields', owner, count(*) FROM field WHERE owner != 'forms-stub (test)' AND max_select > 1 GROUP BY owner
+UNION ALL SELECT 'File field', 'fields', owner, count(*) FROM field WHERE owner != 'forms-stub (test)' AND ftype = 'file' GROUP BY owner
+UNION ALL SELECT 'Date and number fields', 'date fields', owner, count(*) FROM field WHERE owner != 'forms-stub (test)' AND ftype = 'date' AND ctype != 'view' GROUP BY owner
+UNION ALL SELECT 'Date and number fields', 'autodate fields', owner, count(*) FROM field WHERE owner != 'forms-stub (test)' AND ftype = 'autodate' AND ctype != 'view' GROUP BY owner
+UNION ALL SELECT 'Date and number fields', 'number fields', owner, count(*) FROM field WHERE owner != 'forms-stub (test)' AND ftype = 'number' AND ctype != 'view' GROUP BY owner
+UNION ALL SELECT 'Date and number fields', 'date, autodate, number fields in views', owner, count(*) FROM field WHERE owner != 'forms-stub (test)' AND ftype IN ('date', 'autodate', 'number') AND ctype = 'view' GROUP BY owner
+UNION ALL SELECT 'Ids', 'id fields (tables)', owner, count(*) FROM field WHERE owner != 'forms-stub (test)' AND field = 'id' AND ctype != 'view' GROUP BY owner
+UNION ALL SELECT 'Ids', 'relation fields (tables)', owner, count(*) FROM field WHERE owner != 'forms-stub (test)' AND ftype = 'relation' AND ctype != 'view' GROUP BY owner
+UNION ALL SELECT 'Ids', 'id and relation fields in views', owner, count(*) FROM field WHERE owner != 'forms-stub (test)' AND (field = 'id' OR ftype = 'relation') AND ctype = 'view' GROUP BY owner;
 
 -- @core_areas
 -- Section "Core collections by area". An empty area shows that the mapping is not complete.
-SELECT a.area, c.name AS collection, 'core_' || c.name AS v1_name, a.triage
+SELECT a.area, c.name AS collection, 'core_' || c.name AS v1_name, a.gone AS table_goes_away, a.triage
 FROM coll c LEFT JOIN area a ON a.collection = c.name
 WHERE c.owner = 'core' ORDER BY a.area, c.name;
+
+-- @core_gone
+-- Section "Core collections by area": the three counts.
+SELECT a.gone AS table_goes_away, count(*) AS n
+FROM coll c JOIN area a ON a.collection = c.name
+WHERE c.owner = 'core' GROUP BY a.gone ORDER BY a.gone;
