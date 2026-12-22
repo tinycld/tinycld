@@ -5,9 +5,11 @@ import { resolve } from 'node:path'
 // The app needs vite.config.ts for the native projects, so this one warning is expected in each build
 const EXPECTED = 'vite_config_ignored'
 
-export function buildApp(appDir) {
+export function buildApp(appDir, { sourceMaps } = {}) {
     const binary = resolve(appDir, '../ferrobase/ferrobase')
-    const result = spawnSync(binary, ['build', '--app', '.', '--out', '../build', '--json'], {
+    const maps = sourceMaps === undefined ? [] : ['--source-maps', sourceMaps]
+    const args = ['build', '--app', '.', '--out', '../build', '--json', ...maps]
+    const result = spawnSync(binary, args, {
         cwd: appDir,
         // The progress lines of the build are not warnings, and each line that is left is a failure
         env: { ...process.env, RUST_LOG: 'warn' },
