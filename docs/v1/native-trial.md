@@ -57,32 +57,44 @@ The run in a release bundle used the debug binary with the output of `build-nati
 
 - **Date:** 2026-12-22. **Ferrobase commit:** `4f345674`.
 - **iOS:** simulator iPhone 17. **Android:** emulator with API 37, arm64, 16 KB pages.
-- A script pressed and typed in the debug binary. Two `ferrobase serve` processes on two ports were the servers. The bundle was the one of `ferrobase dev`, and for a part of the steps the one of `build-native --plain-js`.
+- A script pressed and typed in the debug binary. Two `ferrobase serve` processes on two ports were the servers.
+- **Bundle column:** "dev" is the bundle of `ferrobase dev`. "plain" is the bundle of `build-native --plain-js` from a local file server.
 
-| Step | iOS | Android |
-|---|---|---|
-| Connect to a server | works | works |
-| Wrong password | works: one message, the form stays | works: the same |
-| Sign in | works | works |
-| Stop and start: still signed in | works | works |
-| Sign out, stop and start: signed out | works | works |
-| Two servers, a user on each, many quick changes: both stay signed in, also after a start | works | works |
-| Remove a server, the current one or another, and add it again: the password is necessary | works | works |
-| Start while the server does not answer: the user can change the server, and the app goes on when the server is back | works | works |
-| Address of another kind of server, of a server with no answer, of one that sends on to another address, and `http` on another computer: refused, each with its own message | works | works |
-| Link with `?from-server=`: changes nothing | works | works |
+| Step | Bundle | iOS | Android |
+|---|---|---|---|
+| Connect to a server | dev, plain | works | works |
+| Wrong password | dev | works: one message, the form stays | works: the same |
+| Sign in | dev, plain | works | works |
+| Stop and start: still signed in | dev, plain | works | works |
+| Sign out, stop and start: signed out | plain | works | works |
+| Two servers, a user on each, six changes, about 1 s apart on iOS and 2 s on Android: both stay signed in, also after a start | dev | works | works |
+| Remove a server, the current one or another, and add it again: the password is necessary | dev | works | works |
+| Remove the current server while another one is saved: the list of servers shows, and no server opens by itself. The other server is still signed in after a press on it | plain | works. The press on the other server: not run | works |
+| Start while the server does not answer: the user can change the server, and the app goes on when the server is back | iOS plain, Android dev | works | works |
+| Address of another kind of server, of a server with no answer, of one that sends on to another address, and `http` on another computer: refused, each with its own message | dev | works | works |
+| Link with `?from-server=`: changes nothing | plain | works | works |
+| Delete the app, install it again, choose the same server: the password is necessary | plain | works | not run |
+| Invite link, app stopped: opens the server of the link, sets the password, signs in | plain | works | works, also with no saved server |
+| Reset link, app running: sets the new password, and the sign-in with it works | plain | works | works |
+| Soft keyboard open on the sign-in form: the field and the button are visible | plain | not run | works |
+| Soft keyboard open on the invite form: the field and the button are visible | plain | works | works. With the notice about another signed-in user, the lower edge of the button is below the keyboard |
 
 - `response.url` is the final address after a redirect, on both platforms.
 - The server accepts the sign-in and the refresh of the app, which have no `Origin`. The answer has `refreshToken` in its body and sets no cookie.
-- **iOS keeps the Keychain items when the user deletes the app.** After a new installation the user chooses the same server and is signed in with no password.
+- **iOS keeps the Keychain items when the user deletes the app.** So the first run of an installation on iOS deletes the refresh tokens of an earlier one, before the app reads a token (`packages/core/lib/token-storage.native.ts`).
+- **Links to the app:** `tinycld://a/accept-invite?server=<origin, URL-encoded>#token=<token>`, and the same for `reset-password` and `setup`. The app takes the token out of the link before One reads the link. The token was not in the log of the device, and not in the files of the app. With no `server`, the link opens on the current server.
+- **An `https` link of a mail opens the app only for `demo.tinycld.org`,** the one domain in the binary. For each other server it opens the browser. Ferrobase makes links with the origin of the public URL only, so no server sends a `tinycld:` link now. **Not run:** an `https` link on a device.
+- **The keyboard covered the button on both platforms.** `KeyboardAvoidingView` in `PreAuthScreen` repairs it. `automaticallyAdjustKeyboardInsets` of iOS moves only the field into view, not the button.
+- **The app has `<Slot>` only,** so there is no header and no back gesture on iOS. The list of servers has its own "Back" control. A screen that a user can leave needs one until the shell has a `Stack` (G42).
 - iOS asks to save the password after a sign-in.
 - The Android emulator has no secure hardware, so the log has one warning: `The key store of this device has no SECURE_HARDWARE level`. Before the first unlock after a start of the device, Android does not start the app. After it, the user is still signed in.
 - **Not run:** a real phone, a device with no network at all (the server was stopped), HTTPS.
 
-Two repairs were necessary:
+Three repairs were necessary, two for native and one for web:
 
 - **iOS ended the app at the first write of the refresh token.** `@ferrobase/client/auth/native` calls `getSecurityLevel` of `react-native-keychain`. The spec of the package names it for both platforms, but its iOS module does not have it. `patches/react-native-keychain@11.0.0.patch` calls it on Android only.
 - **Each live query failed on native**, with `The value provided for alias "user" is not a Collection`. The alias of `@tanstack/db` in `tsconfig.json` named the directory of the package, and native then takes its CommonJS file. `@tanstack/react-db` takes the ES module. The alias now names the ES module. `scripts/one-query-db.test.mjs` keeps it so.
+- **`useThemeColor` gave no color on web.** `uniwind` reads a color from a hidden element, and that element was not in the document. `patches/uniwind@1.14.0.patch` puts it back into the document before each read. Native does not use this code.
 
 ## Crypto on a device
 
