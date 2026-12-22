@@ -41,6 +41,13 @@ const SESSION_END_CODES = new Set(['closed', 'signed_out', 'other_user'])
 export const isSessionEnd = (error: unknown): boolean =>
     error instanceof FerrobaseError && SESSION_END_CODES.has(error.code)
 
+/**
+ * The user cancelled the request, so there is nothing to tell. The time limit of the `auth` client of Ferrobase has the
+ * same name: a mutation must call that client through `signInStep`, which gives it a text.
+ */
+export const isCancelled = (error: unknown): boolean =>
+    isRecord(error) && error.name === 'AbortError'
+
 /** The error of a save whose user is gone. `original` is its own error, if it had one: the log gets only the code. */
 export function sessionEnded(original?: unknown): FerrobaseError {
     const error = new FerrobaseError('other_user', 'The user changed before the answer came')
@@ -141,6 +148,7 @@ export function handleMutationErrorsWithForm<T extends FieldValues = FieldValues
 ) {
     const operation = form.operation ?? 'unknown'
     return (error: unknown): void => {
+        if (isCancelled(error)) return
         if (isSessionEnd(error)) {
             logSessionEnd(operation, error)
             return

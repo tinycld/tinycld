@@ -97,6 +97,25 @@ test('the end of the session is no message for the next user', () => {
     expect(logged).toHaveBeenCalledTimes(3)
 })
 
+test('a cancel of the user is no failure', () => {
+    const lines = (['info', 'warn', 'error'] as const).map(level =>
+        vi.spyOn(console, level).mockImplementation(() => {})
+    )
+    onTestFinished(() => {
+        for (const line of lines) line.mockRestore()
+    })
+    const cancelled = Object.assign(new Error('The upload was cancelled'), { name: 'AbortError' })
+    for (const error of [cancelled, AbortSignal.abort().reason]) {
+        for (const rootMessage of [true, false]) {
+            const { setError, notices, handle } = setup({ rootMessage })
+            handle(error)
+            expect(setError).not.toHaveBeenCalled()
+            expect(notices).toEqual([])
+        }
+    }
+    for (const line of lines) expect(line).not.toHaveBeenCalled()
+})
+
 test('the text and the fields of an error', () => {
     expect(errorToString('plain')).toBe('plain')
     expect(errorToString(new Error('boom'))).toBe('boom')

@@ -9,6 +9,7 @@ import { useDb } from '@tinycld/core/lib/data-context'
 import { showErrorNotice } from '@tinycld/core/lib/error-notice'
 import {
     errorToString,
+    isCancelled,
     isSessionEnd,
     isUnreached,
     logFailure,
@@ -126,6 +127,7 @@ export function mutation<TData = void, TVariables = void>(
 function reportMutationError(mutationKey: readonly unknown[] | undefined) {
     const operation = mutationKey ? mutationKey.join('.') : 'unhandled'
     return (error: unknown): void => {
+        if (isCancelled(error)) return
         if (isSessionEnd(error)) {
             logSessionEnd(operation, error)
             return
@@ -152,7 +154,8 @@ type MutationOptions<TData, TError, TVariables> = Omit<
  * `useMutation` of TanStack Query, whose `mutationFn` can also be a generator function that yields transactions (see
  * `performMutations`), or give the transaction of `atomic`. It succeeds when the server took the writes.
  *
- * With no `onError`, a failure is a message for the user and an error in the log. Your own `onError` replaces both.
+ * With no `onError`, a failure is a message for the user and an error in the log. Your own `onError` replaces both. A
+ * request that the user cancelled (`AbortError`) gives neither.
  *
  * After a sign-out or a change of the user, `onSuccess` does not run, also when the save succeeded. Your own `onError`
  * and `onSettled` still run, with the error `other_user`. When they do more than `handleMutationErrorsWithForm`, they

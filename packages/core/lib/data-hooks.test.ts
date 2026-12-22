@@ -133,6 +133,19 @@ describe('useMutation', () => {
         expect(logged).toHaveBeenCalledWith('[mutation.error]', expect.any(Error), { operation })
     })
 
+    test('a cancel of the user gives no message and no line in the log', async () => {
+        const lines = (['info', 'warn', 'error'] as const).map(level =>
+            vi.spyOn(console, level).mockImplementation(() => {})
+        )
+        const { result } = render(() =>
+            useMutation({ mutationFn: () => Promise.reject(AbortSignal.abort().reason) })
+        )
+        act(() => result.current.mutate())
+        await waitFor(() => expect(result.current.isError).toBe(true))
+        expect(notices).toEqual([])
+        for (const line of lines) expect(line).not.toHaveBeenCalled()
+    })
+
     test('without the network, the message says why, and the log has no error', async () => {
         const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
         useConnectivityStore.setState({ isOnline: false })
