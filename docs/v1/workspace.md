@@ -40,23 +40,24 @@ This document decides how a developer, a lane and a CI job put core and a set of
 
 ### Make a lane
 
+Run these commands in the `tinycld` clone of a lane, or in another clone of `tinycld` on `v1`:
+
 ```sh
-set -euo pipefail
-L=/Users/nas/code/tinycld-v1-<lane>
-mkdir "$L"
-git clone -b v1 git@github.com:tinycld/tinycld.git "$L/tinycld"
-git clone -b v1 git@github.com:tinycld/mail.git "$L/tinycld/packages/mail"   # one line for each feature
-# Put the pinned binary and client in $L/ferrobase (see "The version pin").
-cd "$L/tinycld"
-pnpm install
-../ferrobase/ferrobase types --app .
-../ferrobase/ferrobase package check --app .
-../ferrobase/ferrobase migrate check --app .
-pnpm exec tsc --noEmit
-../ferrobase/ferrobase build --app . --out ../build
+node scripts/lane.mjs make <lane> mail drive   # zero or more repo names
+node scripts/lane.mjs add calendar             # one more feature in the lane of this clone
 ```
 
-This sequence was run with the Ferrobase example app in place of `tinycld`, and its `notes` package in place of `mail`. The two were local git repos with a `v1` branch. Exit 0 for each command, and `git status` was empty in both clones. It was not run with the real repos: they are not Ferrobase apps yet.
+`make` puts `tinycld-v1-<lane>/` beside the directory that holds the clone which runs it. It stops if that directory exists. It does these steps:
+
+1. Make the lane directory and the file `.lane`, which holds the lane name.
+2. `git clone -b v1` of `tinycld`, then of each feature into `packages/<name>`. `google-takeout-import` goes into `packages/gtakeout`.
+3. In the new `tinycld` clone: `node scripts/get-ferrobase.mjs` (see "The version pin"), `pnpm install`, `ferrobase types`, `ferrobase package check`, `ferrobase migrate check`, `pnpm exec tsc --noEmit`, and `ferrobase build --out ../build`.
+
+The first command that fails stops the script. The lane directory stays. Remove it with `remove`, or correct the cause and run the remaining commands.
+
+`add` clones the feature, then runs `get-ferrobase.mjs`, `pnpm install`, `ferrobase types` and `ferrobase package check`.
+
+The command sequence was run by hand with the Ferrobase example app in place of `tinycld`, and its `notes` package in place of `mail`. The two were local git repos with a `v1` branch. Exit 0 for each command, and `git status` was empty in both clones. The script was not run with the real repos: its tests use local git repos, and they do not run the install, the pin or Ferrobase.
 
 A lane that needs a peer of its feature clones that peer too. `ferrobase package check` gives `peer_missing` for a peer that is absent.
 
@@ -73,18 +74,20 @@ A change that spans core and a feature uses the same branch name in both repos, 
 
 ### Remove a lane
 
+Stop the servers of the lane first, by process id. The script does not look for them.
+
 ```sh
-ok=1
-for g in "$L"/tinycld/.git "$L"/tinycld/packages/*/.git; do
-    d=${g%/.git}
-    changes=$(git -C "$d" status --porcelain) && [ -z "$changes" ] || { echo "changes: $d"; ok=0; }
-    ahead=$(git -C "$d" log HEAD --branches --not --remotes --oneline) && [ -z "$ahead" ] || { echo "not pushed: $d"; ok=0; }
-    stash=$(git -C "$d" stash list) && [ -z "$stash" ] || { echo "stash: $d"; ok=0; }
-done
-[ "$ok" = 1 ] && rm -rf "$L"
+node scripts/lane.mjs remove <lane>
 ```
 
-Stop the servers of the lane first, by process id. The loop was run two times. With a changed file in the clone, it named the clone and kept the directory (exit 1). With clean clones, it removed the directory. The checks for commits that are not pushed and for a stash ran, but only on clones that had none.
+`remove` deletes the lane directory only if all of these are true:
+
+- The directory is not a link, its name is `tinycld-v1-<lane>`, and its file `.lane` holds `<lane>`. A lane that was made by hand has no `.lane`, so remove it by hand.
+- No clone has a changed or new file, a commit that is not pushed, or a stash. The clones are `tinycld`, each directory of `packages/` except `core`, and each other clone at the top of the lane.
+- Each entry of `packages/` except `core` is a git clone.
+- Git can read each clone.
+
+If one is not true, the script names it, keeps the directory and stops with exit 1. It does not check ignored files, or other files at the top of the lane: they are deleted.
 
 **Danger:** `git clean -ffdx` in the app removes the feature clones. `git clean -fdx` does not remove them (it says `Would skip repository packages/notes`).
 
@@ -159,7 +162,7 @@ A feature with a required peer finds that peer in the same way. The workflow mus
 - **Until the switch:** no change. The CI of `main` runs `npx @tinycld/bootstrap@latest`, so a new major version for `v1` under `latest` would break production CI.
 - **On `v1`:** not used. Most of its work is the generated root, and this layout has none. What stays is the clone of the repos, the pinned binary and the first commands. The base lane writes them as `scripts/lane.mjs` in the `tinycld` repo, with `make`, `add <repo>` and `remove`.
 - **After the switch:** remove it. Its scaffold of a new package becomes `ferrobase new package`, which Ferrobase plans (`docs/specs/2026-12-14-packages-4-design.md:22`).
-- **The `detached-dev` skill** does not change before the switch, because `main` uses it. On `v1`, the `CLAUDE.md` in the root of this repo has its stages (Plan 1, Task 6), with `scripts/lane.mjs` in place of the bootstrap command, `ferrobase dev --seed` in place of `db:reset`, and the remove loop above. At the switch, the skill gets the same text.
+- **The `detached-dev` skill** does not change before the switch, because `main` uses it. On `v1`, the `CLAUDE.md` in the root of this repo has its stages (Plan 1, Task 6), with `scripts/lane.mjs` in place of the bootstrap command, `ferrobase dev --seed` in place of `db:reset`, and `scripts/lane.mjs remove` in place of the delete of the workspace. At the switch, the skill gets the same text.
 
 ### Names
 
