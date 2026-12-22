@@ -97,9 +97,17 @@ The app sends its errors to the Sentry service of the operator, and to no other 
 - The app reads the first two from `GET /api/core/public-config` after the first paint. It keeps at most 100 log records until then.
 - The native app sends nothing until G39 is in the pin. It keeps its last 100 log records in memory.
 - A development build sends nothing.
-- `packages/core/lib/sentry-scrub.ts` removes tokens, cookies, `Authorization` headers, signatures of file addresses and private fields before a report goes out.
-- Ferrobase does not serve source maps, so the stack of a web report has the names of the build.
+- `packages/core/lib/sentry-scrub.ts` removes tokens, cookies, `Authorization` headers, signatures of file addresses, email addresses and private fields before a report goes out.
+- By default Ferrobase serves no source maps (`serve --source-maps` does), so the stack of a web report has the names of the build.
 - The errors of the server go to Sentry through Ferrobase, with settings of its own.
+
+**Check it after each change of these values.** A mistake in `FERROBASE_HTTP_CSP` gives no sign on the server: the browser of the visitor refuses each report, and only its console says so (G73 in `FERROBASE-GAPS.md`).
+
+1. Open the app in a browser.
+2. Write this in the console of the page: `setTimeout(() => { throw new Error('report check') })`.
+3. Look for "report check" in the error-report service. If it is not there, look for a line about `Content Security Policy` in the console, and correct `connect-src`.
+
+The app does not tell the server about a refused report. No route takes a log line from a page, and one that works before the sign-in would let each visitor write in the log of the server.
 
 ## Open before the switch: security checks
 

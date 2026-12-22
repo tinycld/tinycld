@@ -239,7 +239,7 @@ Before you make a component, look in the kit. See [UI kit](CONTRIBUTING.md#ui-ki
 
 Use `log` from `@tinycld/core/lib/logger`, never `console`. The first argument is a short fixed name with dots, because the error reports group on it: `log.error('mail.send', err, { messageId })`. `log.error` takes the error itself, so the report has the stack. Each call is a breadcrumb of the later reports, and `log.warn` and `log.error` are also reports. The scrub (`packages/core/lib/sentry-scrub.ts`) removes tokens and private fields, but do not rely on it: give ids, not contents.
 
-Each route file exports the error boundary, and `pnpm run check` fails without it: `export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'`.
+Each route file exports the error boundary, and `pnpm run check` fails without it: `export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'`. Only `app/_layout.tsx` has none: One ignores it there, and `RootErrorBoundary` does its work.
 
 ## In-app help
 
