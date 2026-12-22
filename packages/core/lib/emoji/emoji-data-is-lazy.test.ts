@@ -3,13 +3,12 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-// Metro does not tree-shake. A single static `import ... from './emoji-data'`
-// anywhere in the graph puts ~99KB of emoji table into the base bundle for
-// every user on every platform — including deployments with no package that
-// has a picker — and nothing at runtime would reveal it. This test is the only
-// thing standing between that and a silent startup regression.
+// A single static `import ... from './emoji-data'` anywhere in the graph puts
+// ~99KB of emoji table into the first download of every user — including
+// deployments with no package that has a picker — and nothing at runtime would
+// reveal it. This test is the only guard against that.
 
-const CORE = join(dirname(fileURLToPath(import.meta.url)), '../../..')
+const CORE = join(dirname(fileURLToPath(import.meta.url)), '../..')
 
 /** The one module allowed to reach the table, and only via import(). */
 const LOADER = 'ui/emoji-picker/use-emoji-data.ts'
@@ -38,7 +37,7 @@ const STATIC_REEXPORT = new RegExp(
 const ANY_REFERENCE = new RegExp(SPECIFIER)
 
 describe('emoji-data stays out of the base bundle', () => {
-    const files = sourceFiles(CORE).filter(file => !file.includes('__tests__'))
+    const files = sourceFiles(CORE).filter(file => !/\.test\.tsx?$/.test(file))
 
     it('is never statically imported, by anything', () => {
         const offenders = files

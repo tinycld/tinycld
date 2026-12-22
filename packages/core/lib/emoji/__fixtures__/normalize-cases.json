@@ -1,5 +1,5 @@
 {
-  "//": "GENERATED. Shared by core/lib/emoji/__tests__/normalize.test.ts and boards/server/reaction_emoji_test.go so the TS and Go normalizers cannot drift. want:null means the value must be REJECTED.",
+  "//": "The cases of normalize.test.ts. want:null means the value must be REJECTED.",
   "cases": [
     {
       "raw": "❤",

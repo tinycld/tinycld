@@ -1,11 +1,9 @@
 // One emoji, one byte string — and nothing that is not an emoji.
 //
-// The reactions table has a unique index on (comment, user, emoji) that
-// compares BYTES. Before this, `emoji` was a PocketBase select over six
-// values, which made the palette the schema: a variant sequence could not
-// slip past the index, and neither could arbitrary text. Opening the picker
-// up to the full emoji set gave both guarantees up, and this module is what
-// replaces them.
+// A reactions table has a unique index on (target, user, emoji) that compares
+// BYTES, and its emoji column is text. This module is what keeps a second form
+// of one emoji, and text that is no emoji, out of it. It imports no React, so
+// a hook on the server uses it too.
 //
 // Two distinct jobs, and the second is easy to forget:
 //
@@ -15,7 +13,7 @@
 //     so one person could react twice with the same heart and the bar would
 //     render two chips. NFC alone is NOT sufficient here.
 //
-//  2. VALIDATE. The column is free text now. Without a membership check,
+//  2. VALIDATE. The column is free text. Without a membership check,
 //     anything reachable through the API could write "not an emoji" into the
 //     table, and it would render as a text chip that no picker can toggle off.
 //
@@ -23,10 +21,6 @@
 // properties was tried and rejected: \p{Emoji} is true for bare digits, and
 // the natural sequence pattern rejects all 15 keycap emoji, so it both over-
 // and under-matches.
-//
-// boards/server/reaction_emoji.go implements the same rule from the same
-// generated data; __fixtures__/normalize-cases.json is asserted from both
-// sides so the two cannot drift.
 
 import { CANONICAL_BY_BARE, CANONICAL_EMOJI, TONABLE_EMOJI } from './canonical-forms'
 import { applyTone, isSkinTone, NEUTRAL_TONE, SKIN_TONES, stripTone } from './tones'

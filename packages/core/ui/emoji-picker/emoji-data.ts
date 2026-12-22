@@ -5,9 +5,9 @@
 // file is ~97KB rather than ~160KB.
 //
 // REACHED ONLY THROUGH import() — see ui/emoji-picker/use-emoji-data.ts.
-// Metro does not tree-shake, so a static import would put this in the base
-// bundle for every user on every platform, including deployments with no
-// package that uses a picker. bundle-sentinel.test.tsx guards that.
+// A static import would put this in the first download of every user, including
+// deployments with no package that uses a picker.
+// lib/emoji/emoji-data-is-lazy.test.ts guards that.
 //
 // `t: 1` marks an emoji that takes a skin tone; the toned sequences are
 // computed by lib/emoji/tones.ts rather than stored.

@@ -1,8 +1,6 @@
-// "Frequently used", stored per user in PocketBase rather than localStorage.
-//
-// Upstream keeps this in localStorage, which on this stack would mean a
-// per-device list that a phone and a laptop disagree about. useUserPreference
-// puts it on the user, so the emoji someone reaches for follow them.
+// "Frequently used", stored per user and not per device: with localStorage, a
+// phone and a laptop would disagree about the list. useUserPreference puts it on
+// the user, so the emoji someone reaches for follow them.
 
 import { useUserPreference } from '@tinycld/core/lib/use-user-preference'
 import { useCallback } from 'react'
