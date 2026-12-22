@@ -40,6 +40,48 @@ test('a module that is in the output twice fails, in two files or in one', () =>
     assert.match(coreOutcome(inOne).output, /is 2 times in: a\.js, a\.js/)
 })
 
+test('one copy of a package with a state of its own is ok', () => {
+    const outputs = [
+        {
+            file: 'a.js',
+            sources: [
+                AUTH,
+                'node_modules/zustand/esm/react.mjs',
+                'node_modules/zustand/esm/react/shallow.mjs',
+                'node_modules/zustand/esm/vanilla/shallow.mjs',
+                'node_modules/@tanstack/react-query/build/modern/useQuery.js',
+                'node_modules/@tanstack/react-query-persist-client/build/modern/useQuery.js',
+            ],
+        },
+    ]
+    assert.deepEqual(coreOutcome(outputs), { status: 'ok' })
+})
+
+test('two copies of a package with a state of its own fail, also two builds of one copy', () => {
+    const twoDirectories = [
+        { file: 'a.js', sources: [AUTH, 'node_modules/zustand/esm/vanilla.mjs'] },
+        { file: 'b.js', sources: ['../lib/node_modules/zustand/esm/vanilla.mjs'] },
+    ]
+    assert.deepEqual(coreOutcome(twoDirectories), {
+        status: 'failed',
+        output: 'zustand: vanilla is 2 times in: a.js, b.js',
+    })
+    const twoBuilds = [
+        {
+            file: 'a.js',
+            sources: [
+                AUTH,
+                'node_modules/@tanstack/react-query/build/modern/useQuery.js',
+                'node_modules/@tanstack/react-query/build/modern/useQuery.cjs',
+            ],
+        },
+    ]
+    assert.deepEqual(coreOutcome(twoBuilds), {
+        status: 'failed',
+        output: '@tanstack/react-query: useQuery is 2 times in: a.js, a.js',
+    })
+})
+
 test('maps with no module of core fail', () => {
     for (const outputs of [[], [{ file: 'a.js', sources: ['app/index.tsx'] }]]) {
         assert.deepEqual(coreOutcome(outputs), {
