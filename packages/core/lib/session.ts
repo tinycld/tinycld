@@ -11,6 +11,7 @@ import { type LatestWrites, latestWrites } from '@tinycld/core/lib/latest-writes
 import { log } from '@tinycld/core/lib/logger'
 import { onOtherTabChange } from '@tinycld/core/lib/other-tabs'
 import { pageOrigin } from '@tinycld/core/lib/page-origin'
+import { progressFetch } from '@tinycld/core/lib/progress-fetch'
 import { getResolvedAddress, subscribeResolvedAddress } from '@tinycld/core/lib/server-address'
 import { normalizeAddress, requireAddress } from '@tinycld/core/lib/server-origin'
 import { removeServer, type SavedServer, useServersStore } from '@tinycld/core/lib/servers'
@@ -104,7 +105,8 @@ interface OpenAuth {
 
 function authOf(url: string, writes: LatestWrites): OpenAuth {
     const { storage, retire } = writes.open()
-    return { auth: createAuth({ url, storage, plainStorage: sharedPlainStorage }), retire }
+    const plainStorage = sharedPlainStorage
+    return { auth: createAuth({ url, storage, plainStorage, fetch: progressFetch }), retire }
 }
 
 // While a sign-in runs, no new `Auth` takes the place of the one that gets the answer

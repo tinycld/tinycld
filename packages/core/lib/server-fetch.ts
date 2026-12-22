@@ -2,6 +2,7 @@ import { FerrobaseError } from '@ferrobase/client'
 import { isRecord, isSessionEnd } from '@tinycld/core/lib/errors'
 import { currentSession, type Session } from '@tinycld/core/lib/session'
 import { recordServerResult } from '@tinycld/core/lib/stores/connectivity-store'
+import type { UploadProgress } from '@tinycld/core/lib/upload-file-types'
 
 /**
  * A request that got no answer: the device is offline, or the server is down. A bug can throw a `TypeError` too, so the
@@ -23,7 +24,8 @@ const MAX_READ_ONLY_RETRIES = 3
 const DEFAULT_RETRY_AFTER_MS = 2_000
 const MAX_RETRY_AFTER_MS = 10_000
 
-function retryAfterMs(header: string | null): number {
+/** The wait that a `Retry-After` header asks for, but never more than 10 s. */
+export function retryAfterMs(header: string | null): number {
     const seconds = Number(header)
     if (!Number.isFinite(seconds) || seconds <= 0) return DEFAULT_RETRY_AFTER_MS
     return Math.min(seconds * 1_000, MAX_RETRY_AFTER_MS)
@@ -43,7 +45,7 @@ async function isReadOnly(response: Response): Promise<boolean> {
 }
 
 /** Ends early when the caller cancels. */
-const wait = (ms: number, signal?: AbortSignal | null) =>
+export const wait = (ms: number, signal?: AbortSignal | null) =>
     new Promise<void>(resolve => {
         if (signal?.aborted) {
             resolve()
@@ -139,6 +141,8 @@ async function send(user: RequestUser, path: string, init?: RequestInit): Promis
 export interface ServerRequest extends RequestInit {
     /** The route can run two times with the same result, so a method other than `GET` and `HEAD` can go out again. */
     repeatable?: boolean
+    /** For a body that is a blob. It works on web only (G20). */
+    onUploadProgress?: UploadProgress
 }
 
 function canRepeat({ method = 'GET', body }: RequestInit, repeatable: boolean): boolean {

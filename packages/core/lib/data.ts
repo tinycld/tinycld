@@ -30,6 +30,8 @@ export interface Db {
     readonly fetch: ServerFetch
     /** The user signed out, or another user or server took the place of this one. */
     readonly isClosed: boolean
+    /** Aborts in the call that closes this `Db`. Work that can last long, such as an upload, ends with it. */
+    readonly closed: AbortSignal
     /**
      * Closes the connection and drops each record of the user from memory, also under a mounted live query. Each mutation
      * that runs or waits then ends with an error.
@@ -82,9 +84,11 @@ export function openDb({ url, auth }: Pick<Session, 'url' | 'auth'>, userId: str
     }
 
     let isClosed = false
+    const closing = new AbortController()
     function close(): void {
         if (isClosed) return
         isClosed = true
+        closing.abort()
         connection.close()
         // Not `queryClient.clear()`: it forgets the mutations that wait for their turn, and those would never end. They
         // still run: the closed connection refuses their writes, and `fetch` refuses their route calls when the user is
@@ -112,6 +116,7 @@ export function openDb({ url, auth }: Pick<Session, 'url' | 'auth'>, userId: str
         get isClosed() {
             return isClosed
         },
+        closed: closing.signal,
         close,
     }
 }

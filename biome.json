@@ -248,8 +248,9 @@
             "includes": [
                 "**/core/lib/server-fetch.ts",
                 "**/core/lib/server-address.ts",
-                "**/core/lib/upload-file.ts",
-                "**/core/lib/upload-file.native.ts"
+                "**/core/lib/progress-fetch.ts",
+                "**/core/lib/progress-fetch.native.ts",
+                "**/core/lib/upload-source.ts"
             ],
             "linter": {
                 "rules": {
