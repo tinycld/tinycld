@@ -1,0 +1,178 @@
+// The one check of this app: each step runs, also after a failure, so one run shows each problem.
+//   pnpm run check [--package <name>]
+import './node-version.mjs'
+import { spawnSync } from 'node:child_process'
+import {
+    copyFileSync,
+    cpSync,
+    existsSync,
+    globSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    rmSync,
+    symlinkSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { buildApp } from './build-warnings.mjs'
+import { featureNames } from './core-isolation.mjs'
+import { pinProblem } from './get-ferrobase.mjs'
+import { checkLockfile } from './lockfile.mjs'
+import { strayTests } from './stray-tests.mjs'
+
+const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const FERROBASE_DIR = resolve(APP_DIR, '../ferrobase')
+const FERROBASE = join(FERROBASE_DIR, 'ferrobase')
+const STALE_LOCKFILE = /ERR_PNPM_\w*(OUTDATED_LOCKFILE|LOCKFILE_CONFIG_MISMATCH|NO_IMPORTER)/
+const UPDATE_LOCKFILE =
+    'To update pnpm-lock.core.yaml: with no feature clone in packages/, run `pnpm install`, copy pnpm-lock.yaml to pnpm-lock.core.yaml, and commit it.'
+
+// pnpm can hand the `--` of `pnpm run check -- --package x` to the script
+const args = process.argv.slice(2).filter(arg => arg !== '--')
+const only = parseArgs({ args, options: { package: { type: 'string' } } }).values.package
+// A name with no directory would run nothing and pass
+if (only !== undefined && !existsSync(join(APP_DIR, 'packages', only, 'manifest.ts'))) {
+    console.error(`no package in packages/: ${only}`)
+    process.exit(1)
+}
+const scope = only === undefined ? [] : [`packages/${only}/`]
+
+function run(command, commandArgs, { cwd = APP_DIR, env = {} } = {}) {
+    return outcomeOf(
+        spawnSync(command, commandArgs, {
+            cwd,
+            env: { ...process.env, ...env },
+            encoding: 'utf8',
+            maxBuffer: 256 * 1024 * 1024,
+        })
+    )
+}
+
+function outcomeOf(result) {
+    const signal = result.signal ? `stopped by signal ${result.signal}` : undefined
+    const output = [result.stdout, result.stderr, result.error?.message, signal]
+        .filter(Boolean)
+        .join('\n')
+    if (result.status !== 0) return { status: 'failed', output }
+    // A warning goes to stderr, and a passing step must not hide it
+    return { status: 'ok', output: result.stderr.trim() ? output : undefined }
+}
+
+const skipped = reason => ({ status: 'skipped', reason })
+const bin = (name, commandArgs, options) =>
+    run(join(APP_DIR, 'node_modules/.bin', name), commandArgs, options)
+const ferrobase = (...commandArgs) => run(FERROBASE, [...commandArgs, '--app', '.'])
+
+function listSpecs() {
+    if (!existsSync(join(APP_DIR, 'playwright.config.ts')))
+        return skipped('no playwright.config.ts')
+    // Playwright fails when a filter matches no spec
+    if (
+        only !== undefined &&
+        globSync(`packages/${only}/**/*.spec.ts`, { cwd: APP_DIR }).length === 0
+    ) {
+        return skipped(`no spec in packages/${only}`)
+    }
+    return bin('playwright', ['test', '--list', ...scope])
+}
+
+// pnpm-lock.core.yaml is the lockfile of core alone: a clone in packages/ adds dependencies that it must not hold.
+// pnpm compares it in a scratch copy, because it reads only pnpm-lock.yaml, which here is local state.
+function lockfile() {
+    const packagesDir = join(APP_DIR, 'packages')
+    const members = existsSync(packagesDir)
+        ? readdirSync(packagesDir).filter(name => !name.startsWith('.'))
+        : []
+    const features = members.filter(name => name !== 'core')
+    if (features.length > 0) return skipped(`packages/ holds ${features.join(', ')}`)
+
+    const scratch = mkdtempSync(join(tmpdir(), 'tinycld-lockfile-'))
+    try {
+        const app = join(scratch, 'app')
+        mkdirSync(app)
+        // `@ferrobase/client` is `link:../ferrobase/client`
+        symlinkSync(FERROBASE_DIR, join(scratch, 'ferrobase'))
+        for (const file of ['package.json', 'pnpm-workspace.yaml', 'patches']) {
+            cpSync(join(APP_DIR, file), join(app, file), { recursive: true })
+        }
+        copyFileSync(join(APP_DIR, 'pnpm-lock.core.yaml'), join(app, 'pnpm-lock.yaml'))
+        for (const name of members) {
+            const manifest = join('packages', name, 'package.json')
+            if (!existsSync(join(APP_DIR, manifest))) continue
+            mkdirSync(join(app, 'packages', name), { recursive: true })
+            copyFileSync(join(APP_DIR, manifest), join(app, manifest))
+        }
+        const result = outcomeOf(checkLockfile(app))
+        // pnpm names its own pnpm-lock.yaml and its own commands, which do not update the committed file
+        if (result.status === 'failed' && STALE_LOCKFILE.test(result.output)) {
+            result.output += `\n${UPDATE_LOCKFILE}`
+        }
+        return result
+    } finally {
+        rmSync(scratch, { recursive: true, force: true })
+    }
+}
+
+function isolation() {
+    if (featureNames().length === 0) return skipped('no feature package in packages/')
+    return run(process.execPath, ['scripts/core-isolation.mjs'])
+}
+
+function biome() {
+    // A package of only Markdown or SQL has no file for Biome. With no `--package`, no file means a broken config.
+    const unmatched = only === undefined ? [] : ['--no-errors-on-unmatched']
+    return bin('biome', ['check', '--error-on-warnings', ...unmatched, ...scope])
+}
+
+async function strays() {
+    const { default: vitestConfig } = await import('../vitest.config.ts')
+    const { include } = vitestConfig.test
+    const root = only === undefined ? 'packages' : `packages/${only}`
+    const files = strayTests({ appDir: APP_DIR, include, root })
+    if (files.length === 0) return { status: 'ok' }
+    const rule = `Vitest does not run these files. It runs only ${include.join(' and ')}:`
+    return { status: 'failed', output: [rule, ...files].join('\n') }
+}
+
+// The one failure that stops the run: with another binary, each later result is of the wrong version, and
+// `ferrobase types` writes the wrong files
+const problem = pinProblem(APP_DIR)
+if (problem) {
+    console.error(problem)
+    process.exit(1)
+}
+
+const steps = [
+    ['ferrobase types', () => ferrobase('types')],
+    ['ferrobase package check', () => ferrobase('package', 'check')],
+    ['ferrobase ota patch --check', () => ferrobase('ota', 'patch', '--check')],
+    ['ferrobase migrate check', () => ferrobase('migrate', 'check')],
+    ['tsc --noEmit', () => bin('tsc', ['--noEmit'])],
+    ['biome check', biome],
+    ['node --test', () => run(process.execPath, ['--test', 'scripts/**/*.test.mjs'])],
+    ['vitest run', () => bin('vitest', ['run', ...scope], { env: { FERROBASE_BIN: FERROBASE } })],
+    ['unit tests outside the Vitest directories', strays],
+    ['ferrobase build', () => buildApp(APP_DIR)],
+    ['playwright test --list', listSpecs],
+    ['core isolation', isolation],
+    ['lockfile', lockfile],
+]
+
+// A step that throws is a failed step, and the other steps still run
+async function outcome(step) {
+    try {
+        return await step()
+    } catch (error) {
+        return { status: 'failed', output: error.message }
+    }
+}
+
+for (const [name, step] of steps) {
+    const { status, reason, output } = await outcome(step)
+    console.log(`${status.padEnd(8)}${name}${reason ? `: ${reason}` : ''}`)
+    if (output) console.log(output.trimEnd())
+    if (status === 'failed') process.exitCode = 1
+}

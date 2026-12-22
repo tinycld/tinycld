@@ -3,16 +3,16 @@
 This document decides how a developer, a lane and a CI job put core and a set of feature repos into one Ferrobase app on disk.
 
 - **Ferrobase commit:** `9d72e487` (`origin/main`). `README.md:<line>` below is the Ferrobase README at that commit.
-- **Binary of the proof:** a copy of the debug binary `/Volumes/builds/cargo/ferrobase-mail-2/target/debug/ferrobase`, modified 2026-12-21 19:16:12, version `0.0.1`. Another lane built it, so its commit can differ from `9d72e487`.
+- **Binary of the proof:** a debug binary of version `0.0.1` that another lane built, so its commit can differ from `9d72e487`. The scripts of this repo now use the build of the pin (see "The version pin").
 - **Date of the proof:** 2026-12-21, macOS, pnpm 12.9.1. The first runs used Node 24.11.1. The lane sequence (row 8 of "Evidence") then ran again with Node 26.14.0.
-- **Node for a lane:** 26 or later. `@ferrobase/client` and the `package.json` of `tinycld` both have `"node": ">=26"`. `.node-version` of `tinycld` has 26.14.0.
+- **Node for a lane:** 26 or later. `@ferrobase/client` and the `package.json` of `tinycld` both have `"node": ">=26"`. `.node-version` and `.nvmrc` of `tinycld` have 26.14.0. The scripts stop on an older Node.
 
 ## Decision
 
 1. **The app is the workspace.** The `tinycld` repo is the Ferrobase app and the pnpm workspace root. There is no generated root above it.
 2. **A feature repo is a git clone in `packages/<name>/` of the app.** Core is `packages/core/`, in the `tinycld` repo itself. The set of packages is the set of directories in `packages/`. No file lists the features.
 3. **Git ignores the feature clones.** `.gitignore` of the `tinycld` repo has `/packages/*` and `!/packages/core/`. Each clone keeps its own `.git`, branch and remote.
-4. **One install.** `pnpm-workspace.yaml` of the app has `packages: ["packages/*"]` and `nodeLinker: hoisted`. A feature declares its own pure JS libraries in its `package.json`. Native modules and the shared stack are in the `package.json` of the app. `pnpm-lock.yaml` is local state, as today, because it changes with the set of clones.
+4. **One install.** `pnpm-workspace.yaml` of the app has `packages: ["packages/*"]` and `nodeLinker: hoisted`. A feature declares its own pure JS libraries in its `package.json`. Native modules and the shared stack are in the `package.json` of the app. `pnpm-lock.yaml` is local state and git ignores it, because it changes with the set of clones. The `tinycld` repo commits `pnpm-lock.core.yaml`, the lockfile of the install with no feature clone. Each install starts from a copy of it: core CI then runs `pnpm install --frozen-lockfile`, and a lane or the CI of a feature runs a normal install, which keeps the locked versions and adds those of the feature. A lane keeps a `pnpm-lock.yaml` that it has. Reason: with no lockfile, two runs of one commit can install different trees. This gave two copies of `@react-navigation/core` in the base lane.
 5. **The generated type files are not committed.** `server/ferrobase-env.d.ts` and `server/ferrobase-fields.ts` hold the fields of the peers. After a change of a core schema, the build refuses the old text. Each assembly and each CI job runs `ferrobase types --app .` after the install.
 6. **The Ferrobase version pin is one file: `ferrobase-version.json`, in the root of the `tinycld` repo.** It holds one full commit id. No feature repo has a pin. A feature gives only a range, in `peerVersions.ferrobase` of its manifest.
 7. **The binary and its client are beside the app,** in `<lane>/ferrobase/`. They come from the same commit. The app has `"@ferrobase/client": "link:../ferrobase/client"`.
@@ -23,7 +23,7 @@ This document decides how a developer, a lane and a CI job put core and a set of
 ### The directory of a lane
 
 ```
-/Users/nas/code/tinycld-v1-<lane>/
+<parent>/tinycld-v1-<lane>/
     ferrobase/
         ferrobase            # the binary of the pinned commit
         client/              # @ferrobase/client of the same commit
@@ -40,14 +40,35 @@ This document decides how a developer, a lane and a CI job put core and a set of
 
 ### Make a lane
 
+Run these commands in the `tinycld` clone of a lane, or in another clone of `tinycld` on `v1`:
+
 ```sh
-set -euo pipefail
-L=/Users/nas/code/tinycld-v1-<lane>
-mkdir "$L"
-git clone -b v1 git@github.com:tinycld/tinycld.git "$L/tinycld"
-git clone -b v1 git@github.com:tinycld/mail.git "$L/tinycld/packages/mail"   # one line for each feature
-# Put the pinned binary and client in $L/ferrobase (see "The version pin").
-cd "$L/tinycld"
+node scripts/lane.mjs make <lane> mail drive   # zero or more repo names
+node scripts/lane.mjs add calendar             # one more feature in the lane of this clone
+```
+
+**The first lane on a machine.** With no clone on `v1`, make one by hand. Its directory must have the form of a lane:
+
+```sh
+git clone -b v1 git@github.com:tinycld/tinycld.git <parent>/tinycld-v1-<lane>/tinycld
+cd <parent>/tinycld-v1-<lane>/tinycld
+```
+
+Then run the commands of "What `make` runs" to use this clone as a lane, or run `node scripts/lane.mjs make` in it for the next lane.
+
+`make` puts `tinycld-v1-<lane>/` beside the directory that holds the clone which runs it. It stops if that directory exists, and if the name of the directory above the clone does not start with `tinycld-v1-`. It does these steps:
+
+1. Make the lane directory and the file `.lane`, which holds the lane name.
+2. `git clone -b v1` of `tinycld`, then of each feature into `packages/<name>`. `google-takeout-import` goes into `packages/gtakeout`.
+3. Run the commands of "What `make` runs" in the new `tinycld` clone.
+
+#### What `make` runs
+
+CI runs the same commands (see "The CI of a feature repo").
+
+```sh
+node scripts/get-ferrobase.mjs   # see "The version pin"
+[ -f pnpm-lock.yaml ] || cp pnpm-lock.core.yaml pnpm-lock.yaml   # decision 4
 pnpm install
 ../ferrobase/ferrobase types --app .
 ../ferrobase/ferrobase package check --app .
@@ -56,9 +77,27 @@ pnpm exec tsc --noEmit
 ../ferrobase/ferrobase build --app . --out ../build
 ```
 
-This sequence was run with the Ferrobase example app in place of `tinycld`, and its `notes` package in place of `mail`. The two were local git repos with a `v1` branch. Exit 0 for each command, and `git status` was empty in both clones. It was not run with the real repos: they are not Ferrobase apps yet.
+The first command that fails stops the script. The lane directory stays, and the message gives the `remove` command. Remove the lane, or correct the cause and run the remaining commands.
+
+`add` clones the feature, then runs the first five commands of the list. If a command fails, run the same `add` again: it keeps the clone.
+
+The command sequence was run by hand with the Ferrobase example app in place of `tinycld`, and its `notes` package in place of `mail`. The two were local git repos with a `v1` branch. Exit 0 for each command, and `git status` was empty in both clones. The script was not run with the real repos: its tests use local git repos, and they do not run the install, the pin or Ferrobase.
 
 A lane that needs a peer of its feature clones that peer too. `ferrobase package check` gives `peer_missing` for a peer that is absent.
+
+#### The lockfile of a lane
+
+- **To change a dependency of core,** use a lane with no feature clone: edit `package.json`, run `pnpm install`, copy `pnpm-lock.yaml` to `pnpm-lock.core.yaml`, and commit `package.json` and `pnpm-lock.core.yaml`.
+- **After `pnpm-lock.core.yaml` changes on `v1`,** a lane with a feature clone does not get the new versions by itself, because it keeps its `pnpm-lock.yaml`. After the merge or the pull, run:
+
+```sh
+cp pnpm-lock.core.yaml pnpm-lock.yaml
+pnpm install
+```
+
+- `pnpm run check` compares `pnpm-lock.core.yaml` with the manifests only in a clone with no feature. With a feature it prints `skipped`.
+- `scripts/native-debug.mjs` needs a `pnpm-lock.yaml` that is current for the manifests of the lane. It can differ from `pnpm-lock.core.yaml`.
+- **Not decided:** if a feature must also name in its `package.json` a library that the root `package.json` pins. With `nodeLinker: hoisted`, the feature finds the copy of the root in both cases.
 
 ### Work in a lane
 
@@ -73,18 +112,37 @@ A change that spans core and a feature uses the same branch name in both repos, 
 
 ### Remove a lane
 
+Stop the servers of the lane first, by process id. The script does not look for them.
+
 ```sh
-ok=1
-for g in "$L"/tinycld/.git "$L"/tinycld/packages/*/.git; do
-    d=${g%/.git}
-    changes=$(git -C "$d" status --porcelain) && [ -z "$changes" ] || { echo "changes: $d"; ok=0; }
-    ahead=$(git -C "$d" log HEAD --branches --not --remotes --oneline) && [ -z "$ahead" ] || { echo "not pushed: $d"; ok=0; }
-    stash=$(git -C "$d" stash list) && [ -z "$stash" ] || { echo "stash: $d"; ok=0; }
-done
-[ "$ok" = 1 ] && rm -rf "$L"
+node scripts/lane.mjs remove <lane>
 ```
 
-Stop the servers of the lane first, by process id. The loop was run two times. With a changed file in the clone, it named the clone and kept the directory (exit 1). With clean clones, it removed the directory. The checks for commits that are not pushed and for a stash ran, but only on clones that had none.
+Run it from a clone outside that lane. The script refuses the lane that it runs from.
+
+`remove` deletes the lane directory only if all of these are true:
+
+- The directory is not a link, its name is `tinycld-v1-<lane>`, and its file `.lane` holds `<lane>`.
+- No clone has a changed or new file, a commit that is not on a remote (from a branch, a tag, another ref or a detached HEAD), a stash, a linked worktree, or a file marked `assume-unchanged` or `skip-worktree`. A clone is each directory with a `.git`, at any depth of the lane. The script does not search `node_modules` or the Ferrobase build.
+- Each entry of `packages/` except `core` is a git clone.
+- Git can read each clone.
+- No clone has ignored work: a file below `.superpowers/` or `docs/superpowers/`, or an `.env*` file, that git ignores.
+
+If one is not true, the script names it, keeps the directory and stops with exit 1. The flag `--discard-ignored` overrides only the last condition:
+
+```sh
+node scripts/lane.mjs remove <lane> --discard-ignored
+```
+
+The script deletes all other ignored files, and the other files at the top of the lane. For a `worktree` line, remove the worktree with `git worktree remove`, or with `git worktree prune` if its directory is gone.
+
+A lane that was made by hand has no `.lane`. Write the file, with no newline, then run `remove`. All the checks then run:
+
+```sh
+printf '%s' <lane> > <parent>/tinycld-v1-<lane>/.lane
+```
+
+`<parent>` is the directory that holds the lane directory.
 
 **Danger:** `git clean -ffdx` in the app removes the feature clones. `git clean -fdx` does not remove them (it says `Would skip repository packages/notes`).
 
@@ -100,7 +158,21 @@ Stop the servers of the lane first, by process id. The loop was run two times. W
 | Control socket | No clash. The name comes from the data directory (`README.md:54`). | Not run apart |
 | pnpm store | Shared by all lanes. pnpm makes this safe. | 683 packages in 6.5 s from the store, 0 downloads |
 | Ferrobase binary | A lane uses its own copy of the pinned binary, so another lane cannot replace it. The copy comes from the cache of the user, which is built one time for each commit (see "The version pin"). | - |
-| Native debug app | A stock debug app uses port 8081 (`README.md:179`), so one lane at a time can use the default. Other lanes use `ferrobase dev device`. | Not verified by a run |
+| Native debug app | The debug app asks for port 8081 (`README.md:219`), so one lane at a time can use the default. On iOS, each other lane gives its own port to its own simulator (see "Native in parallel lanes"). | `scripts/native-debug.mjs` built, installed and started the app on both platforms (`native-trial.md`). A second port was not run |
+
+### Native in parallel lanes
+
+With more than one running device, name the device of the lane: `node scripts/native-debug.mjs ios --device <udid>`, or `android --device <serial>`.
+
+Then point the iOS simulator of the lane at the port of its `dev` server, and start the app again:
+
+```sh
+xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhost:<port>
+```
+
+- This is the command that `ferrobase dev device` runs (`README.md:230`), but for one simulator. React Native reads the key at each start of the app (`RCTBundleURLProvider.mm`). It was not run in a lane.
+- **Danger:** `ferrobase dev device --port <port> --ios-bundle-id org.tinycld.app` writes the address to **each** booted simulator, also to those of other lanes. It has no option for one device.
+- On Android, only the lane with port 8081 can run the app. The README of Ferrobase gives no other way than a binary that is built for the port.
 
 ### The version pin
 
@@ -111,7 +183,10 @@ Stop the servers of the lane first, by process id. The loop was run two times. W
 ```
 
 - A lane that needs a newer Ferrobase changes this file in a PR of the `tinycld` repo.
-- The base lane writes one script, `scripts/get-ferrobase.mjs`. It reads the pin and fills `<lane>/ferrobase/` from a cache of the user, `~/.cache/tinycld-ferrobase/<commit>/`. When the cache does not have the commit, the script fills the cache first. CI uses the same script.
+- After a change of the pin, run `node scripts/get-ferrobase.mjs`, then `../ferrobase/ferrobase ota patch --app .`, then `pnpm install`. The second command writes the patch of One in `patches/`. After a new version of One, run the last two. `pnpm run check` fails when the installed One does not have the patch.
+- `scripts/get-ferrobase.mjs` reads the pin and fills `<lane>/ferrobase/` from a cache of the user, `~/.cache/tinycld-ferrobase/<commit>/`. When the cache does not have the commit, the script fills the cache first. CI uses the same script.
+- `check`, `e2e` and `native-debug.mjs` stop when `<lane>/ferrobase/` does not hold the build of the pin, for example after a pull that changed the pin.
+- `FERROBASE_REPO` gives the script another source to clone, for example a local clone of the Ferrobase repository: `FERROBASE_REPO=<path> node scripts/get-ferrobase.mjs`. It saves the download. The source must have the commit of the pin.
 - **Ferrobase has no download for a commit** (gap G28). The repo has no release, and `@ferrobase/client` is private (`client/package.json`). The CI artifact `ferrobase-<os>` is not a source: it has `retention-days: 1` (`.github/workflows/ci.yml:364`), so it is gone one day after the run, for Linux and for macOS.
 - **Until G28 closes, the script builds from source at the pinned commit:**
 
@@ -119,7 +194,7 @@ Stop the servers of the lane first, by process id. The loop was run two times. W
 git clone https://github.com/nathanstitt/ferrobase "$SRC"
 cd "$SRC" && git checkout --detach "$COMMIT"
 tools/build-hermesc.sh                  # always: the cache key is only the commit, so one entry serves web and native
-cargo build --release -p ferrobase
+FERROBASE_REQUIRE_HERMESC=1 cargo build --release --locked -p ferrobase   # stops when the Hermes compiler is missing
 # Then copy target/release/ferrobase and client/ to ~/.cache/tinycld-ferrobase/<commit>/
 ```
 
@@ -128,38 +203,46 @@ cargo build --release -p ferrobase
 | Toolchain | `rustup`. It installs the pinned Rust 1.100.1 (`rust-toolchain.toml`). The Hermes compiler also needs git, CMake, Ninja and a C++ compiler (`README.md:724`) |
 | Time | Three CI runs of Ferrobase, job `release`: 20 to 28 minutes on Linux x64, 12 to 20 on Linux arm64, 26 to 37 on macOS. These runs had no Rust cache, so the times are for a cold build. That step builds two binaries; the product binary alone took about 7 to 22 minutes. The runs are at older commits, so this is only a guide. The Hermes compiler is 3 to 7 minutes more |
 | Developer machine | One build for each new pin. All lanes share the cache of the user |
-| CI | A job `ferrobase` runs the script, and `actions/cache` keeps the result with the key `ferrobase-<os>-<arch>-<commit>`. The other jobs need this job and restore that key. Give the job its own time limit of 60 minutes, as Ferrobase does |
+| CI | A job `ferrobase` runs the script, and `actions/cache` keeps the result with the key `ferrobase-<os>-<arch>-<commit>-<hash of the script>`, so a change of the script also makes a new build. The other jobs need this job and restore that key. Give the job its own time limit of 60 minutes, as Ferrobase does |
 
-The cost in CI is one build for each repo after each change of the pin, because GitHub keeps a cache for one repo. A cache that a PR makes is only for that PR, so the job must also run on a push to `v1`. Its cache is then available to each PR to `v1`. GitHub removes a cache that no job used for 7 days, and the next run builds again. This is slow, but it does not fail. G28 removes the cost. It is not a blocker.
+The cost in CI is more than one build for each pin:
+
+- GitHub keeps a cache for one repo. A feature repo cannot read the cache of `tinycld`, so it builds Ferrobase itself (20 to 50 minutes).
+- A cache that a run of a PR saves is visible only to that PR. A cache that a run on `v1` saves is visible to each PR to `v1` of the same repo.
+- So in a feature repo, after a change of the pin, **each** PR builds until one PR merges to its `v1`, or until a person runs the workflow on `v1`. A later run of the same PR finds the cache of that PR.
+- GitHub removes a cache that no job used for 7 days. Then the same is true again.
+- Both workflows run on a push to `v1`, and have `workflow_dispatch`, so that a person can fill the cache on `v1`. GitHub documents that a workflow with this trigger must be on the default branch, so a run by hand may not be possible before the switch. Not verified.
+
+This is slow, but it does not fail. G28 removes the cost. It is not a blocker.
 
 ### The CI of a feature repo
 
 The checkout is the reverse of today: the app first, then the feature in its place.
 
-1. Find the ref of core: the head branch of the PR, else its base branch, else `v1`. The fallback of today is the default branch. That is `main`, which is wrong for `v1`.
+1. Find the ref of core: the head branch of the PR, else its base branch, else `v1`. Never `main`: it is the old stack, and a PR from a fork can have a branch with that name. The fallback of today is the default branch. That is `main`, which is wrong for `v1`.
 2. Check out `tinycld/tinycld` at that ref into `ws/tinycld`.
 3. Check out the feature repo into `ws/tinycld/packages/<name>`.
 4. Run `scripts/get-ferrobase.mjs`. The pin comes from the core that step 2 found, so core and the feature always use one Ferrobase.
-5. Run the commands of "Make a lane" from `pnpm install`, then the tests.
+5. Run the commands of "What `make` runs" from the copy of the lockfile, then the tests. CI runs `pnpm install --no-frozen-lockfile`, because pnpm freezes the lockfile by default in CI.
 
 ```sh
 core_ref=v1
 for ref in "${GITHUB_HEAD_REF:-}" "${GITHUB_BASE_REF:-}"; do
-    [ -n "$ref" ] || continue
-    if git ls-remote --exit-code --heads https://github.com/tinycld/tinycld "refs/heads/$ref" >/dev/null; then
-        core_ref=$ref; break
-    fi
+    if [ -z "$ref" ] || [ "$ref" = main ]; then continue; fi
+    # A failed read stops the job: the next name would be the wrong core
+    found=$(git ls-remote --heads https://github.com/tinycld/tinycld "refs/heads/$ref") || exit 1
+    if [ -n "$found" ]; then core_ref=$ref; break; fi
 done
 ```
 
-A feature with a required peer finds that peer in the same way. The workflow must also start on `v1`: the `mail` workflow of today starts only for `main`. This job was not run.
+A feature with a required peer finds that peer in the same way. The workflow must also start on `v1`: the `mail` workflow of today starts only for `main`. `feature-ci.yml` in this directory is the workflow that a feature repo copies. It was not run.
 
 ### The role of `@tinycld/bootstrap`
 
 - **Until the switch:** no change. The CI of `main` runs `npx @tinycld/bootstrap@latest`, so a new major version for `v1` under `latest` would break production CI.
 - **On `v1`:** not used. Most of its work is the generated root, and this layout has none. What stays is the clone of the repos, the pinned binary and the first commands. The base lane writes them as `scripts/lane.mjs` in the `tinycld` repo, with `make`, `add <repo>` and `remove`.
 - **After the switch:** remove it. Its scaffold of a new package becomes `ferrobase new package`, which Ferrobase plans (`docs/specs/2026-12-14-packages-4-design.md:22`).
-- **The `detached-dev` skill** does not change before the switch, because `main` uses it. On `v1`, the `CLAUDE.md` in the root of this repo has its stages (Plan 1, Task 6), with `scripts/lane.mjs` in place of the bootstrap command, `ferrobase dev --seed` in place of `db:reset`, and the remove loop above. At the switch, the skill gets the same text.
+- **The `detached-dev` skill** does not change before the switch, because `main` uses it. On `v1`, the `CLAUDE.md` in the root of this repo has its stages (Plan 1, Task 6), with `scripts/lane.mjs` in place of the bootstrap command, `ferrobase dev --seed` in place of `db:reset`, and `scripts/lane.mjs remove` in place of the delete of the workspace. At the switch, the skill gets the same text.
 
 ### Names
 
@@ -213,7 +296,7 @@ All work was in a scratch directory, with copies of `example/` and `client/` fro
 | 5 | `notes` is a git repo in `packages/notes` of the app, with its own `package.json` | `pnpm install`, `$FB package check`, `$FB build` | Exit 0 |
 | 6 | As 5, and a peer of `notes` gets a new field | `$FB build` | Exit 1: `ferrobase-fields.ts differs from the text that ferrobase types writes`. `$FB types --app .` wrote the new field |
 | 7 | As 5 and as 4 | `dev` from both directories, then a change of `routes/about.tsx` in each `notes` | A `built` event for the changed file in each one |
-| 8 | The lane sequence, from two git repos | "Make a lane" above, then `pnpm exec vitest run` | Exit 0; 3 test files and 6 tests passed. The same result on Node 24.11.1 and on Node 26.14.0 |
+| 8 | The lane sequence, from two git repos | "What `make` runs" above, after two clones, then `pnpm exec vitest run` | Exit 0; 3 test files and 6 tests passed. The same result on Node 24.11.1 and on Node 26.14.0 |
 
 So a local package outside the app directory is accepted. It needs no gap row. It needs its npm modules in a `node_modules` that is above it.
 
@@ -233,15 +316,16 @@ So a local package outside the app directory is accepted. It needs no gap row. I
 
 ## Not verified
 
-- The real `tinycld` and feature repos in this layout.
-- The native build (`build-native`) and `dev --native` with this layout, and the refused imports in a native build.
+- A real feature repo in this layout. The real `tinycld` repo with no feature works in it.
+- The native build with a feature clone, and the refused imports in a native build. The app with no feature runs on both platforms (`native-trial.md`).
 - Tailwind classes in the files of a feature clone that git ignores. The base lane must check that the CSS scan finds them.
 - Biome in a clone that the parent repo ignores.
-- The CI steps, `scripts/get-ferrobase.mjs`, and the build of Ferrobase from source.
+- `feature-ci.yml` in a feature repo. The CI of `tinycld`, `scripts/get-ferrobase.mjs` and the build of Ferrobase from source are proven: they passed on the pull request of the base lane (2026-12-22).
 - Rows 1 to 7 of "Evidence" on Node 26. They ran on Node 24.11.1, which is older than the `>=26` that the client and `tinycld` need. Only row 8 ran on both.
 
 ## Work for other lanes
 
 - **Before the first lane:** nothing. The `v1` branch is on the remote of `tinycld` and of the nine feature repos (2026-12-21).
 - **Base lane:** `ferrobase-version.json`, `scripts/get-ferrobase.mjs`, `scripts/lane.mjs`, `.gitignore`, `pnpm-workspace.yaml`, the v1 workflows, and `CLAUDE.md`, the rules file of v1. The change of the `detached-dev` skill waits for the switch.
-- **Each package lane:** put `server/ferrobase-env.d.ts` and `server/ferrobase-fields.ts` in the `.gitignore` of the repo.
+- **Each lane** ("this file" is `CLAUDE.md`): A lane that changes a rule, a command or a path changes this file in the same PR. A lane that finds a new kind of change writes the recipe in `CONVERSION.md`.
+- **Each package lane:** put `server/ferrobase-env.d.ts`, `server/ferrobase-fields.ts` and `server/tsconfig.json` in the `.gitignore` of the repo. `ferrobase types` writes all three.

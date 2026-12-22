@@ -1,6 +1,6 @@
 # v1 documents
 
-Spec: `~/code/tinycld/docs/superpowers/specs/2026-12-21-ferrobase-transition-design.md`
+Spec: `docs/superpowers/specs/2026-12-21-ferrobase-transition-design.md` in the workspace root of the old stack (the directory that holds the clones of `main`).
 
 Phase 0 documents. Paths are from the root of this repo.
 
@@ -8,16 +8,18 @@ Phase 0 documents. Paths are from the root of this repo.
 - `docs/v1/core-go-triage.md`: the triage of the Go code in core.
 - `docs/v1/core-import-map.md`: the import map of core.
 - `docs/v1/native-modules.md`: the native modules.
+- `docs/v1/native-trial.md`: the result of each native library on web, iOS and Android.
 - `docs/v1/schema-inventory.md`: the schema inventory.
 - `docs/v1/schema-inventory.sql`: the SQL for the schema inventory.
 - `docs/v1/workspace.md`: the assembly of a v1 workspace.
 - `docs/v1/test-harness.md`: the test harness.
+- `docs/v1/feature-ci.yml`: the CI workflow that a feature repo copies.
 
 The conversion guide is `CONVERSION.md`.
 
 ## Lanes of phase 1
 
-The base lane (Plan 1) goes first: `~/code/tinycld/docs/superpowers/plans/2026-12-21-ferrobase-transition-core-base.md`. The lanes 1a to 1g start after its Task 19 and run in parallel.
+The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-transition-core-base.md`, in the same place as the spec. The lanes 1a to 1g start after its Task 19 and run in parallel.
 
 - Each Go module with the outcome `ts` (`core-go-triage.md`) and each core collection that does not go away (`schema-inventory.md`, "no" and "open") is in exactly one lane.
 - **Files of `coreserver`** are the files that become TS. They are not modules, so they are not in the count.
@@ -60,3 +62,15 @@ lane() { awk -F'|' -v c="$1" '/^## Lanes/{on=1} on && /^\| (Base|1[a-g]) /{print
 diff <(lane 3) <(awk -F'|' '/^## Modules/{on=1} /^## Files of/{on=0} on && $5==" ts "{print $2}' docs/v1/core-go-triage.md | tr -d ' `' | sort)
 diff <(lane 4) <(awk -F'|' '/^## Core collections by area/{on=1} on && ($5==" no "||$5==" open "){print $3}' docs/v1/schema-inventory.md | tr -d ' `' | sort)
 ```
+
+## Open before the switch: security checks
+
+`security.yml` checked the old stack and is not on `v1`. The CI of `v1` has one of its checks, `pnpm audit`. These are open:
+
+- **`govulncheck` of the Go modules:** nothing runs it on `v1`, which still has the Go CLI in `cli/`. It is needed while the Go code stays, and it goes when `cli/` goes.
+- **The image scan (Trivy on the runtime image):** nothing runs it on `v1`, and `Dockerfile` and `docker-publish.yml` are still the old ones. Add a scan with the new image (release work, spec section 11a).
+- **The review windows of the forks (`flash-list`, `drax`):** `check-fork-drift.ts` is in `legacy/` and nothing runs it. Port it or replace it.
+- **The ignore list of the audit** (`.github/security-ignores.yml`, entries with `reason` and `expires`): the audit step cannot read it, so an advisory with no patch makes `check` red with no approved way to wait. Its three entries came with the tooling of the old stack: `node-forge` is not in the lockfile of `v1`, but `braces` and `picomatch` are. Design the new list when the first such advisory comes.
+- **The weekly scheduled run:** a schedule runs only on the default branch. Add a schedule to the `v1` workflow at the switch.
+- **The audit in each feature repo:** it runs only when the repo copies `docs/v1/feature-ci.yml`, which has the step.
+- **`main`:** it keeps its `security.yml` until the switch.

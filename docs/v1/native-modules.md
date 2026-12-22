@@ -21,7 +21,7 @@ This document gives one outcome to each native module that TinyCld uses. The `v1
 Run the commands in `bash`. The union of the three sources has **40** names, and the table has 40 rows.
 
 ```bash
-V1=/Users/nas/code/tinycld-v1/tinycld; T=/Users/nas/code/tinycld
+V1=${V1:?the root of a tinycld clone on v1}; T=${T:?the workspace root of the old stack}
 REPOS="$T/mail $T/drive $T/calendar $T/contacts $T/boards $T/books $T/text $T/calc $T/google-takeout-import"
 NAMES='^(expo|react-native|@[a-z-]+/react-native)'
 
@@ -67,9 +67,9 @@ source1 | wc -l; source2 | wc -l; source3 | wc -l
 
 ## Where the evidence comes from
 
-- **"One":** the installed package `one` 2.24.0, in `/Users/nas/code/ferrobase/example/node_modules/one`. A path such as `src/platform/share/` is in that package. The fact is from the source, for iOS and Android. No TinyCld code ran on it.
+- **"One":** the installed package `one` 2.24.0, in `example/node_modules/one` of the Ferrobase repository. A path such as `src/platform/share/` is in that package. The fact is from the source, for iOS and Android. No TinyCld code ran on it.
 - **"Ferrobase":** a file at the commit above.
-- **"npm":** the installed package in `/Users/nas/code/tinycld/node_modules`. The check looks for native directories, a podspec, `codegenConfig` and imports of Expo.
+- **"npm":** the installed package in `node_modules` of the workspace root of the old stack. The check looks for native directories, a podspec, `codegenConfig` and imports of Expo.
 - **"Spike":** `spike/answers2/` in Ferrobase. The spike made native bundles with the library. It did not run the library on a device.
 
 ## Modules
@@ -146,11 +146,10 @@ Items 1 and 2 are decided by the plan (delegated by the owner). Item 3 is decide
 2. **G24 (the report of a failed update) is not needed for `v1`.** The update part of Ferrobase left it out on purpose, and the Sentry of the app reports start errors. Open it again if a failed update is invisible in practice.
 3. **G22:** the base lane can try `react-native-webview` in `One.UI.Portal` before G22 is built. G22 stays `open` until that trial. If the page and the keyboard focus stay, G22 is not needed.
 
+### Trial
+
+`native-trial.md` has the result of each library in one debug binary. Where a row of the table above says "Not verified" or "Not run on a device", the trial is the newer source. G22 stays `open`: the page stays, but it loses the focus.
+
 ### Not verified
 
-The base lane can check these in one debug binary:
-
-- `react-native-pdf`, `react-native-blob-util` and `react-native-external-keyboard` in a Ferrobase bundle.
-- `react-native-svg`, `react-native-webview` and `@sentry/react-native` on a device.
-- The image component on `react-native-nitro-image`: the cache key, and animated images on Android.
 - The push environment: `registerDevice` needs `production` or `sandbox` for iOS. This inventory found no One function that gives the value. The native app config sets it for the binary (`notifications.apsEnvironment`), and the app must send the same value.

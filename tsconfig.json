@@ -1,51 +1,20 @@
 {
-    // Relative, not the bare "expo/tsconfig.base" specifier. Playwright resolves
-    // `extends` itself (to pick up `paths` for TS specs) with a resolver that
-    // checks exactly ONE hardcoded node_modules — `<this dir>/node_modules/` —
-    // and never walks upward. Under `nodeLinker: hoisted` expo lives in the
-    // WORKSPACE ROOT node_modules, so the bare specifier never resolved there.
-    // Playwright <=1.61 ignored the miss silently; 1.62 turned it into a hard
-    // throw, breaking e2e before a single test ran. tsc handles either form.
-    "extends": "../node_modules/expo/tsconfig.base",
     "compilerOptions": {
+        "moduleSuffixes": [".web", ".native", ""],
+        "paths": { "~/*": ["./*"], "@tanstack/db": ["./node_modules/@tanstack/db"] },
+        "allowImportingTsExtensions": true,
+        "noEmit": true,
         "strict": true,
+        "target": "es2022",
+        "rootDir": ".",
         "module": "Preserve",
         "moduleResolution": "Bundler",
-        // The app's `include` pulls in nested core/, incl. core/vitest-config.ts,
-        // which re-exports the app config by explicit `.ts` path. typecheck runs
-        // `tsc --noEmit`, so allowing the extension here is valid and matches
-        // core/tsconfig.json. See core/vitest-config.ts for why the extension.
-        "allowImportingTsExtensions": true,
+        "preserveSymlinks": true,
         "skipLibCheck": true,
         "jsx": "react-jsx",
         "noImplicitAny": false,
-        // expo/types/global declares `*.css` modules: TypeScript 6 checks
-        // side-effect imports, so app/_layout.tsx's `import '~/global.css'`
-        // needs it. expo-env.d.ts would supply it, but only `expo start`
-        // writes that file and it is gitignored.
-        "types": ["node", "react", "expo/types/global"],
-        "lib": ["dom", "esnext"],
-        "paths": {
-            "~/*": ["./*"],
-            "@tinycld/app-generated/*": ["./lib/generated/*"],
-            "@tinycld/core": ["./core/index.ts"],
-            "@tinycld/core/*": ["./core/*"]
-        }
+        "types": ["react", "vite/client"],
+        "lib": ["dom", "esnext"]
     },
-    // server/pb_hooks holds generated symlinks to packages' *.pb.ts server hooks.
-    // They run on the PocketBase jsvm against server/pb_data/types.d.ts (via a
-    // /// <reference> whose relative path is authored for the source location, not
-    // this materialized one), not in the app's TS/React environment — so they are
-    // typechecked in their own package, never here. server/builds holds the
-    // server's package builds: full copies of member packages, gitignored, which
-    // are typechecked in their own package too.
-    "exclude": [
-        "node_modules",
-        ".expo",
-        "dist",
-        "server/pb_hooks",
-        "server/embedded_assets",
-        "server/builds"
-    ],
-    "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"]
+    "exclude": ["node_modules", "legacy", "cli"]
 }

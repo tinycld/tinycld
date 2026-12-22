@@ -1,10 +1,10 @@
 {
     "$schema": "https://biomejs.dev/schemas/2.5.1/schema.json",
-    "root": false,
+    "root": true,
     "vcs": {
         "enabled": true,
         "clientKind": "git",
-        "useIgnoreFile": true,
+        "useIgnoreFile": false,
         "root": "."
     },
     "files": {
@@ -13,13 +13,33 @@
             "**/*.ts",
             "**/*.tsx",
             "**/*.js",
+            "scripts/**/*.mjs",
             "**/*.jsx",
             "**/*.json",
-            "!server",
-            "!server/**/*",
-            "!**/pb_test_data",
+            "!pb_test_data",
+            "!packages/**/pb_test_data",
             "!types",
             "!lib/generated",
+            "!legacy",
+            "!ios",
+            "!android",
+            "!.ferrobase",
+            "!.vite",
+            "!packages/**/.vite",
+            "!build",
+            "!packages/**/build",
+            "!tmp",
+            "!packages/**/tmp",
+            "!**/*.tmp.js",
+            "!playwright-report",
+            "!packages/**/playwright-report",
+            "!playwright/.cache",
+            "!packages/**/playwright/.cache",
+            "!docs/superpowers",
+            "!packages/**/docs/superpowers",
+            "!packages/*/ferrobase-rpc.ts",
+            "!packages/*/server/ferrobase-*",
+            "!packages/*/server/tsconfig.json",
             "!node_modules",
             "!node_modules/**/*",
             "!**/routes.d.ts",
@@ -30,117 +50,36 @@
             "!**/core/types/pbSchema.ts",
             "!**/core/types/pbZodSchema.ts",
             "!**/core/lib/emoji/canonical-forms.ts",
-            "!**/core/lib/emoji/__fixtures__",
+            "!packages/core/lib/emoji/__fixtures__",
             "!**/core/ui/emoji-picker/emoji-data.ts",
             "!third_party",
             "!third_party/**/*",
-            "!**/server",
-            "!**/server/**/*",
-            "!**/cli",
-            "!**/cli/**/*",
-            "!**/pb-migrations",
-            "!**/pb-migrations/**/*",
-            "!**/pb-hooks",
-            "!**/pb-hooks/**/*",
-            "!**/node_modules",
-            "!**/node_modules/**/*",
-            "!**/.claude",
-            "!**/.claude/**/*",
-            "!**/.worktrees",
-            "!**/.worktrees/**/*",
-            "!**/.superpowers",
-            "!**/.superpowers/**/*",
-            "!**/dist",
-            "!**/dist/**/*",
-            "!**/dist-ios",
-            "!**/dist-ios/**/*",
-            "!**/dist-android",
-            "!**/dist-android/**/*",
-            "!**/builds/**/native",
-            "!**/builds/**/native/**/*",
-            "!**/test-results",
-            "!**/test-results/**/*",
-            "!**/webview-editor/build",
-            "!**/webview-editor/build/**/*",
-            "!**/scripts/__fixtures__"
+            "!cli",
+            "!packages/**/cli",
+            "!node_modules",
+            "!packages/**/node_modules",
+            "!.claude",
+            "!packages/**/.claude",
+            "!.worktrees",
+            "!packages/**/.worktrees",
+            "!.superpowers",
+            "!packages/**/.superpowers",
+            "!dist",
+            "!packages/**/dist",
+            "!dist-ios",
+            "!packages/**/dist-ios",
+            "!dist-android",
+            "!packages/**/dist-android",
+            "!builds/**/native",
+            "!packages/**/builds/**/native",
+            "!test-results",
+            "!packages/**/test-results",
+            "!webview-editor/build",
+            "!packages/**/webview-editor/build",
+            "!scripts/__fixtures__",
+            "!packages/**/scripts/__fixtures__"
         ]
     },
-    "plugins": [
-        {
-            "path": "./biome-plugins/pbtsdb-no-raw-pb-access.grit",
-            "includes": [
-                "**/*.ts",
-                "**/*.tsx",
-                "!**/*.spec.ts",
-                "!**/*.test.ts",
-                "!**/*.test.tsx",
-                "!**/tests/**",
-                "!**/__tests__/**",
-                "!**/scripts/**",
-                "!**/seed.ts",
-                "!**/seed-db.ts",
-                "!**/*.seed.ts",
-                "!**/core/lib/mutations.ts",
-                "!**/core/lib/pocketbase.ts",
-                "!**/core/lib/account-password.ts",
-                "!**/core/lib/web-push.ts",
-                "!**/core/lib/expo-push.ts",
-                "!**/core/lib/use-push-subscription.ts",
-                "!**/core/lib/stores/auth-store.ts",
-                "!**/core/lib/editor/use-share-visitor-role.tsx"
-            ]
-        },
-        {
-            "path": "./biome-plugins/pbtsdb-no-rest-collections-write.grit",
-            "includes": [
-                "**/*.ts",
-                "**/*.tsx",
-                "!**/*.spec.ts",
-                "!**/*.test.ts",
-                "!**/*.test.tsx",
-                "!**/tests/**",
-                "!**/__tests__/**",
-                "!**/scripts/**"
-            ]
-        },
-        {
-            "path": "./biome-plugins/a11y-state-on-web.grit",
-            "includes": ["**/*.tsx", "!**/*.test.tsx", "!**/tests/**", "!**/__tests__/**"]
-        },
-        {
-            "path": "./biome-plugins/hermes-intl.grit",
-            "includes": [
-                "**/*.ts",
-                "**/*.tsx",
-                "!**/*.web.ts",
-                "!**/*.web.tsx",
-                "!**/*.spec.ts",
-                "!**/*.test.ts",
-                "!**/*.test.tsx",
-                "!**/tests/**",
-                "!**/__tests__/**",
-                "!**/scripts/**"
-            ]
-        },
-        {
-            "path": "./biome-plugins/no-typeof-dom-global.grit",
-            "includes": [
-                "**/*.ts",
-                "**/*.tsx",
-                "!**/*.web.ts",
-                "!**/*.web.tsx",
-                "!**/*.spec.ts",
-                "!**/*.test.ts",
-                "!**/*.test.tsx",
-                "!**/tests/**",
-                "!**/__tests__/**",
-                "!**/scripts/**",
-                "!**/core/lib/editor/rich/webview/**",
-                "!**/webview-editor/**",
-                "!**/lib/polyfill-dom-shim.ts"
-            ]
-        }
-    ],
     "formatter": {
         "enabled": true,
         "indentStyle": "space",
@@ -222,11 +161,66 @@
     "overrides": [
         {
             "includes": [
-                "**/scripts/**/*",
-                "**/tests/**/*",
+                "**/*.tsx",
+                "!**/*.test.tsx",
+                "!tests/**",
+                "!packages/**/tests/**",
+                "!__tests__/**",
+                "!packages/**/__tests__/**"
+            ],
+            "plugins": ["./biome-plugins/a11y-state-on-web.grit"]
+        },
+        {
+            "includes": [
+                "**/*.ts",
+                "**/*.tsx",
+                "!**/*.web.ts",
+                "!**/*.web.tsx",
+                "!**/*.spec.ts",
+                "!**/*.test.ts",
+                "!**/*.test.tsx",
+                "!tests/**",
+                "!packages/**/tests/**",
+                "!__tests__/**",
+                "!packages/**/__tests__/**",
+                "!scripts/**",
+                "!packages/**/scripts/**",
+                "!packages/**/server/**"
+            ],
+            "plugins": ["./biome-plugins/hermes-intl.grit"]
+        },
+        {
+            "includes": [
+                "**/*.ts",
+                "**/*.tsx",
+                "!**/*.web.ts",
+                "!**/*.web.tsx",
+                "!**/*.spec.ts",
+                "!**/*.test.ts",
+                "!**/*.test.tsx",
+                "!tests/**",
+                "!packages/**/tests/**",
+                "!__tests__/**",
+                "!packages/**/__tests__/**",
+                "!scripts/**",
+                "!packages/**/scripts/**",
+                "!**/core/lib/editor/rich/webview/**",
+                "!webview-editor/**",
+                "!packages/**/webview-editor/**",
+                "!**/lib/polyfill-dom-shim.ts"
+            ],
+            "plugins": ["./biome-plugins/no-typeof-dom-global.grit"]
+        },
+        {
+            "includes": [
+                "scripts/**/*",
+                "packages/**/scripts/**/*",
+                "tests/**/*",
+                "packages/**/tests/**/*",
                 "**/*.test.ts",
                 "**/*.test.tsx",
-                "**/package-scripts/**/*"
+                "package-scripts/**/*",
+                "packages/**/package-scripts/**/*"
             ],
             "linter": {
                 "rules": {
@@ -251,7 +245,21 @@
             }
         },
         {
-            "includes": ["**/core/lib/server-fetch.ts", "**/core/lib/upload-file.ts"],
+            "includes": [
+                "**/core/lib/server-fetch.ts",
+                "**/core/lib/upload-file.ts",
+                "**/core/lib/upload-file.native.ts"
+            ],
+            "linter": {
+                "rules": {
+                    "style": {
+                        "noRestrictedGlobals": "off"
+                    }
+                }
+            }
+        },
+        {
+            "includes": ["packages/*/server/**"],
             "linter": {
                 "rules": {
                     "style": {

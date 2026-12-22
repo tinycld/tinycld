@@ -25,6 +25,8 @@ This document lists each part of the test harness of today and gives its replace
 3. **Fixtures come from seeds.** A row that the UI cannot make goes in the `seed.ts` of the package that owns it, for the environment `test` or for a named environment. This replaces the superuser writes.
 4. **Until G26 closes,** the base lane writes a small Playwright fixture on `startServer` of `@ferrobase/client/testing`. It stays in core, and G26 replaces it.
 5. **The helpers stay in `@tinycld/core/e2e-helpers`,** with the same names. So a ported spec keeps its imports of the helpers. One import changes in each spec: `test` and `expect` come from the harness (`@tinycld/core/e2e-helpers`; in core, `tests/e2e/harness/test.ts`), not from `@playwright/test`, because only a fixture can give the address of the server of a worker (Plan 1, Task 5). Playwright reads them through Node, not through the Ferrobase build, so G25 does not apply.
+6. **A spec moves time with `server.clock.advance(ms)`,** not with a sleep. The clock never goes back, so a spec that moves it uses a second server.
+7. **A link in a mail has no port,** because the port of a server is not known before its start (`tests/e2e/harness/global-setup.ts`). A spec takes only the part after `#` from it.
 
 ## How the uses were counted
 
@@ -136,7 +138,7 @@ These specs also sign in as a superuser, but the paragraph does not name them. T
 
 ## Stubs for unit tests
 
-These are the files of `/Users/nas/code/tinycld/tests/`. The rule stays: UI behavior has e2e tests, and a unit test is only for a very complex hook or for code with no UI.
+These are the files of `tests/` in the workspace root of the old stack (the directory that holds the clones of `main`). The rule stays: UI behavior has e2e tests, and a unit test is only for a very complex hook or for code with no UI.
 
 | Helper or pattern today | File | Uses | v1 replacement | Gap |
 |---|---|---|---|---|
@@ -158,7 +160,7 @@ The `tinycld` repo has more stubs of the same kind in `tests/*-stub.*`. The same
 
 A linked fixture package is outside `packages/`, but it is inside the app, so its imports find the `node_modules` of the app. A small package `fixt` with one route, linked in this way in the copy of `workspace.md`, gave exit 0 for `ferrobase build`, and its route was in the output.
 
-**A link in `packages/` changes the base set of that directory for each command, also for `dev`.** A running `dev` finds a new link with no restart (`README.md:2169`), and its database then records the stub packages. When the links are gone, the next start on that database stops with `package_removed` (`README.md:1173`). So these rules apply:
+**A link in `packages/` changes the base set of that directory for each command, also for `dev`.** A running `dev` finds a new link with no restart (`README.md:2169`), and its database then records the stub packages. When the links are gone, the next start on that database stops with `package_removed` (`README.md:1173`). So these rules apply. **Not built yet (Task 21):** `scripts/e2e.mjs` makes no link and removes none.
 
 - The e2e command makes the links at its start and removes them at its end, also after a failure or an interrupt. At its start it also removes links that a stopped run left.
 - The command removes only links that go to `tests/fixtures/packages/`. It never removes a clone.
@@ -172,14 +174,14 @@ A linked fixture package is outside `packages/`, but it is inside the app, so it
 | Job `checks`: lint, types, unit tests, core isolation | `.github/workflows/ci.yml` (tinycld) | Each PR and push | One script of core: `ferrobase types`, `package check`, `migrate check`, `tsc`, biome, `ferrobase build`, `playwright --list`, core isolation | G29 |
 | Job `go`: build and test of the server, core, the PocketBase fork and the CLI | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Remove the server parts. TS server code has vitest tests on `@ferrobase/client/testing`. The Go CLI does not build on `v1` and has no job, because its `go.mod` needs `core/server/backup/format`, which goes with `core/server/`. No lane converts it: Ferrobase gets a remote command line (G34), and the commands of core and of the packages are then TypeScript, with vitest server tests | G34 |
 | Job `e2e-plan`: selects the specs and the shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Remove the job. Each PR runs all specs, in two shards with `--shard` (Plan 1, Task 7). `scripts/e2e-select.ts` goes to `legacy/`, and no job uses it | - |
-| Job `e2e`: assembly, stubs, bundle, server, Playwright shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Build one time, share the build as an artifact, then `test-server --prebuilt` in each shard | G26 |
+| Job `e2e`: assembly, stubs, bundle, server, Playwright shards | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Each of the two shards builds one time, then `test-server --prebuilt` for each worker, because there are few specs today. Share `../build` through an artifact when the build time matters | G26 |
 | Job `e2e-result`: one check with a fixed name | `.github/workflows/ci.yml` (tinycld) | Each PR and push | Keep | - |
 | Job `check`: assembly, types, unit tests, Go build and tests | `mail/.github/workflows/ci.yml` | Each PR to `main` and push | The script of core for the package `mail`, and the vitest server tests. The Go steps go away with the Go code | G29 |
 | Job `e2e`: assembly, bundle, Playwright | `mail/.github/workflows/ci.yml` | Each PR to `main` and push | As the `e2e` job of `tinycld`, with the specs of `mail` | G26 |
 | Step "Resolve sibling refs" | `mail/.github/workflows/ci.yml` | 2 jobs | The ref steps of `workspace.md`. The fallback is `v1` | - |
 | Assembly with `@tinycld/bootstrap` | Both workflows | 5 jobs | The steps of `workspace.md`: core first, then the feature in `packages/<name>` | - |
 | The Go toolchain, its cache, `go mod download` | Both workflows | 5 jobs | Get the pinned `ferrobase` binary and its client | G28 |
-| Action `configure-test-env`: Playwright browser and web bundle | `.github/actions/configure-test-env/action.yml` | 2 jobs | Keep the browser part. `ferrobase build` replaces the bundle part | - |
+| Action `configure-test-env`: Playwright browser and web bundle | `.github/actions/configure-test-env/action.yml` | 2 jobs | The `e2e` job of the v1 workflows installs the browser itself, and `ferrobase build` replaces the bundle part. The action is not on `v1` | - |
 
 ## Not verified
 

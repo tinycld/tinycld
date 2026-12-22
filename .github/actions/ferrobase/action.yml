@@ -1,0 +1,43 @@
+name: Put the pinned Ferrobase beside the app
+description: >-
+  Node, pnpm and the Ferrobase build of ferrobase-version.json, for a job that needs the job `ferrobase`. It
+  installs no npm package: core and a feature install in different ways.
+
+inputs:
+  app:
+    description: The directory of the app, from the workspace of the job
+    default: ws/tinycld
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        package_json_file: ${{ inputs.app }}/package.json
+
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: ${{ inputs.app }}/.node-version
+        cache: pnpm
+        cache-dependency-path: ${{ inputs.app }}/pnpm-lock.core.yaml
+
+    - name: Read the pin
+      id: pin
+      shell: bash
+      working-directory: ${{ inputs.app }}
+      run: |
+        commit=$(node -p 'require("./ferrobase-version.json").commit')
+        echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+    # A job that builds Ferrobase by itself would hide a broken `ferrobase` job and cost its time again
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/tinycld-ferrobase
+        # The same key as in the job `ferrobase`. The script is the build recipe, so a change of it makes a new build.
+        key: ferrobase-${{ runner.os }}-${{ runner.arch }}-${{ steps.pin.outputs.commit }}-${{ hashFiles(format('{0}/scripts/get-ferrobase.mjs', inputs.app)) }}
+        fail-on-cache-miss: true
+
+    - name: Copy Ferrobase beside the app
+      shell: bash
+      working-directory: ${{ inputs.app }}
+      run: node scripts/get-ferrobase.mjs

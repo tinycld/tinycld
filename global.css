@@ -2,19 +2,17 @@
 @import 'uniwind';
 
 /*
- * Tailwind v4's scanner respects .gitignore, and tinycld/.gitignore lists
- * `/packages/@tinycld/*` (only `core` un-ignored). That hides the symlinks
- * to linked feature packages — including any third-party package installed
- * via `bun run packages:install` or under node_modules — so any utility
- * class used ONLY inside a linked package silently produces no CSS.
- *
- * The generator (scripts/generate-packages.ts) emits one absolute @source
- * line per linked package into the file below, scoped to that package's
- * real on-disk location. The list regenerates on every packages:link /
- * packages:unlink, so the CSS bundle stays in sync with whatever the user
- * has linked.
+ * The native build scans the directory of this file, so these directories would
+ * add their class names to the app.
  */
-@import './lib/generated/uniwind-sources.css';
+@source not "./legacy";
+@source not "./cli";
+@source not "./docs";
+@source not "./tests";
+@source not "./scripts";
+@source not "./native";
+@source not "./patches";
+@source not "./biome-plugins";
 
 @layer theme {
     :root {

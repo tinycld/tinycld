@@ -1,5 +1,0 @@
-{
-    "platforms": ["ios", "android"],
-    "ios": { "modules": ["EditorWebViewModule"] },
-    "android": { "modules": ["org.tinycld.editorwebview.EditorWebViewModule"] }
-}

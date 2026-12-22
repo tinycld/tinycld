@@ -1,358 +1,171 @@
 name: CI
 
 on:
+  # The run on `v1` also saves the Ferrobase build where each pull request to `v1` can read it
   push:
-    branches: [main]
-  # Every PR, whatever it targets — NOT `branches: [main]`.
-  #
-  # Core work here stacks deep: a PR usually targets the unmerged branch below
-  # it rather than main. A `branches: [main]` filter silently skips those, so a
-  # stacked PR reports "no checks reported" — which reads as passing-at-a-glance
-  # rather than never-run. That is how #171, #172, #174 and #176 came to sit on
-  # top of each other with zero CI between them, in the repo every package in
-  # the ecosystem builds against.
-  #
-  # A stacked PR is tested as a merge into ITS OWN base, which is the right
-  # increment: each PR verifies what it adds, and the branch below it is
-  # verified by its own run. The `push: [main]` trigger above still covers
-  # post-merge trunk.
+    branches: [v1]
+  # Each pull request, whatever its base: a stacked pull request with no run reads as one that passed
   pull_request:
+  # To fill the Ferrobase cache of `v1` by hand (it may need the trigger on the default branch)
+  workflow_dispatch:
 
-env:
-  # A proxy that fails mid-download (a stream error, not a 404) falls through
-  # to the module's own repository instead of failing the job.
-  GOPROXY: https://proxy.golang.org|direct
-  TEST_USER_LOGIN: user@tinycld.org
-  TEST_USER_PW: TestUser1234!
-  ADMIN_USER_LOGIN: admin@tinycld.org
-  ADMIN_USER_PW: AdminPass1234!
+permissions:
+  contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The app is in ws/tinycld, because Ferrobase and the web build go beside it (docs/v1/workspace.md)
 jobs:
-  checks:
-    name: Lint, Typecheck, Unit (app)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  ferrobase:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
-      # This repo (the merged app shell + core) is the triggering checkout. It IS
-      # the `tinycld` workspace member, so check it out into the ws/tinycld slot —
-      # bootstrap then sees it present and skips re-cloning it (testing THIS PR's
-      # code, not a fresh clone of main). bootstrap generates the workspace root
-      # into ws/ around it; no `--with <feature>` flags, so the assembly is
-      # app+core only. App PRs check app's own code; cross-package integration
-      # drift surfaces on the downstream feature PR's CI.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: ws/tinycld
-      # tinycld carries its own .node-version; read it from the checkout (no
-      # dependency on bootstrap having generated ws/.node-version yet).
-      #
-      # setup-node's built-in `cache: pnpm` can't be used: it keys on a lockfile
-      # hash, and the workspace root here is bootstrap-GENERATED — no lockfile
-      # exists until the install produces one. The pnpm store is cached below
-      # by an explicit key instead.
-      - uses: actions/setup-node@v5
+
+      # An assignment of its own, so that a failed read stops the step and does not give an empty key
+      - name: Read the pin
+        id: pin
+        working-directory: ws/tinycld
+        run: |
+          commit=$(jq -er .commit ferrobase-version.json)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      # The cache that a pull request saves is only for that pull request. The one that a run on `v1` saves is for each
+      # pull request to `v1` of this repo, until GitHub removes it after 7 days with no use. No other repo can read it.
+      # `lookup-only`: this job only has to know that the entry exists. A new entry is saved at the end of the job.
+      - name: Look up the build of the pin
+        id: build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/tinycld-ferrobase
+          # The same key as in .github/actions/ferrobase
+          key: ferrobase-${{ runner.os }}-${{ runner.arch }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('ws/tinycld/scripts/get-ferrobase.mjs') }}
+          lookup-only: true
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.build.outputs.cache-hit != 'true'
         with:
           node-version-file: ws/tinycld/.node-version
-      - name: Assemble workspace (app + core)
-        working-directory: ws
-        run: TINYCLD_REPO_BASE=https://github.com/tinycld npx @tinycld/bootstrap@latest --assemble-only
-      # Go toolchain after assembly, from core's go.mod: that is the version the
-      # generated go.work pins (scripts/paths.ts), so the two cannot disagree.
-      #
-      # cache-dependency-path matters more than it looks: the install below runs
-      # a postinstall that generates the PB schema, which shells out to Go and
-      # pulls ~48 modules. That download — not package fetching — is the bulk of
-      # the install step's runtime, so keying setup-go's module cache on the
-      # checked-out go.sum files is what actually makes this job faster.
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: ws/tinycld/core/server/go.mod
-          cache-dependency-path: |
-            ws/tinycld/server/go.sum
-            ws/tinycld/core/server/go.sum
-            ws/tinycld/cli/go.sum
-      # Cache pnpm's content-addressable store. Keyed on the GENERATED root's
-      # package.json + pnpm-workspace.yaml (which carries the overrides block):
-      # together those fully determine resolution, and both are byte-identical
-      # across independent assemblies, so they are a stable key in the absence
-      # of a lockfile.
-      - name: Cache pnpm store
-        uses: actions/cache@v6
-        with:
-          path: ws/.pnpm-store
-          key: pnpm-store-${{ runner.os }}-${{ hashFiles('ws/package.json', 'ws/pnpm-workspace.yaml') }}
-          restore-keys: pnpm-store-${{ runner.os }}-
-      - name: Install (workspace root)
-        working-directory: ws
-        run: corepack enable && pnpm install --no-frozen-lockfile --store-dir=.pnpm-store
-      # All three jobs share ONE setup-go cache key (same go.sum files), and a
-      # key is written once, by whichever job finishes first — this one. The
-      # install above pulls only the ~48 modules schema generation needs, so
-      # without this step it saves a partial module cache that the Go jobs then
-      # top up from proxy.golang.org on every run, failing on any proxy error.
-      # Download the full set so the cache is complete no matter who saves it.
-      - name: Go mod download
-        working-directory: ws/tinycld/server
-        run: go mod download
-      - name: Check (lint + typecheck + unit)
-        working-directory: ws/tinycld
-        run: pnpm exec tinycld-pkg check
-      # Core must not name a package. With no features assembled this has
-      # nothing to scan and passes vacuously; it is here so the step exists
-      # for a run that does assemble features, and so the script itself stays
-      # runnable. The Go guard (oauth.TestCoreDeclaresNoPackageScopes) covers
-      # the scope registry without any feature present.
-      - name: Check core isolation
-        working-directory: ws/tinycld
-        run: pnpm run check:core-isolation
-
-  go:
-    name: Go build & test
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      # Same minimal assembly as the checks job — app+core only. The generator
-      # always emits server/go.work listing core (so even a zero-feature build
-      # resolves core's transitive deps in workspace mode). Feature PRs verify
-      # their own Go modules on their own CI; integration is tested at release
-      # time.
-      - uses: actions/checkout@v5
-        with:
-          path: ws/tinycld
-      - uses: actions/setup-node@v5
-        with:
-          node-version-file: ws/tinycld/.node-version
-      - name: Assemble workspace (app + core)
-        working-directory: ws
-        run: TINYCLD_REPO_BASE=https://github.com/tinycld npx @tinycld/bootstrap@latest --assemble-only
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: ws/tinycld/core/server/go.mod
-          cache-dependency-path: |
-            ws/tinycld/server/go.sum
-            ws/tinycld/core/server/go.sum
-            ws/tinycld/cli/go.sum
-      - name: Cache pnpm store
-        uses: actions/cache@v6
-        with:
-          path: ws/.pnpm-store
-          key: pnpm-store-${{ runner.os }}-${{ hashFiles('ws/package.json', 'ws/pnpm-workspace.yaml') }}
-          restore-keys: pnpm-store-${{ runner.os }}-
-      - name: Install (workspace root)
-        working-directory: ws
-        run: corepack enable && pnpm install --no-frozen-lockfile --store-dir=.pnpm-store
-      # Warm go.work.sum: in workspace mode `go mod download` writes the
-      # transitive `/go.mod` hashes (reached through go.work's `use ../core/server`)
-      # into go.work.sum so the build below verifies cleanly.
-      - name: Go mod download
-        working-directory: ws/tinycld/server
-        run: go mod download
-      - name: Go build
-        working-directory: ws/tinycld/server
-        run: go build -o tinycld .
-      - name: Go test
-        working-directory: ws/tinycld/server
-        run: go test -tags no_ui ./...
-      # core/server is its own Go module, so the step above (run from
-      # server/) never reaches its tests. The supervisor's end-to-end tests
-      # build and run the real server, which backs its database up with the
-      # sqlite3 command.
-      - name: Install sqlite3
-        run: sudo apt-get update && sudo apt-get install -y sqlite3
-      - name: Go test (core)
-        working-directory: ws/tinycld/core/server
-        run: go test ./...
-      # The PocketBase fork is its own Go module, so neither step above runs
-      # its tests. The fork's changes (realtime, jsvm, the database pools,
-      # Bootstrap) are tested only here; the whole suite takes under a minute.
-      - name: Go vet and test (PocketBase fork)
-        working-directory: ws/tinycld/third_party/pocketbase
-        run: go vet ./... && go test ./...
-      # The CLI is a second Go module, and its go.work + cli_extensions.go are
-      # emitted by the generator during the install above. With no --with
-      # features in this assembly the generated extension file is the valid
-      # no-op form, so this covers the shell's own commands (auth, context,
-      # output, keychain, device flow) — member cli modules are tested on
-      # their own repos' CI.
-      #
-      # Deliberately no `go mod download`: with no arguments it resolves the
-      # ENTIRE module graph, which once a member cli joins the workspace
-      # includes that member's inherited tinycld.org/core requirement — only
-      # the server's own go.work resolves that. build/test are unaffected
-      # because pruning loads only what is actually imported.
-      - name: Go build & test (cli)
-        working-directory: ws/tinycld/cli
-        run: go build ./... && go test ./...
-
-  # Chooses the specs this run needs and the number of shards to run them on
-  # (scripts/e2e-select.ts has the rules). A pull request that changes only
-  # reports or only forms runs only the specs of that area; any other change,
-  # and every push to main, runs the whole suite. The script imports only node
-  # builtins, so this job needs no install and takes seconds.
-  e2e-plan:
-    name: E2E plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      mode: ${{ steps.select.outputs.mode }}
-      specs: ${{ steps.select.outputs.specs }}
-      shards: ${{ steps.select.outputs.shards }}
-      shard_total: ${{ steps.select.outputs.shard_total }}
-    steps:
-      # A pull request is checked out as its merge commit, whose first parent is
-      # the base branch: the diff to that parent is what the PR changes. Depth 2
-      # fetches that parent.
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 2
-      # This job installs nothing. Without the switch, setup-node reads
-      # `packageManager` from package.json and fails to find pnpm for its cache.
-      - uses: actions/setup-node@v5
-        with:
-          node-version-file: .node-version
           package-manager-cache: false
-      - name: Select specs
-        id: select
-        env:
-          SELECT_ARGS: ${{ github.event_name == 'pull_request' && '--base HEAD^1 --head HEAD' || '--all' }}
-        run: node scripts/e2e-select.ts $SELECT_ARGS
 
-  # The suite in shards, each a whole job of its own (install, stubs, bundle,
-  # server). The shards share nothing, so they start at once: the setup is paid
-  # in runner minutes, not in the time a developer waits.
+      # The Hermes compiler needs these. rustup installs the Rust toolchain that the pinned source names.
+      - name: Install the build tools
+        if: steps.build.outputs.cache-hit != 'true'
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++
+
+      - name: Build Ferrobase
+        if: steps.build.outputs.cache-hit != 'true'
+        working-directory: ws/tinycld
+        run: node scripts/get-ferrobase.mjs
+
+  # No `always()`: a newer commit must be able to cancel this job. The job `check` gives its result.
+  check-run:
+    needs: ferrobase
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ws/tinycld
+
+      - uses: ./ws/tinycld/.github/actions/ferrobase
+
+      - name: Install
+        working-directory: ws/tinycld
+        run: cp pnpm-lock.core.yaml pnpm-lock.yaml && pnpm install --frozen-lockfile
+
+      # Core isolation prints `skipped` here, because no feature is cloned. The CI of a feature runs it.
+      - name: Check
+        working-directory: ws/tinycld
+        run: pnpm run check
+
+      - name: Audit the npm packages that ship
+        working-directory: ws/tinycld
+        run: pnpm audit --prod --audit-level high
+
+  # The required check. It always runs, because GitHub counts a skipped required check as passed, and `check-run` is
+  # skipped after a failed build and after a cancel by hand.
+  check:
+    needs: check-run
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The check passed
+        env:
+          RESULT: ${{ needs.check-run.result }}
+        run: |
+          echo "check-run: $RESULT"
+          test "$RESULT" = success
+
   e2e:
-    name: E2E shard ${{ matrix.shard }}/${{ needs.e2e-plan.outputs.shard_total }}
-    needs: e2e-plan
-    if: needs.e2e-plan.outputs.mode != 'none'
-    runs-on: ubuntu-latest
+    needs: ferrobase
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
-      # A failed shard must not cancel the others: their failures are wanted too.
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.e2e-plan.outputs.shards) }}
+        shard: [1, 2]
     steps:
-      # app+core assembled by bootstrap as usual, then we scaffold a tiny
-      # shortcut-stub package locally so the keyboard-shortcut tests have
-      # a real package contributing nav.shortcut + a routable URL. The
-      # stub keeps app's e2e fully self-contained (no dependency on any
-      # real feature package) — the same pattern drive/ uses for its
-      # share-stub scaffolder. See tests/scripts/scaffold-shortcut-stub.ts
-      # for what the stub provides.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: ws/tinycld
-      - uses: actions/setup-node@v5
-        with:
-          node-version-file: ws/tinycld/.node-version
-      - name: Assemble workspace (app + core)
-        working-directory: ws
-        run: TINYCLD_REPO_BASE=https://github.com/tinycld npx @tinycld/bootstrap@latest --assemble-only
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: ws/tinycld/core/server/go.mod
-          cache-dependency-path: |
-            ws/tinycld/server/go.sum
-            ws/tinycld/core/server/go.sum
-            ws/tinycld/cli/go.sum
-      - name: Cache pnpm store
-        uses: actions/cache@v6
-        with:
-          path: ws/.pnpm-store
-          key: pnpm-store-${{ runner.os }}-${{ hashFiles('ws/package.json', 'ws/pnpm-workspace.yaml') }}
-          restore-keys: pnpm-store-${{ runner.os }}-
-      - name: Install (workspace root)
-        working-directory: ws
-        run: corepack enable && pnpm install --no-frozen-lockfile --store-dir=.pnpm-store
-      # Warm go.work.sum before E2E so the webServer (which builds PB via
-      # pnpm run e2e:serve → reset-dev-db) doesn't fail verifying a transitive
-      # dep reached through go.work's `use ../core/server`.
-      - name: Go mod download
-        working-directory: ws/tinycld/server
-        run: go mod download
-      # Scaffold the stub BEFORE the bundle build below — its routes must be in
-      # the assembled workspace when the shared action runs `expo export`, or
-      # the keyboard-shortcut spec's package wouldn't be in the served bundle.
-      - name: Scaffold shortcut-stub package
-        working-directory: ws
-        run: pnpm exec tsx tinycld/tests/scripts/scaffold-shortcut-stub.ts
-      # Same reasoning for the search palette: it needs two packages that
-      # contribute search sources, and app-shell CI installs no feature package.
-      # Must also precede the bundle build so the stubs' routes are exported.
-      - name: Scaffold search stub packages
-        working-directory: ws
-        run: pnpm exec tsx tinycld/tests/scripts/scaffold-search-stubs.ts
-      # The forms builder needs a package that declares a form host, and
-      # app-shell CI installs none. Must also precede the bundle build so the
-      # stub's host and migration are in the served app.
-      - name: Scaffold forms-host stub package
-        working-directory: ws
-        run: pnpm exec tsx tinycld/tests/scripts/scaffold-forms-host-stub.ts
-      # The reports hub, view and builder need report sources, which only
-      # packages register, and app-shell CI installs none. Must precede the
-      # bundle build so the stub's route, migration and Go sources are served.
-      - name: Scaffold reports stub package
-        working-directory: ws
-        run: pnpm exec tsx tinycld/tests/scripts/scaffold-reports-stub.ts
-      # The package-terms specs need a package that declares terms, and
-      # app-shell CI installs none. Must precede the bundle build so the
-      # stub's route is in the bundle and its terms are in the Go server.
-      - name: Scaffold terms stub package
-        working-directory: ws
-        run: pnpm exec tsx tinycld/tests/scripts/scaffold-terms-stub.ts
-      # Shared e2e prep: installs the Playwright browser and pre-builds the
-      # static web bundle (expo export + sourcemaps). The E2E step's
-      # TINYCLD_E2E_SKIP_EXPORT=1 makes the webServer reuse this dist/ instead
-      # of rebuilding. (Replaces the old per-job watchman install + browser
-      # install — there's no Metro at runtime anymore.)
-      - name: Configure test env
-        uses: ./ws/tinycld/.github/actions/configure-test-env
-      - name: E2E
-        working-directory: ws/tinycld
-        env:
-          # The bundle was built by the action above; reuse it (seed + promote
-          # + serve still run, just not a second export).
-          TINYCLD_E2E_SKIP_EXPORT: '1'
-          # Empty when the whole suite runs. Spec paths have no spaces, so the
-          # unquoted expansion below splits them into arguments.
-          SPECS: ${{ needs.e2e-plan.outputs.specs }}
-          SHARD: ${{ matrix.shard }}/${{ needs.e2e-plan.outputs.shard_total }}
-        run: pnpm exec tinycld-pkg test:e2e $SPECS -- --shard="$SHARD"
-      # Capture Playwright's per-failure artifacts (trace, screenshot,
-      # video, error-context.md) so a CI failure can be diagnosed
-      # without a re-run. `if: failure()` skips the upload on green
-      # runs to save bandwidth + retention.
-      # Playwright puts outputDir next to the package.json of the config it
-      # runs: the whole suite runs tinycld/playwright.config.ts (test-results/),
-      # and named spec files run package-scripts' multi-member config
-      # (package-scripts/test-results/).
-      - name: Upload Playwright artifacts
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-artifacts-${{ matrix.shard }}
-          path: |
-            ws/tinycld/test-results/
-            ws/tinycld/package-scripts/test-results/
-            ws/tinycld/playwright-report/
-          retention-days: 14
 
-  # One check with a fixed name for the whole e2e result, whatever the number of
-  # shards: a branch rule (or a reader) looks at this one.
+      - uses: ./ws/tinycld/.github/actions/ferrobase
+
+      - name: Install
+        working-directory: ws/tinycld
+        run: cp pnpm-lock.core.yaml pnpm-lock.yaml && pnpm install --frozen-lockfile
+
+      # The build refuses a clone without the generated type files
+      - name: Write the type files
+        working-directory: ws/tinycld
+        run: ../ferrobase/ferrobase types --app .
+
+      - name: Read the Playwright version
+        id: playwright
+        working-directory: ws/tinycld
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(pnpm exec playwright --version | awk '{print $NF}')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+
+      # With a cached browser this installs only the system libraries, which no cache holds
+      - name: Install Chromium
+        working-directory: ws/tinycld
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run the e2e specs
+        working-directory: ws/tinycld
+        run: pnpm run e2e -- --shard=${{ matrix.shard }}/2
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-results-${{ matrix.shard }}
+          path: ws/tinycld/test-results/
+          retention-days: 7
+
+  # One name for the branch protection, whatever the number of shards
   e2e-result:
-    name: E2E (app shell)
-    needs: [e2e-plan, e2e]
+    needs: e2e
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Check the plan and the shards
+      - name: Each shard passed
         env:
-          PLAN: ${{ needs.e2e-plan.result }}
-          MODE: ${{ needs.e2e-plan.outputs.mode }}
-          SHARDS: ${{ needs.e2e.result }}
+          RESULT: ${{ needs.e2e.result }}
         run: |
-          echo "plan: $PLAN, mode: $MODE, shards: $SHARDS"
-          [ "$PLAN" = "success" ] || exit 1
-          # No spec to run is the one case where skipped shards are a pass.
-          if [ "$MODE" = "none" ]; then [ "$SHARDS" = "skipped" ]; else [ "$SHARDS" = "success" ]; fi
+          echo "e2e: $RESULT"
+          test "$RESULT" = success
