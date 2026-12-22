@@ -2,6 +2,7 @@ import { FerrobaseError } from '@ferrobase/client'
 import type { Auth } from '@ferrobase/client/auth'
 import { errorToString, isSessionEnd } from '@tinycld/core/lib/errors'
 import { log } from '@tinycld/core/lib/logger'
+import { singleLine } from '@tinycld/core/lib/server-text'
 import {
     currentSession,
     type SessionProblem,
@@ -105,7 +106,8 @@ function signInErrorOf(error: unknown): SignInError {
         return new SignInError('storage', { text })
     }
     // The server writes "a password has at least 12 characters"
-    const text = `${error.message.charAt(0).toUpperCase()}${error.message.slice(1)}`
+    const message = singleLine(error.message, 200)
+    const text = `${message.charAt(0).toUpperCase()}${message.slice(1)}`
     return new SignInError(error.code, { text, ...REFUSALS[error.code] })
 }
 
