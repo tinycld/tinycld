@@ -16,6 +16,7 @@ import {
     login,
     loginAs,
     signInWith,
+    signOut,
     TEST_USER_EMAIL,
     TEST_USER_NAME,
     TEST_USER_PASSWORD,
@@ -124,8 +125,7 @@ test('a reset link signs out a user who is signed in only when the user wants it
     await page.getByRole('button', { name: `Continue as ${TEST_USER_NAME}` }).click()
     await expect(page.getByTestId('shell-user')).toHaveText(TEST_USER_EMAIL)
     // The message about the new password must not come with a later sign-out
-    await page.getByRole('button', { name: 'Sign out' }).click()
-    await expect(page.getByTestId('identifier')).toBeVisible()
+    await signOut(page)
     await expect(page.getByTestId('sign-in-notice')).toHaveCount(0)
 
     await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)

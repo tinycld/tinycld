@@ -1,6 +1,14 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
-import { appShell, login, signInWith, TEST_USER_EMAIL, TEST_USER_PASSWORD } from './helpers'
+import {
+    appShell,
+    login,
+    openUserMenu,
+    PHONE,
+    signInWith,
+    TEST_USER_EMAIL,
+    TEST_USER_PASSWORD,
+} from './helpers'
 
 const hostOf = (url: string) => new URL(url).host
 
@@ -49,11 +57,23 @@ test('a user adds a server, signs in there and goes back', async ({
     await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
     await expect(appShell(page)).toBeVisible()
 
-    await page.getByRole('button', { name: hostOf(server.url), exact: true }).click()
+    const row = (url: string) => page.getByRole('menuitem', { name: hostOf(url), exact: true })
+    await openUserMenu(page)
+    await row(server.url).click()
     await expect(page).toHaveURL(`${server.url}/`)
     await expect(page.getByTestId('identifier')).toBeVisible()
     await login(page)
-    await expect(page.getByRole('button', { name: hostOf(other.url), exact: true })).toBeVisible()
+    await openUserMenu(page)
+    await expect(row(other.url)).toBeVisible()
+
+    // A phone has the list in the More drawer
+    await page.keyboard.press('Escape')
+    await page.setViewportSize(PHONE)
+    await expect(page.getByTestId('nav-more')).toBeVisible()
+    await openUserMenu(page)
+    await page.getByTestId(`drawer-server-${hostOf(other.url)}`).click()
+    await expect(page).toHaveURL(`${other.url}/`)
+    await expect(page.getByTestId('identifier')).toBeVisible()
 })
 
 test('a full list drops its oldest server for a new one, and never for a hand-off', async ({

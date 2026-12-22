@@ -3,6 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { currentDb, type Db, subscribeDb } from '@tinycld/core/lib/data'
 import { createQueryClient } from '@tinycld/core/lib/query-client'
 import type { ServerFetch } from '@tinycld/core/lib/server-fetch'
+import { carryIntoOverlays } from '@tinycld/core/ui/overlay/carried-contexts'
 import { createContext, type ReactNode, useContext, useSyncExternalStore } from 'react'
 
 // For the screens above the sign-in. It never holds the answer of a route for a signed-in user.
@@ -41,6 +42,11 @@ export function DbProvider({ db, children }: { db: Db; children?: ReactNode }) {
         </DbContext>
     )
 }
+
+// A dialog of a page reads and writes records too. Above `DataProvider` a layer has nothing to carry.
+carryIntoOverlays(DbContext, ({ value, children }) =>
+    value === null ? children : <DbProvider db={value}>{children}</DbProvider>
+)
 
 /**
  * Gives the records of the signed-in user to `children`, and renders nothing while nobody is signed in. The hooks that

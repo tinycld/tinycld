@@ -1,5 +1,6 @@
 import { ChangeServerLink } from '@tinycld/core/components/ChangeServerLink'
 import { PreAuthCard } from '@tinycld/core/components/connect/PreAuthCard'
+import { SkeletonLayout } from '@tinycld/core/components/workspace/SkeletonLayout'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { useServerHost } from '@tinycld/core/lib/use-server-address'
 import { useEffect, useState } from 'react'
@@ -19,19 +20,24 @@ function useIsSlow(): boolean {
 
 /** While the server tells who the user is. */
 export function StartingScreen() {
-    const color = useThemeColor('muted-foreground')
     const isSlow = useIsSlow()
     return (
-        <View className="flex-1 items-center justify-center gap-6 bg-background" testID="starting">
-            <ActivityIndicator size="large" color={color} accessibilityLabel="Loading" />
-            <SlowStartLink isVisible={isSlow} />
+        <View className="flex-1" testID="starting" aria-busy>
+            <SkeletonLayout />
+            <SlowStart isVisible={isSlow} />
         </View>
     )
 }
 
-function SlowStartLink({ isVisible }: { isVisible: boolean }) {
+function SlowStart({ isVisible }: { isVisible: boolean }) {
+    const color = useThemeColor('muted-foreground')
     if (!isVisible) return null
-    return <ChangeServerLink />
+    return (
+        <View className="absolute inset-0 items-center justify-center gap-6">
+            <ActivityIndicator size="large" color={color} accessibilityLabel="Loading" />
+            <ChangeServerLink />
+        </View>
+    )
 }
 
 /** The server gave no answer. The app asks again by itself, so there is no button for it. */

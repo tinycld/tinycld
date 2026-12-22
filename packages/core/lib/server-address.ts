@@ -47,7 +47,7 @@ async function ask(url: string, timeoutMs: number) {
  * Resolves when a TinyCld server answers at `address`, and rejects with a text for the user when not. A host that
  * answers each path with a page is alive but is no server, so the answer itself must name the product.
  *
- * Only for native: the policy of a web page refuses each request to another server.
+ * A web page can ask only its own server: its policy refuses each request to another one.
  */
 export async function probeServer(address: string, timeoutMs = 5000): Promise<void> {
     const origin = requireAddress(address)

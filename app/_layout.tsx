@@ -1,10 +1,20 @@
 import '../global.css'
+import '@tinycld/core/lib/zod-config'
+import { ConnectionIndicator } from '@tinycld/core/components/ConnectionIndicator'
+import { CoreShortcuts } from '@tinycld/core/components/CoreShortcuts'
 import { LateLink } from '@tinycld/core/components/connect/LateLink'
+import { Providers } from '@tinycld/core/components/Providers'
+import { ThemeSync } from '@tinycld/core/components/ThemeSync'
 import { ToastRenderer } from '@tinycld/core/components/Toast'
+import { AuthGate } from '@tinycld/core/components/workspace/AuthGate'
+import { WorkspaceLayout } from '@tinycld/core/components/workspace/WorkspaceLayout'
 import { acceptLinkToken } from '@tinycld/core/lib/accept-link-token'
-import { PublicDataProvider } from '@tinycld/core/lib/data-context'
+import { DataProvider } from '@tinycld/core/lib/data-context'
+import { isPublicPath } from '@tinycld/core/lib/org-routes'
 import { acceptServerHandoff } from '@tinycld/core/lib/server-handoff'
-import { Slot } from 'one'
+import { ShortcutHelp } from '@tinycld/core/lib/shortcuts'
+import { useUrl } from '@tinycld/core/lib/use-url'
+import { Navigator, Slot } from 'one'
 
 // Here and not in an effect: One reads the address after this module loads, and would write these parts back
 acceptServerHandoff()
@@ -12,10 +22,36 @@ acceptLinkToken()
 
 export default function Layout() {
     return (
-        <PublicDataProvider>
-            <Slot />
+        <Providers>
+            {/* Always there, also while the sign-in shows: it holds the address, so the page of a link opens after the
+                sign-in with all its params */}
+            <Navigator>
+                <Page />
+            </Navigator>
             <LateLink />
             <ToastRenderer />
-        </PublicDataProvider>
+            <ConnectionIndicator />
+            <ShortcutHelp />
+            <CoreShortcuts />
+        </Providers>
+    )
+}
+
+/**
+ * The page of the address. The gate, the records and the frame are here and not in `a/(app)/_layout.tsx`, because the
+ * pages of the packages and the Not found page are outside that directory and need them too.
+ */
+function Page() {
+    const { pathname } = useUrl()
+    if (isPublicPath(pathname)) return <Slot />
+    return (
+        <AuthGate>
+            <DataProvider>
+                <ThemeSync />
+                <WorkspaceLayout>
+                    <Slot />
+                </WorkspaceLayout>
+            </DataProvider>
+        </AuthGate>
     )
 }

@@ -1,0 +1,67 @@
+import { MobileTabBar } from '@tinycld/core/components/workspace/MobileTabBar'
+import { MoreDrawer } from '@tinycld/core/components/workspace/MoreDrawer'
+import { PackageRail } from '@tinycld/core/components/workspace/PackageRail'
+import { useBreakpoint } from '@tinycld/core/components/workspace/useBreakpoint'
+import { useWorkspaceStore } from '@tinycld/core/lib/stores/workspace-store'
+import { useActivePackage } from '@tinycld/core/lib/use-active-package'
+import { useDeviceInsets } from '@tinycld/core/lib/use-safe-area'
+import { useUrl } from '@tinycld/core/lib/use-url'
+import { OverlayHost } from '@tinycld/core/ui/overlay'
+import { type ReactNode, useEffect } from 'react'
+import { View } from 'react-native'
+
+/**
+ * The frame of the app around the page of a signed-in user: the rail in a wide window, the tab bar on a phone.
+ *
+ * The tree has one shape for each width, and only the parts around the page come and go. Another parent or place would
+ * mount the page again when the window crosses a breakpoint.
+ */
+export function WorkspaceLayout({ children }: { children: ReactNode }) {
+    const isMobile = useBreakpoint() === 'mobile'
+    const activePackage = useActivePackage()
+    const { top, left, right, bottom } = useDeviceInsets()
+    usePackageHistory(activePackage)
+
+    // The rail and the tab bar take the insets of their own edges, so their background goes to the edge of the glass
+    const contentStyle = isMobile
+        ? { paddingLeft: left, paddingRight: right }
+        : { paddingRight: right, paddingBottom: bottom }
+    const pageId = activePackage === null ? undefined : `pkg-active-${activePackage}`
+
+    return (
+        <View testID="app-frame" className="flex-1 bg-background" style={{ paddingTop: top }}>
+            <View className={isMobile ? 'min-h-0 flex-1' : 'min-h-0 flex-1 flex-row'}>
+                <PackageRail isVisible={!isMobile} />
+                <View className="min-h-0 min-w-0 flex-1 overflow-hidden" style={contentStyle}>
+                    <View testID={pageId} className="min-h-0 flex-1">
+                        {children}
+                    </View>
+                    <MobileOverlays isVisible={isMobile} />
+                </View>
+                <MobileTabBar isVisible={isMobile} />
+            </View>
+        </View>
+    )
+}
+
+/** Inside the content box: a sheet rests on the bottom edge of its host, so here it ends at the tab bar. */
+function MobileOverlays({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return (
+        <>
+            <OverlayHost name="sheet" />
+            <MoreDrawer />
+        </>
+    )
+}
+
+/** Keeps the page of each package, so that the rail and the tab bar open it again. A new page closes the drawer. */
+function usePackageHistory(activePackage: string | null): void {
+    // With the query: a page keeps a part of its state there
+    const { href } = useUrl()
+    useEffect(() => {
+        const { isDrawerOpen, setDrawerOpen, setLastPackageHref } = useWorkspaceStore.getState()
+        if (isDrawerOpen) setDrawerOpen(false)
+        if (activePackage !== null) setLastPackageHref(activePackage, href)
+    }, [activePackage, href])
+}

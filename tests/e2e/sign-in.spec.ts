@@ -77,7 +77,8 @@ test('a script of the page can read no token and no password', async ({ page }) 
 
     const { cookie, local, session } = await readableStores(page)
     expect(cookie).toBe('')
-    expect(session).toEqual([])
+    // One keeps how far the user scrolled each page, by its address, and nothing else is there
+    expect(session.filter(([key]) => key !== 'one-sr')).toEqual([])
     // Ferrobase keeps the id of the last user, which is no secret, and nothing else
     const kept = local.map(([key]) => key).filter(key => key.startsWith('ferrobase.'))
     expect(kept).toHaveLength(1)
@@ -87,7 +88,7 @@ test('a script of the page can read no token and no password', async ({ page }) 
     expect(cookies.length).toBeGreaterThan(0)
     expect(cookies.filter(({ httpOnly }) => !httpOnly)).toEqual([])
     const secrets = [accessToken, TEST_USER_PASSWORD, ...cookies.map(({ value }) => value)]
-    const readable = JSON.stringify([local, lines])
+    const readable = JSON.stringify([local, session, lines])
     for (const secret of secrets) expect(readable).not.toContain(secret)
 })
 

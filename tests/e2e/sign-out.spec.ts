@@ -1,20 +1,15 @@
-import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import {
     appShell,
     login,
     signInWith,
+    signOut,
     TEST_COLLABORATOR_EMAIL,
     TEST_COLLABORATOR_PASSWORD,
     TEST_USER_EMAIL,
 } from './helpers'
 
 const LIVE_QUERY_ERROR = /Live Query Error|was manually cleaned up/
-
-async function signOut(page: Page) {
-    await page.getByRole('button', { name: 'Sign out' }).click()
-    await expect(page.getByTestId('identifier')).toBeVisible()
-}
 
 test('sign-out in one tab signs out the other tab', async ({ context }) => {
     const first = await context.newPage()

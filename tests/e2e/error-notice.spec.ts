@@ -1,16 +1,15 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
-import { login } from './helpers'
+import { login, PHONE, signOut } from './helpers'
 
-const PHONE = { width: 390, height: 844 }
-const REFUSAL = 'This note is locked'
+const REFUSAL = 'This choice is locked'
 
 const notices = (page: Page) => page.getByTestId('toast-card')
-const note = (page: Page) => page.getByTestId('start-note')
+const systemTheme = (page: Page) => page.getByTestId('theme-system')
 
 /**
- * Answers each write of the page with a refusal, in place of the server: no rule of the server refuses the one write
- * that the start page has, which is a write with no form.
+ * Answers each write of the page with a refusal, in place of the server: no rule of the server refuses the choice of a
+ * theme, which is the write with no form that the settings page has.
  */
 async function refuseWrites(page: Page): Promise<void> {
     await page.routeWebSocket('**/ws', socket => {
@@ -27,17 +26,21 @@ async function refuseWrites(page: Page): Promise<void> {
     })
 }
 
-test('a failure that no form shows gives one message', async ({ page }) => {
+/** Signs in and chooses a theme, which the server refuses. */
+async function failToSave(page: Page): Promise<void> {
     await refuseWrites(page)
-    await login(page)
-    await expect(note(page)).not.toHaveText('Loading')
-    const before = await note(page).innerText()
+    await login(page, { startAt: '/a/settings' })
+    await expect(systemTheme(page)).toBeChecked()
+    await page.getByTestId('theme-dark').click()
+    await expect(notices(page)).toBeVisible()
+}
 
-    await page.getByRole('button', { name: 'Save a note' }).click()
+test('a failure that no form shows gives one message', async ({ page }) => {
+    await failToSave(page)
     await expect(notices(page)).toContainText('Something went wrong')
     await expect(notices(page)).toContainText(REFUSAL)
     await expect(page.getByTestId('toast-variant-error')).toHaveCount(1)
-    await expect(note(page)).toHaveText(before)
+    await expect(systemTheme(page)).toBeChecked()
 
     await page.getByRole('button', { name: 'Dismiss notification' }).click()
     await expect(notices(page)).toHaveCount(0)
@@ -46,11 +49,7 @@ test('a failure that no form shows gives one message', async ({ page }) => {
 test('the message is at the top of a phone and at the bottom of a wide window', async ({
     page,
 }) => {
-    await refuseWrites(page)
-    await login(page)
-    await expect(note(page)).not.toHaveText('Loading')
-    await page.getByRole('button', { name: 'Save a note' }).click()
-    await expect(notices(page)).toBeVisible()
+    await failToSave(page)
     const middle = async () => {
         const box = await notices(page).boundingBox()
         const height = page.viewportSize()?.height
@@ -66,12 +65,7 @@ test('the message is at the top of a phone and at the bottom of a wide window', 
 })
 
 test('no message of a user stays for the next one', async ({ page }) => {
-    await refuseWrites(page)
-    await login(page)
-    await expect(note(page)).not.toHaveText('Loading')
-    await page.getByRole('button', { name: 'Save a note' }).click()
-    await expect(notices(page)).toBeVisible()
-    await page.getByRole('button', { name: 'Sign out' }).click()
-    await expect(page.getByTestId('identifier')).toBeVisible()
+    await failToSave(page)
+    await signOut(page)
     await expect(notices(page)).toHaveCount(0)
 })
