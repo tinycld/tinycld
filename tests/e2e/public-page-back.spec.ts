@@ -12,6 +12,30 @@ function recordErrors(page: Page): string[] {
     return errors
 }
 
+declare global {
+    interface Window {
+        __addresses?: string[]
+    }
+}
+
+/** From now on, keeps each address that the app or the browser sets. */
+function recordAddresses(page: Page) {
+    return page.evaluate(() => {
+        const addresses: string[] = []
+        window.__addresses = addresses
+        const add = () => addresses.push(location.pathname)
+        for (const name of ['pushState', 'replaceState'] as const) {
+            const change = history[name]
+            history[name] = (...values) => {
+                change.apply(history, values)
+                add()
+            }
+        }
+        // In the capture phase, so before the app reads the address
+        window.addEventListener('popstate', add, true)
+    })
+}
+
 const WAYS_BACK = {
     'the control of the page': (page: Page) => page.getByTestId('connect-back').click(),
     'the back button of the browser': (page: Page) => page.goBack(),
@@ -35,10 +59,14 @@ for (const viewport of [PHONE, { width: 1280, height: 720 }]) {
             await page.getByTestId('drawer-add-server').click()
             await expect(page.getByTestId('connect-back')).toBeVisible()
             await page.setViewportSize(viewport)
+            await recordAddresses(page)
 
             await goBack(page)
             await expect(page.getByTestId('settings-index')).toBeVisible()
             await expect(page.getByTestId('connect-back')).toHaveCount(0)
+            // `/a` is the landing page. It sends the user to the settings here, so only the addresses show a wrong "back"
+            const addresses = await page.evaluate(() => window.__addresses ?? [])
+            expect([...new Set(addresses)]).toEqual(['/a/settings'])
             expect(errors).toEqual([])
         })
     }

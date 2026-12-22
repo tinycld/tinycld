@@ -4,6 +4,7 @@ import { ConnectIllustration } from '@tinycld/core/components/connect/ConnectIll
 import { PreAuthScreen } from '@tinycld/core/components/connect/PreAuthScreen'
 import { SavedServerList } from '@tinycld/core/components/connect/SavedServerList'
 import { DocumentTitle } from '@tinycld/core/components/DocumentTitle'
+import { leavePublicPage } from '@tinycld/core/lib/leave-public-page'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { useServerAddress } from '@tinycld/core/lib/use-server-address'
 import { ChevronLeft } from 'lucide-react-native'
@@ -47,7 +48,7 @@ export function ConnectScreen({ copy, brandName, children }: ConnectScreenProps)
     )
 }
 
-const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'))
+const goBack = () => (router.canGoBack() ? leavePublicPage() : router.replace('/'))
 
 /** The app has no header and iOS no back gesture, so the page has its own way back. With no server there is none. */
 function BackButton() {
