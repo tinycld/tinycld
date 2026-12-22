@@ -170,6 +170,7 @@ overrides:
 patchedDependencies:
   lib0@0.2.119: c833bd6a85b70f25f143e4067576706c4b474e5b15e5f786c4e14d7f314a60e3
   one@2.24.0: 16b1123eee17da7fd43125fe209bf54a6f41cad79fa96291b5b4bce8f7bf16da
+  uniwind@1.14.0: cb4ac396782496967198f59401dbf5fe95ccfefc60a6f103aa69cae93e7356af
 
 importers:
 
@@ -528,7 +529,7 @@ importers:
         version: 6.0.3
       uniwind:
         specifier: 1.14.0
-        version: 1.14.0(metro-cache@0.87.4(supports-color@10.2.2))(metro-transform-worker@0.87.4(supports-color@10.2.2))(metro@0.87.4(supports-color@10.2.2))(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)(tailwindcss@4.3.5)
+        version: 1.14.0(patch_hash=cb4ac396782496967198f59401dbf5fe95ccfefc60a6f103aa69cae93e7356af)(metro-cache@0.87.4(supports-color@10.2.2))(metro-transform-worker@0.87.4(supports-color@10.2.2))(metro@0.87.4(supports-color@10.2.2))(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)(tailwindcss@4.3.5)
       y-protocols:
         specifier: 1.0.7
         version: 1.0.7(yjs@13.6.33)
@@ -13023,7 +13024,7 @@ snapshots:
 
   universalify@2.0.1: {}
 
-  uniwind@1.14.0(metro-cache@0.87.4(supports-color@10.2.2))(metro-transform-worker@0.87.4(supports-color@10.2.2))(metro@0.87.4(supports-color@10.2.2))(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)(tailwindcss@4.3.5):
+  uniwind@1.14.0(patch_hash=cb4ac396782496967198f59401dbf5fe95ccfefc60a6f103aa69cae93e7356af)(metro-cache@0.87.4(supports-color@10.2.2))(metro-transform-worker@0.87.4(supports-color@10.2.2))(metro@0.87.4(supports-color@10.2.2))(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)(tailwindcss@4.3.5):
     dependencies:
       '@tailwindcss/node': 4.3.3
       '@tailwindcss/oxide': 4.3.3

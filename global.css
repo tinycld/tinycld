@@ -14,6 +14,23 @@
 @source not "./patches";
 @source not "./biome-plugins";
 
+/*
+ * One draws the first view of the app straight into the body. As on native, it
+ * must fill the window, and only the views inside it scroll.
+ */
+@layer base {
+    html,
+    body {
+        height: 100%;
+    }
+
+    body {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+}
+
 @layer theme {
     :root {
         @variant light {
