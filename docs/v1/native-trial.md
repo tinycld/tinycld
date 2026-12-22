@@ -76,6 +76,8 @@ The run in a release bundle used the debug binary with the output of `build-nati
 | Delete the app, install it again, choose the same server: the password is necessary | plain | works | not run |
 | Invite link, app stopped: opens the server of the link, sets the password, signs in | plain | works | works, also with no saved server |
 | Reset link, app running: sets the new password, and the sign-in with it works | plain | works | works |
+| Link to another server than the current one, or with no server saved: a card asks first. Before "Open", the log of that server has no request. "Cancel" changes nothing. "Open" goes on with the invite | plain | works | works. One time a link came about one second after the start of the app, and the card did not show |
+| Link that names `http://192.168.1.5`: a message with the reason, and no form | plain | works | works |
 | Soft keyboard open on the sign-in form: the field and the button are visible | plain | not run | works |
 | Soft keyboard open on the invite form: the field and the button are visible | plain | works | works. With the notice about another signed-in user, the lower edge of the button is below the keyboard |
 
@@ -83,7 +85,10 @@ The run in a release bundle used the debug binary with the output of `build-nati
 - The server accepts the sign-in and the refresh of the app, which have no `Origin`. The answer has `refreshToken` in its body and sets no cookie.
 - **iOS keeps the Keychain items when the user deletes the app.** So the first run of an installation on iOS deletes the refresh tokens of an earlier one, before the app reads a token (`packages/core/lib/token-storage.native.ts`).
 - **Links to the app:** `tinycld://a/accept-invite?server=<origin, URL-encoded>#token=<token>`, and the same for `reset-password` and `setup`. The app takes the token out of the link before One reads the link. The token was not in the log of the device, and not in the files of the app. With no `server`, the link opens on the current server.
-- **An `https` link of a mail opens the app only for `demo.tinycld.org`,** the one domain in the binary. For each other server it opens the browser. Ferrobase makes links with the origin of the public URL only, so no server sends a `tinycld:` link now. **Not run:** an `https` link on a device.
+- **Each web page and each app can open such a link.** So a link to another server than the current one shows a card first. Before the user presses "Open", the app sends nothing to that server and saves nothing. A link that names a server that the app refuses opens no form.
+- **Another app can claim the scheme `tinycld`.** It then gets the link, with the one-time token and the name of the server. The system gives no protection against this: only an `https` link with a checked domain does.
+- **Links open the app only through `tinycld:` links, and no server sends one now (G48).** Ferrobase accepts a link template of a mail only with the origin of the public URL (`crates/ferrobase-auth/src/links.rs:50` at `4f345674`). Its `native` mode needs a scheme with a period (`links.rs:46`), so it also refuses `tinycld:`.
+- **The domain in `vite.config.ts` serves one server only.** An `https` link of a mail opens the app for `demo.tinycld.org`. For each other server it opens the browser. **Not run:** an `https` link on a device.
 - **The keyboard covered the button on both platforms.** `KeyboardAvoidingView` in `PreAuthScreen` repairs it. `automaticallyAdjustKeyboardInsets` of iOS moves only the field into view, not the button.
 - **The app has `<Slot>` only,** so there is no header and no back gesture on iOS. The list of servers has its own "Back" control. A screen that a user can leave needs one until the shell has a `Stack` (G42).
 - iOS asks to save the password after a sign-in.
