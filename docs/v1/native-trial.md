@@ -26,15 +26,18 @@ One native debug binary for each platform, with the libraries that `native-modul
 | `uniwind` 1.14.0 | works | works | works | works | works |
 | `react-native-webview` 14.0.1 | works | works | works | works: shows HTML, and a message from the page arrives | works: the same |
 | `react-native-screens` 4.30.1 | works | works | works | works: `Screen` and `FullWindowOverlay` | works: `Screen`. `FullWindowOverlay` is for iOS only: Android shows a warning and a usual view |
-| `@react-navigation/native` 8.0.0-alpha.51 | works | works | works | works: one copy, shared with One | works: the same |
+| `@react-navigation/native` 8.0.0-alpha.51 | works | works | works | works: `useIsFocused()` in a route reads the state of One, so that part is one copy. Nothing else was run | works: the same |
+| `Stack` of One (`@react-navigation/native-stack` and `elements`) | works | works | works | **fails:** `native component 'RNCSafeAreaProvider' is not registered` (G42). Works with the interim of "Safe area": header, push, second screen | **fails:** `Can't find ViewManager 'RNCSafeAreaProvider'` (G42). Works with the interim, the same |
+| `Tabs` of One (`@react-navigation/bottom-tabs`) | works | works | works | **fails:** the same error. Works with the interim: tab bar and change of tab | **fails:** the same error. Works with the interim, the same |
+| `react-native-web` 0.21.4 | works | works | works | not run: for web only | not run: for web only |
 | `@shopify/flash-list` (fork) | works | works | works | works: rows and scroll | works: rows and scroll |
 | `@op-engineering/op-sqlite` 18.2.5 | works | works | works | works: SQLite 3.53.4 | works: SQLite 3.53.4 |
 | `react-native-keychain` 11.0.0 | works | works | works | works: write, read, delete | works: write, read, delete |
 | `@ferrobase/client/auth/native` | not run: for native only | works | works | not run: no sign-in yet | not run: no sign-in yet |
 | `react-native-nitro-image`, `react-native-nitro-web-image` 0.15.2 | fails: `Could not resolve 'react-native/Libraries/NativeComponent/NativeComponentRegistry'`. For native only: web uses `<img>` | works | works | works: see "Images" | works, but `loadImage` refuses an animated image: see "Images" |
 | `react-native-external-keyboard` 2.0.2 | works | works | works | not run: needs a hand. The view shows. No tool here sends a hardware key to the simulator | works: key down, key up and Ctrl |
-| `react-native-worklets` 0.14.1, `react-native-reanimated` 4.8.1 | works | works | works | works: a worklet of the app gives its value, and a view turns | not run alone. Reanimated starts, and its event handler runs until the error of G43 |
-| `react-native-gesture-handler` 3.5.0 | works | works | works | works with `runOnJS(true)`. **fails** with a callback on the UI thread: `[Worklets] Tried to synchronously call a Remote Function` (G43) | the same. The release bundle gives the same error |
+| `react-native-worklets` 0.14.1, `react-native-reanimated` 4.8.1 | works | works | works | works: a worklet of the app gives its value, a view turns, and `withTiming` moves a view to its end value | works: `withTiming` moves a view to its end value |
+| `react-native-gesture-handler` 3.5.0 | works | works | works | works with `runOnJS(true)`: see "Gestures". **fails** with a callback on the UI thread: `[Worklets] Tried to synchronously call a Remote Function` (G43) | the same. The release bundle gives the same error |
 | `react-native-drax` (fork) | works | works | works | **fails:** `[Reanimated] Passed handlers that are not worklets` (G43) | **fails:** the same |
 | `react-native-marked` 8.3.2 | works | works | works | **fails:** `property is not configurable` (G41) | **fails:** the same |
 | `FlatList` of `react-native` 0.88.0 | works | works | works | **fails:** `property is not configurable` (G41), also in a release bundle | **fails:** the same, also in a release bundle |
@@ -72,4 +75,42 @@ G22 stays open. A possible interim: 50 ms after the move, call `requestFocus()` 
 
 ## Safe area
 
-`node_modules` has one copy of `react-native-safe-area-context`, and One has its own copy inside. They are two contexts. `useSafeAreaInsets` of the npm package throws `No safe area value available`. Import from `one`. Only the toast of `@gluestack-ui/core` imports the npm package, so do not use that toast before G42.
+`node_modules` has one copy of `react-native-safe-area-context`, and One has its own copy inside. They are two contexts. One removes the native code of the npm copy from the binary. `useSafeAreaInsets` of the npm package throws `No safe area value available`. In your code, import from `one`.
+
+These packages import the npm copy: `@react-navigation/elements`, `@react-navigation/native-stack`, `@react-navigation/bottom-tabs`, `react-native-screens/reanimated` and the toast of `@gluestack-ui/core`. So `Stack` and `Tabs` of One fail (G42).
+
+**Interim, proved with `Stack` and `Tabs` on iOS and Android.** Put the insets of One in the context of the npm package, above the navigator:
+
+```tsx
+import { Stack, useSafeAreaInsets } from 'one'
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
+
+export default function Layout() {
+    const insets = useSafeAreaInsets()
+    return (
+        <SafeAreaInsetsContext.Provider value={insets}>
+            <Stack />
+        </SafeAreaInsetsContext.Provider>
+    )
+}
+```
+
+- `SafeAreaProviderCompat` of `@react-navigation/elements` finds the insets, so it draws a usual `View` and not the native provider. The interim uses only the JS of the npm package.
+- Do not add `react-native-safe-area-context` to `package.json`: One then links its native code, and the binary changes. That way was not tried.
+- The app does not use the interim now, because its shell has no `Stack` or `Tabs`. Remove it when G42 closes.
+- The web build accepts this layout. It was not run on web. The toast was not run.
+
+## Gestures
+
+A pan gesture with `runOnJS(true)` that sets a shared value from JS, as a sheet or a drawer needs. A script made the swipes. A frame callback counted the frames on the UI thread and the frames in which the view moved. This is a development bundle on a simulator and an emulator.
+
+| JS thread | Swipe | iOS: moved in | Android: moved in | Longest stop, iOS / Android |
+|---|---|---|---|---|
+| free | 0.6 s | 33 of 42 frames | 15 of 37 frames | 1 / 1 frame |
+| free | 1.5 s | 91 of 96 frames | 43 of 91 frames | 5 / 6 frames |
+| busy: 60 ms of each 100 ms | 0.6 s | 21 of 42 frames | 17 of 34 frames | 6 / 6 frames |
+| busy: 60 ms of each 100 ms | 1.5 s | 52 of 93 frames | 62 of 91 frames | 3 / 3 frames |
+
+- The view follows the finger to the end on both platforms, and no error shows. The UI thread kept 16.7 ms for each frame, but for one run on Android (busy, 0.6 s) with a frame of 50 ms.
+- On Android with a free JS thread, the gesture gave only 17 and 44 updates. An earlier swipe of 0.6 s gave 36 updates and moved the view in 34 of 36 frames. So the swipe tool can be a part of the difference.
+- The interim is sufficient to build and use a sheet or a drawer. It is not as smooth as a gesture on the UI thread when the JS thread is busy. No person looked at the movement, and no real phone was used.

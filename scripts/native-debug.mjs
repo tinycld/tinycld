@@ -1,4 +1,5 @@
-// Builds the native debug binary of the app, installs it on the running simulator or emulator, and starts it.
+// Builds the native debug binary of the app, installs it on the one running simulator or Android device,
+// and starts it.
 //   node scripts/native-debug.mjs <ios|android>
 // The binary holds no JavaScript: it loads the bundle from `ferrobase dev --port 8081 --native <ios|android>`.
 // Stop `ferrobase dev` during this build, and start it after: it tries to compile the native files that the build
@@ -24,6 +25,8 @@ const NEED_GB = 18
 const FERROBASE = '../ferrobase/ferrobase'
 const IOS_APP = 'ios/build/dd/Build/Products/Debug-iphonesimulator/TinyCld.app'
 const ANDROID_APK = 'android/app/build/outputs/apk/debug/app-debug.apk'
+const LINK_SET = 'ios/one-link-set.json'
+const REPAIR = 'rm -rf node_modules && pnpm install --frozen-lockfile'
 const USAGE = 'Usage: node scripts/native-debug.mjs <ios|android>'
 
 export function parsePlatform(args) {
@@ -52,7 +55,24 @@ export function blockersOf({ platform, env, javaRelease, freeGb, lockfiles }) {
     return blockers
 }
 
-export function buildAndStart({ platform, env, run, capture, remove, copy }) {
+// The one device that gets the app. `listing` is the output of `simctl list devices booted --json` or `adb devices`.
+export function deviceOf(platform, listing) {
+    const devices =
+        platform === 'ios'
+            ? Object.values(JSON.parse(listing).devices).flatMap(list => list.map(d => d.udid))
+            : [...listing.matchAll(/^(\S+)\tdevice$/gm)].map(match => match[1])
+    if (devices.length !== 1) {
+        const found = devices.length === 0 ? 'none' : devices.join(', ')
+        const need =
+            platform === 'ios'
+                ? 'Boot exactly one simulator.'
+                : 'Attach exactly one device or emulator.'
+        throw new Error(`${need} Found: ${found}.`)
+    }
+    return devices[0]
+}
+
+export function buildAndStart({ platform, device, env, run, capture, remove, copy }) {
     const fingerprint = () =>
         capture(FERROBASE, [
             'fingerprint',
@@ -66,17 +86,26 @@ export function buildAndStart({ platform, env, run, capture, remove, copy }) {
 
     run(FERROBASE, ['ota', 'patch', '--app', '.', '--check'])
     const version = fingerprint()
+    let buildError
     try {
         run('pnpm', ['exec', 'one', 'prebuild', '--platform', platform], {
             env: { TINYCLD_RUNTIME_VERSION: version },
         })
         if (platform === 'ios') buildIos({ run, remove })
         else buildAndroid({ run, remove, copy })
-    } finally {
-        // `one prebuild` and Gradle write into node_modules, and pnpm does not see that: only a new install is clean
+    } catch (error) {
+        buildError = error
+    }
+    // `one prebuild` and Gradle write into node_modules, and pnpm does not see that: only a new install is clean
+    try {
         remove('node_modules')
         run('pnpm', ['install', '--frozen-lockfile'])
+    } catch (error) {
+        // The build error is first: it is the cause that the reader must correct
+        const messages = buildError ? [buildError.message, error.message] : [error.message]
+        throw new Error([...messages, `node_modules is not complete. Run: ${REPAIR}`].join('\n'))
     }
+    if (buildError) throw buildError
     const after = fingerprint()
     if (after !== version) {
         throw new Error(`The fingerprint changed during the build, from ${version} to ${after}.`)
@@ -84,16 +113,24 @@ export function buildAndStart({ platform, env, run, capture, remove, copy }) {
 
     // Last, because the app asks the dev server for a bundle at its start, and the bundle needs node_modules
     if (platform === 'ios') {
-        run('xcrun', ['simctl', 'install', 'booted', IOS_APP])
-        run('xcrun', ['simctl', 'launch', '--terminate-running-process', 'booted', APP_ID])
+        run('xcrun', ['simctl', 'install', device, IOS_APP])
+        run('xcrun', ['simctl', 'launch', '--terminate-running-process', device, APP_ID])
     } else {
-        const adb = join(env.ANDROID_HOME, 'platform-tools/adb')
-        run(adb, ['install', '-r', ANDROID_APK])
-        run(adb, ['shell', 'am', 'start', '-S', '-W', '-n', `${APP_ID}/.MainActivity`])
+        const adb = (...args) => run(adbOf(env), ['-s', device, ...args])
+        adb('install', '-r', ANDROID_APK)
+        adb('shell', 'am', 'start', '-S', '-W', '-n', `${APP_ID}/.MainActivity`)
     }
 }
 
+function adbOf(env) {
+    return join(env.ANDROID_HOME, 'platform-tools/adb')
+}
+
 function buildIos({ run, remove }) {
+    // The fingerprint of the release binary reads the committed file, and `one prebuild` writes it again
+    run('git', ['--no-pager', 'diff', '--exit-code', '--', LINK_SET], {
+        hint: `. One wrote another ${LINK_SET} than the committed file. Commit the new file, then build again.`,
+    })
     remove('ios/build/dd')
     const destination = 'generic/platform=iOS Simulator'
     run(
@@ -110,7 +147,13 @@ function buildIos({ run, remove }) {
 
 function buildAndroid({ run, remove, copy }) {
     copy('native/android-debug', 'android/app/src/debug')
+    // An old build output can hide a change of the project
     remove('android/.gradle')
+    const outputs = ['-name', 'build', '-path', '*/android/*', '-o', '-name', '.cxx']
+    run('find', [
+        ...['./android', './node_modules', '-type', 'd', '(', ...outputs, ')'],
+        ...['-prune', '-exec', 'rm', '-rf', '{}', '+'],
+    ])
     const gradle = (...args) =>
         run('./gradlew', ['--no-daemon', ...args], { cwd: 'android', log: 'android-gradle.log' })
     gradle('generateCodegenArtifactsFromSchema')
@@ -141,9 +184,9 @@ function runnersFor(appDir) {
     }
 
     return {
-        run(command, args, { cwd, env, log } = {}) {
+        run(command, args, { cwd, env, log, hint } = {}) {
             if (log === undefined) {
-                check(spawn(command, args, { cwd, env, stdio: 'inherit' }), command)
+                check(spawn(command, args, { cwd, env, stdio: 'inherit' }), command, hint)
                 return
             }
             mkdirSync(logDir, { recursive: true })
@@ -198,9 +241,17 @@ function main() {
     })
     if (blockers.length > 0) throw new Error(blockers.join('\n'))
 
-    // Ctrl-C stops the command that runs. This process stays, so that it can install node_modules again.
-    process.on('SIGINT', () => {})
-    buildAndStart({ platform, env, ...runnersFor(appDir) })
+    const runners = runnersFor(appDir)
+    const listing =
+        platform === 'ios'
+            ? runners.capture('xcrun', ['simctl', 'list', 'devices', 'booted', '--json'])
+            : runners.capture(adbOf(env), ['devices'])
+    const device = deviceOf(platform, listing)
+
+    // A signal to the process group stops the command that runs. This process stays, so that it can install
+    // node_modules again. A signal to this process only has no effect: the build runs to its end.
+    for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {})
+    buildAndStart({ platform, device, env, ...runners })
 }
 
 if (import.meta.main) {

@@ -37,8 +37,7 @@ export default {
                     },
                     imagePicker: { camera: 'Allow TinyCld to access your camera' },
                     photoLibrary: {
-                        readWrite:
-                            'Allow TinyCld to access your photos so you can upload them to Drive.',
+                        readWrite: 'Allow TinyCld to access your photos so you can upload them.',
                         addOnly: 'Allow TinyCld to save downloaded images to your Photos library.',
                     },
                     // Without `push`, the Android binary has no push code.

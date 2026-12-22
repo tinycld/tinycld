@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { blockersOf, buildAndStart, errorLines, parsePlatform } from './native-debug.mjs'
+import { blockersOf, buildAndStart, deviceOf, errorLines, parsePlatform } from './native-debug.mjs'
 
 const JDK_17 = 'IMPLEMENTOR="Azul"\nJAVA_VERSION="17.0.15"\n'
 
@@ -48,37 +48,40 @@ test('parsePlatform takes exactly one known platform', () => {
 
 test('the iOS steps run in order, and the app starts after the clean install', () => {
     const { steps, runners } = recorder()
-    buildAndStart({ platform: 'ios', env: {}, ...runners })
+    buildAndStart({ platform: 'ios', device: 'SIM-1', env: {}, ...runners })
     assert.deepEqual(steps, [
         '../ferrobase/ferrobase ota patch --app . --check',
         fingerprint('ios'),
         'TINYCLD_RUNTIME_VERSION=aaaa pnpm exec one prebuild --platform ios',
+        'git --no-pager diff --exit-code -- ios/one-link-set.json',
         'remove ios/build/dd',
         'SKIP_BUNDLING=1 xcodebuild -workspace TinyCld.xcworkspace -scheme TinyCld -configuration Debug -sdk iphonesimulator -destination generic/platform=iOS Simulator -derivedDataPath build/dd build (in ios)',
         'remove node_modules',
         'pnpm install --frozen-lockfile',
         fingerprint('ios'),
-        'xcrun simctl install booted ios/build/dd/Build/Products/Debug-iphonesimulator/TinyCld.app',
-        'xcrun simctl launch --terminate-running-process booted org.tinycld.app',
+        'xcrun simctl install SIM-1 ios/build/dd/Build/Products/Debug-iphonesimulator/TinyCld.app',
+        'xcrun simctl launch --terminate-running-process SIM-1 org.tinycld.app',
     ])
 })
 
 test('the Android steps run in order, with the debug network files in the project', () => {
     const { steps, runners } = recorder()
-    buildAndStart({ platform: 'android', env: { ANDROID_HOME: '/sdk' }, ...runners })
+    const env = { ANDROID_HOME: '/sdk' }
+    buildAndStart({ platform: 'android', device: 'emulator-1', env, ...runners })
     assert.deepEqual(steps, [
         '../ferrobase/ferrobase ota patch --app . --check',
         fingerprint('android'),
         'TINYCLD_RUNTIME_VERSION=aaaa pnpm exec one prebuild --platform android',
         'copy native/android-debug android/app/src/debug',
         'remove android/.gradle',
+        'find ./android ./node_modules -type d ( -name build -path */android/* -o -name .cxx ) -prune -exec rm -rf {} +',
         './gradlew --no-daemon generateCodegenArtifactsFromSchema (in android)',
         './gradlew --no-daemon -PreactNativeArchitectures=arm64-v8a assembleDebug (in android)',
         'remove node_modules',
         'pnpm install --frozen-lockfile',
         fingerprint('android'),
-        '/sdk/platform-tools/adb install -r android/app/build/outputs/apk/debug/app-debug.apk',
-        '/sdk/platform-tools/adb shell am start -S -W -n org.tinycld.app/.MainActivity',
+        '/sdk/platform-tools/adb -s emulator-1 install -r android/app/build/outputs/apk/debug/app-debug.apk',
+        '/sdk/platform-tools/adb -s emulator-1 shell am start -S -W -n org.tinycld.app/.MainActivity',
     ])
 })
 
@@ -89,6 +92,43 @@ test('a failed native build still ends with a clean install, and starts nothing'
         /failed: SKIP_BUNDLING/
     )
     assert.deepEqual(steps.slice(-2), ['remove node_modules', 'pnpm install --frozen-lockfile'])
+})
+
+test('another link set stops the iOS build, and node_modules is installed again', () => {
+    const { steps, runners } = recorder({ failAt: 'git' })
+    assert.throws(() => buildAndStart({ platform: 'ios', env: {}, ...runners }), /failed: git/)
+    assert.ok(!steps.some(step => step.includes('xcodebuild')))
+    assert.equal(steps.at(-1), 'pnpm install --frozen-lockfile')
+})
+
+test('a failed clean install gives the build error first, and the command to repair', () => {
+    const { runners } = recorder()
+    const run = (command, args) => {
+        if (command === 'xcodebuild') throw new Error('the build error')
+        if (args[0] === 'install') throw new Error('the install error')
+    }
+    assert.throws(() => buildAndStart({ platform: 'ios', env: {}, ...runners, run }), {
+        message:
+            'the build error\nthe install error\nnode_modules is not complete. Run: rm -rf node_modules && pnpm install --frozen-lockfile',
+    })
+})
+
+test('deviceOf takes the one booted simulator', () => {
+    const listing = (...udids) =>
+        JSON.stringify({ devices: { 'iOS-26-5': udids.map(udid => ({ udid })), 'iOS-18-0': [] } })
+    assert.equal(deviceOf('ios', listing('A')), 'A')
+    assert.throws(() => deviceOf('ios', listing()), /exactly one simulator\. Found: none/)
+    assert.throws(() => deviceOf('ios', listing('A', 'B')), /Found: A, B/)
+})
+
+test('deviceOf takes the one Android device that is ready', () => {
+    const listing = (...lines) => ['List of devices attached', ...lines, '', ''].join('\n')
+    assert.equal(
+        deviceOf('android', listing('emulator-5554\tdevice', 'X1\toffline')),
+        'emulator-5554'
+    )
+    assert.throws(() => deviceOf('android', listing('X1\tunauthorized')), /Found: none/)
+    assert.throws(() => deviceOf('android', listing('X1\tdevice', 'X2\tdevice')), /Found: X1, X2/)
 })
 
 test('a missing launcher patch stops before anything changes', () => {

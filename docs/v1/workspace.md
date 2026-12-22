@@ -146,6 +146,7 @@ printf '%s' <lane> > <parent>/tinycld-v1-<lane>/.lane
 ```
 
 - A lane that needs a newer Ferrobase changes this file in a PR of the `tinycld` repo.
+- After a new pin or a new One, run `../ferrobase/ferrobase ota patch --app .`, then `pnpm install`.
 - The base lane writes one script, `scripts/get-ferrobase.mjs`. It reads the pin and fills `<lane>/ferrobase/` from a cache of the user, `~/.cache/tinycld-ferrobase/<commit>/`. When the cache does not have the commit, the script fills the cache first. CI uses the same script.
 - **Ferrobase has no download for a commit** (gap G28). The repo has no release, and `@ferrobase/client` is private (`client/package.json`). The CI artifact `ferrobase-<os>` is not a source: it has `retention-days: 1` (`.github/workflows/ci.yml:364`), so it is gone one day after the run, for Linux and for macOS.
 - **Until G28 closes, the script builds from source at the pinned commit:**
