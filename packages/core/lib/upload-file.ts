@@ -1,6 +1,7 @@
 import { FerrobaseError } from '@ferrobase/client'
 import type { Db } from '@tinycld/core/lib/data'
 import { isRecord, sessionEnded } from '@tinycld/core/lib/errors'
+import { log } from '@tinycld/core/lib/logger'
 import {
     isUnreachedStatus,
     retryAfterMs,
@@ -8,8 +9,14 @@ import {
     ServerUnreachableError,
     wait,
 } from '@tinycld/core/lib/server-fetch'
+import { type TimeLimit, withTimeLimit } from '@tinycld/core/lib/time-limit'
 import type { UploadedFile, UploadFile, UploadProgress } from '@tinycld/core/lib/upload-file-types'
-import { checkUploadSize, MAX_PARALLEL_UPLOADS, uploadBody } from '@tinycld/core/lib/upload-source'
+import {
+    checkUploadSize,
+    MAX_PARALLEL_UPLOADS,
+    uploadBody,
+    uploadTimeLimit,
+} from '@tinycld/core/lib/upload-source'
 import { createWorkQueue } from '@tinycld/core/lib/work-queue'
 
 export type { UploadedFile, UploadFile, UploadProgress } from '@tinycld/core/lib/upload-file-types'
@@ -48,7 +55,8 @@ export interface Files {
      *
      * It rejects with a `FerrobaseError` whose message is a text for the user: `too_large`, `no_space`,
      * `too_many_uploads`, `file_unreadable` and the other codes of the server. With no answer of the server it rejects
-     * with a `ServerUnreachableError`.
+     * with a `ServerUnreachableError`. On native it waits for the answer 2 minutes and 32 s for each MB. On web, with
+     * `onProgress`, it waits 2 minutes from the last step before the end of the file.
      *
      * The caller can start many at once: the app sends 4 at a time on web and 1 on native, and the others wait. On
      * native the full file is in memory until G20, so a file over 50 MB on Android and over 200 MB on iOS gives
@@ -122,30 +130,43 @@ async function upload(
         'Content-Type': file.type || 'application/octet-stream',
         'X-File-Name': encodeURIComponent(fittingName(file.name)),
     }
-    const readAndSend = async () =>
-        sendUpload(db, {
+    const { report } = progress
+    async function readAndSend(cut: AbortSignal, limit: TimeLimit): Promise<Answer> {
+        const onUploadProgress: UploadProgress = (sent, total) => {
+            // After its last byte the server can need a long time to store a large file, and nothing shows that
+            if (sent < total) limit.restart()
+            else limit.stop()
+            report?.(sent, total)
+        }
+        const response = await sendUpload(db, {
             method: 'POST',
             headers,
-            body: await readable(file, signal),
-            signal,
+            body: await readable(file, cut),
+            signal: cut,
             // A refused upload leaves no file, and `UploadFile` is never a stream
             repeatable: true,
-            onUploadProgress: progress.report,
+            onUploadProgress: report && onUploadProgress,
         })
+        if (response.ok) return { uploaded: uploadedFileOf(await response.json()) }
+        const refusal = await refusalOf(response)
+        return { refusal, retryAfter: response.headers.get('Retry-After') }
+    }
+    const timeLimit = uploadTimeLimit(file.size, report !== undefined)
     for (let tries = 1; ; tries++) {
         // The wait after a refusal is outside: it needs no memory, so another file can go
-        const response = await inTurn(signal, readAndSend)
-        if (response.ok) {
-            const uploaded = uploadedFileOf(await response.json())
+        const answer = await inTurn(signal, () => withTimeLimit(timeLimit, signal, readAndSend))
+        if ('uploaded' in answer) {
             progress.end()
-            return uploaded
+            return answer.uploaded
         }
-        const error = await refusalOf(response)
-        const isBusy = error instanceof FerrobaseError && error.code === 'too_many_uploads'
-        if (!isBusy || tries === MAX_TRIES) throw error
-        await wait(retryAfterMs(response.headers.get('Retry-After')), signal)
+        const { refusal, retryAfter } = answer
+        const isBusy = refusal instanceof FerrobaseError && refusal.code === 'too_many_uploads'
+        if (!isBusy || tries === MAX_TRIES) throw refusal
+        await wait(retryAfterMs(retryAfter), signal)
     }
 }
+
+type Answer = { uploaded: UploadedFile } | { refusal: Error; retryAfter: string | null }
 
 /**
  * The server closes the connection soon after it refused a file that is too large. The device can then lose the refusal
@@ -178,12 +199,20 @@ async function readable(file: UploadFile, signal: AbortSignal): Promise<BodyInit
 function progressOf({ size }: UploadFile, onProgress: UploadProgress | undefined) {
     if (onProgress === undefined) return { report: undefined, end: () => {} }
     let isAtEnd = false
+    let hasFailed = false
+    // A defect of the caller must not make a stored file look like a failed upload
     const report: UploadProgress = (sent, total) => {
         isAtEnd = sent === total
-        onProgress(sent, total)
+        try {
+            onProgress(sent, total)
+        } catch (error) {
+            // One line, not one for each step
+            if (!hasFailed) log.error('core.upload.progress', error)
+            hasFailed = true
+        }
     }
     const end = () => {
-        if (!isAtEnd) onProgress(size, size)
+        if (!isAtEnd) report(size, size)
     }
     return { report, end }
 }

@@ -1,6 +1,7 @@
 import { closeSync, openSync, readSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { currentDb } from '@tinycld/core/lib/data'
+import { ServerUnreachableError } from '@tinycld/core/lib/server-fetch'
 import { setActiveServer } from '@tinycld/core/lib/servers'
 import { currentSession } from '@tinycld/core/lib/session'
 import { type Files, filesOf, uploadFileFromUri } from '@tinycld/core/lib/upload-file'
@@ -85,6 +86,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
 })
 
@@ -209,6 +211,49 @@ describe('one upload at a time', () => {
         await expect(upload).rejects.toMatchObject({ name: 'AbortError' })
         expect(reads).toBe(1)
         expect(device.open).toEqual([])
+    })
+})
+
+describe('an upload with no answer', () => {
+    // 2 minutes, and 32 s for the 1 MB of the file
+    const LIMIT_MS = 152_000
+
+    /** `answer` is what the first upload gets. The others go to the server. */
+    function answerFirst(answer: (signal: AbortSignal | null | undefined) => Promise<Response>) {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const real = globalThis.fetch
+        const signals: (AbortSignal | null | undefined)[] = []
+        vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+            if (!isUpload(input)) return real(input, init)
+            signals.push(init?.signal)
+            return signals.length === 1 ? answer(init?.signal) : real(input, init)
+        })
+        return signals
+    }
+
+    test.each([
+        ['nothing comes', () => new Promise<Response>(() => {})],
+        ['only the head comes', async () => new Response(new ReadableStream(), { status: 200 })],
+    ])('it ends after its time limit, and the next one goes out: %s', async (_, answer) => {
+        const signals = answerFirst(answer)
+        const { signal } = new AbortController()
+        let isEnded = false
+        const silent = files().uploadFile(localFile('silent.bin', { zeros: MIB }), { signal })
+        const refused = expect(silent).rejects.toBeInstanceOf(ServerUnreachableError)
+        silent.catch(() => {
+            isEnded = true
+        })
+        const next = files().uploadFile(localFile('after-silence.txt'))
+        await vi.waitFor(() => expect(signals).toHaveLength(1))
+        await vi.advanceTimersByTimeAsync(LIMIT_MS - 5_000)
+        expect(isEnded).toBe(false)
+        expect(signals).toHaveLength(1)
+        await vi.advanceTimersByTimeAsync(5_000)
+        await refused
+        // Only the try is cut, and not the signal of the caller
+        expect(signals[0]?.aborted).toBe(true)
+        expect(signal.aborted).toBe(false)
+        expect(await next).toMatchObject({ name: 'after-silence.txt' })
     })
 })
 

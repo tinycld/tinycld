@@ -9,7 +9,16 @@ import { currentSession } from '@tinycld/core/lib/session'
 import { resetServerReachable } from '@tinycld/core/lib/stores/connectivity-store'
 import { filesOf } from '@tinycld/core/lib/upload-file'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import {
+    afterAll,
+    afterEach,
+    beforeAll,
+    beforeEach,
+    expect,
+    onTestFinished,
+    test,
+    vi,
+} from 'vitest'
 
 // The `XMLHttpRequest` of happy-dom sends real requests, but it gives no event for the progress of an upload. The events
 // here come from the test. Only a browser shows the real ones.
@@ -144,6 +153,63 @@ test('a request with no answer means that the server cannot be reached', async (
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
     requests[0].dispatchEvent(new Event('error'))
     await refused
+})
+
+test('it ends 2 minutes after its last progress, and not after its last byte', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => {
+        vi.useRealTimers()
+    })
+    const minutes = (count: number) => vi.advanceTimersByTimeAsync(count * 60_000)
+    const requests = holdRequests()
+    const startUpload = () => {
+        const state = { error: undefined as unknown }
+        files()
+            .uploadFile(file(), { onProgress: () => {} })
+            .catch(error => {
+                state.error = error
+            })
+        return state
+    }
+
+    const stalled = startUpload()
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    for (const sent of [1, 2, 3, 4]) {
+        await minutes(1.9)
+        requests[0].upload.dispatchEvent(step(sent))
+    }
+    await minutes(1.9)
+    expect(stalled.error).toBeUndefined()
+    await minutes(0.2)
+    expect(stalled.error).toBeInstanceOf(ServerUnreachableError)
+
+    const storing = startUpload()
+    await vi.waitFor(() => expect(requests).toHaveLength(2))
+    requests[1].upload.dispatchEvent(step(5))
+    await minutes(60)
+    expect(storing.error).toBeUndefined()
+    requests[1].abort()
+    await vi.waitFor(() => expect(storing.error).toBeDefined())
+})
+
+test('a listener that throws does not change the result, and gives one line in the log', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const failure = new Error('a defect of the screen')
+    const onProgress = () => {
+        throw failure
+    }
+    // One time from the steps of the request, and one time only from the end
+    watchRequests(({ upload }) => {
+        upload.dispatchEvent(step(2))
+        upload.dispatchEvent(step(5))
+    })
+    expect(await files().uploadFile(file(), { onProgress })).toMatchObject({ size: 5 })
+    watchRequests()
+    expect(await files().uploadFile(file(), { onProgress })).toMatchObject({ size: 5 })
+    expect(logged.mock.calls).toEqual([
+        ['[core.upload.progress]', failure],
+        ['[core.upload.progress]', failure],
+    ])
 })
 
 test('the caller can cancel it', async () => {

@@ -359,6 +359,29 @@ describe('cancel', () => {
         expect(sent).toHaveBeenCalledTimes(2)
     })
 
+    // Without progress nothing tells a slow upload from a dead one
+    test('an upload with no progress to see has no time limit, and a cancel ends it', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const sent = vi.spyOn(globalThis, 'fetch').mockImplementation(
+            (_, init) =>
+                new Promise((_resolve, reject) => {
+                    init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+                })
+        )
+        const controller = new AbortController()
+        let isEnded = false
+        const upload = files().uploadFile(textFile(), { signal: controller.signal })
+        const refused = expect(upload).rejects.toMatchObject({ name: 'AbortError' })
+        upload.catch(() => {
+            isEnded = true
+        })
+        await vi.waitFor(() => expect(sent).toHaveBeenCalled())
+        await vi.advanceTimersByTimeAsync(3 * 60 * 60 * 1000)
+        expect(isEnded).toBe(false)
+        controller.abort()
+        await refused
+    })
+
     test('an upload leaves nothing on the signal of the caller', async () => {
         const { signal } = new AbortController()
         const added = vi.spyOn(signal, 'addEventListener')

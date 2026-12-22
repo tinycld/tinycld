@@ -49,6 +49,20 @@ export function checkUploadSize(file: UploadFile): void {
 }
 
 /**
+ * The slowest line that an upload can use: 32 KB in a second, as on a bad mobile network. `MIN_MS` is for all that does
+ * not depend on the size: a renewal of the token (up to 1 minute), and the waits for a read-only server (30 s).
+ */
+const SLOWEST_BYTES_PER_MS = (32 * 1024) / 1000
+const MIN_MS = 2 * 60 * 1000
+
+/**
+ * The time that a try can take: 29 minutes for 50 MB. Native gives no progress (G20), so it is for the full try. Without
+ * it, one upload with no answer stops all others: the network client of Android has no time limit of its own.
+ */
+export const uploadTimeLimit = (size: number, _hasProgress: boolean): number | null =>
+    MIN_MS + size / SLOWEST_BYTES_PER_MS
+
+/**
  * The body of the request: the full file. Each try of an upload reads it again, so the wait after a 429 holds no memory.
  * The wait for a server that is read-only does hold it, because `serverFetchOf` sends the same body again.
  */

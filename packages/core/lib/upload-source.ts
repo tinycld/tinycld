@@ -31,6 +31,19 @@ export async function uploadFileFromLocalUri(
  */
 export const MAX_PARALLEL_UPLOADS = 4
 
+/**
+ * The server ends an upload after 30 s with no data, so after this time with no step the upload is lost. It is not a
+ * limit on the full time: a file of many GB on a slow line takes hours.
+ */
+const MAX_MS_WITH_NO_PROGRESS = 2 * 60 * 1000
+
+/**
+ * The time that a try can take from its start or from its last progress, or null for no limit. Without a listener for the
+ * progress nothing here knows if the upload goes on, so only the browser and the system end a dead connection.
+ */
+export const uploadTimeLimit = (_size: number, hasProgress: boolean): number | null =>
+    hasProgress ? MAX_MS_WITH_NO_PROGRESS : null
+
 /** For native, where a file must fit into memory. A browser sends it from the disk, so only the server has a limit. */
 export function checkUploadSize(_file: UploadFile): void {}
 
