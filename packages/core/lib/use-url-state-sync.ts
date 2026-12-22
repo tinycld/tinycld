@@ -1,4 +1,4 @@
-import { useNavigation, useRouter } from 'expo-router'
+import { router, useNavigation } from 'one'
 import { useEffect, useRef } from 'react'
 
 /**
@@ -7,9 +7,8 @@ import { useEffect, useRef } from 'react'
  *
  * The store stays the mechanism — every component keeps reading and writing
  * it — and the URL becomes its projection, so the state is linkable and
- * survives a reload. Boards' open card (`/a/boards/PL-12`) and drive's file
- * preview (`?file=&preview=1`) are this shape; so is any selected-item,
- * open-panel or active-tab state a package wants in the address bar.
+ * survives a reload. An open item (`/things/PL-12`), a file preview
+ * (`?file=&preview=1`), an open panel and an active tab are this shape.
  *
  * TWO DIRECTIONS, EACH FIRING ONLY ON ITS OWN SIDE CHANGING. That is the whole
  * design, and it is what every hand-rolled version of this got wrong: two
@@ -30,10 +29,10 @@ import { useEffect, useRef } from 'react'
  * its own write from a genuine change.
  *
  * A URL this hook wrote follows a later change in how the same value is
- * spelled. Boards opens a card the server has not numbered yet as
+ * spelled. A page opens an item the server has not numbered yet as
  * `?focused=<id>`, and once the number lands the store does not change, so
  * the store->URL direction never runs again: the address stayed id-spelled for
- * as long as the card was open. A URL that arrived from outside (a pasted link,
+ * as long as the item was open. A URL that arrived from outside (a pasted link,
  * a notification) is left as it came, so a link keeps its spelling.
  *
  * Writes go through `setParams`, never `replace`: REPLACE mints a new route
@@ -75,15 +74,14 @@ export interface UrlStateSyncOptions<T> {
     /**
      * Called INSTEAD of `setParams` when this route is not the focused one —
      * a screen stays mounted under a route pushed over it, and `setParams`
-     * would then change the covering route's params. Boards navigates back to
-     * the board with the card peeked, which pops the page; omit it to write
-     * this route's own params regardless.
+     * would then change the covering route's params. A page can go back to its
+     * list with the item open, which pops the covering page; omit it to write
+     * the params regardless.
      */
     onChangeWhileBlurred?: (value: T) => void
 }
 
 export function useUrlStateSync<T>(options: UrlStateSyncOptions<T>): void {
-    const router = useRouter()
     const navigation = useNavigation()
     const { isReady, urlValue, subscribe } = options
     const isEqual = options.isEqual ?? Object.is
@@ -136,7 +134,7 @@ export function useUrlStateSync<T>(options: UrlStateSyncOptions<T>): void {
         // in the same commit the data arrived in.
         sync()
         return subscribe(sync)
-    }, [isReady, subscribe, isEqual, router, navigation])
+    }, [isReady, subscribe, isEqual, navigation])
 
     // Respelling. No dependency list: what changes the spelling is the
     // caller's data, which `format` closes over and this hook cannot name, and

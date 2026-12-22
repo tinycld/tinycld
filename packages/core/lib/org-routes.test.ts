@@ -1,11 +1,24 @@
 import {
     APP_PREFIX,
-    activeSlugFromPathname,
+    activePackageFromPathname,
     appHref,
     CONNECT_HREF,
+    isPublicPath,
+    packageHref,
+    packageReturnHref,
     useOrgHref,
 } from '@tinycld/core/lib/org-routes'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+// The two forms of a mount: the one that the build gives today, and the one below the prefix of the app
+vi.mock('ferrobase:packages', () => ({
+    packages: [
+        { name: 'gizmos', mount: '/gizmos' },
+        { name: 'cogs', mount: '/a/cogs' },
+        { name: 'cogs-extra', mount: '/a/cogs/extra' },
+        { name: 'pageless', mount: null },
+    ],
+}))
 
 describe('appHref', () => {
     it('prefixes a path', () => {
@@ -45,54 +58,76 @@ describe('useOrgHref', () => {
             params: { id: '123' },
         })
     })
-})
 
-describe('activeSlugFromPathname', () => {
-    it('reads the slug from the segment after the prefix', () => {
-        expect(activeSlugFromPathname('/a/gizmos')).toBe('gizmos')
-        expect(activeSlugFromPathname('/a/gizmos/thread-1')).toBe('gizmos')
-        expect(activeSlugFromPathname('/a/cogs/folder/f1')).toBe('cogs')
-    })
-
-    it('ignores a query string', () => {
-        expect(activeSlugFromPathname('/a/gizmos?folder=sent')).toBe('gizmos')
-    })
-
-    it('returns null at the workspace root and outside the prefix', () => {
-        expect(activeSlugFromPathname('/a')).toBeNull()
-        expect(activeSlugFromPathname('/a/')).toBeNull()
-        expect(activeSlugFromPathname('/')).toBeNull()
-        expect(activeSlugFromPathname('/p/demo')).toBeNull()
-    })
-})
-
-/**
- * The hook returns the SAME function every time.
- *
- * Load-bearing, not a micro-optimization: an unstable `orgHref` cannot go in an
- * effect's dependency array, because a new identity per render re-runs the
- * effect every render — and an effect that navigates then re-runs on the render
- * its own navigation caused. React kills that as error #185 (infinite
- * setState), which is what every gadgets deep link crashed with.
- */
-describe('useOrgHref identity', () => {
-    it('returns a referentially stable builder', () => {
+    it('gives the same function each time, so an effect that names it does not run again', () => {
         expect(useOrgHref()).toBe(useOrgHref())
     })
+})
 
-    it('still builds the same hrefs', () => {
-        const orgHref = useOrgHref()
-        expect(orgHref('gadgets')).toBe('/a/gadgets')
-        expect(orgHref('gadgets', { focused: 'PL-1' })).toEqual({
-            pathname: '/a/gadgets',
-            params: { focused: 'PL-1' },
-        })
+describe('packageHref', () => {
+    it('gives the mount of the package', () => {
+        expect(packageHref('gizmos')).toBe('/gizmos')
+        expect(packageHref('cogs')).toBe('/a/cogs')
     })
 
-    // A bare path stays a STRING, which is its own stability guarantee at the
-    // call site — <Redirect href={...}> with a fresh object re-navigates every
-    // render.
-    it('returns a plain string when there are no params', () => {
-        expect(typeof useOrgHref()('gadgets/PL-1')).toBe('string')
+    it('refuses a package that is not installed or has no pages', () => {
+        expect(() => packageHref('sprockets')).toThrow('"sprockets"')
+        expect(() => packageHref('pageless')).toThrow('"pageless"')
+    })
+})
+
+describe('packageReturnHref', () => {
+    it('gives the page that the user left', () => {
+        expect(packageReturnHref('gizmos', '/gizmos/g1?tab=log')).toBe('/gizmos/g1?tab=log')
+    })
+
+    it('gives the start of the package for no page, and for a saved page that is not its own', () => {
+        expect(packageReturnHref('gizmos', undefined)).toBe('/gizmos')
+        expect(packageReturnHref('gizmos', '/old/gizmos/g1')).toBe('/gizmos')
+        expect(packageReturnHref('gizmos', '/a/cogs')).toBe('/gizmos')
+    })
+})
+
+describe('activePackageFromPathname', () => {
+    it('finds the package by its mount, also below it', () => {
+        expect(activePackageFromPathname('/gizmos')).toBe('gizmos')
+        expect(activePackageFromPathname('/gizmos/thread-1')).toBe('gizmos')
+        expect(activePackageFromPathname('/a/cogs/folder/f1')).toBe('cogs')
+    })
+
+    it('takes the longest mount', () => {
+        expect(activePackageFromPathname('/a/cogs/extra/x')).toBe('cogs-extra')
+        expect(activePackageFromPathname('/a/cogs/extras')).toBe('cogs')
+    })
+
+    it('ignores a query string and a hash', () => {
+        expect(activePackageFromPathname('/gizmos?folder=sent')).toBe('gizmos')
+        expect(activePackageFromPathname('/gizmos#top')).toBe('gizmos')
+    })
+
+    it('gives null outside a package', () => {
+        for (const path of ['/', '/a', '/a/', '/a/settings', '/gizmos-old', '/p/gizmos']) {
+            expect(activePackageFromPathname(path)).toBeNull()
+        }
+    })
+})
+
+describe('isPublicPath', () => {
+    it('is true for the public pages of packages and the pages around the sign-in', () => {
+        for (const path of [
+            '/p/gizmos/share/x',
+            '/a/accept-invite',
+            '/a/reset-password',
+            '/a/setup',
+            '/a/connect',
+        ]) {
+            expect(isPublicPath(path)).toBe(true)
+        }
+    })
+
+    it('is false for all others', () => {
+        for (const path of ['/', '/a', '/a/settings', '/a/setup/next', '/a/connected', '/people']) {
+            expect(isPublicPath(path)).toBe(false)
+        }
     })
 })

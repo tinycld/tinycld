@@ -1,3 +1,4 @@
+import { packages } from 'ferrobase:packages'
 import type { Href } from 'one'
 
 type QueryParams = Record<string, string | number | string[]>
@@ -13,22 +14,45 @@ export function appHref(path: string): Href {
     return (path === '' ? APP_PREFIX : `${APP_PREFIX}/${path}`) as Href
 }
 
-/**
- * Where a package switcher (the tab bar, the More drawer) goes for `slug`: the inner page that the user left, or the
- * start of the package on a first visit. The saved path comes from storage, so one that is no route of the app is not
- * used.
- */
-export function packageReturnHref(slug: string, lastHref: string | undefined): Href {
-    return lastHref?.startsWith(`${APP_PREFIX}/`) ? (lastHref as Href) : appHref(slug)
-}
-
 export const CONNECT_HREF = appHref('connect')
 
-/** The slug of the package on the screen, or null outside a package. */
-export function activeSlugFromPathname(pathname: string): string | null {
-    const prefix = `${APP_PREFIX}/`
-    if (!pathname.startsWith(prefix)) return null
-    return pathname.slice(prefix.length).split(/[/?]/, 1)[0] || null
+const PUBLIC_PAGES: readonly string[] = ['accept-invite', 'reset-password', 'setup', 'connect'].map(
+    page => `${APP_PREFIX}/${page}`
+)
+
+/** True for a page that opens with no user. Such a page has no frame, no sign-in and no records of a user. */
+export const isPublicPath = (pathname: string): boolean =>
+    pathname.startsWith('/p/') || PUBLIC_PAGES.includes(pathname)
+
+/**
+ * The start page of an installed package. The build decides where a package is, so no code writes that address as a
+ * text. For a peer that can be absent, look in `usePackages()` first.
+ */
+export function packageHref(name: string): string {
+    const mount = packages.find(entry => entry.name === name)?.mount
+    if (!mount) throw new Error(`the package "${name}" is not installed or has no page`)
+    return mount
+}
+
+/** The name of the package whose page is at `pathname`, or null outside a package. */
+export function activePackageFromPathname(pathname: string): string | null {
+    const [path = ''] = pathname.split(/[?#]/, 1)
+    let found: { name: string; mount: string } | null = null
+    for (const { name, mount } of packages) {
+        if (mount === null || (path !== mount && !path.startsWith(`${mount}/`))) continue
+        if (found === null || mount.length > found.mount.length) found = { name, mount }
+    }
+    return found?.name ?? null
+}
+
+/**
+ * Where a package switcher (the rail, the tab bar, the More drawer) goes: the inner page that the user left, or the
+ * start of the package on a first visit. The saved page comes from storage, so one that is not of this package now is
+ * not used.
+ */
+export function packageReturnHref(name: string, lastHref: string | undefined): Href {
+    const isOwn = lastHref !== undefined && activePackageFromPathname(lastHref) === name
+    return (isOwn ? lastHref : packageHref(name)) as Href
 }
 
 // At module scope, so that each call of the hook gives the same function: an effect that navigates and lists a new
@@ -41,7 +65,7 @@ const orgHref = (path: string, params?: QueryParams): Href => {
 }
 
 /**
- * Makes the paths of the app:
+ * Makes the paths of the app itself. A page of a package has `packageHref`.
  *
  *     router.push(orgHref('settings'))
  *     router.push(orgHref('people/[id]', { id: '123' }))

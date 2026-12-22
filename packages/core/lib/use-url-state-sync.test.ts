@@ -3,13 +3,13 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { create } from 'zustand'
 
-const h = vi.hoisted(() => ({ isFocused: true }))
+const h = vi.hoisted(() => ({ isFocused: true, setParams: vi.fn() }))
+const { setParams } = h
 
-const setParams = vi.fn()
-vi.mock('expo-router', () => ({
-    useRouter: () => ({ setParams }),
-    useNavigation: () => ({ isFocused: () => h.isFocused }),
-}))
+vi.mock('one', () => {
+    const navigation = { isFocused: () => h.isFocused }
+    return { router: { setParams: h.setParams }, useNavigation: () => navigation }
+})
 
 import { useUrlStateSync } from '@tinycld/core/lib/use-url-state-sync'
 
@@ -22,8 +22,7 @@ const item = () => useStore.getState().item
 
 // The "records" the URL resolves against: an id is only meaningful once its
 // row has loaded, which is what `isReady` and the undefined urlValue model.
-// How an item is spelled in the URL. A suffix models boards' card, spelled by
-// its id until the server numbers it and by its key after: either spelling
+// How an item is spelled in the URL. A suffix models an item spelled by its id until the server numbers it and by its key after: either spelling
 // resolves to the same item.
 const spelling = { suffix: '' }
 const resolve = (param: string) => param.split('-')[0]
@@ -160,7 +159,7 @@ describe('useUrlStateSync', () => {
         expect(setParams).toHaveBeenCalledTimes(2)
     })
 
-    // The caller can render between the write and the router's echo of it.
+    // The caller can render between the write and the new parameters that it causes.
     it('keeps respelling across a render before its write lands', () => {
         spelling.suffix = '-draft'
         const { rerender } = renderHook(({ params }) => useSync({ params }), {
