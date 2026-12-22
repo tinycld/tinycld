@@ -12,7 +12,9 @@ One native debug binary for each platform, with the libraries that `native-modul
 
 `node scripts/native-debug.mjs <ios|android>` built, installed and started the app on both platforms. The shell shows, and a change of its text shows with no new build.
 
-- **Not run:** the last step of the script for Android in its present form, `adb -s <device> shell am start`. The emulator had too little storage for `adb install`, so the script stopped there, and the APK was installed by hand. `--device` has unit tests only.
+- 2026-12-22: the script ran to its end with `--device` on both platforms: build, install and start.
+- **The Android emulator reaches a server of this computer through `adb reverse tcp:<port> tcp:<port>`**, at `http://127.0.0.1:<port>`. The app refuses `http://10.0.2.2`, because it is not a loopback address.
+- **The debug binary asks for its bundle on port 8081.** For another port on Android, use the same port number on the device and on the computer: `ferrobase dev` answers 403 to a request with another port in `Host`, and the app shows `Unable to load script`.
 - **Order of the commands:** stop `ferrobase dev` before a native build, and start it again after the build. The native build writes files into the app directory, and `ferrobase dev` shows an error screen that cannot be closed (G40).
 - **The shell needs its own background and safe area.** The start route draws no background, so on Android the launch image stays visible behind the text. On both platforms, the status bar covers the text. The shell of core must draw both.
 - One shows a warning in development: `The ONE_SERVER_URL environment variable is not set`. One uses the address of the development server in its place.
@@ -33,8 +35,9 @@ One native debug binary for each platform, with the libraries that `native-modul
 | `react-native-web` 0.21.4 | works | works | works | not run: for web only | not run: for web only |
 | `@shopify/flash-list` (fork) | works | works | works | works: rows and scroll | works: rows and scroll |
 | `@op-engineering/op-sqlite` 18.2.5 | works | works | works | works: SQLite 3.53.4 | works: SQLite 3.53.4 |
-| `react-native-keychain` 11.0.0 | works | works | works | works: write, read, delete | works: write, read, delete |
-| `@ferrobase/client/auth/native` | not run: for native only | works | works | not run: no sign-in yet | not run: no sign-in yet |
+| `react-native-keychain` 11.0.0 | works | works | works | works: write, read, delete. `getSecurityLevel` **ends the app**: works with the patch of "Sign-in" | works: write, read, delete |
+| `@ferrobase/client/auth/native` | not run: for native only | works | works | works with the patch of "Sign-in" | works |
+| `@tanstack/db`, `@tanstack/react-db` 1.0.0-rc.1.6 | works | works | works | works with the alias of "Sign-in" | the same |
 | `react-native-nitro-image`, `react-native-nitro-web-image` 0.15.2 | fails: `Could not resolve 'react-native/Libraries/NativeComponent/NativeComponentRegistry'`. For native only: web uses `<img>` | works | works | works: see "Images" | works, but `loadImage` refuses an animated image: see "Images" |
 | `react-native-external-keyboard` 2.0.2 | works | works | works | not run: needs a hand. The view shows. No tool here sends a hardware key to the simulator | works: key down, key up and Ctrl |
 | `react-native-worklets` 0.14.1, `react-native-reanimated` 4.8.1 | works | works | works | works: a worklet of the app gives its value, a view turns, and `withTiming` moves a view to its end value | works: `withTiming` moves a view to its end value |
@@ -49,6 +52,37 @@ One native debug binary for each platform, with the libraries that `native-modul
 | `react-native-pdf` 7.0.5 | fails: `Flow is not supported`. For native only | **fails:** by `react-native-blob-util` (G38) | **fails:** the same | not run: no bundle | not run: no bundle |
 
 The run in a release bundle used the debug binary with the output of `build-native --plain-js` from a local file server.
+
+## Sign-in
+
+- **Date:** 2026-12-22. **Ferrobase commit:** `4f345674`.
+- **iOS:** simulator iPhone 17. **Android:** emulator with API 37, arm64, 16 KB pages.
+- A script pressed and typed in the debug binary. Two `ferrobase serve` processes on two ports were the servers. The bundle was the one of `ferrobase dev`, and for a part of the steps the one of `build-native --plain-js`.
+
+| Step | iOS | Android |
+|---|---|---|
+| Connect to a server | works | works |
+| Wrong password | works: one message, the form stays | works: the same |
+| Sign in | works | works |
+| Stop and start: still signed in | works | works |
+| Sign out, stop and start: signed out | works | works |
+| Two servers, a user on each, many quick changes: both stay signed in, also after a start | works | works |
+| Remove a server, the current one or another, and add it again: the password is necessary | works | works |
+| Start while the server does not answer: the user can change the server, and the app goes on when the server is back | works | works |
+| Address of another kind of server, of a server with no answer, of one that sends on to another address, and `http` on another computer: refused, each with its own message | works | works |
+| Link with `?from-server=`: changes nothing | works | works |
+
+- `response.url` is the final address after a redirect, on both platforms.
+- The server accepts the sign-in and the refresh of the app, which have no `Origin`. The answer has `refreshToken` in its body and sets no cookie.
+- **iOS keeps the Keychain items when the user deletes the app.** After a new installation the user chooses the same server and is signed in with no password.
+- iOS asks to save the password after a sign-in.
+- The Android emulator has no secure hardware, so the log has one warning: `The key store of this device has no SECURE_HARDWARE level`. Before the first unlock after a start of the device, Android does not start the app. After it, the user is still signed in.
+- **Not run:** a real phone, a device with no network at all (the server was stopped), HTTPS.
+
+Two repairs were necessary:
+
+- **iOS ended the app at the first write of the refresh token.** `@ferrobase/client/auth/native` calls `getSecurityLevel` of `react-native-keychain`. The spec of the package names it for both platforms, but its iOS module does not have it. `patches/react-native-keychain@11.0.0.patch` calls it on Android only.
+- **Each live query failed on native**, with `The value provided for alias "user" is not a Collection`. The alias of `@tanstack/db` in `tsconfig.json` named the directory of the package, and native then takes its CommonJS file. `@tanstack/react-db` takes the ES module. The alias now names the ES module. `scripts/one-query-db.test.mjs` keeps it so.
 
 ## Crypto on a device
 
