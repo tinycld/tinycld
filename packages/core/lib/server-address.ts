@@ -28,7 +28,7 @@ async function ask(url: string, timeoutMs: number) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
-        // Not `serverFetch`, which sends the token of the current session to the current server
+        // Not the `fetch` of the `Db`, which sends the token of the current session to the current server
         const response = await fetch(url, { credentials: 'omit', signal: controller.signal })
         return { response, body: await response.text() }
     } catch {

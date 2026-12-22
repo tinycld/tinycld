@@ -123,7 +123,7 @@
                     "level": "error",
                     "options": {
                         "deniedGlobals": {
-                            "fetch": "Use serverFetch from @tinycld/core/lib/server-fetch instead of the fetch global, so a call to our server retries a read-only pause like every other request."
+                            "fetch": "Use useServerFetch from @tinycld/core/lib/data-context instead of the fetch global, so a call to our server never goes out as another user."
                         }
                     }
                 }
