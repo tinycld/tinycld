@@ -189,9 +189,6 @@ importers:
       '@hookform/resolvers':
         specifier: 5.9.1
         version: 5.9.1(@sinclair/typebox@0.27.12)(@standard-schema/spec@1.1.0)(joi@17.13.9)(react-hook-form@7.89.0(@types/react@19.3.0)(react@19.3.0))(zod@4.6.7)
-      '@jridgewell/trace-mapping':
-        specifier: 0.3.31
-        version: 0.3.31
       '@op-engineering/op-sqlite':
         specifier: 18.2.5
         version: 18.2.5(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)
@@ -513,9 +510,6 @@ importers:
       react-stately:
         specifier: 3.51.0
         version: 3.51.0(@types/react@19.3.0)(react@19.3.0)
-      stacktrace-parser:
-        specifier: 0.1.11
-        version: 0.1.11
       tailwind-merge:
         specifier: 3.7.0
         version: 3.7.0
