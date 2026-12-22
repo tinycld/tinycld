@@ -222,3 +222,45 @@ test('a server that requires a second factor sets it up after the invite', async
     await expect(appShell(page)).toBeVisible()
     expect(await secretsIn(page, lines, secrets)).toEqual([])
 })
+
+test('the recovery codes also show when the browser cannot save the sign-in', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const { email, path } = await inviteAsOwner(server, 'member')
+    await requireMfa(server)
+    const lines = recordPage(page)
+    await page.goto(`${server.url}${path}`)
+    await acceptInvite(page)
+    await page.getByTestId('enroll-totp').click()
+    const secret = await page.getByTestId('totp-secret').innerText()
+    await page.evaluate(() => {
+        // Only the next write of the user fails, so the sign-in after it works
+        const write = Storage.prototype.setItem
+        Storage.prototype.setItem = function (key, value) {
+            if (key.startsWith('ferrobase.user.')) {
+                Storage.prototype.setItem = write
+                throw new Error('the store is full')
+            }
+            write.call(this, key, value)
+        }
+    })
+    await page.getByTestId('totp-confirm-code').fill(totpCode(secret))
+    await page.getByTestId('totp-confirm').click()
+
+    await expect(page.getByTestId('sign-in-again')).toContainText('sign in again')
+    const shown = await page.getByTestId('recovery-codes').innerText()
+    const codes = shown.match(RECOVERY_CODE) ?? []
+    expect(codes.length).toBeGreaterThan(1)
+    expect(await secretsIn(page, lines, codes)).toEqual([])
+    await page.getByTestId('recovery-codes-done').click()
+
+    // The codes are good for the next sign-in, which opens the app
+    await signInWith(page, email, NEW_PASSWORD)
+    await page.getByTestId('mfa-switch').click()
+    await page.getByTestId('mfa-recovery-code').fill(codes[0] ?? '')
+    await page.getByTestId('mfa-recovery-submit').click()
+    await expect(appShell(page)).toBeVisible()
+    await expect(page.getByTestId('recovery-codes')).toHaveCount(0)
+})

@@ -1,3 +1,4 @@
+import { log } from '@tinycld/core/lib/logger'
 import { secondStep } from '@tinycld/core/lib/second-step'
 import { create } from '@tinycld/core/lib/store'
 import { resetOnUserChange } from '@tinycld/core/lib/store-reset'
@@ -7,12 +8,18 @@ interface EnrolmentState {
     isEnrolling: boolean
     /** Empty until the server took the code. The server gives them one time only. */
     recoveryCodes: string[]
+    /**
+     * The second factor is on, but this device did not keep the session: a store failed, or a sign-out came meanwhile.
+     * The user needs the codes all the same, and then signs in again.
+     */
+    mustSignInAgain: boolean
 }
 
 /** The setup of a second factor that a sign-in requires. The user is signed in before the codes are on the screen. */
 export const useEnrolmentStore = create<EnrolmentState>()(() => ({
     isEnrolling: false,
     recoveryCodes: [],
+    mustSignInAgain: false,
 }))
 
 // The codes of one user must not show to the next one
@@ -25,8 +32,16 @@ export async function confirmEnrolment(code: string): Promise<void> {
     // Before the request: the sign-in is there before its answer
     useEnrolmentStore.setState({ isEnrolling: true })
     try {
-        const { recoveryCodes } = await secondStep(auth => auth.confirmMfaEnrol(code))
-        useEnrolmentStore.setState({ recoveryCodes })
+        const { recoveryCodes, sessionError } = await secondStep(auth => auth.confirmMfaEnrol(code))
+        if (sessionError === undefined) {
+            useEnrolmentStore.setState({ recoveryCodes })
+            return
+        }
+        log.warn('core.auth.enrolment', 'this device did not keep the session', {
+            code: sessionError.code,
+        })
+        // Not enrolling any more: who signs in now can be another user, and gets the app, not these codes
+        useEnrolmentStore.setState({ isEnrolling: false, recoveryCodes, mustSignInAgain: true })
     } catch (error) {
         endEnrolment()
         throw error

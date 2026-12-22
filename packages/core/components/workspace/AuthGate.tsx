@@ -1,3 +1,4 @@
+import { FormMessage } from '@tinycld/core/components/connect/FormMessage'
 import { PreAuthCard } from '@tinycld/core/components/connect/PreAuthCard'
 import { RecoveryCodesPanel } from '@tinycld/core/components/settings/security/RecoveryCodesPanel'
 import { SignInScreen } from '@tinycld/core/components/workspace/SignInScreen'
@@ -32,10 +33,13 @@ function useGateScreen(): keyof typeof SCREENS | null {
     const address = useServerAddress()
     const pendingStep = usePendingStep()
     const isEnrolling = useEnrolmentStore(state => state.isEnrolling)
+    const mustSignInAgain = useEnrolmentStore(state => state.mustSignInAgain)
     const needsSetup = useNeedsSetup({ isEnabled: !isLoggedIn })
 
     if (address === null) return 'noServer'
     if (isLoggedIn) return isEnrolling ? 'recoveryCodes' : null
+    // Before each other screen: the server never gives these codes again
+    if (mustSignInAgain) return 'recoveryCodes'
     if (problem === 'unreachable') return 'unreachable'
     if (isInitializing) return 'starting'
     if (pendingStep !== null) return pendingStep === 'mfa_verify' ? 'code' : 'enroll'
@@ -54,12 +58,19 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return <Screen />
 }
 
+const SIGN_IN_AGAIN =
+    'This device did not keep your sign-in. Save these codes first, and then sign in again.'
+
 function RecoveryCodesScreen() {
     const codes = useEnrolmentStore(state => state.recoveryCodes)
+    const mustSignInAgain = useEnrolmentStore(state => state.mustSignInAgain)
     if (codes.length === 0) return <StartingScreen />
+    const notice = mustSignInAgain ? SIGN_IN_AGAIN : null
+    const doneLabel = mustSignInAgain ? 'Sign in again' : 'Continue'
     return (
         <PreAuthCard title="Two-step verification is on">
-            <RecoveryCodesPanel codes={codes} doneLabel="Continue" onDone={endEnrolment} />
+            <FormMessage testID="sign-in-again" tone="info" text={notice} />
+            <RecoveryCodesPanel codes={codes} doneLabel={doneLabel} onDone={endEnrolment} />
         </PreAuthCard>
     )
 }
