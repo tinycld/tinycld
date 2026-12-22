@@ -17,23 +17,23 @@ The conversion guide is `CONVERSION.md`.
 
 ## Lanes of phase 1
 
-The base lane (Plan 1) goes first: `~/code/tinycld/docs/superpowers/plans/2026-12-21-ferrobase-transition-core-base.md`. The lanes 1a to 1g start after its Task 17 and run in parallel.
+The base lane (Plan 1) goes first: `~/code/tinycld/docs/superpowers/plans/2026-12-21-ferrobase-transition-core-base.md`. The lanes 1a to 1g start after its Task 19 and run in parallel.
 
 - Each Go module with the outcome `ts` (`core-go-triage.md`) and each core collection that does not go away (`schema-inventory.md`, "no" and "open") is in exactly one lane.
 - **Files of `coreserver`** are the files that become TS. They are not modules, so they are not in the count.
 - **Areas** are the target areas of `core-import-map.md`.
-- **Gaps** are rows of `FERROBASE-GAPS.md`. A lane starts before its gaps close, and leaves the part that waits to the end. All the lanes need G1. The specs of 1b, 1c, 1f and 1g that use a stub package also need G25.
+- **Gaps** are rows of `FERROBASE-GAPS.md`. A lane starts before its gaps close, and leaves the part that waits to the end. All the lanes need G1. The specs of 1b, 1c, 1f and 1g that use a stub package also need G25, and G33 when the stub has a screen.
 
 | Lane | Modules | Collections | Areas | Files of `coreserver` | Gaps |
 |---|---|---|---|---|---|
-| Base | `approutes`, `emoji`, `pb_migrations` | `settings`, `user_preferences`, `users` | `ui`, `data`, `shell` (the frame, sign-in, navigation), `lib`, `testing`, the upload part of `files` | `static.go` (public config) | G1, G3, G25 |
-| 1a org | `audit`, `offboard`, `pkgaccess`, `usernames` | `audit_logs`, `demo_leads`, `label_assignments`, `labels`, `oauth_clients`, `oauth_grants`, `org_pkg_access`, `passkeys` | `org` (without the logo and the name of the organization) | `account_delete.go`, `admin_offboard.go`, `audit.go`, `demo.go`, `demo_lead.go`, `demo_start.go`, `users_guard.go` | G3, G5, G6, G7, G9, G10, G17, G18, G19, G26, G27 |
+| Base | `approutes`, `emoji`, `pb_migrations` | `settings`, `user_preferences`, `users` | `ui`, `data`, `shell` (the frame, sign-in, navigation), `lib`, `testing`, the upload part of `files` | `static.go` (public config) | G1, G3, G9, G25, G33 |
+| 1a org | `audit`, `offboard`, `pkgaccess`, `usernames` | `audit_logs`, `demo_leads`, `label_assignments`, `labels`, `oauth_clients`, `oauth_grants`, `org_pkg_access`, `passkeys` | `org` (without the logo and the name of the organization) | `account_delete.go`, `admin_offboard.go`, `audit.go`, `demo.go`, `demo_lead.go`, `demo_start.go`, `users_guard.go` | G3, G5, G6, G7, G10, G17, G18, G19, G26, G27 |
 | 1b forms | `forms`, `webforms` | `form_publications`, `form_submission_files`, `form_submissions`, `forms` | `forms` | - | G5, G11, G19, G20, G32 |
 | 1c reports | `reports` | `report_shares`, `reports` | `reports` | - | G5, G13, G14, G27, G32 |
 | 1d automation | `automation`, `classifier`, `webhookin` | `automation_catalog`, `classifications`, `classifier_labels`, `classifier_usage`, `rule_runs`, `rules`, `webhook_deliveries` | `automation` | - | G5, G14 |
 | 1e notify and editor | `blankfile`, `html`, `htmldiff`, `markdown`, `notify`, `versionhooks` | `comment_mentions`, `notifications`, `push_subscriptions` | `notify`, `editor`, `comments` | - | G5, G8, G22, G32 |
 | 1f search and sharing | `addressbook`, `quota`, `search`, `sharelink`, `sharequota` | - | `search`, `sharing`, `files` (the viewer, download and print) | `seats_endpoint.go`, `storage_usage.go` | G5, G10, G19, G21, G31 (the limit part of `sharequota`), G32 |
-| 1g settings and help | `branding`, `pkgterms` | `autoupgrade_state`, `org_branding`, `pkg_terms`, `pkg_terms_decisions` | `help`, `shell` (the settings and setup screens), the logo and the name of the organization | `cli_downloads.go`, `org_info.go`, `org_name.go`, `setup_wizard_state.go` | G15, G16, G27, G30, G32 |
+| 1g settings and help | `branding`, `pkgterms` | `autoupgrade_state`, `org_branding`, `pkg_terms`, `pkg_terms_decisions` | `help`, `shell` (the settings and setup screens), the logo and the name of the organization, and the CLI (`cli/`) | `cli_downloads.go`, `org_info.go`, `org_name.go`, `setup_wizard_state.go` | G15, G16, G27, G30, G32 |
 
 Order inside the lanes:
 
@@ -46,8 +46,9 @@ Plan decisions. The design names seven lanes, and these parts had no lane:
 - **Plan decision:** `sharing` and the rest of `files` go to 1f. Reason: the design puts share links in 1f, and a share page shows a file.
 - **Plan decision:** `webhookin` goes to 1d. Reason: an inbound event is a source of automation, and the base lane has no user of it.
 - **Plan decision:** `addressbook` goes to 1f. Reason: it is a lookup over packages with the same registry (G5) as `search`.
-- **Plan decision:** `passkeys` and gap G9 go to 1a, not to the base lane. Reason: both wait for an open gap with no brief, and sign-in works without them.
-- **Plan decision:** `labels` go to 1a. Reason: the import map puts their components in `org`.
+- **Plan decision:** `passkeys` go to 1a, not to the base lane. Reason: they wait for an open gap with no brief (G6), and sign-in works without them. The sign-in with a username or an email (G9) is in the base lane.
+- **Plan decision:** `labels` go to 1a. Reason: the import map puts their components in `org`. This lane also moves `ui/hooks` to `lib/labels/`.
+- **Plan decision:** the CLI goes to 1g. Reason: 1g has the CLI downloads and the backup settings. The sign-in of the CLI needs the device grant of 1a (G7), so it comes last in the lane. The CLI does not build on `v1` before that (decided by the owner, 2026-12-21).
 
 Check of the list (run in the root of this repo; each command prints nothing when the list is complete):
 

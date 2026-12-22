@@ -159,7 +159,7 @@ A feature with a required peer finds that peer in the same way. The workflow mus
 - **Until the switch:** no change. The CI of `main` runs `npx @tinycld/bootstrap@latest`, so a new major version for `v1` under `latest` would break production CI.
 - **On `v1`:** not used. Most of its work is the generated root, and this layout has none. What stays is the clone of the repos, the pinned binary and the first commands. The base lane writes them as `scripts/lane.mjs` in the `tinycld` repo, with `make`, `add <repo>` and `remove`.
 - **After the switch:** remove it. Its scaffold of a new package becomes `ferrobase new package`, which Ferrobase plans (`docs/specs/2026-12-14-packages-4-design.md:22`).
-- **The `detached-dev` skill** keeps its stages. It uses `scripts/lane.mjs` in place of the bootstrap command, `ferrobase dev --seed` in place of `db:reset`, and the remove loop above.
+- **The `detached-dev` skill** does not change before the switch, because `main` uses it. On `v1`, the `CLAUDE.md` in the root of this repo has its stages (Plan 1, Task 6), with `scripts/lane.mjs` in place of the bootstrap command, `ferrobase dev --seed` in place of `db:reset`, and the remove loop above. At the switch, the skill gets the same text.
 
 ### Names
 
@@ -243,5 +243,5 @@ So a local package outside the app directory is accepted. It needs no gap row. I
 ## Work for other lanes
 
 - **Before the first lane:** push a `v1` branch to each repo. On 2026-12-21, `git ls-remote --heads origin v1` gave nothing for `tinycld` and the nine feature repos.
-- **Base lane:** `ferrobase-version.json`, `scripts/get-ferrobase.mjs`, `scripts/lane.mjs`, `.gitignore`, `pnpm-workspace.yaml`, the v1 workflows, and the change of the `detached-dev` skill.
+- **Base lane:** `ferrobase-version.json`, `scripts/get-ferrobase.mjs`, `scripts/lane.mjs`, `.gitignore`, `pnpm-workspace.yaml`, the v1 workflows, and `CLAUDE.md`, the rules file of v1. The change of the `detached-dev` skill waits for the switch.
 - **Each package lane:** put `server/ferrobase-env.d.ts` and `server/ferrobase-fields.ts` in the `.gitignore` of the repo.
