@@ -20,6 +20,27 @@ This list shows each Ferrobase function that is missing or slow.
 - **Brief:** the path of the brief.
 - **State:** `open`, `brief written`, `in a lane`, `merged` or `not needed`.
 
+## Owners
+
+Decided by the owner (2026-12-21). The owner of a gap is the lane that adds it to Ferrobase when that lane ports: it writes the brief if there is none, takes it to the Ferrobase controller, and does the TinyCld side when the change merges. The other waiting lanes use the result. A lane is not done while a gap that it owns is open, unless the gap table says that an interim is sufficient.
+
+| Owner | Gaps |
+|---|---|
+| Base lane (Plan 1) | G1, G3, G5, G9, G23, G25, G26, G27, G28, G33, G36 |
+| Lane 1a org | G6, G7, G10, G17, G18 |
+| Lane 1b forms | G11, G19, G32 |
+| Lane 1c reports | G13, G14, G35 |
+| Lane 1e notify and editor | G8, G22 |
+| Lane 1g settings and help | G15, G16, G30, G34 |
+| `drive` lane | G20 |
+| `text` lane | G12, G21 |
+| `mail` lane | G31 (its form waits for the design of the outside process; the lane leaves room and builds the mail part) |
+| The Ferrobase mail lane (not a TinyCld lane) | G2 |
+| None: a script replaces it | G29 |
+| None: not needed | G4, G24 |
+
+G5 and G25 have one brief, so they have one owner. The retrofit of G20 in `uploadFile` of core is work of the `drive` lane.
+
 ## Gaps
 
 | ID | Need | Generic? | Waiting lanes | Brief | State |
