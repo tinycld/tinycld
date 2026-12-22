@@ -237,8 +237,11 @@ test('the server gets more time to store a larger file', async () => {
     onTestFinished(() => {
         vi.useRealTimers()
     })
-    const requests = holdRequests()
     const mebibytes = 120
+    // The limit of the test server is 100 MiB, and `uploadFile` reads the limit with `fetch`
+    const limits = Response.json({ maxUploadBytes: mebibytes * 1024 * 1024 })
+    const asked = vi.spyOn(globalThis, 'fetch').mockResolvedValue(limits)
+    const requests = holdRequests()
     const large = new File([new Uint8Array(mebibytes * 1024 * 1024)], 'large.bin')
     let error: unknown
     files()
@@ -247,6 +250,7 @@ test('the server gets more time to store a larger file', async () => {
             error = cause
         })
     await vi.waitFor(() => expect(requests).toHaveLength(1))
+    expect(asked.mock.calls.map(([url]) => String(url))).toEqual([`${server.url}/api/files/limits`])
     requests[0].upload.dispatchEvent(step(5))
     // 5 minutes, and 1 s for each MB
     await vi.advanceTimersByTimeAsync(6.9 * 60_000)
