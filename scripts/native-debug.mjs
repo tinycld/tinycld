@@ -1,6 +1,7 @@
 // Builds the native debug binary of the app, installs it on the one running simulator or Android device,
 // and starts it.
-//   node scripts/native-debug.mjs <ios|android>
+//   node scripts/native-debug.mjs <ios|android> [--device <id>]
+// With two or more running devices, give the id: a simulator UDID, or a serial of `adb devices`.
 // The binary holds no JavaScript: it loads the bundle from `ferrobase dev --port 8081 --native <ios|android>`.
 // Stop `ferrobase dev` during this build, and start it after: it tries to compile the native files that the build
 // writes, and the app then shows an error screen that cannot be closed (G40).
@@ -27,11 +28,16 @@ const IOS_APP = 'ios/build/dd/Build/Products/Debug-iphonesimulator/TinyCld.app'
 const ANDROID_APK = 'android/app/build/outputs/apk/debug/app-debug.apk'
 const LINK_SET = 'ios/one-link-set.json'
 const REPAIR = 'rm -rf node_modules && pnpm install --frozen-lockfile'
-const USAGE = 'Usage: node scripts/native-debug.mjs <ios|android>'
+const USAGE = 'Usage: node scripts/native-debug.mjs <ios|android> [--device <id>]'
 
-export function parsePlatform(args) {
-    if (args.length !== 1 || !PLATFORMS.includes(args[0])) throw new Error(USAGE)
-    return args[0]
+export function parseArguments([platform, ...options]) {
+    if (!PLATFORMS.includes(platform)) throw new Error(USAGE)
+    if (options.length === 0) return { platform }
+    const [flag, device, ...others] = options
+    if (flag !== '--device' || !device || device.startsWith('-') || others.length > 0) {
+        throw new Error(USAGE)
+    }
+    return { platform, device }
 }
 
 // The reasons to stop before a build that takes many minutes
@@ -56,17 +62,22 @@ export function blockersOf({ platform, env, javaRelease, freeGb, lockfiles }) {
 }
 
 // The one device that gets the app. `listing` is the output of `simctl list devices booted --json` or `adb devices`.
-export function deviceOf(platform, listing) {
+// `wanted` must be in it: a wrong id would fail only after a build of many minutes.
+export function deviceOf(platform, listing, wanted) {
     const devices =
         platform === 'ios'
             ? Object.values(JSON.parse(listing).devices).flatMap(list => list.map(d => d.udid))
             : [...listing.matchAll(/^(\S+)\tdevice$/gm)].map(match => match[1])
+    const found = devices.length === 0 ? 'none' : devices.join(', ')
+    if (wanted !== undefined) {
+        if (devices.includes(wanted)) return wanted
+        throw new Error(`The device ${wanted} does not run. Found: ${found}.`)
+    }
     if (devices.length !== 1) {
-        const found = devices.length === 0 ? 'none' : devices.join(', ')
         const need =
             platform === 'ios'
-                ? 'Boot exactly one simulator.'
-                : 'Attach exactly one device or emulator.'
+                ? 'Boot exactly one simulator, or give --device <id>.'
+                : 'Attach exactly one device or emulator, or give --device <id>.'
         throw new Error(`${need} Found: ${found}.`)
     }
     return devices[0]
@@ -226,7 +237,7 @@ function readIfPresent(file) {
 
 function main() {
     const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-    const platform = parsePlatform(process.argv.slice(2))
+    const { platform, device: wanted } = parseArguments(process.argv.slice(2))
     const env = process.env
     const disk = statfsSync(appDir)
     const blockers = blockersOf({
@@ -246,7 +257,7 @@ function main() {
         platform === 'ios'
             ? runners.capture('xcrun', ['simctl', 'list', 'devices', 'booted', '--json'])
             : runners.capture(adbOf(env), ['devices'])
-    const device = deviceOf(platform, listing)
+    const device = deviceOf(platform, listing, wanted)
 
     // A signal to the process group stops the command that runs. This process stays, so that it can install
     // node_modules again. A signal to this process only has no effect: the build runs to its end.

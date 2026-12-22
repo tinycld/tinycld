@@ -12,6 +12,7 @@ One native debug binary for each platform, with the libraries that `native-modul
 
 `node scripts/native-debug.mjs <ios|android>` built, installed and started the app on both platforms. The shell shows, and a change of its text shows with no new build.
 
+- **Not run:** the last step of the script for Android in its present form, `adb -s <device> shell am start`. The emulator had too little storage for `adb install`, so the script stopped there, and the APK was installed by hand. `--device` has unit tests only.
 - **Order of the commands:** stop `ferrobase dev` before a native build, and start it again after the build. The native build writes files into the app directory, and `ferrobase dev` shows an error screen that cannot be closed (G40).
 - **The shell needs its own background and safe area.** The start route draws no background, so on Android the launch image stays visible behind the text. On both platforms, the status bar covers the text. The shell of core must draw both.
 - One shows a warning in development: `The ONE_SERVER_URL environment variable is not set`. One uses the address of the development server in its place.
@@ -79,7 +80,7 @@ G22 stays open. A possible interim: 50 ms after the move, call `requestFocus()` 
 
 These packages import the npm copy: `@react-navigation/elements`, `@react-navigation/native-stack`, `@react-navigation/bottom-tabs`, `react-native-screens/reanimated` and the toast of `@gluestack-ui/core`. So `Stack` and `Tabs` of One fail (G42).
 
-**Interim, proved with `Stack` and `Tabs` on iOS and Android.** Put the insets of One in the context of the npm package, above the navigator:
+**Interim, proved with `Stack` and `Tabs` on iOS and Android in development bundles.** Put the insets of One in the context of the npm package, above the navigator:
 
 ```tsx
 import { Stack, useSafeAreaInsets } from 'one'
@@ -113,4 +114,4 @@ A pan gesture with `runOnJS(true)` that sets a shared value from JS, as a sheet 
 
 - The view follows the finger to the end on both platforms, and no error shows. The UI thread kept 16.7 ms for each frame, but for one run on Android (busy, 0.6 s) with a frame of 50 ms.
 - On Android with a free JS thread, the gesture gave only 17 and 44 updates. An earlier swipe of 0.6 s gave 36 updates and moved the view in 34 of 36 frames. So the swipe tool can be a part of the difference.
-- The interim is sufficient to build and use a sheet or a drawer. It is not as smooth as a gesture on the UI thread when the JS thread is busy. No person looked at the movement, and no real phone was used.
+- It is not known if this is sufficient for a sheet or a drawer. No person looked at the movement, and no real phone was used.

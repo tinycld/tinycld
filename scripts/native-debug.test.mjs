@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { blockersOf, buildAndStart, deviceOf, errorLines, parsePlatform } from './native-debug.mjs'
+import { blockersOf, buildAndStart, deviceOf, errorLines, parseArguments } from './native-debug.mjs'
 
 const JDK_17 = 'IMPLEMENTOR="Azul"\nJAVA_VERSION="17.0.15"\n'
 
@@ -38,12 +38,57 @@ function recorder({ failAt, fingerprints = ['aaaa'] } = {}) {
 const fingerprint = platform =>
     `../ferrobase/ferrobase fingerprint --app . --platform ${platform} --configuration debug`
 
-test('parsePlatform takes exactly one known platform', () => {
-    assert.equal(parsePlatform(['ios']), 'ios')
-    assert.equal(parsePlatform(['android']), 'android')
-    for (const args of [[], ['web'], ['ios', 'android']]) {
-        assert.throws(() => parsePlatform(args), /Usage: node scripts\/native-debug.mjs/)
+test('parseArguments takes one known platform and an optional device', () => {
+    assert.deepEqual(parseArguments(['ios']), { platform: 'ios' })
+    assert.deepEqual(parseArguments(['android', '--device', 'emulator-5556']), {
+        platform: 'android',
+        device: 'emulator-5556',
+    })
+    const wrong = [
+        [],
+        ['web'],
+        ['ios', 'android'],
+        ['ios', '--device'],
+        ['ios', '--device', ''],
+        ['ios', '--device', '--other'],
+        ['ios', '--device', 'A', 'B'],
+        ['ios', '--other', 'A'],
+    ]
+    for (const args of wrong) {
+        assert.throws(() => parseArguments(args), /Usage: node scripts\/native-debug.mjs/)
     }
+})
+
+test('with --device, only the install and start commands get the id, on a machine with two devices', () => {
+    const simulators = JSON.stringify({ devices: { 'iOS-26-5': [{ udid: 'A' }, { udid: 'B' }] } })
+    const listings = { ios: simulators, android: 'X1\tdevice\nB\tdevice\n' }
+    const expected = {
+        ios: [
+            'xcrun simctl install B ios/build/dd/Build/Products/Debug-iphonesimulator/TinyCld.app',
+            'xcrun simctl launch --terminate-running-process B org.tinycld.app',
+        ],
+        android: [
+            '/sdk/platform-tools/adb -s B install -r android/app/build/outputs/apk/debug/app-debug.apk',
+            '/sdk/platform-tools/adb -s B shell am start -S -W -n org.tinycld.app/.MainActivity',
+        ],
+    }
+    for (const name of ['ios', 'android']) {
+        const { platform, device: wanted } = parseArguments([name, '--device', 'B'])
+        const device = deviceOf(platform, listings[name], wanted)
+        const { steps, runners } = recorder()
+        buildAndStart({ platform, device, env: { ANDROID_HOME: '/sdk' }, ...runners })
+        assert.deepEqual(
+            steps.filter(step => step.split(' ').includes('B')),
+            expected[name]
+        )
+    }
+})
+
+test('deviceOf refuses a wanted device that does not run', () => {
+    assert.throws(
+        () => deviceOf('android', 'X1\tdevice\nX2\toffline\n', 'X2'),
+        /The device X2 does not run\. Found: X1\./
+    )
 })
 
 test('the iOS steps run in order, and the app starts after the clean install', () => {
@@ -117,7 +162,7 @@ test('deviceOf takes the one booted simulator', () => {
     const listing = (...udids) =>
         JSON.stringify({ devices: { 'iOS-26-5': udids.map(udid => ({ udid })), 'iOS-18-0': [] } })
     assert.equal(deviceOf('ios', listing('A')), 'A')
-    assert.throws(() => deviceOf('ios', listing()), /exactly one simulator\. Found: none/)
+    assert.throws(() => deviceOf('ios', listing()), /exactly one simulator, .*Found: none/)
     assert.throws(() => deviceOf('ios', listing('A', 'B')), /Found: A, B/)
 })
 
