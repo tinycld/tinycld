@@ -7,7 +7,7 @@ import { TokenLinkPage, type TokenLinkProps } from '@tinycld/core/components/con
 import { DocumentTitle } from '@tinycld/core/components/DocumentTitle'
 import { StartingScreen } from '@tinycld/core/components/workspace/sign-in/StartScreens'
 import { SignInError, signInStep } from '@tinycld/core/lib/auth'
-import { forgetLinkToken } from '@tinycld/core/lib/link-token'
+import { finishLink, isLastLink } from '@tinycld/core/lib/link-token'
 import { useNeedsSetup, useSetupDone } from '@tinycld/core/lib/setup/use-needs-setup'
 import { firstOwnerSchema } from '@tinycld/core/lib/sign-in-schemas'
 import { useSignInNoticeStore } from '@tinycld/core/lib/stores/sign-in-notice-store'
@@ -29,11 +29,16 @@ export default function Setup() {
     )
 }
 
-function SetupBody({ token }: TokenLinkProps) {
+function SetupBody({ token, linkNumber }: TokenLinkProps) {
     const needsSetup = useNeedsSetup()
     if (needsSetup === undefined) return <StartingScreen />
     if (!needsSetup) return <Redirect href="/" />
-    return <FirstOwnerForm linkToken={token} />
+    return <FirstOwnerForm linkToken={token} linkNumber={linkNumber} />
+}
+
+interface FirstOwnerLink {
+    linkToken: string | null
+    linkNumber: number
 }
 
 async function createFirstOwner({ token, name, email, password }: FirstOwner): Promise<void> {
@@ -46,14 +51,24 @@ async function createFirstOwner({ token, name, email, password }: FirstOwner): P
     }
 }
 
-async function saveFirstOwner(values: FirstOwner, askForToken: () => void): Promise<void> {
+interface SaveOptions {
+    linkNumber: number
+    askForToken: () => void
+}
+
+async function saveFirstOwner(
+    values: FirstOwner,
+    { linkNumber, askForToken }: SaveOptions
+): Promise<void> {
     try {
         await createFirstOwner(values)
     } catch (error) {
         const code = error instanceof SignInError ? error.code : null
         // Another person made the owner while this form was open: the server has no setup any more
         if (code === 'not_found') {
-            useSignInNoticeStore.getState().setNotice('This server has an owner already. Sign in.')
+            const { setNotice } = useSignInNoticeStore.getState()
+            // A second link can be for another server, and the notice would then show there
+            if (isLastLink(linkNumber)) setNotice('This server has an owner already. Sign in.')
             return
         }
         if (code === 'invalid_token') askForToken()
@@ -61,7 +76,7 @@ async function saveFirstOwner(values: FirstOwner, askForToken: () => void): Prom
     }
 }
 
-function useFirstOwnerForm(linkToken: string | null) {
+function useFirstOwnerForm({ linkToken, linkNumber }: FirstOwnerLink) {
     // The token of the link is not on the screen, but the user must be able to change a refused one
     const [asksForToken, setAsksForToken] = useState(linkToken === null)
     const setupDone = useSetupDone()
@@ -75,18 +90,18 @@ function useFirstOwnerForm(linkToken: string | null) {
             confirmPassword: '',
         },
         operation: 'set up the server',
-        save: values => saveFirstOwner(values, () => setAsksForToken(true)),
+        save: values =>
+            saveFirstOwner(values, { linkNumber, askForToken: () => setAsksForToken(true) }),
         onSaved: () => {
-            forgetLinkToken()
             setupDone()
-            router.replace('/')
+            if (finishLink(linkNumber)) router.replace('/')
         },
     })
     return { ...form, asksForToken }
 }
 
-function FirstOwnerForm({ linkToken }: { linkToken: string | null }) {
-    const { control, submit, isBusy, error, asksForToken } = useFirstOwnerForm(linkToken)
+function FirstOwnerForm(link: FirstOwnerLink) {
+    const { control, submit, isBusy, error, asksForToken } = useFirstOwnerForm(link)
     const host = useServerHost()
     return (
         <PreAuthCard
