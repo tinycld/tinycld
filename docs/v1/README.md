@@ -4,7 +4,7 @@ Spec: `~/code/tinycld/docs/superpowers/specs/2026-12-21-ferrobase-transition-des
 
 Phase 0 documents. Paths are from the root of this repo.
 
-- `FERROBASE-GAPS.md`: the gap list, with rows G1 to G4 and their briefs.
+- `FERROBASE-GAPS.md`: the gap list, with the gap rows and their briefs.
 - `docs/v1/core-go-triage.md`: the triage of the Go code in core.
 - `docs/v1/core-import-map.md`: the import map of core.
 - `docs/v1/native-modules.md`: the native modules.

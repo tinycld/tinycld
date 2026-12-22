@@ -25,7 +25,7 @@ This list shows each Ferrobase function that is missing or slow.
 | ID | Need | Generic? | Waiting lanes | Brief | State |
 |----|------|----------|---------------|-------|-------|
 | G1 | A package can have the name `core`. The built-in schema gets another name. | yes | Plan 1 waits for G1 to G3 (base lane) | `/Users/nas/code/ferrobase-control/prep/free-core-name.md` | brief written |
-| G2 | A JS package can have the name `mail`. The Rust mail package gets the name `mailproto`. | yes | Plan 1 waits for G1 to G3 (base lane) | `/Users/nas/code/ferrobase-control/prep/mail-package-rename.md` | brief written |
+| G2 | A JS package can have the name `mail`. The Rust mail package gets the name `mailproto` (crate `ferrobase-pkg-mailproto`, cargo feature `pkg-mailproto`). | yes | Plan 1 waits for G1 to G3 (base lane) | `/Users/nas/code/ferrobase-control/prep/mail-package-rename.md` | in a lane |
 | G3 | The app project declares extra fields on `users`, with field rules. | yes | Plan 1 waits for G1 to G3 (base lane) | `/Users/nas/code/ferrobase-control/prep/app-user-fields.md` | brief written |
 | G4 | A user must change a temporary password at the next sign-in. | yes | None | `/Users/nas/code/ferrobase-control/prep/must-change-password.md` | brief written |
 | G5 | A JS package declares a registry (data or function), and its peers give entries. One form runs in the write transaction. The package that declares the registry can address the collections that an entry names, as `dav` does. | yes | Phase 1 area lanes `org`, `forms`, `reports`, `automation` and `search`; the package lanes | None | open |
@@ -33,10 +33,13 @@ This list shows each Ferrobase function that is missing or slow.
 | G7 | The server is an OAuth provider: device grant, code grant with PKCE, scopes for each package, and a grant that a user can revoke. | yes | `org` lane; the CLI | None | open |
 | G8 | Web Push (VAPID) to browsers, beside APNs and FCM, through `push.send` and the device routes. | yes | `notify` lane | None | open |
 | G9 | A package gives more sign-in names for a user (a resolver), for the web sign-in and for Basic. | yes | Base lane (sign-in); `mail` lane | None | open |
-| G10 | Server code makes a user with an email and a role from a public route, after a code by mail, and starts a session for that user. | yes | `drive` and `boards` lanes (share links) | None | open |
+| G10 | Server code makes a user with an email and a role from a public route, after a code by mail, and starts a session for that user. It can also start a session for a user that exists, with no code (a shared demo account). | yes | `drive` and `boards` lanes (share links); `org` lane (demo) | None | open |
 | G11 | A package sets `frame-ancestors` for its own public pages, for each request. | yes | `forms` lane; `boards` lane | None | open |
 | G12 | Server code cleans HTML with an allow list of tags, attributes and URL schemes (a Rust primitive). | yes | `text` and `calc` lanes | None | open |
 | G13 | Server code runs a read-only SQL statement with the read rules and the field rules of a user on each table. | yes | `reports` lane; `books` lane | None | open |
 | G14 | `mail.send` takes attachments, Cc and Bcc, and a name for the sender and the recipient. | yes | `reports` and `automation` lanes; `books` lane | None | open |
 | G15 | The server upgrades operator packages on a schedule, in a time window that the operator sets, and goes back when an upgrade fails. | yes | `org` lane (settings) | None | open |
 | G16 | An app screen of an owner runs operator functions: package operations, backups, settings, secrets and `requireMfa` (the planned admin API, with a permission for a role). | yes | `org` lane (settings) | None | open |
+| G17 | A manager changes the username of a user. Today no operation changes a username. | yes | `org` lane | None | open |
+| G18 | JS server code disables a user and ends the sessions of that user, as a Rust package can with `disable`. | yes | `org` lane (a user disables the own account) | None | open |
+| G19 | A route gets the client address, with the trusted-proxy rule of the server, for limits and logs. | yes | `forms` lane; `org` lane; `drive` and `boards` lanes (share links) | None | open |

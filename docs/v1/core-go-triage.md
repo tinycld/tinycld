@@ -48,7 +48,7 @@ This document gives one outcome to each directory of `core/server/`.
 | `changesignal` | 777 | books | removed | - | Built. Each query is live (`README.md:4036` "Sync protocol"), aggregates too (`README.md:2679`), and raw SQL writes feed subscriptions (`README.md:4502`). Left: the refresh of an open report, in `reports` |
 | `classifier` | 928 | mail | ts | automation | The taxonomy, the budget and the provider call are app logic. The call uses `fetch` |
 | `cmd` | 108 | - | removed | - | Built. `ferrobase types` writes the types of the server code: `README.md:1096` |
-| `coreserver` | 16081 | mail, drive, calendar, contacts, books (tests) | removed | - | Built: start and static files (`README.md:673`), package operations (`README.md:1175`), backups (`README.md:3699`), app updates (`README.md:837`), invites and first setup (`README.md:63`), last owner (`README.md:1814`). Left for TS in `org`: account delete, offboard route, organization name and usage, setup wizard state, boot notices, CLI downloads, demo start (12 files, about 960 lines). Screens for operators need G16 |
+| `coreserver` | 16081 | mail, drive, calendar, contacts, books (tests) | removed | - | Built: start and static files (`README.md:673`), package operations (`README.md:1175`), backups (`README.md:3699`), app updates (`README.md:837`), invites and first setup (`README.md:63`), last owner (`README.md:1814`). Left for TS in `org`: 12 files, 961 lines, and parts of `users_guard.go` and `static.go`; see "Files of `coreserver` that become TS". This includes the **demo guard** `IsDemoUser` (called by `mail`, `drive` and core), which Ferrobase does not supply, and the seat display. Needs G10, G17, G18 and G19. Screens for operators need G16 |
 | `davauth` | 426 | mail | removed | - | Built. Basic sign-in with app passwords and a throttle: `README.md:98` and `README.md:1870` |
 | `davcond` | 55 | - | removed | - | Built for files: `README.md:1936`. Planned for calendar objects and contacts (dav-3, dav-4): `docs/specs/2026-12-17-dav-package-design.md:528` |
 | `davhooks` | 120 | - | removed | - | Built for files. The registry `dav.hooks`: `README.md:1911`. Planned for calendars and contacts (dav-3, dav-4) |
@@ -94,7 +94,7 @@ This document gives one outcome to each directory of `core/server/`.
 | `procgroup` | 219 | - | removed | - | Built. No server child processes: an operation swaps the code in the process (`README.md:1233`). The converter has its own worker control: `README.md:3601` |
 | `push` | 163 | - | ferrobase | - | The module sends Web Push to browsers. Ferrobase sends to APNs and FCM only: `README.md:3407`. Gap G8 |
 | `quota` | 859 | mail, drive, books | ts | org | Ferrobase has no quota: `docs/specs/2026-12-14-js-3c-registries-listeners-design.md:98`. Needs G5, with an entry that runs in a write transaction |
-| `ratelimit` | 167 | drive, boards, books | removed | - | Built. A limit for each address on routes: `client/README.md:195`. Left: a limit for each key (a link, an email) is a counter in `kv`: `client/README.md:244` |
+| `ratelimit` | 167 | drive, boards, books | removed | - | Built in part. All routes share one fixed limit, 3,000 requests in 5 minutes for each address: `client/README.md:195`. Left: core's limiter takes a chosen limit for each endpoint. Each such limit, for a key (a link, an email, a user) or for an address, is a counter in `kv`: `client/README.md:244`. A limit for an address also needs the client address in a route, which `RouteContext` does not have (`client/src/server.d.ts:341`): gap G19. The header `X-Forwarded-For` reaches a route unchecked, so a client can write a false address in it |
 | `readonly` | 522 | mail, drive, calendar, boards, books | removed | - | Built. In an operation the writer holds the client writes: `README.md:1240`. For an org of a shard: `README.md:4715` |
 | `realtime` | 4547 | drive, boards, text, calc | removed | - | Planned (2d-3). Rooms, awareness, access, checkpoints and share visitors: `docs/specs/2026-12-17-sync-2d-design.md` sections 11, 12 and 14. Not built at this commit (`docs/specs/2026-12-17-sync-2d-design.md` section 22.3) |
 | `render` | 692 | books, text, calc | ferrobase | - | Server code has no HTML sanitizer. The Rust `mail` package plans `ammonia` for its own use (`docs/specs/2026-12-17-mail-package-design.md` section 10.5). Gap G12. Left: the allow lists, in `text` and `calc` |
@@ -110,7 +110,7 @@ This document gives one outcome to each directory of `core/server/`.
 | `supervise` | 2612 | - | removed | - | Built: an operation swaps the code with no restart (`README.md:1233`). Planned: a new binary with no refused connection (`docs/specs/2026-11-30-ferrobase-design.md:514`) |
 | `syscfg` | 179 | mail | removed | - | Built. Each setting has one key and an order of sources, and secrets are sealed: `README.md:113`. A screen for them needs G16 |
 | `textextract` | 110 | mail, drive | removed | - | Built. `convert.text`: `README.md:3546` |
-| `thumbnails` | 358 | mail, drive, books, text, calc | removed | - | Built. Thumbnails of images: `README.md:3225`. `convert.file` makes an image of a document or a HEIC file: `README.md:3545`. Left: the job that stores that image, in each package |
+| `thumbnails` | 358 | mail, drive, books, text, calc | removed | - | Built. `thumbs` makes thumbnails of JPEG, PNG, GIF and WebP only; a HEIC file gets none: `README.md:3239`. For a document, `convert.file` makes an image: `README.md:3545`. For HEIC, use `convert.file` too: omnidoc has `Heic` as an input-only format (`docs/plans/2026-12-17-omnidoc-odf.md:95`). Not verified: a HEIC conversion through `convert.file` (the README does not name the format, and no test of it was found). Left: the job that stores that image, in each package |
 | `useraccount` | 51 | drive | removed | - | Built. A route checks before each write that the session is valid and the user is enabled: `client/README.md:198`. `can` and `db.as` apply the rules: `README.md:4207` |
 | `usernames` | 45 | drive | ts | org | The way to make a username from an email is a TinyCld choice |
 | `versionhooks` | 96 | drive, text | ts | editor | Not about package versions: it gives the render, the compare and the restore of a document version for each MIME type. The state part is in `yjs.restore` (planned, `docs/specs/2026-12-17-sync-2d-design.md` section 15). Needs G5 |
@@ -118,6 +118,49 @@ This document gives one outcome to each directory of `core/server/`.
 | `webforms` | 1193 | - | ts | forms | The public pages of forms, with their checks and limits, are TinyCld logic. Embedded forms need G11 |
 | `webhookin` | 335 | boards | ts | lib | The signature check, the replay check and the log of a source are a small helper for a public route. HMAC is in `crypto.subtle` and the replay check uses `kv` |
 | `yjsdoc` | 880 | boards | removed | - | Planned (2d-3). `yrs` in the core, `yjs.state` and `yjs.apply`: `docs/specs/2026-12-17-sync-2d-design.md` sections 11 and 15. Left for TS in `editor`: the map of a fragment to ProseMirror, with the npm package `yjs` |
+
+## Files of `coreserver` that become TS
+
+The module has 93 Go files without tests. All of these files go to the area `org`. `coreserver` counts as one `removed` module in the summary, so its 961 lines of TS work are not in the `ts` line count.
+
+| File | Lines | What becomes TS |
+|---|---|---|
+| `account_delete.go` | 212 | A user deletes or disables the own account, after the user types the own email. An omitted plan keeps the content. Ferrobase has the enable (R43), but no route for the own account. The disable needs G18 |
+| `admin_offboard.go` | 83 | An admin removes another user, with a plan for the content. It refuses the own account |
+| `audit.go` | 52 | The list of core collections in the audit log, with labels and redacted fields |
+| `cli_downloads.go` | 102 | The list of CLI programs and their download links. The programs can be files of `public/` (`README.md:684`). Not decided: the design does not name the CLI |
+| `demo.go` | 28 | `IsDemoUser`, the demo guard (below) |
+| `demo_lead.go` | 86 | `POST /api/demo/lead`, a public route. It stores the email, the reason, the source, the user agent and the address of a visitor in `demo_leads`. The address needs G19 |
+| `demo_start.go` | 122 | `POST /api/demo/start`, a public route. It finds or makes the one demo user and gives a session with no password. Needs G10 |
+| `org_info.go` | 67 | The public name, logo and mail host of the organization, before sign-in |
+| `org_name.go` | 60 | An owner or admin changes the name (1 to 255 characters) |
+| `seats_endpoint.go` | 36 | `GET /api/seats`: the seats in use and the limit, for each signed-in user. The members screen shows them. The count and the limit come from `quota` |
+| `setup_wizard_state.go` | 58 | The progress of the first-run wizard |
+| `storage_usage.go` | 55 | The storage of each user and the limit, for an owner or admin. The numbers come from `quota` |
+
+Two more files are TS in part:
+
+- **`users_guard.go` (293 lines).** Ferrobase supplies most of it: no client writes a built-in field of `users`, the field rules of G3 cover the added fields, a disable ends the sessions, and auth events record the changes. These rules are left:
+  - A demo user cannot change the own profile. The added fields can have a rule for this. The name cannot: a user changes the own name through route R7 of Ferrobase, and no app rule applies there.
+  - Only a manager changes the demo flag, and the audit log records each change. The design puts `is_demo` into `metadata`. If a user can write the own `metadata`, a demo user can remove the flag. Thus the flag needs a field of its own, or `metadata` needs a write rule for managers only.
+  - An owner or admin changes the username of another user, and only an owner changes that of an owner. In Ferrobase no operation changes a username (`crates/ferrobase-auth/src/ops.rs:747`): gap G17.
+  - The prefix `deleted-` is reserved for removed accounts that keep their row. It is necessary only if offboarding keeps the row.
+  - The temporary password that an admin sets is gap G4.
+- **`static.go` (448 lines).** `publicConfigScript` gives the web client the Sentry DSN and the public key for Web Push. The client needs another source for them, such as a public route. The key is part of G8.
+
+**The demo guard.** A demo account must send nothing to the outside. These places check it today:
+
+| Place | Effect for a demo user | In v1 |
+|---|---|---|
+| `mail/server/endpoints_send.go:265` | The message goes to Sent, but not to the provider | The `mail` package |
+| `mail/server/smtp_session.go:390` | The same, for a mail program | The Rust mail package has a planned send gate that can refuse (`docs/specs/2026-12-17-mail-package-design.md:983`). It cannot store the message and skip the send |
+| `drive/server/endpoints_share.go:113` and `:176` | The share or the link is made, with no email | The `drive` package |
+| `coreserver/invite.go:217` and `:274`, `coreserver/invite_link.go:133` | No invite email | Ferrobase sends this mail itself, and no app code runs before it. See "For the owner", question 5 |
+| `notify/notify.go:150` | No Expo push | `notify` in `core` |
+
+Each lane that calls `mail.send` or `push.send` for a user must keep this check. Put one helper in the npm module of `core` that the packages import.
+
+The other files are `removed`. `boot_notices.go`, `unrestored.go` and the `autoupgrade_*.go` files tell the administrators about a failed or reversed upgrade: that is part of G15. The package, build and migration files are replaced by the package operations. `vapid_admin.go` is part of G8. `invite.go` also writes a notification for the invited user: that row is work for `notify`. `usernames.go` only fills old rows.
 
 ## Limits of Ferrobase that shape the TS rows
 
@@ -157,3 +200,5 @@ These modules were not in the first pass: `approutes`, `appstate`, `background`,
 2. **`fts`:** TinyCld orders the results of a search by relevance. Ferrobase does not, by design: the rank tells about rows that the user cannot read. Is an order by a field sufficient?
 3. **`outboundstats`, `sendercontainment`, `sendquota`, `sharequota`:** these modules also let a process outside the app read counts, stop a sender or set limits. That process is out of scope here. The mail package plans no hour limit for the deployment, and its counts are in a private table. Which interface must that process have?
 4. **`maildomains`:** an operator can hold the account token of the mail provider outside the app today. The planned mail package calls the domain API of the provider itself. Is this acceptable? The other side of this question is out of scope here.
+5. **Demo account:** the demo user has the role `owner` today. In Ferrobase an owner is a manager, so a demo visitor could send real invite and reset emails to any address (routes R40, R41 and R45, `docs/specs/2026-12-10-auth-1c-design.md:516`). Can the demo user have a role that does not manage users? If not, Ferrobase needs a way to stop these emails for one user.
+6. **Owners and admins:** in Ferrobase a manager changes only users with a lower role, and only a superuser can make an owner (`docs/specs/2026-12-10-auth-1c-design.md:174`). Today an owner can make a second owner, and an admin can change another admin. Is the Ferrobase rule acceptable?
