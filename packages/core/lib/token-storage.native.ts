@@ -68,5 +68,8 @@ function afterFirstRun(store: TokenStorage): TokenStorage {
  * only on this device. Never put the token in `getKeyValueStorage()`: that is a plain file.
  */
 export const tokenStorage = afterFirstRun(
-    secureStorage({ onWarning: message => log.warn('core.token-storage', message) })
+    secureStorage({
+        platform: Platform.OS,
+        onWarning: message => log.warn('core.token-storage', message),
+    })
 )

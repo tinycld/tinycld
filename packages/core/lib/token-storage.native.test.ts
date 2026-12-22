@@ -28,13 +28,17 @@ vi.mock('react-native-keychain', () => ({
     },
 }))
 vi.mock('@ferrobase/client/auth/native', () => ({
-    secureStorage: () => ({
-        get: async (key: string) => device.keychain.get(key) ?? null,
-        set: async (key: string, value: string | null) => {
-            if (value === null) device.keychain.delete(key)
-            else device.keychain.set(key, value)
-        },
-    }),
+    // The real one throws for each other value, and for no value
+    secureStorage: ({ platform }: { platform: string }) => {
+        if (platform !== device.os) throw new Error(`secureStorage got the platform ${platform}`)
+        return {
+            get: async (key: string) => device.keychain.get(key) ?? null,
+            set: async (key: string, value: string | null) => {
+                if (value === null) device.keychain.delete(key)
+                else device.keychain.set(key, value)
+            },
+        }
+    },
 }))
 
 /** The next start of the app: a new process, so each module starts again. */
