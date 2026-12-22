@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo, Socket } from 'node:net'
+import { inspect } from 'node:util'
 import { type AuthUser, type LoginResult, useAuth } from '@tinycld/core/lib/auth'
 import { setActiveServer } from '@tinycld/core/lib/servers'
 import { currentSession, type SessionProblem } from '@tinycld/core/lib/session'
@@ -29,6 +30,10 @@ interface Seen {
     login: (email: string, password: string) => Promise<LoginResult>
     logout: () => void
 }
+
+/** All that a console shows of `value`. `JSON.stringify` gives `{}` for an error, so it would hide a secret in one. */
+const allText = (value: unknown) =>
+    inspect(value, { depth: null, maxArrayLength: null, maxStringLength: null, showHidden: true })
 
 /** One render of a component that calls the hook. */
 function render(read: () => Seen): Seen {
@@ -145,7 +150,7 @@ test('a wrong password and a server that is gone give a text and no user', async
     setActiveServer('http://127.0.0.1:1')
     const gone = await anyone().login(EMAIL, PASSWORD)
     expect(gone.error).toContain('The server did not answer')
-    expect(JSON.stringify(warn.mock.calls)).not.toContain(PASSWORD)
+    expect(allText(warn.mock.calls)).not.toContain(PASSWORD)
     expect(warn).toHaveBeenCalledOnce()
     warn.mockRestore()
 })
@@ -179,9 +184,9 @@ test('the tokens go to the token store only, not to a plain store or a log', asy
 
     const plain = Object.keys(localStorage).map(key => localStorage.getItem(key))
     expect(plain.length).toBeGreaterThan(0)
-    const readable = JSON.stringify([plain, lines])
+    const readable = allText([plain, lines])
     expect(readable).not.toContain(accessToken)
     expect(readable).not.toContain(refreshToken)
-    expect(JSON.stringify(kept.mock.calls)).not.toContain(accessToken)
+    expect(allText(kept.mock.calls)).not.toContain(accessToken)
     vi.restoreAllMocks()
 })

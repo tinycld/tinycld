@@ -80,13 +80,6 @@ test('plain http is only for this machine', () => {
     addServer('http://127.0.0.1:4200')
     addServer('http://[::1]:4200')
     expect(origins()).toHaveLength(3)
-
-    // The development machine of an Android emulator
-    vi.stubGlobal('__DEV__', true)
-    addServer('http://10.0.2.2:4200')
-    expect(() => addServer('http://10.0.2.3')).toThrow(needsHttps)
-    vi.unstubAllGlobals()
-    expect(origins()).toHaveLength(4)
 })
 
 test('an address that the user did not type never takes the place of a saved server', () => {

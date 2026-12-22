@@ -7,8 +7,6 @@ const IPV4 = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d
 const ENDS_IN_NUMBER = /(?:^|\.)(?:\d+|0x[0-9a-f]*)$/
 
 const LOOPBACK = /^(?:localhost|\[::1\]|127\.\d+\.\d+\.\d+)$/
-// The development machine, as an Android emulator sees it
-const EMULATOR_HOST = '10.0.2.2'
 
 /** The one short text of an IPv6 address (RFC 5952), as a browser writes it, or null. */
 function ipv6Text(text: string): string | null {
@@ -63,8 +61,7 @@ export function normalizeAddress(input: string): string | null {
 function isReadableOnTheWay(origin: string): boolean {
     if (!origin.startsWith('http:')) return false
     const host = hostOf(origin).replace(/:\d+$/, '')
-    const isDebugBuild = typeof __DEV__ !== 'undefined' && __DEV__
-    return !LOOPBACK.test(host) && !(isDebugBuild && host === EMULATOR_HOST)
+    return !LOOPBACK.test(host)
 }
 
 /**

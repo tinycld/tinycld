@@ -7,11 +7,12 @@ import {
     type TokenStorage,
 } from '@ferrobase/client/auth'
 import { getKeyValueStorage } from '@tinycld/core/lib/key-value-storage'
+import { latestWrites } from '@tinycld/core/lib/latest-writes'
 import { log } from '@tinycld/core/lib/logger'
 import { onOtherTabChange } from '@tinycld/core/lib/other-tabs'
 import { pageOrigin } from '@tinycld/core/lib/page-origin'
 import { getResolvedAddress, subscribeResolvedAddress } from '@tinycld/core/lib/server-address'
-import { normalizeAddress } from '@tinycld/core/lib/server-origin'
+import { normalizeAddress, requireAddress } from '@tinycld/core/lib/server-origin'
 import { removeServer } from '@tinycld/core/lib/servers'
 import { tokenStorage } from '@tinycld/core/lib/token-storage'
 
@@ -32,7 +33,13 @@ export interface Session {
     readonly auth: Auth
     /** Null while the first attempt runs, and when the server told who the user is (also: nobody). */
     readonly problem: SessionProblem | null
-    /** `auth.signIn`, during which `auth` stays the same object. */
+    /**
+     * Runs a step that can end in a sign-in: a password, a second factor, a provider, an invite, the first setup. Each
+     * one needs it: `auth` stays the same object until `work` ends, so the answer is not lost. A sign-in or a sign-out in
+     * another tab takes effect after it.
+     */
+    runSignIn<T>(work: (auth: Auth) => Promise<T>): Promise<T>
+    /** `auth.signIn` in `runSignIn`. */
     signIn(name: string, password: string): Promise<SignedIn>
     /** Stops the attempts to start. It is no sign-out: the user of the server stays signed in. */
     close(): Promise<void>
@@ -43,19 +50,25 @@ const RETRY_MS = [1_000, 2_000, 4_000, 8_000, 15_000]
 
 /**
  * Ferrobase takes each error that is no `FerrobaseError` for a failure of the network, and the errors of a key store
- * are none. The value can be a token, so it is taken out of the text of the error before the log gets it.
+ * are none. The value can be a token, so it is taken out of the text of the error before the log gets it. A store that
+ * stays locked gives one line in the log, not one for each attempt.
  */
 function checkedStorage(store: TokenStorage): TokenStorage {
+    let isFailing = false
+
     async function checked<T>(work: () => Promise<T>, value: string | null): Promise<T> {
         try {
-            return await work()
+            const result = await work()
+            isFailing = false
+            return result
         } catch (error) {
             const text = error instanceof Error ? error.message : String(error)
             const failure = new FerrobaseError(
                 'storage',
                 value ? text.replaceAll(value, '[value]') : text
             )
-            log.error('core.session.storage', failure)
+            if (!isFailing) log.error('core.session.storage', failure)
+            isFailing = true
             throw failure
         }
     }
@@ -80,15 +93,30 @@ function plainStorage(): TokenStorage {
     }
 }
 
+const sharedPlainStorage = checkedStorage(plainStorage())
+const sharedTokenStorage = latestWrites(checkedStorage(tokenStorage))
+
 const authOf = (url: string, storage: TokenStorage) =>
-    createAuth({
-        url,
-        storage: checkedStorage(storage),
-        plainStorage: checkedStorage(plainStorage()),
-    })
+    createAuth({ url, storage, plainStorage: sharedPlainStorage })
 
 // While a sign-in runs, no new `Auth` takes the place of the one that gets the answer
 let runningSignIns = 0
+// The server hash in the keys that another tab changed meanwhile. The last sign-in that ends looks at them.
+let missedHash: string | null = null
+
+async function runSignIn<T>(work: () => Promise<T>): Promise<T> {
+    runningSignIns += 1
+    try {
+        return await work()
+    } finally {
+        runningSignIns -= 1
+        if (runningSignIns === 0 && missedHash !== null) {
+            const hash = missedHash
+            missedHash = null
+            followStoredUser(storedUser(hash))
+        }
+    }
+}
 
 function startSession(
     url: string,
@@ -154,14 +182,8 @@ function startSession(
         get problem() {
             return auth.state === 'unknown' ? problem : null
         },
-        async signIn(name, password) {
-            runningSignIns += 1
-            try {
-                return await auth.signIn(name, password)
-            } finally {
-                runningSignIns -= 1
-            }
-        },
+        runSignIn: work => runSignIn(() => work(auth)),
+        signIn: (name, password) => runSignIn(() => auth.signIn(name, password)),
         close() {
             isClosed = true
             clearTimeout(timer)
@@ -173,12 +195,12 @@ function startSession(
 /**
  * Opens a session with an `Auth` of its own and asks the server for the user of the last one. `auth.state` is `unknown`
  * until the server answers. The app itself uses `currentSession()`: two sessions of one server that share a store must
- * not live at the same time.
+ * not live at the same time. It throws a text for the user when the app refuses the address.
  */
 export function openSession(options: { url: string; storage: TokenStorage }): Session {
-    const url = normalizeAddress(options.url)
-    if (url === null) throw new Error('That is not a server address.')
-    return startSession(url, options.storage, authOf(url, options.storage), () => {})
+    const url = requireAddress(options.url)
+    const storage = checkedStorage(options.storage)
+    return startSession(url, storage, authOf(url, storage), () => {})
 }
 
 // One for each server, for the life of the process. Two could refresh with the same token at the same time, and the
@@ -186,7 +208,7 @@ export function openSession(options: { url: string; storage: TokenStorage }): Se
 const auths = new Map<string, Auth>()
 
 function sharedAuth(url: string): Auth {
-    const auth = auths.get(url) ?? authOf(url, tokenStorage)
+    const auth = auths.get(url) ?? authOf(url, sharedTokenStorage)
     auths.set(url, auth)
     return auth
 }
@@ -199,7 +221,7 @@ function notify(): void {
 }
 
 const openShared = (url: string) =>
-    startSession(url, tokenStorage, sharedAuth(url), auth => {
+    startSession(url, sharedTokenStorage, sharedAuth(url), auth => {
         auths.set(url, auth)
         notify()
     })
@@ -249,16 +271,34 @@ export async function forgetServer(address: string): Promise<void> {
     removeServer(url)
 }
 
+const USER_KEY = 'ferrobase.user.'
+const SIGNED_OUT_KEY = 'ferrobase.signedOut.'
+
+/** The id of the user that the tabs of this browser are signed in as, or null after a sign-out. */
+function storedUser(hash: string): string | null {
+    const store = getKeyValueStorage()
+    return store.getItem(`${SIGNED_OUT_KEY}${hash}`) === null
+        ? store.getItem(`${USER_KEY}${hash}`)
+        : null
+}
+
+function followOtherTab(key: string, value: string | null): void {
+    const isUserKey = key.startsWith(USER_KEY)
+    if (!isUserKey && !key.startsWith(SIGNED_OUT_KEY)) return
+    if (runningSignIns > 0) missedHash = key.slice(key.lastIndexOf('.') + 1)
+    else if (isUserKey) followStoredUser(value)
+    // The mark goes at a sign-in, and the user comes directly after it
+    else if (value !== null) followStoredUser(null)
+}
+
 // Another tab signed the user out, or signed a user in. The new `Auth` reads that in the store: after a sign-out it is
 // signed out with no request. Not `signOut()`: it would end a session that the other tab has started since then.
-function followOtherTab(key: string, value: string | null): void {
-    if (current === null || runningSignIns > 0) return
+function followStoredUser(id: string | null): void {
+    if (current === null) return
     const { state, user } = current.auth
-    const isUserKey = key.startsWith('ferrobase.user.')
-    const isMark = key.startsWith('ferrobase.signedOut.')
-    const signsOut = (isMark && value !== null) || (isUserKey && value === null)
-    const signsIn = isUserKey && value !== null && value !== user?.id
-    if (!signsIn && !(signsOut && (state === 'signedIn' || state === 'unknown'))) return
+    const signsOut = id === null && (state === 'signedIn' || state === 'unknown')
+    const signsIn = id !== null && id !== user?.id
+    if (!signsIn && !signsOut) return
 
     const { url } = current
     void current.close()

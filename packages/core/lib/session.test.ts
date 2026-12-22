@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto'
 import { createServer, type RequestListener } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { memoryStorage, type TokenStorage } from '@ferrobase/client/auth'
+import { createAuth, memoryStorage, type TokenStorage } from '@ferrobase/client/auth'
 import { probeServer } from '@tinycld/core/lib/server-address'
 import { connectToServer } from '@tinycld/core/lib/server-handoff'
 import { addServer, readServers, setActiveServer } from '@tinycld/core/lib/servers'
@@ -11,8 +12,16 @@ import {
     type Session,
     subscribeSession,
 } from '@tinycld/core/lib/session'
+import { tokenStorage } from '@tinycld/core/lib/token-storage'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
+
+// Node has no event for a change in another tab. The session listens from its import on.
+const browser = vi.hoisted(() => {
+    const events = new EventTarget()
+    globalThis.addEventListener = events.addEventListener.bind(events)
+    return events
+})
 
 const EMAIL = 'user@tinycld.org'
 const PASSWORD = 'TestUser1234!'
@@ -80,10 +89,11 @@ test('a sign-out stays for the next start of the app', async () => {
     expect(again.auth.state).toBe('signedOut')
 })
 
-test('an address that names no server opens no session', () => {
-    expect(() => openSession({ url: 'not a server', storage: memoryStorage() })).toThrow(
-        'That is not a server address.'
-    )
+test.each([
+    ['not a server', 'That is not a server address.'],
+    ['http://a.example.com', 'This address needs https.'],
+])('the address "%s" opens no session', (url, text) => {
+    expect(() => openSession({ url, storage: memoryStorage() })).toThrow(text)
 })
 
 test('a session that starts with no network continues when the server answers', async () => {
@@ -123,14 +133,21 @@ test('a session whose key store fails starts when the store answers again', asyn
     const session = open(first.url, keyStore)
     const failed = session.auth
     await vi.waitFor(() => expect(session.problem).toBe('storage'))
-    expect(logged.mock.calls[0]).toEqual([
-        '[core.session.storage]',
-        expect.objectContaining({ code: 'storage', message: 'the device is locked' }),
+    // The second attempt fails too
+    await vi.waitFor(() => expect(session.auth).not.toBe(failed), { timeout: 5_000 })
+    const second = session.auth
+    await expect(second.start()).rejects.toThrow('the device is locked')
+    const lines = logged.mock.calls.filter(([context]) => context === '[core.session.storage]')
+    expect(lines).toEqual([
+        [
+            '[core.session.storage]',
+            expect.objectContaining({ code: 'storage', message: 'the device is locked' }),
+        ],
     ])
 
     isLocked = false
     await vi.waitFor(() => expect(session.auth.user?.email).toBe(EMAIL), { timeout: 5_000 })
-    expect(session.auth).not.toBe(failed)
+    expect(session.auth).not.toBe(second)
     expect(session.problem).toBeNull()
 })
 
@@ -201,7 +218,7 @@ test('a native app goes only to an address that a TinyCld server answers at', as
     const page = await listen((_request, response) => response.end('<!doctype html>'))
     await expect(connectToServer(page)).rejects.toThrow('did not answer like a TinyCld server')
     expect(readServers()).toEqual([])
-    await connectToServer(`${first.url}/a/mail`)
+    await connectToServer(`${first.url}/a/settings`)
     expect(currentSession()?.url).toBe(first.url)
     await forgetServer(first.url)
 })
@@ -211,9 +228,9 @@ test('a server that never answers is given up', async () => {
     await expect(probeServer(silent, 50)).rejects.toThrow('did not answer in time')
 })
 
-test('a page of another origin can read the public config, with no session', async () => {
+test('the public config needs no session, and a page of another origin cannot read it', async () => {
     const answer = await first.fetch('/api/core/public-config')
-    expect(answer.headers.get('access-control-allow-origin')).toBe('*')
+    expect(answer.headers.get('access-control-allow-origin')).toBeNull()
     expect(await answer.json()).toEqual({ product: 'tinycld' })
 })
 
@@ -242,6 +259,64 @@ test('the current session follows the active server, and each server keeps its u
     // The same server again is no change: the data of the user must stay open
     setActiveServer(`${first.url}/`)
     expect(changes).toHaveBeenCalledTimes(3)
+})
+
+/** A store in `localStorage`, as each tab of one browser has it. */
+const plainStorage: TokenStorage = {
+    get: async key => localStorage.getItem(key),
+    set: async (key, value) =>
+        value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value),
+}
+
+/** Tells the page that another tab changed the keys of `url`. */
+function tellOfOtherTab(url: string): void {
+    const hash = createHash('sha256').update(url).digest('hex').slice(0, 16)
+    for (const key of [`ferrobase.signedOut.${hash}`, `ferrobase.user.${hash}`]) {
+        const event = Object.assign(new Event('storage'), {
+            key,
+            newValue: localStorage.getItem(key),
+        })
+        browser.dispatchEvent(event)
+    }
+}
+
+test('a sign-in and a sign-out in another tab take effect when the last step of a sign-in ends', async () => {
+    setActiveServer(first.url)
+    const session = currentSession()
+    await session?.signIn(EMAIL, PASSWORD)
+    const before = session?.auth
+    const otherTab = createAuth({ url: first.url, storage: tokenStorage, plainStorage })
+
+    const steps = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    const [short, long] = steps.map(step => session?.runSignIn(() => step.promise))
+    await otherTab.signIn('collaborator@tinycld.org', PASSWORD)
+    tellOfOtherTab(first.url)
+    steps[0]?.reject(new Error('a wrong code'))
+    await expect(short).rejects.toThrow('a wrong code')
+    expect(currentSession()?.auth).toBe(before)
+    steps[1]?.resolve()
+    await long
+    await vi.waitFor(() => expect(currentSession()?.auth.user?.id).toBe(otherTab.user?.id))
+
+    const step = Promise.withResolvers<void>()
+    const running = currentSession()?.runSignIn(() => step.promise)
+    await (await otherTab.signOut()).storage
+    tellOfOtherTab(first.url)
+    expect(currentSession()?.auth.state).toBe('signedIn')
+    step.resolve()
+    await running
+    await vi.waitFor(() => expect(currentSession()?.auth.state).toBe('signedOut'))
+})
+
+test('a change in another tab that this tab already has changes nothing', async () => {
+    setActiveServer(first.url)
+    const session = currentSession()
+    await session?.runSignIn(async auth => {
+        await auth.signIn(EMAIL, PASSWORD)
+        tellOfOtherTab(first.url)
+    })
+    expect(currentSession()).toBe(session)
+    expect(session?.auth.user?.email).toBe(EMAIL)
 })
 
 test('a removed server loses its session, and the last other one becomes the active one', async () => {
