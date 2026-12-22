@@ -1,29 +1,5 @@
-import { createHash } from 'node:crypto'
-import type { Page } from '@playwright/test'
+import { OWNER as EMAIL, signIn } from './harness/sign-in'
 import { expect, test } from './harness/test'
-
-const EMAIL = 'user@tinycld.org'
-
-/**
- * Signs in with the route and writes what the client stores after a sign-in. There is no sign-in form yet: the spec of
- * the form must do this step through the form.
- */
-async function signIn(page: Page, serverUrl: string) {
-    const hash = createHash('sha256').update(serverUrl).digest('hex').slice(0, 16)
-    await page.evaluate(
-        async ({ hash, email }) => {
-            const answer = await fetch('/api/auth/sign-in', {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ name: email, password: 'TestUser1234!' }),
-            })
-            const { user } = await answer.json()
-            localStorage.removeItem(`ferrobase.signedOut.${hash}`)
-            localStorage.setItem(`ferrobase.user.${hash}`, user.id)
-        },
-        { hash, email: EMAIL }
-    )
-}
 
 test('a sign-out and a sign-in in one tab reach the other tab with no reload', async ({
     context,

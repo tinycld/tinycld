@@ -1,0 +1,341 @@
+// @vitest-environment happy-dom
+// The page of the test has another origin than the test server:
+// @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
+import { FerrobaseError, newId } from '@ferrobase/client'
+import { FerrobaseProvider, usePackage } from '@ferrobase/client/react'
+import { eq } from '@tanstack/db'
+import { useLiveQuery } from '@tanstack/react-db'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { type Db, openDb } from '@tinycld/core/lib/data'
+import { type ErrorNotice, onErrorNotice } from '@tinycld/core/lib/error-notice'
+import { atomic, useMutation, useStagedMutation } from '@tinycld/core/lib/mutations'
+import { useConnectivityStore } from '@tinycld/core/lib/stores/connectivity-store'
+import { useCurrentRole } from '@tinycld/core/lib/use-current-role'
+import { useMyLiveQuery } from '@tinycld/core/lib/use-my-live-query'
+import { useRecord } from '@tinycld/core/lib/use-record'
+import { useUserPreference } from '@tinycld/core/lib/use-user-preference'
+import { useServerActionState } from '@tinycld/core/lib/use-writes-available'
+import schema from '@tinycld/core/schema'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
+import { createElement, type ReactNode } from 'react'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+
+let server: TestServer
+let db: Db
+let notices: ErrorNotice[] = []
+let stopNotices = () => {}
+
+beforeAll(async () => {
+    server = await startCoreServer()
+})
+
+afterAll(() => server?.stop())
+
+beforeEach(async () => {
+    const { id, token } = await server.signIn({ role: 'member' })
+    // `connect` also takes a function that gives the token, so the test needs no sign-in of the client
+    const auth = (() => token) as unknown as Parameters<typeof openDb>[0]['auth']
+    db = openDb({ url: server.url, auth }, id)
+    notices = []
+    stopNotices = onErrorNotice(notice => notices.push(notice))
+})
+
+afterEach(() => {
+    cleanup()
+    db.close()
+    stopNotices()
+    vi.restoreAllMocks()
+})
+
+const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(
+        QueryClientProvider,
+        { client: db.queryClient },
+        createElement(FerrobaseProvider, { value: db.context }, children)
+    )
+const render = <T>(hook: () => T) => renderHook(hook, { wrapper })
+
+const settingsOf = () => db.context.collection({ package: 'core', collection: schema.settings })
+const setting = (app: string, name: string) => ({ id: newId(), app, name, value: null })
+
+describe('useMutation', () => {
+    test('waits for each transaction of a generator, also of a wrapped one', async () => {
+        const settings = settingsOf()
+        function* save(app: string) {
+            yield settings.insert(setting(app, 'first'))
+            yield settings.insert(setting(app, 'second'))
+            return app
+        }
+        const wrapped = (app: string) => save(app)
+        for (const mutationFn of [save, wrapped]) {
+            const { result } = render(() => useMutation({ mutationFn }))
+            const app = newId()
+            await act(async () => {
+                expect(await result.current.mutateAsync(app)).toBe(app)
+            })
+        }
+    })
+
+    test('waits for the transaction of atomic', async () => {
+        const settings = settingsOf()
+        const { result } = render(() =>
+            useMutation({
+                mutationFn: (name: string) =>
+                    atomic(() => {
+                        settings.insert(setting('hook-atomic', name))
+                    }),
+            })
+        )
+        await act(async () => {
+            await result.current.mutateAsync('taken')
+            await expect(result.current.mutateAsync('taken')).rejects.toMatchObject({
+                code: 'conflict',
+            })
+        })
+        expect(notices).toHaveLength(1)
+        expect(notices[0].title).toBe('Something went wrong')
+    })
+
+    test('with no onError, a failure is a message and an error in the log', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const { result } = render(() =>
+            useMutation({
+                mutationKey: ['notes', 'save'],
+                mutationFn: async () => {
+                    throw new Error('boom')
+                },
+            })
+        )
+        act(() => result.current.mutate())
+        await waitFor(() => expect(result.current.isError).toBe(true))
+        const operation = 'notes.save'
+        expect(notices).toEqual([{ title: 'Something went wrong', body: 'boom', operation }])
+        expect(logged).toHaveBeenCalledWith('[mutation.error]', expect.any(Error), { operation })
+    })
+
+    test('without the network, the message says why, and the log has no error', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        useConnectivityStore.setState({ isOnline: false })
+        const { result } = render(() =>
+            useMutation({ mutationFn: () => Promise.reject(new TypeError('Failed to fetch')) })
+        )
+        act(() => result.current.mutate())
+        await waitFor(() => expect(result.current.isError).toBe(true))
+        useConnectivityStore.setState({ isOnline: true })
+        expect(notices[0]).toMatchObject({
+            title: "Your change wasn't saved",
+            body: "You're offline — changes can't be saved right now",
+        })
+        expect(logged).not.toHaveBeenCalled()
+    })
+
+    test('its own onError replaces the message and the log', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const onError = vi.fn()
+        const { result } = render(() =>
+            useMutation({ mutationFn: () => Promise.reject(new Error('boom')), onError })
+        )
+        act(() => result.current.mutate())
+        await waitFor(() => expect(onError).toHaveBeenCalledTimes(1))
+        expect(notices).toEqual([])
+        expect(logged).not.toHaveBeenCalled()
+    })
+})
+
+test('useServerActionState disables a control while the server cannot be reached', () => {
+    const own = { isDisabled: false, accessibilityHint: 'Removes the member' }
+    const { result } = render(() => [
+        useServerActionState(own),
+        useServerActionState({ isDisabled: true }),
+        useServerActionState(),
+    ])
+    const untouched = { isDisabled: false, accessibilityHint: undefined }
+    expect(result.current).toEqual([own, { ...untouched, isDisabled: true }, untouched])
+    act(() => useConnectivityStore.setState({ isServerReachable: false }))
+    const blocked = {
+        isDisabled: true,
+        accessibilityHint: "Can't reach the server — changes can't be saved right now",
+    }
+    expect(result.current).toEqual([blocked, blocked, blocked])
+    act(() => useConnectivityStore.setState({ isServerReachable: true }))
+    expect(result.current[0]).toEqual(own)
+})
+
+describe('useStagedMutation', () => {
+    function renderStaged(app: string, onError?: (error: Error) => void) {
+        return render(() => {
+            const settings = usePackage('core').collection(schema.settings)
+            const { data } = useLiveQuery(q =>
+                q.from({ row: settings }).where(({ row }) => eq(row.app, app))
+            )
+            const create = useStagedMutation({
+                scope: { id: app },
+                stage: (name: string) => {
+                    settings.insert(setting(app, name))
+                    return name
+                },
+                onError,
+            })
+            return { names: data?.map(row => row.name).sort(), create }
+        })
+    }
+
+    test('the rows of all calls show at once, and the server gets the calls in order', async () => {
+        const { result } = renderStaged('staged')
+        await waitFor(() => expect(result.current.names).toEqual([]))
+        const write = vi.spyOn(db.connection, 'write')
+        let calls: Promise<string>[] = []
+        act(() => {
+            calls = ['b', 'a'].map(name => result.current.create.mutateAsync(name))
+        })
+        expect(result.current.names).toEqual(['a', 'b'])
+        await act(async () => expect(await Promise.all(calls)).toEqual(['b', 'a']))
+        const sent = write.mock.calls.map(([ops]) => ops[0])
+        expect(sent).toMatchObject([{ row: { name: 'b' } }, { row: { name: 'a' } }])
+        expect(result.current.names).toEqual(['a', 'b'])
+    })
+
+    test('a call that fails takes back its own row, and the next one goes on', async () => {
+        const onError = vi.fn()
+        const { result } = renderStaged('staged-failure', onError)
+        await waitFor(() => expect(result.current.names).toEqual([]))
+        let calls: Promise<string>[] = []
+        act(() => {
+            // The server refuses an empty name
+            calls = ['', 'good'].map(name => result.current.create.mutateAsync(name))
+        })
+        expect(result.current.names).toEqual(['', 'good'])
+        await act(async () => {
+            await expect(calls[0]).rejects.toMatchObject({ code: 'rule_denied' })
+            await expect(calls[1]).resolves.toBe('good')
+        })
+        expect(result.current.names).toEqual(['good'])
+        expect(onError).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('the hooks that read', () => {
+    test('useMyLiveQuery gives the id of the user, and a changed value runs the query again', async () => {
+        const settings = settingsOf()
+        await atomic(() => {
+            settings.insert(setting('mine', db.userId))
+            settings.insert(setting('mine-too', db.userId))
+        }).when('settled')
+        for (const isKeyed of [false, true]) {
+            const { result, rerender } = renderHook(
+                ({ app }) =>
+                    useMyLiveQuery(
+                        (q, { userId }) =>
+                            q
+                                .from({ row: settings })
+                                .where(({ row }) => eq(row.name, userId))
+                                .where(({ row }) => eq(row.app, app)),
+                        isKeyed ? { queryKey: ['settings', app] } : undefined
+                    ),
+                { wrapper, initialProps: { app: 'mine' } }
+            )
+            const apps = () => result.current.data?.map(row => row.app)
+            await waitFor(() => expect(apps()).toEqual(['mine']))
+            rerender({ app: 'mine-too' })
+            await waitFor(() => expect(apps()).toEqual(['mine-too']))
+        }
+    })
+
+    test('useRecord follows its id and the row, and an empty id asks for nothing', async () => {
+        const settings = settingsOf()
+        const first = setting('record', 'first')
+        const second = setting('record', 'second')
+        await atomic(() => {
+            settings.insert([first, second])
+        }).when('settled')
+        const { result, rerender } = renderHook(({ id }) => useRecord(settings, id), {
+            wrapper,
+            initialProps: { id: '' },
+        })
+        expect(result.current).toEqual({ record: undefined, isLoading: false })
+        rerender({ id: first.id })
+        await waitFor(() => expect(result.current.record?.name).toBe('first'))
+        rerender({ id: second.id })
+        await waitFor(() => expect(result.current.record?.name).toBe('second'))
+        await act(async () => {
+            const change = settings.update(second.id, draft => {
+                draft.name = 'changed'
+            })
+            await change.when('settled')
+        })
+        expect(result.current.record?.name).toBe('changed')
+    })
+
+    test('useCurrentRole gives the role when it is ready', async () => {
+        const { result } = render(() => useCurrentRole())
+        expect(result.current).toMatchObject({ role: null, isReady: false })
+        await waitFor(() => expect(result.current.isReady).toBe(true))
+        expect(result.current).toMatchObject({
+            role: 'member',
+            isMember: true,
+            isAdmin: false,
+            canManageOrg: false,
+        })
+    })
+})
+
+describe('useUserPreference', () => {
+    const renderView = (options?: Parameters<typeof useUserPreference>[3]) =>
+        render(() => useUserPreference<string>('drive', 'view', 'list', options))
+
+    test('writes nothing before the read ends, and two quick saves make one row', async () => {
+        const { result } = renderView()
+        const write = vi.spyOn(db.connection, 'write')
+        expect(result.current[2].isReady).toBe(false)
+        act(() => result.current[1]('too early'))
+        await waitFor(() => expect(result.current[2].isReady).toBe(true))
+        expect(result.current[0]).toBe('list')
+        expect(write).not.toHaveBeenCalled()
+
+        act(() => {
+            result.current[1]('grid')
+            result.current[1]('tiles')
+        })
+        await waitFor(() => expect(result.current[0]).toBe('tiles'))
+        await waitFor(() => expect(write).toHaveBeenCalledTimes(2))
+        await Promise.all(write.mock.results.map(({ value }) => value))
+        expect(write.mock.calls.map(([ops]) => ops[0].op)).toEqual(['insert', 'update'])
+        expect(notices).toEqual([])
+    })
+
+    test('a save that fails gives the old value back and calls onSaveError', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const onSaveError = vi.fn()
+        const { result } = renderView({ onSaveError })
+        await waitFor(() => expect(result.current[2].isReady).toBe(true))
+        vi.spyOn(db.connection, 'write').mockRejectedValue(new Error('refused'))
+        act(() => result.current[1]('grid'))
+        await waitFor(() => expect(onSaveError).toHaveBeenCalledTimes(1))
+        expect(result.current[0]).toBe('list')
+        expect(notices).toEqual([])
+        expect(logged).toHaveBeenCalledTimes(1)
+    })
+
+    test('a read that fails writes nothing until retry', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        const subscribe = vi.spyOn(db.connection, 'subscribe')
+        subscribe.mockImplementationOnce((_collection, _query, { onError }) => {
+            queueMicrotask(() => onError?.(new FerrobaseError('rule_denied', 'refused')))
+            return () => {}
+        })
+        const { result } = renderView()
+        await waitFor(() => expect(result.current[2].isError).toBe(true))
+        expect(result.current[2].isReady).toBe(false)
+        const write = vi.spyOn(db.connection, 'write')
+        act(() => result.current[1]('grid'))
+        await act(() => result.current[2].retry())
+        await waitFor(() => expect(result.current[2]).toMatchObject({ isReady: true }))
+        expect(result.current[2].isError).toBe(false)
+        expect(write).not.toHaveBeenCalled()
+        act(() => result.current[1]('grid'))
+        await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
+        await act(async () => write.mock.results[0].value)
+        expect(result.current[0]).toBe('grid')
+    })
+})

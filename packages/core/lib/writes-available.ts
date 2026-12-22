@@ -7,9 +7,8 @@ export interface WritesAvailability {
 }
 
 /**
- * Whether a change can reach the server now. Live updates reconnecting do not
- * matter here — a save is a plain request — but no network, or a server the
- * health check and repeated failures say is down, do.
+ * Whether a change can reach the server now: there is a network, and the last requests did not all fail. A connection
+ * that starts again for a moment does not matter: a write waits for it.
  */
 export function writesAvailability(signals: {
     isOnline: boolean

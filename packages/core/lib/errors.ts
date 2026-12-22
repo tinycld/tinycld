@@ -1,0 +1,147 @@
+import { FerrobaseError } from '@ferrobase/client'
+import { showErrorNotice } from '@tinycld/core/lib/error-notice'
+import { log } from '@tinycld/core/lib/logger'
+import type { FieldValues, Path, UseFormSetError } from 'react-hook-form'
+
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null
+
+/** The text of `error` for the user. */
+export function errorToString(error: unknown, fallback = 'An unexpected error occurred'): string {
+    if (typeof error === 'string') return error
+    if (!isRecord(error)) return fallback
+    return typeof error.message === 'string' && error.message !== '' ? error.message : fallback
+}
+
+/** The messages of the fields at fault, or null when the error names no field. */
+export function extractValidationErrors(error: unknown): Record<string, string> | null {
+    if (error instanceof FerrobaseError) {
+        return error.field === undefined ? null : { [error.field]: error.message }
+    }
+    // An error of our own code that names more than one field
+    if (!isRecord(error) || !isRecord(error.errors)) return null
+    const texts = Object.entries(error.errors).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string'
+    )
+    return texts.length === 0 ? null : Object.fromEntries(texts)
+}
+
+/** The text of a write that got no answer from the server. */
+export const SERVER_UNREACHED_MESSAGE = "Your change wasn't saved: the server could not be reached."
+
+/** A request or a write that got no answer. `ServerUnreachableError` has its name checked: its module needs a session. */
+export const isUnreached = (error: unknown): boolean =>
+    error instanceof FerrobaseError
+        ? error.code === 'offline'
+        : isRecord(error) && error.name === 'ServerUnreachableError'
+
+const SESSION_END_CODES = new Set(['closed', 'signed_out', 'other_user'])
+
+/** The request ended because its user signed out, or because another user signed in. It is no failure to show. */
+export const isSessionEnd = (error: unknown): boolean =>
+    error instanceof FerrobaseError && SESSION_END_CODES.has(error.code)
+
+/**
+ * `log.error` for a failure of a request. The message of a `rejected` write is a text of the app for the user, which can
+ * hold a value of the record, so the log gets only its reason.
+ */
+export function logFailure(context: string, error: unknown, extra?: Record<string, unknown>): void {
+    if (!(error instanceof FerrobaseError) || error.code !== 'rejected') {
+        log.error(context, error, extra)
+        return
+    }
+    const { code, reason, field } = error
+    const text = `the app rejected the write (${reason ?? 'no reason'})`
+    log.error(context, new FerrobaseError(code, text, undefined, { reason, field }), extra)
+}
+
+// The error of an atomic write does not tell which row failed. This keeps the collections of the write that have the
+// field at fault.
+const batchOwners = new WeakMap<FerrobaseError, ReadonlySet<string>>()
+
+/** For `writeBatch`: `owners` are the addresses of the collections in the write that have the field of `error`. */
+export function noteBatchError(error: FerrobaseError, owners: ReadonlySet<string>): void {
+    batchOwners.set(error, owners)
+}
+
+/** False for a field that can be of a row of another collection than the one of the form. */
+function belongsToForm(error: unknown, collection: string | undefined): boolean {
+    const owners = error instanceof FerrobaseError ? batchOwners.get(error) : undefined
+    if (owners === undefined) return true
+    return collection !== undefined && owners.size === 1 && owners.has(collection)
+}
+
+export interface FormErrorHandler<T extends FieldValues = FieldValues> {
+    setError: UseFormSetError<T>
+    getValues: () => T
+    /** What the form was doing, in a few words, for the logs. */
+    operation?: string
+    /**
+     * The collection that the form edits, as `<package>/<collection>`. An `atomic()` write needs it: two collections of
+     * the write can have a field of the same name, and then the error is a message, not an error of the field.
+     */
+    collection?: string
+    /**
+     * For a form that shows a refusal in its own `FormErrorSummary`, not in a message outside the form. The errors of
+     * the fields that the form has go to the fields. `root` (type `server`) gets only what no field shows: the text of
+     * the server, or `SERVER_UNREACHED_MESSAGE`.
+     */
+    rootMessage?: boolean
+}
+
+/** Gives the messages of the fields that the form does not have. */
+function placeFieldErrors<T extends FieldValues>(
+    form: FormErrorHandler<T>,
+    errors: Record<string, string>
+): string[] {
+    const fields = new Set(Object.keys(form.getValues()))
+    const unplaced: string[] = []
+    for (const [field, message] of Object.entries(errors)) {
+        if (fields.has(field)) form.setError(field as Path<T>, { type: 'server', message })
+        else unplaced.push(message)
+    }
+    return unplaced
+}
+
+function setRootError<T extends FieldValues>(
+    form: FormErrorHandler<T>,
+    error: unknown,
+    fieldErrors: Record<string, string> | null
+): void {
+    const texts = fieldErrors ? placeFieldErrors(form, fieldErrors) : [errorToString(error)]
+    if (texts.length === 0) return
+    const message = isUnreached(error) ? SERVER_UNREACHED_MESSAGE : texts.join(' ')
+    form.setError('root', { type: 'server', message })
+}
+
+/**
+ * The `onError` of a mutation that saves a form. An error of a field goes to the field. All else is a message for the
+ * user, or the root error of the form with `rootMessage`.
+ */
+export function handleMutationErrorsWithForm<T extends FieldValues = FieldValues>(
+    form: FormErrorHandler<T>
+) {
+    const operation = form.operation ?? 'unknown'
+    return (error: unknown): void => {
+        if (isSessionEnd(error)) {
+            log.info('mutation.session-ended', 'the user left before the save ended', { operation })
+            return
+        }
+        const fieldErrors = belongsToForm(error, form.collection)
+            ? extractValidationErrors(error)
+            : null
+        if (form.rootMessage) {
+            setRootError(form, error, fieldErrors)
+            return
+        }
+        const texts = fieldErrors ? placeFieldErrors(form, fieldErrors) : [errorToString(error)]
+        if (texts.length === 0) return
+        const body = isUnreached(error) ? SERVER_UNREACHED_MESSAGE : texts.join(' ')
+        showErrorNotice({ title: 'Something went wrong', body, operation })
+    }
+}
+
+/** The same as `log.error`, which new code uses. */
+export function captureException(context: string, error: unknown, extra?: Record<string, unknown>) {
+    log.error(context, error, extra)
+}

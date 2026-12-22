@@ -1,0 +1,130 @@
+import { FerrobaseError } from '@ferrobase/client'
+import { type ErrorNotice, onErrorNotice, showErrorNotice } from '@tinycld/core/lib/error-notice'
+import {
+    captureException,
+    errorToString,
+    extractValidationErrors,
+    type FormErrorHandler,
+    handleMutationErrorsWithForm,
+    logFailure,
+    SERVER_UNREACHED_MESSAGE,
+} from '@tinycld/core/lib/errors'
+import { ServerUnreachableError } from '@tinycld/core/lib/server-fetch'
+import { expect, onTestFinished, test, vi } from 'vitest'
+
+const rejected = (reason: string, message: string, field?: string) =>
+    new FerrobaseError('rejected', message, undefined, { reason, field })
+
+function setup(options: Partial<FormErrorHandler> = {}) {
+    const setError = vi.fn()
+    const notices: ErrorNotice[] = []
+    onTestFinished(onErrorNotice(notice => notices.push(notice)))
+    const handle = handleMutationErrorsWithForm({
+        setError,
+        getValues: () => ({ title: '', body: '' }),
+        ...options,
+    })
+    return { setError, notices, handle }
+}
+
+const errorsOfFields = (errors: Record<string, string>) =>
+    Object.assign(new Error('Two fields are wrong'), { errors })
+
+test('the form gets the field of a rejection', () => {
+    const { setError, notices, handle } = setup()
+    handle(rejected('title_required', 'A note needs a title', 'title'))
+    expect(setError).toHaveBeenCalledWith('title', {
+        type: 'server',
+        message: 'A note needs a title',
+    })
+    expect(notices).toEqual([])
+})
+
+test('a refusal with no field, or of a field that the form does not have, is a message', () => {
+    const { setError, notices, handle } = setup({ operation: 'save a note' })
+    handle(rejected('limit', 'Only 3 notes a day'))
+    handle(rejected('owner_required', 'A note needs an owner', 'owner'))
+    expect(setError).not.toHaveBeenCalled()
+    expect(notices).toEqual([
+        { title: 'Something went wrong', body: 'Only 3 notes a day', operation: 'save a note' },
+        { title: 'Something went wrong', body: 'A note needs an owner', operation: 'save a note' },
+    ])
+})
+
+test('with rootMessage, the root gets only what no field shows', () => {
+    const { setError, notices, handle } = setup({ rootMessage: true })
+    handle(rejected('title_required', 'A note needs a title', 'title'))
+    expect(setError.mock.calls.map(([field]) => field)).toEqual(['title'])
+
+    setError.mockClear()
+    handle(errorsOfFields({ title: 'Too long', owner: 'Nobody', team: 'No team' }))
+    expect(setError.mock.calls).toEqual([
+        ['title', { type: 'server', message: 'Too long' }],
+        ['root', { type: 'server', message: 'Nobody No team' }],
+    ])
+
+    setError.mockClear()
+    handle(rejected('limit', 'Only 3 notes a day'))
+    expect(setError.mock.calls).toEqual([
+        ['root', { type: 'server', message: 'Only 3 notes a day' }],
+    ])
+    expect(notices).toEqual([])
+})
+
+test('a save with no answer of the server says so', () => {
+    const errors = [
+        new FerrobaseError('offline', 'The connection did not come back'),
+        new ServerUnreachableError(new TypeError('Failed to fetch')),
+    ]
+    for (const error of errors) {
+        const root = setup({ rootMessage: true })
+        root.handle(error)
+        const message = SERVER_UNREACHED_MESSAGE
+        expect(root.setError.mock.calls).toEqual([['root', { type: 'server', message }]])
+        const plain = setup()
+        plain.handle(error)
+        expect(plain.notices[0].body).toBe(message)
+    }
+})
+
+test('the end of the session is no message for the next user', () => {
+    const logged = vi.spyOn(console, 'info').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    const { setError, notices, handle } = setup({ rootMessage: true })
+    for (const code of ['closed', 'signed_out', 'other_user']) handle(new FerrobaseError(code, ''))
+    expect(setError).not.toHaveBeenCalled()
+    expect(notices).toEqual([])
+    expect(logged).toHaveBeenCalledTimes(3)
+})
+
+test('the text and the fields of an error', () => {
+    expect(errorToString('plain')).toBe('plain')
+    expect(errorToString(new Error('boom'))).toBe('boom')
+    expect(errorToString(new Error(''))).toBe('An unexpected error occurred')
+    expect(errorToString(undefined, 'No answer')).toBe('No answer')
+    expect(extractValidationErrors(rejected('x', 'Wrong', 'title'))).toEqual({ title: 'Wrong' })
+    expect(extractValidationErrors(errorsOfFields({ title: 'Wrong' }))).toEqual({ title: 'Wrong' })
+    expect(extractValidationErrors(rejected('x', 'Wrong'))).toBeNull()
+    expect(extractValidationErrors(new Error('boom'))).toBeNull()
+})
+
+test('the log of a rejected write has its reason and not its text', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    logFailure('test.save', rejected('taken', 'secret@example.com is taken', 'email'))
+    const [, error] = logged.mock.calls[0]
+    expect(error).toMatchObject({ code: 'rejected', reason: 'taken', field: 'email' })
+    expect(String(error)).not.toContain('secret@example.com')
+
+    const failure = new Error('boom')
+    captureException('test.save', failure)
+    expect(logged.mock.calls[1]).toEqual(['[test.save]', failure])
+})
+
+test('a failure that no part of the app shows leaves a line in the log', () => {
+    const logged = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    showErrorNotice({ title: 'Something went wrong', body: 'private text', operation: 'save' })
+    expect(logged).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(logged.mock.calls)).not.toContain('private text')
+})

@@ -1,4 +1,5 @@
 import '../global.css'
+import { PublicDataProvider } from '@tinycld/core/lib/data-context'
 import { acceptServerHandoff } from '@tinycld/core/lib/server-handoff'
 import { Slot } from 'one'
 
@@ -6,5 +7,9 @@ import { Slot } from 'one'
 acceptServerHandoff()
 
 export default function Layout() {
-    return <Slot />
+    return (
+        <PublicDataProvider>
+            <Slot />
+        </PublicDataProvider>
+    )
 }

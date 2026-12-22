@@ -1,0 +1,338 @@
+import { FerrobaseError, newId, type Row } from '@ferrobase/client'
+import { createAuth, memoryStorage } from '@ferrobase/client/auth'
+import { createFerrobaseContext, type FerrobaseContextValue } from '@ferrobase/client/react'
+import { ferrobaseSchema } from '@ferrobase/client/schema'
+import { createLiveQueryCollection, eq } from '@tanstack/db'
+import { currentDb, type Db, openDb, subscribeDb } from '@tinycld/core/lib/data'
+import { onErrorNotice } from '@tinycld/core/lib/error-notice'
+import { handleMutationErrorsWithForm } from '@tinycld/core/lib/errors'
+import { atomic, performMutations } from '@tinycld/core/lib/mutations'
+import { setActiveServer } from '@tinycld/core/lib/servers'
+import { currentSession, openSession, type Session } from '@tinycld/core/lib/session'
+import { tokenStorage } from '@tinycld/core/lib/token-storage'
+import schema from '@tinycld/core/schema'
+import { connectAs, startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
+import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
+
+const OWNER = 'user@tinycld.org'
+const MEMBER = 'collaborator@tinycld.org'
+const PASSWORD = 'TestUser1234!'
+
+type Name = 'settings' | 'user_preferences'
+
+let server: TestServer
+let second: TestServer
+
+beforeAll(async () => {
+    ;[server, second] = await Promise.all([startCoreServer(), startCoreServer()])
+})
+
+afterAll(async () => {
+    setActiveServer(null)
+    await Promise.all([server?.stop(), second?.stop()])
+})
+
+/** A signed-in session with a store of its own, as on a device of its own. */
+async function sessionOf(email: string): Promise<{ session: Session; id: string }> {
+    const session = openSession({ url: server.url, storage: memoryStorage() })
+    onTestFinished(() => session.close())
+    await session.signIn(email, PASSWORD)
+    const id = session.auth.user?.id
+    if (id === undefined) throw new Error(`${email} is not signed in`)
+    return { session, id }
+}
+
+async function dbOf(email: string): Promise<Db> {
+    const { session, id } = await sessionOf(email)
+    const db = openDb(session, id)
+    onTestFinished(() => db.close())
+    return db
+}
+
+const collectionOf = <N extends Name>({ context }: { context: FerrobaseContextValue }, name: N) =>
+    context.collection({ package: 'core', collection: schema[name] })
+
+/** The rows that the server gives to the user of `db`, not those that the client shows. */
+function rowsOf({ connection }: Pick<Db, 'connection'>, name: Name): Promise<Row[]> {
+    return new Promise((resolve, reject) => {
+        const end = connection.subscribe(
+            `core/${name}`,
+            { where: null },
+            {
+                onSnapshot(found) {
+                    resolve(found)
+                    queueMicrotask(() => end())
+                },
+                onDelta() {},
+                onInsert() {},
+                onUpdate() {},
+                onDelete() {},
+                onError: reject,
+            }
+        )
+    })
+}
+
+function liveOf(db: { context: FerrobaseContextValue }, name: Name) {
+    const live = createLiveQueryCollection({
+        query: q => q.from({ row: collectionOf(db, name) }),
+        startSync: true,
+    })
+    onTestFinished(() => live.cleanup())
+    return live
+}
+
+const setting = (app: string, name = 'theme') => ({ id: newId(), app, name, value: { on: true } })
+const namesOf = async (db: Db, app: string) =>
+    (await rowsOf(db, 'settings')).filter(row => row.app === app).map(row => row.name)
+
+describe('writes', () => {
+    test('a refusal reaches the caller, and the row goes back', async () => {
+        const guest = await server.signIn({ role: 'guest' })
+        const connection = await connectAs(server, guest)
+        onTestFinished(() => connection.close())
+        const db = { context: createFerrobaseContext(connection, guest.id) }
+        const settings = collectionOf(db, 'settings')
+        const live = liveOf(db, 'settings')
+        await live.preload()
+
+        const write = performMutations(function* () {
+            yield settings.insert(setting('guest'))
+        })
+        expect(live.toArray).toHaveLength(1)
+        await expect(write).rejects.toMatchObject({ code: 'rule_denied' })
+        expect(live.toArray).toEqual([])
+    })
+
+    test('sequential yields stop at the first failure', async () => {
+        const db = await dbOf(OWNER)
+        const settings = collectionOf(db, 'settings')
+        await expect(
+            performMutations(function* () {
+                yield settings.insert(setting('sequence', ''))
+                yield settings.insert(setting('sequence'))
+            })
+        ).rejects.toMatchObject({ code: 'rule_denied' })
+        expect(await namesOf(db, 'sequence')).toEqual([])
+    })
+
+    test('an array of writes goes out at the same time', async () => {
+        const db = await dbOf(OWNER)
+        const settings = collectionOf(db, 'settings')
+        await performMutations(function* () {
+            yield [settings.insert(setting('array', 'a')), settings.insert(setting('array', 'b'))]
+        })
+        expect((await namesOf(db, 'array')).sort()).toEqual(['a', 'b'])
+    })
+
+    test('atomic saves all rows or none', async () => {
+        const db = await dbOf(OWNER)
+        const settings = collectionOf(db, 'settings')
+        await atomic(() => settings.insert(setting('atomic', 'taken'))).when('settled')
+        const failed = atomic(() => {
+            settings.insert(setting('atomic', 'free'))
+            settings.insert(setting('atomic', 'taken'))
+        })
+        await expect(failed.when('settled')).rejects.toMatchObject({ code: 'conflict' })
+        expect(await namesOf(db, 'atomic')).toEqual(['taken'])
+    })
+
+    test('atomic writes to two collections', async () => {
+        const db = await dbOf(OWNER)
+        const app = 'two-collections'
+        await atomic(() => {
+            collectionOf(db, 'settings').insert(setting(app))
+            collectionOf(db, 'user_preferences').insert({ ...setting(app), user: db.userId })
+        }).when('settled')
+        expect(await namesOf(db, app)).toEqual(['theme'])
+        expect(await rowsOf(db, 'user_preferences')).toContainEqual(
+            expect.objectContaining({ app })
+        )
+    })
+
+    test('atomic with no write settles', async () => {
+        await expect(atomic(() => {}).when('settled')).resolves.toBeDefined()
+    })
+
+    test('the form gets the field of a refused atomic write only for its own collection', async () => {
+        const db = await dbOf(OWNER)
+        const groups = db.context.collection({ collection: ferrobaseSchema.user_groups })
+        const group = () => ({ id: newId(), name: 'Sales', description: '' })
+        await atomic(() => groups.insert(group())).when('settled')
+
+        /** The fields that a form of the collection gets for the error of `write`. */
+        async function fieldsOf(write: () => void, collection?: string) {
+            const error = await atomic(write)
+                .when('settled')
+                .catch((reason: unknown) => reason)
+            expect(error).toMatchObject({ code: 'conflict', field: 'name' })
+            const setError = vi.fn()
+            const form = { setError, getValues: () => ({ name: '' }), collection }
+            handleMutationErrorsWithForm(form)(error)
+            return setError.mock.calls.map(([field]) => field)
+        }
+
+        const onlyGroup = () => {
+            groups.insert(group())
+        }
+        // A setting has a `name` too, and the error does not tell which row failed
+        const groupAndSetting = () => {
+            groups.insert(group())
+            collectionOf(db, 'settings').insert(setting('form'))
+        }
+        const heard = vi.fn()
+        onTestFinished(onErrorNotice(heard))
+        expect(await fieldsOf(onlyGroup, 'user_groups')).toEqual(['name'])
+        expect(heard).not.toHaveBeenCalled()
+        expect(await fieldsOf(onlyGroup, 'core/settings')).toEqual([])
+        expect(await fieldsOf(onlyGroup)).toEqual([])
+        expect(await fieldsOf(groupAndSetting, 'user_groups')).toEqual([])
+        expect(heard).toHaveBeenCalledTimes(3)
+    })
+})
+
+describe('a change of the user', () => {
+    test('a new Db holds nothing of the user before', async () => {
+        const first = await dbOf(OWNER)
+        const app = 'change-of-user'
+        await atomic(() =>
+            collectionOf(first, 'user_preferences').insert({ ...setting(app), user: first.userId })
+        ).when('settled')
+        const live = liveOf(first, 'user_preferences')
+        // A subscriber, as a mounted screen: it must not keep the rows alive
+        const subscription = live.subscribeChanges(() => {})
+        onTestFinished(() => subscription.unsubscribe())
+        await live.preload()
+        expect(live.toArray).toContainEqual(expect.objectContaining({ app }))
+        first.queryClient.setQueryData(['answer'], 'of the owner')
+
+        first.close()
+        expect(first.connection.status()).toBe('closed')
+        expect(collectionOf(first, 'user_preferences').size).toBe(0)
+        expect(live.size).toBe(0)
+        expect(first.queryClient.getQueryData(['answer'])).toBeUndefined()
+
+        const other = await dbOf(MEMBER)
+        expect(other.context).not.toBe(first.context)
+        expect(await rowsOf(other, 'user_preferences')).toEqual([])
+        const otherLive = liveOf(other, 'user_preferences')
+        await otherLive.preload()
+        expect(otherLive.toArray).toEqual([])
+    })
+
+    test('a write that waits when the Db closes ends with an error', async () => {
+        const db = await dbOf(OWNER)
+        const write = atomic(() => collectionOf(db, 'settings').insert(setting('closing')))
+        db.close()
+        await expect(write.when('settled')).rejects.toBeInstanceOf(FerrobaseError)
+    })
+})
+
+describe('the Db of the app', () => {
+    /** Signs in on the current session, which stays the same object. */
+    async function signIn(email: string): Promise<Db> {
+        await currentSession()?.signIn(email, PASSWORD)
+        const db = currentDb()
+        if (db === null) throw new Error('a signed-in user has no Db')
+        return db
+    }
+
+    const settled = (db: Db) =>
+        vi.waitFor(() => expect(db.connection.status()).toBe('open'), { timeout: 5_000 })
+
+    test('follows the user on the same Auth object', async () => {
+        setActiveServer(server.url)
+        await currentSession()?.auth.start()
+        expect(currentDb()).toBeNull()
+
+        const owner = await signIn(OWNER)
+        const auth = currentSession()?.auth
+        expect(owner.userId).toBe(auth?.user?.id)
+        expect(currentDb()).toBe(owner)
+
+        const member = await signIn(MEMBER)
+        expect(currentSession()?.auth).toBe(auth)
+        expect(member.userId).not.toBe(owner.userId)
+        expect(owner.connection.status()).toBe('closed')
+
+        const seen: (Db | null)[] = []
+        onTestFinished(subscribeDb(() => seen.push(currentDb())))
+        await auth?.signOut()
+        expect(member.connection.status()).toBe('closed')
+        expect(currentDb()).toBeNull()
+        expect(seen).toEqual([null])
+    })
+
+    // The refresh token of the browser is one cookie for all tabs, so another tab can change its user
+    test('follows a refresh that gives another user', async () => {
+        setActiveServer(server.url)
+        const owner = await signIn(OWNER)
+        const live = liveOf(owner, 'user_preferences')
+        await live.preload()
+        const auth = currentSession()?.auth
+
+        const otherTab = createAuth({
+            url: server.url,
+            storage: tokenStorage,
+            plainStorage: memoryStorage(),
+        })
+        await otherTab.signIn(MEMBER, PASSWORD)
+        const memberId = otherTab.user?.id
+        expect(memberId).toBeDefined()
+        // With no socket the client gets its next token with the stored refresh token, when the token in memory is old
+        owner.connection.close()
+        const later = Date.now() + 60 * 60 * 1000
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(later)
+        onTestFinished(() => clock.mockRestore())
+        await auth?.accessToken()
+
+        expect(currentSession()?.auth).toBe(auth)
+        expect(currentDb()?.userId).toBe(memberId)
+        expect(live.size).toBe(0)
+        expect(collectionOf(owner, 'user_preferences').size).toBe(0)
+    })
+
+    test('closes the connection in the call that changes the server', async () => {
+        setActiveServer(server.url)
+        const first = await signIn(OWNER)
+        await settled(first)
+        const auth = currentSession()?.auth
+
+        setActiveServer(second.url)
+        expect(first.connection.status()).toBe('closed')
+        expect(currentDb()).toBeNull()
+        const other = await signIn(OWNER)
+        await settled(other)
+
+        // The user of the first server is still signed in there
+        setActiveServer(server.url)
+        expect(other.connection.status()).toBe('closed')
+        expect(currentSession()?.auth).toBe(auth)
+        expect(currentDb()?.userId).toBe(first.userId)
+        expect(currentDb()).not.toBe(first)
+        expect(new Set([first.key, other.key, currentDb()?.key]).size).toBe(3)
+    })
+
+    test('keeps its Db when the token changes and the user stays', async () => {
+        setActiveServer(server.url)
+        const db = await signIn(OWNER)
+        const heard = vi.fn()
+        onTestFinished(subscribeDb(heard))
+        await signIn(OWNER)
+        expect(currentDb()).toBe(db)
+        expect(heard).not.toHaveBeenCalled()
+        await settled(db)
+    })
+})
+
+test('a query by an indexed field asks only for its rows', async () => {
+    const db = await dbOf(OWNER)
+    const settings = collectionOf(db, 'settings')
+    await atomic(() => settings.insert(setting('filtered'))).when('settled')
+    const live = createLiveQueryCollection({
+        query: q => q.from({ row: settings }).where(({ row }) => eq(row.app, 'filtered')),
+    })
+    onTestFinished(() => live.cleanup())
+    await live.preload()
+    expect(live.toArray).toHaveLength(1)
+})
