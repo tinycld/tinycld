@@ -64,6 +64,14 @@ export async function acceptInvite(page: Page): Promise<void> {
     await setPassword(page, NEW_PASSWORD)
 }
 
+/** The username of the user with this email. */
+export async function usernameOf(server: TestServer, email: string): Promise<string | null> {
+    const { users } = await (await owner(server)).admin.users({ limit: 100 })
+    const user = users.find(row => row.email === email)
+    if (user === undefined) throw new Error('the server has no user with this email')
+    return user.username
+}
+
 /** A user of this test only, who has a password. */
 export async function newUser(server: TestServer): Promise<{ id: string; email: string }> {
     const { id, email, token } = await inviteAsOwner(server, 'member')

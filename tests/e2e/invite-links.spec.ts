@@ -18,6 +18,7 @@ import {
     signInWith,
     TEST_USER_EMAIL,
     TEST_USER_NAME,
+    TEST_USER_PASSWORD,
 } from './helpers'
 
 const INVALID_LINK = 'This link is no longer valid'
@@ -104,6 +105,62 @@ test('a reset link sets a new password', async ({ page, server }) => {
     await expect(page.getByTestId('sign-in-error')).toContainText('Failed to authenticate')
     await clearSession(page)
     await loginAs(page, email, 'Changed1234567!')
+})
+
+test('a reset link signs out a user who is signed in only when the user wants it', async ({
+    page,
+    server,
+}) => {
+    const first = await resetLinkAsOwner(server)
+    const second = await resetLinkAsOwner(server)
+    await login(page)
+
+    await page.goto(first.path)
+    await expect(page.getByTestId('reset-signed-in')).toHaveText(
+        `You are signed in as ${TEST_USER_NAME}. This link can be for another account.`
+    )
+    await setPassword(page, 'Changed1234567!')
+    await expect(page.getByText('The new password is set', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: `Continue as ${TEST_USER_NAME}` }).click()
+    await expect(page.getByTestId('shell-user')).toHaveText(TEST_USER_EMAIL)
+    // The message about the new password must not come with a later sign-out
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await expect(page.getByTestId('identifier')).toBeVisible()
+    await expect(page.getByTestId('sign-in-notice')).toHaveCount(0)
+
+    await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
+    await expect(appShell(page)).toBeVisible()
+    await page.goto(second.path)
+    await setPassword(page, 'Changed1234567!')
+    await page.getByTestId('password-set-sign-in').click()
+    await expect(page.getByTestId('sign-in-notice')).toContainText('Your new password is set')
+    await signInWith(page, second.email, 'Changed1234567!')
+    await expect(page.getByTestId('shell-user')).toHaveText(second.email)
+})
+
+test('a text of the server cannot take the place of the host on the invite page', async ({
+    page,
+    server,
+}) => {
+    const { path } = await inviteAsOwner(server, 'member')
+    // No server of ours gives such an email. A hostile one can.
+    await page.route('**/api/auth/invite/inspect', async route => {
+        const response = await route.fetch()
+        const email = `a@example.com${'\n'.repeat(40)}bank.example.com \u202e${'x'.repeat(500)}`
+        await route.fulfill({ response, json: { ...(await response.json()), email } })
+    })
+    await page.goto(path)
+    const host = page.getByTestId('server-host')
+    await expect(host).toHaveText(new URL(server.url).host)
+    const account = page.getByTestId('invite-account')
+    const text = await account.evaluate(element => element.textContent ?? '')
+    expect(text).toMatch(/^a@example\.com bank\.example\.com x+…$/)
+
+    const [hostBox, accountBox] = [await host.boundingBox(), await account.boundingBox()]
+    if (hostBox === null || accountBox === null) throw new Error('a line has no place on the page')
+    expect(hostBox.y + hostBox.height).toBeLessThanOrEqual(accountBox.y)
+    // One line
+    expect(accountBox.height).toBeLessThan(30)
 })
 
 test('a reset token that the server does not know shows a message', async ({ page }) => {
