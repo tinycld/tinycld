@@ -148,10 +148,12 @@ test('reads the shell, the tests and the config files of the root, but not the s
     for (const path of [
         'app/_layout.tsx',
         'tests/e2e/harness/test.ts',
+        'biome.json',
         'global.css',
         'package.json',
         'playwright.config.ts',
         'react-native.config.cjs',
+        'tsconfig.json',
         'vite.config.ts',
         'vitest.config.ts',
     ]) {

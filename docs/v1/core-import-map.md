@@ -330,7 +330,7 @@ Limits of these numbers:
 The area of each path was set by hand from the core source. The import map holds that choice. The numbers of the import map and of the area tables come from this script (`bash`). Run it in the directory that holds the feature repos, with `DOC` set to the path of this document. `P` lines are the import map (path, files). `A` lines are the area tables (area, import paths, files).
 
 ```bash
-DOC=${DOC:-/Users/nas/code/tinycld-v1/tinycld/docs/v1/core-import-map.md}
+DOC=${DOC:?the path of this document}
 rg -o "@tinycld/core/[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)?" --glob '*.ts' --glob '*.tsx' mail drive calendar contacts boards books text calc google-takeout-import \
     | sort -u \
     | awk -F: -v doc="$DOC" '
@@ -365,7 +365,7 @@ The conversion size comes from this script (`bash`). A line that starts with `F`
 
 ```sh
 PK="mail drive calendar contacts boards books text calc google-takeout-import"
-V1=/Users/nas/code/tinycld-v1/tinycld
+V1=${V1:?the root of a tinycld clone on v1}; T=${T:?the workspace root of the old stack}
 G=(--glob '*.ts' --glob '*.tsx' --glob '!node_modules' --glob '!**/lib/generated/**' --glob '!**/testdata/**')
 NT=(--glob '!**/tests/**' --glob '!**/__tests__/**' --glob '!*.test.*' --glob '!*.spec.*')
 files() { rg -l "(from|import\(|require\(|^import)\s*['\"]$1(/[^'\"]*)?['\"]" "${G[@]}" "${@:2}" | wc -l | tr -d ' '; }
@@ -387,7 +387,7 @@ row() {
     for m in useLiveQuery useMyLiveQuery useMutation useStore materialize; do a=$(calls $m "$@"); s=$(calls $m "${NT[@]}" "$@"); out+=" $s + $((a-s)) |"; done
     echo "C$out"
 }
-cd /Users/nas/code/tinycld
+cd "$T"
 row core $V1/core
 row "app shell" $V1/app $V1/lib
 for p in $PK; do row $p $p; done

@@ -21,7 +21,7 @@ This document gives one outcome to each native module that TinyCld uses. The `v1
 Run the commands in `bash`. The union of the three sources has **40** names, and the table has 40 rows.
 
 ```bash
-V1=/Users/nas/code/tinycld-v1/tinycld; T=/Users/nas/code/tinycld
+V1=${V1:?the root of a tinycld clone on v1}; T=${T:?the workspace root of the old stack}
 REPOS="$T/mail $T/drive $T/calendar $T/contacts $T/boards $T/books $T/text $T/calc $T/google-takeout-import"
 NAMES='^(expo|react-native|@[a-z-]+/react-native)'
 
@@ -67,9 +67,9 @@ source1 | wc -l; source2 | wc -l; source3 | wc -l
 
 ## Where the evidence comes from
 
-- **"One":** the installed package `one` 2.24.0, in `/Users/nas/code/ferrobase/example/node_modules/one`. A path such as `src/platform/share/` is in that package. The fact is from the source, for iOS and Android. No TinyCld code ran on it.
+- **"One":** the installed package `one` 2.24.0, in `example/node_modules/one` of the Ferrobase repository. A path such as `src/platform/share/` is in that package. The fact is from the source, for iOS and Android. No TinyCld code ran on it.
 - **"Ferrobase":** a file at the commit above.
-- **"npm":** the installed package in `/Users/nas/code/tinycld/node_modules`. The check looks for native directories, a podspec, `codegenConfig` and imports of Expo.
+- **"npm":** the installed package in `node_modules` of the workspace root of the old stack. The check looks for native directories, a podspec, `codegenConfig` and imports of Expo.
 - **"Spike":** `spike/answers2/` in Ferrobase. The spike made native bundles with the library. It did not run the library on a device.
 
 ## Modules

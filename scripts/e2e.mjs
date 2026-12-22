@@ -1,9 +1,10 @@
 // The e2e run: one web build, then Playwright, which starts a Ferrobase test server for each worker.
 //   pnpm run e2e [files…] [--skip-build] [-- playwright args]
 import './node-version.mjs'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { buildApp } from './build-warnings.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -21,12 +22,11 @@ const args = process.argv.slice(2)
 const playwrightArgs = args.filter(arg => arg !== '--' && arg !== SKIP_BUILD)
 
 if (!args.includes(SKIP_BUILD)) {
-    const build = spawnSync(FERROBASE, ['build', '--app', '.', '--out', '../build'], {
-        cwd: APP_DIR,
-        stdio: 'inherit',
-    })
-    if (build.error) console.error(`cannot run ${FERROBASE}: ${build.error.message}`)
-    if (build.status !== 0) process.exit(build.status ?? 1)
+    const { status, output } = buildApp(APP_DIR)
+    if (status === 'failed') {
+        console.error(output)
+        process.exit(1)
+    }
 }
 
 const playwright = spawn(

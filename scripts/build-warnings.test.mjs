@@ -53,6 +53,19 @@ test('a failed build shows its errors', () => {
     })
 })
 
+test('exit 0 with no JSON result, or with no list of warnings, fails the step', () => {
+    for (const stdout of ['../build\n', '{"out":"../build"}', 'null', '']) {
+        const { status, output } = buildOutcome({ status: 0, stdout, stderr: '' })
+        assert.equal(status, 'failed', stdout)
+        assert.equal(output, `ferrobase build --json gave no JSON result\n${stdout}`)
+    }
+})
+
+test('a build that a signal stopped with no output names the signal', () => {
+    const outcome = buildOutcome({ status: null, signal: 'SIGKILL', stdout: '', stderr: '' })
+    assert.deepEqual(outcome, { status: 'failed', output: 'stopped by signal SIGKILL' })
+})
+
 test('a build that stopped with half a result shows what it wrote', () => {
     const outcome = buildOutcome({ status: null, stdout: '{"out"', stderr: '' })
     assert.deepEqual(outcome, { status: 'failed', output: '{"out"' })

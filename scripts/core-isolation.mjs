@@ -15,10 +15,12 @@ const SCAN_ROOTS = [
     'lib',
     'packages/core',
     'tests',
+    'biome.json',
     'global.css',
     'package.json',
     'playwright.config.ts',
     'react-native.config.cjs',
+    'tsconfig.json',
     'vite.config.ts',
     'vitest.config.ts',
 ]

@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { buildOutcome } from './build-warnings.mjs'
+import { buildApp } from './build-warnings.mjs'
 import { featureNames } from './core-isolation.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 import { checkLockfile } from './lockfile.mjs'
@@ -127,17 +127,6 @@ function biome() {
     return bin('biome', ['check', '--error-on-warnings', ...unmatched, ...scope])
 }
 
-function build() {
-    const result = spawnSync(FERROBASE, ['build', '--out', '../build', '--app', '.', '--json'], {
-        cwd: APP_DIR,
-        // The progress lines of the build are not warnings, and each line that is left fails the step
-        env: { ...process.env, RUST_LOG: 'warn' },
-        encoding: 'utf8',
-        maxBuffer: 256 * 1024 * 1024,
-    })
-    return result.error ? outcomeOf(result) : buildOutcome(result)
-}
-
 async function strays() {
     const { default: vitestConfig } = await import('../vitest.config.ts')
     const { include } = vitestConfig.test
@@ -166,7 +155,7 @@ const steps = [
     ['node --test', () => run(process.execPath, ['--test', 'scripts/**/*.test.mjs'])],
     ['vitest run', () => bin('vitest', ['run', ...scope], { env: { FERROBASE_BIN: FERROBASE } })],
     ['unit tests outside the Vitest directories', strays],
-    ['ferrobase build', build],
+    ['ferrobase build', () => buildApp(APP_DIR)],
     ['playwright test --list', listSpecs],
     ['core isolation', isolation],
     ['lockfile', lockfile],
