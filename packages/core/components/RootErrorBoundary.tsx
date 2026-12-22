@@ -1,4 +1,5 @@
 import { canRollBack, noteFirstCommit } from '@tinycld/core/lib/launch-rollback'
+import { isOtherPage, type PageState } from '@tinycld/core/lib/lost-page-state'
 import { type ErrorBoundaryProps, handleSkewError, isChunkLoadError } from 'one'
 import { Component, type ComponentType, type ReactNode } from 'react'
 import { Platform } from 'react-native'
@@ -7,11 +8,17 @@ interface Props {
     children: ReactNode
     /** What shows in the place of the children. It reports the error. */
     view: ComponentType<ErrorBoundaryProps>
+    /** The state of the root navigator, for children that show its page: they get another try when another page opens. */
+    page?: PageState
 }
 
 interface State {
     error: Error | null
+    /** `page` of the render that threw. */
+    pageAtError: PageState | null
 }
+
+const NO_ERROR: State = { error: null, pageAtError: null }
 
 /**
  * Shows `view` in the place of its children when one of them throws while it renders: the frame, the sign-in gate, the
@@ -22,10 +29,20 @@ interface State {
  * app must then start the app again.
  */
 export class RootErrorBoundary extends Component<Props, State> {
-    state: State = { error: null }
+    state: State = NO_ERROR
 
     static getDerivedStateFromError(error: unknown): State {
-        return { error: error instanceof Error ? error : new Error(String(error)) }
+        return {
+            error: error instanceof Error ? error : new Error(String(error)),
+            pageAtError: null,
+        }
+    }
+
+    // React also calls it after `getDerivedStateFromError`, which has no props
+    static getDerivedStateFromProps({ page }: Props, { error, pageAtError }: State) {
+        if (error === null || page === undefined) return null
+        if (pageAtError === null) return { pageAtError: page }
+        return isOtherPage(pageAtError, page) ? NO_ERROR : null
     }
 
     componentDidMount(): void {
@@ -37,7 +54,7 @@ export class RootErrorBoundary extends Component<Props, State> {
         if (Platform.OS === 'web' && isChunkLoadError(error)) handleSkewError()
     }
 
-    retry = () => new Promise<void>(resolve => this.setState({ error: null }, resolve))
+    retry = () => new Promise<void>(resolve => this.setState(NO_ERROR, resolve))
 
     render() {
         const { error } = this.state

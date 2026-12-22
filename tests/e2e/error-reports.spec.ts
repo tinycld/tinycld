@@ -177,6 +177,13 @@ test.describe('a frame that throws', () => {
 
         await page.goBack()
         await expect(page.getByTestId('error-boundary')).toBeVisible()
+        // Another page that opens shows with no press on the button: this one is outside the frame, so it does not throw
+        await page.goForward()
+        await expect(page.getByTestId('connect-back')).toBeVisible()
+        await expect(page.getByTestId('error-boundary')).toHaveCount(0)
+
+        await page.goBack()
+        await expect(page.getByTestId('error-boundary')).toBeVisible()
         await setRepaired(page, true)
         await page.getByTestId('error-boundary-retry').click()
         await expect(page.getByTestId('nav-home')).toBeVisible()

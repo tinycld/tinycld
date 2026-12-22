@@ -1,4 +1,4 @@
-import { lostPageState } from '@tinycld/core/lib/lost-page-state'
+import { isOtherPage, lostPageState } from '@tinycld/core/lib/lost-page-state'
 import { expect, test } from 'vitest'
 
 const params = {}
@@ -23,6 +23,21 @@ test('a page that opened since the error stays', () => {
     expect(lostPageState(before, now)).toBeNull()
     const linked = { ...app, state: undefined, params: { screen: 'settings' } }
     expect(lostPageState(before, { index: 0, routes: [linked] })).toBeNull()
+})
+
+test('another page is another root route, or the same one with other params', () => {
+    const now = { index: 1, routes: [app, connect] }
+    expect(isOtherPage(before, now)).toBe(true)
+    expect(isOtherPage(now, before)).toBe(true)
+    const linked = { ...app, params: { screen: 'settings' } }
+    expect(isOtherPage(before, { index: 0, routes: [linked] })).toBe(true)
+})
+
+test('the page that lost its inner state is not another page', () => {
+    expect(isOtherPage(before, before)).toBe(false)
+    expect(isOtherPage(before, { index: 0, routes: [{ ...app, state: undefined }] })).toBe(false)
+    // A page behind the one on the screen changes nothing
+    expect(isOtherPage(before, { index: 1, routes: [connect, app] })).toBe(false)
 })
 
 test('a page with no inner state has nothing to lose', () => {

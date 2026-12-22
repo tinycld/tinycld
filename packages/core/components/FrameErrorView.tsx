@@ -1,5 +1,5 @@
 import { AppErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
-import { lostPageState } from '@tinycld/core/lib/lost-page-state'
+import { isOtherPage, lostPageState } from '@tinycld/core/lib/lost-page-state'
 import { type ErrorBoundaryProps, Navigator } from 'one'
 import { useState } from 'react'
 
@@ -7,7 +7,9 @@ import { useState } from 'react'
 export function FrameErrorView({ error, retry }: ErrorBoundaryProps) {
     const { state, navigation } = Navigator.useContext()
     // The first render is before the navigators of the frame clear their state
-    const [atError] = useState(state)
+    const [atError, setAtError] = useState(state)
+    // Another page opened and also threw: this view stayed, and the state is again from before the frame clears it
+    if (isOtherPage(atError, state)) setAtError(state)
 
     const retryPage = () => {
         const lost = lostPageState(atError, state)

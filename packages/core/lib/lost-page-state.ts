@@ -4,9 +4,16 @@ interface PageRoute {
     state?: unknown
 }
 
-interface PageState {
+export interface PageState {
     index: number
     routes: readonly PageRoute[]
+}
+
+/** True when another page opened since the error: another root route, or the same one with other params. */
+export function isOtherPage(atError: PageState, now: PageState): boolean {
+    const before = atError.routes[atError.index]
+    const current = now.routes[now.index]
+    return current?.key !== before?.key || current?.params !== before?.params
 }
 
 /**
@@ -15,9 +22,7 @@ interface PageState {
  * happened, and null when another page opened since.
  */
 export function lostPageState<S extends PageState>(atError: S, now: PageState): S | null {
-    const before = atError.routes[atError.index]
-    const current = now.routes[now.index]
-    if (before?.state === undefined || current === undefined) return null
-    const isSamePage = current.key === before.key && current.params === before.params
-    return isSamePage && current.state === undefined ? atError : null
+    const hadState = atError.routes[atError.index]?.state !== undefined
+    const hasState = now.routes[now.index]?.state !== undefined
+    return hadState && !hasState && !isOtherPage(atError, now) ? atError : null
 }

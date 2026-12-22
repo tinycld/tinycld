@@ -3,7 +3,7 @@ import '@tinycld/core/lib/zod-config'
 import { ConnectionIndicator } from '@tinycld/core/components/ConnectionIndicator'
 import { CoreShortcuts } from '@tinycld/core/components/CoreShortcuts'
 import { LateLink } from '@tinycld/core/components/connect/LateLink'
-import { FrameErrorView } from '@tinycld/core/components/FrameErrorView'
+import { FrameErrorBoundary } from '@tinycld/core/components/FrameErrorBoundary'
 import { OverlayErrorNotice } from '@tinycld/core/components/OverlayErrorNotice'
 import { Providers } from '@tinycld/core/components/Providers'
 import { RootErrorBoundary } from '@tinycld/core/components/RootErrorBoundary'
@@ -32,9 +32,9 @@ export default function Layout() {
             {/* Always there, also while the sign-in or an error shows: it holds the address, so the page of a link opens
                 after them with all its params */}
             <Navigator>
-                <RootErrorBoundary view={FrameErrorView}>
+                <FrameErrorBoundary>
                     <Page />
-                </RootErrorBoundary>
+                </FrameErrorBoundary>
             </Navigator>
             {/* In no boundary: when it unmounts, the app takes that as the end of the root and reads its links again */}
             <LateLink />

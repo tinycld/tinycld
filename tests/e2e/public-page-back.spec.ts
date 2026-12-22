@@ -41,6 +41,12 @@ const WAYS_BACK = {
     'the back button of the browser': (page: Page) => page.goBack(),
 }
 
+test('with no page before it, the control of a public page opens the sign-in', async ({ page }) => {
+    await page.goto('/a/connect')
+    await page.getByTestId('connect-back').click()
+    await expect(page.getByTestId('identifier')).toBeVisible()
+})
+
 // The page of the servers is public: it is outside the sign-in gate and has no records. A page that shows there for one
 // moment without them throws.
 for (const viewport of [PHONE, { width: 1280, height: 720 }]) {
