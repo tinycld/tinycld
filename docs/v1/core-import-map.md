@@ -5,7 +5,7 @@ This document shows which areas of the `core` package the feature packages impor
 - **tinycld commit:** `f08e8c46` (branch `v1`)
 - **Feature repos (local checkouts, `main`):** mail `e6d0063`, drive `0410f6e`, calendar `92d4692`, contacts `84b73d8`, boards `b1ac4f8`, books `1def4cb2`, text `38ec152`, calc `4c0f5c1`, google-takeout-import `45d638a`
 
-**Summary:** the packages use 169 import paths. The paths go to 16 areas: 14 gate areas and 2 areas that wait for Yjs.
+**Summary:** the packages use 169 import paths. The paths go to 16 areas, and all of them are gate areas. Only the live pieces of `editor` and `comments` wait for the server Yjs.
 
 ## Areas
 
@@ -15,7 +15,7 @@ The names `ui`, `forms`, `reports`, `org`, `notify`, `automation` and `help` are
 - `shell`: the app frame, sign-in state, navigation, package registry, setup and settings screens. These are not UI kit parts and not organization data.
 - `files`: the file viewer, upload, download and print. More than one package uses them.
 - `testing`: the test harness. It is not app code.
-- `comments`: the design names it as an area that waits for Yjs.
+- `comments`: the design names it. Only its live part waits for Yjs.
 
 Differences from `core-go-triage.md`:
 
@@ -26,7 +26,7 @@ A target area is a proposal. The planners can move a path between areas. An impo
 
 ## Import map
 
-`Files` is the number of package files that import the path. Test files are included.
+`Files` is the number of package files that name the path. It is not the number of files that import it: the command also counts comments and strings, so some rows are higher than the number of importers. Test files are included.
 
 | Import path | Packages | Files | Target area |
 |---|---|---|---|
@@ -208,7 +208,7 @@ The table does not include these references, which are not TypeScript imports:
 
 ## Gate areas
 
-A gate area has one package or more. The `lib` and `components` directories are not areas.
+A gate area has one package or more. The `lib` and `components` directories are not areas. `Files` has the same meaning as in the import map. For `editor` and `comments`, the gate includes the client side and not the live pieces of the next section.
 
 | Area | Import paths | Files | Packages |
 |---|---|---|---|
@@ -226,39 +226,57 @@ A gate area has one package or more. The `lib` and `components` directories are 
 | `shell` | 22 | 529 | mail, drive, calendar, contacts, boards, books, text, calc, google-takeout-import |
 | `files` | 22 | 87 | mail, drive, boards, books, text, calc, google-takeout-import |
 | `testing` | 3 | 313 | mail, drive, calendar, contacts, boards, books, text, calc, google-takeout-import |
+| `editor` | 4 | 115 | mail, drive, boards, books, text, calc |
+| `comments` | 3 | 20 | text, calc |
 
 `testing` has only test harness imports. The base lane supplies it.
 
 ## Areas that wait for Yjs
 
-The design (section 8) excludes these areas from the gate.
+No area waits as a whole. The design (section 8, owner decision of 2026-12-21) puts the client side of `editor` in the gate. Only the server side of live documents waits: Yjs sync, `yjsdoc`, `editcheckpoint` and the live part of `comments`. `yjsdoc` and `editcheckpoint` are server modules, so no package imports them from TypeScript.
 
-| Area | Import paths | Files | Packages |
-|---|---|---|---|
-| `editor` | 4 | 115 | mail, drive, boards, books, text, calc |
-| `comments` | 3 | 20 | text, calc |
+### Client pieces that need a live connection
 
-`yjsdoc` and `editcheckpoint` are also excluded by the design. They are server modules, so no package imports them from TypeScript.
+| Piece | Why it cannot work without the server |
+|---|---|
+| `core/lib/realtime/client.ts` | It is the client of the sync protocol (`yjs`, `y-protocols/sync`, `y-protocols/awareness`). |
+| `core/lib/realtime/use-realtime-room.ts` | It opens a room and makes the document and the presence state of that room. |
+| `core/components/PresenceAvatars.tsx` | It shows the other users of a room. Without a room there are none. |
 
-Core code outside `editor` and `comments` that imports `yjs` or `y-protocols` (tests excluded):
+`calc`, `text` and `boards` import these pieces. The design already blocks those three packages on Yjs. `mail`, `drive` and `books` do not import them.
 
-| File | Area | Import | Result |
-|---|---|---|---|
-| `core/components/PresenceAvatars.tsx:4` | `editor` | type; also `lib/realtime` at line 2 | Waits. It is mapped to `editor`. |
-| `core/lib/forms/host-ui.ts:3-4` | `forms` | types only | `forms` stays a gate area. The type imports need the `yjs` types only. |
+### Core files that import `yjs` or `y-protocols`
 
-`core/lib/realtime/` and `core/lib/editor/rich/` also import `yjs`. They are in `editor`.
+Test files are not in this table.
 
-### Conflicts that the planners must solve
+| File (in `core/`) | Area | Without a live connection |
+|---|---|---|
+| `lib/realtime/client.ts` | `editor` | Does not work. |
+| `lib/realtime/use-realtime-room.ts` | `editor` | Does not work. |
+| `lib/realtime/use-remote-awareness.ts` | `editor` | Gives an empty list. It imports types only. |
+| `lib/realtime/use-y-undo-manager.ts` | `editor` | Works on a local document. |
+| `components/PresenceAvatars.tsx` | `editor` | Shows no users. |
+| `lib/editor/rich/extensions.ts` | `editor` | Works. Collaboration is added only when `collab` is given (line 135). |
+| `lib/editor/rich/yjs-webview-host.ts` | `editor` | Not used. `use-rich-editor.native.tsx:130` makes it only when there is a document. |
+| `lib/editor/rich/awareness-webview-host.ts` | `editor` | Not used. `use-rich-editor.native.tsx:147` makes it only when there is presence state. |
+| `lib/editor/rich/webview/source/Editor.tsx` | `editor` | Works. Line 401 makes no document when `collab` is not given. |
+| `lib/forms/host-ui.ts` | `forms` | Works. It imports types only. |
 
-The exclusion of `editor` does not agree with these facts:
+Thus the rich text field and the editor UI work without the server Yjs. This result comes from a read of the source. No build or test showed it.
 
-1. `core/ui/forms/fields/RichTextField.tsx:1` (area `forms`) imports `components/editor/LazyEditor`. Thus the gate area `forms` needs the rich editor.
+`core/lib/comments/` and `core/ui/comments/` import no `yjs` module. Threads, the composer, mentions and the drawer use the data layer, so they work without Yjs. The live part of `comments` is where a package puts a comment into a live document (`text`, `calc`). That part waits.
+
+## Editor decision
+
+**Decision (owner, 2026-12-21):** the client side of `editor` is written without the server Yjs, and it is part of the fan-out gate.
+
+These facts make the decision necessary:
+
+1. `core/ui/forms/fields/RichTextField.tsx:1` (area `forms`) imports `components/editor/LazyEditor`.
 2. `core/file-viewer/types.ts:1` (area `files`) imports a type from `lib/editor/editor-mount`.
-3. `books` has no Ferrobase blocker in the design, but it imports the editor: `components/editor/RichTextToolbar` and `lib/editor/rich` (`books/tinycld/books/components/documents/send/SendDocumentForm.tsx`).
-4. The packages with non-test files that import `editor` paths are: mail (8), drive (1), boards (13), books (1), text (33), calc (31) (number of files in parentheses).
-
-A possible solution is to convert the rich editor without collaboration before the gate. This document does not make that decision.
+3. `mail`, `drive` and `books` import the editor, and Yjs does not block them. For example, `books` imports `components/editor/RichTextToolbar` and `lib/editor/rich` (`books/tinycld/books/components/documents/send/SendDocumentForm.tsx`).
+4. The packages with non-test files that name `editor` paths are: mail (8), drive (1), boards (13), books (1), text (33), calc (31) (number of files in parentheses).
+5. `core/lib/shortcuts/provider.native.tsx:4` imports `../editor/editor-focus-state`. Thus the area `shell` depends on `editor`, and 95 package files name `lib/shortcuts`. `editor-focus-state` is only a focus counter. A suggestion: move it to `shell` or `ui`.
 
 ## Client conversion size
 
@@ -309,10 +327,32 @@ Limits of these numbers:
 
 ## How the numbers were made
 
-The import map and the area tables come from this command, run in the directory that holds the feature repos. The files are counted once for each path. The area of each path was set by hand from the core source.
+The area of each path was set by hand from the core source. The import map holds that choice. The numbers of the import map and of the area tables come from this script (`bash`). Run it in the directory that holds the feature repos, with `DOC` set to the path of this document. `P` lines are the import map (path, files). `A` lines are the area tables (area, import paths, files).
 
-```sh
-rg -o "@tinycld/core/[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)?" --glob '*.ts' --glob '*.tsx' mail drive calendar contacts boards books text calc google-takeout-import
+```bash
+DOC=${DOC:-/Users/nas/code/tinycld-v1/tinycld/docs/v1/core-import-map.md}
+rg -o "@tinycld/core/[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)?" --glob '*.ts' --glob '*.tsx' mail drive calendar contacts boards books text calc google-takeout-import \
+    | sort -u \
+    | awk -F: -v doc="$DOC" '
+        BEGIN {
+            while ((getline line < doc) > 0) {
+                n = split(line, c, "|")
+                if (n == 6 && c[2] ~ /^ `@tinycld\/core\//) {
+                    path = c[2]; area = c[5]; gsub(/[ `]/, "", path); gsub(/[ `]/, "", area); map[path] = area
+                }
+            }
+        }
+        {
+            paths[$2]++
+            a = ($2 in map) ? map[$2] : "UNMAPPED"
+            if (!((a, $2) in p)) { p[a, $2] = 1; np[a]++ }
+            if (!((a, $1) in f)) { f[a, $1] = 1; nf[a]++ }
+        }
+        END {
+            for (x in paths) print "P", x, paths[x]
+            for (a in np) print "A", a, np[a], nf[a]
+        }' \
+    | sort
 ```
 
 The Yjs importers come from this command, run in `$V1/core`:
