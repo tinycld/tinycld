@@ -190,6 +190,7 @@ describe('settings', () => {
         // Names differ by case, so this row is another setting, and the seed does not read it
         const variant = { ...setting(anchor.name), app: 'Core' }
         await insert(owner, 'settings', variant)
+        // The same filter as anchorRow in lib/seed/seed-anchor.ts
         const asAnchor = {
             and: [
                 { eq: [{ field: 'app' }, { value: anchor.app }] },
