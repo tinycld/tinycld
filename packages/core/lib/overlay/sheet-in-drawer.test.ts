@@ -6,10 +6,11 @@ import { Drawer, DrawerBackdrop, DrawerBody, DrawerContent } from '@tinycld/core
 import { OverlayHost, OverlayProvider } from '@tinycld/core/ui/overlay'
 import { resetLayers } from '@tinycld/core/ui/overlay/layer-stack'
 import { Sheet } from '@tinycld/core/ui/sheet'
+import { useSafeAreaInsets } from 'one'
 import type { ReactNode } from 'react'
 import { Text, View } from 'react-native'
-import { SafeAreaProvider } from 'react-native-safe-area-context'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { h } from '../../../../tests/element'
 
 /**
  * The mobile shape: the `sheet` host nested inside the app content (as
@@ -20,20 +21,20 @@ import { afterEach, describe, expect, it } from 'vitest'
  * root host instead.
  */
 function MobileShell({ children }: { children: ReactNode }) {
-    return (
-        <OverlayProvider>
-            <PortalHost>
-                <div data-testid="mobile-content">
-                    <OverlayHost name="sheet" />
-                </div>
-                {children}
-            </PortalHost>
-        </OverlayProvider>
+    return h(
+        OverlayProvider,
+        null,
+        h(
+            PortalHost,
+            null,
+            h('div', { 'data-testid': 'mobile-content' }, h(OverlayHost, { name: 'sheet' })),
+            children
+        )
     )
 }
 
 function surfaceOf(testID: string) {
-    const surface = document.querySelector<HTMLElement>(`[testid="${testID}"]`)
+    const surface = document.querySelector<HTMLElement>(`[data-testid="${testID}"]`)
     if (!surface) throw new Error(`sheet surface ${testID} not rendered`)
     return surface
 }
@@ -52,22 +53,39 @@ describe('Sheet inside a Drawer', () => {
 
     it('renders a sheet opened inside an overlay drawer in the root host, not the sheet host', () => {
         render(
-            <MobileShell>
-                <Sheet isOpen onClose={() => {}} testID="page-sheet">
-                    <Text>page sheet</Text>
-                </Sheet>
-                <Drawer isOpen onClose={() => {}} anchor="right">
-                    <DrawerBackdrop />
-                    <DrawerContent>
-                        <DrawerBody>
-                            <Text>drawer body</Text>
-                            <Sheet isOpen onClose={() => {}} side="top" testID="drawer-sheet">
-                                <Text>drawer sheet</Text>
-                            </Sheet>
-                        </DrawerBody>
-                    </DrawerContent>
-                </Drawer>
-            </MobileShell>
+            h(
+                MobileShell,
+                null,
+                h(
+                    Sheet,
+                    { isOpen: true, onClose: () => {}, testID: 'page-sheet' },
+                    h(Text, null, 'page sheet')
+                ),
+                h(
+                    Drawer,
+                    { isOpen: true, onClose: () => {}, anchor: 'right' },
+                    h(DrawerBackdrop),
+                    h(
+                        DrawerContent,
+                        null,
+                        h(
+                            DrawerBody,
+                            null,
+                            h(Text, null, 'drawer body'),
+                            h(
+                                Sheet,
+                                {
+                                    isOpen: true,
+                                    onClose: () => {},
+                                    side: 'top',
+                                    testID: 'drawer-sheet',
+                                },
+                                h(Text, null, 'drawer sheet')
+                            )
+                        )
+                    )
+                )
+            )
         )
 
         // A sheet of the page itself still rests in the mobile content region.
@@ -79,19 +97,21 @@ describe('Sheet inside a Drawer', () => {
 
     it('renders a sheet that is a sibling of the drawer content in the root host', () => {
         render(
-            <MobileShell>
-                <Drawer isOpen onClose={() => {}} anchor="right">
-                    <DrawerBackdrop />
-                    <DrawerContent>
-                        <DrawerBody>
-                            <Text>drawer body</Text>
-                        </DrawerBody>
-                    </DrawerContent>
-                    <Sheet isOpen onClose={() => {}} testID="sibling-sheet">
-                        <Text>sibling sheet</Text>
-                    </Sheet>
-                </Drawer>
-            </MobileShell>
+            h(
+                MobileShell,
+                null,
+                h(
+                    Drawer,
+                    { isOpen: true, onClose: () => {}, anchor: 'right' },
+                    h(DrawerBackdrop),
+                    h(DrawerContent, null, h(DrawerBody, null, h(Text, null, 'drawer body'))),
+                    h(
+                        Sheet,
+                        { isOpen: true, onClose: () => {}, testID: 'sibling-sheet' },
+                        h(Text, null, 'sibling sheet')
+                    )
+                )
+            )
         )
 
         // The sheet is inside the drawer's portal too, so the drawer paints
@@ -105,27 +125,18 @@ describe('Sheet inside a Drawer', () => {
  * safe-area padding of a sheet that takes the root host is checked only here.
  */
 const PHONE_INSETS = { top: 47, right: 0, bottom: 34, left: 0 }
-const PHONE_METRICS = {
-    insets: PHONE_INSETS,
-    frame: { x: 0, y: 0, width: 390, height: 844 },
-}
 
 function NotchedShell({ children }: { children: ReactNode }) {
-    return (
-        <SafeAreaProvider initialMetrics={PHONE_METRICS}>
-            <MobileShell>{children}</MobileShell>
-        </SafeAreaProvider>
-    )
+    vi.mocked(useSafeAreaInsets).mockReturnValue(PHONE_INSETS)
+    return h(MobileShell, null, children)
 }
 
 function DrawerWith({ children }: { children: ReactNode }) {
-    return (
-        <Drawer isOpen onClose={() => {}} anchor="right">
-            <DrawerBackdrop />
-            <DrawerContent>
-                <DrawerBody>{children}</DrawerBody>
-            </DrawerContent>
-        </Drawer>
+    return h(
+        Drawer,
+        { isOpen: true, onClose: () => {}, anchor: 'right' },
+        h(DrawerBackdrop),
+        h(DrawerContent, null, h(DrawerBody, null, children))
     )
 }
 
@@ -149,13 +160,19 @@ describe('Sheet inside a Drawer: safe-area insets of the root host', () => {
 
     it('pads a top sheet inside a drawer by the top inset', () => {
         render(
-            <NotchedShell>
-                <DrawerWith>
-                    <Sheet isOpen onClose={() => {}} side="top" testID="top-sheet">
-                        <Text>top sheet</Text>
-                    </Sheet>
-                </DrawerWith>
-            </NotchedShell>
+            h(
+                NotchedShell,
+                null,
+                h(
+                    DrawerWith,
+                    null,
+                    h(
+                        Sheet,
+                        { isOpen: true, onClose: () => {}, side: 'top', testID: 'top-sheet' },
+                        h(Text, null, 'top sheet')
+                    )
+                )
+            )
         )
 
         expect(px(surfaceOf('top-sheet').style.paddingTop)).toBe(PHONE_INSETS.top)
@@ -163,13 +180,19 @@ describe('Sheet inside a Drawer: safe-area insets of the root host', () => {
 
     it('pads a bottom sheet with no footer inside a drawer by the bottom inset', () => {
         render(
-            <NotchedShell>
-                <DrawerWith>
-                    <Sheet isOpen onClose={() => {}} testID="bottom-sheet">
-                        <Text>bottom sheet</Text>
-                    </Sheet>
-                </DrawerWith>
-            </NotchedShell>
+            h(
+                NotchedShell,
+                null,
+                h(
+                    DrawerWith,
+                    null,
+                    h(
+                        Sheet,
+                        { isOpen: true, onClose: () => {}, testID: 'bottom-sheet' },
+                        h(Text, null, 'bottom sheet')
+                    )
+                )
+            )
         )
 
         // The root host reaches the screen edge, so the last row must clear
@@ -179,15 +202,19 @@ describe('Sheet inside a Drawer: safe-area insets of the root host', () => {
 
     it('adds the bottom inset once to a bottom sheet with a footer inside a drawer', () => {
         render(
-            <NotchedShell>
-                <DrawerWith>
-                    <Sheet isOpen onClose={() => {}} testID="footer-sheet">
-                        <Sheet.Footer>
-                            <View testID="footer-content" />
-                        </Sheet.Footer>
-                    </Sheet>
-                </DrawerWith>
-            </NotchedShell>
+            h(
+                NotchedShell,
+                null,
+                h(
+                    DrawerWith,
+                    null,
+                    h(
+                        Sheet,
+                        { isOpen: true, onClose: () => {}, testID: 'footer-sheet' },
+                        h(Sheet.Footer, null, h(View, { testID: 'footer-content' }))
+                    )
+                )
+            )
         )
 
         // The surface clears the home indicator, so the footer keeps only its
@@ -198,11 +225,15 @@ describe('Sheet inside a Drawer: safe-area insets of the root host', () => {
 
     it('adds no surface bottom inset to a bottom sheet outside a drawer', () => {
         render(
-            <NotchedShell>
-                <Sheet isOpen onClose={() => {}} testID="page-sheet">
-                    <Text>page sheet</Text>
-                </Sheet>
-            </NotchedShell>
+            h(
+                NotchedShell,
+                null,
+                h(
+                    Sheet,
+                    { isOpen: true, onClose: () => {}, testID: 'page-sheet' },
+                    h(Text, null, 'page sheet')
+                )
+            )
         )
 
         // The sheet host already ends above the home indicator (at the tab bar).

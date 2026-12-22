@@ -4,6 +4,7 @@ import { cleanup, render } from '@testing-library/react'
 import { ToastRenderer } from '@tinycld/core/components/Toast'
 import { useToastStore } from '@tinycld/core/lib/stores/toast-store'
 import { afterEach, describe, expect, it } from 'vitest'
+import { h } from '../../../../tests/element'
 
 /**
  * A toast sits over the top-right of every screen for its whole life. It must
@@ -25,20 +26,19 @@ describe('ToastRenderer', () => {
             duration: 4000,
             action: { label: 'Undo', onPress: () => {} },
         })
-        const { container, getByText } = render(<ToastRenderer />)
+        const { container, getByText } = render(h(ToastRenderer))
 
-        // The stub renders testID and accessibilityLabel as plain attributes.
-        const card = container.querySelector('[testid="toast-card"]')
-        if (!card) throw new Error('no toast card rendered')
-        expect(card.getAttribute('pointerevents')).toBe('box-none')
-        expect(getByText('Sprint 1 completed').getAttribute('pointerevents')).toBe('none')
-        expect(getByText('3 completed · 1 moved to Sprint 2').getAttribute('pointerevents')).toBe(
-            'none'
+        const takesPress = (node: Element | null) => {
+            if (!node) throw new Error('a part of the toast is missing')
+            return getComputedStyle(node).pointerEvents !== 'none'
+        }
+        expect(takesPress(container.querySelector('[data-testid="toast-card"]'))).toBe(false)
+        expect(takesPress(getByText('Sprint 1 completed'))).toBe(false)
+        expect(takesPress(getByText('3 completed · 1 moved to Sprint 2'))).toBe(false)
+
+        expect(takesPress(container.querySelector('[aria-label="Dismiss notification"]'))).toBe(
+            true
         )
-
-        const dismiss = container.querySelector('[accessibilitylabel="Dismiss notification"]')
-        expect(dismiss).not.toBeNull()
-        expect(dismiss?.getAttribute('pointerevents')).toBeNull()
-        expect(getByText('Undo').closest('rn-pressable')?.getAttribute('pointerevents')).toBeNull()
+        expect(takesPress(getByText('Undo').parentElement)).toBe(true)
     })
 })

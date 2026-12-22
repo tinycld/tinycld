@@ -11,6 +11,7 @@ import { Sheet } from '@tinycld/core/ui/sheet'
 import { type ReactNode, useState } from 'react'
 import { BackHandler, Platform, Text } from 'react-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h } from '../../../../tests/element'
 
 /**
  * Escape closes only the topmost layer. A Menu or a Sheet opened inside an
@@ -18,13 +19,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * Drawer stays open; the next Escape closes the Drawer.
  */
 function Shell({ children }: { children: ReactNode }) {
-    return (
-        <OverlayProvider>
-            <PortalHost>
-                <OverlayHost name="sheet" />
-                {children}
-            </PortalHost>
-        </OverlayProvider>
+    return h(
+        OverlayProvider,
+        null,
+        h(PortalHost, null, h(OverlayHost, { name: 'sheet' }), children)
     )
 }
 
@@ -39,21 +37,11 @@ function DrawerAround({
     closeOnOverlayClick?: boolean
     children?: ReactNode
 }) {
-    return (
-        <Drawer
-            isOpen={isOpen}
-            onClose={onClose}
-            anchor="right"
-            closeOnOverlayClick={closeOnOverlayClick}
-        >
-            <DrawerBackdrop testID="drawer-backdrop" />
-            <DrawerContent>
-                <DrawerBody>
-                    <Text>drawer body</Text>
-                    {children}
-                </DrawerBody>
-            </DrawerContent>
-        </Drawer>
+    return h(
+        Drawer,
+        { isOpen, onClose, anchor: 'right', closeOnOverlayClick },
+        h(DrawerBackdrop, { testID: 'drawer-backdrop' }),
+        h(DrawerContent, null, h(DrawerBody, null, h(Text, null, 'drawer body'), children))
     )
 }
 
@@ -81,20 +69,25 @@ describe('Escape in a layer inside a Drawer', () => {
     ])('closes only the %s menu, then the drawer on the next Escape', presentation => {
         const closeDrawer = vi.fn()
         const changeMenu = vi.fn()
-        const menu = (isOpen: boolean) => (
-            <Shell>
-                <DrawerAround onClose={closeDrawer}>
-                    <Menu
-                        isOpen={isOpen}
-                        onOpenChange={changeMenu}
-                        anchor={{ x: 10, y: 10 }}
-                        presentation={presentation}
-                    >
-                        <Menu.Item label="North" onSelect={() => {}} />
-                    </Menu>
-                </DrawerAround>
-            </Shell>
-        )
+        const menu = (isOpen: boolean) =>
+            h(
+                Shell,
+                null,
+                h(
+                    DrawerAround,
+                    { onClose: closeDrawer },
+                    h(
+                        Menu,
+                        {
+                            isOpen,
+                            onOpenChange: changeMenu,
+                            anchor: { x: 10, y: 10 },
+                            presentation,
+                        },
+                        h(Menu.Item, { label: 'North', onSelect: () => {} })
+                    )
+                )
+            )
         // The menu opens in a later commit than the drawer, as in the app.
         const { rerender } = render(menu(false))
         rerender(menu(true))
@@ -111,15 +104,20 @@ describe('Escape in a layer inside a Drawer', () => {
     it('closes only a sheet opened inside the drawer, then the drawer on the next Escape', () => {
         const closeDrawer = vi.fn()
         const closeSheet = vi.fn()
-        const sheet = (isOpen: boolean) => (
-            <Shell>
-                <DrawerAround onClose={closeDrawer}>
-                    <Sheet isOpen={isOpen} onClose={closeSheet} testID="drawer-sheet">
-                        <Text>drawer sheet</Text>
-                    </Sheet>
-                </DrawerAround>
-            </Shell>
-        )
+        const sheet = (isOpen: boolean) =>
+            h(
+                Shell,
+                null,
+                h(
+                    DrawerAround,
+                    { onClose: closeDrawer },
+                    h(
+                        Sheet,
+                        { isOpen, onClose: closeSheet, testID: 'drawer-sheet' },
+                        h(Text, null, 'drawer sheet')
+                    )
+                )
+            )
         const { rerender } = render(sheet(false))
         rerender(sheet(true))
 
@@ -145,26 +143,30 @@ describe('Escape in a layer inside a Drawer', () => {
             const changeMenu = (open: boolean) => {
                 act(() => setOpen(open))
             }
-            return (
-                <Shell>
-                    <DrawerAround onClose={onClose}>
-                        <Menu
-                            isOpen={isOpen}
-                            onOpenChange={changeMenu}
-                            anchor={{ x: 10, y: 10 }}
-                            presentation="popover"
-                        >
-                            <Menu.Item label="North" onSelect={() => {}} />
-                        </Menu>
-                    </DrawerAround>
-                </Shell>
+            return h(
+                Shell,
+                null,
+                h(
+                    DrawerAround,
+                    { onClose },
+                    h(
+                        Menu,
+                        {
+                            isOpen,
+                            onOpenChange: changeMenu,
+                            anchor: { x: 10, y: 10 },
+                            presentation: 'popover',
+                        },
+                        h(Menu.Item, { label: 'North', onSelect: () => {} })
+                    )
+                )
             )
         }
-        const { rerender, queryByText } = render(<MenuInDrawer onClose={() => closeDrawer()} />)
+        const { rerender, queryByText } = render(h(MenuInDrawer, { onClose: () => closeDrawer() }))
         act(() => opener.current?.(true))
         expect(queryByText('North')).not.toBeNull()
         // A new onClose identity after the menu opened: the drawer's effect runs again.
-        rerender(<MenuInDrawer onClose={() => closeDrawer()} />)
+        rerender(h(MenuInDrawer, { onClose: () => closeDrawer() }))
 
         document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
         expect(queryByText('North')).toBeNull()
@@ -178,11 +180,7 @@ describe('Escape in a layer inside a Drawer', () => {
     // closes through its onClose; only the layer stack may close the drawer.
     it('keeps the drawer open on an Escape keyup', () => {
         const closeDrawer = vi.fn()
-        render(
-            <Shell>
-                <DrawerAround onClose={closeDrawer} />
-            </Shell>
-        )
+        render(h(Shell, null, h(DrawerAround, { onClose: closeDrawer })))
 
         releaseEscape()
         expect(closeDrawer).not.toHaveBeenCalled()
@@ -190,20 +188,25 @@ describe('Escape in a layer inside a Drawer', () => {
 
     it('keeps the drawer open on the keyup of the Escape that closed a menu in it', () => {
         const closeDrawer = vi.fn()
-        const menu = (isOpen: boolean) => (
-            <Shell>
-                <DrawerAround onClose={closeDrawer}>
-                    <Menu
-                        isOpen={isOpen}
-                        onOpenChange={open => rerender(menu(open))}
-                        anchor={{ x: 10, y: 10 }}
-                        presentation="popover"
-                    >
-                        <Menu.Item label="North" onSelect={() => {}} />
-                    </Menu>
-                </DrawerAround>
-            </Shell>
-        )
+        const menu = (isOpen: boolean) =>
+            h(
+                Shell,
+                null,
+                h(
+                    DrawerAround,
+                    { onClose: closeDrawer },
+                    h(
+                        Menu,
+                        {
+                            isOpen,
+                            onOpenChange: open => rerender(menu(open)),
+                            anchor: { x: 10, y: 10 },
+                            presentation: 'popover',
+                        },
+                        h(Menu.Item, { label: 'North', onSelect: () => {} })
+                    )
+                )
+            )
         const { rerender, queryByText } = render(menu(false))
         rerender(menu(true))
         expect(queryByText('North')).not.toBeNull()
@@ -217,14 +220,17 @@ describe('Escape in a layer inside a Drawer', () => {
     it('closes the drawer, not a layer opened below it', () => {
         const closeDrawer = vi.fn()
         const closeSheet = vi.fn()
-        const below = (drawerOpen: boolean) => (
-            <Shell>
-                <Sheet isOpen onClose={closeSheet} testID="below-sheet">
-                    <Text>below sheet</Text>
-                </Sheet>
-                <DrawerAround isOpen={drawerOpen} onClose={closeDrawer} />
-            </Shell>
-        )
+        const below = (drawerOpen: boolean) =>
+            h(
+                Shell,
+                null,
+                h(
+                    Sheet,
+                    { isOpen: true, onClose: closeSheet, testID: 'below-sheet' },
+                    h(Text, null, 'below sheet')
+                ),
+                h(DrawerAround, { isOpen: drawerOpen, onClose: closeDrawer })
+            )
         // The sheet opens first; the drawer opens above it in a later commit.
         const { rerender } = render(below(false))
         rerender(below(true))
@@ -236,9 +242,9 @@ describe('Escape in a layer inside a Drawer', () => {
 })
 
 // A press as a browser delivers it: a pointerdown, then the click of the same
-// pointer on the element under it. The stub renders testID as a plain attribute.
+// pointer on the element under it.
 function pressBackdrop() {
-    const backdrop = document.querySelector<HTMLElement>('[testid="drawer-backdrop"]')
+    const backdrop = document.querySelector<HTMLElement>('[data-testid="drawer-backdrop"]')
     if (!backdrop) throw new Error('drawer backdrop not rendered')
     act(() => {
         fireEvent.pointerDown(backdrop, { pointerId: 1 })
@@ -256,20 +262,25 @@ describe('A press on the backdrop of a Drawer', () => {
 
     it('closes only a popover menu open in the drawer, then the drawer on the next press', () => {
         const closeDrawer = vi.fn()
-        const menu = (isOpen: boolean) => (
-            <Shell>
-                <DrawerAround onClose={closeDrawer}>
-                    <Menu
-                        isOpen={isOpen}
-                        onOpenChange={open => rerender(menu(open))}
-                        anchor={{ x: 10, y: 10 }}
-                        presentation="popover"
-                    >
-                        <Menu.Item label="North" onSelect={() => {}} />
-                    </Menu>
-                </DrawerAround>
-            </Shell>
-        )
+        const menu = (isOpen: boolean) =>
+            h(
+                Shell,
+                null,
+                h(
+                    DrawerAround,
+                    { onClose: closeDrawer },
+                    h(
+                        Menu,
+                        {
+                            isOpen,
+                            onOpenChange: open => rerender(menu(open)),
+                            anchor: { x: 10, y: 10 },
+                            presentation: 'popover',
+                        },
+                        h(Menu.Item, { label: 'North', onSelect: () => {} })
+                    )
+                )
+            )
         const { rerender, queryByText } = render(menu(false))
         rerender(menu(true))
         expect(queryByText('North')).not.toBeNull()
@@ -284,11 +295,7 @@ describe('A press on the backdrop of a Drawer', () => {
 
     it('closes the drawer by default', () => {
         const closeDrawer = vi.fn()
-        render(
-            <Shell>
-                <DrawerAround onClose={closeDrawer} />
-            </Shell>
-        )
+        render(h(Shell, null, h(DrawerAround, { onClose: closeDrawer })))
 
         pressBackdrop()
         expect(closeDrawer).toHaveBeenCalledTimes(1)
@@ -297,9 +304,7 @@ describe('A press on the backdrop of a Drawer', () => {
     it('keeps the drawer open when closeOnOverlayClick is false', () => {
         const closeDrawer = vi.fn()
         render(
-            <Shell>
-                <DrawerAround onClose={closeDrawer} closeOnOverlayClick={false} />
-            </Shell>
+            h(Shell, null, h(DrawerAround, { onClose: closeDrawer, closeOnOverlayClick: false }))
         )
 
         pressBackdrop()
@@ -307,17 +312,23 @@ describe('A press on the backdrop of a Drawer', () => {
     })
 })
 
-// The react-native stub's BackHandler (tests/react-native-stub.cjs) calls the
-// listeners newest first, as React Native does, and has this seam to press
-// the button.
-type StubBackHandler = typeof BackHandler & { fireHardwareBackPress: () => boolean }
+type BackListener = Parameters<typeof BackHandler.addEventListener>[1]
+const backListeners: BackListener[] = []
+
+// React Native Web has no back button. As on Android, the newest listener comes first, and one that gives true ends it.
+vi.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, listener) => {
+    backListeners.unshift(listener)
+    return { remove: () => void backListeners.splice(backListeners.indexOf(listener), 1) }
+})
 
 function pressBack(): boolean {
-    let handled = false
+    let isHandled = false
     act(() => {
-        handled = (BackHandler as StubBackHandler).fireHardwareBackPress()
+        isHandled = [...backListeners].some(
+            listener => listener({ type: 'hardwareBackPress', timeStamp: 0 }) === true
+        )
     })
-    return handled
+    return isHandled
 }
 
 describe('Android back in a layer inside a Drawer', () => {
@@ -337,15 +348,20 @@ describe('Android back in a layer inside a Drawer', () => {
         const closeDrawer = vi.fn()
         const closeSheet = vi.fn()
         // A new onClose identity on every render, as a screen's inline handler.
-        const sheet = (isOpen: boolean) => (
-            <Shell>
-                <DrawerAround onClose={() => closeDrawer()}>
-                    <Sheet isOpen={isOpen} onClose={closeSheet} testID="drawer-sheet">
-                        <Text>drawer sheet</Text>
-                    </Sheet>
-                </DrawerAround>
-            </Shell>
-        )
+        const sheet = (isOpen: boolean) =>
+            h(
+                Shell,
+                null,
+                h(
+                    DrawerAround,
+                    { onClose: () => closeDrawer() },
+                    h(
+                        Sheet,
+                        { isOpen, onClose: closeSheet, testID: 'drawer-sheet' },
+                        h(Text, null, 'drawer sheet')
+                    )
+                )
+            )
         const { rerender } = render(sheet(false))
         rerender(sheet(true))
         // The drawer re-renders after the sheet opened.

@@ -14,18 +14,13 @@ import { OverlayProvider } from '@tinycld/core/ui/overlay'
 import type { ReactElement } from 'react'
 import { Text } from 'react-native'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { h } from '../../../../tests/element'
 
 // An overlay drawer renders through gluestack's portal host, which the app
 // mounts once (GluestackUIProvider).
-const render = (ui: ReactElement) =>
-    renderBare(
-        <OverlayProvider>
-            <PortalHost>{ui}</PortalHost>
-        </OverlayProvider>
-    )
+const render = (ui: ReactElement) => renderBare(h(OverlayProvider, null, h(PortalHost, null, ui)))
 
-// The stub renders accessibilityLabel as a plain attribute, not aria-label.
-const CLOSE_SELECTOR = '[accessibilitylabel="Close panel"]'
+const CLOSE_SELECTOR = '[aria-label="Close panel"]'
 
 function panel({
     presentation,
@@ -36,21 +31,21 @@ function panel({
     isOpen?: boolean
     onClose?: () => void
 }) {
-    return (
-        <Drawer isOpen={isOpen} onClose={onClose} anchor="right" presentation={presentation}>
-            <DrawerBackdrop testID="backdrop" />
-            <DrawerContent>
-                <DrawerHeader>
-                    <Text>Title</Text>
-                    <DrawerCloseButton accessibilityLabel="Close panel">
-                        <Text>x</Text>
-                    </DrawerCloseButton>
-                </DrawerHeader>
-                <DrawerBody>
-                    <Text>panel body</Text>
-                </DrawerBody>
-            </DrawerContent>
-        </Drawer>
+    return h(
+        Drawer,
+        { isOpen, onClose, anchor: 'right', presentation },
+        h(DrawerBackdrop, { testID: 'backdrop' }),
+        h(
+            DrawerContent,
+            null,
+            h(
+                DrawerHeader,
+                null,
+                h(Text, null, 'Title'),
+                h(DrawerCloseButton, { accessibilityLabel: 'Close panel' }, h(Text, null, 'x'))
+            ),
+            h(DrawerBody, null, h(Text, null, 'panel body'))
+        )
     )
 }
 
@@ -63,7 +58,7 @@ describe('Drawer presentation', () => {
 
     it('renders an inline drawer in place, without a backdrop', () => {
         const { container, getByText, queryByTestId } = renderBare(
-            <div data-testid="row">{panel({ presentation: 'inline' })}</div>
+            h('div', { 'data-testid': 'row' }, panel({ presentation: 'inline' }))
         )
         expect(getByText('panel body')).not.toBeNull()
         expect(container.querySelector('[data-testid="row"]')?.textContent).toContain('panel body')
@@ -86,17 +81,17 @@ describe('Drawer presentation', () => {
 
     it('labels a close button Close when the caller gives no label', () => {
         const { container } = render(
-            <Drawer isOpen onClose={() => {}} anchor="right" presentation="inline">
-                <DrawerContent>
-                    <DrawerHeader>
-                        <DrawerCloseButton>
-                            <Text>x</Text>
-                        </DrawerCloseButton>
-                    </DrawerHeader>
-                </DrawerContent>
-            </Drawer>
+            h(
+                Drawer,
+                { isOpen: true, onClose: () => {}, anchor: 'right', presentation: 'inline' },
+                h(
+                    DrawerContent,
+                    null,
+                    h(DrawerHeader, null, h(DrawerCloseButton, null, h(Text, null, 'x')))
+                )
+            )
         )
-        expect(container.querySelector('[accessibilitylabel="Close"]')).not.toBeNull()
+        expect(container.querySelector('[aria-label="Close"]')).not.toBeNull()
     })
 
     it('leaves Escape to the page beside an inline drawer', () => {

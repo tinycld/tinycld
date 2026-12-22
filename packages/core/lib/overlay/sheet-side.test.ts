@@ -6,11 +6,12 @@ import { Sheet, sheetBodyContentStyle } from '@tinycld/core/ui/sheet'
 import type { ReactElement } from 'react'
 import { Text } from 'react-native'
 import { afterEach, describe, expect, it } from 'vitest'
+import { h } from '../../../../tests/element'
 
-const render = (ui: ReactElement) => renderBare(<OverlayProvider>{ui}</OverlayProvider>)
+const render = (ui: ReactElement) => renderBare(h(OverlayProvider, null, ui))
 
 const surfaceOf = (root: ParentNode) => {
-    const surface = root.querySelector<HTMLElement>('[testid="sheet"]')
+    const surface = root.querySelector<HTMLElement>('[data-testid="sheet"]')
     if (!surface) throw new Error('sheet surface not rendered')
     return surface
 }
@@ -18,8 +19,8 @@ const surfaceOf = (root: ParentNode) => {
 // The drag pill sits at the edge the user pulls away from: last child of a
 // top sheet, first of a bottom one.
 const handleIsAfterContent = (surface: HTMLElement) => {
-    const handle = surface.querySelector('[testid="sheet-handle"]')
-    const content = surface.querySelector('[testid="content"]')
+    const handle = surface.querySelector('[data-testid="sheet-handle"]')
+    const content = surface.querySelector('[data-testid="content"]')
     if (!handle || !content) throw new Error('handle or content missing')
     return Boolean(content.compareDocumentPosition(handle) & Node.DOCUMENT_POSITION_FOLLOWING)
 }
@@ -29,9 +30,11 @@ describe('Sheet side', () => {
 
     it('rests on the bottom edge by default, pill first', () => {
         const { container } = render(
-            <Sheet isOpen onClose={() => {}} testID="sheet">
-                <Text testID="content">Body</Text>
-            </Sheet>
+            h(
+                Sheet,
+                { isOpen: true, onClose: () => {}, testID: 'sheet' },
+                h(Text, { testID: 'content' }, 'Body')
+            )
         )
         const surface = surfaceOf(container)
         expect(surface.className).toContain('bottom-0')
@@ -42,9 +45,11 @@ describe('Sheet side', () => {
 
     it('hangs from the top edge with side="top", pill last', () => {
         const { container } = render(
-            <Sheet isOpen onClose={() => {}} side="top" testID="sheet">
-                <Text testID="content">Body</Text>
-            </Sheet>
+            h(
+                Sheet,
+                { isOpen: true, onClose: () => {}, side: 'top', testID: 'sheet' },
+                h(Text, { testID: 'content' }, 'Body')
+            )
         )
         const surface = surfaceOf(container)
         expect(surface.className).toContain('top-0')
@@ -64,20 +69,17 @@ describe('Sheet.Body', () => {
         // Stretching makes filling the default, so a body has to opt OUT
         // rather than every caller remembering to opt in.
         //
-        // Asserted on the prop rather than a computed style: these tests run
-        // against tests/react-native-stub.cjs, which renders `rn-*` custom
-        // elements and applies no layout, so there is no cross-axis alignment
-        // to read back off the DOM.
+        // The prop and not the place on the screen: a test document has no layout.
         const { container } = render(
-            <Sheet isOpen onClose={() => {}} testID="sheet">
-                <Sheet.Body testID="body">
-                    <Text testID="content">Body</Text>
-                </Sheet.Body>
-            </Sheet>
+            h(
+                Sheet,
+                { isOpen: true, onClose: () => {}, testID: 'sheet' },
+                h(Sheet.Body, { testID: 'body' }, h(Text, { testID: 'content' }, 'Body'))
+            )
         )
-        const body = container.querySelector<HTMLElement>('[testid="body"]')
+        const body = container.querySelector<HTMLElement>('[data-testid="body"]')
         if (!body) throw new Error('sheet body not rendered')
         expect(sheetBodyContentStyle).toMatchObject({ alignItems: 'stretch' })
-        expect(body.contains(container.querySelector('[testid="content"]'))).toBe(true)
+        expect(body.contains(container.querySelector('[data-testid="content"]'))).toBe(true)
     })
 })

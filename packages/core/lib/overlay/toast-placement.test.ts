@@ -4,11 +4,8 @@ import { cleanup, render } from '@testing-library/react'
 import { ToastRenderer } from '@tinycld/core/components/Toast'
 import { useToastStore } from '@tinycld/core/lib/stores/toast-store'
 import { useWindowSizeStore } from '@tinycld/core/lib/stores/window-size-store'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-
-vi.mock('react-native-safe-area-context', () => ({
-    useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
-}))
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { h } from '../../../../tests/element'
 
 /**
  * Each toast card is an opaque surface, so whatever is under it is unclickable
@@ -33,8 +30,8 @@ describe('ToastRenderer placement (web)', () => {
 
     function stackStyle(width: number) {
         useWindowSizeStore.setState({ width, height: 800 })
-        const { container } = render(<ToastRenderer />)
-        const stack = container.querySelector('[testid="toast-stack"]') as HTMLElement | null
+        const { container } = render(h(ToastRenderer))
+        const stack = container.querySelector('[data-testid="toast-stack"]') as HTMLElement | null
         if (!stack) throw new Error('toast stack did not render')
         return stack.style
     }

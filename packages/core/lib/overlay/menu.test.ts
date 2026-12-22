@@ -7,9 +7,10 @@ import { OverlayProvider } from '@tinycld/core/ui/overlay'
 import type { ReactElement } from 'react'
 import { Pressable, Text } from 'react-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h } from '../../../../tests/element'
 
 // Every surface renders through the overlay host, which the app mounts once.
-const render = (ui: ReactElement) => renderBare(<OverlayProvider>{ui}</OverlayProvider>)
+const render = (ui: ReactElement) => renderBare(h(OverlayProvider, null, ui))
 
 const rows = (root: ParentNode) =>
     Array.from(root.querySelectorAll<HTMLElement>('[role="menuitem"]'))
@@ -20,17 +21,15 @@ describe('Menu (web)', () => {
     it('renders nothing until opened, then rows with menu roles inside the host', () => {
         const onSelect = vi.fn()
         const { container, queryByText, getByText } = render(
-            <Menu
-                trigger={
-                    <Pressable testID="trigger">
-                        <Text>Open</Text>
-                    </Pressable>
-                }
-                presentation="popover"
-            >
-                <Menu.Item label="Rename" onSelect={onSelect} testID="rename" />
-                <Menu.Item label="Delete" isDestructive onSelect={() => {}} />
-            </Menu>
+            h(
+                Menu,
+                {
+                    trigger: h(Pressable, { testID: 'trigger' }, h(Text, null, 'Open')),
+                    presentation: 'popover',
+                },
+                h(Menu.Item, { label: 'Rename', onSelect, testID: 'rename' }),
+                h(Menu.Item, { label: 'Delete', isDestructive: true, onSelect: () => {} })
+            )
         )
         expect(queryByText('Rename')).toBeNull()
 
@@ -50,10 +49,22 @@ describe('Menu (web)', () => {
         const onSelect = vi.fn()
         const onDisabled = vi.fn()
         const { getByTestId } = render(
-            <Menu isOpen onOpenChange={() => {}} anchor={{ x: 10, y: 10 }} presentation="popover">
-                <Menu.Item label="Pick me" onSelect={onSelect} testID="pick" />
-                <Menu.Item label="Not me" onSelect={onDisabled} isDisabled testID="no" />
-            </Menu>
+            h(
+                Menu,
+                {
+                    isOpen: true,
+                    onOpenChange: () => {},
+                    anchor: { x: 10, y: 10 },
+                    presentation: 'popover',
+                },
+                h(Menu.Item, { label: 'Pick me', onSelect, testID: 'pick' }),
+                h(Menu.Item, {
+                    label: 'Not me',
+                    onSelect: onDisabled,
+                    isDisabled: true,
+                    testID: 'no',
+                })
+            )
         )
         fireEvent.keyDown(getByTestId('pick'), { key: 'Enter' })
         fireEvent.keyDown(getByTestId('pick'), { key: ' ' })
@@ -68,11 +79,18 @@ describe('Menu (web)', () => {
 
     it('moves focus with the arrow keys, wrapping, and skips disabled rows', () => {
         const { container } = render(
-            <Menu isOpen onOpenChange={() => {}} anchor={{ x: 10, y: 10 }} presentation="popover">
-                <Menu.Item label="One" onSelect={() => {}} testID="one" />
-                <Menu.Item label="Two" onSelect={() => {}} isDisabled testID="two" />
-                <Menu.Item label="Three" onSelect={() => {}} testID="three" />
-            </Menu>
+            h(
+                Menu,
+                {
+                    isOpen: true,
+                    onOpenChange: () => {},
+                    anchor: { x: 10, y: 10 },
+                    presentation: 'popover',
+                },
+                h(Menu.Item, { label: 'One', onSelect: () => {}, testID: 'one' }),
+                h(Menu.Item, { label: 'Two', onSelect: () => {}, isDisabled: true, testID: 'two' }),
+                h(Menu.Item, { label: 'Three', onSelect: () => {}, testID: 'three' })
+            )
         )
         const surface = container.querySelector<HTMLElement>('[role="menu"]')
         if (!surface) throw new Error('no surface')
@@ -94,40 +112,56 @@ describe('Menu (web)', () => {
 
     it('opens a submenu beside the surface, outside the scroll region, pinned to its origin', () => {
         const { container, getByText, getByTestId } = render(
-            <Menu isOpen onOpenChange={() => {}} anchor={{ x: 10, y: 10 }} presentation="popover">
-                <Menu.Sub label="Status">
-                    <Menu.Item label="Backlog" onSelect={() => {}} testID="sub-item" />
-                </Menu.Sub>
-            </Menu>
+            h(
+                Menu,
+                {
+                    isOpen: true,
+                    onOpenChange: () => {},
+                    anchor: { x: 10, y: 10 },
+                    presentation: 'popover',
+                },
+                h(
+                    Menu.Sub,
+                    { label: 'Status' },
+                    h(Menu.Item, { label: 'Backlog', onSelect: () => {}, testID: 'sub-item' })
+                )
+            )
         )
         fireEvent.click(getByText('Status'))
 
         const subItem = getByTestId('sub-item')
-        const scroll = container.querySelector('rn-scrollview')
-        expect(scroll).not.toBeNull()
-        // Hoisted out of the scroll region (which clips and traps it) but
-        // still a DOM descendant of the surface, so an outside-press check
-        // reads a submenu click as inside.
-        expect(scroll?.contains(subItem)).toBe(false)
         const surface = container.querySelector('[role="menu"]')
-        expect(surface?.contains(subItem)).toBe(true)
-        // The slot the panel portals into sits at the surface's origin;
-        // that is what makes the submenu's offsets land on its trigger row.
-        const slot = Array.from(scroll?.parentElement?.children ?? []).find(child =>
-            child.contains(subItem)
-        ) as HTMLElement
-        expect(slot.style.position).toBe('absolute')
-        expect(slot.style.top).toBe('0px')
-        expect(slot.style.left).toBe('0px')
+        const parts = Array.from(surface?.children ?? [])
+        const scroll = parts.find(part => part.contains(getByText('Status')))
+        const slot = parts.find(part => part.contains(subItem))
+        // Out of the scroll region, which clips it, but still in the surface: a press on it is a press inside
+        expect(scroll).toBeDefined()
+        expect(slot).toBeDefined()
+        expect(slot).not.toBe(scroll)
+        // At the origin of the surface, so the offsets of the panel put it at its row
+        expect(getComputedStyle(slot as Element)).toMatchObject({
+            position: 'absolute',
+            top: '0px',
+            left: '0px',
+        })
     })
 
     it('keeps a submenu open when its hover-opened trigger is then clicked', () => {
         const { getByText, queryByTestId } = render(
-            <Menu isOpen onOpenChange={() => {}} anchor={{ x: 10, y: 10 }} presentation="popover">
-                <Menu.Sub label="Status">
-                    <Menu.Item label="Backlog" onSelect={() => {}} testID="sub-item" />
-                </Menu.Sub>
-            </Menu>
+            h(
+                Menu,
+                {
+                    isOpen: true,
+                    onOpenChange: () => {},
+                    anchor: { x: 10, y: 10 },
+                    presentation: 'popover',
+                },
+                h(
+                    Menu.Sub,
+                    { label: 'Status' },
+                    h(Menu.Item, { label: 'Backlog', onSelect: () => {}, testID: 'sub-item' })
+                )
+            )
         )
         // A real pointer enters the row before it clicks it. The hover opens
         // the submenu; the click that follows must not close it again.
@@ -141,17 +175,15 @@ describe('Menu (web)', () => {
     it('closes on a press outside the surface and its trigger, and toggles on the trigger', () => {
         const onOpenChange = vi.fn()
         const { getByText, queryByText } = render(
-            <Menu
-                trigger={
-                    <Pressable>
-                        <Text>Open</Text>
-                    </Pressable>
-                }
-                onOpenChange={onOpenChange}
-                presentation="popover"
-            >
-                <Menu.Item label="Row" onSelect={() => {}} />
-            </Menu>
+            h(
+                Menu,
+                {
+                    trigger: h(Pressable, null, h(Text, null, 'Open')),
+                    onOpenChange,
+                    presentation: 'popover',
+                },
+                h(Menu.Item, { label: 'Row', onSelect: () => {} })
+            )
         )
         fireEvent.click(getByText('Open'))
         expect(queryByText('Row')).not.toBeNull()
@@ -169,17 +201,12 @@ describe('Menu (web)', () => {
     it('closes on Escape even when a field inside it has focus', () => {
         const onOpenChange = vi.fn()
         const { getByPlaceholderText } = render(
-            <Menu
-                isOpen
-                onOpenChange={onOpenChange}
-                anchor={{ x: 10, y: 10 }}
-                presentation="popover"
-            >
-                <Menu.Custom>
-                    <input placeholder="Search" />
-                </Menu.Custom>
-                <Menu.Item label="Row" onSelect={() => {}} />
-            </Menu>
+            h(
+                Menu,
+                { isOpen: true, onOpenChange, anchor: { x: 10, y: 10 }, presentation: 'popover' },
+                h(Menu.Custom, null, h('input', { placeholder: 'Search' })),
+                h(Menu.Item, { label: 'Row', onSelect: () => {} })
+            )
         )
         const field = getByPlaceholderText('Search')
         field.focus()
@@ -189,30 +216,37 @@ describe('Menu (web)', () => {
 
     it('draws a description under the label, also on a disabled row, and typeahead reads the label', () => {
         const { container, getByTestId } = render(
-            <Menu isOpen onOpenChange={() => {}} anchor={{ x: 10, y: 10 }} presentation="popover">
-                <Menu.Item label="Download PDF" onSelect={() => {}} testID="pdf" />
-                <Menu.Item
-                    label="Email report…"
-                    description="Email sending is not set up"
-                    onSelect={() => {}}
-                    isDisabled
-                    testID="email"
-                />
-                <Menu.Item
-                    label="Share"
-                    description="Anyone with the link"
-                    onSelect={() => {}}
-                    testID="share"
-                />
-            </Menu>
+            h(
+                Menu,
+                {
+                    isOpen: true,
+                    onOpenChange: () => {},
+                    anchor: { x: 10, y: 10 },
+                    presentation: 'popover',
+                },
+                h(Menu.Item, { label: 'Download PDF', onSelect: () => {}, testID: 'pdf' }),
+                h(Menu.Item, {
+                    label: 'Email report…',
+                    description: 'Email sending is not set up',
+                    onSelect: () => {},
+                    isDisabled: true,
+                    testID: 'email',
+                }),
+                h(Menu.Item, {
+                    label: 'Share',
+                    description: 'Anyone with the link',
+                    onSelect: () => {},
+                    testID: 'share',
+                })
+            )
         )
         const email = getByTestId('email')
-        const emailNote = email.querySelector('[testid="email-description"]')
+        const emailNote = email.querySelector('[data-testid="email-description"]')
         expect(emailNote?.textContent).toBe('Email sending is not set up')
         expect(email.getAttribute('aria-disabled')).toBe('true')
 
         const share = getByTestId('share')
-        const shareNote = share.querySelector('[testid="share-description"]')
+        const shareNote = share.querySelector('[data-testid="share-description"]')
         expect(shareNote?.textContent).toBe('Anyone with the link')
         // The description is a line of its own under the label, not appended to it.
         const label = Array.from(share.querySelectorAll('*')).find(
@@ -225,7 +259,7 @@ describe('Menu (web)', () => {
         ).toBeTruthy()
 
         // A row without a description draws none.
-        expect(container.querySelector('[testid="pdf-description"]')).toBeNull()
+        expect(container.querySelector('[data-testid="pdf-description"]')).toBeNull()
 
         // Typeahead matches the label: "s" finds Share, "a" (its description) finds nothing.
         const surface = container.querySelector<HTMLElement>('[role="menu"]')
@@ -241,9 +275,16 @@ describe('Menu (web)', () => {
     it('renders a checkbox row that toggles without closing', () => {
         const onToggle = vi.fn()
         const { getByText, queryByText } = render(
-            <Menu isOpen onOpenChange={() => {}} anchor={{ x: 10, y: 10 }} presentation="popover">
-                <Menu.CheckboxItem label="Show done" isChecked onToggle={onToggle} />
-            </Menu>
+            h(
+                Menu,
+                {
+                    isOpen: true,
+                    onOpenChange: () => {},
+                    anchor: { x: 10, y: 10 },
+                    presentation: 'popover',
+                },
+                h(Menu.CheckboxItem, { label: 'Show done', isChecked: true, onToggle })
+            )
         )
         const row = getByText('Show done').closest('[role="menuitemcheckbox"]')
         expect(row?.getAttribute('aria-checked')).toBe('true')
@@ -289,13 +330,18 @@ describe('Menu (web) pointer focus', () => {
 
     it('leaves the focus in the search field when a row only gets mouseenter', () => {
         const { getByPlaceholderText, getByTestId } = render(
-            <Menu isOpen onOpenChange={() => {}} anchor={{ x: 10, y: 10 }} presentation="popover">
-                <Menu.Custom>
-                    <input placeholder="Search" />
-                </Menu.Custom>
-                <Menu.Item label="One" onSelect={() => {}} testID="one" />
-                <Menu.Item label="Two" onSelect={() => {}} testID="two" />
-            </Menu>
+            h(
+                Menu,
+                {
+                    isOpen: true,
+                    onOpenChange: () => {},
+                    anchor: { x: 10, y: 10 },
+                    presentation: 'popover',
+                },
+                h(Menu.Custom, null, h('input', { placeholder: 'Search' })),
+                h(Menu.Item, { label: 'One', onSelect: () => {}, testID: 'one' }),
+                h(Menu.Item, { label: 'Two', onSelect: () => {}, testID: 'two' })
+            )
         )
         getByPlaceholderText('Search').focus()
         expect(focusedName()).toBe('Search')
@@ -306,13 +352,18 @@ describe('Menu (web) pointer focus', () => {
 
     it('leaves the focus in the search field when a row gets a move with no movement', () => {
         const { getByPlaceholderText, getByTestId } = render(
-            <Menu isOpen onOpenChange={() => {}} anchor={{ x: 10, y: 10 }} presentation="popover">
-                <Menu.Custom>
-                    <input placeholder="Search" />
-                </Menu.Custom>
-                <Menu.Item label="One" onSelect={() => {}} testID="one" />
-                <Menu.Item label="Two" onSelect={() => {}} testID="two" />
-            </Menu>
+            h(
+                Menu,
+                {
+                    isOpen: true,
+                    onOpenChange: () => {},
+                    anchor: { x: 10, y: 10 },
+                    presentation: 'popover',
+                },
+                h(Menu.Custom, null, h('input', { placeholder: 'Search' })),
+                h(Menu.Item, { label: 'One', onSelect: () => {}, testID: 'one' }),
+                h(Menu.Item, { label: 'Two', onSelect: () => {}, testID: 'two' })
+            )
         )
         getByPlaceholderText('Search').focus()
         expect(focusedName()).toBe('Search')
@@ -323,13 +374,18 @@ describe('Menu (web) pointer focus', () => {
 
     it('focuses a row the pointer moves over', () => {
         const { getByPlaceholderText, getByTestId } = render(
-            <Menu isOpen onOpenChange={() => {}} anchor={{ x: 10, y: 10 }} presentation="popover">
-                <Menu.Custom>
-                    <input placeholder="Search" />
-                </Menu.Custom>
-                <Menu.Item label="One" onSelect={() => {}} testID="one" />
-                <Menu.Item label="Two" onSelect={() => {}} testID="two" />
-            </Menu>
+            h(
+                Menu,
+                {
+                    isOpen: true,
+                    onOpenChange: () => {},
+                    anchor: { x: 10, y: 10 },
+                    presentation: 'popover',
+                },
+                h(Menu.Custom, null, h('input', { placeholder: 'Search' })),
+                h(Menu.Item, { label: 'One', onSelect: () => {}, testID: 'one' }),
+                h(Menu.Item, { label: 'Two', onSelect: () => {}, testID: 'two' })
+            )
         )
         getByPlaceholderText('Search').focus()
 
@@ -339,11 +395,18 @@ describe('Menu (web) pointer focus', () => {
 
     it('starts the arrow keys from the row the pointer moved onto', () => {
         const { container, getByTestId } = render(
-            <Menu isOpen onOpenChange={() => {}} anchor={{ x: 10, y: 10 }} presentation="popover">
-                <Menu.Item label="One" onSelect={() => {}} testID="one" />
-                <Menu.Item label="Two" onSelect={() => {}} testID="two" />
-                <Menu.Item label="Three" onSelect={() => {}} testID="three" />
-            </Menu>
+            h(
+                Menu,
+                {
+                    isOpen: true,
+                    onOpenChange: () => {},
+                    anchor: { x: 10, y: 10 },
+                    presentation: 'popover',
+                },
+                h(Menu.Item, { label: 'One', onSelect: () => {}, testID: 'one' }),
+                h(Menu.Item, { label: 'Two', onSelect: () => {}, testID: 'two' }),
+                h(Menu.Item, { label: 'Three', onSelect: () => {}, testID: 'three' })
+            )
         )
         const surface = container.querySelector<HTMLElement>('[role="menu"]')
         if (!surface) throw new Error('no surface')
@@ -357,11 +420,20 @@ describe('Menu (web) pointer focus', () => {
     it('closes a hover-opened submenu after the pointer leaves its row', () => {
         vi.useFakeTimers()
         const { getByText, queryByTestId } = render(
-            <Menu isOpen onOpenChange={() => {}} anchor={{ x: 10, y: 10 }} presentation="popover">
-                <Menu.Sub label="Status">
-                    <Menu.Item label="Backlog" onSelect={() => {}} testID="sub-item" />
-                </Menu.Sub>
-            </Menu>
+            h(
+                Menu,
+                {
+                    isOpen: true,
+                    onOpenChange: () => {},
+                    anchor: { x: 10, y: 10 },
+                    presentation: 'popover',
+                },
+                h(
+                    Menu.Sub,
+                    { label: 'Status' },
+                    h(Menu.Item, { label: 'Backlog', onSelect: () => {}, testID: 'sub-item' })
+                )
+            )
         )
         const row = getByText('Status').closest('[role="menuitem"]') as HTMLElement
         fireEvent.mouseEnter(row)
@@ -376,7 +448,7 @@ describe('Menu (web) pointer focus', () => {
 })
 
 describe('Menu (phone)', () => {
-    // The stub reports a desktop window; the breakpoint reads the size store,
+    // The window is a desktop window; the breakpoint reads the size store,
     // so a phone is one store write away.
     beforeEach(() => useWindowSizeStore.getState().setSize(390, 844))
     afterEach(() => {
@@ -385,7 +457,7 @@ describe('Menu (phone)', () => {
     })
 
     const sheetOf = (root: ParentNode) => {
-        const sheet = root.querySelector<HTMLElement>('[testid="sheet"]')
+        const sheet = root.querySelector<HTMLElement>('[data-testid="sheet"]')
         if (!sheet) throw new Error('menu did not render as a sheet')
         return sheet
     }
@@ -393,10 +465,12 @@ describe('Menu (phone)', () => {
     it('renders its rows in a sheet hanging from the edge nearest the trigger', () => {
         const onSelect = vi.fn()
         const { container, getByText } = render(
-            <Menu isOpen onOpenChange={() => {}} anchor={{ x: 10, y: 10 }} testID="sheet">
-                <Menu.Item label="Rename" onSelect={onSelect} />
-                <Menu.Item label="Delete" isDestructive onSelect={() => {}} />
-            </Menu>
+            h(
+                Menu,
+                { isOpen: true, onOpenChange: () => {}, anchor: { x: 10, y: 10 }, testID: 'sheet' },
+                h(Menu.Item, { label: 'Rename', onSelect }),
+                h(Menu.Item, { label: 'Delete', isDestructive: true, onSelect: () => {} })
+            )
         )
         const sheet = sheetOf(container)
         expect(sheet.className).toContain('top-0')
@@ -409,18 +483,20 @@ describe('Menu (phone)', () => {
 
     it('draws a row’s description under its label in the sheet', () => {
         const { container, getByText } = render(
-            <Menu isOpen onOpenChange={() => {}} anchor={{ x: 10, y: 10 }} testID="sheet">
-                <Menu.Item
-                    label="Email report…"
-                    description="Email sending is not set up"
-                    onSelect={() => {}}
-                    isDisabled
-                    testID="email"
-                />
-            </Menu>
+            h(
+                Menu,
+                { isOpen: true, onOpenChange: () => {}, anchor: { x: 10, y: 10 }, testID: 'sheet' },
+                h(Menu.Item, {
+                    label: 'Email report…',
+                    description: 'Email sending is not set up',
+                    onSelect: () => {},
+                    isDisabled: true,
+                    testID: 'email',
+                })
+            )
         )
         const sheet = sheetOf(container)
-        const note = sheet.querySelector('[testid="email-description"]')
+        const note = sheet.querySelector('[data-testid="email-description"]')
         expect(note?.textContent).toBe('Email sending is not set up')
         const label = getByText('Email report…')
         expect(
@@ -432,9 +508,16 @@ describe('Menu (phone)', () => {
         // No sheetSide passed: the side is derived from the anchor, which sits
         // in the bottom half of the 844-tall phone window.
         const { container } = render(
-            <Menu isOpen onOpenChange={() => {}} anchor={{ x: 10, y: 800 }} testID="sheet">
-                <Menu.Item label="Rename" onSelect={() => {}} />
-            </Menu>
+            h(
+                Menu,
+                {
+                    isOpen: true,
+                    onOpenChange: () => {},
+                    anchor: { x: 10, y: 800 },
+                    testID: 'sheet',
+                },
+                h(Menu.Item, { label: 'Rename', onSelect: () => {} })
+            )
         )
         expect(sheetOf(container).className).toContain('bottom-0')
     })
@@ -442,15 +525,17 @@ describe('Menu (phone)', () => {
     it('lets an explicit sheetSide override the derived edge', () => {
         // A top-half anchor would derive 'top'; the caller asked for bottom.
         const { container } = render(
-            <Menu
-                isOpen
-                onOpenChange={() => {}}
-                anchor={{ x: 10, y: 10 }}
-                sheetSide="bottom"
-                testID="sheet"
-            >
-                <Menu.Item label="Rename" onSelect={() => {}} />
-            </Menu>
+            h(
+                Menu,
+                {
+                    isOpen: true,
+                    onOpenChange: () => {},
+                    anchor: { x: 10, y: 10 },
+                    sheetSide: 'bottom',
+                    testID: 'sheet',
+                },
+                h(Menu.Item, { label: 'Rename', onSelect: () => {} })
+            )
         )
         expect(sheetOf(container).className).toContain('bottom-0')
     })

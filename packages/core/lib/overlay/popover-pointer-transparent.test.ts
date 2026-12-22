@@ -6,12 +6,12 @@ import { Popover } from '@tinycld/core/ui/popover'
 import type { ReactElement } from 'react'
 import { Text } from 'react-native'
 import { afterEach, describe, expect, it } from 'vitest'
+import { h } from '../../../../tests/element'
 
-const render = (ui: ReactElement) => renderBare(<OverlayProvider>{ui}</OverlayProvider>)
+const render = (ui: ReactElement) => renderBare(h(OverlayProvider, null, ui))
 
-// The stub renders testID and pointerEvents as plain attributes.
 function surface(): Element {
-    const node = document.querySelector('[testid="surf"]')
+    const node = document.querySelector('[data-testid="surf"]')
     if (!node) throw new Error('no popover surface rendered')
     return node
 }
@@ -27,19 +27,28 @@ describe('Popover pointerTransparent', () => {
 
     it('lets presses through when set', () => {
         render(
-            <Popover anchor={{ x: 10, y: 10 }} isOpen testID="surf" pointerTransparent>
-                <Text>who reacted</Text>
-            </Popover>
+            h(
+                Popover,
+                {
+                    anchor: { x: 10, y: 10 },
+                    isOpen: true,
+                    testID: 'surf',
+                    pointerTransparent: true,
+                },
+                h(Text, null, 'who reacted')
+            )
         )
-        expect(surface().getAttribute('pointerevents')).toBe('none')
+        expect(getComputedStyle(surface()).pointerEvents).toBe('none')
     })
 
     it('captures presses by default, so a menu keeps its own', () => {
         render(
-            <Popover anchor={{ x: 10, y: 10 }} isOpen testID="surf">
-                <Text>a menu item</Text>
-            </Popover>
+            h(
+                Popover,
+                { anchor: { x: 10, y: 10 }, isOpen: true, testID: 'surf' },
+                h(Text, null, 'a menu item')
+            )
         )
-        expect(surface().getAttribute('pointerevents')).toBe('auto')
+        expect(getComputedStyle(surface()).pointerEvents).toBe('auto')
     })
 })

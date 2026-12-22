@@ -8,6 +8,7 @@ import { resetLayers, useOverlayLayer } from '@tinycld/core/ui/overlay/layer-sta
 import { useInertExempt } from '@tinycld/core/ui/overlay/use-inert-exempt'
 import { Text, View } from 'react-native'
 import { afterEach, describe, expect, it } from 'vitest'
+import { h } from '../../../../tests/element'
 
 /**
  * The inert boundary must contain the app subtree ONLY.
@@ -30,7 +31,7 @@ afterEach(() => {
 // react-native-web renders testID as a lowercase `testid` attribute, which
 // Testing Library's getByTestId does not look for.
 function byTestId(container: HTMLElement, id: string): Element {
-    const node = container.querySelector(`[testid="${id}"]`)
+    const node = container.querySelector(`[data-testid="${id}"]`)
     if (!node) throw new Error(`no element with testid="${id}"`)
     return node
 }
@@ -55,42 +56,31 @@ function ModalLayer({ host, testID }: { host: 'root' | 'sheet'; testID: string }
         dismissOnOutside: false,
         isModal: true,
     })
-    return (
-        <OverlayPortal host={host}>
-            <View testID={testID}>
-                <Text>surface</Text>
-            </View>
-        </OverlayPortal>
-    )
+    return h(OverlayPortal, { host }, h(View, { testID }, h(Text, null, 'surface')))
 }
 
 // Stands in for ToastRenderer / ConnectionIndicator: renders in place, exempt.
 function InPlaceSurface({ testID }: { testID: string }) {
     const ref = useInertExempt()
-    return (
-        <View ref={ref} testID={testID}>
-            <Text>toast</Text>
-        </View>
-    )
+    return h(View, { ref, testID }, h(Text, null, 'toast'))
 }
 
 describe('the inert boundary', () => {
     it('holds the app out while keeping every host and in-place surface live', () => {
         const { container } = render(
-            <OverlayProvider>
-                {/* The mobile shape: app chrome, with the sheet host nested
-                    inside the content region where a Sheet needs it. */}
-                <View testID="app-root">
-                    <View testID="package-tabs">
-                        <Text>app content</Text>
-                    </View>
-                    <OverlayHost name="sheet" />
-                </View>
-                <InPlaceSurface testID="toast-stack" />
-                {/* A modal in each host: a dialog opened over a sheet. */}
-                <ModalLayer host="sheet" testID="sheet-modal" />
-                <ModalLayer host="root" testID="root-modal" />
-            </OverlayProvider>
+            h(
+                OverlayProvider,
+                null,
+                h(
+                    View,
+                    { testID: 'app-root' },
+                    h(View, { testID: 'package-tabs' }, h(Text, null, 'app content')),
+                    h(OverlayHost, { name: 'sheet' })
+                ),
+                h(InPlaceSurface, { testID: 'toast-stack' }),
+                h(ModalLayer, { host: 'sheet', testID: 'sheet-modal' }),
+                h(ModalLayer, { host: 'root', testID: 'root-modal' })
+            )
         )
 
         // The app content is held out...
@@ -104,15 +94,17 @@ describe('the inert boundary', () => {
 
     it('leaves the app interactive when no modal is open', () => {
         const { container } = render(
-            <OverlayProvider>
-                <View testID="app-root">
-                    <View testID="package-tabs">
-                        <Text>app content</Text>
-                    </View>
-                    <OverlayHost name="sheet" />
-                </View>
-                <InPlaceSurface testID="toast-stack" />
-            </OverlayProvider>
+            h(
+                OverlayProvider,
+                null,
+                h(
+                    View,
+                    { testID: 'app-root' },
+                    h(View, { testID: 'package-tabs' }, h(Text, null, 'app content')),
+                    h(OverlayHost, { name: 'sheet' })
+                ),
+                h(InPlaceSurface, { testID: 'toast-stack' })
+            )
         )
 
         expect(hasInertAncestor(byTestId(container, 'package-tabs'))).toBe(false)
@@ -126,14 +118,16 @@ describe('the inert boundary', () => {
             return null
         }
         const { container } = render(
-            <OverlayProvider>
-                <View testID="app-root">
-                    <View testID="package-tabs">
-                        <Text>app content</Text>
-                    </View>
-                </View>
-                <Menu />
-            </OverlayProvider>
+            h(
+                OverlayProvider,
+                null,
+                h(
+                    View,
+                    { testID: 'app-root' },
+                    h(View, { testID: 'package-tabs' }, h(Text, null, 'app content'))
+                ),
+                h(Menu)
+            )
         )
 
         expect(hasInertAncestor(byTestId(container, 'package-tabs'))).toBe(false)

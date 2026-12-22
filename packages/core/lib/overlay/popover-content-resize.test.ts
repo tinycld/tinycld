@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 
-import { act, cleanup, fireEvent, render as renderBare } from '@testing-library/react'
+import { act, cleanup, render as renderBare } from '@testing-library/react'
 import { useWindowSizeStore } from '@tinycld/core/lib/stores/window-size-store'
 import { OverlayProvider } from '@tinycld/core/ui/overlay'
 import { Popover, placePopover, type Size } from '@tinycld/core/ui/popover'
 import type { ReactElement } from 'react'
 import { Text } from 'react-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h } from '../../../../tests/element'
 
 /**
  * On web, react-native-web reports `onLayout` late (its ResizeObserver callback
@@ -24,7 +25,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * during the re-render itself, which this test accepts too.
  */
 
-const render = (ui: ReactElement) => renderBare(<OverlayProvider>{ui}</OverlayProvider>)
+const render = (ui: ReactElement) => renderBare(h(OverlayProvider, null, ui))
 
 const VIEWPORT: Size = { width: 1024, height: 768 }
 // Near the bottom: the short content fits below, the tall content must flip above.
@@ -114,26 +115,24 @@ function setMeasuredSize(node: Element, size: Size) {
 }
 
 function surface(): HTMLElement {
-    const node = document.querySelector<HTMLElement>('[testid="surf"]')
+    const node = document.querySelector<HTMLElement>('[data-testid="surf"]')
     if (!node) throw new Error('no popover surface rendered')
     return node
 }
 
 // The content view: the scroll region's child, the node the popover measures.
 function content(): HTMLElement {
-    const node = surface().querySelector<HTMLElement>('rn-scrollview > *')
+    const node = surface().querySelector<HTMLElement>('[dir="auto"]')?.parentElement
     if (!node) throw new Error('no popover content rendered')
     return node
 }
 
 function Harness({ rows }: { rows: number }) {
     const items = Array.from({ length: rows }, (_, i) => `Option ${i + 1}`)
-    return (
-        <Popover anchor={ANCHOR} isOpen testID="surf" placement="bottom-start">
-            {items.map(label => (
-                <Text key={label}>{label}</Text>
-            ))}
-        </Popover>
+    return h(
+        Popover,
+        { anchor: ANCHOR, isOpen: true, testID: 'surf', placement: 'bottom-start' },
+        items.map(label => h(Text, { key: label }, label))
     )
 }
 
@@ -160,14 +159,15 @@ describe('Popover content that grows after the open (web)', () => {
         vi.unstubAllGlobals()
     })
 
-    it('re-places the surface for the new size when the observer delivers it, not on a later onLayout', () => {
-        const { rerender } = render(<Harness rows={1} />)
+    it('re-places the surface for the new size when the observer delivers it, not on a later onLayout', async () => {
+        const { rerender } = render(h(Harness, { rows: 1 }))
 
         // First placement: as today, from the first measurement.
         setMeasuredSize(content(), SHORT)
-        act(() => {
-            fireEvent(content(), new CustomEvent('rn-layout', { detail: { x: 0, y: 0, ...SHORT } }))
+        await act(async () => {
             StubResizeObserver.deliver(surface(), SHORT)
+            // React Native Web gives the first layout after a timer
+            await new Promise(resolve => setTimeout(resolve, 20))
         })
         const short = expectedPlacement(SHORT)
         expect(short.side).toBe('bottom')
@@ -178,13 +178,7 @@ describe('Popover content that grows after the open (web)', () => {
         // popover the way a browser reports it before paint; onLayout never
         // fires here, because on web it comes too late.
         setMeasuredSize(content(), TALL)
-        act(() =>
-            rerender(
-                <OverlayProvider>
-                    <Harness rows={10} />
-                </OverlayProvider>
-            )
-        )
+        act(() => rerender(h(OverlayProvider, null, h(Harness, { rows: 10 }))))
         deliverOutsideAct(surface(), TALL)
 
         const tall = expectedPlacement(TALL)

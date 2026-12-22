@@ -7,37 +7,29 @@ import { useDrawerClose } from '@tinycld/core/ui/drawer/overlay-context'
 import { OverlayProvider } from '@tinycld/core/ui/overlay'
 import type { ReactElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { h } from '../../../../tests/element'
 
 // An overlay drawer renders through gluestack's portal host, which the app
 // mounts once (GluestackUIProvider). The portal re-renders the content at the
 // host, so a context set around the drawer's root does not reach its content.
-const render = (ui: ReactElement) =>
-    renderBare(
-        <OverlayProvider>
-            <PortalHost>{ui}</PortalHost>
-        </OverlayProvider>
-    )
+const render = (ui: ReactElement) => renderBare(h(OverlayProvider, null, h(PortalHost, null, ui)))
 
 // Calls the close callback the drawer content sees (the one swipe-to-dismiss
 // uses), so the test observes which callback reached the portalled subtree.
 function CloseProbe() {
     const close = useDrawerClose()
-    return (
-        <button type="button" data-testid="close-probe" onClick={() => close?.()}>
-            {close ? 'has-close' : 'no-close'}
-        </button>
+    return h(
+        'button',
+        { type: 'button', 'data-testid': 'close-probe', onClick: () => close?.() },
+        close ? 'has-close' : 'no-close'
     )
 }
 
 function panel(presentation: 'overlay' | 'inline', onClose: () => void) {
-    return (
-        <Drawer isOpen onClose={onClose} anchor="right" presentation={presentation}>
-            <DrawerContent>
-                <DrawerBody>
-                    <CloseProbe />
-                </DrawerBody>
-            </DrawerContent>
-        </Drawer>
+    return h(
+        Drawer,
+        { isOpen: true, onClose, anchor: 'right', presentation },
+        h(DrawerContent, null, h(DrawerBody, null, h(CloseProbe)))
     )
 }
 
