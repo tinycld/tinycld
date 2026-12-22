@@ -4,9 +4,20 @@
 // does not transform worklets, so there the hook watches only what the array
 // names. Without it, the style stays as in the first render on the web, with no
 // error in a production build: a sheet opens below the screen.
+//
+// The array is the second argument, and the third of `useAnimatedReaction`.
+// `scripts/animated-hook-rule.test.mjs` has the calls that it must know.
 `$hook($arguments)` where {
-    $hook <: or { `useAnimatedStyle`, `useAnimatedProps`, `useDerivedValue` },
-    $arguments <: not r"(?s).*\][\s,]*",
+    or {
+        and {
+            $hook <: or { `useAnimatedStyle`, `useAnimatedProps`, `useDerivedValue` },
+            not $arguments <: [$_, JsArrayExpression(), ...]
+        },
+        and {
+            $hook <: `useAnimatedReaction`,
+            not $arguments <: [$_, $_, JsArrayExpression(), ...]
+        }
+    },
     register_diagnostic(
         span = $hook,
         message = "Give this Reanimated hook a dependency array with each shared value that it reads: without it, nothing moves on the web.",
