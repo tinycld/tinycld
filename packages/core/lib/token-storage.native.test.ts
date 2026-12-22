@@ -11,6 +11,7 @@ const device = vi.hoisted(() => ({
     isLocked: false,
 }))
 
+vi.mock('one', () => ({ One: { Storage: localStorage } }))
 vi.mock('react-native', () => ({
     Platform: {
         get OS() {

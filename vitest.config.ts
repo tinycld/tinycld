@@ -1,20 +1,43 @@
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
+
+const NATIVE_TESTS = 'packages/*/lib/**/*.native.test.ts'
+
+interface TestFiles {
+    include: string[]
+    exclude: string[]
+}
+
+/** The tests of one platform. The files of the platform come first, as in its build. */
+function project(name: 'web' | 'native', files: TestFiles) {
+    return {
+        resolve: {
+            extensions: [`.${name}.tsx`, `.${name}.ts`, '.tsx', '.ts', '.mjs', '.js', '.json'],
+            // `@ferrobase/client` is a link to a directory that has no `node_modules`
+            dedupe: ['react', '@tanstack/db'],
+        },
+        test: {
+            name,
+            // With no file, Node gives no `localStorage` and prints a warning. This gives each worker one in memory.
+            execArgv: ['--localstorage-file=:memory:'],
+            testTimeout: 30_000,
+            hookTimeout: 120_000,
+            ...files,
+        },
+    }
+}
+
+// `scripts/check.mjs` reads it from the config below, to find a test that no project runs
+const include = ['packages/*/server/**/*.test.ts', 'packages/*/lib/**/*.test.ts']
 
 // The server tests start `ferrobase test-server` (`FERROBASE_BIN`), so their limits are those of the Ferrobase
 // example app. UI behavior has e2e tests and is not here.
 export default defineConfig({
-    resolve: {
-        // The file of the web platform first, as in the web build
-        extensions: ['.web.tsx', '.web.ts', '.tsx', '.ts', '.mjs', '.js', '.json'],
-        // `@ferrobase/client` is a link to a directory that has no `node_modules`
-        dedupe: ['react', '@tanstack/db'],
-    },
     test: {
-        // With no file, Node gives no `localStorage` and prints a warning. This gives each worker one in memory.
-        execArgv: ['--localstorage-file=:memory:'],
-        include: ['packages/*/server/**/*.test.ts', 'packages/*/lib/**/*.test.ts'],
-        testTimeout: 30_000,
-        hookTimeout: 120_000,
+        include,
         passWithNoTests: true,
+        projects: [
+            project('web', { include, exclude: [...configDefaults.exclude, NATIVE_TESTS] }),
+            project('native', { include: [NATIVE_TESTS], exclude: configDefaults.exclude }),
+        ],
     },
 })
