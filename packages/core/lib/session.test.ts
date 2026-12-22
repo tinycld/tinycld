@@ -2,6 +2,7 @@ import { createServer, type RequestListener } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { memoryStorage, type TokenStorage } from '@ferrobase/client/auth'
 import { probeServer } from '@tinycld/core/lib/server-address'
+import { connectToServer } from '@tinycld/core/lib/server-handoff'
 import { addServer, readServers, setActiveServer } from '@tinycld/core/lib/servers'
 import {
     currentSession,
@@ -96,10 +97,63 @@ test('a session that starts with no network continues when the server answers', 
         response.end('{"error":{"code":"invalid_refresh","message":"no session"}}')
     })
     const session = open(url, storageWithToken)
-    await session.auth.start()
+    expect(session.problem).toBeNull()
+    await vi.waitFor(() => expect(session.problem).toBe('unreachable'))
     expect(session.auth.state).toBe('unknown')
     answers = true
     await vi.waitFor(() => expect(session.auth.state).toBe('signedOut'), { timeout: 5_000 })
+    expect(session.problem).toBeNull()
+})
+
+test('a session whose key store fails starts when the store answers again', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    const storage = memoryStorage()
+    await open(first.url, storage).auth.signIn(EMAIL, PASSWORD)
+
+    let isLocked = true
+    const keyStore: TokenStorage = {
+        get: async key => {
+            // The error of a key store is no `FerrobaseError`
+            if (isLocked) throw new Error('the device is locked')
+            return storage.get(key)
+        },
+        set: storage.set,
+    }
+    const session = open(first.url, keyStore)
+    const failed = session.auth
+    await vi.waitFor(() => expect(session.problem).toBe('storage'))
+    expect(logged.mock.calls[0]).toEqual([
+        '[core.session.storage]',
+        expect.objectContaining({ code: 'storage', message: 'the device is locked' }),
+    ])
+
+    isLocked = false
+    await vi.waitFor(() => expect(session.auth.user?.email).toBe(EMAIL), { timeout: 5_000 })
+    expect(session.auth).not.toBe(failed)
+    expect(session.problem).toBeNull()
+})
+
+test('a key store that names the token in its error does not put it in the log', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    let token: string | null = null
+    const session = open(first.url, {
+        get: async () => null,
+        set: async (_key, value) => {
+            token = value
+            throw new Error(`cannot save ${value}`)
+        },
+    })
+    await expect(session.signIn(EMAIL, PASSWORD)).rejects.toMatchObject({
+        code: 'storage',
+        message: 'cannot save [value]',
+    })
+    expect(token).toBeTruthy()
+    expect(logged).toHaveBeenCalled()
+    for (const [, error] of logged.mock.calls) {
+        expect(`${error} ${(error as Error).stack}`).not.toContain(token)
+    }
 })
 
 test('a closed session asks the server no more', async () => {
@@ -138,6 +192,20 @@ test('an address that sends the caller to another server is refused, and the oth
     await expect(probeServer(moved)).rejects.toThrow(first.url)
 })
 
+test('an address where nothing listens, and plain http to another machine, give a text for the user', async () => {
+    await expect(probeServer('http://127.0.0.1:1')).rejects.toThrow('No server answered')
+    await expect(probeServer('http://a.example.com')).rejects.toThrow('This address needs https')
+})
+
+test('a native app goes only to an address that a TinyCld server answers at', async () => {
+    const page = await listen((_request, response) => response.end('<!doctype html>'))
+    await expect(connectToServer(page)).rejects.toThrow('did not answer like a TinyCld server')
+    expect(readServers()).toEqual([])
+    await connectToServer(`${first.url}/a/mail`)
+    expect(currentSession()?.url).toBe(first.url)
+    await forgetServer(first.url)
+})
+
 test('a server that never answers is given up', async () => {
     const silent = await listen(() => {})
     await expect(probeServer(silent, 50)).rejects.toThrow('did not answer in time')
@@ -166,8 +234,8 @@ test('the current session follows the active server, and each server keeps its u
     expect(atSecond?.auth.state).toBe('signedOut')
 
     setActiveServer(first.url)
-    expect(currentSession()).not.toBe(atFirst)
-    await currentSession()?.auth.start()
+    // The same object: two would refresh with one token, and the server would end the session
+    expect(currentSession()?.auth).toBe(atFirst?.auth)
     expect(currentSession()?.auth.user?.email).toBe(EMAIL)
     expect(changes).toHaveBeenCalledTimes(3)
 
@@ -193,11 +261,13 @@ test('a removed server loses its session, and the last other one becomes the act
 test('a removed server that is not the active one loses its session too', async () => {
     setActiveServer(first.url)
     await currentSession()?.auth.signIn(EMAIL, PASSWORD)
+    const removed = currentSession()?.auth
     setActiveServer(second.url)
     const active = currentSession()
 
     await forgetServer(first.url)
     expect(currentSession()).toBe(active)
+    expect(removed?.state).toBe('signedOut')
 
     setActiveServer(first.url)
     await currentSession()?.auth.start()

@@ -1,8 +1,7 @@
-import { log } from '@tinycld/core/lib/logger'
 import { pageOrigin } from '@tinycld/core/lib/page-origin'
 import { probeServer } from '@tinycld/core/lib/server-address'
-import { normalizeAddress } from '@tinycld/core/lib/server-origin'
-import { addServer, setActiveServer } from '@tinycld/core/lib/servers'
+import { normalizeAddress, requireAddress, usableAddress } from '@tinycld/core/lib/server-origin'
+import { addServer, addServerIfSpace, setActiveServer } from '@tinycld/core/lib/servers'
 
 // A browser cannot read the storage of another origin, so a page knows only the servers that this browser opened from
 // it. A switch from A to B names A in the address of B, and B saves A. After one trip, each lists the other.
@@ -21,7 +20,8 @@ export function switchUrlFor(target: string, current: string | null): string {
 export const canSwitchInPlace = () => pageOrigin() === null
 
 /** Goes to a saved server. Each server keeps its session. */
-export function switchToServer(origin: string): void {
+export function switchToServer(address: string): void {
+    const origin = requireAddress(address)
     if (canSwitchInPlace()) {
         setActiveServer(origin)
         return
@@ -34,33 +34,40 @@ export function switchToServer(origin: string): void {
 }
 
 /**
+ * Saves a server that the user typed and goes to it. It rejects with a text for the user. Only native asks the server
+ * first: the policy of a web page refuses that request, and the user sees in the tab what the address opens.
+ */
+export async function connectToServer(address: string): Promise<void> {
+    const origin = requireAddress(address)
+    if (canSwitchInPlace()) await probeServer(origin)
+    else addServer(origin)
+    switchToServer(origin)
+}
+
+/**
  * The server that a page load came from, or null. The referrer must agree with the parameter: a link in another place
  * cannot add a server that the user never came from.
  */
 export function handoffOrigin(href: string, referrer: string): string | null {
     const page = new URL(href)
-    const from = normalizeAddress(page.searchParams.get(HANDOFF_PARAM) ?? '')
+    const from = usableAddress(page.searchParams.get(HANDOFF_PARAM) ?? '')
     if (from === null || from === page.origin) return null
     return from === normalizeAddress(referrer) ? from : null
 }
 
 /**
- * Saves the server that this page load came from, and takes its name out of the address bar. The root
- * layout calls it at module scope, before One reads the address.
+ * Saves the server that this page load came from, and takes its name out of the address bar. The root layout calls it
+ * at module scope, before One reads the address.
+ *
+ * Nothing proves that the other page is a TinyCld server: a site can put its own address in the list with a link. So
+ * the address never takes the place of a server that the user has.
  */
-export async function acceptServerHandoff(): Promise<void> {
+export function acceptServerHandoff(): void {
     if (pageOrigin() === null) return
     const url = new URL(globalThis.location.href)
     if (!url.searchParams.has(HANDOFF_PARAM)) return
     const from = handoffOrigin(url.href, document.referrer)
     url.searchParams.delete(HANDOFF_PARAM)
     history.replaceState(history.state, '', url)
-    if (from === null) return
-    try {
-        // A page that is no TinyCld server cannot put itself in the list
-        await probeServer(from)
-        addServer(from)
-    } catch (error) {
-        log.info('core.servers.handoff', 'did not save the previous server', { from, error })
-    }
+    if (from !== null) addServerIfSpace(from)
 }

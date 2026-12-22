@@ -1,23 +1,69 @@
-import { type Auth, createAuth, memoryStorage, type TokenStorage } from '@ferrobase/client/auth'
+import { FerrobaseError } from '@ferrobase/client'
+import {
+    type Auth,
+    createAuth,
+    memoryStorage,
+    type SignedIn,
+    type TokenStorage,
+} from '@ferrobase/client/auth'
 import { getKeyValueStorage } from '@tinycld/core/lib/key-value-storage'
 import { log } from '@tinycld/core/lib/logger'
+import { onOtherTabChange } from '@tinycld/core/lib/other-tabs'
 import { pageOrigin } from '@tinycld/core/lib/page-origin'
 import { getResolvedAddress, subscribeResolvedAddress } from '@tinycld/core/lib/server-address'
 import { normalizeAddress } from '@tinycld/core/lib/server-origin'
 import { removeServer } from '@tinycld/core/lib/servers'
 import { tokenStorage } from '@tinycld/core/lib/token-storage'
 
+/**
+ * Why the user is not known yet: the server gave no usable answer, or a store of this device failed. The session tries
+ * again by itself in both cases.
+ */
+export type SessionProblem = 'unreachable' | 'storage'
+
 /** The user of one server on this device. */
 export interface Session {
     /** The origin of the server. */
     readonly url: string
+    /**
+     * Not always the same object: after a failure of a store it is a new one. Read it again in each call of a
+     * `subscribeSession` listener.
+     */
     readonly auth: Auth
-    /** Ends the use of this object. It is no sign-out: the next session of the same server has the same user. */
+    /** Null while the first attempt runs, and when the server told who the user is (also: nobody). */
+    readonly problem: SessionProblem | null
+    /** `auth.signIn`, during which `auth` stays the same object. */
+    signIn(name: string, password: string): Promise<SignedIn>
+    /** Stops the attempts to start. It is no sign-out: the user of the server stays signed in. */
     close(): Promise<void>
 }
 
-// The waits before the start asks again, while the server cannot be reached. The last one repeats.
+// The waits before the start asks again, while the user is not known. The last one repeats.
 const RETRY_MS = [1_000, 2_000, 4_000, 8_000, 15_000]
+
+/**
+ * Ferrobase takes each error that is no `FerrobaseError` for a failure of the network, and the errors of a key store
+ * are none. The value can be a token, so it is taken out of the text of the error before the log gets it.
+ */
+function checkedStorage(store: TokenStorage): TokenStorage {
+    async function checked<T>(work: () => Promise<T>, value: string | null): Promise<T> {
+        try {
+            return await work()
+        } catch (error) {
+            const text = error instanceof Error ? error.message : String(error)
+            const failure = new FerrobaseError(
+                'storage',
+                value ? text.replaceAll(value, '[value]') : text
+            )
+            log.error('core.session.storage', failure)
+            throw failure
+        }
+    }
+    return {
+        get: key => checked(() => store.get(key), null),
+        set: (key, value) => checked(() => store.set(key, value), value),
+    }
+}
 
 // The id of the last user and the mark of a sign-out, which are no secrets. Ferrobase takes `localStorage` by itself,
 // but it has none on native, and it throws in a browser that blocks site data.
@@ -35,61 +81,144 @@ function plainStorage(): TokenStorage {
 }
 
 const authOf = (url: string, storage: TokenStorage) =>
-    createAuth({ url, storage, plainStorage: plainStorage() })
+    createAuth({
+        url,
+        storage: checkedStorage(storage),
+        plainStorage: checkedStorage(plainStorage()),
+    })
 
-/**
- * Opens the session of a server and asks the server for the user of the last one. `auth.state` is `unknown` until the
- * server answers. With no network it asks again until it gets an answer or the session closes.
- */
-export function openSession(options: { url: string; storage: TokenStorage }): Session {
-    const url = normalizeAddress(options.url)
-    if (url === null) throw new Error('That is not a server address.')
-    const auth = authOf(url, options.storage)
+// While a sign-in runs, no new `Auth` takes the place of the one that gets the answer
+let runningSignIns = 0
+
+function startSession(
+    url: string,
+    storage: TokenStorage,
+    firstAuth: Auth,
+    onChange: (auth: Auth) => void
+): Session {
+    let auth = firstAuth
+    let problem: SessionProblem | null = null
+    let loggedCode: string | null = null
     let isClosed = false
     let timer: ReturnType<typeof setTimeout> | undefined
 
-    async function start(attempt: number): Promise<void> {
+    /** One attempt. The answer tells why the user is not known, when that is so after it. */
+    async function attempt(): Promise<SessionProblem> {
         try {
             await auth.start()
         } catch (error) {
             // Not a failure of the network, which `start` does not throw. One line, not one for each attempt.
-            if (attempt === 0) log.error('core.session.start', error)
+            const code = error instanceof FerrobaseError ? error.code : 'unknown'
+            if (code !== loggedCode) log.error('core.session.start', error)
+            loggedCode = code
+            if (code === 'storage') return 'storage'
         }
-        if (isClosed || auth.state !== 'unknown') return
-        const delay = RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)]
-        timer = setTimeout(() => {
-            running = start(attempt + 1)
-        }, delay)
+        return 'unreachable'
     }
+
+    async function start(count: number): Promise<void> {
+        const found = await attempt()
+        if (isClosed || auth.state !== 'unknown') return
+        const isNew = found !== problem
+        problem = found
+        retryLater(count)
+        if (isNew) onChange(auth)
+    }
+
+    function retryLater(count: number): void {
+        const delay = RETRY_MS[Math.min(count, RETRY_MS.length - 1)]
+        timer = setTimeout(() => retry(count), delay)
+    }
+
+    function retry(count: number): void {
+        if (auth.state !== 'unknown') return
+        if (runningSignIns > 0) {
+            retryLater(count)
+            return
+        }
+        if (problem === 'storage') {
+            // An `Auth` keeps the failure of its first read, and gives it again at each start
+            auth = authOf(url, storage)
+            onChange(auth)
+        }
+        running = start(count + 1)
+    }
+
     let running = start(0)
 
     return {
         url,
-        auth,
+        get auth() {
+            return auth
+        },
+        get problem() {
+            return auth.state === 'unknown' ? problem : null
+        },
+        async signIn(name, password) {
+            runningSignIns += 1
+            try {
+                return await auth.signIn(name, password)
+            } finally {
+                runningSignIns -= 1
+            }
+        },
         close() {
             isClosed = true
             clearTimeout(timer)
-            // A start that runs can get a new token, which must be in the store before the next session reads it
             return running
         },
     }
 }
 
+/**
+ * Opens a session with an `Auth` of its own and asks the server for the user of the last one. `auth.state` is `unknown`
+ * until the server answers. The app itself uses `currentSession()`: two sessions of one server that share a store must
+ * not live at the same time.
+ */
+export function openSession(options: { url: string; storage: TokenStorage }): Session {
+    const url = normalizeAddress(options.url)
+    if (url === null) throw new Error('That is not a server address.')
+    return startSession(url, options.storage, authOf(url, options.storage), () => {})
+}
+
+// One for each server, for the life of the process. Two could refresh with the same token at the same time, and the
+// server ends a session whose old token comes back too often.
+const auths = new Map<string, Auth>()
+
+function sharedAuth(url: string): Auth {
+    const auth = auths.get(url) ?? authOf(url, tokenStorage)
+    auths.set(url, auth)
+    return auth
+}
+
 let current: Session | null = null
 const listeners = new Set<() => void>()
+
+function notify(): void {
+    for (const listener of [...listeners]) listener()
+}
+
+const openShared = (url: string) =>
+    startSession(url, tokenStorage, sharedAuth(url), auth => {
+        auths.set(url, auth)
+        notify()
+    })
 
 function followAddress(): void {
     const url = getResolvedAddress()
     if (url === (current?.url ?? null)) return
     void current?.close()
-    current = url === null ? null : openSession({ url, storage: tokenStorage })
-    for (const listener of listeners) listener()
+    current = url === null ? null : openShared(url)
+    notify()
 }
 
 /** The session of the server that this app talks to. Null on native before the user chose a server. */
 export const currentSession = (): Session | null => current
 
-/** Calls `listener` when another session becomes the current one. A sign-in is a change of `session.auth`. */
+/**
+ * Calls `listener` when `currentSession()`, its `auth` or its `problem` changes. A sign-in or a sign-out in this tab is
+ * no such change: `session.auth` has its own `subscribe`.
+ */
 export function subscribeSession(listener: () => void): () => void {
     listeners.add(listener)
     return () => {
@@ -116,10 +245,28 @@ export async function signOutOf(auth: Auth): Promise<void> {
 export async function forgetServer(address: string): Promise<void> {
     const url = normalizeAddress(address)
     if (url === null) return
-    if (current?.url === url) await signOutOf(current.auth)
-    else if (pageOrigin() === null) await signOutOf(authOf(url, tokenStorage))
+    if (pageOrigin() === null || current?.url === url) await signOutOf(sharedAuth(url))
     removeServer(url)
+}
+
+// Another tab signed the user out, or signed a user in. The new `Auth` reads that in the store: after a sign-out it is
+// signed out with no request. Not `signOut()`: it would end a session that the other tab has started since then.
+function followOtherTab(key: string, value: string | null): void {
+    if (current === null || runningSignIns > 0) return
+    const { state, user } = current.auth
+    const isUserKey = key.startsWith('ferrobase.user.')
+    const isMark = key.startsWith('ferrobase.signedOut.')
+    const signsOut = (isMark && value !== null) || (isUserKey && value === null)
+    const signsIn = isUserKey && value !== null && value !== user?.id
+    if (!signsIn && !(signsOut && (state === 'signedIn' || state === 'unknown'))) return
+
+    const { url } = current
+    void current.close()
+    auths.delete(url)
+    current = openShared(url)
+    notify()
 }
 
 followAddress()
 subscribeResolvedAddress(followAddress)
+onOtherTabChange(followOtherTab)

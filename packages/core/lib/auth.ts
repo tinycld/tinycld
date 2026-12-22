@@ -1,6 +1,11 @@
 import { FerrobaseError } from '@ferrobase/client'
 import { log } from '@tinycld/core/lib/logger'
-import { currentSession, signOutOf, subscribeSession } from '@tinycld/core/lib/session'
+import {
+    currentSession,
+    type SessionProblem,
+    signOutOf,
+    subscribeSession,
+} from '@tinycld/core/lib/session'
 import { useSyncExternalStore } from 'react'
 
 export class AuthRequiredError extends Error {
@@ -26,8 +31,17 @@ export interface LoginResult {
     pending?: { token: string; purpose: 'mfa_verify' | 'mfa_enrol' }
 }
 
-type SignedInState = { user: AuthUser; isLoggedIn: true; isInitializing: false }
-type AnonymousState = { user: null; isLoggedIn: false; isInitializing: boolean }
+type SignedInState = { user: AuthUser; isLoggedIn: true; isInitializing: false; problem: null }
+type AnonymousState = {
+    user: null
+    isLoggedIn: false
+    /**
+     * The app does not know yet if a user is signed in. With the problem `unreachable` it stays true, and with
+     * `storage` it is false: the sign-in form must be open, because the stored session can be lost.
+     */
+    isInitializing: boolean
+    problem: SessionProblem | null
+}
 type AuthState = SignedInState | AnonymousState
 
 interface AuthActions {
@@ -35,12 +49,20 @@ interface AuthActions {
     logout: () => void
 }
 
+// `fetch` rejects with a `TypeError`, and Ferrobase aborts a request that takes too long
+const isNoAnswer = (error: unknown) =>
+    error instanceof TypeError || (error instanceof Error && error.name === 'AbortError')
+
 function errorText(error: unknown): string {
-    if (!(error instanceof FerrobaseError)) {
+    if (isNoAnswer(error)) {
         return 'The server did not answer. Check your connection and try again.'
     }
+    if (!(error instanceof FerrobaseError)) return 'The sign-in failed. Try again.'
     if (error.code === 'invalid_credentials') {
         return 'Failed to authenticate. Check your email and your password.'
+    }
+    if (error.code === 'storage') {
+        return 'This device could not save the sign-in. Unlock the device and try again.'
     }
     return error.message
 }
@@ -49,7 +71,7 @@ async function login(email: string, password: string): Promise<LoginResult> {
     const session = currentSession()
     if (session === null) return { error: 'Choose a server first.' }
     try {
-        const answer = await session.auth.signIn(email, password)
+        const answer = await session.signIn(email, password)
         if (!('pending' in answer)) return { error: null }
         const { token, purpose } = answer.pending
         return { error: null, pending: { token, purpose } }
@@ -67,8 +89,16 @@ function logout(): void {
     if (session) void signOutOf(session.auth)
 }
 
-const ANONYMOUS: AuthState = { user: null, isLoggedIn: false, isInitializing: false }
-const INITIALIZING: AuthState = { user: null, isLoggedIn: false, isInitializing: true }
+// One object for each case: `useSyncExternalStore` renders again for each new object
+const ANONYMOUS: AuthState = {
+    user: null,
+    isLoggedIn: false,
+    isInitializing: false,
+    problem: null,
+}
+const INITIALIZING: AuthState = { ...ANONYMOUS, isInitializing: true }
+const UNREACHABLE: AuthState = { ...INITIALIZING, problem: 'unreachable' }
+const STORAGE_FAILED: AuthState = { ...ANONYMOUS, problem: 'storage' }
 let signedIn: SignedInState | null = null
 
 function signedInState({ id, name, email, role }: AuthUser): SignedInState {
@@ -81,14 +111,18 @@ function signedInState({ id, name, email, role }: AuthUser): SignedInState {
         last.email !== email ||
         last.role !== role
     ) {
-        signedIn = { user: { id, name, email, role }, isLoggedIn: true, isInitializing: false }
+        const user = { id, name, email, role }
+        signedIn = { user, isLoggedIn: true, isInitializing: false, problem: null }
     }
     return signedIn
 }
 
 function readAuth(): AuthState {
-    const auth = currentSession()?.auth
+    const session = currentSession()
+    const auth = session?.auth
     if (auth?.state === 'signedIn' && auth.user) return signedInState(auth.user)
+    if (session?.problem === 'unreachable') return UNREACHABLE
+    if (session?.problem === 'storage') return STORAGE_FAILED
     // `unknown` also when the last user is known: the app has no offline start, so that user must not open the shell.
     // While a sign-out runs, a new sign-in would be dropped, so the form must not show yet.
     if (auth?.state === 'unknown' || auth?.state === 'signingOut') return INITIALIZING

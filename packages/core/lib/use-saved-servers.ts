@@ -22,7 +22,10 @@ export function useSavedServers() {
         servers: withActive(saved, activeOrigin),
         activeOrigin,
         switchTo: switchToServer,
-        /** Signs the user out of the server, too. */
+        /**
+         * On native it also signs the user out of the server. A web page can do that only for its own server: the
+         * session on another one stays.
+         */
         remove: forgetServer,
     }
 }

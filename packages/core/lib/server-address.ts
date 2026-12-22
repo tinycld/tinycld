@@ -1,5 +1,5 @@
 import { pageOrigin } from '@tinycld/core/lib/page-origin'
-import { normalizeAddress } from '@tinycld/core/lib/server-origin'
+import { normalizeAddress, requireAddress } from '@tinycld/core/lib/server-origin'
 import { useServersStore } from '@tinycld/core/lib/servers'
 
 /**
@@ -24,33 +24,38 @@ function productOf(body: string): unknown {
     }
 }
 
-/**
- * Resolves when a TinyCld server answers at `address`, and rejects with a text for the user when not. A host that
- * answers each path with a page is alive but is no server, so the answer itself must name the product.
- */
-export async function probeServer(address: string, timeoutMs = 5000): Promise<void> {
-    const origin = normalizeAddress(address)
-    if (origin === null) throw new Error('That is not a server address.')
+async function ask(url: string, timeoutMs: number) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
         // Not `serverFetch`, which sends the token of the current session to the current server
-        const response = await fetch(`${origin}/api/core/public-config`, {
-            credentials: 'omit',
-            signal: controller.signal,
-        })
-        const body = await response.text()
-        if (response.status >= 500) throw new Error(`Server returned HTTP ${response.status}`)
-        if (!response.ok || productOf(body) !== 'tinycld') throw notTinyCld()
-        // A sign-in does not survive a redirect, and its password would go to the first address
-        const answered = normalizeAddress(response.url)
-        if (answered !== null && answered !== origin) {
-            throw new Error(`That address leads to ${answered}. Enter that address.`)
-        }
-    } catch (error) {
-        if (controller.signal.aborted) throw new Error('The server did not answer in time.')
-        throw error
+        const response = await fetch(url, { credentials: 'omit', signal: controller.signal })
+        return { response, body: await response.text() }
+    } catch {
+        throw new Error(
+            controller.signal.aborted
+                ? 'The server did not answer in time.'
+                : 'No server answered at that address. Check the address and your connection.'
+        )
     } finally {
         clearTimeout(timer)
+    }
+}
+
+/**
+ * Resolves when a TinyCld server answers at `address`, and rejects with a text for the user when not. A host that
+ * answers each path with a page is alive but is no server, so the answer itself must name the product.
+ *
+ * Only for native: the policy of a web page refuses each request to another server.
+ */
+export async function probeServer(address: string, timeoutMs = 5000): Promise<void> {
+    const origin = requireAddress(address)
+    const { response, body } = await ask(`${origin}/api/core/public-config`, timeoutMs)
+    if (response.status >= 500) throw new Error(`Server returned HTTP ${response.status}`)
+    if (!response.ok || productOf(body) !== 'tinycld') throw notTinyCld()
+    // A sign-in does not survive a redirect, and its password would go to the first address
+    const answered = normalizeAddress(response.url)
+    if (answered !== null && answered !== origin) {
+        throw new Error(`That address leads to ${answered}. Enter that address.`)
     }
 }

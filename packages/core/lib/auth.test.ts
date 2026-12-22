@@ -1,11 +1,14 @@
+import { createHash } from 'node:crypto'
+import { createServer } from 'node:http'
+import type { AddressInfo, Socket } from 'node:net'
 import { type AuthUser, type LoginResult, useAuth } from '@tinycld/core/lib/auth'
 import { setActiveServer } from '@tinycld/core/lib/servers'
-import { currentSession } from '@tinycld/core/lib/session'
+import { currentSession, type SessionProblem } from '@tinycld/core/lib/session'
 import { tokenStorage } from '@tinycld/core/lib/token-storage'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
-import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
 const EMAIL = 'user@tinycld.org'
 const PASSWORD = 'TestUser1234!'
@@ -22,6 +25,7 @@ interface Seen {
     user: AuthUser | null
     isLoggedIn: boolean
     isInitializing: boolean
+    problem: SessionProblem | null
     login: (email: string, password: string) => Promise<LoginResult>
     logout: () => void
 }
@@ -62,10 +66,6 @@ test('the hook throws when nobody is signed in, unless the caller also works wit
 
 test('a sign-in gives the user, and a sign-out takes it away', async () => {
     setActiveServer(server.url)
-    expect(anyone().isInitializing).toBe(true)
-    await currentSession()?.auth.start()
-    expect(anyone().isInitializing).toBe(false)
-
     expect(await anyone().login(EMAIL, PASSWORD)).toEqual({ error: null })
     const signedIn = user()
     expect(signedIn).toMatchObject({ isLoggedIn: true, isInitializing: false })
@@ -83,28 +83,56 @@ test('a sign-in gives the user, and a sign-out takes it away', async () => {
     expect(user).toThrow('Authentication required')
 })
 
-test('the last user does not open the app before the server answers', async () => {
-    setActiveServer(server.url)
-    await anyone().login(EMAIL, PASSWORD)
-    setActiveServer(null)
-    setActiveServer(server.url)
-    const auth = currentSession()?.auth
-    // The first change is the id of the last user, from the store. The answer of the server comes after it.
-    const atFirstChange = await new Promise(resolve => {
-        const stop = auth?.subscribe(() => {
-            stop?.()
-            resolve({ ...anyone(), lastUserId: auth.lastUserId, state: auth.state })
-        })
+test('the last user does not open the app before the server answers, and the app tells that it waits', async () => {
+    const waiting: Socket[] = []
+    const silent = createServer(request => waiting.push(request.socket))
+    await new Promise<void>(resolve => silent.listen(0, '127.0.0.1', resolve))
+    onTestFinished(() => {
+        setActiveServer(null)
+        silent.closeAllConnections()
+        silent.close()
     })
-    expect(atFirstChange).toMatchObject({
-        lastUserId: expect.any(String),
-        state: 'unknown',
-        user: null,
-        isLoggedIn: false,
-        isInitializing: true,
+    const url = `http://127.0.0.1:${(silent.address() as AddressInfo).port}`
+    const hash = createHash('sha256').update(url).digest('hex').slice(0, 16)
+    localStorage.setItem(`ferrobase.user.${hash}`, 'the-last-user')
+
+    setActiveServer(url)
+    await vi.waitFor(() => expect(waiting).toHaveLength(1))
+    expect(currentSession()?.auth.lastUserId).toBe('the-last-user')
+    const starting = { user: null, isLoggedIn: false, isInitializing: true }
+    expect(anyone()).toMatchObject({ ...starting, problem: null })
+
+    // Ferrobase sends a request that lost its answer one time more
+    waiting[0]?.destroy()
+    await vi.waitFor(() => expect(waiting).toHaveLength(2))
+    waiting[1]?.destroy()
+    await vi.waitFor(() => expect(anyone().problem).toBe('unreachable'))
+    expect(anyone()).toMatchObject(starting)
+})
+
+test('a key store that fails leaves the sign-in form open, and a sign-in tells the reason', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => {
+        vi.restoreAllMocks()
+        setActiveServer(null)
     })
-    await auth?.start()
-    expect(user().user?.email).toBe(EMAIL)
+    const locked = async () => {
+        throw new Error('the device is locked')
+    }
+    vi.spyOn(tokenStorage, 'get').mockImplementation(locked)
+    const write = vi.spyOn(tokenStorage, 'set').mockImplementation(locked)
+    // Another name of the same server, so that it has no `Auth` yet
+    const url = server.url.replace('127.0.0.1', 'localhost')
+    setActiveServer(url)
+    await vi.waitFor(() => expect(anyone().problem).toBe('storage'))
+    expect(anyone()).toMatchObject({ user: null, isLoggedIn: false, isInitializing: false })
+
+    const { error } = await anyone().login(EMAIL, PASSWORD)
+    expect(error).toContain('This device could not save the sign-in')
+    write.mockRestore()
+    expect(await anyone().login(EMAIL, PASSWORD)).toEqual({ error: null })
+    expect(anyone()).toMatchObject({ isLoggedIn: true, problem: null })
 })
 
 test('a wrong password and a server that is gone give a text and no user', async () => {

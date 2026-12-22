@@ -26,14 +26,6 @@
             ],
             "firstRole": "owner",
             "apiTokenPrefix": "tc_pat"
-        },
-        "http": {
-            "csp": {
-                "connect-src": [
-                    "https:",
-                    "http:"
-                ]
-            }
         }
     },
     "dependencies": {
