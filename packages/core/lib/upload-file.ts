@@ -92,7 +92,7 @@ async function whileOpen<T>(
     } catch (error) {
         if (db.isClosed) throw sessionEnded(error)
         // Each step of `work` ends in its own way at an abort
-        if (signal?.aborted) throw abortErrorOf(signal)
+        if (signal?.aborted) throw signal.reason
         throw error
     } finally {
         signal?.removeEventListener('abort', cut)
@@ -187,10 +187,6 @@ function progressOf({ size }: UploadFile, onProgress: UploadProgress | undefined
     }
     return { report, end }
 }
-
-// React Native gives no reason to a signal
-const abortErrorOf = ({ reason }: AbortSignal): unknown =>
-    reason ?? Object.assign(new Error('The upload was cancelled'), { name: 'AbortError' })
 
 const MAX_NAME_BYTES = 255
 const MAX_EXTENSION = 16
