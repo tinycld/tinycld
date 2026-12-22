@@ -101,23 +101,31 @@ function cutAtChange({ auth, userId }: RequestUser, signal?: AbortSignal | null)
     return { signal: controller.signal, isCut: () => isCut, stop, release }
 }
 
-async function send(user: RequestUser, path: string, init?: RequestInit): Promise<Response> {
+async function send(
+    user: RequestUser,
+    path: string,
+    { isRepeatOfFailure, ...init }: SentRequest
+): Promise<Response> {
     const { auth } = user
+    const recordFailure = (error: unknown) => {
+        if (!isRepeatOfFailure) recordServerResult(error, init.signal)
+    }
     // A renewal of the token can give another user: the browser has one cookie for all tabs. The first one is before the
     // check. `auth.fetch` can renew again by itself: after a 401 `token_expired`, and when the new token is already old
     // because the clock of the device is ahead. It does not send with the token of another user: it rejects. The cut also
     // ends a request that is on the wire at a sign-out or at a change of the user, which `auth.fetch` does not.
-    const cut = cutAtChange(user, init?.signal)
+    const cut = cutAtChange(user, init.signal)
     try {
         await auth.accessToken()
         checkUser(user)
         const response = await auth.fetch(path, { ...init, signal: cut.signal })
         // The answer can be there before the abort takes effect, and the abort then destroyed its body
         if (cut.isCut()) throw otherUser()
-        const isUnreached = isUnreachedStatus(response.status)
-        recordServerResult(
-            isUnreached ? new FerrobaseError('offline', 'A proxy did not reach the server') : null
-        )
+        if (isUnreachedStatus(response.status)) {
+            recordFailure(new FerrobaseError('offline', 'A proxy did not reach the server'))
+        } else {
+            recordServerResult(null)
+        }
         return response
     } catch (error) {
         cut.release()
@@ -129,9 +137,9 @@ async function send(user: RequestUser, path: string, init?: RequestInit): Promis
             checkUser(user)
             throw otherUser()
         }
-        recordServerResult(error, init?.signal)
+        recordFailure(error)
         // An error of Ferrobase has its own code, and an abort is the choice of the caller
-        if (error instanceof FerrobaseError || init?.signal?.aborted) throw error
+        if (error instanceof FerrobaseError || init.signal?.aborted) throw error
         throw new ServerUnreachableError(error)
     } finally {
         cut.stop()
@@ -143,7 +151,14 @@ export interface ServerRequest extends RequestInit {
     repeatable?: boolean
     /** For a body that is a blob. It works on web only (G20). */
     onUploadProgress?: UploadProgress
+    /**
+     * For a request that only asks again after one that failed. A second failure is then the same one, and must not make
+     * the server count as down. An answer does count.
+     */
+    isRepeatOfFailure?: boolean
 }
+
+type SentRequest = Omit<ServerRequest, 'repeatable'>
 
 function canRepeat({ method = 'GET', body }: RequestInit, repeatable: boolean): boolean {
     // A stream can be read only one time. React Native has no global `ReadableStream` to compare with.

@@ -25,35 +25,57 @@ export const uploadFileFromLocalUri = async (
     type: string
 ): Promise<UploadFile> => uploadFileFromUri(uri, name, type)
 
-// `fetch` copies the file into the Java heap. Android ends the app when that is full, and no `catch` sees it. With a heap of
-// 192 MB, two uploads of 50 MB at the same time went out, and two of 80 MB ended the app. It goes away with G20.
-const MAX_ANDROID_MB = 50
+// The `fetch` of native cannot send a file from the disk, so the full file goes into memory. The system ends an app that
+// takes too much of it, and no `catch` sees that. These three limits go away with G20.
+
+/** Each upload holds its file in memory, and the memory is the one of the device. */
+export const MAX_PARALLEL_UPLOADS = 1
 
 /**
- * The body of the request. The `fetch` of native cannot send a file from the disk (G20), so the full file goes into
- * memory. Each try reads it again, so that a wait between two tries holds no memory.
+ * `fetch` copies the file into the Java heap. With a heap of 192 MB, two uploads of 50 MB at the same time went out, and
+ * two of 80 MB ended the app.
  */
-export async function uploadBody(file: UploadFile): Promise<BodyInit> {
-    if (Platform.OS === 'android' && file.size > MAX_ANDROID_MB * 1024 * 1024) {
-        const text = `This file is too large for this device. The limit is ${MAX_ANDROID_MB} MB.`
-        throw new FerrobaseError('too_large', text)
-    }
-    return 'uri' in file ? readFile(file) : file
+const MAX_ANDROID_MB = 50
+
+/** No larger file was measured: with 201 MB, on a simulator, the app used almost 1 GB. No real phone was tested. */
+const MAX_IOS_MB = 200
+
+/** Refuses a file that the device cannot send, before anything reads it. */
+export function checkUploadSize(file: UploadFile): void {
+    const limit = Platform.OS === 'android' ? MAX_ANDROID_MB : MAX_IOS_MB
+    if (file.size <= limit * 1024 * 1024) return
+    const text = `This file is too large for this device. The limit is ${limit} MB.`
+    throw new FerrobaseError('too_large', text)
+}
+
+/**
+ * The body of the request: the full file. Each try of an upload reads it again, so the wait after a 429 holds no memory.
+ * The wait for a server that is read-only does hold it, because `serverFetchOf` sends the same body again.
+ */
+export async function uploadBody(file: UploadFile, signal: AbortSignal): Promise<BodyInit> {
+    return 'uri' in file ? readFile(file, signal) : file
 }
 
 const CHUNK_BYTES = 1024 * 1024
 
 /** Not `File.bytes()`: on Android it keeps two copies of the full file in the Java heap. */
-async function readFile({ uri, size }: LocalFile): Promise<Uint8Array<ArrayBuffer>> {
+async function readFile(
+    { uri, size }: LocalFile,
+    signal: AbortSignal
+): Promise<Uint8Array<ArrayBuffer>> {
     const bytes = new Uint8Array(size)
     const handle = new One.FileSystem.File(uri).open(One.FileSystem.FileMode.ReadOnly)
     try {
         for (let offset = 0; offset < size; ) {
             const chunk = await handle.readBytes(Math.min(CHUNK_BYTES, size - offset))
+            // The next upload waits until this one ends
+            if (signal.aborted) throw new Error('The upload was cancelled')
             if (chunk.length === 0) throw new Error('The file is shorter than before')
             bytes.set(chunk, offset)
             offset += chunk.length
         }
+        const rest = await handle.readBytes(1)
+        if (rest.length > 0) throw new Error('The file is longer than before')
     } finally {
         handle.close()
     }

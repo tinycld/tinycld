@@ -9,7 +9,8 @@ import {
     wait,
 } from '@tinycld/core/lib/server-fetch'
 import type { UploadedFile, UploadFile, UploadProgress } from '@tinycld/core/lib/upload-file-types'
-import { uploadBody } from '@tinycld/core/lib/upload-source'
+import { checkUploadSize, MAX_PARALLEL_UPLOADS, uploadBody } from '@tinycld/core/lib/upload-source'
+import { createWorkQueue } from '@tinycld/core/lib/work-queue'
 
 export type { UploadedFile, UploadFile, UploadProgress } from '@tinycld/core/lib/upload-file-types'
 export {
@@ -24,8 +25,20 @@ export interface UploadOptions {
      * last call (G20).
      */
     onProgress?: UploadProgress
-    /** An abort ends the upload, and it rejects with an `AbortError`. */
+    /**
+     * An abort ends the upload, also while it waits. It rejects with the reason of the signal, which is an `AbortError`
+     * when the caller gave none: a mutation shows nothing for it.
+     */
     signal?: AbortSignal
+}
+
+export interface FileUrl {
+    url: string
+    /**
+     * The time in ms at which the server stops to give the file for this URL. Null for a file in a field that is
+     * `public`: its URL has no end, and works for everyone who has it.
+     */
+    expiresAt: number | null
 }
 
 /** The files of one signed-in user. After a change of the user each call rejects with the code `other_user`. */
@@ -37,17 +50,18 @@ export interface Files {
      * `too_many_uploads`, `file_unreadable` and the other codes of the server. With no answer of the server it rejects
      * with a `ServerUnreachableError`.
      *
-     * On native the full file is in memory until G20, so send more than one file one after the other. Android refuses a
-     * file over 50 MB with `too_large`.
+     * The caller can start many at once: the app sends 4 at a time on web and 1 on native, and the others wait. On
+     * native the full file is in memory until G20, so a file over 50 MB on Android and over 200 MB on iOS gives
+     * `too_large` at once. On web only the server has a limit.
      */
     uploadFile(file: UploadFile, options?: UploadOptions): Promise<UploadedFile>
     /**
-     * A URL that gives the file with no sign-in, for an image or a download. It works for a limited time, one hour if the
-     * server has no other setting, and each call gives another URL. A person who has it can read the file, also after a
-     * sign-out: never put it in the log, in a store that stays on the device, or in a record. It rejects with
-     * `not_found` when the user may not read the file.
+     * A URL that gives the file with no sign-in, for an image or a download. It works until `expiresAt`, one hour if the
+     * server has no other setting, so a cache must not keep it longer. Each call gives another URL. A person who has it
+     * can read the file, also after a sign-out: never put it in the log, in a store that stays on the device, or in a
+     * record. It rejects with `not_found` when the user may not read the file.
      */
-    fileUrl(id: string): Promise<string>
+    fileUrl(id: string): Promise<FileUrl>
 }
 
 /** For code that is not a component. A component uses `useFiles()`. */
@@ -68,24 +82,33 @@ async function whileOpen<T>(
 ): Promise<T> {
     if (db.isClosed) throw sessionEnded()
     const controller = new AbortController()
-    const cancel = () => controller.abort(signal?.reason)
-    const close = () => controller.abort()
-    if (signal?.aborted) cancel()
-    signal?.addEventListener('abort', cancel)
-    db.closed.addEventListener('abort', close)
+    const cut = () => controller.abort()
+    if (signal?.aborted) cut()
+    signal?.addEventListener('abort', cut)
+    db.closed.addEventListener('abort', cut)
     try {
         const result = await work(controller.signal)
         if (!db.isClosed) return result
     } catch (error) {
-        if (!db.isClosed) throw error
-        throw sessionEnded(error)
+        if (db.isClosed) throw sessionEnded(error)
+        // Each step of `work` ends in its own way at an abort
+        if (signal?.aborted) throw abortErrorOf(signal)
+        throw error
     } finally {
-        signal?.removeEventListener('abort', cancel)
-        db.closed.removeEventListener('abort', close)
+        signal?.removeEventListener('abort', cut)
+        db.closed.removeEventListener('abort', cut)
     }
     throw sessionEnded()
 }
 
+/**
+ * One for the app, not one for each `Db`: the memory is the one of the device, and the uploads of the user before still
+ * end when the next one signs in. They cannot hold a place for long, because the close of their `Db` cuts them.
+ */
+const inTurn = createWorkQueue(MAX_PARALLEL_UPLOADS)
+
+// Between two tries is a wait. Each one is up to 4 requests when the server is read-only, and each of these can go out
+// again with a new token: 40 at most.
 const MAX_TRIES = 5
 
 async function upload(
@@ -94,21 +117,24 @@ async function upload(
     progress: ReturnType<typeof progressOf>,
     signal: AbortSignal
 ): Promise<UploadedFile> {
+    checkUploadSize(file)
     const headers = {
         'Content-Type': file.type || 'application/octet-stream',
         'X-File-Name': encodeURIComponent(fittingName(file.name)),
     }
-    for (let tries = 1; ; tries++) {
-        if (signal.aborted) throw abortErrorOf(signal)
-        const response = await sendUpload(db, {
+    const readAndSend = async () =>
+        sendUpload(db, {
             method: 'POST',
             headers,
-            body: await readable(file),
+            body: await readable(file, signal),
             signal,
             // A refused upload leaves no file, and `UploadFile` is never a stream
             repeatable: true,
             onUploadProgress: progress.report,
         })
+    for (let tries = 1; ; tries++) {
+        // The wait after a refusal is outside: it needs no memory, so another file can go
+        const response = await inTurn(signal, readAndSend)
         if (response.ok) {
             const uploaded = uploadedFileOf(await response.json())
             progress.end()
@@ -131,19 +157,18 @@ async function sendUpload(db: Db, request: ServerRequest): Promise<Response> {
     } catch (error) {
         if (!(error instanceof ServerUnreachableError)) throw error
         const { signal } = request
-        const probe = await db.fetch('/api/auth/me', { signal }).catch(() => null)
+        const probe = await db
+            .fetch('/api/auth/me', { signal, isRepeatOfFailure: true })
+            .catch(() => null)
         if (probe === null || isUnreachedStatus(probe.status)) throw error
-        const text = 'The upload stopped before its end. The file can be too large for the server.'
-        throw Object.assign(new FerrobaseError('upload_cut', text), { cause: error })
+        throw Object.assign(new FerrobaseError('upload_cut', TEXTS.upload_cut), { cause: error })
     }
 }
 
-async function readable(file: UploadFile): Promise<BodyInit> {
+async function readable(file: UploadFile, signal: AbortSignal): Promise<BodyInit> {
     try {
-        return await uploadBody(file)
-    } catch (error) {
-        // The device can have a limit of its own
-        if (error instanceof FerrobaseError) throw error
+        return await uploadBody(file, signal)
+    } catch {
         // With no cause: its text can have the path of the file
         throw new FerrobaseError('file_unreadable', 'This file cannot be read. Select it again.')
     }
@@ -187,7 +212,9 @@ function fittingName(name: string): string {
     const hasExtension = dot > 0 && characters.length - dot <= MAX_EXTENSION
     const extension = hasExtension ? characters.splice(dot).join('') : ''
     while (byteLength(characters.join('') + extension) > MAX_NAME_BYTES) characters.pop()
-    return characters.join('') + extension || 'file'
+    const fitting = characters.join('') + extension
+    // The two names with dots are directories
+    return ['', '.', '..'].includes(fitting) ? 'file' : fitting
 }
 
 function uploadedFileOf(answer: unknown): UploadedFile {
@@ -198,15 +225,17 @@ function uploadedFileOf(answer: unknown): UploadedFile {
             return { id, size, type, name }
         }
     }
-    throw new FerrobaseError('server_error', 'The server gave no usable answer.')
+    throw noUsableAnswer()
 }
+
+const noUsableAnswer = () => new FerrobaseError('server_error', 'The server gave no usable answer.')
 
 // The texts of the server for these are for a developer
 const TEXTS: Record<string, string> = {
     no_space: 'The server has no space left for this file.',
     too_many_uploads: 'Too many uploads run at this time. Try again later.',
     upload_idle: 'The upload stopped before its end. Try again.',
-    upload_cut: 'The upload stopped before its end. Try again.',
+    upload_cut: 'The upload stopped before its end. Try again, or select a smaller file.',
 }
 
 function tooLargeText(limit: unknown): string {
@@ -229,7 +258,7 @@ async function refusalOf(response: Response): Promise<Error> {
     return new FerrobaseError(code, TEXTS[code] ?? message)
 }
 
-async function signedUrl(db: Db, id: string, signal: AbortSignal): Promise<string> {
+async function signedUrl(db: Db, id: string, signal: AbortSignal): Promise<FileUrl> {
     const response = await db.fetch('/api/files/sign', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -243,9 +272,16 @@ async function signedUrl(db: Db, id: string, signal: AbortSignal): Promise<strin
     if (typeof url !== 'string') {
         throw new FerrobaseError('not_found', 'This file is not available.')
     }
-    // The server writes its public address. This device can have reached it at another one, and the signature is only for
-    // the file and the time.
-    return db.url + url.slice(url.indexOf('/api/files/'))
+    // The answer has one `expiresAt` for all its URLs. The URL of a public file has no signature, and it does not end.
+    const hasEnd = /[?&]exp=/.test(url)
+    const end = isRecord(answer) ? answer.expiresAt : undefined
+    if (hasEnd && typeof end !== 'number') throw noUsableAnswer()
+    return {
+        // The server writes its public address. This device can have reached it at another one, and the signature is only
+        // for the file and the time.
+        url: db.url + url.slice(url.indexOf('/api/files/')),
+        expiresAt: hasEnd && typeof end === 'number' ? end : null,
+    }
 }
 
 /**

@@ -1,9 +1,8 @@
-import { globSync, mkdtempSync, openAsBlob, rmSync, writeFileSync } from 'node:fs'
+import { openAsBlob, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { text } from 'node:stream/consumers'
+import { createAuth, memoryStorage } from '@ferrobase/client/auth'
 import { currentDb } from '@tinycld/core/lib/data'
 import { ServerUnreachableError } from '@tinycld/core/lib/server-fetch'
 import { setActiveServer } from '@tinycld/core/lib/servers'
@@ -12,38 +11,45 @@ import {
     resetServerReachable,
     useConnectivityStore,
 } from '@tinycld/core/lib/stores/connectivity-store'
+import { tokenStorage } from '@tinycld/core/lib/token-storage'
 import { type Files, filesOf, throttleProgress } from '@tinycld/core/lib/upload-file'
 import {
     uploadFileFromLocalUri,
     uploadFileFromUri,
     uploadFileUri,
 } from '@tinycld/core/lib/upload-source'
+import { type FileServer, startFileServer } from '@tinycld/core/server/test-files'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import {
+    afterAll,
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    onTestFinished,
+    test,
+    vi,
+} from 'vitest'
 
 const OWNER = 'user@tinycld.org'
 const MEMBER = 'collaborator@tinycld.org'
 const PASSWORD = 'TestUser1234!'
 const MIB = 1024 * 1024
 
+let fileServer: FileServer
 let server: TestServer
 let second: TestServer
-// The servers make their data directories here, so a test can read which files a server holds
-let temp: string
 
 beforeAll(async () => {
-    temp = mkdtempSync(join(tmpdir(), 'tinycld-upload-'))
-    vi.stubEnv('TMPDIR', temp)
-    server = await startCoreServer()
-    // Before the second start, so that the one database in `temp` is the one of `server`
-    vi.unstubAllEnvs()
+    fileServer = await startFileServer()
+    server = fileServer.server
     second = await startCoreServer()
 })
 
 afterAll(async () => {
     setActiveServer(null)
-    await Promise.all([server?.stop(), second?.stop()])
-    rmSync(temp, { recursive: true, force: true })
+    await Promise.all([fileServer?.stop(), second?.stop()])
 })
 
 beforeEach(async () => {
@@ -66,18 +72,6 @@ function files(): Files {
 
 const textFile = (content = 'hello', name = 'note.txt') =>
     new File([content], name, { type: 'text/plain' })
-
-/** The names of the files that the server holds for a user, from its database: no route lists them. */
-function namesOwnedBy(userId: string | undefined): string[] {
-    const [path] = globSync(join(temp, '*/db/data.sqlite'))
-    const database = new DatabaseSync(path, { readOnly: true })
-    try {
-        const rows = database.prepare('SELECT name FROM _files WHERE owner = ?').all(userId ?? '')
-        return rows.map(({ name }) => String(name))
-    } finally {
-        database.close()
-    }
-}
 
 const isUpload = (input: unknown) => String(input).endsWith('/api/files')
 
@@ -167,6 +161,38 @@ function declareUploads() {
     })
 }
 
+/** A network that lets no sync connection open. */
+class SilentSocket extends EventTarget {
+    readonly readyState = 0
+    send() {}
+    close() {}
+}
+
+/** Node has no `XMLHttpRequest`, which an upload with progress uses. This one sends with the `fetch` of the test. */
+class RequestOverFetch extends EventTarget {
+    readonly upload = new EventTarget()
+    readonly headers: Record<string, string> = {}
+    status = 0
+    responseText = ''
+    private url = ''
+    open(_method: string, url: string) {
+        this.url = url
+    }
+    setRequestHeader(name: string, value: string) {
+        this.headers[name] = value
+    }
+    getAllResponseHeaders() {
+        return ''
+    }
+    async send(body: Blob) {
+        const answer = await fetch(this.url, { method: 'POST', headers: this.headers, body })
+        this.status = answer.status
+        this.responseText = await answer.text()
+        this.dispatchEvent(new Event('load'))
+        this.dispatchEvent(new Event('loadend'))
+    }
+}
+
 const refusal = (status: number, code: string, headers = {}) =>
     Response.json({ error: { code, message: `the server said ${code}` } }, { status, headers })
 const stored = () => Response.json({ id: 'f1', size: 5, type: 'text/plain', name: 'note.txt' })
@@ -174,22 +200,40 @@ const stored = () => Response.json({ id: 'f1', size: 5, type: 'text/plain', name
 test('it stores a file, and gives a URL that shows it with no sign-in', async () => {
     const file = await files().uploadFile(textFile('hello', 'año 1.txt'))
     expect(file).toMatchObject({ name: 'año 1.txt', size: 5, type: 'text/plain' })
-    const url = await files().fileUrl(file.id)
+    const { url, expiresAt } = await files().fileUrl(file.id)
     expect(url.startsWith(`${server.url}/api/files/${file.id}?`)).toBe(true)
     expect(await (await fetch(url)).text()).toBe('hello')
+    // The same end as in the signature: one hour
+    expect(expiresAt).toBe(Number(new URL(url).searchParams.get('exp')))
+    expect(Math.abs((expiresAt ?? 0) - Date.now() - 60 * 60 * 1000)).toBeLessThan(60_000)
+})
+
+// `expiresAt` of the answer is for all its URLs, also for one that has no end
+test('the URL of a public file has no end', async () => {
+    const real = globalThis.fetch
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        if (!String(input).endsWith('/sign')) return real(input, init)
+        const urls = { f1: 'https://files.example.com/api/files/f1' }
+        return Response.json({ urls, expiresAt: Date.now() + 1000 })
+    })
+    expect(await files().fileUrl('f1')).toEqual({
+        url: `${server.url}/api/files/f1`,
+        expiresAt: null,
+    })
 })
 
 test('a file with no bytes is a file', async () => {
     const file = await files().uploadFile(textFile('', 'empty.txt'))
     expect(file.size).toBe(0)
-    expect(await (await fetch(await files().fileUrl(file.id))).text()).toBe('')
+    const { url } = await files().fileUrl(file.id)
+    expect(await (await fetch(url)).text()).toBe('')
 })
 
 test('it changes a name that is no name of a file', async () => {
     const nameOf = async (name: string) => (await files().uploadFile(textFile('x', name))).name
     expect(await nameOf('../a\\b/c.txt')).toBe('.._a_b_c.txt')
     expect(await nameOf('a\r\nb\u007f.txt')).toBe('a__b_.txt')
-    expect(await nameOf('')).toBe('file')
+    for (const name of ['', '.', '..']) expect(await nameOf(name)).toBe('file')
     // `File` itself repairs a half of a surrogate pair, but a blob with a name does not
     const half = Object.assign(new Blob(['x']), { name: 'a\ud800.txt' })
     expect((await files().uploadFile(half)).name).toBe('a_.txt')
@@ -215,23 +259,38 @@ test('an upload that ends while the server still answers is no loss of the serve
         return real(input, init)
     })
     for (let turn = 0; turn < 2; turn++) {
-        await expect(files().uploadFile(textFile())).rejects.toMatchObject({ code: 'upload_cut' })
+        await expect(files().uploadFile(textFile())).rejects.toMatchObject({
+            code: 'upload_cut',
+            message: 'The upload stopped before its end. Try again, or select a smaller file.',
+        })
     }
     expect(useConnectivityStore.getState().isServerReachable).toBe(true)
 })
 
 test('it tells a file that cannot be read from a server that cannot be reached', async () => {
-    const path = join(temp, 'gone.txt')
+    const path = join(fileServer.directory, 'gone.txt')
     writeFileSync(path, 'text')
     const gone = Object.assign(await openAsBlob(path), { name: 'gone.txt' })
     rmSync(path)
     await expect(files().uploadFile(gone)).rejects.toMatchObject({ code: 'file_unreadable' })
 
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
-    const upload = files().uploadFile(textFile())
-    await expect(upload).rejects.toBeInstanceOf(ServerUnreachableError)
-    await expect(files().uploadFile(textFile())).rejects.toBeInstanceOf(ServerUnreachableError)
-    expect(useConnectivityStore.getState().isServerReachable).toBe(false)
+    const isReachable = () => useConnectivityStore.getState().isServerReachable
+    const lost = [
+        () => Promise.reject(new TypeError('Failed to fetch')),
+        async () => new Response('<html>', { status: 502 }),
+    ]
+    for (const answer of lost) {
+        resetServerReachable()
+        const sent = vi.spyOn(globalThis, 'fetch').mockImplementation(answer)
+        // One lost upload is one failure, and the check after it is none
+        const first = files().uploadFile(textFile())
+        await expect(first).rejects.toBeInstanceOf(ServerUnreachableError)
+        expect(isReachable()).toBe(true)
+        const next = files().uploadFile(textFile())
+        await expect(next).rejects.toBeInstanceOf(ServerUnreachableError)
+        expect(isReachable()).toBe(false)
+        sent.mockRestore()
+    }
 })
 
 test('each refusal has its code and a text for the user', async () => {
@@ -283,9 +342,21 @@ describe('cancel', () => {
         expect(useConnectivityStore.getState().isServerReachable).toBe(true)
         vi.restoreAllMocks()
         await files().uploadFile(textFile('x', 'after-cancel.txt'))
-        const names = namesOwnedBy(currentDb()?.userId)
+        const names = fileServer.namesOwnedBy(currentDb()?.userId)
         expect(names).toContain('after-cancel.txt')
         expect(names).not.toContain('cancelled.txt')
+    })
+
+    test('a cancel while it asks if the server is there is a cancel', async () => {
+        const controller = new AbortController()
+        const upload = files().uploadFile(textFile(), { signal: controller.signal })
+        const refused = expect(upload).rejects.toMatchObject({ name: 'AbortError' })
+        const sent = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+            if (!isUpload(input)) controller.abort()
+            throw new TypeError('Failed to fetch')
+        })
+        await refused
+        expect(sent).toHaveBeenCalledTimes(2)
     })
 
     test('an upload leaves nothing on the signal of the caller', async () => {
@@ -298,16 +369,47 @@ describe('cancel', () => {
     })
 })
 
+// The server takes 8 of one user, who can have more than one tab
+test('at most 4 uploads run at the same time', async () => {
+    const real = globalThis.fetch
+    const { promise: finished, resolve: finish } = Promise.withResolvers<void>()
+    let running = 0
+    const counts: number[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        if (!isUpload(input)) return real(input, init)
+        running += 1
+        counts.push(running)
+        await finished
+        const response = await real(input, init)
+        running -= 1
+        return response
+    })
+    const names = Array.from({ length: 10 }, (_, index) => `many-${index}.txt`)
+    const uploads = Promise.all(names.map(name => files().uploadFile(textFile('x', name))))
+    await vi.waitFor(() => expect(counts).toHaveLength(4))
+    // Time for a fifth one, if nothing held it
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(counts).toHaveLength(4)
+    finish()
+    expect((await uploads).map(({ name }) => name)).toEqual(names)
+    expect(Math.max(...counts)).toBe(4)
+})
+
 describe('while the user has too many uploads', () => {
     test('it waits, and then sends the file again', async () => {
         const giveBack = await takeSlots()
-        const sent = vi.spyOn(globalThis, 'fetch')
-        const uploads = () => sent.mock.calls.filter(([url]) => isUpload(url))
+        const real = globalThis.fetch
+        const statuses: number[] = []
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+            const response = await real(input, init)
+            if (isUpload(input)) statuses.push(response.status)
+            return response
+        })
         const upload = files().uploadFile(textFile('again', 'again.txt'))
-        await vi.waitFor(() => expect(uploads()).toHaveLength(1))
+        await vi.waitFor(() => expect(statuses).toEqual([429]))
         await giveBack()
         expect(await upload).toMatchObject({ name: 'again.txt', size: 5 })
-        expect(uploads().length).toBeGreaterThan(1)
+        expect(statuses.at(-1)).toBe(200)
     })
 
     test('it ends the wait at once when the caller cancels', async () => {
@@ -360,8 +462,55 @@ describe('the user of an upload', () => {
         expect(memberId).not.toBe(ownerId)
         vi.restoreAllMocks()
         await files().uploadFile(textFile('x', 'own.txt'))
-        expect(namesOwnedBy(memberId)).toEqual(['own.txt'])
-        expect(namesOwnedBy(ownerId)).not.toContain('secret.txt')
+        expect(fileServer.namesOwnedBy(memberId)).toEqual(['own.txt'])
+        expect(fileServer.namesOwnedBy(ownerId)).not.toContain('secret.txt')
+    })
+
+    // The refresh token of the browser is one cookie for all tabs, so another tab can change its user
+    test.each([
+        { when: 'before the upload', sends: 0, onProgress: undefined },
+        { when: 'before the upload, with progress', sends: 0, onProgress: () => {} },
+        { when: 'after a 401', sends: 1, onProgress: undefined },
+        { when: 'after a 401, with progress', sends: 1, onProgress: () => {} },
+    ])('a token renewal that gives another user ends it, $when', async params => {
+        // An open sync connection renews the token for its own user, without the cookie. The first `Db` has one.
+        await currentSession()?.auth.signOut()
+        vi.stubGlobal('WebSocket', SilentSocket)
+        onTestFinished(() => {
+            vi.unstubAllGlobals()
+        })
+        await currentSession()?.signIn(OWNER, PASSWORD)
+        const ownerId = currentDb()?.userId
+        const { uploadFile } = files()
+        const otherTab = createAuth({
+            url: server.url,
+            storage: tokenStorage,
+            plainStorage: memoryStorage(),
+        })
+        await otherTab.signIn(MEMBER, PASSWORD)
+        const memberId = otherTab.user?.id
+        const real = globalThis.fetch
+        let uploads = 0
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+            if (!isUpload(input)) return real(input, init)
+            uploads += 1
+            // A second one goes to the server, which would store it
+            return uploads === 1 ? refusal(401, 'token_expired') : real(input, init)
+        })
+        vi.stubGlobal('XMLHttpRequest', RequestOverFetch)
+        // The token in memory is old by then
+        if (params.sends === 0) {
+            vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * 60 * 1000)
+        }
+        const file = textFile('of the owner', 'renewed.txt')
+        const upload = uploadFile(file, { onProgress: params.onProgress })
+        await expect(upload).rejects.toMatchObject({ code: 'other_user' })
+        expect(memberId).not.toBe(ownerId)
+        expect(currentSession()?.auth.user?.id).toBe(memberId)
+        expect(uploads).toBe(params.sends)
+        for (const id of [ownerId, memberId]) {
+            expect(fileServer.namesOwnedBy(id)).not.toContain('renewed.txt')
+        }
     })
 
     test('a sign-out ends it in the same call', async () => {
@@ -433,7 +582,9 @@ describe('the user of an upload', () => {
         const client = currentDb()?.queryClient
         const { fileUrl } = files()
         await client?.fetchQuery({ queryKey: ['file-url', id], queryFn: () => fileUrl(id) })
-        expect(client?.getQueryData(['file-url', id])).toContain(id)
+        expect(client?.getQueryData(['file-url', id])).toMatchObject({
+            url: expect.stringContaining(id),
+        })
         await currentSession()?.signIn(MEMBER, PASSWORD)
         expect(client?.getQueryData(['file-url', id])).toBeUndefined()
         expect(currentDb()?.queryClient.getQueryData(['file-url', id])).toBeUndefined()
@@ -444,7 +595,7 @@ test('the log gets no name, no content and no URL', async () => {
     const levels = ['debug', 'info', 'log', 'warn', 'error'] as const
     const spies = levels.map(level => vi.spyOn(console, level).mockImplementation(() => {}))
     const { id } = await files().uploadFile(textFile('private text', 'private name.txt'))
-    const url = await files().fileUrl(id)
+    const { url } = await files().fileUrl(id)
     answerUploads(() => refusal(413, 'too_large'))
     const refused = files().uploadFile(textFile('private text', 'private name.txt'))
     await expect(refused).rejects.toMatchObject({ code: 'too_large' })

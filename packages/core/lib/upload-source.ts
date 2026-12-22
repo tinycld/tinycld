@@ -26,10 +26,19 @@ export async function uploadFileFromLocalUri(
 }
 
 /**
+ * The server takes 8 uploads of one user at a time. Two tabs of the app then fit, and a third one gets a refusal, which
+ * `uploadFile` handles.
+ */
+export const MAX_PARALLEL_UPLOADS = 4
+
+/** For native, where a file must fit into memory. A browser sends it from the disk, so only the server has a limit. */
+export function checkUploadSize(_file: UploadFile): void {}
+
+/**
  * The body of the request. It rejects when the file cannot be read: the user deleted it after the choice, or dropped a
  * directory. The error of the request itself looks like a server that cannot be reached.
  */
-export async function uploadBody(file: UploadFile): Promise<Blob> {
+export async function uploadBody(file: UploadFile, _signal: AbortSignal): Promise<Blob> {
     const blob = asBlob(file)
     await blob.slice(0, 1).arrayBuffer()
     return blob
