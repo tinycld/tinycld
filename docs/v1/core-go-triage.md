@@ -202,3 +202,13 @@ These modules were not in the first pass: `approutes`, `appstate`, `background`,
 4. **`maildomains`:** an operator can hold the account token of the mail provider outside the app today. The planned mail package calls the domain API of the provider itself. Is this acceptable? The other side of this question is out of scope here.
 5. **Demo account:** the demo user has the role `owner` today. In Ferrobase an owner is a manager, so a demo visitor could send real invite and reset emails to any address (routes R40, R41 and R45, `docs/specs/2026-12-10-auth-1c-design.md:516`). Can the demo user have a role that does not manage users? If not, Ferrobase needs a way to stop these emails for one user.
 6. **Owners and admins:** in Ferrobase a manager changes only users with a lower role, and only a superuser can make an owner (`docs/specs/2026-12-10-auth-1c-design.md:174`). Today an owner can make a second owner, and an admin can change another admin. Is the Ferrobase rule acceptable?
+
+### Answers of the owner (2026-12-21)
+
+- **1, `backup`:** the Proxmox target is necessary. It is gap G30 of `FERROBASE-GAPS.md`.
+- **2, `fts`:** an order by a field is sufficient.
+- **3 and 4:** not answered. They wait for the design of the outside process.
+- **5, demo account:** the demo user gets a role that does not manage users.
+- **6, owners and admins:** the Ferrobase rule is acceptable.
+- **Temporary password (gap G4):** links only (invite and reset). The password that an admin sets goes.
+- **`users` rows:** the Ferrobase read rule is acceptable (each signed-in user reads each row). Each extra field has an explicit read rule.
