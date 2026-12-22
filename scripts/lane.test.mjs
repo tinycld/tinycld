@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, beforeEach, test } from 'node:test'
-import { addRepo, blockersOf, main, makeLane, packageDirFor, remove } from './lane.mjs'
+import { addRepo, blockersOf, childEnv, main, makeLane, packageDirFor, remove } from './lane.mjs'
 
 // The settings of the person who runs the tests (signing, hooks) must not change the results
 Object.assign(process.env, {
@@ -25,6 +25,9 @@ Object.assign(process.env, {
     GIT_COMMITTER_NAME: 'Test',
     GIT_COMMITTER_EMAIL: 'test@example.com',
 })
+
+// The ignore rules of the real repos for work that only a lane holds
+const IGNORED = '.superpowers/\ndocs/superpowers/\n.env*\nnode_modules/\n'
 
 let root
 let remoteBase
@@ -65,6 +68,24 @@ const changes = {
         git(dir, 'commit', '--allow-empty', '-m', 'local')
         git(dir, 'switch', 'v1')
     },
+    'tagged commit': dir => {
+        git(dir, 'switch', '--detach')
+        git(dir, 'commit', '--allow-empty', '-m', 'local')
+        git(dir, 'tag', 'keep')
+        git(dir, 'switch', 'v1')
+    },
+    'detached commit': dir => {
+        git(dir, 'switch', '--detach')
+        git(dir, 'commit', '--allow-empty', '-m', 'local')
+    },
+    'assumed unchanged file': dir => {
+        git(dir, 'update-index', '--assume-unchanged', 'README.md')
+        writeFileSync(join(dir, 'README.md'), 'changed')
+    },
+    'skipped worktree file': dir => {
+        git(dir, 'update-index', '--skip-worktree', 'README.md')
+        writeFileSync(join(dir, 'README.md'), 'changed')
+    },
     stash: dir => {
         writeFileSync(join(dir, 'README.md'), 'changed')
         git(dir, 'stash')
@@ -94,11 +115,11 @@ before(() => {
     mkdirSync(remoteBase)
     mkdirSync(parent)
     makeRemote('tinycld', {
-        '.gitignore': '/packages/*\n!/packages/core/\n',
+        '.gitignore': `/packages/*\n!/packages/core/\n.worktrees/\n${IGNORED}`,
         'packages/core/README.md': 'core',
     })
     for (const repo of ['mail', 'drive', 'google-takeout-import']) {
-        makeRemote(repo, { 'README.md': repo })
+        makeRemote(repo, { 'README.md': repo, '.gitignore': IGNORED })
     }
 })
 
@@ -207,6 +228,10 @@ for (const [state, blocker] of [
     ['local commit', 'not pushed: packages/mail'],
     ['local branch', 'not pushed: packages/mail'],
     ['stash', 'stash: packages/mail'],
+    ['tagged commit', 'not pushed: packages/mail'],
+    ['detached commit', 'not pushed: packages/mail'],
+    ['assumed unchanged file', 'hidden from status: packages/mail'],
+    ['skipped worktree file', 'hidden from status: packages/mail'],
 ]) {
     test(`a ${state} is a blocker, and remove keeps the lane`, async () => {
         const laneDir = await laneWith({ mail: state })
@@ -231,9 +256,9 @@ test('each clone is checked, also the app and a clone beside it', async () => {
     })
     changes['local commit'](join(laneDir, 'extra'))
     assert.deepEqual(await blockersOf(laneDir), [
+        'not pushed: ../extra',
         'changes: tinycld',
         'stash: packages/drive',
-        'not pushed: ../extra',
     ])
 })
 
@@ -284,13 +309,13 @@ test('remove refuses a link to a lane directory', async () => {
 
 test('the command removes only the lane that it gets by name', async () => {
     const laneDir = await laneWith({})
-    const options = { appDir: join(laneDir, 'tinycld'), remoteBase, run, print: () => {} }
+    // Another lane beside it holds the clone that runs the command
+    const appDir = join(await laneWith({}), 'tinycld')
+    const options = { appDir, remoteBase, run, print: () => {} }
     assert.notEqual(await main(['remove'], options), 0)
     assert.notEqual(await main(['remove', 'other'], options), 0)
     assert.equal(existsSync(laneDir), true)
-    // The parent comes from the place of the clone that runs the script
-    const own = { ...options, appDir: join(laneDir, 'tinycld') }
-    assert.equal(await main(['remove', laneDir.split('tinycld-v1-')[1]], own), 0)
+    assert.equal(await main(['remove', laneDir.split('tinycld-v1-')[1]], options), 0)
     assert.equal(existsSync(laneDir), false)
 })
 
@@ -317,4 +342,200 @@ test('the command shows the usage and fails without a known command', async () =
         assert.match(lines.join('\n'), /Usage/)
     }
     assert.deepEqual(calls, [])
+})
+
+test('a linked worktree is a blocker, also when only git ignores its changes', async () => {
+    const laneDir = await laneWith({})
+    const app = join(laneDir, 'tinycld')
+    git(app, 'worktree', 'add', '-b', 'w', '.worktrees/w')
+    writeFileSync(join(app, '.worktrees', 'w', 'packages', 'core', 'README.md'), 'changed')
+    const blockers = await blockersOf(laneDir)
+    assert.ok(blockers.includes('worktree: tinycld'), blockers.join())
+    assert.ok(blockers.includes('changes: .worktrees/w'), blockers.join())
+    await assert.rejects(remove(laneDir), /worktree: tinycld/)
+    assert.equal(existsSync(join(app, '.worktrees', 'w')), true)
+})
+
+// The commit is only in the git directory of the lane, but the files of the worktree are not
+test('a linked worktree outside the lane is a blocker', async () => {
+    const laneDir = await laneWith({ mail: 'clean' })
+    const outside = join(root, 'outside-worktree')
+    git(join(laneDir, 'tinycld', 'packages', 'mail'), 'worktree', 'add', '--detach', outside)
+    git(outside, 'commit', '--allow-empty', '-m', 'local')
+    assert.deepEqual(await blockersOf(laneDir), [
+        'not pushed: packages/mail',
+        'worktree: packages/mail',
+    ])
+})
+
+test('a commit of the app clone that is not pushed is a blocker', async () => {
+    const laneDir = await laneWith({})
+    changes['local commit'](join(laneDir, 'tinycld'))
+    assert.deepEqual(await blockersOf(laneDir), ['not pushed: tinycld'])
+    await assert.rejects(remove(laneDir), /not pushed: tinycld/)
+})
+
+test('a clone at any depth of the lane is checked', async () => {
+    const laneDir = await laneWith({ mail: 'clean' })
+    for (const dir of ['data/deep/x', 'tinycld/packages/core/vendor/y', 'ferrobase']) {
+        execFileSync('git', ['clone', `${remoteBase}mail.git`, join(laneDir, dir)], {
+            stdio: 'pipe',
+        })
+        changes.stash(join(laneDir, dir))
+    }
+    // Git in the app sees the clone below core as a new directory
+    assert.deepEqual(await blockersOf(laneDir), [
+        'stash: ../data/deep/x',
+        'stash: ../ferrobase',
+        'changes: tinycld',
+        'stash: packages/core/vendor/y',
+    ])
+})
+
+test('the Ferrobase build of the lane and node_modules are not searched', async () => {
+    const laneDir = await laneWith({})
+    mkdirSync(join(laneDir, 'ferrobase'))
+    writeFileSync(join(laneDir, 'ferrobase', 'commit'), 'a'.repeat(40))
+    for (const dir of ['ferrobase/client', 'tinycld/node_modules/dep']) {
+        mkdirSync(join(laneDir, dir, '.git'), { recursive: true })
+    }
+    assert.deepEqual(await blockersOf(laneDir), [])
+})
+
+for (const [file, blocker] of [
+    ['.superpowers/sdd/report.md', 'ignored work: packages/mail/.superpowers'],
+    ['docs/superpowers/plan.md', 'ignored work: packages/mail/docs/superpowers'],
+    ['.env.local', 'ignored work: packages/mail/.env.local'],
+]) {
+    test(`an ignored ${file} blocks remove, and --discard-ignored removes it`, async () => {
+        const laneDir = await laneWith({ mail: 'clean' })
+        const path = join(laneDir, 'tinycld', 'packages', 'mail', file)
+        mkdirSync(join(path, '..'), { recursive: true })
+        writeFileSync(path, 'mine')
+        const appDir = join(await laneWith({}), 'tinycld')
+        const lines = []
+        const options = { appDir, remoteBase, run, print: line => lines.push(line) }
+        const lane = laneDir.split('tinycld-v1-')[1]
+
+        assert.deepEqual(await blockersOf(laneDir), [blocker])
+        assert.equal(await main(['remove', lane], options), 1)
+        assert.ok(lines.join('\n').includes(blocker), lines.join())
+        assert.match(lines.join('\n'), /--discard-ignored/)
+        assert.equal(existsSync(path), true)
+
+        assert.equal(await main(['remove', lane, '--discard-ignored'], options), 0)
+        assert.equal(existsSync(laneDir), false)
+    })
+}
+
+test('ignored work of the app clone is a blocker', async () => {
+    const laneDir = await laneWith({})
+    writeFileSync(join(laneDir, 'tinycld', '.env'), 'KEY=1')
+    assert.deepEqual(await blockersOf(laneDir), ['ignored work: .env'])
+})
+
+test('an empty .superpowers and a .env below node_modules do not block', async () => {
+    const laneDir = await laneWith({ mail: 'clean' })
+    const mail = join(laneDir, 'tinycld', 'packages', 'mail')
+    mkdirSync(join(mail, '.superpowers'))
+    mkdirSync(join(mail, 'node_modules', 'dep'), { recursive: true })
+    writeFileSync(join(mail, 'node_modules', 'dep', '.env'), 'x')
+    assert.deepEqual(await blockersOf(laneDir), [])
+})
+
+test('--discard-ignored does not override another blocker', async () => {
+    const laneDir = await laneWith({ mail: 'stash' })
+    writeFileSync(join(laneDir, 'tinycld', '.env'), 'KEY=1')
+    await assert.rejects(remove(laneDir, { discardIgnored: true }), /stash: packages\/mail/)
+    assert.equal(existsSync(join(laneDir, 'tinycld', '.env')), true)
+})
+
+test('the git location variables of the caller do not change the checks', async () => {
+    const names = [
+        'GIT_DIR',
+        'GIT_WORK_TREE',
+        'GIT_INDEX_FILE',
+        'GIT_COMMON_DIR',
+        'GIT_OBJECT_DIRECTORY',
+        'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+        'GIT_NAMESPACE',
+    ]
+    const laneDir = await laneWith({ mail: 'stash' })
+    try {
+        for (const name of names) process.env[name] = join(root, 'nowhere')
+        const env = childEnv()
+        assert.deepEqual(
+            names.filter(name => name in env),
+            []
+        )
+        assert.equal(env.GIT_CONFIG_GLOBAL, '/dev/null')
+        assert.deepEqual(await blockersOf(laneDir), ['stash: packages/mail'])
+    } finally {
+        for (const name of names) delete process.env[name]
+    }
+})
+
+test('remove refuses the lane of the clone that runs it', async () => {
+    const laneDir = await laneWith({})
+    const appDir = join(laneDir, 'tinycld')
+    await assert.rejects(remove(laneDir, { appDir }), /another clone/)
+    const lines = []
+    const options = { appDir, remoteBase, run, print: line => lines.push(line) }
+    assert.equal(await main(['remove', laneDir.split('tinycld-v1-')[1]], options), 1)
+    assert.match(lines.join('\n'), /another clone/)
+    assert.equal(existsSync(appDir), true)
+})
+
+test('a failed make says that the lane stays and how to remove it', async () => {
+    const failing = (command, args, options) => {
+        if (args.includes('install')) throw new Error('install failed')
+        run(command, args, options)
+    }
+    const make = () => makeLane({ lane: 'half', repos: [], parent, remoteBase, run: failing })
+    const laneDir = join(parent, 'tinycld-v1-half')
+    await assert.rejects(make(), error => {
+        assert.match(error.message, /install failed/)
+        assert.ok(error.message.includes(`${laneDir} stays`), error.message)
+        assert.match(error.message, /node scripts\/lane\.mjs remove half/)
+        return true
+    })
+    await assert.rejects(make(), error => {
+        assert.doesNotMatch(error.message, /EEXIST/)
+        assert.match(error.message, /exists already/)
+        assert.match(error.message, /node scripts\/lane\.mjs remove half/)
+        return true
+    })
+})
+
+test('a failed add can run again', async () => {
+    const appDir = join(await laneWith({}), 'tinycld')
+    const failing = (command, args, options) => {
+        if (args.includes('install')) throw new Error('install failed')
+        run(command, args, options)
+    }
+    await assert.rejects(
+        addRepo({ repo: 'mail', appDir, remoteBase, run: failing }),
+        /install failed[\s\S]*add mail" again/
+    )
+    calls = []
+    await addRepo({ repo: 'mail', appDir, remoteBase, run })
+    assert.equal(calls.at(-1).line, '../ferrobase/ferrobase package check --app .')
+})
+
+const doc = readFileSync(new URL('../docs/v1/workspace.md', import.meta.url), 'utf8')
+
+test('the document gives each command that make runs', async () => {
+    await makeLane({ lane: 'documented', repos: [], parent, remoteBase, run })
+    const section = doc.slice(doc.indexOf('### Make a lane'), doc.indexOf('### Work in a lane'))
+    for (const { line } of calls) assert.ok(section.includes(line), line)
+})
+
+test('the documented marker command lets remove check a lane made by hand', async () => {
+    const laneDir = await laneWith({ mail: 'stash' })
+    rmSync(join(laneDir, '.lane'))
+    const command = doc.match(/^printf .*\.lane$/m)?.[0]
+    assert.ok(command, 'the document has no printf command')
+    const lane = laneDir.split('tinycld-v1-')[1]
+    execFileSync('sh', ['-c', command.replaceAll('<lane>', lane).replaceAll('<parent>', parent)])
+    await assert.rejects(remove(laneDir), /stash: packages\/mail/)
 })

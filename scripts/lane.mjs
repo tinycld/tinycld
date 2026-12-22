@@ -8,10 +8,11 @@ import {
     mkdirSync,
     readdirSync,
     readFileSync,
+    realpathSync,
     rmSync,
     writeFileSync,
 } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const REMOTE_BASE = 'git@github.com:tinycld/'
@@ -21,11 +22,29 @@ const PREFIX = 'tinycld-v1-'
 const MARKER = '.lane'
 const NAME = /^[a-z0-9][a-z0-9-]*$/
 const PACKAGE_DIRS = { 'google-takeout-import': 'gtakeout' }
+const OWN_APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const IGNORED_WORK = 'ignored work: '
+// Each of these makes git look at another repo, or read a pathspec in another way
+const GIT_VARIABLES = [
+    'GIT_DIR',
+    'GIT_WORK_TREE',
+    'GIT_INDEX_FILE',
+    'GIT_COMMON_DIR',
+    'GIT_OBJECT_DIRECTORY',
+    'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+    'GIT_NAMESPACE',
+    'GIT_LITERAL_PATHSPECS',
+    'GIT_GLOB_PATHSPECS',
+    'GIT_NOGLOB_PATHSPECS',
+    'GIT_ICASE_PATHSPECS',
+]
 
 const USAGE = `Usage:
   node scripts/lane.mjs make <lane> [repo...]   make ${PREFIX}<lane> beside the lane of this clone
   node scripts/lane.mjs add <repo>              clone one feature repo into this app
-  node scripts/lane.mjs remove <lane>           delete ${PREFIX}<lane>, when it holds no work to lose`
+  node scripts/lane.mjs remove <lane>           delete ${PREFIX}<lane>, when it holds no work to lose
+      --discard-ignored                         also delete ignored work: .superpowers/,
+                                                docs/superpowers/ and .env* files`
 
 export function packageDirFor(repo) {
     return PACKAGE_DIRS[repo] ?? repo
@@ -37,10 +56,30 @@ export async function makeLane({ lane, repos, parent, remoteBase = REMOTE_BASE, 
     for (const repo of repos) checkRepo(repo)
 
     const laneDir = join(parent, `${PREFIX}${lane}`)
+    const removal = `node scripts/lane.mjs remove ${lane}`
     // Fails when the directory exists, so the marker never claims files of another owner
-    mkdirSync(laneDir)
+    try {
+        mkdirSync(laneDir)
+    } catch (error) {
+        if (error.code !== 'EEXIST') throw error
+        throw new Error(
+            `${laneDir} exists already. Use another lane name, or run "${removal}" first.`
+        )
+    }
     writeFileSync(join(laneDir, MARKER), lane)
 
+    try {
+        fillLane({ laneDir, repos, remoteBase, run })
+    } catch (error) {
+        throw new Error(
+            `${error.message}\n${laneDir} stays. To remove it, run "${removal}" in this clone.`,
+            { cause: error }
+        )
+    }
+    return laneDir
+}
+
+function fillLane({ laneDir, repos, remoteBase, run }) {
     const appDir = join(laneDir, 'tinycld')
     clone(run, `${remoteBase}tinycld.git`, appDir)
     for (const repo of repos) clonePackage(run, remoteBase, repo, appDir)
@@ -48,13 +87,21 @@ export async function makeLane({ lane, repos, parent, remoteBase = REMOTE_BASE, 
     ferrobase(run, appDir, ['migrate', 'check', '--app', '.'])
     run('pnpm', ['exec', 'tsc', '--noEmit'], { cwd: appDir })
     ferrobase(run, appDir, ['build', '--app', '.', '--out', '../build'])
-    return laneDir
 }
 
 export async function addRepo({ repo, appDir, remoteBase = REMOTE_BASE, run = execute }) {
     checkRepo(repo)
-    clonePackage(run, remoteBase, repo, appDir)
-    assemble(run, appDir)
+    const dir = `packages/${packageDirFor(repo)}`
+    try {
+        // A clone from a run that failed later stays, so that the same command can finish the work
+        if (!existsSync(join(appDir, dir, '.git'))) clonePackage(run, remoteBase, repo, appDir)
+        assemble(run, appDir)
+    } catch (error) {
+        throw new Error(
+            `${error.message}\nRun "node scripts/lane.mjs add ${repo}" again. It keeps a clone in ${dir}; delete that directory first only if the clone is not complete.`,
+            { cause: error }
+        )
+    }
 }
 
 // Everything in the lane that exists only there
@@ -63,32 +110,38 @@ export async function blockersOf(laneDir) {
     const blockers = []
 
     if (entriesOf(laneDir).some(entry => entry.name === 'tinycld')) {
-        blockers.push(...cloneBlockers(appDir, 'tinycld'))
+        if (!existsSync(join(appDir, '.git'))) blockers.push('cannot read: tinycld')
+    }
+
+    for (const dir of clonesIn(laneDir, laneDir)) {
+        const label = dir === appDir ? 'tinycld' : relative(appDir, dir) || '.'
+        blockers.push(...cloneBlockers(dir, label))
     }
 
     // Git in the app ignores packages/, so each thing there must be a clone that can prove it is safe
     for (const { name } of entriesOf(join(appDir, 'packages'))) {
         if (name === 'core' || name === '.DS_Store') continue
-        const dir = join(appDir, 'packages', name)
-        const label = `packages/${name}`
-        if (existsSync(join(dir, '.git'))) blockers.push(...cloneBlockers(dir, label))
-        else blockers.push(`not a git clone: ${label}`)
-    }
-
-    for (const entry of entriesOf(laneDir)) {
-        const dir = join(laneDir, entry.name)
-        if (entry.name === 'tinycld' || !entry.isDirectory()) continue
-        if (existsSync(join(dir, '.git'))) blockers.push(...cloneBlockers(dir, `../${entry.name}`))
+        if (!existsSync(join(appDir, 'packages', name, '.git'))) {
+            blockers.push(`not a git clone: packages/${name}`)
+        }
     }
 
     return blockers
 }
 
-export async function remove(laneDir) {
+export async function remove(laneDir, { appDir = OWN_APP_DIR, discardIgnored = false } = {}) {
     checkMadeHere(laneDir)
-    const blockers = await blockersOf(laneDir)
+    if (holds(laneDir, appDir)) {
+        throw new Error(`${laneDir} stays: this script runs from it. Run it from another clone.`)
+    }
+    const blockers = (await blockersOf(laneDir)).filter(
+        blocker => !(discardIgnored && blocker.startsWith(IGNORED_WORK))
+    )
     if (blockers.length > 0) {
-        throw new Error(`${laneDir} stays, because it holds work:\n${blockers.join('\n')}`)
+        const hint = blockers.some(blocker => blocker.startsWith(IGNORED_WORK))
+            ? '\nTo delete the ignored work also, add --discard-ignored.'
+            : ''
+        throw new Error(`${laneDir} stays, because it holds work:\n${blockers.join('\n')}${hint}`)
     }
     rmSync(laneDir, { recursive: true, force: true })
 }
@@ -105,10 +158,10 @@ export async function main(argv, { appDir, remoteBase, run, print }) {
         } else if (command === 'add' && args.length === 1) {
             await addRepo({ repo: args[0], appDir, remoteBase, run })
             print(`Added: packages/${packageDirFor(args[0])}`)
-        } else if (command === 'remove' && args.length === 1) {
+        } else if (command === 'remove' && isRemoval(args)) {
             checkName('lane', args[0])
             const laneDir = join(parent, `${PREFIX}${args[0]}`)
-            await remove(laneDir)
+            await remove(laneDir, { appDir, discardIgnored: args.length === 2 })
             print(`Removed: ${laneDir}`)
         } else {
             print(USAGE)
@@ -119,6 +172,18 @@ export async function main(argv, { appDir, remoteBase, run, print }) {
         return 1
     }
     return 0
+}
+
+export function childEnv() {
+    return Object.fromEntries(
+        Object.entries(process.env).filter(([name]) => !GIT_VARIABLES.includes(name))
+    )
+}
+
+function isRemoval([lane, flag, ...rest]) {
+    return (
+        lane !== undefined && rest.length === 0 && [undefined, '--discard-ignored'].includes(flag)
+    )
 }
 
 function checkName(kind, name) {
@@ -135,7 +200,7 @@ function checkRepo(repo) {
 }
 
 function execute(command, args, options) {
-    execFileSync(command, args, { ...options, stdio: 'inherit' })
+    execFileSync(command, args, { ...options, env: childEnv(), stdio: 'inherit' })
 }
 
 function clone(run, url, dir) {
@@ -171,19 +236,30 @@ function entriesOf(dir) {
     }
 }
 
+// Each directory of the lane with a .git, at any depth: all of them go when the lane goes
+function clonesIn(dir, laneDir) {
+    const entries = entriesOf(dir)
+    const found = entries.some(entry => entry.name === '.git') ? [dir] : []
+    for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name === '.git' || entry.name === 'node_modules') continue
+        const child = join(dir, entry.name)
+        // Only the build that get-ferrobase.mjs made. A source checkout there can hold work.
+        const isBuild =
+            dir === laneDir && entry.name === 'ferrobase' && existsSync(join(child, 'commit'))
+        if (!isBuild) found.push(...clonesIn(child, laneDir))
+    }
+    return found
+}
+
 function cloneBlockers(dir, label) {
-    // GIT_DIR and the like of the caller's shell would point git at another repo
-    const env = Object.fromEntries(
-        Object.entries(process.env).filter(
-            ([name]) => !['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'].includes(name)
-        )
-    )
+    const env = childEnv()
     // An explicit --git-dir: from a broken clone, git would search upwards and answer for the app
     const git = (...args) =>
         execFileSync('git', [`--git-dir=${join(dir, '.git')}`, `--work-tree=${dir}`, ...args], {
             cwd: dir,
             env,
             encoding: 'utf8',
+            maxBuffer: 256 * 1024 * 1024,
             stdio: ['ignore', 'pipe', 'ignore'],
         }).trim()
 
@@ -199,13 +275,57 @@ function cloneBlockers(dir, label) {
                     '--ignore-submodules=none'
                 ),
             ],
-            ['not pushed', git('log', 'HEAD', '--branches', '--not', '--remotes', '--oneline')],
+            // git status says nothing about these: assume-unchanged (lower case) and skip-worktree
+            ['hidden from status', /^([a-z]|S) /m.test(git('ls-files', '-v'))],
+            // All refs, so that a commit which only a tag or another ref holds counts
+            [
+                'not pushed',
+                git('log', '--exclude=refs/stash', '--all', '--not', '--remotes', '--oneline'),
+            ],
             ['stash', git('stash', 'list')],
+            // The work of a linked worktree goes with the clone, and it can be anywhere
+            ['worktree', git('worktree', 'list', '--porcelain').match(/^worktree /gm).length > 1],
         ]
-        return checks.filter(([, output]) => output !== '').map(([reason]) => `${reason}: ${label}`)
+        return [
+            ...checks.filter(([, found]) => found).map(([reason]) => `${reason}: ${label}`),
+            ...ignoredWork(git).map(
+                path => `${IGNORED_WORK}${join(label === 'tinycld' ? '' : label, path)}`
+            ),
+        ]
     } catch {
         return [`cannot read: ${label}`]
     }
+}
+
+// Git ignores these, but a person or a tool wrote them and no remote has them
+function ignoredWork(git) {
+    const files = git(
+        'ls-files',
+        '--others',
+        '--ignored',
+        '--exclude-standard',
+        '-z',
+        '--',
+        ':(glob)**/.superpowers/**',
+        ':(glob)**/docs/superpowers/**',
+        ':(glob)**/.env*',
+        ':(glob)**/.env*/**',
+        ':(exclude,glob)**/node_modules/**'
+    ).split('\0')
+
+    const paths = files.flatMap(file => {
+        const folder = file.match(/^(?:.*?\/)??(?:\.superpowers|docs\/superpowers)(?=\/)/)
+        if (folder) return [folder[0]]
+        // A clone below this one is listed by its directory name alone, and has its own checks
+        return /(^|\/)\.env[^/]*(\/|$)/.test(file) ? [file] : []
+    })
+    return [...new Set(paths)]
+}
+
+function holds(laneDir, path) {
+    // The real paths, so that a link or another letter case does not hide that one is in the other
+    const real = item => (existsSync(item) ? realpathSync.native(item) : resolve(item))
+    return `${real(path)}${sep}`.startsWith(`${real(laneDir)}${sep}`)
 }
 
 // The name, the marker and lstat together: a copy, a renamed directory or a link is refused
@@ -224,7 +344,7 @@ function checkMadeHere(laneDir) {
 
 if (import.meta.main) {
     process.exitCode = await main(process.argv.slice(2), {
-        appDir: resolve(dirname(fileURLToPath(import.meta.url)), '..'),
+        appDir: OWN_APP_DIR,
         print: line => console.log(line),
     })
 }

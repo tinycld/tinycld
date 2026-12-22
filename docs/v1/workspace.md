@@ -51,11 +51,25 @@ node scripts/lane.mjs add calendar             # one more feature in the lane of
 
 1. Make the lane directory and the file `.lane`, which holds the lane name.
 2. `git clone -b v1` of `tinycld`, then of each feature into `packages/<name>`. `google-takeout-import` goes into `packages/gtakeout`.
-3. In the new `tinycld` clone: `node scripts/get-ferrobase.mjs` (see "The version pin"), `pnpm install`, `ferrobase types`, `ferrobase package check`, `ferrobase migrate check`, `pnpm exec tsc --noEmit`, and `ferrobase build --out ../build`.
+3. Run the commands of "What `make` runs" in the new `tinycld` clone.
 
-The first command that fails stops the script. The lane directory stays. Remove it with `remove`, or correct the cause and run the remaining commands.
+#### What `make` runs
 
-`add` clones the feature, then runs `get-ferrobase.mjs`, `pnpm install`, `ferrobase types` and `ferrobase package check`.
+CI runs the same commands (see "The CI of a feature repo").
+
+```sh
+node scripts/get-ferrobase.mjs   # see "The version pin"
+pnpm install
+../ferrobase/ferrobase types --app .
+../ferrobase/ferrobase package check --app .
+../ferrobase/ferrobase migrate check --app .
+pnpm exec tsc --noEmit
+../ferrobase/ferrobase build --app . --out ../build
+```
+
+The first command that fails stops the script. The lane directory stays, and the message gives the `remove` command. Remove the lane, or correct the cause and run the remaining commands.
+
+`add` clones the feature, then runs the first four commands of the list. If a command fails, run the same `add` again: it keeps the clone.
 
 The command sequence was run by hand with the Ferrobase example app in place of `tinycld`, and its `notes` package in place of `mail`. The two were local git repos with a `v1` branch. Exit 0 for each command, and `git status` was empty in both clones. The script was not run with the real repos: its tests use local git repos, and they do not run the install, the pin or Ferrobase.
 
@@ -80,14 +94,31 @@ Stop the servers of the lane first, by process id. The script does not look for 
 node scripts/lane.mjs remove <lane>
 ```
 
+Run it from a clone outside that lane. The script refuses the lane that it runs from.
+
 `remove` deletes the lane directory only if all of these are true:
 
-- The directory is not a link, its name is `tinycld-v1-<lane>`, and its file `.lane` holds `<lane>`. A lane that was made by hand has no `.lane`, so remove it by hand.
-- No clone has a changed or new file, a commit that is not pushed, or a stash. The clones are `tinycld`, each directory of `packages/` except `core`, and each other clone at the top of the lane.
+- The directory is not a link, its name is `tinycld-v1-<lane>`, and its file `.lane` holds `<lane>`.
+- No clone has a changed or new file, a commit that is not on a remote (from a branch, a tag, another ref or a detached HEAD), a stash, a linked worktree, or a file marked `assume-unchanged` or `skip-worktree`. A clone is each directory with a `.git`, at any depth of the lane. The script does not search `node_modules` or the Ferrobase build.
 - Each entry of `packages/` except `core` is a git clone.
 - Git can read each clone.
+- No clone has ignored work: a file below `.superpowers/` or `docs/superpowers/`, or an `.env*` file, that git ignores.
 
-If one is not true, the script names it, keeps the directory and stops with exit 1. It does not check ignored files, or other files at the top of the lane: they are deleted.
+If one is not true, the script names it, keeps the directory and stops with exit 1. The flag `--discard-ignored` overrides only the last condition:
+
+```sh
+node scripts/lane.mjs remove <lane> --discard-ignored
+```
+
+The script deletes all other ignored files, and the other files at the top of the lane. For a `worktree` line, remove the worktree with `git worktree remove`, or with `git worktree prune` if its directory is gone.
+
+A lane that was made by hand has no `.lane`. Write the file, with no newline, then run `remove`. All the checks then run:
+
+```sh
+printf '%s' <lane> > <parent>/tinycld-v1-<lane>/.lane
+```
+
+`<parent>` is the directory that holds the lane directory.
 
 **Danger:** `git clean -ffdx` in the app removes the feature clones. `git clean -fdx` does not remove them (it says `Would skip repository packages/notes`).
 
@@ -143,7 +174,7 @@ The checkout is the reverse of today: the app first, then the feature in its pla
 2. Check out `tinycld/tinycld` at that ref into `ws/tinycld`.
 3. Check out the feature repo into `ws/tinycld/packages/<name>`.
 4. Run `scripts/get-ferrobase.mjs`. The pin comes from the core that step 2 found, so core and the feature always use one Ferrobase.
-5. Run the commands of "Make a lane" from `pnpm install`, then the tests.
+5. Run the commands of "What `make` runs" from `pnpm install`, then the tests.
 
 ```sh
 core_ref=v1
@@ -216,7 +247,7 @@ All work was in a scratch directory, with copies of `example/` and `client/` fro
 | 5 | `notes` is a git repo in `packages/notes` of the app, with its own `package.json` | `pnpm install`, `$FB package check`, `$FB build` | Exit 0 |
 | 6 | As 5, and a peer of `notes` gets a new field | `$FB build` | Exit 1: `ferrobase-fields.ts differs from the text that ferrobase types writes`. `$FB types --app .` wrote the new field |
 | 7 | As 5 and as 4 | `dev` from both directories, then a change of `routes/about.tsx` in each `notes` | A `built` event for the changed file in each one |
-| 8 | The lane sequence, from two git repos | "Make a lane" above, then `pnpm exec vitest run` | Exit 0; 3 test files and 6 tests passed. The same result on Node 24.11.1 and on Node 26.14.0 |
+| 8 | The lane sequence, from two git repos | "What `make` runs" above, after two clones, then `pnpm exec vitest run` | Exit 0; 3 test files and 6 tests passed. The same result on Node 24.11.1 and on Node 26.14.0 |
 
 So a local package outside the app directory is accepted. It needs no gap row. It needs its npm modules in a `node_modules` that is above it.
 
