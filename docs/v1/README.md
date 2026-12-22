@@ -99,6 +99,8 @@ The app sends its errors to the Sentry service of the operator, and to no other 
 - A development build sends nothing.
 - `packages/core/lib/sentry-scrub.ts` removes tokens, cookies, `Authorization` headers, signatures of file addresses, email addresses and private fields before a report goes out.
 - By default Ferrobase serves no source maps (`serve --source-maps` does), so the stack of a web report has the names of the build.
+- An error of `Providers` (`packages/core/components/Providers.tsx`) is outside our boundaries, because their views need its theme. It shows the view of One and gets no report. That view has no button on native, so the user must start the app again.
+- A native update that throws in its first render shows no screen of ours and gets no report from it: the app goes back to the version before.
 - The errors of the server go to Sentry through Ferrobase, with settings of its own.
 
 **Check it after each change of these values.** A mistake in `FERROBASE_HTTP_CSP` gives no sign on the server: the browser of the visitor refuses each report, and only its console says so (G73 in `FERROBASE-GAPS.md`).
