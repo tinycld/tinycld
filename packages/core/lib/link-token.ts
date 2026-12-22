@@ -1,6 +1,7 @@
 import { tokenFromLocation } from '@ferrobase/client/auth'
 import { errorToString } from '@tinycld/core/lib/errors'
 import { requireAddress } from '@tinycld/core/lib/server-origin'
+import { tokenMark } from '@tinycld/core/lib/token-mark'
 import { useSyncExternalStore } from 'react'
 
 /** The pages that a link with a token opens. The templates of the links on the server have the same paths. */
@@ -22,11 +23,21 @@ let kept: TokenLink | null = null
 let count = 0
 /** The page of the kept link is not open yet, and One does not open it. */
 let isLate = false
-let oneOpensLinks = false
-/** The token of each link that opened, by the number of the link. */
-const tokens = new Map<number, string>()
-const endedTokens = new Set<string>()
+let readyRoots = 0
+/** The number of the last link when the root ended. Null when no root ended since the last look. */
+let rootEndedAt: number | null = null
+/** The mark of the token of each link that opened and did not end, by the number of the link. */
+const openMarks = new Map<number, number>()
+const endedMarks = new Set<number>()
+const MARKS_LIMIT = 50
 const listeners = new Set<() => void>()
+const rootEndListeners = new Set<() => void>()
+
+/** Removes the oldest mark when there are too many. */
+function limitMarks(marks: Map<number, number> | Set<number>): void {
+    const [oldest] = marks.keys()
+    if (marks.size > MARKS_LIMIT && oldest !== undefined) marks.delete(oldest)
+}
 
 function tellListeners(): void {
     for (const listener of [...listeners]) listener()
@@ -92,7 +103,8 @@ export function keepLink(link: TokenLink | null, late = { isLate: false }): numb
     kept = link
     isLate = late.isLate
     count += 1
-    if (link !== null) tokens.set(count, link.token)
+    if (link !== null) openMarks.set(count, tokenMark(link.token))
+    limitMarks(openMarks)
     tellListeners()
     return count
 }
@@ -107,10 +119,31 @@ export function settleLateLink(): void {
 }
 
 /** True while One can navigate. It then opens the page of each link that comes. */
-export const canOneOpenLinks = (): boolean => oneOpensLinks
+export const canOneOpenLinks = (): boolean => readyRoots > 0
 
-export function setOneOpensLinks(can: boolean): void {
-    oneOpensLinks = can
+/** For a root that is ready. Gives the function for its end: the old root can end after the new one is ready. */
+export function letOneOpenLinks(): () => void {
+    readyRoots += 1
+    return () => {
+        readyRoots -= 1
+    }
+}
+
+/** The activity ended, and the JavaScript goes on. The next activity has a new root. */
+export function endRoot(): void {
+    rootEndedAt = count
+    for (const listener of rootEndListeners) listener()
+}
+
+export function onRootEnd(listener: () => void): void {
+    rootEndListeners.add(listener)
+}
+
+/** True one time after the end of a root, when no link came since. */
+export function takeRootEnd(): boolean {
+    const isNewRoot = rootEndedAt === count
+    rootEndedAt = null
+    return isNewRoot
 }
 
 /** The number of the last link. 0 before the first one. */
@@ -119,16 +152,30 @@ export const lastLinkNumber = (): number => count
 /** False when a second link opened after the link with this number. */
 export const isLastLink = (linkNumber: number): boolean => linkNumber === count
 
-/** True when the link of this token is still open, or came to its end. The start link of the app can be read again. */
-export const isKnownToken = (token: string): boolean =>
-    kept?.token === token || endedTokens.has(token)
+/** True when a link with this token came to its end: the user sent its form, or closed it. */
+export const hasEnded = (token: string): boolean => endedMarks.has(tokenMark(token))
 
 /** True when a link with this token opened before, also when another link took its place. */
-export const hasOpened = (token: string): boolean => [...tokens.values()].includes(token)
+export const hasOpened = (token: string): boolean =>
+    hasEnded(token) || [...openMarks.values()].includes(tokenMark(token))
+
+/**
+ * Opens the page of the kept link again, when `token` is its token. The number of the link stays, so a card that asks
+ * the user about its server stays the same card.
+ */
+export function reopenKeptLink(token: string): boolean {
+    if (kept?.token !== token) return false
+    isLate = true
+    tellListeners()
+    return true
+}
 
 function endToken(linkNumber: number): void {
-    const token = tokens.get(linkNumber)
-    if (token !== undefined) endedTokens.add(token)
+    const mark = openMarks.get(linkNumber)
+    if (mark === undefined) return
+    openMarks.delete(linkNumber)
+    endedMarks.add(mark)
+    limitMarks(endedMarks)
 }
 
 /**

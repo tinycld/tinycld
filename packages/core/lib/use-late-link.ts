@@ -1,6 +1,7 @@
 import {
+    endRoot,
     type LinkPage,
-    setOneOpensLinks,
+    letOneOpenLinks,
     settleLateLink,
     useLateLinkPage,
 } from '@tinycld/core/lib/link-token'
@@ -27,10 +28,9 @@ export function useLateLink({ container, pathname, replace }: LateLinkNavigation
     )
     const isReady = useSyncExternalStore(onReady, container.isReady, () => false)
 
-    useEffect(() => {
-        setOneOpensLinks(isReady)
-        return () => setOneOpensLinks(false)
-    }, [isReady])
+    useEffect(() => (isReady ? letOneOpenLinks() : undefined), [isReady])
+
+    useEffect(() => endRoot, [])
 
     useEffect(() => {
         if (!isReady || page === null) return

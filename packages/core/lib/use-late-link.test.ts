@@ -5,6 +5,7 @@ import {
     keepLink,
     lateLinkPage,
     type TokenLink,
+    takeRootEnd,
 } from '@tinycld/core/lib/link-token'
 import { useLateLink } from '@tinycld/core/lib/use-late-link'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -66,6 +67,16 @@ test('the user can leave the page of a late link', () => {
     expect(lateLinkPage()).toBeNull()
     app.goTo('/')
     expect(app.replace).toHaveBeenCalledTimes(1)
+})
+
+test('only the end of the root counts as one, not the moment when One is ready', () => {
+    keepLink(RESET)
+    const app = startApp()
+    app.becomeReady()
+    expect(takeRootEnd()).toBe(false)
+    app.unmount()
+    expect(takeRootEnd()).toBe(true)
+    expect(takeRootEnd()).toBe(false)
 })
 
 test('One opens a link that comes when it is ready, and nothing opens after "Cancel"', () => {

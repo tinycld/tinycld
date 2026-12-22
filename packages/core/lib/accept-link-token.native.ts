@@ -1,12 +1,15 @@
 import {
     canOneOpenLinks,
+    hasEnded,
     hasOpened,
-    isKnownToken,
     isLastLink,
     keepLink,
     lastLinkNumber,
     linkInUrl,
+    onRootEnd,
+    reopenKeptLink,
     type TokenLink,
+    takeRootEnd,
 } from '@tinycld/core/lib/link-token'
 import { log } from '@tinycld/core/lib/logger'
 import { AppState, Linking } from 'react-native'
@@ -20,21 +23,31 @@ function take(link: TokenLink, late: { isLate: boolean }, from: 'start' | 'event
 }
 
 /**
- * Reads the link that started the activity, and keeps it unless `isOld` knows its token. A link that came during the
- * read is newer, and stays.
+ * Android gives the same start link at each read, so a link that opened before must not come back. But the first read of
+ * a new activity can give a link that the user opened again. Then only a link that came to its end stays closed.
  */
+function takeStartLink(link: TokenLink, isNewActivity: boolean): void {
+    if (isNewActivity && reopenKeptLink(link.token)) {
+        log.debug('core.link-token', 'a new activity opens the last link again', {
+            page: link.page,
+        })
+        return
+    }
+    const isOld = isNewActivity ? hasEnded(link.token) : hasOpened(link.token)
+    // Late: One stops its wait for a slow answer, so nobody knows here if One opens the page
+    if (!isOld) take(link, { isLate: true }, 'start')
+}
+
+/** Reads the link that started the activity. A link that came during the read is newer, and stays. */
 async function readStartLink(
     read: typeof Linking.getInitialURL,
-    isOld: (token: string) => boolean
+    isNewActivity: () => boolean
 ): Promise<string | null> {
     const before = lastLinkNumber()
     const url = await read()
     if (!url) return null
     const link = linkInUrl(url)?.link
-    // Late: One stops its wait for a slow answer, so nobody knows here if One opens the page
-    if (link !== undefined && !isOld(link.token) && isLastLink(before)) {
-        take(link, { isLate: true }, 'start')
-    }
+    if (link !== undefined && isLastLink(before)) takeStartLink(link, isNewActivity())
     return withoutToken(url)
 }
 
@@ -51,16 +64,18 @@ function takeEventLink(url: string): void {
 export function acceptLinkToken(): void {
     // Each read asks again: on Android, a link can start a new activity while the JavaScript of the old one still runs
     const readStart = Linking.getInitialURL.bind(Linking)
-    Linking.getInitialURL = () => readStartLink(readStart, isKnownToken)
+    Linking.getInitialURL = () => readStartLink(readStart, () => false)
 
-    // Android gives the link of the old activity until the new one is on the screen, and One reads before that. The
-    // answer stays the same at each return to the app, so a link that opened before must not come back.
-    AppState.addEventListener('change', state => {
-        if (state !== 'active') return
-        readStartLink(readStart, hasOpened).catch((error: unknown) =>
+    // Android gives the link of the old activity until the new one is on the screen, and One reads before that. The old
+    // root can end before the new activity is on the screen, or after it.
+    const readAgain = () => {
+        if (AppState.currentState !== 'active') return
+        readStartLink(readStart, takeRootEnd).catch((error: unknown) =>
             log.error('core.link-token', error)
         )
-    })
+    }
+    AppState.addEventListener('change', readAgain)
+    onRootEnd(readAgain)
 
     // Its own listener: One listens only after its first render, and nobody would get a link that comes before
     const listen = Linking.addEventListener.bind(Linking)

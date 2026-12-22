@@ -10,6 +10,7 @@ type StateListener = (state: string) => void
 
 let listeners: UrlListener[] = []
 let stateListeners: StateListener[] = []
+let appState = 'background'
 /** The link that started the activity which is on the screen. */
 let startUrl: string | null = null
 
@@ -23,7 +24,11 @@ async function startApp(initialUrl: string | null) {
     }
     vi.resetModules()
     stateListeners = []
+    appState = 'background'
     const AppState = {
+        get currentState() {
+            return appState
+        },
         addEventListener: (_type: 'change', listener: StateListener) =>
             stateListeners.push(listener),
     }
@@ -38,9 +43,12 @@ function openLink(url: string) {
     for (const listener of listeners) listener({ url })
 }
 
+const settle = () => new Promise(resolve => setTimeout(resolve))
+
 async function becomeActive() {
-    for (const listener of stateListeners) listener('active')
-    await new Promise(resolve => setTimeout(resolve))
+    appState = 'active'
+    for (const listener of stateListeners) listener(appState)
+    await settle()
 }
 
 beforeEach(() => {
@@ -135,6 +143,90 @@ test('a return to the app does not bring back a link that opened before', async 
     expect(links.keptLink('/a/accept-invite')).toBeNull()
 })
 
+test('a new activity opens the page of the same link again, and it is not a second link', async () => {
+    const { Linking, links } = await startApp(null)
+    await Linking.getInitialURL()
+    links.letOneOpenLinks()
+    openLink(`${INVITE}#token=${TOKEN}`)
+    const number = links.lastLinkNumber()
+    links.endRoot()
+    await Linking.getInitialURL()
+    startUrl = `${INVITE}#token=${TOKEN}`
+    await becomeActive()
+    expect(links.lateLinkPage()).toBe('/a/accept-invite')
+    expect(links.lastLinkNumber()).toBe(number)
+
+    // Only the first time: later, the user can have left the page
+    links.settleLateLink()
+    await becomeActive()
+    expect(links.lateLinkPage()).toBeNull()
+})
+
+test('the same link opens again when the old root ends after the new activity is on the screen', async () => {
+    const { links } = await startApp(null)
+    links.letOneOpenLinks()
+    openLink(`${INVITE}#token=${TOKEN}`)
+    startUrl = `${INVITE}#token=${TOKEN}`
+    await becomeActive()
+    expect(links.lateLinkPage()).toBeNull()
+    links.endRoot()
+    await settle()
+    expect(links.lateLinkPage()).toBe('/a/accept-invite')
+})
+
+test('a new activity does not open a link that came to its end', async () => {
+    const { links } = await startApp(null)
+    openLink(`${INVITE}#token=${TOKEN}`)
+    links.forgetLinkToken()
+    links.endRoot()
+    startUrl = `${INVITE}#token=${TOKEN}`
+    await becomeActive()
+    expect(links.lateLinkPage()).toBeNull()
+    expect(links.keptLink('/a/accept-invite')).toBeNull()
+})
+
+test('a new activity opens a link that another one replaced, when the user opens it again', async () => {
+    const { Linking, links } = await startApp(null)
+    openLink(`${INVITE}#token=${TOKEN}`)
+    openLink(`${SERVER}/a/reset-password#token=second`)
+    links.endRoot()
+    startUrl = `${INVITE}#token=${TOKEN}`
+    await Linking.getInitialURL()
+    await becomeActive()
+    expect(links.lateLinkPage()).toBe('/a/accept-invite')
+})
+
+// Android gives such an activity the old start link, and the new link as an event
+test('the old start link does not take the place of a link that came after the end of the root', async () => {
+    const { Linking, links } = await startApp(`${INVITE}#token=${TOKEN}`)
+    await Linking.getInitialURL()
+    links.endRoot()
+    openLink(`${SERVER}/a/reset-password#token=second`)
+    await becomeActive()
+    expect(links.lateLinkPage()).toBe('/a/reset-password')
+    expect(links.keptLink('/a/reset-password')).toMatchObject({ token: 'second' })
+})
+
+test('the read of One does not bring back a link that another one replaced', async () => {
+    const { Linking, links } = await startApp(`${INVITE}#token=${TOKEN}`)
+    await Linking.getInitialURL()
+    openLink(`${SERVER}/a/reset-password#token=second`)
+    links.endRoot()
+    expect(await Linking.getInitialURL()).toBe(INVITE)
+    expect(links.keptLink('/a/reset-password')).toMatchObject({ token: 'second' })
+})
+
+test('the app knows the last 50 links that ended', async () => {
+    const { links } = await startApp(null)
+    for (let n = 0; n < 60; n += 1) {
+        openLink(`${INVITE}#token=token-${n}`)
+        links.forgetLinkToken()
+    }
+    expect(links.hasOpened('token-9')).toBe(false)
+    expect(links.hasOpened('token-10')).toBe(true)
+    expect(links.hasEnded('token-59')).toBe(true)
+})
+
 test('a link is kept before One listens, and its page is late', async () => {
     const { links } = await startApp(null)
     openLink(`${INVITE}#token=${TOKEN}`)
@@ -144,7 +236,7 @@ test('a link is kept before One listens, and its page is late', async () => {
 
 test('One opens the page of a link that comes when it is ready', async () => {
     const { links } = await startApp(null)
-    links.setOneOpensLinks(true)
+    links.letOneOpenLinks()
     openLink(`${INVITE}#token=${TOKEN}`)
     expect(links.keptLink('/a/accept-invite')).toMatchObject({ token: TOKEN })
     expect(links.lateLinkPage()).toBeNull()
