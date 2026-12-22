@@ -25,6 +25,71 @@ Ferrobase refuses a SQLite keyword as the name of a collection or a field. This 
 - A name has lower-case letters, digits and `_`, and starts with a letter.
 - Change the name in the schema, the queries, the forms, the seed and the specs in one PR.
 
+## Schema
+
+`packages/widgets/schema.ts`. The other examples of this guide use these collections:
+
+```ts
+import {
+    and,
+    collection,
+    date,
+    defineSchema,
+    enumOf,
+    eq,
+    exists,
+    file,
+    inList,
+    relation,
+    text,
+    user,
+} from '@ferrobase/client/schema'
+
+const notGuest = () => inList(user.role, ['owner', 'admin', 'member'])
+
+const orders = collection({
+    fields: {
+        title: text({ required: true }),
+        due: text({ required: true }),
+        sent_at: date(),
+        status: enumOf(['open', 'closed'], { required: true }),
+        author: relation('users', { required: true, onDelete: 'restrict' }),
+    },
+    indexes: [{ fields: ['author'] }],
+    rules: {
+        read: notGuest,
+        create: row => and(notGuest(), eq(row.author, user.id)),
+        update: row => and(notGuest(), eq(row.author, user.id)),
+        delete: row => and(notGuest(), eq(row.author, user.id)),
+    },
+})
+
+const order_lines = collection({
+    fields: {
+        order_id: relation('orders', { required: true, onDelete: 'cascade' }),
+        note: text(),
+    },
+    indexes: [{ fields: ['order_id'] }],
+    rules: {
+        read: notGuest,
+        create: row => exists(orders, o => and(eq(o.id, row.order_id), eq(o.author, user.id))),
+    },
+})
+
+const photos = collection({
+    fields: {
+        title: text({ required: true }),
+        image: file({ required: true, types: ['image/*'], maxBytes: 5_000_000 }),
+    },
+    rules: { read: notGuest, create: notGuest },
+})
+
+export default defineSchema({ orders, order_lines, photos })
+```
+
+- `due` is a day with no time, so it is a `text` field. `sent_at` is a moment, so it is a `date` field.
+- Then generate the migration and the types: see "Schema and rules" in `CLAUDE.md`.
+
 ## PocketBase rule to rule expression
 
 Example: `packages/core/schema/shell.ts`, with its test `packages/core/server/schema.test.ts`.
@@ -98,28 +163,132 @@ const { data, isLoadingError, isCrashed } = useLiveQuery(q =>
 - Do not filter on a `json` field. Put the value that you filter by in a field of its own.
 - `useUserPreference(app, name, defaultValue)` gives `[value, setValue, { isReady, isError, retry }]`. `setValue` does nothing before `isReady`.
 
-**A crashed collection.** `reload()` rejects while the collection is crashed. Clean it up first:
+**A crashed collection.** `reload()` rejects while the collection is crashed. Clean up only what crashed. The query can crash alone:
 
 ```ts
-await orders.cleanup({ dependents: true })
-await query.reload() // `collection` of the result of `useLiveQuery`
+// `query` is `collection` of the result of `useLiveQuery`
+if (orders.status === 'crashed') await orders.cleanup({ dependents: true })
+if (query?.status === 'crashed') await query.cleanup()
+await query?.reload()
 ```
 
 `retry` of `useUserPreference` does this by itself.
 
+## List screen
+
+A screen is a file in `routes/` of the package. `packages/widgets/routes/index.tsx` is the page `/widgets`, and `routes/about.tsx` is `/widgets/about`. The old file was in `tinycld/widgets/screens/`.
+
+**What does not work yet:**
+
+- Until G25 is in the pin, the build refuses an import of `@tinycld/core/...` in the client code of a feature.
+- A feature page is not below `AuthGate` and `DataProvider` yet: today only `app/index.tsx` has them. So the hooks that read records do not work in a feature page. Task 17 of the base lane makes the frame that gives them to each feature page. Do not put them in the feature.
+
+```tsx
+import { usePackage } from '@ferrobase/client/react'
+import { eq } from '@tanstack/db'
+import { useLiveQuery } from '@tanstack/react-db'
+import { EmptyState } from '@tinycld/core/components/EmptyState'
+import { useMutation } from '@tinycld/core/lib/mutations'
+import { ButtonText, ServerActionButton } from '@tinycld/core/ui/button'
+import { ScrollView, Text, View } from 'react-native'
+import schema from '../schema'
+
+function useOpenOrders() {
+    const orders = usePackage('widgets').collection(schema.orders)
+    const { data, isLoading, isLoadingError, isCrashed } = useLiveQuery(q =>
+        q
+            .from({ order: orders })
+            .where(({ order }) => eq(order.status, 'open'))
+            .orderBy(({ order }) => order.due)
+            .limit(200)
+    )
+    const close = useMutation({
+        mutationFn: function* (id: string) {
+            yield orders.update(id, draft => {
+                draft.status = 'closed'
+            })
+        },
+    })
+    return { rows: data ?? [], isLoading, isError: isLoadingError || isCrashed, close }
+}
+
+type Order = ReturnType<typeof useOpenOrders>['rows'][number]
+
+export default function OrdersScreen() {
+    const { rows, isLoading, isError, close } = useOpenOrders()
+    if (isError) return <EmptyState message="The orders did not load." />
+    if (isLoading) return null
+    if (rows.length === 0) return <EmptyState message="No open orders" />
+    const items = rows.map(order => (
+        <OrderRow key={order.id} order={order} onClose={() => close.mutate(order.id)} />
+    ))
+    return <ScrollView className="flex-1 bg-background">{items}</ScrollView>
+}
+
+function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
+    return (
+        <View className="flex-row items-center gap-3 border-b border-border p-3">
+            <Text className="flex-1 text-foreground">{order.title}</Text>
+            <Text className="text-muted-foreground">{order.due}</Text>
+            <ServerActionButton size="sm" onPress={onClose}>
+                <ButtonText>Close</ButtonText>
+            </ServerActionButton>
+        </View>
+    )
+}
+```
+
+- This example compiles, but it did not run, for the two reasons above.
+- `FlatList` and `SectionList` of React Native fail on iOS and Android until G41. `docs/v1/native-trial.md` has the lists that work.
+
+## Route and link
+
+No recipe yet. Task 17 of the base lane writes it.
+
 ## Mutation
 
 ```ts
-const create = useMutation({
-    mutationFn: function* ({ title }: OrderValues) {
-        const id = newId()
-        yield orders.insert({ id, title, status: 'open' })
-        yield lines.insert({ id: newId(), order_id: id })
-    },
-    onSuccess: close,
-    onError: handleMutationErrorsWithForm({ setError, getValues, collection: 'widgets/orders' }),
+import { newId } from '@ferrobase/client'
+import { usePackage } from '@ferrobase/client/react'
+import { useAuth } from '@tinycld/core/lib/auth'
+import { handleMutationErrorsWithForm } from '@tinycld/core/lib/errors'
+import { useMutation } from '@tinycld/core/lib/mutations'
+import { useForm, z, zodResolver } from '@tinycld/core/ui/form'
+import schema from '../schema'
+
+const orderSchema = z.object({
+    title: z.string().trim().min(1, 'Enter a title'),
+    due: z.iso.date('Enter a day'),
 })
+type OrderValues = z.infer<typeof orderSchema>
+
+export function useCreateOrder(close: () => void) {
+    const { user } = useAuth()
+    const orders = usePackage('widgets').collection(schema.orders)
+    const lines = usePackage('widgets').collection(schema.order_lines)
+    const { control, setError, getValues, handleSubmit } = useForm<OrderValues>({
+        resolver: zodResolver(orderSchema),
+        defaultValues: { title: '', due: '' },
+    })
+    const create = useMutation({
+        mutationFn: function* ({ title, due }: OrderValues) {
+            const id = newId()
+            yield orders.insert({ id, title, due, status: 'open', author: user.id })
+            yield lines.insert({ id: newId(), order_id: id })
+        },
+        onSuccess: close,
+        onError: handleMutationErrorsWithForm({
+            setError,
+            getValues,
+            collection: 'widgets/orders',
+        }),
+    })
+    return { control, isBusy: create.isPending, submit: handleSubmit(v => create.mutate(v)) }
+}
 ```
+
+- "File field" has a full form with its inputs.
+- When the second `yield` fails, the order stays saved. When that is a defect, use `atomic`.
 
 | Old | New |
 |---|---|
@@ -181,19 +350,19 @@ resetOnUserChange(useDraftStore)
 
 ## Go hook to TS hook
 
-No recipe yet.
+No recipe yet. The first lane that needs it writes it.
 
 ## Go route to route or RPC
 
-No recipe yet.
+No recipe yet. Task 18 of the base lane writes it.
 
 ## Cron to job
 
-No recipe yet.
+No recipe yet. The first lane that needs it writes it.
 
 ## Registry registration
 
-No recipe yet. The registries wait for G5, G32 and G35.
+No recipe yet. The registries wait for G5, G32 and G35. The first lane that needs it writes it.
 
 ## Seed
 
@@ -287,7 +456,12 @@ export const ORDERS = {
 
 `hour` and `minute` are optional in each. Do not mix the forms.
 
-**3. The seed,** `packages/<name>/seed.ts`:
+**3. The seed,** `packages/<name>/seed.ts`. These are the two dated fields in `schema.ts`:
+
+```ts
+due: text({ required: true }),
+sent_at: date(),
+```
 
 ```ts
 import { defineSeed } from '@ferrobase/client/seed'
@@ -299,12 +473,16 @@ export default defineSeed(async ctx => {
     // A server that nobody has set up. It has no anchor.
     if (ctx.env === 'firstrun') return
     const anchor = await seedAnchorOf(ctx)
+    const owner = await ctx.users.get('user@tinycld.org')
+    if (owner === null) throw new Error('The seed of core makes user@tinycld.org')
     for (const [key, { title, due, sent }] of Object.entries(ORDERS)) {
         await ctx.put('widgets/orders', {
             id: ctx.id(`order-${key}`),
             title,
             due: seedDay(due, anchor),
             sent_at: seedInstant(sent, anchor),
+            status: 'open',
+            author: owner.id,
         })
     }
 })
@@ -361,6 +539,7 @@ test('the late order shows its day', async ({ page, server }) => {
 })
 ```
 
+- `login` waits for the frame of the shell. A spec of a feature page can pass only after Task 17 of the base lane. Until then, write the spec and do not run it.
 - Call `seedAnchor()` in the test, not at the top of the file. It is the anchor of the server of the worker. For a server of `startSecondServer()`, use `await readSeedAnchor(server)` from `tests/e2e/harness/seed-anchor.ts`.
 - Compare days, not instants.
 
@@ -384,7 +563,7 @@ TINYCLD_SEED_ANCHOR=2027-03-01 pnpm run e2e --skip-build <files…>
 
 ## e2e helper
 
-`docs/v1/test-harness.md` has the replacement of each old helper. These exist now, in `tests/e2e/`:
+No recipe yet. Task 19 of the base lane writes it. `docs/v1/test-harness.md` has the replacement of each old helper. These exist now, in `tests/e2e/`:
 
 | File | Exports |
 |---|---|
@@ -392,16 +571,17 @@ TINYCLD_SEED_ANCHOR=2027-03-01 pnpm run e2e --skip-build <files…>
 | `harness/seed-anchor.ts` | `readSeedAnchor` |
 | `helpers.ts` | `login(page, { startAt, landed })`, `loginAs(page, email, password, { startAt })`, `signInWith`, `appShell`, `clearSession`, and the `TEST_…` accounts |
 
+- `login` waits for the frame of the shell. A spec of a feature page can pass only after Task 17 of the base lane. Until then, write the spec and do not run it.
 - `navigateToPackage` and `clickSidebarItem` arrive with the frame of the shell, and `@tinycld/core/e2e-helpers` with the e2e helpers of core. Until then, a feature imports from `tests/e2e/` by a relative path, and opens its page with `startAt`.
 - Do not make a worker fixture of your own. Ferrobase will supply the Playwright fixture (G26), and the harness then changes in one place.
 
 ## View collection
 
-No recipe yet.
+No recipe yet. The first lane that needs it writes it.
 
 ## Multi-value field
 
-No recipe yet. For a list of files, see "File field".
+No recipe yet. The first lane that needs it writes it. For a list of files, see "File field".
 
 ## File field
 
@@ -413,58 +593,182 @@ No recipe yet. For a list of files, see "File field".
 | `pb.files.getURL(...)` | `await fileUrl(id)` of `useFiles()`, which gives `{ url, expiresAt }` |
 | Code that is not a component | `filesOf(db)` of `@tinycld/core/lib/upload-file` |
 
+These examples compile. They did not run as a screen, for the reasons in "List screen".
+
+**1. The schema.** The field `image` of `photos` in "Schema":
+
+```ts
+image: file({ required: true, types: ['image/*'], maxBytes: 5_000_000 }),
+```
+
+**2. The choice of a file.** `FileField` waits for G32. Until then, write two files with the same export. The native build takes the one with `.native`.
+
+`lib/pick-photo.ts`, for web:
+
+```ts
+import type { UploadFile } from '@tinycld/core/lib/upload-file'
+
+/** Null when the user cancels. */
+export function pickPhoto(): Promise<UploadFile | null> {
+    return new Promise(resolve => {
+        const input = document.createElement('input')
+        input.type = 'file'
+        input.accept = 'image/*'
+        input.onchange = () => resolve(input.files?.[0] ?? null)
+        input.oncancel = () => resolve(null)
+        input.click()
+    })
+}
+```
+
+`lib/pick-photo.native.ts`:
+
+```ts
+import { type UploadFile, uploadFileFromUri } from '@tinycld/core/lib/upload-file'
+import { One } from 'one'
+
+/** Null when the user cancels. */
+export async function pickPhoto(): Promise<UploadFile | null> {
+    const { assets } = await One.ImagePicker.launchLibrary({ mediaTypes: 'images' })
+    const photo = assets?.[0]
+    if (photo === undefined) return null
+    return uploadFileFromUri(photo.uri, photo.fileName ?? 'photo', photo.mimeType ?? '')
+}
+```
+
+- For a file that is not a photo, use `One.DocumentPicker.getDocument({ type })`. Its result has `uri`, `name`, `mimeType` and `size`. See the rows `expo-document-picker` and `expo-image-picker` in `docs/v1/native-modules.md`.
+- **Do not use the pickers of One on the web for an upload.** They give a `blob:` address and not the `File`. The page policy of the server refuses a `fetch` of that address, so `uploadFileFromLocalUri` fails there too.
+
+**3. The zod schema,** `lib/photo-schema.ts`. It checks the type and the size before the upload:
+
+```ts
+import type { UploadFile } from '@tinycld/core/lib/upload-file'
+import { z } from '@tinycld/core/ui/form'
+
+/** `maxBytes` of the field `image` in `schema.ts` */
+const MAX_BYTES = 5_000_000
+
+export const photoSchema = z.object({
+    title: z.string().trim().min(1, 'Enter a title'),
+    image: z
+        .custom<UploadFile>(file => file != null, { error: 'Choose a photo', abort: true })
+        .refine(file => file.type.startsWith('image/'), 'The file is not an image')
+        .refine(file => file.size <= MAX_BYTES, 'The photo is larger than 5 MB'),
+})
+export type PhotoValues = z.infer<typeof photoSchema>
+```
+
+**4. The form,** `components/PhotoForm.tsx`:
+
 ```tsx
 import { newId } from '@ferrobase/client'
-import type { Transaction } from '@tanstack/db'
+import { usePackage } from '@ferrobase/client/react'
 import { handleMutationErrorsWithForm } from '@tinycld/core/lib/errors'
 import { useMutation } from '@tinycld/core/lib/mutations'
 import { throttleProgress, type UploadFile } from '@tinycld/core/lib/upload-file'
 import { useFiles } from '@tinycld/core/lib/use-files'
-import { useForm, z, zodResolver } from '@tinycld/core/ui/form'
+import { Button, ButtonText, ServerActionButton } from '@tinycld/core/ui/button'
+import { FormErrorSummary, TextInput, useForm, useWatch, zodResolver } from '@tinycld/core/ui/form'
 import { useRef, useState } from 'react'
+import { Text, View } from 'react-native'
+import { type PhotoValues, photoSchema } from '../lib/photo-schema'
+import { pickPhoto } from '../lib/pick-photo'
+import schema from '../schema'
 
-const photoSchema = z.object({ title: z.string().trim().min(1, 'Enter a title') })
-type PhotoValues = z.infer<typeof photoSchema>
-
-// `photos.insert` of the feature. `image` is its `file` field.
-type InsertPhoto = (row: { id: string; title: string; image: string }) => Transaction
-
-export function useSavePhoto(file: UploadFile, insertPhoto: InsertPhoto, onSaved: () => void) {
+function usePhotoForm(onSaved: () => void) {
+    const photos = usePackage('widgets').collection(schema.photos)
     const { uploadFile } = useFiles()
-    const { control, setError, getValues, handleSubmit } = useForm<PhotoValues>({
-        resolver: zodResolver(photoSchema),
-        defaultValues: { title: '' },
-    })
+    const { control, setError, getValues, setValue, handleSubmit, formState } =
+        useForm<PhotoValues>({
+            resolver: zodResolver(photoSchema),
+            defaultValues: { title: '', image: undefined },
+        })
     const [sent, setSent] = useState(0)
     const running = useRef<AbortController | null>(null)
     // When the save of the record fails, the next try must not upload the file again
-    const uploaded = useRef<{ file: UploadFile; id: string } | null>(null)
+    const uploadedId = useRef<string | null>(null)
 
-    async function idOf(signal: AbortSignal): Promise<string> {
-        if (uploaded.current?.file === file) return uploaded.current.id
+    const pick = useMutation({
+        mutationFn: pickPhoto,
+        onSuccess: file => {
+            if (file === null) return
+            uploadedId.current = null
+            setValue('image', file, { shouldValidate: true })
+        },
+    })
+
+    async function idOf(file: UploadFile, signal: AbortSignal): Promise<string> {
+        if (uploadedId.current !== null) return uploadedId.current
         const onProgress = throttleProgress((bytes, total) => setSent(bytes / Math.max(total, 1)))
         const { id } = await uploadFile(file, { onProgress, signal })
-        uploaded.current = { file, id }
+        uploadedId.current = id
         return id
     }
 
     const save = useMutation({
-        mutationFn: async ({ title }: PhotoValues) => {
+        mutationFn: async ({ title, image }: PhotoValues) => {
             running.current = new AbortController()
-            const image = await idOf(running.current.signal)
-            return insertPhoto({ id: newId(), title, image })
+            const fileId = await idOf(image, running.current.signal)
+            return photos.insert({ id: newId(), title, image: fileId })
         },
         onSuccess: () => {
             // A second record needs an upload of its own
-            uploaded.current = null
+            uploadedId.current = null
             onSaved()
         },
         // The text of a refusal is for the user, and a cancel shows nothing
-        onError: handleMutationErrorsWithForm({ setError, getValues, operation: 'save a photo' }),
+        onError: handleMutationErrorsWithForm({
+            setError,
+            getValues,
+            operation: 'save a photo',
+            collection: 'widgets/photos',
+        }),
     })
-    const submit = handleSubmit(values => save.mutate(values))
-    const cancel = () => running.current?.abort()
-    return { control, submit, cancel, sent, isBusy: save.isPending }
+    return {
+        control,
+        formState,
+        sent,
+        isBusy: save.isPending,
+        choose: () => pick.mutate(),
+        submit: handleSubmit(values => save.mutate(values)),
+        cancel: () => running.current?.abort(),
+    }
+}
+
+export function PhotoForm({ onSaved }: { onSaved: () => void }) {
+    const { control, formState, sent, isBusy, choose, submit, cancel } = usePhotoForm(onSaved)
+    const image = useWatch({ control, name: 'image' })
+    return (
+        <View className="gap-3 p-4">
+            <FormErrorSummary errors={formState.errors} isEnabled />
+            <TextInput control={control} name="title" label="Title" autoFocus />
+            <Button variant="outline" onPress={choose} isDisabled={isBusy}>
+                <ButtonText>{image?.name ?? 'Choose a photo'}</ButtonText>
+            </Button>
+            <UploadStatus isVisible={isBusy} sent={sent} onCancel={cancel} />
+            <ServerActionButton onPress={() => submit()} isDisabled={isBusy}>
+                <ButtonText>Save</ButtonText>
+            </ServerActionButton>
+        </View>
+    )
+}
+
+interface UploadStatusProps {
+    isVisible: boolean
+    sent: number
+    onCancel: () => void
+}
+
+function UploadStatus({ isVisible, sent, onCancel }: UploadStatusProps) {
+    if (!isVisible) return null
+    return (
+        <View className="flex-row items-center gap-3">
+            <Text className="flex-1 text-muted-foreground">{Math.round(sent * 100)}% sent</Text>
+            <Button variant="ghost" onPress={onCancel}>
+                <ButtonText>Cancel</ButtonText>
+            </Button>
+        </View>
+    )
 }
 ```
 
@@ -480,8 +784,8 @@ export function useSavePhoto(file: UploadFile, insertPhoto: InsertPhoto, onSaved
 **The upload**
 
 - Start all uploads at once. The app sends 1 at a time on native and 4 on web, and the others wait.
-- On native, `uploadFileFromUri(uri, name, type)` of `lib/upload-file` makes the file from the result of a picker. On web, the picker gives a `File`.
-- On native, the full file is in memory until G20. The limit is 50 MB on Android and 200 MB on iOS, and a larger file gives `too_large`. On web, only the server has a limit: `files.maxUploadMb`, 100 by default.
+- On native, `uploadFileFromUri(uri, name, type)` of `lib/upload-file` makes the file from the result of a picker. On web, a file input gives a `File`.
+- On native, the full file is in memory until G20. The limit is 50 MB on Android and 200 MB on iOS, and a larger file gives `too_large`. On web, only the server has a limit: `files.maxUploadMb`, 100 by default. An operator can raise it to 102,400 MB. Production will permit web uploads of several GB, so a file field for large files sets no small `maxBytes`.
 - On native, `onProgress` has only its last call until G20.
 - An upload that takes too long ends with `upload_timeout`. On native, the limit is 2 minutes and 32 s for each MB. On web, it is 2 minutes with no progress. When all bytes left the browser, it is 5 minutes and 1 s for each MB.
 - The message of a `FerrobaseError` of `uploadFile` is a text for the user.
@@ -537,7 +841,10 @@ export function useFileUrl(id: string) {
 
 ## UI kit
 
-The import texts `@tinycld/core/ui/*` and `@tinycld/core/components/*` are the same as before. Prove the imports of a file with `node scripts/prove-imports.mjs <file>`.
+The import texts `@tinycld/core/ui/*` and `@tinycld/core/components/*` are the same as before.
+
+- To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell, so it does not show what a feature may import before G25.
+- `pnpm run check` proves the texts of `scripts/import-texts.txt` with the type check and the web build. The CI job `import-proof` also makes the iOS and Android bundles. The list has only the area `ui` now. A lane that moves an area adds the texts of that area. See "The list of import texts" in `docs/v1/workspace.md`.
 
 | Old | New |
 |---|---|
@@ -573,11 +880,11 @@ The import texts `@tinycld/core/ui/*` and `@tinycld/core/components/*` are the s
 - `FAB` and the actions of `SwipeableRow` have the role `button`. Change a test that finds them in another way.
 - The text and the icon of a swipe action use `primary-foreground`. Check the contrast with your `backgroundColor`, in light and in dark.
 - Shadows use the tokens of the theme. Remove a shadow with a color of its own.
-- `href` of `EmptyState` has the type `Href` of `one`.
+- `action.href` of `EmptyState` has the type `Href` of `one`.
 - On a phone in the browser, the names of the persons who reacted are in a popover, not in a tooltip.
 - On Android, an underline can go away when a screen renders again. Do not make it the only sign of a link.
 
-**Emoji.** Call `normalizeEmoji(text)` before you write an emoji to a table. It gives null for a text that is no emoji. Client code imports `@tinycld/core/lib/emoji/normalize`. A file in `packages/<name>/server/` imports `../../../lib/emoji/normalize`.
+**Emoji.** Call `normalizeEmoji(text)` before you write an emoji to a table. It gives null for a text that is no emoji. Client code imports `@tinycld/core/lib/emoji/normalize`. A file in `packages/<name>/server/` imports `../../../lib/emoji/normalize`. A file in `server/<area>/` needs one more `../`.
 
 **Behavior with no test now.** The owner ports or writes the test:
 
@@ -586,6 +893,7 @@ The import texts `@tinycld/core/ui/*` and `@tinycld/core/components/*` are the s
 | Menu: arrow keys, typeahead, submenus | Base lane, Task 17 |
 | Drawer and sheet: order of Escape and backdrop, side, dismissal | Base lane, Task 17 |
 | Popover: placement again after a change of size or scroll | Base lane, Task 17 |
+| Popover: focus when it shows, and a press through its container (`popover-autofocus-on-show.test.tsx`, `popover-pointer-transparent.test.tsx`) | Base lane, Task 17 |
 | Overlay: inert background and carried contexts | Base lane, Task 17 |
 | `Dialog.ActionButton` and `ServerActionButton` with no connection | Base lane, Task 17 |
 | Toast: place, and a press through it | Base lane, Task 17 |
@@ -635,12 +943,17 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Clean-up of the push registration at a sign-out | Lane 1e |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
 | Help topics for the sign-in and the servers | Base lane, Task 17 |
+| Only owner and admin will write `settings` (owner decision; not built yet). Put a value that a member saves in `user_preferences` | Base lane |
 | The security checks of the old stack | Before the switch. See "Open before the switch" in `docs/v1/README.md` |
 
 **Note for the `mail` lane: shared mailbox state.** Decided by the owner (2026-12-22):
 
-- A message has one state row for all members of a mailbox. When one member reads, stars, archives or deletes it, this applies to all members. There is no personal mode and no setting for it.
+- All state of a mailbox is shared. There is no personal mode and no setting.
+
+These details follow the mail plan of Ferrobase and can change:
+
 - Labels, Sent, snooze, mute and the IMAP flags are shared too.
 - A draft is private to its author until it is sent.
 - A group address does not change.
-- Rewrite the help topics and the specs that describe a state for each member.
+
+Work for the lane: rewrite the help topics and the specs that describe a state for each member.
