@@ -43,3 +43,8 @@ This list shows each Ferrobase function that is missing or slow.
 | G17 | A manager changes the username of a user. Today no operation changes a username. | yes | `org` lane | None | open |
 | G18 | JS server code disables a user and ends the sessions of that user, as a Rust package can with `disable`. | yes | `org` lane (a user disables the own account) | None | open |
 | G19 | A route gets the client address, with the trusted-proxy rule of the server, for limits and logs. | yes | `forms` lane; `org` lane; `drive` and `boards` lanes (share links) | None | open |
+| G20 | A native app uploads a file from disk, with progress and cancel. The body does not go into memory. It replaces the upload task of `expo-file-system`. | yes | Base lane (uploads); `drive`, `mail` and `google-takeout-import` lanes | None | open |
+| G21 | A native app prints an HTML document through the print dialog of the system (native module). Today One prints only a PDF file. It replaces `expo-print`. | yes | `text` and `calc` lanes | None | open |
+| G22 | A native web view keeps its page and the keyboard focus when it moves to another place on the screen (native module). It replaces the local module `editor-webview`. | yes | Base lane (editor client); `boards`, `books`, `calc`, `calendar`, `mail` and `text` lanes | None | open |
+| G23 | `build-native` writes source maps of the native bundle, so an error service can show readable stack traces. `@sentry/react-native` needs them. | yes | Base lane (error reports) | None | open |
+| G24 | A native app tells the server that an update failed on the phone, and the server can stop that update. It replaces the failure report of the local module `app-updater`. | yes | Base lane (app updates) | None | open |
