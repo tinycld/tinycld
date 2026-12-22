@@ -33,7 +33,7 @@ The base lane (Plan 1) goes first: `~/code/tinycld/docs/superpowers/plans/2026-1
 | 1d automation | `automation`, `classifier`, `webhookin` | `automation_catalog`, `classifications`, `classifier_labels`, `classifier_usage`, `rule_runs`, `rules`, `webhook_deliveries` | `automation` | - | G5, G14 |
 | 1e notify and editor | `blankfile`, `html`, `htmldiff`, `markdown`, `notify`, `versionhooks` | `comment_mentions`, `notifications`, `push_subscriptions` | `notify`, `editor`, `comments` | - | G5, G8, G22, G32 |
 | 1f search and sharing | `addressbook`, `quota`, `search`, `sharelink`, `sharequota` | - | `search`, `sharing`, `files` (the viewer, download and print) | `seats_endpoint.go`, `storage_usage.go` | G5, G10, G19, G21, G31 (the limit part of `sharequota`), G32 |
-| 1g settings and help | `branding`, `pkgterms` | `autoupgrade_state`, `org_branding`, `pkg_terms`, `pkg_terms_decisions` | `help`, `shell` (the settings and setup screens), the logo and the name of the organization, and the CLI (`cli/`) | `cli_downloads.go`, `org_info.go`, `org_name.go`, `setup_wizard_state.go` | G15, G16, G27, G30, G32 |
+| 1g settings and help | `branding`, `pkgterms` | `autoupgrade_state`, `org_branding`, `pkg_terms`, `pkg_terms_decisions` | `help`, `shell` (the settings and setup screens), the logo and the name of the organization, and the commands of core for the command line | `cli_downloads.go`, `org_info.go`, `org_name.go`, `setup_wizard_state.go` | G15, G16, G27, G30, G32, G34 |
 
 Order inside the lanes:
 
@@ -48,7 +48,7 @@ Plan decisions. The design names seven lanes, and these parts had no lane:
 - **Plan decision:** `addressbook` goes to 1f. Reason: it is a lookup over packages with the same registry (G5) as `search`.
 - **Plan decision:** `passkeys` go to 1a, not to the base lane. Reason: they wait for an open gap with no brief (G6), and sign-in works without them. The sign-in with a username or an email (G9) is in the base lane.
 - **Plan decision:** `labels` go to 1a. Reason: the import map puts their components in `org`. This lane also moves `ui/hooks` to `lib/labels/`.
-- **Plan decision:** the CLI goes to 1g. Reason: 1g has the CLI downloads and the backup settings. The sign-in of the CLI needs the device grant of 1a (G7), so it comes last in the lane. The CLI does not build on `v1` before that (decided by the owner, 2026-12-21).
+- **Plan decision:** no lane converts the Go CLI (`cli/`). Reason: its generic half moves to Ferrobase (G34, decided by the owner, 2026-12-21). After G34, a small task of 1g writes the feature commands of core in TypeScript and deletes `cli/`, because 1g has the CLI downloads. Each package lane writes its own commands. The Go CLI does not build on `v1`.
 
 Check of the list (run in the root of this repo; each command prints nothing when the list is complete):
 
