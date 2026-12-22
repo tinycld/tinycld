@@ -10,15 +10,20 @@ import { AuthGate } from '@tinycld/core/components/workspace/AuthGate'
 import { WorkspaceLayout } from '@tinycld/core/components/workspace/WorkspaceLayout'
 import { acceptLinkToken } from '@tinycld/core/lib/accept-link-token'
 import { DataProvider } from '@tinycld/core/lib/data-context'
+import { startErrorReports } from '@tinycld/core/lib/error-reports'
 import { isPublicPath } from '@tinycld/core/lib/org-routes'
 import { acceptServerHandoff } from '@tinycld/core/lib/server-handoff'
 import { ShortcutHelp } from '@tinycld/core/lib/shortcuts'
 import { useUrl } from '@tinycld/core/lib/use-url'
 import { Navigator, Slot } from 'one'
 
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
+
 // Here and not in an effect: One reads the address after this module loads, and would write these parts back
 acceptServerHandoff()
 acceptLinkToken()
+// Here, so that an error of the first render is reported too
+startErrorReports()
 
 export default function Layout() {
     return (
