@@ -295,7 +295,7 @@ type PressableChildProps = { onPress?: (e: unknown) => void; ref?: React.Ref<Vie
  * swallows the child's touches on native, and a wrapper div on web is a
  * static element with a click handler. The child is always handed an
  * `onPress`, because a trigger may branch on that prop to decide whether it
- * is interactive at all (boards' card values render as inert text without
+ * is interactive at all (a value can render as inert text without
  * one). The anchor ref is merged with the child's own ref rather than
  * replacing it, so the trigger's owner can still reach the same element (a
  * SelectInput focuses it on mount).

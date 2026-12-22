@@ -1,11 +1,8 @@
 // Safe-area insets — side-corrected for landscape — and the one rule for
 // combining them with design spacing.
 //
-// A sibling cannot import `react-native-safe-area-context` directly: it is not
-// in any feature's peerDependencies, and adding it to each one would mean a
-// coordinated change across every sibling repo for what is one hook. Core
-// already depends on it, and siblings already resolve `@tinycld/core/lib/*` by
-// package name, so this is the sanctioned route.
+// The raw insets come from `one`, never from `react-native-safe-area-context`:
+// the binary has no native code of that package, so its hook throws.
 //
 // Why a feature needs this at all: most screens render inside the workspace
 // chrome, which insets its content for them. The exception is a surface that
@@ -21,30 +18,21 @@
 // hardware demands it. Consumers should never reach around this to the raw
 // library values — the raw pair is the bug this file exists to fix.
 
-import { resolveInsets } from '@tinycld/core/lib/safe-area-resolve'
+import { type Insets, resolveInsets } from '@tinycld/core/lib/safe-area-resolve'
 import { useOrientationStore } from '@tinycld/core/lib/stores/orientation-store'
+import { useSafeAreaInsets as useRawSafeAreaInsets } from 'one'
 import { useMemo } from 'react'
 import { Platform } from 'react-native'
-import type { EdgeInsets } from 'react-native-safe-area-context'
-import { useSafeAreaInsets as useRawSafeAreaInsets } from 'react-native-safe-area-context'
-
-export type { EdgeInsets } from 'react-native-safe-area-context'
 
 /** Safe-area insets corrected for which side the sensor housing is on: in iOS
  *  landscape only the housing side keeps its ~59pt, the opposite side reads 0
  *  (full-bleed). Portrait, Android, web, and the moments before the first
  *  orientation event all pass through unchanged. */
-export function useDeviceInsets(): EdgeInsets {
+export function useDeviceInsets(): Insets {
     const raw = useRawSafeAreaInsets()
     const orientation = useOrientationStore(s => s.orientation)
     return useMemo(() => resolveInsets(raw, orientation, Platform.OS), [raw, orientation])
 }
-
-/** @deprecated Alias of {@link useDeviceInsets}, kept so feature siblings keep
- *  resolving one hook from core rather than adding a
- *  `react-native-safe-area-context` peerDependency each. Note the semantics
- *  are the corrected ones — in landscape the housing-free side reads 0. */
-export const useSafeAreaInsets = useDeviceInsets
 
 /** Padding that clears the device's safe area while never falling below a base
  *  spacing. The single place this rule is expressed — hand-rolling it per

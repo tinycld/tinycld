@@ -176,7 +176,7 @@ export function placeSubmenu({
  * Which edge a sheet should rest on for a given trigger: the one NEAREST it.
  *
  * A sheet that slides in from the far edge reads as unrelated to the control
- * that opened it — the boards Filter button sits in the header and its panel
+ * that opened it — a Filter button sits in the header and its panel
  * used to rise from the bottom of the screen, crossing the whole viewport to
  * answer a tap at the top. Measuring the anchor's CENTRE (not its top) keeps a
  * tall trigger straddling the midpoint from flipping on a few pixels.

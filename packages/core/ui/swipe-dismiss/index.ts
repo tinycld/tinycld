@@ -51,8 +51,8 @@ interface SwipeToDismissOptions {
  * keeps it mounted for the ~200ms the animation needs.
  *
  * Native only. On web the gesture is disabled and the style is inert: a drawer
- * there already has Escape, a backdrop click and a close button, and the boards
- * peek deliberately leaves the surface behind it operable — a live gesture
+ * there already has Escape, a backdrop click and a close button, and a
+ * peek panel deliberately leaves the surface behind it operable — a live gesture
  * detector risks the "intercepts pointer events" regressions that surface has
  * already paid for once.
  */

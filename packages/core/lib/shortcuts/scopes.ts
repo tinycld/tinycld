@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router'
+import { useFocusEffect } from 'one'
 import {
     createContext,
     createElement,
@@ -98,7 +98,7 @@ export function topScope(): Scope | null {
  * right now, as opposed to merely which KIND of screen it is.
  *
  * The distinction matters because `freezeOnBlur` leaves a departed screen
- * mounted: mail's list and a Boards board can both hold registered 'list'
+ * mounted: the lists of two packages can both hold registered 'list'
  * shortcuts at the same time, and several of them collide (j, k, x). Scope
  * alone cannot separate them; the owning instance can.
  */
@@ -221,11 +221,11 @@ export function useScopeOwner(): ScopeOwner | null {
  * every re-registration (what `currentScopeId` does) makes the stamp depend on
  * WHEN a re-register happens rather than on WHO is registering: on web
  * `freezeOnBlur` only sets `display: none`, so a blurred screen keeps its live
- * queries emitting and re-registers on its own schedule. A mail re-register
- * landing while a Boards board held the keyboard stamped mail's `j` with the
- * BOARD's id, and — mail's entry being first in the registry's insertion order
- * — the matcher fired mail's handler for a keypress meant for the board, which
- * did nothing visible. That is the bug this hook's split of identity (mount)
+ * queries emitting and re-registers on its own schedule. A re-register
+ * of a blurred list landing while another screen held the keyboard stamped the
+ * list's `j` with the OTHER screen's id, and — the list's entry being first in
+ * the registry's insertion order — the matcher fired the list's handler for a
+ * keypress meant for the other screen, which did nothing visible. That is the bug this hook's split of identity (mount)
  * from stack membership (focus) exists to prevent.
  *
  * `options.activeUnder` keeps this scope active under a newer entry of the
