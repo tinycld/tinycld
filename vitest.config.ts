@@ -2,6 +2,9 @@ import { configDefaults, defineConfig } from 'vitest/config'
 
 const NATIVE_TESTS = 'packages/*/lib/**/*.native.test.ts'
 
+// The web build does the same. The native package has Flow source, which Vitest cannot read.
+const WEB_ALIAS = { 'react-native': 'react-native-web' }
+
 interface TestFiles {
     include: string[]
     exclude: string[]
@@ -12,6 +15,7 @@ function project(name: 'web' | 'native', files: TestFiles) {
     return {
         resolve: {
             extensions: [`.${name}.tsx`, `.${name}.ts`, '.tsx', '.ts', '.mjs', '.js', '.json'],
+            alias: name === 'web' ? WEB_ALIAS : undefined,
             // `@ferrobase/client` is a link to a directory that has no `node_modules`
             dedupe: ['react', '@tanstack/db'],
         },

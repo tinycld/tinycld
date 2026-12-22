@@ -7,7 +7,7 @@
 // side needs clearing; that takes the interface orientation, which tells us
 // which way the device was rotated and so where the housing ended up.
 //
-// This module is deliberately free of React/react-native/Expo imports so unit
+// This module is deliberately free of React/react-native imports so unit
 // tests exercise it with no mocks. The orientation feed lives in
 // `stores/orientation-store.ts`; the React binding in `use-safe-area.ts`.
 
