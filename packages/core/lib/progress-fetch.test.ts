@@ -196,6 +196,42 @@ test.each([
     expect(storing.error).toMatchObject({ code: 'upload_timeout' })
 })
 
+test('a second send in the same try starts at 0, with the 2 minutes of a new upload', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => {
+        vi.useRealTimers()
+    })
+    const requests = holdRequests()
+    const onProgress = vi.fn()
+    let error: unknown
+    files()
+        .uploadFile(file(), { onProgress })
+        .catch(cause => {
+            error = cause
+        })
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    const [first] = requests
+    first.upload.dispatchEvent(new ProgressEvent('loadstart'))
+    first.upload.dispatchEvent(step(5))
+    // The server is read-only for a short time, so the file goes out again
+    const answer = JSON.stringify({ error: { code: 'read_only', message: '' } })
+    Object.defineProperty(first, 'status', { value: 503 })
+    Object.defineProperty(first, 'responseText', { value: answer })
+    first.dispatchEvent(new Event('load'))
+    first.dispatchEvent(new Event('loadend'))
+    await vi.waitFor(() => expect(requests).toHaveLength(2), { timeout: 5_000 })
+    requests[1].upload.dispatchEvent(new ProgressEvent('loadstart'))
+    await vi.advanceTimersByTimeAsync(1.9 * 60_000)
+    expect(error).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(0.2 * 60_000)
+    expect(error).toMatchObject({ code: 'upload_timeout' })
+    expect(onProgress.mock.calls).toEqual([
+        [0, 5],
+        [5, 5],
+        [0, 5],
+    ])
+})
+
 test('the server gets more time to store a larger file', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     onTestFinished(() => {

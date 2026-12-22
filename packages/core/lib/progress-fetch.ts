@@ -34,6 +34,8 @@ function sendWithProgress(
         new Headers(headers).forEach((value, name) => {
             request.setRequestHeader(name, value)
         })
+        // A second send of the same upload starts again at 0
+        request.upload.addEventListener('loadstart', () => onUploadProgress(0, body.size))
         request.upload.addEventListener('progress', ({ lengthComputable, loaded, total }) => {
             if (lengthComputable) onUploadProgress(loaded, total)
         })
