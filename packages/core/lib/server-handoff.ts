@@ -1,7 +1,12 @@
 import { pageOrigin } from '@tinycld/core/lib/page-origin'
 import { probeServer } from '@tinycld/core/lib/server-address'
 import { normalizeAddress, requireAddress, usableAddress } from '@tinycld/core/lib/server-origin'
-import { addServer, addServerIfSpace, setActiveServer } from '@tinycld/core/lib/servers'
+import {
+    addServer,
+    addServerIfSpace,
+    hasSpaceFor,
+    setActiveServer,
+} from '@tinycld/core/lib/servers'
 
 // A browser cannot read the storage of another origin, so a page knows only the servers that this browser opened from
 // it. A switch from A to B names A in the address of B, and B saves A. After one trip, each lists the other.
@@ -42,6 +47,19 @@ export async function connectToServer(address: string): Promise<void> {
     if (canSwitchInPlace()) await probeServer(origin)
     else addServer(origin)
     switchToServer(origin)
+}
+
+/**
+ * Goes to the server that an app link names, which must answer as a TinyCld server. It rejects with a text for the user.
+ * The user did not type the address, so it never takes the place of a saved server. The page of the link shows the name
+ * of the server before the user types a password.
+ */
+export async function openLinkServer(origin: string): Promise<void> {
+    if (!hasSpaceFor(origin)) {
+        throw new Error('Your list of servers is full. Remove a server, then open the link again.')
+    }
+    await probeServer(origin)
+    setActiveServer(origin)
 }
 
 /**

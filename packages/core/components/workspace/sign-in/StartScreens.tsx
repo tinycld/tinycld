@@ -1,8 +1,7 @@
 import { ChangeServerLink } from '@tinycld/core/components/ChangeServerLink'
 import { PreAuthCard } from '@tinycld/core/components/connect/PreAuthCard'
-import { hostOf } from '@tinycld/core/lib/server-origin'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { useServerAddress } from '@tinycld/core/lib/use-server-address'
+import { useServerHost } from '@tinycld/core/lib/use-server-address'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
 
@@ -38,7 +37,7 @@ function SlowStartLink({ isVisible }: { isVisible: boolean }) {
 /** The server gave no answer. The app asks again by itself, so there is no button for it. */
 export function UnreachableScreen() {
     const color = useThemeColor('muted-foreground')
-    const host = hostOf(useServerAddress() ?? '')
+    const host = useServerHost()
     return (
         <PreAuthCard
             testID="server-unreachable"

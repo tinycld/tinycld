@@ -2,19 +2,20 @@ import type { InviteView } from '@ferrobase/client/auth'
 import { useQuery } from '@tanstack/react-query'
 import { FormMessage } from '@tinycld/core/components/connect/FormMessage'
 import { InvalidLinkCard } from '@tinycld/core/components/connect/InvalidLinkCard'
+import { LoadErrorCard } from '@tinycld/core/components/connect/LoadErrorCard'
 import { NewPasswordFields } from '@tinycld/core/components/connect/NewPasswordFields'
 import { PreAuthCard } from '@tinycld/core/components/connect/PreAuthCard'
 import { SubmitButton } from '@tinycld/core/components/connect/SubmitButton'
+import { TokenLinkPage, type TokenLinkProps } from '@tinycld/core/components/connect/TokenLinkPage'
 import { DocumentTitle } from '@tinycld/core/components/DocumentTitle'
 import { StartingScreen } from '@tinycld/core/components/workspace/sign-in/StartScreens'
-import { SignInError, signInStep } from '@tinycld/core/lib/auth'
-import { forgetLinkToken, linkToken } from '@tinycld/core/lib/link-token'
+import { SignInError, signInStep, useAuth } from '@tinycld/core/lib/auth'
+import { forgetLinkToken } from '@tinycld/core/lib/link-token'
 import { acceptInviteSchema } from '@tinycld/core/lib/sign-in-schemas'
 import { useAuthForm } from '@tinycld/core/lib/use-auth-form'
-import { Button, ButtonText } from '@tinycld/core/ui/button'
+import { useServerHost } from '@tinycld/core/lib/use-server-address'
 import { TextInput } from '@tinycld/core/ui/form'
 import { router } from 'one'
-import { useState } from 'react'
 
 /** The invite of `token`. Null when the server does not know the token, or not any more. */
 async function inspectInvite(token: string): Promise<InviteView | null> {
@@ -26,10 +27,9 @@ async function inspectInvite(token: string): Promise<InviteView | null> {
     }
 }
 
-function useInvite(token: string | null) {
+function useInvite({ token, linkNumber }: TokenLinkProps) {
     return useQuery({
-        // The token is not in the key: the log gets keys. One page load has one token.
-        queryKey: ['invite'],
+        queryKey: ['invite', linkNumber],
         queryFn: () => (token === null ? null : inspectInvite(token)),
         staleTime: Number.POSITIVE_INFINITY,
         gcTime: 0,
@@ -38,49 +38,39 @@ function useInvite(token: string | null) {
 }
 
 export default function AcceptInvite() {
-    const [token] = useState(() => linkToken('/a/accept-invite'))
-    const { data: invite, error, isPending, refetch } = useInvite(token)
     return (
         <>
             <DocumentTitle title="Accept invite" includeOrg={false} />
-            <AcceptInviteBody
-                token={token}
-                invite={invite}
-                error={error}
-                isPending={isPending}
-                onRetry={() => void refetch()}
-            />
+            <TokenLinkPage page="/a/accept-invite" Content={AcceptInviteBody} />
         </>
     )
 }
 
-interface BodyProps {
-    token: string | null
-    invite: InviteView | null | undefined
-    error: Error | null
-    isPending: boolean
-    onRetry: () => void
-}
-
-function AcceptInviteBody({ token, invite, error, isPending, onRetry }: BodyProps) {
+function AcceptInviteBody(link: TokenLinkProps) {
+    const { data: invite, error, isPending, refetch } = useInvite(link)
     if (isPending) return <StartingScreen />
-    if (token !== null && invite) return <AcceptForm token={token} invite={invite} />
-    if (error !== null) return <LoadErrorCard message={error.message} onRetry={onRetry} />
+    if (link.token !== null && invite) return <AcceptForm token={link.token} invite={invite} />
+    if (error !== null) {
+        return (
+            <LoadErrorCard
+                title="The invitation did not load"
+                message={error.message}
+                onRetry={() => void refetch()}
+            />
+        )
+    }
     return <InvalidLinkCard help="Ask the person who invited you for a new link." />
 }
 
-function LoadErrorCard({ message, onRetry }: { message: string; onRetry: () => void }) {
-    return (
-        <PreAuthCard title="The invitation did not load">
-            <FormMessage text={message} />
-            <Button size="lg" className="w-full" onPress={onRetry}>
-                <ButtonText>Try again</ButtonText>
-            </Button>
-        </PreAuthCard>
-    )
+/** The new user takes the place of the one who is signed in. Null when nobody is, and from the moment of the change. */
+function useReplacedUser(isBusy: boolean): string | null {
+    const { user } = useAuth({ throwIfAnon: false })
+    if (user === null || isBusy) return null
+    return `You are signed in as ${user.name || user.email}. This signs you out.`
 }
 
 function AcceptForm({ token, invite }: { token: string; invite: InviteView }) {
+    const host = useServerHost()
     const { control, submit, isBusy, error } = useAuthForm({
         schema: acceptInviteSchema,
         defaultValues: { name: invite.name, password: '', confirmPassword: '' },
@@ -92,11 +82,14 @@ function AcceptForm({ token, invite }: { token: string; invite: InviteView }) {
             router.replace('/')
         },
     })
+    const replacedUser = useReplacedUser(isBusy)
+    const account = invite.email ?? invite.username ?? 'your account'
     return (
         <PreAuthCard
             title="You're invited"
-            description={`Choose a password for ${invite.email ?? invite.username ?? 'your account'} to finish setting up your account.`}
+            description={`Choose a password for ${account} on ${host} to finish setting up your account.`}
         >
+            <FormMessage testID="invite-signs-out" tone="info" text={replacedUser} />
             <FormMessage testID="invite-error" text={error} />
             <TextInput
                 control={control}

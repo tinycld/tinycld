@@ -3,13 +3,16 @@ import { FormMessage } from '@tinycld/core/components/connect/FormMessage'
 import { NewPasswordFields } from '@tinycld/core/components/connect/NewPasswordFields'
 import { PreAuthCard } from '@tinycld/core/components/connect/PreAuthCard'
 import { SubmitButton } from '@tinycld/core/components/connect/SubmitButton'
+import { TokenLinkPage, type TokenLinkProps } from '@tinycld/core/components/connect/TokenLinkPage'
 import { DocumentTitle } from '@tinycld/core/components/DocumentTitle'
 import { StartingScreen } from '@tinycld/core/components/workspace/sign-in/StartScreens'
 import { SignInError, signInStep } from '@tinycld/core/lib/auth'
-import { forgetLinkToken, linkToken } from '@tinycld/core/lib/link-token'
+import { forgetLinkToken } from '@tinycld/core/lib/link-token'
 import { useNeedsSetup, useSetupDone } from '@tinycld/core/lib/setup/use-needs-setup'
 import { firstOwnerSchema } from '@tinycld/core/lib/sign-in-schemas'
+import { useSignInNoticeStore } from '@tinycld/core/lib/stores/sign-in-notice-store'
 import { useAuthForm } from '@tinycld/core/lib/use-auth-form'
+import { useServerHost } from '@tinycld/core/lib/use-server-address'
 import { type Control, TextInput, type z } from '@tinycld/core/ui/form'
 import { Redirect, router } from 'one'
 import { useState } from 'react'
@@ -18,15 +21,19 @@ type FirstOwner = z.infer<typeof firstOwnerSchema>
 
 /** The first start of a server: nobody can sign in until the owner that this page makes is there. */
 export default function Setup() {
-    const needsSetup = useNeedsSetup()
-    if (needsSetup === undefined) return <StartingScreen />
-    if (!needsSetup) return <Redirect href="/" />
     return (
         <>
             <DocumentTitle title="Set up" includeOrg={false} />
-            <FirstOwnerForm />
+            <TokenLinkPage page="/a/setup" Content={SetupBody} />
         </>
     )
+}
+
+function SetupBody({ token }: TokenLinkProps) {
+    const needsSetup = useNeedsSetup()
+    if (needsSetup === undefined) return <StartingScreen />
+    if (!needsSetup) return <Redirect href="/" />
+    return <FirstOwnerForm linkToken={token} />
 }
 
 async function createFirstOwner({ token, name, email, password }: FirstOwner): Promise<void> {
@@ -39,29 +46,36 @@ async function createFirstOwner({ token, name, email, password }: FirstOwner): P
     }
 }
 
-function useFirstOwnerForm() {
-    const [kept] = useState(() => linkToken('/a/setup'))
-    const [asksForToken, setAsksForToken] = useState(kept === null)
+async function saveFirstOwner(values: FirstOwner, askForToken: () => void): Promise<void> {
+    try {
+        await createFirstOwner(values)
+    } catch (error) {
+        const code = error instanceof SignInError ? error.code : null
+        // Another person made the owner while this form was open: the server has no setup any more
+        if (code === 'not_found') {
+            useSignInNoticeStore.getState().setNotice('This server has an owner already. Sign in.')
+            return
+        }
+        if (code === 'invalid_token') askForToken()
+        throw error
+    }
+}
+
+function useFirstOwnerForm(linkToken: string | null) {
+    // The token of the link is not on the screen, but the user must be able to change a refused one
+    const [asksForToken, setAsksForToken] = useState(linkToken === null)
     const setupDone = useSetupDone()
     const form = useAuthForm({
         schema: firstOwnerSchema,
         defaultValues: {
-            token: kept ?? '',
+            token: linkToken ?? '',
             name: '',
             email: '',
             password: '',
             confirmPassword: '',
         },
         operation: 'set up the server',
-        save: async values => {
-            try {
-                await createFirstOwner(values)
-            } catch (error) {
-                // The token of the link is not on the screen, but the user must be able to change a refused one
-                setAsksForToken(true)
-                throw error
-            }
-        },
+        save: values => saveFirstOwner(values, () => setAsksForToken(true)),
         onSaved: () => {
             forgetLinkToken()
             setupDone()
@@ -71,13 +85,14 @@ function useFirstOwnerForm() {
     return { ...form, asksForToken }
 }
 
-function FirstOwnerForm() {
-    const { control, submit, isBusy, error, asksForToken } = useFirstOwnerForm()
+function FirstOwnerForm({ linkToken }: { linkToken: string | null }) {
+    const { control, submit, isBusy, error, asksForToken } = useFirstOwnerForm(linkToken)
+    const host = useServerHost()
     return (
         <PreAuthCard
             testID="first-owner"
             title="Set up your server"
-            description="Create the owner of this server. The owner invites the other people."
+            description={`Create the owner of ${host}. The owner invites the other people.`}
         >
             <FormMessage testID="setup-error" text={error} />
             <TokenField isVisible={asksForToken} control={control} isBusy={isBusy} />

@@ -4,8 +4,12 @@ import { ConnectIllustration } from '@tinycld/core/components/connect/ConnectIll
 import { PreAuthScreen } from '@tinycld/core/components/connect/PreAuthScreen'
 import { SavedServerList } from '@tinycld/core/components/connect/SavedServerList'
 import { DocumentTitle } from '@tinycld/core/components/DocumentTitle'
+import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
+import { useServerAddress } from '@tinycld/core/lib/use-server-address'
+import { ChevronLeft } from 'lucide-react-native'
+import { router } from 'one'
 import type { ReactNode } from 'react'
-import { Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 
 export interface ConnectCopy {
     eyebrow: string
@@ -27,6 +31,7 @@ export function ConnectScreen({ copy, brandName, children }: ConnectScreenProps)
         <PreAuthScreen>
             <DocumentTitle title="Connect" includeOrg={false} />
             <View className="w-full max-w-[480px] flex-1 self-center web:justify-center">
+                <BackButton />
                 <BrandMark name={brandName} />
                 <View className="my-6">
                     <ConnectIllustration height={130} />
@@ -39,6 +44,27 @@ export function ConnectScreen({ copy, brandName, children }: ConnectScreenProps)
                 </View>
             </View>
         </PreAuthScreen>
+    )
+}
+
+const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'))
+
+/** The app has no header and iOS no back gesture, so the page has its own way back. With no server there is none. */
+function BackButton() {
+    const color = useThemeColor('muted-foreground')
+    const address = useServerAddress()
+    if (address === null) return null
+    return (
+        <Pressable
+            testID="connect-back"
+            accessibilityRole="button"
+            onPress={goBack}
+            hitSlop={8}
+            className="mb-4 flex-row items-center gap-1 self-start py-2"
+        >
+            <ChevronLeft size={18} color={color} />
+            <Text className="text-sm text-muted-foreground">Back</Text>
+        </Pressable>
     )
 }
 

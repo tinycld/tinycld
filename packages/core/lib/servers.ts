@@ -80,6 +80,11 @@ function save(address: string, activeAfter: (origin: string) => string | null): 
  */
 export const addServer = (address: string) => save(address, () => useServersStore.getState().active)
 
+/** False when the server is new and a saved one would have to go for it. */
+export const hasSpaceFor = (origin: string): boolean =>
+    readServers().length < MAX_SAVED_SERVERS ||
+    readServers().some(server => server.origin === origin)
+
 /** As `addServer`, for an address that the user did not type: a full list stays as it is. */
 export function addServerIfSpace(address: string): void {
     if (readServers().length < MAX_SAVED_SERVERS) addServer(address)

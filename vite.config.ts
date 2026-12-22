@@ -51,7 +51,13 @@ export default {
                     },
                     android: {
                         applicationId: 'org.tinycld.app',
-                        appLinks: [{ host: 'demo.tinycld.org', pathPrefix: '/demo' }],
+                        appLinks: [
+                            { host: 'demo.tinycld.org', pathPrefix: '/demo' },
+                            // The links of a mail, which `packages/core/lib/link-token.ts` opens
+                            { host: 'demo.tinycld.org', pathPrefix: '/a/accept-invite' },
+                            { host: 'demo.tinycld.org', pathPrefix: '/a/reset-password' },
+                            { host: 'demo.tinycld.org', pathPrefix: '/a/setup' },
+                        ],
                         permissions: ['RECORD_AUDIO'],
                     },
                 },

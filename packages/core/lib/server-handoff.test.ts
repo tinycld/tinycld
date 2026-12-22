@@ -5,7 +5,7 @@ const SERVER_A = 'https://a.example.com'
 const SERVER_B = 'https://b.example.com'
 
 function arrivalFrom(named: string): string {
-    return `${SERVER_B}/a/mail?from-server=${encodeURIComponent(named)}`
+    return `${SERVER_B}/a/notes?from-server=${encodeURIComponent(named)}`
 }
 
 describe('switchUrlFor', () => {
@@ -26,7 +26,7 @@ describe('handoffOrigin', () => {
     })
 
     it('ignores a page load with no handoff', () => {
-        expect(handoffOrigin(`${SERVER_B}/a/mail`, `${SERVER_A}/`)).toBeNull()
+        expect(handoffOrigin(`${SERVER_B}/a/notes`, `${SERVER_A}/`)).toBeNull()
     })
 
     // A link from anywhere else must not add a server the user never came from.
@@ -48,7 +48,7 @@ describe('handoffOrigin', () => {
     })
 
     it('saves the origin, not the full address it was given', () => {
-        const from = `${SERVER_A}/a/mail/inbox`
+        const from = `${SERVER_A}/a/notes/first`
         expect(handoffOrigin(arrivalFrom(from), `${SERVER_A}/`)).toBe(SERVER_A)
     })
 })

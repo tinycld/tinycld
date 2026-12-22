@@ -12,6 +12,7 @@ import {
     useSignInNoticeStore,
 } from '@tinycld/core/lib/stores/sign-in-notice-store'
 import { useAuthForm } from '@tinycld/core/lib/use-auth-form'
+import { useServerHost } from '@tinycld/core/lib/use-server-address'
 import { TextInput } from '@tinycld/core/ui/form'
 import { useState } from 'react'
 import { View } from 'react-native'
@@ -47,8 +48,9 @@ function useSignInForm() {
 function SignInCard({ onForgotPassword }: { onForgotPassword: () => void }) {
     const { control, submit, prefill, isBusy, error } = useSignInForm()
     const notice = useSignInNotice()
+    const host = useServerHost()
     return (
-        <PreAuthCard title="Sign in" description="Sign in to your account to continue">
+        <PreAuthCard title="Sign in" description={`Sign in to ${host}`}>
             <DocumentTitle title="Sign in" />
             <FormMessage testID="sign-in-notice" tone="info" text={notice} />
             <FormMessage testID="sign-in-error" text={error} />
@@ -96,10 +98,11 @@ const RESET_SENT = "If an account exists for that email, we've sent a reset link
 function ResetRequestCard({ onBack }: { onBack: () => void }) {
     // The server gives the same answer for each address, so the message must also be the same
     const [isSent, setIsSent] = useState(false)
+    const host = useServerHost()
     return (
         <PreAuthCard
             title="Reset password"
-            description="Enter your email and we'll send you a reset link"
+            description={`Enter the email of your account on ${host}, and we'll send you a reset link`}
         >
             <FormMessage testID="reset-sent" tone="plain" text={isSent ? RESET_SENT : null} />
             <ResetRequestForm isVisible={!isSent} onSent={() => setIsSent(true)} />
