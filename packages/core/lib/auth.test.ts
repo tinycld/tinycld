@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo, Socket } from 'node:net'
 import { inspect } from 'node:util'
-import { type AuthUser, type LoginResult, useAuth } from '@tinycld/core/lib/auth'
+import { FerrobaseError } from '@ferrobase/client'
+import { type AuthUser, type LoginResult, signInStep, useAuth } from '@tinycld/core/lib/auth'
 import { setActiveServer } from '@tinycld/core/lib/servers'
 import { currentSession, type SessionProblem } from '@tinycld/core/lib/session'
 import { tokenStorage } from '@tinycld/core/lib/token-storage'
@@ -153,6 +154,22 @@ test('a wrong password and a server that is gone give a text and no user', async
     expect(allText(warn.mock.calls)).not.toContain(PASSWORD)
     expect(warn).toHaveBeenCalledOnce()
     warn.mockRestore()
+})
+
+test('a sign-in that a sign-out ends has no message for the user, and the log gets only codes', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
+    setActiveServer(server.url)
+    const signIn = anyone().login(EMAIL, PASSWORD)
+    anyone().logout()
+    await expect(signIn).rejects.toMatchObject({ code: 'signed_out' })
+    expect(warn).not.toHaveBeenCalled()
+
+    const refused = new FerrobaseError('some_rule', `the server wrote ${EMAIL}`)
+    await expect(signInStep(() => Promise.reject(refused))).rejects.toThrow('The server wrote')
+    expect(warn.mock.calls).toEqual([
+        ['[core.auth.sign-in]', 'a step of the sign-in failed', { code: 'some_rule' }],
+    ])
 })
 
 test('the user is the same object after a new token, so the app does not render again', async () => {

@@ -1,6 +1,6 @@
 import { FerrobaseError } from '@ferrobase/client'
 import type { Auth } from '@ferrobase/client/auth'
-import { errorToString } from '@tinycld/core/lib/errors'
+import { errorToString, isSessionEnd } from '@tinycld/core/lib/errors'
 import { log } from '@tinycld/core/lib/logger'
 import {
     currentSession,
@@ -110,7 +110,8 @@ function signInErrorOf(error: unknown): SignInError {
 }
 
 /**
- * Runs a step that can end in a sign-in, on the current server. It rejects with a `SignInError`.
+ * Runs a step that can end in a sign-in, on the current server. It rejects with a `SignInError`, or with the error of
+ * Ferrobase when the user changed meanwhile: `isSessionEnd` knows it, and no screen shows it.
  *
  *     await signInStep(auth => auth.verifyMfa({ code }))
  */
@@ -120,9 +121,12 @@ export async function signInStep<T>(work: (auth: Auth) => Promise<T>): Promise<T
     try {
         return await session.runSignIn(work)
     } catch (error) {
+        if (isSessionEnd(error)) throw error
         const failure = signInErrorOf(error)
         if (REFUSALS[failure.code] === undefined) {
-            log.warn('core.auth.sign-in', 'a step of the sign-in failed', { error })
+            // The message of a `FerrobaseError` can have a value of the request in it
+            const detail = error instanceof FerrobaseError ? { code: error.code } : { error }
+            log.warn('core.auth.sign-in', 'a step of the sign-in failed', detail)
         }
         throw failure
     }
@@ -135,6 +139,7 @@ async function login(email: string, password: string): Promise<LoginResult> {
         const { token, purpose } = answer.pending
         return { error: null, pending: { token, purpose } }
     } catch (error) {
+        if (isSessionEnd(error)) throw error
         return { error: errorToString(error) }
     }
 }

@@ -3,15 +3,16 @@ import { PreAuthCard } from '@tinycld/core/components/connect/PreAuthCard'
 import { SubmitButton } from '@tinycld/core/components/connect/SubmitButton'
 import { TextLink } from '@tinycld/core/components/connect/TextLink'
 import { TotpSetupPanel } from '@tinycld/core/components/settings/security/TotpSetupPanel'
-import { signInStep, useAuth } from '@tinycld/core/lib/auth'
+import { useAuth } from '@tinycld/core/lib/auth'
 import { errorToString } from '@tinycld/core/lib/errors'
 import { useMutation } from '@tinycld/core/lib/mutations'
+import { secondStep } from '@tinycld/core/lib/second-step'
 import { confirmEnrolment } from '@tinycld/core/lib/stores/enrolment-store'
 import { View } from 'react-native'
 
 function useNewSecret() {
     const start = useMutation({
-        mutationFn: () => signInStep(auth => auth.startMfaEnrol()),
+        mutationFn: () => secondStep(auth => auth.startMfaEnrol()),
         // The message is below the button
         onError: () => {},
     })

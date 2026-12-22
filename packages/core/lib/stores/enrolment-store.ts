@@ -1,4 +1,4 @@
-import { signInStep } from '@tinycld/core/lib/auth'
+import { secondStep } from '@tinycld/core/lib/second-step'
 import { create } from '@tinycld/core/lib/store'
 import { resetOnUserChange } from '@tinycld/core/lib/store-reset'
 
@@ -25,7 +25,7 @@ export async function confirmEnrolment(code: string): Promise<void> {
     // Before the request: the sign-in is there before its answer
     useEnrolmentStore.setState({ isEnrolling: true })
     try {
-        const { recoveryCodes } = await signInStep(auth => auth.confirmMfaEnrol(code))
+        const { recoveryCodes } = await secondStep(auth => auth.confirmMfaEnrol(code))
         useEnrolmentStore.setState({ recoveryCodes })
     } catch (error) {
         endEnrolment()

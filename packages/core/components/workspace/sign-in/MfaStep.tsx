@@ -2,7 +2,8 @@ import { FormMessage } from '@tinycld/core/components/connect/FormMessage'
 import { PreAuthCard } from '@tinycld/core/components/connect/PreAuthCard'
 import { SubmitButton } from '@tinycld/core/components/connect/SubmitButton'
 import { TextLink } from '@tinycld/core/components/connect/TextLink'
-import { signInStep, useAuth } from '@tinycld/core/lib/auth'
+import { useAuth } from '@tinycld/core/lib/auth'
+import { secondStep } from '@tinycld/core/lib/second-step'
 import { recoveryCodeSchema, totpCodeSchema } from '@tinycld/core/lib/sign-in-schemas'
 import { useAuthForm } from '@tinycld/core/lib/use-auth-form'
 import { TextInput } from '@tinycld/core/ui/form'
@@ -38,7 +39,7 @@ function TotpForm({ isVisible }: { isVisible: boolean }) {
         schema: totpCodeSchema,
         defaultValues: { code: '' },
         operation: 'verify a code',
-        save: ({ code }) => signInStep(auth => auth.verifyMfa({ code })),
+        save: ({ code }) => secondStep(auth => auth.verifyMfa({ code })),
     })
     if (!isVisible) return null
     const submitWhenComplete = (text: string) => {
@@ -70,7 +71,7 @@ function RecoveryForm({ isVisible }: { isVisible: boolean }) {
         schema: recoveryCodeSchema,
         defaultValues: { recoveryCode: '' },
         operation: 'verify a recovery code',
-        save: ({ recoveryCode }) => signInStep(auth => auth.verifyMfa({ recoveryCode })),
+        save: ({ recoveryCode }) => secondStep(auth => auth.verifyMfa({ recoveryCode })),
     })
     if (!isVisible) return null
     return (
