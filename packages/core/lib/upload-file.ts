@@ -36,6 +36,9 @@ export interface Files {
      * It rejects with a `FerrobaseError` whose message is a text for the user: `too_large`, `no_space`,
      * `too_many_uploads`, `file_unreadable` and the other codes of the server. With no answer of the server it rejects
      * with a `ServerUnreachableError`.
+     *
+     * On native the full file is in memory until G20, so send more than one file one after the other. Android refuses a
+     * file over 50 MB with `too_large`.
      */
     uploadFile(file: UploadFile, options?: UploadOptions): Promise<UploadedFile>
     /**
@@ -138,8 +141,10 @@ async function sendUpload(db: Db, request: ServerRequest): Promise<Response> {
 async function readable(file: UploadFile): Promise<BodyInit> {
     try {
         return await uploadBody(file)
-    } catch {
-        // Not the cause: its text can have the path of the file
+    } catch (error) {
+        // The device can have a limit of its own
+        if (error instanceof FerrobaseError) throw error
+        // With no cause: its text can have the path of the file
         throw new FerrobaseError('file_unreadable', 'This file cannot be read. Select it again.')
     }
 }
