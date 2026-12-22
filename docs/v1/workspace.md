@@ -40,6 +40,14 @@ This document decides how a developer, a lane and a CI job put core and a set of
 
 ### Make a lane
 
+**pnpm and corepack.** `packageManager` in `package.json` names the version of pnpm, and corepack gets it. This needs corepack 0.34.5 or later. Node 24 can have an older one, and Node 26 has none. Install the current one:
+
+```sh
+npm install -g corepack@latest && corepack enable
+```
+
+An older one stops with `Cannot find module '…/corepack/v1/pnpm/12.10.1/bin/pnpm.cjs'`, and leaves a cache that also stops the new one. Then delete the directory `12.10.1` that the message names. (Date of the check: 2026-12-22, macOS, Node 26.14.0, each version with an empty cache: 0.34.0, 0.34.2, 0.34.3 and 0.34.4 failed; 0.34.5, 0.34.6, 0.34.7, 0.35.0, 0.36.0 and 0.37.0 worked.)
+
 Run these commands in the `tinycld` clone of a lane, or in another clone of `tinycld` on `v1`:
 
 ```sh

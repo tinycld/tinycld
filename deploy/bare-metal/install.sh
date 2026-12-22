@@ -91,8 +91,8 @@ if ! command -v node >/dev/null 2>&1 || [ "$(node -v | cut -c2- | cut -d. -f1)" 
     curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash -
     apt-get install -y --no-install-recommends nodejs
 fi
-# Node 25 and later do not bundle corepack.
-command -v corepack >/dev/null 2>&1 || npm install -g corepack@latest
+# Node 25 and later do not bundle corepack, and one before 0.34.5 cannot start pnpm 12.
+printf '%s\n' 0.34.5 "$(corepack --version 2>/dev/null)" | sort -VC || npm install -g corepack@latest
 corepack enable
 
 if [ ! -x /usr/local/go/bin/go ] || ! /usr/local/go/bin/go version | grep -q "go${GO_VERSION}"; then
