@@ -8,7 +8,15 @@ import { useSurfaceShadow } from '@tinycld/core/ui/overlay/surface-shadow'
 import { useInertExempt } from '@tinycld/core/ui/overlay/use-inert-exempt'
 import { AlertTriangle, CheckCircle, Info, X, XCircle } from 'lucide-react-native'
 import { useEffect, useRef } from 'react'
-import { Animated, Platform, Pressable, Text, View, type ViewStyle } from 'react-native'
+import {
+    AccessibilityInfo,
+    Animated,
+    Platform,
+    Pressable,
+    Text,
+    View,
+    type ViewStyle,
+} from 'react-native'
 import { useReducedMotion } from 'react-native-reanimated'
 
 type ToastEdge = 'top' | 'bottom'
@@ -60,13 +68,12 @@ function showNotice({ title, body }: ErrorNotice) {
 export function ToastRenderer() {
     const toasts = useToastStore(s => s.toasts)
     useEffect(() => onErrorNotice(showNotice), [])
-    // Before the early return — hooks cannot be called conditionally.
     const placement = useToastPlacement()
     const inertExemptRef = useInertExempt()
 
-    if (toasts.length === 0) return null
-
     return (
+        // Also with no toast: a screen reader says what comes into a live region that it already knows, and it can miss
+        // a region that comes with its text in it.
         <View
             // The stack renders in place, not through an overlay host, so a
             // modal layer's `inert` would otherwise swallow it — leaving
@@ -75,6 +82,7 @@ export function ToastRenderer() {
             // a dialog's own save is exactly that case.
             ref={inertExemptRef}
             testID="toast-stack"
+            accessibilityLiveRegion="polite"
             style={{ position: 'absolute', zIndex: 10000, gap: 8, ...placement.style }}
             pointerEvents="box-none"
         >
@@ -104,7 +112,17 @@ function entranceOffset(edge: ToastEdge, isReducedMotion: boolean) {
     return edge === 'top' ? -20 : 20
 }
 
+/** iOS has no live regions, so the app gives the text of a new toast to VoiceOver itself. */
+function useIosAnnouncement({ title, body }: ToastType) {
+    useEffect(() => {
+        if (Platform.OS !== 'ios') return
+        AccessibilityInfo.announceForAccessibility(body ? `${title}. ${body}` : title)
+    }, [title, body])
+}
+
 function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
+    useIosAnnouncement(toast)
+    const isError = toast.variant === 'error'
     const removeToast = useToastStore(s => s.removeToast)
     const bgColor = useThemeColor('surface-secondary')
     const borderColor = useThemeColor('border')
@@ -162,8 +180,9 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
         <Animated.View
             testID="toast-card"
             pointerEvents="box-none"
-            accessibilityLiveRegion="polite"
-            role={toast.variant === 'error' ? 'alert' : undefined}
+            // The stack is a polite region, and an error does not wait
+            accessibilityLiveRegion={isError ? 'assertive' : undefined}
+            role={isError ? 'alert' : undefined}
             style={{
                 opacity,
                 transform: [{ translateY }],
