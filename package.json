@@ -13,6 +13,9 @@
     },
     "ferrobase": {
         "nativeAppName": "TinyCld",
+        "seed": {
+            "clock": "today"
+        },
         "auth": {
             "roles": [
                 "owner",

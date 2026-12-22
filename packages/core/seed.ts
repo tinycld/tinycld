@@ -1,4 +1,13 @@
+import { config } from 'ferrobase:server'
 import { defineSeed, type SeedUserInput } from '@ferrobase/client/seed'
+import { requestedSeedAnchor, storeSeedAnchor } from '@tinycld/core/lib/seed-anchor'
+import { seedToday } from '@tinycld/core/lib/seed-dates'
+
+// Only while the module loads is `Date` the time of the system. In the seed it starts at midnight UTC (the setting
+// `seed.clock`), which is the day before in America.
+// That setting is `today` because the start of the clock is in the key of the kept snapshot of a seed: with `fixed`,
+// a new test server or dev database would get the anchor of the first seed also weeks later.
+const startedAt = new Date()
 
 // The e2e helpers and the unit tests sign in with these values. They are test data, not secrets.
 const accounts: SeedUserInput[] = [
@@ -52,4 +61,8 @@ export default defineSeed(async ctx => {
         }
     }
     for (const user of users) await ctx.users.create(user)
+    await storeSeedAnchor(ctx, {
+        requested: requestedSeedAnchor(config.get('seedAnchor')),
+        today: seedToday(startedAt),
+    })
 })
