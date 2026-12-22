@@ -1,4 +1,4 @@
-// A short code a person types to name a record (a board key, a customer code), and the
+// A short code a person types to name a record (a project key, a customer code), and the
 // free variant of a key. deriveCode optimizes for "recognizable at a glance": a name of
 // several words gives its initials (Product Launch → PL), one word gives itself
 // (Roadmap → ROADMAP). Diacritics fold first, so "Café" gives CAFE. Uniqueness belongs

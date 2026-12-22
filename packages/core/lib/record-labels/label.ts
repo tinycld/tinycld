@@ -1,10 +1,6 @@
-// Pure, no React and no store: the generator imports this module in Node to
-// validate a manifest's `recordLabels`, and the relation pickers use it at
-// runtime. Keep it free of imports that only resolve inside the app.
-
 /**
- * How core's relation pickers name a record of one collection. Declared by
- * the package that owns the collection, in its manifest's `recordLabels`.
+ * How core's relation pickers name a record of one collection. The package
+ * that owns the collection gives it.
  *
  * `format` is literal text with placeholders: `{field}` reads a field of the
  * record, and `{relation.field}` reads a field of the record that the single
@@ -12,9 +8,7 @@
  * relation that `format` reads through.
  *
  * ```ts
- * recordLabels: {
- *     gizmo_tags: { format: '{code}-{family.name}', relations: { family: 'gizmo_families' } },
- * }
+ * { format: '{code}-{family.name}', relations: { family: 'gizmo_families' } }
  * ```
  */
 export interface RecordLabelDecl {
@@ -39,9 +33,8 @@ const NAME = /^[a-z][a-z0-9_]*$/
 const PLACEHOLDER = /\{([^{}]*)\}/g
 
 // A search term can have at most this many words. Each word that a related
-// field can match adds the ids of the related rows it matched to the filter,
-// and the realtime subscription topic carries that filter URL-encoded, so a
-// long id list makes the topic too long for the server.
+// field can match adds the ids of the related rows it matched to the filter
+// of the live query, so more words make a filter that grows without a limit.
 export const MAX_SEARCH_TOKENS = 2
 
 function placeholderPart(body: string, relationsUsed: Set<string>): RecordLabelPart {

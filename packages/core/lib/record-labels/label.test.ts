@@ -6,7 +6,7 @@ import {
     relatedIdsMatching,
     renderRecordLabel,
     searchTokens,
-} from '../label'
+} from './label'
 
 // A fictional package: gizmo_tags rows hold a code and a relation to the
 // gizmo_families row whose name completes the tag ("bolt@north.example").

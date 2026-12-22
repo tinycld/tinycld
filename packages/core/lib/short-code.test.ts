@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { deriveCode, uniqueKey } from '../short-code'
+import { deriveCode, uniqueKey } from './short-code'
 
-// The same vectors are in books/server/record_codes_test.go and are checked against the
-// Books backfill migration; change all three together.
 const DERIVE_15: [string, string][] = [
     ['Aspen Ridge Dental', 'ARD'],
     ['Acme Rental Depot', 'ARD'],
