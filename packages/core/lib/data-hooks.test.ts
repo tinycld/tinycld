@@ -48,7 +48,8 @@ beforeAll(async () => {
 afterAll(() => server?.stop())
 
 beforeEach(async () => {
-    const { id, token } = await server.signIn({ role: 'member' })
+    // An admin: the tests of the writes use `settings`, which a member cannot write
+    const { id, token } = await server.signIn({ role: 'admin' })
     // `connect` also takes a function that gives the token, so the test needs no sign-in of the client
     isServerSilent = false
     vi.stubGlobal('WebSocket', SilentSocket)
@@ -453,10 +454,10 @@ describe('the hooks that read', () => {
         expect(result.current).toMatchObject({ role: null, isReady: false })
         await waitFor(() => expect(result.current.isReady).toBe(true))
         expect(result.current).toMatchObject({
-            role: 'member',
-            isMember: true,
-            isAdmin: false,
-            canManageOrg: false,
+            role: 'admin',
+            isMember: false,
+            isAdmin: true,
+            canManageOrg: true,
         })
     })
 })
