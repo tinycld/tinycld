@@ -165,7 +165,7 @@ A feature with a required peer finds that peer in the same way. The workflow mus
 
 A package name matches `^[a-z][a-z0-9]{0,31}$` and must equal its directory name (`README.md:1155`).
 
-- `google-takeout-import` cannot be a package name. Proposal: `takeout`, cloned into `packages/takeout`. The owner decides, because the name is also the table prefix and the URL.
+- `google-takeout-import` cannot be a package name. Decided by the owner (2026-12-21): the package name is `gtakeout`, cloned into `packages/gtakeout`. The repo name and the npm name do not change.
 - `core` is a reserved name until G1 closes, and `mail` until G2 closes.
 - The stub packages of the tests lose their hyphens (`test-harness.md`).
 
