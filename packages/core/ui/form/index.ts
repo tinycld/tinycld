@@ -1,4 +1,5 @@
 export { zodResolver } from '@hookform/resolvers/zod'
+export { z } from '@tinycld/core/lib/zod-config'
 export {
     type Control,
     Controller,
@@ -10,7 +11,6 @@ export {
     useForm,
     useWatch,
 } from 'react-hook-form'
-export { z } from 'zod'
 export { ButtonGroup, type ButtonGroupProps, type SelectOption } from './ButtonGroup'
 export { confirmTextSchema } from './confirm-text-schema'
 export { FormErrorSummary, type FormErrorSummaryProps } from './FormErrorSummary'

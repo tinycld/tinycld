@@ -4,7 +4,6 @@ import type { ResolvedTheme } from '@tinycld/core/lib/use-theme-preference'
 import type { ReactNode } from 'react'
 
 interface NavigationThemeProviderProps {
-    /** `useThemePreference().resolved`, or `useResolvedTheme('system')` before the sign-in. */
     resolved: ResolvedTheme
     children: ReactNode
 }
