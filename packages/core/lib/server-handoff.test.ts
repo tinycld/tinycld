@@ -1,5 +1,5 @@
+import { handoffOrigin, switchUrlFor } from '@tinycld/core/lib/server-handoff'
 import { describe, expect, it } from 'vitest'
-import { handoffOrigin, switchUrlFor } from '../server-handoff'
 
 const SERVER_A = 'https://a.example.com'
 const SERVER_B = 'https://b.example.com'

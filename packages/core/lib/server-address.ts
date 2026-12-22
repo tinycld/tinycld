@@ -1,0 +1,56 @@
+import { pageOrigin } from '@tinycld/core/lib/page-origin'
+import { normalizeAddress } from '@tinycld/core/lib/server-origin'
+import { useServersStore } from '@tinycld/core/lib/servers'
+
+/**
+ * The origin of the server that this app talks to: the origin of the page on web, the active saved server on native.
+ * Null on native before the user chose one.
+ */
+export const getResolvedAddress = (): string | null =>
+    pageOrigin() ?? useServersStore.getState().active
+
+export const subscribeResolvedAddress = (listener: () => void): (() => void) =>
+    useServersStore.subscribe((state, previous) => {
+        if (state.active !== previous.active) listener()
+    })
+
+const notTinyCld = () => new Error('That address did not answer like a TinyCld server.')
+
+function productOf(body: string): unknown {
+    try {
+        return (JSON.parse(body) as { product?: unknown } | null)?.product
+    } catch {
+        return undefined
+    }
+}
+
+/**
+ * Resolves when a TinyCld server answers at `address`, and rejects with a text for the user when not. A host that
+ * answers each path with a page is alive but is no server, so the answer itself must name the product.
+ */
+export async function probeServer(address: string, timeoutMs = 5000): Promise<void> {
+    const origin = normalizeAddress(address)
+    if (origin === null) throw new Error('That is not a server address.')
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    try {
+        // Not `serverFetch`, which sends the token of the current session to the current server
+        const response = await fetch(`${origin}/api/core/public-config`, {
+            credentials: 'omit',
+            signal: controller.signal,
+        })
+        const body = await response.text()
+        if (response.status >= 500) throw new Error(`Server returned HTTP ${response.status}`)
+        if (!response.ok || productOf(body) !== 'tinycld') throw notTinyCld()
+        // A sign-in does not survive a redirect, and its password would go to the first address
+        const answered = normalizeAddress(response.url)
+        if (answered !== null && answered !== origin) {
+            throw new Error(`That address leads to ${answered}. Enter that address.`)
+        }
+    } catch (error) {
+        if (controller.signal.aborted) throw new Error('The server did not answer in time.')
+        throw error
+    } finally {
+        clearTimeout(timer)
+    }
+}

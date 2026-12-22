@@ -1,2 +1,2 @@
 // The server code of core: each area has a directory here, and this file imports it.
-export {}
+import './shell/public-config'

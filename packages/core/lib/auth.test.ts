@@ -1,0 +1,159 @@
+import { type AuthUser, type LoginResult, useAuth } from '@tinycld/core/lib/auth'
+import { setActiveServer } from '@tinycld/core/lib/servers'
+import { currentSession } from '@tinycld/core/lib/session'
+import { tokenStorage } from '@tinycld/core/lib/token-storage'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
+import { createElement } from 'react'
+import { renderToString } from 'react-dom/server'
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+
+const EMAIL = 'user@tinycld.org'
+const PASSWORD = 'TestUser1234!'
+
+let server: TestServer
+
+beforeAll(async () => {
+    server = await startCoreServer()
+})
+
+afterAll(() => server?.stop())
+
+interface Seen {
+    user: AuthUser | null
+    isLoggedIn: boolean
+    isInitializing: boolean
+    login: (email: string, password: string) => Promise<LoginResult>
+    logout: () => void
+}
+
+/** One render of a component that calls the hook. */
+function render(read: () => Seen): Seen {
+    const seen: Seen[] = []
+    renderToString(
+        createElement(() => {
+            seen.push(read())
+            return null
+        })
+    )
+    return seen[0]
+}
+
+const anyone = () => render(() => useAuth({ throwIfAnon: false }))
+const user = () => render(() => useAuth())
+
+beforeEach(async () => {
+    await currentSession()?.auth.signOut()
+    setActiveServer(null)
+})
+
+test('with no server, nobody is signed in and nothing loads', async () => {
+    expect(anyone()).toMatchObject({ user: null, isLoggedIn: false, isInitializing: false })
+    expect(await anyone().login(EMAIL, PASSWORD)).toEqual({ error: 'Choose a server first.' })
+})
+
+// Callers read `user.id` for their queries. An empty id there matches rows with an empty relation.
+test('the hook throws when nobody is signed in, unless the caller also works with no user', async () => {
+    setActiveServer(server.url)
+    expect(user).toThrow('Authentication required')
+    await currentSession()?.auth.start()
+    expect(user).toThrow('Authentication required')
+    expect(anyone().user).toBeNull()
+})
+
+test('a sign-in gives the user, and a sign-out takes it away', async () => {
+    setActiveServer(server.url)
+    expect(anyone().isInitializing).toBe(true)
+    await currentSession()?.auth.start()
+    expect(anyone().isInitializing).toBe(false)
+
+    expect(await anyone().login(EMAIL, PASSWORD)).toEqual({ error: null })
+    const signedIn = user()
+    expect(signedIn).toMatchObject({ isLoggedIn: true, isInitializing: false })
+    expect(signedIn.user).toEqual({
+        id: currentSession()?.auth.user?.id,
+        name: 'Test User',
+        email: EMAIL,
+        role: 'owner',
+    })
+
+    signedIn.logout()
+    // The form must not show while the sign-out runs: a sign-in would be dropped
+    expect(anyone()).toMatchObject({ user: null, isLoggedIn: false, isInitializing: true })
+    await vi.waitFor(() => expect(anyone().isInitializing).toBe(false))
+    expect(user).toThrow('Authentication required')
+})
+
+test('the last user does not open the app before the server answers', async () => {
+    setActiveServer(server.url)
+    await anyone().login(EMAIL, PASSWORD)
+    setActiveServer(null)
+    setActiveServer(server.url)
+    const auth = currentSession()?.auth
+    // The first change is the id of the last user, from the store. The answer of the server comes after it.
+    const atFirstChange = await new Promise(resolve => {
+        const stop = auth?.subscribe(() => {
+            stop?.()
+            resolve({ ...anyone(), lastUserId: auth.lastUserId, state: auth.state })
+        })
+    })
+    expect(atFirstChange).toMatchObject({
+        lastUserId: expect.any(String),
+        state: 'unknown',
+        user: null,
+        isLoggedIn: false,
+        isInitializing: true,
+    })
+    await auth?.start()
+    expect(user().user?.email).toBe(EMAIL)
+})
+
+test('a wrong password and a server that is gone give a text and no user', async () => {
+    setActiveServer(server.url)
+    const { error } = await anyone().login(EMAIL, 'Wrong1234567!')
+    expect(error).toContain('Failed to authenticate')
+    expect(anyone().user).toBeNull()
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    setActiveServer('http://127.0.0.1:1')
+    const gone = await anyone().login(EMAIL, PASSWORD)
+    expect(gone.error).toContain('The server did not answer')
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(PASSWORD)
+    expect(warn).toHaveBeenCalledOnce()
+    warn.mockRestore()
+})
+
+test('the user is the same object after a new token, so the app does not render again', async () => {
+    setActiveServer(server.url)
+    await anyone().login(EMAIL, PASSWORD)
+    const before = user().user
+    const { auth } = currentSession() ?? {}
+    // The access token lives ten minutes. The clock of this process, not of the server, tells the client that it ends.
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 9.5 * 60_000)
+    const view = auth?.user
+    await auth?.accessToken()
+    vi.restoreAllMocks()
+    expect(auth?.user).not.toBe(view)
+    expect(user().user).toBe(before)
+})
+
+test('the tokens go to the token store only, not to a plain store or a log', async () => {
+    const lines: unknown[] = []
+    for (const level of ['debug', 'info', 'warn', 'error'] as const) {
+        vi.spyOn(console, level).mockImplementation((...values) => void lines.push(values))
+    }
+    const kept = vi.spyOn(tokenStorage, 'set')
+    setActiveServer(server.url)
+    await anyone().login(EMAIL, PASSWORD)
+    const accessToken = await currentSession()?.auth.accessToken()
+    const refreshToken = kept.mock.calls.at(-1)?.[1]
+    expect(accessToken).toBeTruthy()
+    expect(refreshToken).toBeTruthy()
+
+    const plain = Object.keys(localStorage).map(key => localStorage.getItem(key))
+    expect(plain.length).toBeGreaterThan(0)
+    const readable = JSON.stringify([plain, lines])
+    expect(readable).not.toContain(accessToken)
+    expect(readable).not.toContain(refreshToken)
+    expect(JSON.stringify(kept.mock.calls)).not.toContain(accessToken)
+    vi.restoreAllMocks()
+})
