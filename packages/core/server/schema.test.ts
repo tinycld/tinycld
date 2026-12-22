@@ -1,7 +1,11 @@
 import { type Connection, connect, newId, type Row } from '@ferrobase/client'
-import type { SignedIn } from '@ferrobase/client/testing'
+import {
+    connectAs,
+    startCoreServer,
+    syncUrl,
+    type TestServer,
+} from '@tinycld/core/server/test-server'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { startCoreServer, type TestServer } from './test-server'
 
 type Role = 'owner' | 'admin' | 'member' | 'guest'
 type Name = 'settings' | 'user_preferences'
@@ -15,9 +19,8 @@ let server: TestServer
 const connections: Connection[] = []
 
 async function signIn(role: Role): Promise<Client> {
-    const user: SignedIn = await server.signIn({ role })
-    const url = `${server.url.replace('http:', 'ws:')}/ws`
-    const connection = connect({ url, auth: () => user.token })
+    const user = await server.signIn({ role })
+    const connection = await connectAs(server, user)
     connections.push(connection)
     return { id: user.id, connection }
 }
@@ -58,6 +61,8 @@ function rows({ connection }: Client, name: Name): Promise<Row[]> {
 
 const setting = (name: string) => ({ id: newId(), app: 'core', name, value: { on: true } })
 const preference = (user: string, name: string) => ({ ...setting(name), user })
+
+const emptyNames: Row[] = [{ app: '' }, { name: '' }]
 
 const denied = { code: 'rule_denied' }
 const unseen = { code: 'not_found' }
@@ -128,6 +133,17 @@ describe('settings', () => {
             insert(member, 'settings', { ...row, id: newId(), app: 'other' })
         ).resolves.toBeDefined()
     })
+
+    test('no empty app or name', async () => {
+        const row = setting('not-empty')
+        await insert(member, 'settings', row)
+        for (const empty of emptyNames) {
+            await expect(
+                insert(member, 'settings', { ...setting('other'), ...empty })
+            ).rejects.toMatchObject(denied)
+            await expect(update(member, 'settings', row.id, empty)).rejects.toMatchObject(denied)
+        }
+    })
 })
 
 describe('user_preferences', () => {
@@ -177,5 +193,44 @@ describe('user_preferences', () => {
         await expect(
             insert(admin, 'user_preferences', preference(admin.id, 'unique'))
         ).resolves.toBeDefined()
+    })
+
+    test('no empty app or name', async () => {
+        const row = preference(member.id, 'not-empty')
+        await insert(member, 'user_preferences', row)
+        for (const empty of emptyNames) {
+            await expect(
+                insert(member, 'user_preferences', { ...preference(member.id, 'other'), ...empty })
+            ).rejects.toMatchObject(denied)
+            await expect(update(member, 'user_preferences', row.id, empty)).rejects.toMatchObject(
+                denied
+            )
+        }
+    })
+
+    test('the delete of a user deletes the rows of the user', async () => {
+        const manager = await server.signIn({ role: 'owner' })
+        const leaver = await signIn('member')
+        const row = preference(leaver.id, 'theme')
+        await insert(leaver, 'user_preferences', row)
+        // Nobody else can read the row, but its id shows if it is there
+        const sameId = { ...preference(admin.id, 'same-id'), id: row.id }
+        await expect(insert(admin, 'user_preferences', sameId)).rejects.toMatchObject(taken)
+        const answer = await manager.fetch(`/api/auth/admin/users/${leaver.id}`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+        })
+        expect(answer.status, await answer.text()).toBe(204)
+        await expect(insert(admin, 'user_preferences', sameId)).resolves.toBeDefined()
+    })
+})
+
+test('a connection with no valid session gets no row and writes none', async () => {
+    const connection = connect({ url: syncUrl(server), auth: () => 'no-session' })
+    connections.push(connection)
+    const nobody = { id: owner.id, connection }
+    await expect(rows(nobody, 'settings')).rejects.toMatchObject({ code: 'signed_out' })
+    await expect(insert(nobody, 'settings', setting('by-nobody'))).rejects.toMatchObject({
+        code: 'signed_out',
     })
 })
