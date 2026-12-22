@@ -1,5 +1,5 @@
-import type { Page } from '@playwright/test'
 import { newUser, userWithTotp } from './harness/accounts'
+import { readableStores, recordPage } from './harness/readable'
 import { expect, test } from './harness/test'
 import { totpCode } from './harness/totp'
 import {
@@ -12,14 +12,6 @@ import {
 } from './helpers'
 
 const PHONE = { width: 390, height: 844 }
-
-/** Everything that a script of the page can read of what the browser keeps. */
-const readableStores = (page: Page) =>
-    page.evaluate(() => ({
-        cookie: document.cookie,
-        local: Object.entries(localStorage),
-        session: Object.entries(sessionStorage),
-    }))
 
 test('a wrong password shows one message and keeps the email', async ({ page }) => {
     await page.goto('/')
@@ -45,11 +37,20 @@ test('an empty form names the fields and sends nothing', async ({ page }) => {
     expect(requests).toEqual([])
 })
 
-// G9: the client of Ferrobase signs in with an email only, and a username gets the answer of a wrong password
-test.fixme('a username signs in (G9)', async ({ page }) => {
+// G9: the client of Ferrobase signs in with an email only, and a username gets the answer of a wrong password. The run
+// goes red when a username works: then change `test.fail` to `test`.
+test.fail('a username signs in (G9)', async ({ page }) => {
     await page.goto('/')
     await signInWith(page, TEST_USER_USERNAME, TEST_USER_PASSWORD)
     await expect(appShell(page)).toBeVisible()
+})
+
+test('each form that takes an account names the server', async ({ page, server }) => {
+    const { host } = new URL(server.url)
+    await page.goto('/')
+    await expect(page.getByText(`Sign in to ${host}`, { exact: true })).toBeVisible()
+    await page.getByTestId('forgot-password-link').click()
+    await expect(page.getByText(`your account on ${host}`)).toBeVisible()
 })
 
 test('the session survives a reload', async ({ page }) => {
@@ -60,10 +61,7 @@ test('the session survives a reload', async ({ page }) => {
 })
 
 test('a script of the page can read no token and no password', async ({ page }) => {
-    const lines: string[] = []
-    page.on('console', message => lines.push(message.text()))
-    const addresses: string[] = []
-    page.on('request', request => addresses.push(request.url()))
+    const lines = recordPage(page)
     const answered = page.waitForResponse('**/api/auth/sign-in')
     await login(page)
     const { accessToken } = await (await answered).json()
@@ -81,7 +79,7 @@ test('a script of the page can read no token and no password', async ({ page }) 
     expect(cookies.length).toBeGreaterThan(0)
     expect(cookies.filter(({ httpOnly }) => !httpOnly)).toEqual([])
     const secrets = [accessToken, TEST_USER_PASSWORD, ...cookies.map(({ value }) => value)]
-    const readable = JSON.stringify([local, lines, addresses])
+    const readable = JSON.stringify([local, lines])
     for (const secret of secrets) expect(readable).not.toContain(secret)
 })
 
@@ -138,6 +136,25 @@ test('the code step leads back to the sign-in form', async ({ page, server }) =>
     await expect(appShell(page)).toBeVisible()
 })
 
+test('a code that comes too late leads to the sign-in form, which tells the reason', async ({
+    page,
+    server,
+}) => {
+    const { email, password, secret } = await userWithTotp(server)
+    await page.goto('/')
+    await signInWith(page, email, password)
+    await expect(page.getByTestId('mfa-step')).toBeVisible()
+    // The server forgets the step after some minutes. For the server, a step that it never had is the same.
+    await page.route('**/api/auth/mfa/verify', route =>
+        route.continue({ postData: { ...route.request().postDataJSON(), pending: 'forgotten' } })
+    )
+    await page.getByTestId('mfa-code').fill(totpCode(secret, 1))
+    await expect(page.getByTestId('sign-in-notice')).toContainText('The sign-in took too long')
+
+    await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
+    await expect(appShell(page)).toBeVisible()
+})
+
 test('a browser store that fails leaves the form open', async ({ page, server }) => {
     const { email } = await newUser(server)
     await page.addInitScript(() => {
@@ -172,10 +189,11 @@ test('with no answer from the server the user can choose another one, and the ap
 
     await page.getByTestId('change-server').click()
     await expect(page.getByTestId('server-address')).toBeVisible()
-    await page.goBack()
+    await page.getByTestId('connect-back').click()
     await expect(page.getByTestId('server-unreachable')).toBeVisible()
 
     await page.unroute('**/api/auth/refresh')
+    // The app asks again after 1, 2, 4 and 8 s, and then each 15 s, so the next answer can take 15 s
     await expect(appShell(page)).toBeVisible({ timeout: 20_000 })
 })
 

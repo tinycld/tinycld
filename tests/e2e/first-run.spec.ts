@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline'
 import type { Page } from '@playwright/test'
 import { NEW_PASSWORD } from './harness/accounts'
 import { test as base, expect } from './harness/test'
-import { appShell, clearSession, loginAs } from './helpers'
+import { appShell, clearSession, loginAs, signInWith } from './helpers'
 
 interface FirstRun {
     url: string
@@ -58,16 +58,50 @@ test('the first owner is made with the setup token', async ({ page, firstRun }) 
     const { url, token } = firstRun
     await page.goto(`${url}/a/setup#token=${token}`)
     await expect.poll(() => page.evaluate(() => location.hash)).toBe('')
-    await expect(page.getByTestId('setup-token')).toHaveCount(0)
+    await expect(page.getByText(`Create the owner of ${new URL(url).host}`)).toBeVisible()
+
+    // A failure that is not of the token must not ask for one
+    await page.route('**/api/auth/setup', route => route.abort())
     await fillOwner(page)
+    await expect(page.getByTestId('setup-error')).toContainText('The server did not answer')
+    await expect(page.getByTestId('setup-token')).toHaveCount(0)
+    await page.unroute('**/api/auth/setup')
+    await page.getByTestId('setup-submit').click()
     await expect(appShell(page)).toBeVisible()
     await expect(page.getByTestId('shell-user')).toHaveText(OWNER)
 
-    // The server has an owner now, so nobody can take it
+    // The server has an owner now, so nobody can take it. No screen can send this, so it goes directly to the route.
+    // The server refuses it and writes nothing.
+    const again = await page.request.post(`${url}/api/auth/setup`, {
+        data: {
+            token,
+            id: '01HZZZZZZZZZZZZZZZZZZZZZZZ',
+            name: 'Second Owner',
+            email: 'second@example.com',
+            password: NEW_PASSWORD,
+        },
+    })
+    expect(again.status()).toBe(404)
     await page.goto(`${url}/a/setup`)
     await expect(appShell(page)).toBeVisible()
     await clearSession(page)
     await loginAs(page, OWNER, NEW_PASSWORD, { startAt: url })
+})
+
+test('a setup form that is too late leads to the sign-in', async ({ page, firstRun, browser }) => {
+    const { url, token } = firstRun
+    const late = await browser.newPage()
+    await late.goto(`${url}/a/setup#token=${token}`)
+    await expect(late.getByTestId('first-owner')).toBeVisible()
+    await page.goto(`${url}/a/setup#token=${token}`)
+    await fillOwner(page)
+    await expect(appShell(page)).toBeVisible()
+
+    await fillOwner(late)
+    await expect(late.getByTestId('sign-in-notice')).toContainText('has an owner already')
+    await signInWith(late, OWNER, NEW_PASSWORD)
+    await expect(appShell(late)).toBeVisible()
+    await late.close()
 })
 
 test('a server with no owner asks for the setup token', async ({ page, firstRun }) => {

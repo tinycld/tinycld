@@ -39,6 +39,9 @@ test('a user adds a server, signs in there and goes back', async ({
     // The page of the web app, and not the one of native, which offers a first server
     await expect(page.getByText('Your browser opens the page of the other server')).toBeVisible()
     await expect(page.getByTestId('connect-use-default')).toHaveCount(0)
+    await page.getByTestId('connect-back').click()
+    await expect(page.getByTestId('identifier')).toBeVisible()
+    await page.getByTestId('change-server').click()
     await connect(page, other.url)
 
     // The name of the first server must not stay in the address, where a copied link takes it along

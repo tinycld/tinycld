@@ -7,13 +7,31 @@ import {
     resetLinkAsOwner,
     setPassword,
 } from './harness/accounts'
+import { readableStores, recordPage } from './harness/readable'
 import { expect, test } from './harness/test'
 import { totpCode } from './harness/totp'
-import { appShell, clearSession, loginAs, signInWith } from './helpers'
+import {
+    appShell,
+    clearSession,
+    login,
+    loginAs,
+    signInWith,
+    TEST_USER_EMAIL,
+    TEST_USER_NAME,
+} from './helpers'
 
 const INVALID_LINK = 'This link is no longer valid'
 
+/** "N-XXXXX-XXXXX" */
+const RECOVERY_CODE = /\b[A-Z0-9]-[A-Z0-9]{5}-[A-Z0-9]{5}\b/gi
+
 const hashOf = (page: Page) => page.evaluate(() => location.hash)
+
+/** The secrets that a script of the page can read, or that are in `lines`. */
+async function secretsIn(page: Page, lines: string[], secrets: string[]): Promise<string[]> {
+    const readable = JSON.stringify([await readableStores(page), lines])
+    return secrets.filter(secret => readable.includes(secret))
+}
 
 test('an invite link signs the new user in, one time', async ({ page, server, browser }) => {
     const { email, path } = await inviteAsOwner(server, 'member')
@@ -29,6 +47,17 @@ test('an invite link signs the new user in, one time', async ({ page, server, br
     await again.goto(`${server.url}${path}`)
     await expect(again.getByText(INVALID_LINK)).toBeVisible()
     await again.close()
+})
+
+test('an invite tells the signed-in user that it signs them out', async ({ page, server }) => {
+    const { email, path } = await inviteAsOwner(server, 'member')
+    await login(page)
+    await page.goto(path)
+    await expect(page.getByTestId('invite-signs-out')).toHaveText(
+        `You are signed in as ${TEST_USER_NAME}. This signs you out.`
+    )
+    await acceptInvite(page)
+    await expect(page.getByTestId('shell-user')).toHaveText(email)
 })
 
 test('a second link in the same tab opens its own invite', async ({ page, server }) => {
@@ -83,16 +112,29 @@ test('a reset token that the server does not know shows a message', async ({ pag
     await expect(page.getByTestId('reset-error')).toContainText(INVALID_LINK)
 })
 
+/** Asks for a reset mail on the form. The result is all that a person or a script can see of the answer. */
+async function askForReset(page: Page, email: string) {
+    await page.getByTestId('forgot-password-link').click()
+    await page.getByTestId('reset-email').fill(email)
+    const answered = page.waitForResponse('**/api/auth/password/reset/request')
+    await page.getByTestId('reset-submit').click()
+    const response = await answered
+    const text = await page.getByTestId('reset-sent').innerText()
+    const answer = { status: response.status(), body: await response.text(), text }
+    await page.getByTestId('reset-back').click()
+    await expect(page.getByTestId('identifier')).toBeVisible()
+    return answer
+}
+
 test('the sign-in form asks for a reset mail, with the same answer for each address', async ({
     page,
 }) => {
     await page.goto('/')
-    await page.getByTestId('forgot-password-link').click()
-    await page.getByTestId('reset-email').fill('nobody@example.com')
-    await page.getByTestId('reset-submit').click()
-    await expect(page.getByTestId('reset-sent')).toContainText('If an account exists')
-    await page.getByTestId('reset-back').click()
-    await expect(page.getByTestId('identifier')).toBeVisible()
+    const unknown = await askForReset(page, 'nobody@example.com')
+    const known = await askForReset(page, TEST_USER_EMAIL)
+    expect(known).toEqual(unknown)
+    expect(known.status).toBeLessThan(300)
+    expect(known.text).toContain('If an account exists')
 })
 
 test('a server that requires a second factor sets it up after the invite', async ({
@@ -103,6 +145,7 @@ test('a server that requires a second factor sets it up after the invite', async
     const server = await startSecondServer()
     const { path } = await inviteAsOwner(server, 'member')
     await requireMfa(server)
+    const lines = recordPage(page)
     await page.goto(`${server.url}${path}`)
     await acceptInvite(page)
     await page.getByTestId('enroll-totp').click()
@@ -113,6 +156,12 @@ test('a server that requires a second factor sets it up after the invite', async
     // The codes show one time, so the app waits until the user has them
     await expect(page.getByTestId('recovery-codes')).toBeVisible()
     await expect(appShell(page)).toHaveCount(0)
+    const shown = await page.getByTestId('recovery-codes').innerText()
+    const codes = shown.match(RECOVERY_CODE) ?? []
+    expect(codes.length).toBeGreaterThan(1)
+    const secrets = [NEW_PASSWORD, secret, secret.replaceAll(' ', ''), ...codes]
+    expect(await secretsIn(page, lines, secrets)).toEqual([])
     await page.getByTestId('recovery-codes-done').click()
     await expect(appShell(page)).toBeVisible()
+    expect(await secretsIn(page, lines, secrets)).toEqual([])
 })
