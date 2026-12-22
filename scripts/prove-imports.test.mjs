@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -118,6 +126,31 @@ test('the temporary files go away after a success and after a failure', async t 
     })
     await assert.rejects(failure, /no build/)
     assert.deepEqual(readdirSync(join(dir, 'app')), [])
+})
+
+test('the files that a killed run left go away at the start', async t => {
+    const dir = scratchApp(t)
+    mkdirSync(join(dir, 'tests/e2e'), { recursive: true })
+    const old = [
+        ROUTE,
+        'import-proof-0.vitest.config.ts',
+        'import-proof-12.playwright.config.ts',
+        'tests/e2e/import-proof-3.spec.ts',
+    ]
+    const others = ['app/index.tsx', 'tests/e2e/help.spec.ts', 'vitest.config.ts']
+    for (const file of [...old, ...others]) writeFileSync(join(dir, file), 'text')
+    await withTemporaryFiles(dir, async () => {
+        for (const file of old) assert.equal(existsSync(join(dir, file)), false, file)
+        for (const file of others) assert.equal(existsSync(join(dir, file)), true, file)
+    })
+})
+
+test('git and Biome ignore each temporary file', () => {
+    const files = [ROUTE, ...['@x/vitest-config', '@x/helpers'].map(t => testingProof(t, 0).file)]
+    const ignored = spawnSync('git', ['check-ignore', ...files], { encoding: 'utf8' }).stdout
+    assert.deepEqual(ignored.trim().split('\n'), files)
+    const { includes } = JSON.parse(readFileSync('biome.json', 'utf8')).files
+    assert.ok(includes.includes('!**/import-proof*'))
 })
 
 test('a signal ends the command that runs and removes the temporary files', async t => {

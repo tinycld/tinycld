@@ -4,7 +4,7 @@
 // With `--testing`, for the files that only Node loads (configs and spec helpers): the types, and the tool of each text.
 import './node-version.mjs'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,6 +12,7 @@ import { pinProblem } from './get-ferrobase.mjs'
 
 const FERROBASE = '../ferrobase/ferrobase'
 const ROUTE = 'app/import-proof.tsx'
+const TEMPORARY = [ROUTE, 'import-proof-*', 'tests/e2e/import-proof-*']
 const USAGE = 'Usage: node scripts/prove-imports.mjs [--testing] <file>'
 const TSC_ERROR = /^(\S[^(]*)\((\d+),\d+\): error /
 
@@ -131,6 +132,8 @@ export async function provenTexts(texts, build, report) {
  * failure and after a signal. A signal to this process only must also end the command that runs.
  */
 export async function withTemporaryFiles(appDir, prove) {
+    // Git ignores them, so nothing else shows one that a killed run left
+    for (const file of globSync(TEMPORARY, { cwd: appDir })) rmSync(join(appDir, file))
     const files = new Set()
     let child
     let stoppedBy
