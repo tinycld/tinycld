@@ -7,12 +7,12 @@ This document gives one outcome to each native module that TinyCld uses. The `v1
 - **One version:** 2.24.0, the version that Ferrobase pins (`example/package.json`).
 - **Feature repos (local checkouts, `main`):** mail `e6d0063`, drive `0410f6e`, calendar `92d4692`, contacts `84b73d8`, boards `b1ac4f8`, books `1def4cb2`, text `38ec152`, calc `4c0f5c1`, google-takeout-import `45d638a`
 
-**Summary:** 40 modules. `match`: 26. `replace`: 6. `gap`: 3. `drop`: 5. Two more native modules are outside the three sources, and both are `match`. Most Expo modules have a match in One.
+**Summary:** 40 modules. `match`: 25. `replace`: 7. `gap`: 3. `drop`: 5. Two more native modules are outside the three sources, and both are `match`.
 
 ## Outcomes
 
 - **`match`:** Ferrobase or One supplies the function, or the package has JS only and bundles. The JS calls change when the API of One is different.
-- **`replace`:** a library that needs no Expo runtime supplies the function. In each `replace` row of this document, it is the library that TinyCld uses today. The app keeps it as its own dependency.
+- **`replace`:** a library that needs no Expo runtime supplies the function. In six rows it is the library that TinyCld uses today, and the app keeps it. For `expo-image` it is another library. Each one is a dependency of the app.
 - **`gap`:** the function needs a new native module in Ferrobase. The row names the gap in `FERROBASE-GAPS.md`.
 - **`drop`:** `v1` does not need the module.
 
@@ -79,8 +79,8 @@ source1 | wc -l; source2 | wc -l; source3 | wc -l
 | Module | Used for | Files | Ferrobase or One match | Outcome | Evidence |
 |---|---|---|---|---|---|
 | `@sentry/react-native` | Error reports and breadcrumbs, web and native | 2: `core/lib/sentry.ts`, `core/lib/install-fatal-rollback.ts` | None for app errors. Ferrobase sends only server errors to Sentry (`README.md:3622`). | `replace` | Keep `@sentry/react-native`. npm: its peers `expo`, `expo-router` and `expo-updates` are optional. Spike: 8.37.0 bundles (`Q2-one-node-modules-patches.md:50`). The Expo plugin in `app.json` goes. Readable native stack traces need G23. |
-| `app-updater` | Local module: updates of the app bundle, one bundle for each server, rollback after a crash | 8: `core/lib/use-app-updates.ts` and 7 more in `core/` | `@ferrobase/client/updates` on `One.Updates` | `match` | Ferrobase: `client/src/updates.native.ts`; `README.md:793` (the app runs the update that its server names); `docs/specs/2026-12-07-build-5c-ota-design.md:74` (a failed update is skipped). The report of a failed update to the server is missing: G24. |
-| `editor-webview` | Local module: a web view that keeps the editor page when the page moves to another place on the screen | 1: `core/lib/editor/use-webview-editor.tsx` | None proved. `One.UI.Portal` moves a native view to a named host. | `gap` | G22. The module needs Expo (`modules/editor-webview/index.ts:1`). One has `src/platform/ui/Portal.native.tsx`, but no test shows a web view in it that keeps its page and the keyboard focus. |
+| `app-updater` | Local module: updates of the app bundle, one bundle for each server, rollback after a crash | 8: `core/lib/use-app-updates.ts` and 7 more in `core/` | `@ferrobase/client/updates` on `One.Updates` | `match` | Ferrobase: `client/src/updates.native.ts`; `README.md:793` (the app runs the update that its server names); `docs/specs/2026-12-07-build-5c-ota-design.md:74` (a failed update is skipped). The report of a failed update to the server is missing, and `v1` does not need it: G24. |
+| `editor-webview` | Local module: a web view that keeps the editor page when the page moves to another place on the screen | 1: `core/lib/editor/use-webview-editor.tsx` | None proved. `One.UI.Portal` moves a native view to a named host. | `gap` | G22, after a trial of `react-native-webview` in `One.UI.Portal`. The module needs Expo (`modules/editor-webview/index.ts:1`). One has `src/platform/ui/Portal.native.tsx`, but no test shows a web view in it that keeps its page and the keyboard focus. |
 | `expo` | The Expo runtime, `requireNativeModule`, the config type | 2: `modules/app-updater/index.ts`, `app.config.ts` | None necessary | `drop` | The two importers go: `app-updater` has a match, and `app.config.ts` is Expo config. The native projects of One have no Expo (Ferrobase design, line 609). |
 | `expo-application` | The build number on the About screen | 1: `core/components/settings/AboutSection.tsx` | `One.AppInfo.build` | `match` | One: `src/platform/app-info/types.ts` has `version`, `build` and `applicationId`. |
 | `expo-clipboard` | Copy and paste of text | 17: core 7, boards 4, books 2, mail 2, calc 1, calendar 1 | `One.Clipboard` | `match` | One: `src/platform/clipboard/index.native.ts:29,38` has `getString` and `setString`. |
@@ -88,9 +88,9 @@ source1 | wc -l; source2 | wc -l; source3 | wc -l
 | `expo-crypto` | SHA-256 of the sign-in verifier | 1: `core/lib/native-auth.ts` | `One.Crypto.digestString` | `match` | One: `src/platform/crypto/types.ts` has SHA-256 with `base64` output; `src/platform/crypto/index.native.ts:91`. |
 | `expo-dev-client` | The debug binary for development | 0 (plugin in `app.json`) | `ferrobase dev --native` | `drop` | Ferrobase serves a stock React Native debug binary, and an Expo dev client is out of its scope (`docs/specs/2026-12-10-native-dev-5e-design.md:12,32`). |
 | `expo-document-picker` | Selection of files | 5: `core/file-viewer/use-pick-files.tsx`, and 1 each in books, drive, google-takeout-import, text | `One.DocumentPicker` | `match` | One: `src/platform/document-picker/types.ts` has the options `type` and `multiple`, and the result has `uri`, `name`, `mimeType` and `size`. |
-| `expo-file-system` | Files and directories in the cache, SHA-256 of a file, download, upload from disk with progress | 14: core 6, books 2, drive 2, google-takeout-import 2, boards 1, calc 1 | `One.FileSystem` for all functions except the upload | `gap` | G20. One: `src/platform/file-system/classes.native.ts` has `File`, `Directory`, `Paths`, handles, `digest` and `writableStream`, but no upload and no download call. A download can use `fetch` and `writableStream`. The `fetch` of One has no progress event (`src/platform/specs/OneFetch.nitro.ts`), and on iOS it builds the full body in memory (`ios/Nitro/HybridOneFetch.swift:165`). TinyCld uploads from disk with progress (`core/lib/native-upload.native.ts:161`). |
+| `expo-file-system` | Files and directories in the cache, SHA-256 of a file, download, upload from disk with progress | 14: core 6, books 2, drive 2, google-takeout-import 2, boards 1, calc 1 | `One.FileSystem` for all functions except the upload | `gap` | G20. One: `src/platform/file-system/classes.native.ts` has `File`, `Directory`, `Paths`, handles, `digest` and `writableStream`, but no upload and no download call. **Download:** use `fetch` of One, which gives the response in chunks (`src/platform/specs/OneFetch.nitro.ts`, `onChunk`), and `writableStream`. **Upload:** TinyCld uploads from disk with progress (`core/lib/native-upload.native.ts:161`). The `fetch` of One has no upload progress, and on iOS it builds the full request body in memory (`ios/Nitro/HybridOneFetch.swift:165`). `XMLHttpRequest` of React Native has upload progress, but on iOS it also collects the full form body in memory (npm: `react-native` 0.88.1, `Libraries/Network/RCTNetworking.mm:46,85`). A large file can thus use too much memory. |
 | `expo-haptics` | Touch feedback for drag and drop | 1: `core/lib/haptics.ts` | `One.Haptics` | `match` | One: `src/platform/haptics/types.ts` has `selection`, `impact` and `notification`. |
-| `expo-image` | Thumbnails, avatars and logos with a disk cache | 7: core 3, books 2, boards 1, drive 1 | `One.UI.Image`, and `react-native-nitro-web-image` for a cache key | `match` | One: `src/platform/ui/Image.native.tsx` has `resizeMode` and `recyclingKey`; `Image.tsx` is the web form. It takes no cache key. `loadImage` of the linked `react-native-nitro-image` takes `cacheKey`, which `drive/tinycld/drive/screens/index.tsx:1228` needs. There is no fade. SVG and animated images: not verified. |
+| `expo-image` | Thumbnails, avatars and logos, with a disk cache and a stable cache key | 7: core 3, books 2, boards 1, drive 1 | `One.UI.Image` is not sufficient: it takes no cache key (`src/platform/ui/Image.native.tsx` calls `loadImage` with the URL only) | `replace` | Use `react-native-nitro-image` with `react-native-nitro-web-image`, both 0.15.2. **TinyCld writes its own image component on them, with an `<img>` form for web.** The app must list both in its `package.json`. No Expo: the peers are `react`, `react-native` and the Nitro packages, and no file imports Expo. One already links both (`react-native-config.cjs`). Cache: `src/specs/WebImageFactory.nitro.ts` of the web package has `cacheKey`, and says that cached images are read from disk. The native code uses SDWebImage on iOS and Coil on Android, and Coil gets the key for disk and memory (`ImageRequestBuilder+applyOptions.kt:56`). `drive/tinycld/drive/screens/index.tsx:1228` needs the key. Limits: no fade (`core/file-viewer/Thumbnail.tsx:42` has 100 ms), so the component adds it or drops it. On Android, `loadImage` refuses an animated image (`ImageLoader+loadImageAsync.kt`); the image loader form must show it. The package has no SVG decoder. Not run on a device. |
 | `expo-image-manipulator` | A smaller avatar or logo before the upload | 1: `core/lib/downscale-image.ts` | `One.ImageManipulator.transform` | `match` | One: `src/platform/specs/OneImageManipulator.nitro.ts` has `resize`, `format` and `quality`, and the result has the width and the height. |
 | `expo-image-picker` | Photo library and camera | 1: `core/file-viewer/use-pick-files.tsx` | `One.ImagePicker` | `match` | One: `src/platform/image-picker/index.native.ts:47,62,76` has the library, the camera and the camera permission. The permission text goes in the native app config (`imagePicker.camera`). |
 | `expo-linking` | None. It is a peer of `expo-router`. | 0 | None necessary | `drop` | No file imports it. One reads links itself (`getLinking`, `src/index.ts:186`), and the native app config has `scheme` and `associatedDomains`. |
@@ -125,7 +125,7 @@ The name patterns of the sources do not find these two modules. A check of each 
 
 | Module | Used for | Files | Ferrobase or One match | Outcome | Evidence |
 |---|---|---|---|---|---|
-| `@react-native-async-storage/async-storage` | Saved servers, sign-in data, UI state | 9: `core/lib/store.ts`, `core/lib/auth-storage.ts` and 7 more in `core/` | `One.Storage`; `secureStorage()` of `@ferrobase/client/auth/native` for the sign-in token | `match` | One: `src/platform/storage/index.native.ts:59` has `getItem`, `setItem`, `removeItem` and `getAllKeys` (synchronous). Ferrobase: `README.md:42`. |
+| `@react-native-async-storage/async-storage` | Saved servers, sign-in data, UI state | 9: `core/lib/store.ts`, `core/lib/auth-storage.ts` and 7 more in `core/` | `One.Storage` for settings and UI state; `secureStorage()` of `@ferrobase/client/auth/native` for the sign-in token | `match` | One: `src/platform/storage/index.native.ts:59` has `getItem`, `setItem`, `removeItem` and `getAllKeys` (synchronous). Ferrobase: `README.md:42`. `secureStorage()` needs the peer `react-native-keychain` 11.0.0 (`client/package.json`), **a new native dependency of the app**. `One.SecureStore` (`src/platform/secure-store/index.native.ts:77`) also keeps secrets, but the Ferrobase helper does not use it. |
 | `@react-native-community/netinfo` | The offline notice | 1: `core/lib/use-connectivity-detector.native.ts` | `One.Network` | `match` | One: `src/platform/network/index.native.ts:47` has `getState` and `addStateListener`. The state has `isConnected` and `isInternetReachable`. |
 
 ## Native config
@@ -134,7 +134,21 @@ The name patterns of the sources do not find these two modules. A check of each 
 
 ## For the owner
 
-1. **Six libraries stay as app dependencies** (each `replace` row). None needs Expo. The rule says that a module with no match becomes a Ferrobase module. This document makes a Ferrobase module only where no such library exists. Do you agree?
-2. **Not verified:** `react-native-pdf`, `react-native-blob-util` and `react-native-external-keyboard` in a Ferrobase bundle; `react-native-svg`, `react-native-webview` and `@sentry/react-native` on a device; SVG and animated images in `One.UI.Image`. The base lane can check them in one debug binary.
-3. **Push environment:** `registerDevice` needs `production` or `sandbox` for iOS. This inventory found no One function that gives the value. The native app config sets it for the binary (`notifications.apsEnvironment`), and the app must send the same value.
-4. **G22:** the base lane can first try `react-native-webview` inside `One.UI.Portal`. If the page and the keyboard focus stay, G22 is not needed.
+### Finding
+
+One 2.24.0 supplies its native modules itself. Ferrobase has no ports of them, and it patches One only for updates. Ferrobase also has no app scaffold yet (sub-project 7). The spec said that Ferrobase uses its own built-in ports. The spec is corrected to say this.
+
+### Decided (owner, 2026-12-21)
+
+1. **Libraries with no Expo stay app dependencies** of the core app project. Their versions are in the one version-pin file. None becomes a Ferrobase module. If a library fails in a Ferrobase bundle, it gets a gap row at that time.
+2. **G24 (the report of a failed update) is not needed for `v1`.** The update part of Ferrobase left it out on purpose, and the Sentry of the app reports start errors. Open it again if a failed update is invisible in practice.
+3. **G22:** the base lane can try `react-native-webview` in `One.UI.Portal` before G22 is built. G22 stays `open` until that trial. If the page and the keyboard focus stay, G22 is not needed.
+
+### Not verified
+
+The base lane can check these in one debug binary:
+
+- `react-native-pdf`, `react-native-blob-util` and `react-native-external-keyboard` in a Ferrobase bundle.
+- `react-native-svg`, `react-native-webview` and `@sentry/react-native` on a device.
+- The image component on `react-native-nitro-image`: the cache key, and animated images on Android.
+- The push environment: `registerDevice` needs `production` or `sandbox` for iOS. This inventory found no One function that gives the value. The native app config sets it for the binary (`notifications.apsEnvironment`), and the app must send the same value.
