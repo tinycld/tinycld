@@ -1,5 +1,5 @@
 import { FerrobaseError } from '@ferrobase/client'
-import { isRecord } from '@tinycld/core/lib/errors'
+import { isRecord, isSessionEnd } from '@tinycld/core/lib/errors'
 import { currentSession, type Session } from '@tinycld/core/lib/session'
 import { recordServerResult } from '@tinycld/core/lib/stores/connectivity-store'
 
@@ -103,14 +103,14 @@ async function send(user: RequestUser, path: string, init?: RequestInit): Promis
     const { auth } = user
     // A renewal of the token can give another user: the browser has one cookie for all tabs. The first one is before the
     // check. `auth.fetch` can renew again by itself: after a 401 `token_expired`, and when the new token is already old
-    // because the clock of the device is ahead. Ferrobase tells its listeners of the new user before it sends with that
-    // token, so the cut comes in time.
+    // because the clock of the device is ahead. It does not send with the token of another user: it rejects. The cut also
+    // ends a request that is on the wire at a sign-out or at a change of the user, which `auth.fetch` does not.
     const cut = cutAtChange(user, init?.signal)
     try {
         await auth.accessToken()
         checkUser(user)
         const response = await auth.fetch(path, { ...init, signal: cut.signal })
-        // When the session ends in the renewal, `auth.fetch` gives the 401 from before, whose body our abort destroyed
+        // The answer can be there before the abort takes effect, and the abort then destroyed its body
         if (cut.isCut()) throw otherUser()
         const isUnreached = isUnreachedStatus(response.status)
         recordServerResult(
@@ -119,8 +119,9 @@ async function send(user: RequestUser, path: string, init?: RequestInit): Promis
         return response
     } catch (error) {
         cut.release()
-        // Our own abort says nothing about the server
-        if (cut.isCut()) {
+        // Our own abort says nothing about the server. Ferrobase can also refuse the request first: while a sign-out
+        // runs it says `signed_out`. The caller gets one code for each of them.
+        if (cut.isCut() || isSessionEnd(error)) {
             checkUser(user)
             throw otherUser()
         }

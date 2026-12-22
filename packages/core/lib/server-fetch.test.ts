@@ -281,6 +281,23 @@ test('a sign-out cuts a request on the wire', async () => {
     expect(isReachable()).toBe(true)
 })
 
+// Ferrobase still has the user then, and refuses the request itself, with the code `signed_out`
+test('a request that begins while a sign-out runs has the code of a gone user', async () => {
+    const serverFetch = fetchOfUser()
+    const auth = currentSession()?.auth
+    let refused: Promise<unknown> = Promise.resolve()
+    const stop = auth?.onSignOut(() => {
+        expect(auth.state).toBe('signingOut')
+        refused = expect(serverFetch(ROUTE)).rejects.toMatchObject({ code: 'other_user' })
+        return refused.then(() => {})
+    })
+    await auth?.signOut()
+    stop?.()
+    await refused
+    expect.assertions(3)
+    expect(isReachable()).toBe(true)
+})
+
 test('a request that fails leaves nothing on the signal of the caller', async () => {
     answerWith(() => Promise.reject(new TypeError('Failed to fetch')))
     const { signal } = new AbortController()
