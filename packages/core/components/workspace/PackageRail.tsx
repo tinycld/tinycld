@@ -116,15 +116,14 @@ interface RailLinkProps {
 
 function RailLink({ testID, label, href, Icon, isActive = false }: RailLinkProps) {
     const color = useThemeColor(isActive ? 'rail-active-text' : 'rail-text')
-    const activeColor = useThemeColor('active-indicator')
+    const background = isActive ? 'bg-active-indicator/13' : ''
     return (
         <PressableLink
             href={href}
             testID={testID}
             accessibilityLabel={label}
             aria-current={isActive ? 'page' : undefined}
-            className="h-11 w-11 items-center justify-center rounded-xl"
-            style={isActive ? { backgroundColor: `${activeColor}22` } : undefined}
+            className={`h-11 w-11 items-center justify-center rounded-xl ${background}`}
         >
             <Icon size={22} color={color} />
         </PressableLink>

@@ -10,14 +10,12 @@ export function ConnectIllustration({ height = 130 }: ConnectIllustrationProps) 
     const bg = useThemeColor('background')
     const accent = useThemeColor('primary')
     const surface = useThemeColor('surface')
-    const dotPattern = `${fg}55`
-    const accentSoft = `${accent}33`
 
     return (
         <Svg viewBox="0 0 320 130" width="100%" height={height} preserveAspectRatio="xMidYMid meet">
             <Defs>
                 <Pattern id="connect-dots" width="6" height="6" patternUnits="userSpaceOnUse">
-                    <Circle cx="3" cy="3" r="0.6" fill={dotPattern} />
+                    <Circle cx="3" cy="3" r="0.6" fill={fg} fillOpacity={0.33} />
                 </Pattern>
             </Defs>
 
@@ -27,7 +25,7 @@ export function ConnectIllustration({ height = 130 }: ConnectIllustrationProps) 
                 <Rect x="10" y="12" width="40" height="3" rx="1.5" fill={fg} opacity={0.7} />
                 <Rect x="10" y="20" width="28" height="2" rx="1" fill={fg} opacity={0.3} />
                 <Rect x="10" y="26" width="34" height="2" rx="1" fill={fg} opacity={0.3} />
-                <Rect x="10" y="38" width="40" height="14" rx="3" fill={accentSoft} />
+                <Rect x="10" y="38" width="40" height="14" rx="3" fill={accent} fillOpacity={0.2} />
                 <Rect x="10" y="56" width="20" height="2" rx="1" fill={fg} opacity={0.3} />
                 <Rect x="34" y="56" width="14" height="2" rx="1" fill={fg} opacity={0.3} />
             </G>
