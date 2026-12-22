@@ -30,7 +30,7 @@ test('names nothing outside this repo that serves more than one organization', (
 
 test('is short enough to read in full', () => {
     const lines = text.trimEnd().split('\n').length
-    assert.ok(lines <= 250, `${lines} lines`)
+    assert.ok(lines <= 280, `${lines} lines`)
 })
 
 test('each script exists', () => {

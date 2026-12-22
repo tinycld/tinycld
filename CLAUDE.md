@@ -143,6 +143,7 @@ All data of a collection goes through live queries and collection writes. Never 
 - **The rules in `schema.ts` are the access control.** A missing rule denies. An update or a delete also needs a `read` rule that lets the user read the row.
 - A comparison with a null field is unknown, and unknown denies. Test for null with `isNull(x)`.
 - Write the roles that a rule allows, `inList(user.role, ['owner', 'admin', 'member'])`, not the roles that it refuses.
+- `settings` of core holds the values of the organization. Each role but `guest` reads them, only an owner or an admin writes them, and no client deletes one. A value that a member saves goes in `user_preferences` (`useUserPreference`). Do not put a secret in `settings`: each member reads it. Declare it in `secrets` of `manifest.ts`, and read it with `secrets` from `ferrobase:server`.
 - A name of a collection or a field cannot be a SQLite keyword, such as `key`, `order` or `end`. The names to use are in `CONVERSION.md`.
 - `fieldRules` protects one field. When its `read` rule uses another field, that field needs its own `write` rule: without one, a user sets `owner` to their own id and reads the secret. Add a field to `users` with `extendUsers` in a file `users` (TypeScript) in the root of this repo, which does not exist yet. Each such field has a `read` rule, and no client can write it without a `write` rule.
 - A relation field that a back-relation or an include reads by must be the first field of an index. Ferrobase makes no index for a relation.
