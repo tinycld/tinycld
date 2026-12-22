@@ -104,17 +104,17 @@
                     "level": "error",
                     "options": {
                         "paths": {
-                            "expo-router": {
+                            "one": {
                                 "importNames": [
                                     "usePathname",
+                                    "useActiveParams",
                                     "useGlobalSearchParams",
                                     "useSearchParams",
                                     "useSegments",
                                     "useUnstableGlobalHref",
-                                    "useRootNavigationState",
-                                    "useCurrentRouteInfo"
+                                    "useRootNavigationState"
                                 ],
-                                "message": "Use useUrl from @tinycld/core/lib/use-url: expo-router's global params keep the params of a closed deep-linked route (expo/expo#32241). For the params of the route a component is mounted in, use useLocalSearchParams."
+                                "message": "Use useUrl from @tinycld/core/lib/use-url: the global params of One keep the params of a closed deep-linked route. For the params of the route a component is mounted in, use useParams."
                             }
                         }
                     }
@@ -169,6 +169,10 @@
                 "!packages/**/__tests__/**"
             ],
             "plugins": ["./biome-plugins/a11y-state-on-web.grit"]
+        },
+        {
+            "includes": ["**/*.ts", "**/*.tsx", "!**/*.native.ts", "!**/*.native.tsx"],
+            "plugins": ["./biome-plugins/animated-hook-dependencies.grit"]
         },
         {
             "includes": [
@@ -235,7 +239,7 @@
             }
         },
         {
-            "includes": ["**/core/lib/use-url.ts"],
+            "includes": ["**/core/lib/use-url.ts", "**/core/components/connect/LateLink.tsx"],
             "linter": {
                 "rules": {
                     "style": {

@@ -107,13 +107,19 @@ export function useSwipeToDismiss({
             }
         })
 
-    const animatedStyle = useAnimatedStyle(() =>
-        isHorizontal
-            ? { transform: [{ translateX: offset.value }] }
-            : { transform: [{ translateY: offset.value }] }
+    const animatedStyle = useAnimatedStyle(
+        () =>
+            isHorizontal
+                ? { transform: [{ translateX: offset.value }] }
+                : { transform: [{ translateY: offset.value }] },
+        [isHorizontal, offset]
     )
 
-    return { gesture, animatedStyle: animatedStyle as ViewStyle }
+    // Without a gesture nothing moves, and a transform would only compete with
+    // the panel's own enter animation.
+    return { gesture, animatedStyle: isEnabled ? (animatedStyle as ViewStyle) : AT_REST }
 }
+
+const AT_REST: ViewStyle = {}
 
 export { shouldDismissSwipe } from './should-dismiss'

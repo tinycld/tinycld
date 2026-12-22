@@ -31,7 +31,7 @@ interface LayerScopeProps {
 /**
  * Rendered around an open layer's content: puts the `modal` shortcut scope on
  * top of the stack, which is what mutes the screen's own shortcuts (a list's
- * j/k, a board's letters) while the layer is up, and registers Escape there
+ * j/k) while the layer is up, and registers Escape there
  * for the shortcut help. On web the Escape that actually closes the layer is
  * the engine's capture-phase listener (layer-stack.ts); the shortcut dispatch
  * leaves Escape to it while the layer is open (`keyPhase`,

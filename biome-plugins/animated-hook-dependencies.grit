@@ -1,0 +1,15 @@
+// Flags a Reanimated hook with no dependency array.
+//
+// The native build finds the shared values that a worklet reads. The web build
+// does not transform worklets, so there the hook watches only what the array
+// names. Without it, the style stays as in the first render on the web, with no
+// error in a production build: a sheet opens below the screen.
+`$hook($arguments)` where {
+    $hook <: or { `useAnimatedStyle`, `useAnimatedProps`, `useDerivedValue` },
+    $arguments <: not r"(?s).*\][\s,]*",
+    register_diagnostic(
+        span = $hook,
+        message = "Give this Reanimated hook a dependency array with each shared value that it reads: without it, nothing moves on the web.",
+        severity = "error"
+    )
+}

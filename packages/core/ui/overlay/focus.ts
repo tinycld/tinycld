@@ -104,12 +104,28 @@ export function moveFocusIn(container: HTMLElement, initial?: { focus: () => voi
 }
 
 /**
+ * Calls `run` now, or when the enter animation of `container` starts: until
+ * then Reanimated keeps the element hidden on web, and the browser gives no
+ * focus to a hidden element. The function it returns cancels the call.
+ */
+function whenVisible(container: HTMLElement, run: () => void): () => void {
+    if (getComputedStyle(container).visibility !== 'hidden') {
+        run()
+        return () => {}
+    }
+    const onStart = (event: AnimationEvent) => {
+        if (event.target !== container) return
+        container.removeEventListener('animationstart', onStart)
+        run()
+    }
+    container.addEventListener('animationstart', onStart)
+    return () => container.removeEventListener('animationstart', onStart)
+}
+
+/**
  * Focus for a layer on web: move it in on open, keep it in while open, hand
- * it back on close. Native has no focus ring to manage.
- *
- * Runs in an effect AFTER the layer has painted, which is what the
- * `requestAnimationFrame` workaround in the old PromptDialog was for: an
- * `autoFocus` prop fired before gluestack's trap had settled and lost.
+ * it back on close. Native has no focus ring to manage. An input in the layer
+ * that has `autoFocus` gets the focus, so no layer needs a timer for it.
  */
 export function useLayerFocus({
     isActive,
@@ -157,7 +173,9 @@ export function useLayerFocus({
         if (Platform.OS !== 'web' || !isActive || typeof document === 'undefined') return
         if (!container) return
 
-        moveFocusIn(container, initialFocusRef?.current)
+        const cancelMove = whenVisible(container, () =>
+            moveFocusIn(container, initialFocusRef?.current)
+        )
 
         const onKeyDown = (event: KeyboardEvent) => {
             if (!trap || event.key !== 'Tab') return
@@ -178,7 +196,10 @@ export function useLayerFocus({
             }
         }
         container.addEventListener('keydown', onKeyDown)
-        return () => container.removeEventListener('keydown', onKeyDown)
+        return () => {
+            cancelMove()
+            container.removeEventListener('keydown', onKeyDown)
+        }
     }, [isActive, container, initialFocusRef, trap])
 }
 
@@ -197,8 +218,8 @@ function restoreOnClose(
         previous?.isConnected === true && typeof previous.focus === 'function'
     if (!onRestoreFocusRef.current && !canRestorePrevious) return
     // Hand focus back ONLY if nothing else has claimed it. A menu row
-    // may act by moving focus somewhere new — the board header's
-    // "Rename board" mounts an autoFocus input — and that focus lands
+    // may act by moving focus somewhere new — a "Rename" row mounts an
+    // autoFocus input — and that focus lands
     // BEFORE this layer unmounts. Restoring unconditionally stole it
     // back, blurring the new field one frame after it appeared; an
     // input that commits on blur then closed itself, so the row looked
