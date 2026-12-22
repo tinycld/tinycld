@@ -171,6 +171,8 @@ Three repairs were necessary:
 | The "Back" control of the page | goes to the landing page, no error on the screen | goes to the landing page, no error on the screen |
 | The system back | the swipe from the left edge does nothing: the page stays | goes to the landing page, no error on the screen |
 
+"Goes to the landing page" in the table comes from the code and the web run. The screen of the device did not show it. The device did show the other results: no error, and a swipe that does nothing.
+
 - **The user does not return to the page before.** The state of a private page goes away when a public page opens, so `router.back()` starts at `/a`, and that page sends the user to the landing target. In this run the target was also `/a/settings`, so the screen did not show the difference. An e2e test showed the address `/a` for the same call on web, which now uses the history of the browser.
 - The swipe needs a stack, and the root of the app is a `Slot`. The swipe works inside the settings, which have a stack.
 - The root stack that corrects both waits for G33: see "Next pin raise" in `FERROBASE-GAPS.md`.

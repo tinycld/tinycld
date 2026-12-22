@@ -63,11 +63,20 @@ function send(sentry: SentryLibrary, record: KeptRecord): void {
     })
 }
 
+/** A getter in `extra` can throw, and a line of the log must not throw into the app. */
+function cleanExtra(extra: Extra | undefined): Extra | undefined {
+    try {
+        return scrub(extra)
+    } catch {
+        return { unreadable: 'A value of this line could not be read' }
+    }
+}
+
 /** Sends a record. Before the answer of the server it keeps the last ones, and `startReports` sends them. */
 export function report(record: LogRecord): void {
     if (isOff) return
     // Here and not only in `beforeSend`: the library first changes an error in `extra` into an object with its message
-    const timed = { ...record, extra: scrub(record.extra), time: Date.now() }
+    const timed = { ...record, extra: cleanExtra(record.extra), time: Date.now() }
     if (library !== null) send(library, timed)
     else kept = [...kept, timed].slice(-MAX_KEPT_RECORDS)
 }

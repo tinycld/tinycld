@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PII_KEY_PATTERN, scrub, scrubEvent } from './sentry-scrub'
+import { PII_KEY_PATTERN, removeSecrets, scrub, scrubEvent } from './sentry-scrub'
 
 describe('scrub', () => {
     it('removes top-level PII keys', () => {
@@ -256,10 +256,37 @@ describe('scrub', () => {
         expect(scrub('to ada%252Bwork%2540example.com')).toBe('to [Filtered]')
     })
 
-    it('cuts a long text, and is fast with a text that somebody made to be slow', () => {
+    it('removes a one-time code that is a number, and one with a longer name', () => {
+        expect(scrub('sent {"otp":123456,"id":7}')).toBe('sent {"otp":[Filtered],"id":7}')
+        expect(scrub('sent {"userOtp": 123456}')).toBe('sent {"userOtp": [Filtered]}')
+        const body = JSON.stringify({ otp: 123456, id: 7 })
+        expect(scrub(JSON.stringify({ sent: body }))).toBe(
+            JSON.stringify({ sent: '{"otp":[Filtered],"id":7}' })
+        )
+        expect(scrub('/f?userOtp=123456')).toBe('/f?userOtp=[Filtered]')
+        for (const key of ['userOtp', 'userOTP', 'userTotp', 'loginOtpCode']) {
+            expect(scrub({ [key]: 123456 })).toEqual({ [key]: '[Filtered]' })
+        }
+        expect(scrub({ hotpink: 1 })).toEqual({ hotpink: 1 })
+    })
+
+    it('removes an access token that the cut goes through', () => {
+        const token = `eyJhbGciOi.${'x'.repeat(700)}.c2ln`
+        // The cut leaves more than 500 characters of the token
+        const text = scrub(`${'a '.repeat(4_700)}${token}`)
+        expect(text).toMatch(/\[Cut\]$/)
+        expect(text).not.toContain('eyJ')
+        expect(text).not.toContain('xxx')
+    })
+
+    it('has patterns that are fast, also with no cut', () => {
         const started = performance.now()
-        const long = scrub('%23'.repeat(60_000))
+        removeSecrets('%23'.repeat(60_000))
         expect(performance.now() - started).toBeLessThan(1_000)
+    })
+
+    it('cuts a long text', () => {
+        const long = scrub('%23'.repeat(60_000))
         expect(long.length).toBeLessThanOrEqual(10_000)
         expect(long).toMatch(/\[Cut\]$/)
         expect(scrub(long)).toBe(long)

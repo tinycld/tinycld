@@ -100,6 +100,8 @@ The app sends its errors to the Sentry service of the operator, and to no other 
 - `packages/core/lib/sentry-scrub.ts` removes tokens, cookies, `Authorization` headers, signatures of file addresses, email addresses and private fields before a report goes out.
 - By default Ferrobase serves no source maps (`serve --source-maps` does), so the stack of a web report has the names of the build.
 - An error of `Providers` (`packages/core/components/Providers.tsx`) is outside our boundaries, because their views need its theme. It shows the view of One and gets no report. That view has no button on native, so the user must start the app again.
+- The stack on the error screen ends at 10,000 characters. A report has its stack as frames, and nothing cuts it as a whole.
+- If a hook of `OverlayErrorNotice` throws, the app goes to the view of One.
 - A native update that throws in its first render shows no screen of ours and gets no report from it: the app goes back to the version before.
 - The errors of the server go to Sentry through Ferrobase, with settings of its own.
 

@@ -26,7 +26,7 @@ const MAX_TEXT = 10_000
 const CUT = '[Cut]'
 
 // Also `refreshToken`, `client_secret` and the `X-Amz-…` of the address of a file in a bucket
-const NAMED_SECRET = String.raw`[\w-]*(?:token|password|passwd|secret|signature|api_?key|cookie|session|recovery_?codes?|mfa_?code)|t?otp`
+const NAMED_SECRET = String.raw`[\w-]*(?:token|password|passwd|secret|signature|api_?key|cookie|session|recovery_?codes?|mfa_?code|otp)`
 // `sig` is of the address of a file on the server
 const SECRET_PARAM = `${NAMED_SECRET}|x-amz-credential|authorization|auth|api-key|key|sig|email`
 
@@ -64,8 +64,8 @@ const PRIVATE_IN_TEXT: [RegExp, string][] = [
         /((?:fb_(?:rt|setup|reset|verify|email|invite|mfa|code|pat)|tc_pat)_)[\w-]+(?:\.[\w-]+)*/g,
         `$1${FILTERED}`,
     ],
-    // The access token, a JWT
-    [/\beyJ[\w-]+\.[\w-]+\.[\w-]*/g, FILTERED],
+    // The access token, a JWT. `cut` can take its last part away.
+    [/\beyJ[\w-]+\.[\w-]+(?:\.[\w-]*)?/g, FILTERED],
     // A recovery code: its number and ten characters of Crockford base 32
     [/\b\d-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}\b/gi, FILTERED],
     // JSON in a text, and JSON in a string of other JSON
@@ -77,6 +77,8 @@ const PRIVATE_IN_TEXT: [RegExp, string][] = [
         ),
         `$1${FILTERED}`,
     ],
+    // A number in each of the two, such as a one-time code
+    [new RegExp(String.raw`("(?:${NAMED_SECRET})\\*"\s*:\s*)-?\d[\d.]*`, 'gi'), `$1${FILTERED}`],
     // An email address, also escaped. The lengths keep the search fast. The end is of letters, so that the version of a
     // library in a path (`react@19.0.0`) stays.
     [/(?:[\w.+-]|%(?:25)*2B){1,64}(?:@|%(?:25)*40)(?:[\w-]{1,63}\.){1,8}[a-z]{2,}/gi, FILTERED],
@@ -88,12 +90,18 @@ function cut(text: string): string {
     return text.slice(0, MAX_TEXT - CUT.length).replace(/\S{0,256}$/, '') + CUT
 }
 
-const scrubText = (text: string): string =>
-    PRIVATE_IN_TEXT.reduce((rest, [pattern, by]) => rest.replace(pattern, by), cut(text))
+/** `text` with no secret, at any length. A test checks its time with it: `cut` would hide a slow pattern. */
+export const removeSecrets = (text: string): string =>
+    PRIVATE_IN_TEXT.reduce((rest, [pattern, by]) => rest.replace(pattern, by), text)
+
+const scrubText = (text: string): string => removeSecrets(cut(text))
 
 type IsPrivate = (key: string) => boolean
 
-const isPrivateKey: IsPrivate = key => PII_KEY_PATTERN.test(key)
+// `userOtp`. Not in `PII_KEY_PATTERN`, which ignores the case and would then take `hotpink`.
+const INNER_OTP = /[a-z](?:T?OTP|Otp|Totp)/
+
+const isPrivateKey: IsPrivate = key => PII_KEY_PATTERN.test(key) || INNER_OTP.test(key)
 
 interface Walk {
     isPrivate: IsPrivate

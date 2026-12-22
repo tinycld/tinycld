@@ -213,6 +213,21 @@ describe('the log', () => {
         expect(text).not.toContain('secret-')
     })
 
+    test('a value that cannot be read does not throw into the app, and the report goes out', async () => {
+        await start()
+        const extra = {
+            get gizmo(): string {
+                throw new Error('no gizmo')
+            },
+        }
+        expect(() => log.warn('gizmos.send', 'refused', extra)).not.toThrow()
+        const [event] = await eventsAfter(1)
+        expect(event).toMatchObject({
+            message: 'refused',
+            extra: { unreadable: 'A value of this line could not be read' },
+        })
+    })
+
     // A route or a rule writes the text of these errors for the user, with values of the record in it
     describe('the text of a refusal of the server', () => {
         const refusal = () =>
