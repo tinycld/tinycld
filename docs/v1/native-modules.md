@@ -146,11 +146,10 @@ Items 1 and 2 are decided by the plan (delegated by the owner). Item 3 is decide
 2. **G24 (the report of a failed update) is not needed for `v1`.** The update part of Ferrobase left it out on purpose, and the Sentry of the app reports start errors. Open it again if a failed update is invisible in practice.
 3. **G22:** the base lane can try `react-native-webview` in `One.UI.Portal` before G22 is built. G22 stays `open` until that trial. If the page and the keyboard focus stay, G22 is not needed.
 
+### Trial
+
+`native-trial.md` has the result of each library in one debug binary. Where a row of the table above says "Not verified" or "Not run on a device", the trial is the newer source. G22 stays `open`: the page stays, but it loses the focus.
+
 ### Not verified
 
-The base lane can check these in one debug binary:
-
-- `react-native-pdf`, `react-native-blob-util` and `react-native-external-keyboard` in a Ferrobase bundle.
-- `react-native-svg`, `react-native-webview` and `@sentry/react-native` on a device.
-- The image component on `react-native-nitro-image`: the cache key, and animated images on Android.
 - The push environment: `registerDevice` needs `production` or `sandbox` for iOS. This inventory found no One function that gives the value. The native app config sets it for the binary (`notifications.apsEnvironment`), and the app must send the same value.

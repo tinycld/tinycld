@@ -103,7 +103,7 @@
         "json-logic-js": "2.0.5",
         "lib0": "0.2.119",
         "lucide-react-native": "1.52.0",
-        "markdown-it": "14.3.2",
+        "markdown-it": "14.3.3",
         "numfmt": "3.2.6",
         "one": "2.24.0",
         "prosemirror-commands": "1.7.2",
@@ -154,6 +154,7 @@
     "devDependencies": {
         "@biomejs/biome": "2.5.1",
         "@playwright/test": "1.64.1",
+        "@react-native-community/template": "0.88.1",
         "@react-native/metro-config": "0.88.0",
         "@tailwindcss/vite": "4.3.5",
         "@testing-library/dom": "10.4.2",

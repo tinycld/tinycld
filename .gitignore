@@ -46,8 +46,9 @@ packages/core/server/tsconfig.json
 /.release-id
 /.release-manifest
 
-# Native projects: One writes them again from vite.config.ts.
-/ios/
+# Native projects: One writes them again from vite.config.ts. The fingerprint of the release binary reads the link set.
+/ios/*
+!/ios/one-link-set.json
 /android/
 *.xcuserdata
 *.hprof

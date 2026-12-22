@@ -3,6 +3,10 @@ import { one } from 'one/vite'
 import { uniwind } from 'uniwind/vite'
 import type { UserConfig } from 'vite'
 
+// The runtime version of a binary is the fingerprint of the app, and the fingerprint hashes the text of this file.
+// So the value comes from the environment. `scripts/native-debug.mjs` sets it.
+const runtimeVersion = process.env.TINYCLD_RUNTIME_VERSION ?? 'unset'
+
 // `ferrobase build` does not read this file. One reads it when it writes the native projects.
 export default {
     plugins: [
@@ -10,8 +14,49 @@ export default {
         uniwind({ cssEntryFile: './global.css', dtsFile: './uniwind-types.d.ts' }),
         one({
             web: { defaultRenderMode: 'spa' },
-            // The same name as `ferrobase.nativeAppName` of package.json: the binary starts the component of that name.
-            native: { app: { name: 'TinyCld' } },
+            native: {
+                app: {
+                    // The same name as `ferrobase.nativeAppName` of package.json: the binary starts the component of
+                    // that name.
+                    name: 'TinyCld',
+                    // The version in the stores. It is not the version of package.json: a release of the project must
+                    // not change what the stores show.
+                    version: '3.3.0',
+                    scheme: 'tinycld',
+                    // Without this key, One locks a phone to portrait.
+                    orientation: 'default',
+                    userInterfaceStyle: 'automatic',
+                    // The corners of the image are transparent, and a store icon cannot be. The color is that of the
+                    // image.
+                    icon: { source: './assets/app-icon.png', backgroundColor: '#081226' },
+                    splash: {
+                        source: './assets/app-splash.png',
+                        backgroundColor: '#445E82',
+                        width: 200,
+                        resizeMode: 'contain',
+                    },
+                    imagePicker: { camera: 'Allow TinyCld to access your camera' },
+                    photoLibrary: {
+                        readWrite:
+                            'Allow TinyCld to access your photos so you can upload them to Drive.',
+                        addOnly: 'Allow TinyCld to save downloaded images to your Photos library.',
+                    },
+                    // Without `push`, the Android binary has no push code.
+                    notifications: { push: true },
+                    updates: { runtimeVersion },
+                    ios: {
+                        bundleId: 'org.tinycld.app',
+                        tablet: true,
+                        usesNonExemptEncryption: false,
+                        associatedDomains: ['applinks:demo.tinycld.org'],
+                    },
+                    android: {
+                        applicationId: 'org.tinycld.app',
+                        appLinks: [{ host: 'demo.tinycld.org', pathPrefix: '/demo' }],
+                        permissions: ['RECORD_AUDIO'],
+                    },
+                },
+            },
         }),
     ],
 } satisfies UserConfig

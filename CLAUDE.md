@@ -2,7 +2,7 @@
 
 TinyCld is an app of the Ferrobase server framework, with core and a set of feature packages. It runs on web, iOS and Android. This file is for all work on the branch `v1`, in this repo and in each feature clone below `packages/`. Start each session in the root of this repo.
 
-**Not built yet (2026-12-21):** `packages/core/` with the sign-in, the data layer, the UI kit, the seeds and the e2e helpers; the routes in `app/a/` and `app/p/`; `lib/`; the native debug binary; registries between packages (G5, G32, G35); imports of core and of peers from a feature (G25); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
+**Not built yet (2026-12-21):** `packages/core/` with the sign-in, the data layer, the UI kit, the seeds and the e2e helpers; the routes in `app/a/` and `app/p/`; `lib/`; registries between packages (G5, G32, G35); imports of core and of peers from a feature (G25); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
 
 A lane that changes a rule, a command or a path changes this file in the same PR. A lane that finds a new kind of change writes the recipe in `CONVERSION.md`.
 
@@ -13,6 +13,7 @@ A lane that changes a rule, a command or a path changes this file in the same PR
 | The recipe for each kind of conversion. Read it before each task | `CONVERSION.md` |
 | Lane directories, the version pin, `scripts/lane.mjs` | `docs/v1/workspace.md` |
 | The replacement of each old test helper | `docs/v1/test-harness.md` |
+| Which native library works on web, iOS and Android | `docs/v1/native-trial.md` |
 | Forms, the UI kit, users and roles, lint, dependency scans | `CONTRIBUTING.md` |
 | Ferrobase | The README of `github.com/nathanstitt/ferrobase` at the commit in `ferrobase-version.json`, not at its newest commit. In the lane: `../ferrobase/client/README.md`, the types in `../ferrobase/client/src/`, and `../ferrobase/ferrobase <command> --help` |
 
@@ -67,7 +68,7 @@ A lane is one directory for one piece of work: `tinycld-v1-<lane>/`. Each lane h
 3. **Develop,** with a test before the code. Run only the checks and specs of your change while you work.
 4. **Try it** in the running app, on web and on native:
    `../ferrobase/ferrobase dev --app . --data ../data --port 0 --seed`
-   Port 0 is a free port. Read `url` in the `ready` line. The native debug binary arrives with a later task. It asks for port 8081, so one lane at a time uses `--port 8081 --native ios` (or `android`). On an iOS simulator, another lane can use its own port with `ferrobase dev device --port <port> --ios-bundle-id <id>`. This sets each booted simulator, so boot only the simulator of that lane. To start again with new data, stop the server and delete `../data`.
+   Port 0 is a free port. Read `url` in the `ready` line. For native, boot one simulator or emulator and run `node scripts/native-debug.mjs ios` (or `android`). It builds the debug binary, installs it and starts it. Do not run `dev` during that build (G40): start it after the build, then start the app again. The binary asks for port 8081, so one lane at a time uses `--port 8081 --native ios` (or `android`). Build it again only when a native dependency or the native config changes. On an iOS simulator, another lane can use its own port with `ferrobase dev device --port <port> --ios-bundle-id <id>`. This sets each booted simulator, so boot only the simulator of that lane. To start again with new data, stop the server and delete `../data`.
 5. **Check it:** `pnpm run check`, then the e2e specs of the change.
 6. **Open a PR to `v1`.** Never commit to `main` or `v1`. Keep the description short. Commits and PRs credit no tool. When the change is in core and in a feature, open and merge the core PR first.
 7. **Remove it.** Stop your servers by process id, then run `node scripts/lane.mjs remove <lane>` from a clone outside the lane. It refuses when work can be lost. Read what it names before you use `--discard-ignored`.

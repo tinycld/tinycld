@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { blockersOf, buildAndStart, errorLines, parsePlatform } from './native-debug.mjs'
+
+const JDK_17 = 'IMPLEMENTOR="Azul"\nJAVA_VERSION="17.0.15"\n'
+
+// Records each step as one line, and fails at the step that starts with `failAt`
+function recorder({ failAt, fingerprints = ['aaaa'] } = {}) {
+    const steps = []
+    const step = line => {
+        steps.push(line)
+        if (failAt !== undefined && line.startsWith(failAt)) throw new Error(`failed: ${failAt}`)
+    }
+    const values = [...fingerprints]
+    return {
+        steps,
+        runners: {
+            run: (command, args, { cwd, env } = {}) => {
+                const where = cwd ? ` (in ${cwd})` : ''
+                const variables = Object.entries(env ?? {}).map(
+                    ([key, value]) => `${key}=${value} `
+                )
+                step(`${variables.join('')}${command} ${args.join(' ')}${where}`)
+            },
+            capture: (command, args) => {
+                step(`${command} ${args.join(' ')}`)
+                return `${values.length > 1 ? values.shift() : values[0]}\n`
+            },
+            remove: path => step(`remove ${path}`),
+            copy: (from, to) => step(`copy ${from} ${to}`),
+        },
+    }
+}
+
+const fingerprint = platform =>
+    `../ferrobase/ferrobase fingerprint --app . --platform ${platform} --configuration debug`
+
+test('parsePlatform takes exactly one known platform', () => {
+    assert.equal(parsePlatform(['ios']), 'ios')
+    assert.equal(parsePlatform(['android']), 'android')
+    for (const args of [[], ['web'], ['ios', 'android']]) {
+        assert.throws(() => parsePlatform(args), /Usage: node scripts\/native-debug.mjs/)
+    }
+})
+
+test('the iOS steps run in order, and the app starts after the clean install', () => {
+    const { steps, runners } = recorder()
+    buildAndStart({ platform: 'ios', env: {}, ...runners })
+    assert.deepEqual(steps, [
+        '../ferrobase/ferrobase ota patch --app . --check',
+        fingerprint('ios'),
+        'TINYCLD_RUNTIME_VERSION=aaaa pnpm exec one prebuild --platform ios',
+        'remove ios/build/dd',
+        'SKIP_BUNDLING=1 xcodebuild -workspace TinyCld.xcworkspace -scheme TinyCld -configuration Debug -sdk iphonesimulator -destination generic/platform=iOS Simulator -derivedDataPath build/dd build (in ios)',
+        'remove node_modules',
+        'pnpm install --frozen-lockfile',
+        fingerprint('ios'),
+        'xcrun simctl install booted ios/build/dd/Build/Products/Debug-iphonesimulator/TinyCld.app',
+        'xcrun simctl launch --terminate-running-process booted org.tinycld.app',
+    ])
+})
+
+test('the Android steps run in order, with the debug network files in the project', () => {
+    const { steps, runners } = recorder()
+    buildAndStart({ platform: 'android', env: { ANDROID_HOME: '/sdk' }, ...runners })
+    assert.deepEqual(steps, [
+        '../ferrobase/ferrobase ota patch --app . --check',
+        fingerprint('android'),
+        'TINYCLD_RUNTIME_VERSION=aaaa pnpm exec one prebuild --platform android',
+        'copy native/android-debug android/app/src/debug',
+        'remove android/.gradle',
+        './gradlew --no-daemon generateCodegenArtifactsFromSchema (in android)',
+        './gradlew --no-daemon -PreactNativeArchitectures=arm64-v8a assembleDebug (in android)',
+        'remove node_modules',
+        'pnpm install --frozen-lockfile',
+        fingerprint('android'),
+        '/sdk/platform-tools/adb install -r android/app/build/outputs/apk/debug/app-debug.apk',
+        '/sdk/platform-tools/adb shell am start -S -W -n org.tinycld.app/.MainActivity',
+    ])
+})
+
+test('a failed native build still ends with a clean install, and starts nothing', () => {
+    const { steps, runners } = recorder({ failAt: 'SKIP_BUNDLING' })
+    assert.throws(
+        () => buildAndStart({ platform: 'ios', env: {}, ...runners }),
+        /failed: SKIP_BUNDLING/
+    )
+    assert.deepEqual(steps.slice(-2), ['remove node_modules', 'pnpm install --frozen-lockfile'])
+})
+
+test('a missing launcher patch stops before anything changes', () => {
+    const { steps, runners } = recorder({ failAt: '../ferrobase/ferrobase ota patch' })
+    assert.throws(() => buildAndStart({ platform: 'ios', env: {}, ...runners }))
+    assert.equal(steps.length, 1)
+})
+
+test('a fingerprint that changed during the build stops before the install', () => {
+    const { steps, runners } = recorder({ fingerprints: ['aaaa', 'bbbb'] })
+    assert.throws(
+        () => buildAndStart({ platform: 'ios', env: {}, ...runners }),
+        /from aaaa to bbbb/
+    )
+    assert.ok(!steps.some(step => step.startsWith('xcrun')))
+})
+
+test('blockersOf passes a machine that has everything', () => {
+    const lockfiles = { local: 'a', core: 'a' }
+    const machine = { env: { ANDROID_HOME: '/sdk' }, javaRelease: JDK_17, freeGb: 18, lockfiles }
+    assert.deepEqual(blockersOf({ platform: 'android', ...machine }), [])
+    assert.deepEqual(blockersOf({ platform: 'ios', ...machine, env: {}, javaRelease: '' }), [])
+})
+
+test('blockersOf names each thing that is missing', () => {
+    const blockers = blockersOf({
+        platform: 'android',
+        env: {},
+        javaRelease: 'JAVA_VERSION="21.0.1"\n',
+        freeGb: 17,
+        lockfiles: { local: 'a', core: 'b' },
+    })
+    const text = blockers.join('\n')
+    assert.equal(blockers.length, 4)
+    for (const part of ['18 GB', 'pnpm-lock.core.yaml', 'ANDROID_HOME', 'JDK 17']) {
+        assert.ok(text.includes(part), part)
+    }
+})
+
+test('errorLines gives each error of a log one time', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'tinycld-native-debug-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const file = join(dir, 'build.log')
+    writeFileSync(file, 'ok\na.m:1: error: no\na.m:1: error: no\n** BUILD FAILED **\n')
+    assert.equal(errorLines(file), 'a.m:1: error: no\n** BUILD FAILED **')
+})
