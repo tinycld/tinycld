@@ -160,7 +160,7 @@ jobs:
         working-directory: ws/tinycld
         run: cp pnpm-lock.core.yaml pnpm-lock.yaml && pnpm install --no-frozen-lockfile
 
-      # This is where core isolation really runs: the CI of core has no feature clone, so it has no name to search
+      # Core isolation runs here with the name of this feature. The job `isolation` of core runs it with all of them.
       - name: Check
         working-directory: ws/tinycld
         run: pnpm run check --package "$PACKAGE"
