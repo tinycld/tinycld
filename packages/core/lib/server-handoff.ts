@@ -81,8 +81,10 @@ export function handoffOrigin(href: string, referrer: string): string | null {
  * Saves the server that this page load came from, and takes its name out of the address bar. The root layout calls it
  * at module scope, before One reads the address.
  *
- * Nothing proves that the other page is a TinyCld server: a site can put its own address in the list with a link. So
- * the address never takes the place of a server that the user has.
+ * Accepted risk (owner decision 2026-12-22): it asks no question, so any https site can put itself in the list with a
+ * link that has `from-server`. No credential goes to that site, and the app does not switch to it.
+ *
+ * The address never takes the place of a server that the user has.
  */
 export function acceptServerHandoff(): void {
     if (pageOrigin() === null) return

@@ -315,7 +315,7 @@ export default function WidgetsLayout() {
 
 - **Each file in `routes/` has the line with `ErrorBoundary`,** also a page. When a page throws, the user then sees the error in the place of the page, with a button for another try, and the log gets it. Without the line, One shows a view of its own and nothing reports the error. `scripts/route-files.test.mjs` finds a file with no line.
 - On a phone, the sidebar is a drawer. Open it with `setDrawerOpen(true)` of `useWorkspaceStore`. A press on a `SidebarItem` closes it.
-- Each user sees each settings screen of a package. The old app showed the screens of the organization only to an owner or an admin. A screen that writes `settings` must read the role with `useCurrentRole` of `lib/use-current-role` and show a text to the others. The rules of the collection protect the data.
+- Until G56, the settings page shows the link to each settings screen of a package to each role, also to a member and a guest. The old app showed the screens of the organization only to an owner or an admin. A screen that writes `settings` must read the role with `useCurrentRole` of `lib/use-current-role` and show a text to the others. The rules of the collection protect the data.
 - The provider, the event source and the setup step of the old manifest wait for G32.
 - A package with a `nav` entry must have `routes/index.tsx`.
 - The frame remembers the last page of each package, and the rail goes back to it. When a record is gone, call `clearLastPackageHref('<name>')` of `useWorkspaceStore`.
@@ -424,6 +424,7 @@ resetOnUserChange(useDraftStore)
 - The sign-in takes an email only, until G9.
 - Do your clean-up for a user when the id of the user changes, not only at a press of "Sign out". Another tab can sign the user out, and another user can sign in with no sign-out before.
 - **Other servers.** The user switches with `useSavedServers()`: `servers`, `activeOrigin`, `switchTo(origin)`, `remove(address)`. `connectToServer(address)` saves a typed address and goes to it.
+- On web, a page saves the server that the user came from with no question. The owner decided this (2026-12-22) and accepts the risk: see `acceptServerHandoff` in `lib/server-handoff`. Do not add a question.
 - A web page cannot send a request to another server: the page policy refuses it. So `probeServer` is only for native.
 - The app refuses plain `http` to another machine. An Android emulator reaches a local server at `http://127.0.0.1:<port>`, after `adb reverse tcp:<port> tcp:<port>`.
 - **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password` and `/a/setup`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
@@ -1030,7 +1031,7 @@ export function useFileUrl(id: string) {
 The import texts `@tinycld/core/ui/*` and `@tinycld/core/components/*` are the same as before.
 
 - To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell, so it does not show what a feature may import before G25.
-- `pnpm run check` proves the texts of `scripts/import-texts.txt` with the type check and the web build. The CI job `import-proof` also makes the iOS and Android bundles. The list has only the area `ui` now. A lane that moves an area adds the texts of that area. See "The list of import texts" in `docs/v1/workspace.md`.
+- `pnpm run check` proves the texts of `scripts/import-texts.txt` with the type check and the web build. The CI job `import-proof` also makes the iOS and Android bundles. The list has the areas `ui`, `shell` and `lib` now. A lane that moves an area adds the texts of that area. See "The list of import texts" in `docs/v1/workspace.md`.
 
 | Old | New |
 |---|---|
