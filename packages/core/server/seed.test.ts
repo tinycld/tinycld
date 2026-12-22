@@ -155,17 +155,17 @@ describe('a seed of a database that exists', () => {
         }
     })
 
-    // These zones are 26 hours apart, so their days always differ, and one source of the day cannot fit both. The fixed
-    // clock of the seed is at 2026-01-01, so an anchor from that clock fails too.
+    // These zones are 26 hours apart, so at each time one of them has another day than UTC. The fixed clock of the seed is
+    // at 2026-01-01, so an anchor from that clock fails too.
     test.each([
         'Pacific/Kiritimati',
         'Etc/GMT+12',
-    ])('the anchor of a new one is the local day in %s', zone => {
-        const localDay = () => new Date().toLocaleDateString('sv-SE', { timeZone: zone })
-        const before = localDay()
+    ])('the anchor of a new one is the UTC day, on a machine in %s', zone => {
+        const utcDay = () => new Date().toISOString().slice(0, 10)
+        const before = utcDay()
         const { status, stderr } = seed('dev', { TZ: zone, FERROBASE_SEED_CLOCK: 'fixed' })
         expect(status, stderr).toBe(0)
-        expect([before, localDay()]).toContain(storedAnchor())
+        expect([before, utcDay()]).toContain(storedAnchor())
     })
 
     test('the anchor of a new one is the requested day, and it stays at each later run', () => {

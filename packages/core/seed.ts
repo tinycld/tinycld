@@ -3,9 +3,9 @@ import { defineSeed, type SeedUserInput } from '@ferrobase/client/seed'
 import { requestedSeedAnchor, storeSeedAnchor } from '../../lib/seed/seed-anchor'
 import { seedToday } from '../../lib/seed/seed-dates'
 
-// Only while the module loads is `Date` the time of the system. In the seed it starts at midnight UTC (the setting
-// `seed.clock`), which is the day before in America.
-// That setting is `today` because the start of the clock is in the key of the kept snapshot of a seed: with `fixed`,
+// Only while the module loads is `Date` the time of the system. In the seed it is the clock of the setting `seed.clock`,
+// and with `fixed` that is a day of 2026. Server code runs on UTC, so the anchor is the UTC day.
+// The setting is `today` because the start of the clock is in the key of the kept snapshot of a seed: with `fixed`,
 // a new test server or dev database would get the anchor of the first seed also weeks later.
 const startedAt = new Date()
 

@@ -1,22 +1,15 @@
 import { makeScratchApp, type ScratchApp } from '@tinycld/core/server/scratch-app'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
-// The seed modules in the engine of the server, in the seed of a feature package. Its `Date` is not the one of Node:
-// the constructor with local fields gives a wrong time near a change of the clocks, so only a real seed can test this.
+// The seed modules in the engine of the server, in the seed of a feature package. Server code runs on UTC, also on a
+// machine with another time zone, so a seed stores the same instants on each machine.
 
-// The clocks of Auckland go forward on this day
 const ANCHOR = '2027-09-26'
 // The days around each change of the clocks in 2027 in both zones, and one in winter and in summer
 const CHANGES = { 3: [13, 14, 15], 4: [3, 4, 5], 9: [25, 26, 27], 11: [6, 7, 8] }
 const DAYS = Object.entries({ 1: [15], 7: [15], ...CHANGES }).flatMap(([month, days]) =>
     days.map(day => ({ years: 0, month: Number(month), day }))
 )
-
-// 02:00 does not exist on the day when the clocks go from 02:00 to 03:00
-const ZONES = [
-    { zone: 'Pacific/Auckland', missing: '2027-09-26 02:00', becomes: '2027-09-26 03:00' },
-    { zone: 'America/Los_Angeles', missing: '2027-03-14 02:00', becomes: '2027-03-14 03:00' },
-]
 
 const SEED = `
 import { defineSeed } from '@ferrobase/client/seed'
@@ -45,30 +38,25 @@ beforeAll(() => {
 
 afterAll(() => app.remove())
 
-test.each(ZONES)('the seed of a package stores the right instants in $zone', ({
-    zone,
-    missing,
-    becomes,
-}) => {
+test.each([
+    'Pacific/Auckland',
+    'America/Los_Angeles',
+])('the seed of a package stores UTC times on a machine in %s', zone => {
     const log = app.seed(zone, { FERROBASE_PKG_CORE_SEED_ANCHOR: ANCHOR, TZ: zone })
     const lines = [...log.matchAll(/message="(\S+) (\d+) (\S+)"/g)]
-
-    // The local time of an instant, from the data of `Intl` and not from the code under test
-    const wall = new Intl.DateTimeFormat('sv-SE', {
-        timeZone: zone,
-        dateStyle: 'short',
-        timeStyle: 'short',
-    })
-    const pad = (value: number) => String(value).padStart(2, '0')
-    const expected = DAYS.flatMap(({ month, day }) =>
-        Array.from({ length: 24 }, (_, hour) => `2027-${pad(month)}-${pad(day)} ${pad(hour)}:00`)
-    ).map(text => (text === missing ? becomes : text))
-    const stored = lines.map(([, anchor, instant, localDay]) => ({
+    const stored = lines.map(([, anchor, instant, day]) => ({
         anchor,
-        time: wall.format(Number(instant)),
-        localDay,
+        time: new Date(Number(instant)).toISOString(),
+        day,
     }))
-    expect(stored).toEqual(
-        expected.map(time => ({ anchor: ANCHOR, time, localDay: time.slice(0, 10) }))
-    )
+    const pad = (value: number) => String(value).padStart(2, '0')
+    const expected = DAYS.flatMap(({ month, day }) => {
+        const text = `2027-${pad(month)}-${pad(day)}`
+        return Array.from({ length: 24 }, (_, hour) => ({
+            anchor: ANCHOR,
+            time: `${text}T${pad(hour)}:00:00.000Z`,
+            day: text,
+        }))
+    })
+    expect(stored).toEqual(expected)
 })
