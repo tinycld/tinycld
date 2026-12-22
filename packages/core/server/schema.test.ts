@@ -6,6 +6,7 @@ import {
     type TestServer,
 } from '@tinycld/core/server/test-server'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { SEED_ANCHOR } from '../../../lib/seed/seed-anchor'
 
 type Role = 'owner' | 'admin' | 'member' | 'guest'
 type Name = 'settings' | 'user_preferences'
@@ -132,6 +133,29 @@ describe('settings', () => {
         await expect(
             insert(member, 'settings', { ...row, id: newId(), app: 'other' })
         ).resolves.toBeDefined()
+    })
+
+    test('nobody but the seed writes the anchor of the seed', async () => {
+        const anchor = { app: 'core', name: SEED_ANCHOR }
+        const changes: Row[] = [{ value: '2001-01-01' }, { name: 'old.anchor' }]
+        const found = (await rows(owner, 'settings')).find(row => row.name === anchor.name)
+        const id = String(found?.id)
+        for (const client of [owner, admin, member]) {
+            for (const change of changes) {
+                await expect(update(client, 'settings', id, change)).rejects.toMatchObject(denied)
+            }
+            const other = setting(newId())
+            const second = { ...other, ...anchor }
+            await expect(insert(client, 'settings', second)).rejects.toMatchObject(denied)
+            await insert(client, 'settings', other)
+            await expect(
+                update(client, 'settings', other.id, { name: anchor.name })
+            ).rejects.toMatchObject(denied)
+            // The name belongs to core. Another app can have a setting of that name.
+            const own = { ...setting(anchor.name), app: newId() }
+            await expect(insert(client, 'settings', own)).resolves.toBeDefined()
+        }
+        expect(await rows(owner, 'settings')).toContainEqual(found)
     })
 
     test('no empty app or name', async () => {
