@@ -148,6 +148,104 @@ describe('scrub', () => {
             `${bucket}&X-Amz-Credential=[Filtered]&X-Amz-Security-Token=[Filtered]&X-Amz-Signature=[Filtered]`
         )
     })
+
+    it('removes a token that nothing names', () => {
+        const kinds = ['rt', 'setup', 'reset', 'verify', 'email', 'invite', 'mfa', 'code', 'pat']
+        const prefixes = [...kinds.map(kind => `fb_${kind}_`), 'tc_pat_']
+        for (const prefix of prefixes) {
+            expect(scrub(`refused ${prefix}0A-b_c9, again`)).toBe(
+                `refused ${prefix}[Filtered], again`
+            )
+        }
+        // The access token has no prefix of its own
+        expect(scrub('refused eyJhbGciOi.eyJzdWIi_-.c2ln-_x, again')).toBe(
+            'refused [Filtered], again'
+        )
+    })
+
+    it('removes an escaped token, signature and time from an address inside another', () => {
+        expect(scrub('/login?next=%2Ff%3Ftoken%3Dabc%26keep%3D1&more=2')).toBe(
+            '/login?next=%2Ff%3Ftoken%3D[Filtered]%26keep%3D1&more=2'
+        )
+        expect(scrub('/login?next=%2Ff%3Fexp%3D179%26sig%3DaB-_9')).toBe(
+            '/login?next=%2Ff%3Fexp%3D[Filtered]%26sig%3D[Filtered]'
+        )
+        expect(scrub('/login?next=%252Ff%253Fsig%253DaB9%2526keep')).toBe(
+            '/login?next=%252Ff%253Fsig%253D[Filtered]%2526keep'
+        )
+    })
+
+    it('removes the value of an Authorization header of each scheme from a text', () => {
+        expect(scrub('sent Authorization: Basic YWRhOnB3, again')).toBe(
+            'sent Authorization: [Filtered], again'
+        )
+        expect(scrub('sent authorization: YWRhOnB3==')).toBe('sent authorization: [Filtered]')
+        expect(scrub('Authorization: Digest username="ada", response="ff"\nHost: x')).toBe(
+            'Authorization: [Filtered]\nHost: x'
+        )
+    })
+
+    it('removes the secrets of JSON in a text', () => {
+        const body = JSON.stringify({ token: 'a"b', refreshToken: 'c', password: 'd', id: 'e' })
+        const clean = '{"token":"[Filtered]","refreshToken":"[Filtered]","password":"[Filtered]"'
+        expect(scrub(`refused ${body}`)).toBe(`refused ${clean},"id":"e"}`)
+        // JSON inside a string of other JSON
+        expect(scrub(JSON.stringify({ sent: body }))).toBe(
+            JSON.stringify({ sent: `${clean},"id":"e"}` })
+        )
+        // A text that was cut
+        expect(scrub('{ "password": "abc')).toBe('{ "password": "[Filtered]')
+    })
+
+    it('removes an email address from a text and from an address', () => {
+        expect(scrub('no user ada.l+x@mail.example.com here')).toBe('no user [Filtered] here')
+        expect(scrub('/a/invite?email=ada@example.com&keep=1')).toBe(
+            '/a/invite?email=[Filtered]&keep=1'
+        )
+        expect(scrub('/a/invite?email=ada%40example.com')).toBe('/a/invite?email=[Filtered]')
+        // The version of a library in the path of a file
+        const path = 'node_modules/.pnpm/react@19.0.0/index.js'
+        expect(scrub(path)).toBe(path)
+    })
+
+    it('removes the keys of a signature and of a session', () => {
+        expect(scrub({ sig: 'a', signature: 'b', session: 'c', sessionId: 'd' })).toEqual({
+            sig: '[Filtered]',
+            signature: '[Filtered]',
+            session: '[Filtered]',
+            sessionId: '[Filtered]',
+        })
+        expect(scrub({ design: 'a', signal: 'b' })).toEqual({ design: 'a', signal: 'b' })
+    })
+
+    it('cleans the breadcrumb of a navigation', () => {
+        const crumb = {
+            category: 'navigation',
+            data: { from: '/a/reset-password#token=abc', to: '/a/invite?email=ada@example.com' },
+        }
+        expect(scrub(crumb)).toEqual({
+            category: 'navigation',
+            data: { from: '/a/reset-password', to: '/a/invite?email=[Filtered]' },
+        })
+    })
+
+    it('stops at a depth, also with a cycle in the way', () => {
+        interface Node {
+            next?: Node
+            token: string
+        }
+        const top: Node = { token: 'abc' }
+        let end = top
+        for (let depth = 0; depth < 100_000; depth++) {
+            end.next = { token: 'abc' }
+            end = end.next
+        }
+        end.next = top
+        const text = JSON.stringify(scrub(top))
+        expect(text).toContain('[Too deep]')
+        expect(text).not.toContain('abc')
+        expect(text.length).toBeLessThan(1_000)
+    })
 })
 
 describe('scrubEvent', () => {
@@ -169,6 +267,18 @@ describe('scrubEvent', () => {
         expect(scrubEvent(event).exception.values[0].value).toBe(
             'no answer from https://x.test/f?token=[Filtered]'
         )
+    })
+
+    it('keeps only the id of the user', () => {
+        const user = { id: 'u1', email: 'a@b.com', username: 'ada', ip_address: '10.0.0.1' }
+        expect(scrubEvent({ user })).toEqual({
+            user: {
+                id: 'u1',
+                email: '[Filtered]',
+                username: '[Filtered]',
+                ip_address: '[Filtered]',
+            },
+        })
     })
 
     it('removes private values from the rest', () => {
