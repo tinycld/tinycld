@@ -45,9 +45,30 @@ test('each script file that a command runs exists', () => {
     for (const path of used) assert.ok(isThere(path), path)
 })
 
-test('each document that it links exists', () => {
-    for (const [, path] of text.matchAll(/`((?:docs|scripts)\/[\w./-]+)`/g)) {
-        assert.ok(isThere(path), path)
+test('each file that it names exists', () => {
+    const inDirectory = [...text.matchAll(/`((?:docs|scripts|tests)\/[\w./-]+)`/g)]
+    const inRoot = [...text.matchAll(/`([\w-]+\.(?:md|json|yaml|ts|css))`/g)]
+    // These names are files of a package, or local state that git ignores
+    const elsewhere = ['schema.ts', 'manifest.ts', 'seed.ts', 'ferrobase-rpc.ts', 'pnpm-lock.yaml']
+    const paths = [...inDirectory, ...inRoot].map(m => m[1]).filter(p => !elsewhere.includes(p))
+    for (const path of [
+        'docs/v1/workspace.md',
+        'tests/e2e/harness/test.ts',
+        'CONVERSION.md',
+        'FERROBASE-GAPS.md',
+        'ferrobase-version.json',
+    ]) {
+        assert.ok(paths.includes(path), `the search does not find ${path}`)
+    }
+    for (const path of paths) assert.ok(isThere(path), path)
+})
+
+test('both files say who changes the rules', () => {
+    const rule =
+        'A lane that changes a rule, a command or a path changes this file in the same PR. ' +
+        'A lane that finds a new kind of change writes the recipe in `CONVERSION.md`.'
+    for (const file of ['CLAUDE.md', 'docs/v1/workspace.md']) {
+        assert.ok(read(file).includes(rule), file)
     }
 })
 
