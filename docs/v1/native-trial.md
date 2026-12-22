@@ -199,3 +199,19 @@ These packages import the npm name: `@react-navigation/elements`, `@react-naviga
 - The view follows the finger to the end on both platforms, and no error shows. The UI thread kept 16.7 ms for each frame, but for one run on Android (busy, 0.6 s) with a frame of 50 ms.
 - On Android with a free JS thread, the gesture gave only 17 and 44 updates. An earlier swipe of 0.6 s gave 36 updates and moved the view in 34 of 36 frames. So the swipe tool can be a part of the difference.
 - It is not known if this is sufficient for a sheet or a drawer. No person looked at the movement, and no real phone was used.
+
+## Upload of a file
+
+The date of this run is 2026-12-22, at `9ac16922`, on the simulator and the emulator, in a plain bundle. A temporary screen took a file from `One.ImagePicker`, sent it with `uploadFile`, and showed it from `fileUrl`. The server had a limit of 300 MB. For the video and the cancel, the network was slowed to 8 MB/s.
+
+| | iOS | Android (heap of 192 MB) |
+|---|---|---|
+| A photo | stored, and shown from its URL | stored, and shown from its URL |
+| A video of 201 MB | stored in 25 s. The app stays alive. Its memory went from 340 MB to 987 MB | refused at once: `This file is too large for this device. The limit is 50 MB.` The app stays alive |
+| Cancel of a 50 MB upload | the connection closed after 10 MB | the connection closed after 32 MB |
+
+- **The first form of the code ended the app on Android.** `File.bytes()` of One keeps two copies in the Java heap, and `fetch` makes one more. The video, a file of 80 MB, and a second upload of 50 MB each ended the app with an `OutOfMemoryError` on a thread of One or OkHttp. No `catch` in JS sees that error.
+- `uploadFile` now reads the file in parts of 1 MB, so only the copy of `fetch` is in the Java heap. Three uploads of 50 MB went out, two of them at the same time. Two of 80 MB at the same time still ended the app, and one of 80 MB alone was not measured. So Android refuses a file over 50 MB until G20.
+- iOS has no such limit in the app. A real phone can end an app that uses this much memory. That was not tested.
+- During the upload, the user sees no progress, only the end (G20). The screen stays usable: the longest stop of the JS thread was 30 ms on iOS.
+- The picker of Android gives a name such as `23.jpg`, and not the name of the file.
