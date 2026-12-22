@@ -1,6 +1,10 @@
 import { isUnreached } from '@tinycld/core/lib/errors'
 import { log } from '@tinycld/core/lib/logger'
-import { type PublicConfig, readPublicConfig } from '@tinycld/core/lib/public-config'
+import {
+    type PublicConfig,
+    PublicConfigBusyError,
+    readPublicConfig,
+} from '@tinycld/core/lib/public-config'
 import { endReports, startReports } from '@tinycld/core/lib/sentry'
 import { getResolvedAddress, subscribeResolvedAddress } from '@tinycld/core/lib/server-address'
 import { wait } from '@tinycld/core/lib/server-fetch'
@@ -9,23 +13,34 @@ declare const __DEV__: boolean
 
 // The waits before the app asks again. The last one repeats.
 const RETRY_MS = [1_000, 5_000, 15_000, 60_000]
+const BUSY_RETRY_MS = 60_000
+
+/** The wait before the next attempt, or null when each answer would be the same. */
+function waitAfter(error: unknown, attempt: number): number | null {
+    if (error instanceof PublicConfigBusyError) return BUSY_RETRY_MS
+    if (!isUnreached(error)) return null
+    return RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)] ?? BUSY_RETRY_MS
+}
 
 /**
- * Asks until the server answers. Null when `signal` ends it, or when the server gives an answer of another kind: the
- * next one would be the same. The next load of the page, or a change of the server, asks again.
+ * Asks until the server answers. Null when `signal` ends it, or when the server has no such route or gives an answer of
+ * another kind. The next load of the page, or a change of the server, then asks again.
  */
 async function untilConfig(origin: string, signal: AbortSignal): Promise<PublicConfig | null> {
+    let isLogged = false
     for (let attempt = 0; !signal.aborted; attempt++) {
         try {
             return await readPublicConfig(origin)
         } catch (error) {
-            // No network is no defect
-            if (!isUnreached(error)) {
+            // One line, not one for each attempt. No network is no defect.
+            if (!isLogged && !isUnreached(error)) {
+                isLogged = true
                 log.error('core.public-config', error)
-                return null
             }
+            const pause = waitAfter(error, attempt)
+            if (pause === null) return null
+            await wait(pause, signal)
         }
-        await wait(RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)] ?? 0, signal)
     }
     return null
 }

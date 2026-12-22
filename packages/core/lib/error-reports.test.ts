@@ -105,6 +105,21 @@ for (const [name, answer] of [
     })
 }
 
+for (const status of [429, 500, 503]) {
+    test(`it asks again after a minute when the server answers ${status}`, async () => {
+        const answer = answers[`${FIRST}${PATH}`]
+        answers[`${FIRST}${PATH}`] = async () =>
+            asked(FIRST) < 3 ? new Response('{}', { status }) : (answer?.() ?? Response.error())
+        vi.useFakeTimers()
+        start()
+        await vi.advanceTimersByTimeAsync(59_000)
+        expect(asked(FIRST)).toBe(1)
+        await vi.advanceTimersByTimeAsync(600_000)
+        expect(asked(FIRST)).toBe(3)
+        expect(console.error).toHaveBeenCalledTimes(1)
+    })
+}
+
 test('no error of one server goes to the reports of another', async () => {
     start()
     await vi.waitFor(() => expect(asked(FIRST)).toBe(1))
