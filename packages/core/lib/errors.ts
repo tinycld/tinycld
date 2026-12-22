@@ -1,5 +1,6 @@
 import { FerrobaseError } from '@ferrobase/client'
 import { showErrorNotice } from '@tinycld/core/lib/error-notice'
+import { failureText } from '@tinycld/core/lib/failure-text'
 import { log } from '@tinycld/core/lib/logger'
 import { UserError } from '@tinycld/core/lib/user-error'
 import type { FieldValues, Path, UseFormSetError } from 'react-hook-form'
@@ -87,8 +88,8 @@ export function logFailure(context: string, error: unknown, extra?: Record<strin
         log.info(context, 'a route was refused during an impersonation', extra)
         return
     }
-    const text = `the request failed (${reason ?? code})`
-    log.error(context, new FerrobaseError(code, text, undefined, { reason, field }), extra)
+    const detail = { reason, field }
+    log.error(context, new FerrobaseError(code, failureText(error), undefined, detail), extra)
 }
 
 /**

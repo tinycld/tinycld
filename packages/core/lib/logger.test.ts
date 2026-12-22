@@ -1,3 +1,4 @@
+import { FerrobaseError } from '@ferrobase/client'
 import { __resetCoreConfigForTests, configureCore } from '@tinycld/core/lib/core-config'
 import { captureException, logDefect } from '@tinycld/core/lib/errors'
 import { log } from '@tinycld/core/lib/logger'
@@ -121,6 +122,18 @@ describe('the records before the answer of the server', () => {
         await eventsAfter(1)
     })
 
+    test('stay when the load of the library fails, and go out after the next start', async () => {
+        log.error('gizmos.send', new Error('boom'))
+        const load = () => Promise.reject(new TypeError('Failed to fetch'))
+        await expect(
+            startReports({ sentryDsn: DSN, environment: 'production' }, load)
+        ).rejects.toThrow('Failed to fetch')
+        expect(sent).toEqual([])
+        await start()
+        const [event] = await eventsAfter(1)
+        expect(event?.exception?.values[0]?.value).toBe('boom')
+    })
+
     test('do not go to the server that the user changes to', async () => {
         log.error('gizmos.send', new Error('of the first server'))
         await endReports()
@@ -197,6 +210,43 @@ describe('the log', () => {
         const text = sent.map(({ body }) => body).join('\n')
         expect(text).toContain('https://x.test/a/setup')
         expect(text).not.toContain('secret-')
+    })
+
+    // A route or a rule writes the text of these errors for the user, with values of the record in it
+    describe('the text of a refusal of the server', () => {
+        const refusal = () =>
+            new FerrobaseError('rejected', 'Ada is on leave', undefined, { reason: 'on_leave' })
+        const text = () => sent.map(({ body }) => body).join('\n')
+        const errorValues = ([event]: SentEvent[]) =>
+            event?.exception?.values.map(({ value }) => value)
+
+        test('is not in the report of an error that nothing caught', async () => {
+            await start()
+            // The library has such a handler for the page. It gives the error itself in the hint.
+            const sentry = await import('@sentry/react-native')
+            sentry.captureException(refusal(), { mechanism: { handled: false } })
+            expect(errorValues(await eventsAfter(1))).toEqual(['the request failed (on_leave)'])
+            expect(text()).not.toContain('Ada')
+        })
+
+        test('is not there as the cause of another error', async () => {
+            await start()
+            log.error('gizmos.send', new Error('no send', { cause: refusal() }))
+            const values = errorValues(await eventsAfter(1))
+            expect(values).toHaveLength(2)
+            expect(values).toContain('no send')
+            expect(values).toContain('the request failed (on_leave)')
+            expect(text()).not.toContain('Ada')
+        })
+
+        test('is not in the breadcrumbs of a later report', async () => {
+            await start()
+            log.error('gizmos.send', refusal())
+            console.error(refusal())
+            log.error('gizmos.send', new Error('later'))
+            await eventsAfter(2)
+            expect(text()).not.toContain('Ada')
+        })
     })
 
     test('a release writes an error to the console only while nothing sends it', async () => {

@@ -1,4 +1,5 @@
 import type { LogLevel } from '@tinycld/core/lib/core-config'
+import { hideFailureTexts, textOfDetail } from '@tinycld/core/lib/failure-text'
 import type { PublicConfig } from '@tinycld/core/lib/public-config'
 import { loadSentry, runningBuild } from '@tinycld/core/lib/sentry-library'
 import { scrub, scrubEvent } from '@tinycld/core/lib/sentry-scrub'
@@ -38,8 +39,6 @@ let generation = 0
 /** True when the reports get each record. */
 export const isReporting = (): boolean => library !== null
 
-const textOf = (detail: unknown) => (detail instanceof Error ? detail.message : String(detail))
-
 function send(sentry: SentryLibrary, record: KeptRecord): void {
     const { level, context, detail, extra, isEvent, time } = record
     const timestamp = time / 1000
@@ -56,7 +55,7 @@ function send(sentry: SentryLibrary, record: KeptRecord): void {
     // After the event, which else has itself as its last breadcrumb
     sentry.addBreadcrumb({
         category: context,
-        message: textOf(detail),
+        message: textOfDetail(detail),
         level: SENTRY_LEVEL[level],
         data: extra,
         timestamp,
@@ -88,13 +87,14 @@ function initialize(sentry: SentryLibrary, dsn: string, environment: string): vo
         release: runningBuild === null ? undefined : `tinycld@${runningBuild}`,
         attachStacktrace: true,
         // No tracing: `beforeSend` does not see its events, so their addresses would go out with their tokens
-        beforeSend: scrubEvent,
+        // The handlers of the library also report what nothing caught, with no call of `logFailure`
+        beforeSend: (event, hint) => scrubEvent(hideFailureTexts(event, hint.originalException)),
         beforeBreadcrumb: scrub,
         integrations: defaults => [
             ...defaults.filter(({ name }) => name !== 'Breadcrumbs'),
             // `send` already makes a breadcrumb of each event. One of `dom` holds the label of the element, which can be
-            // the name of a person or of a record.
-            sentry.breadcrumbsIntegration({ sentry: false, dom: false }),
+            // the name of a person or of a record. One of `console` holds the text of each error that React writes there.
+            sentry.breadcrumbsIntegration({ sentry: false, dom: false, console: false }),
         ],
     })
     if (sentry.getClient()?.getDsn() === undefined) throw new Error('The DSN is not valid')
