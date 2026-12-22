@@ -10,14 +10,20 @@ declare const __DEV__: boolean
 // The waits before the app asks again. The last one repeats.
 const RETRY_MS = [1_000, 5_000, 15_000, 60_000]
 
-/** Asks until the server answers. Null when `signal` ends it. */
+/**
+ * Asks until the server answers. Null when `signal` ends it, or when the server gives an answer of another kind: the
+ * next one would be the same. The next load of the page, or a change of the server, asks again.
+ */
 async function untilConfig(origin: string, signal: AbortSignal): Promise<PublicConfig | null> {
     for (let attempt = 0; !signal.aborted; attempt++) {
         try {
             return await readPublicConfig(origin)
         } catch (error) {
-            // One line, not one for each attempt. No network is no defect.
-            if (attempt === 0 && !isUnreached(error)) log.error('core.public-config', error)
+            // No network is no defect
+            if (!isUnreached(error)) {
+                log.error('core.public-config', error)
+                return null
+            }
         }
         await wait(RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)] ?? 0, signal)
     }
@@ -30,7 +36,8 @@ async function reportTo(origin: string, signal: AbortSignal): Promise<void> {
     try {
         await startReports(config)
     } catch (error) {
-        // The library did not load. The records stay, and the console has this error.
+        // The library did not load. The records stay, and the console has this error and the later ones. Nothing asks
+        // for the library again before the next load of the page or a change of the server.
         log.error('core.error-reports', error)
     }
 }

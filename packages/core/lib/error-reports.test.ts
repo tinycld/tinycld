@@ -91,6 +91,20 @@ test('it asks again when the server gave no answer', async () => {
     expect(asked(FIRST)).toBe(3)
 })
 
+for (const [name, answer] of [
+    ['has no such route', async () => new Response('not found', { status: 404 })],
+    ['gives another answer', async () => new Response('<html></html>')],
+] as const) {
+    test(`it asks one time only when the server ${name}`, async () => {
+        answers[`${FIRST}${PATH}`] = answer
+        vi.useFakeTimers()
+        start()
+        await vi.advanceTimersByTimeAsync(600_000)
+        expect(asked(FIRST)).toBe(1)
+        expect(console.error).toHaveBeenCalledTimes(1)
+    })
+}
+
 test('no error of one server goes to the reports of another', async () => {
     start()
     await vi.waitFor(() => expect(asked(FIRST)).toBe(1))
