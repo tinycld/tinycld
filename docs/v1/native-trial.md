@@ -209,9 +209,20 @@ The date of this run is 2026-12-22, at `9ac16922`, on the simulator and the emul
 | A photo | stored, and shown from its URL | stored, and shown from its URL |
 | A video of 201 MB | stored in 25 s. The app stays alive. Its memory went from 340 MB to 987 MB | refused at once: `This file is too large for this device. The limit is 50 MB.` The app stays alive |
 | Cancel of a 50 MB upload | the connection closed after 10 MB | the connection closed after 32 MB |
+| Second run: three uploads of 50 MB started at once | stored after 6.3 s, 12.7 s and 18.9 s, so one after the other | stored after 6.4 s, 12.7 s and 19.0 s, so one after the other |
+| Second run: cancel of an upload that waits | ended at once | ended at once |
+| Second run: a file of exactly the limit | 200 MB stored in 25 s | 50 MB stored in 6.3 s |
+| Second run: a file 1 MB over the limit | refused after 29 ms: `This file is too large for this device. The limit is 200 MB.` | refused after 55 ms, with 50 MB in the text |
 
 - **The first form of the code ended the app on Android.** `File.bytes()` of One keeps two copies in the Java heap, and `fetch` makes one more. The video, a file of 80 MB, and a second upload of 50 MB each ended the app with an `OutOfMemoryError` on a thread of One or OkHttp. No `catch` in JS sees that error.
 - `uploadFile` now reads the file in parts of 1 MB, so only the copy of `fetch` is in the Java heap. Three uploads of 50 MB went out, two of them at the same time. Two of 80 MB at the same time still ended the app, and one of 80 MB alone was not measured. So Android refuses a file over 50 MB until G20.
-- iOS has no such limit in the app. A real phone can end an app that uses this much memory. That was not tested.
+- In the first run iOS had no limit. It now refuses a file over 200 MB until G20: no larger file was measured. A real phone can end an app that uses almost 1 GB. That was not tested.
+- On native, `uploadFile` sends one file at a time, and the others wait. The queue is one for the app, because the memory is the one of the device. A change of the user ends the uploads of the old user, and frees their place.
+- One upload that gets no answer holds the queue on native until the user cancels it, or until the system or the server ends the connection. The app has no time limit of its own.
 - During the upload, the user sees no progress, only the end (G20). The screen stays usable: the longest stop of the JS thread was 30 ms on iOS.
 - The picker of Android gives a name such as `23.jpg`, and not the name of the file.
+
+What is not tested yet:
+
+- **A file over about 200 MB, on each platform.** Production will permit uploads of many GB (`files.maxUploadMb` goes up to 102,400). On web the app has no limit of its own: the browser sends the file from the disk, at most 4 at a time. The file storage lane must test a file of more than 4 GB on web: the progress, a cancel, a loss of the network near the end, and a renewal of the token during the upload. After G20 it must do the same on native.
+- **The progress on web has no automatic test in a browser.** The unit tests make the progress events by hand, because `happy-dom` has none. One run by hand in Chromium gave 26 steps in order for 50 MB. The lane 1b adds an e2e test, with its file field.
