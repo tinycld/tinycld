@@ -1,12 +1,20 @@
 // The e2e run: one web build, then Playwright, which starts a Ferrobase test server for each worker.
 //   pnpm run e2e [files…] [--skip-build] [-- playwright args]
+import './node-version.mjs'
 import { spawn, spawnSync } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { pinProblem } from './get-ferrobase.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const FERROBASE = resolve(APP_DIR, '../ferrobase/ferrobase')
 const SKIP_BUILD = '--skip-build'
+
+const problem = pinProblem(APP_DIR)
+if (problem) {
+    console.error(problem)
+    process.exit(1)
+}
 
 // pnpm can hand the `--` of `pnpm run e2e -- …` to the script, and after a `--` Playwright reads an option as a file
 const args = process.argv.slice(2)

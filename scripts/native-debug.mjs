@@ -6,6 +6,7 @@
 // Stop `ferrobase dev` during this build, and start it after: it tries to compile the native files that the build
 // writes, and the app then shows an error screen that cannot be closed (G40).
 // iOS needs Xcode and CocoaPods. Android needs JAVA_HOME (a JDK 17) and ANDROID_HOME.
+import './node-version.mjs'
 import { spawnSync } from 'node:child_process'
 import {
     closeSync,
@@ -19,6 +20,8 @@ import {
 } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { pinProblem } from './get-ferrobase.mjs'
+import { checkLockfile } from './lockfile.mjs'
 
 const APP_ID = 'org.tinycld.app'
 const PLATFORMS = ['ios', 'android']
@@ -41,15 +44,20 @@ export function parseArguments([platform, ...options]) {
 }
 
 // The reasons to stop before a build that takes many minutes
-export function blockersOf({ platform, env, javaRelease, freeGb, lockfiles }) {
+export function blockersOf({ platform, env, javaRelease, freeGb, lockfile }) {
     const blockers = []
     if (freeGb < NEED_GB) {
         blockers.push(`A native build needs ${NEED_GB} GB of free disk, and ${freeGb} GB are free.`)
     }
-    // The clean install at the end reads pnpm-lock.yaml, which is local state
-    if (lockfiles.local !== lockfiles.core) {
+    // The clean install at the end is frozen. In a lane with a feature, pnpm-lock.yaml holds more than
+    // pnpm-lock.core.yaml, so only pnpm can tell if it is current.
+    if (lockfile.status !== 0) {
+        const detail = [lockfile.stdout, lockfile.stderr, lockfile.error?.message]
+            .filter(Boolean)
+            .join('\n')
+            .trim()
         blockers.push(
-            'pnpm-lock.yaml is not equal to pnpm-lock.core.yaml. Use a clone with no feature in packages/, run `pnpm install`, and copy pnpm-lock.yaml to pnpm-lock.core.yaml when you changed a dependency.'
+            `pnpm-lock.yaml is not current for the manifests. Run \`pnpm install\`.\n${detail}`
         )
     }
     if (platform === 'android') {
@@ -238,6 +246,8 @@ function readIfPresent(file) {
 function main() {
     const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
     const { platform, device: wanted } = parseArguments(process.argv.slice(2))
+    const problem = pinProblem(appDir)
+    if (problem) throw new Error(problem)
     const env = process.env
     const disk = statfsSync(appDir)
     const blockers = blockersOf({
@@ -245,10 +255,7 @@ function main() {
         env,
         javaRelease: readIfPresent(join(env.JAVA_HOME ?? '', 'release')),
         freeGb: Math.floor((disk.bavail * disk.bsize) / 1024 ** 3),
-        lockfiles: {
-            local: readIfPresent(join(appDir, 'pnpm-lock.yaml')),
-            core: readIfPresent(join(appDir, 'pnpm-lock.core.yaml')),
-        },
+        lockfile: checkLockfile(appDir),
     })
     if (blockers.length > 0) throw new Error(blockers.join('\n'))
 

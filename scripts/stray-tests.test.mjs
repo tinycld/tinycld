@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import vitestConfig from '../vitest.config.ts'
+import { strayTests } from './stray-tests.mjs'
+
+const { include } = vitestConfig.test
+
+test('names each unit test that the Vitest config does not include', t => {
+    const appDir = mkdtempSync(join(tmpdir(), 'tinycld-stray-tests-'))
+    t.after(() => rmSync(appDir, { recursive: true, force: true }))
+    for (const file of [
+        'packages/fruit/server/list.test.ts',
+        'packages/fruit/server/deep/er/list.test.ts',
+        'packages/fruit/lib/sort.test.ts',
+        'packages/fruit/lib/view.test.tsx',
+        'packages/fruit/hooks/use-fruit.test.ts',
+        'packages/fruit/sort.test.ts',
+        'packages/fruit/tests/list.spec.ts',
+        'packages/fruit/node_modules/dep/dep.test.ts',
+        'packages/fruit/lib/node_modules/dep/dep.test.ts',
+        'packages/fruit/.old/list.test.ts',
+        'packages/veg/ui/leaf.test.tsx',
+        'legacy/core/old.test.ts',
+    ]) {
+        mkdirSync(join(appDir, dirname(file)), { recursive: true })
+        writeFileSync(join(appDir, file), '')
+    }
+    const fruit = [
+        'packages/fruit/hooks/use-fruit.test.ts',
+        'packages/fruit/lib/view.test.tsx',
+        'packages/fruit/sort.test.ts',
+    ]
+    assert.deepEqual(strayTests({ appDir, include }), [...fruit, 'packages/veg/ui/leaf.test.tsx'])
+    assert.deepEqual(strayTests({ appDir, include, root: 'packages/fruit' }), fruit)
+})
+
+test('an app with no package has no stray test', t => {
+    const appDir = mkdtempSync(join(tmpdir(), 'tinycld-stray-tests-'))
+    t.after(() => rmSync(appDir, { recursive: true, force: true }))
+    assert.deepEqual(strayTests({ appDir, include }), [])
+})

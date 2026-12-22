@@ -41,8 +41,12 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
             started.push(server)
             return server
         })
-        // Also a start that the test did not wait for must end here
-        const servers = await Promise.all(started)
-        await Promise.all(servers.map(server => server.stop()))
+        // Also a start that the test did not wait for must end here, and one that failed must not keep the others alive
+        const starts = await Promise.allSettled(started)
+        const stops = await Promise.allSettled(
+            starts.map(start => (start.status === 'fulfilled' ? start.value.stop() : undefined))
+        )
+        const failed = [...starts, ...stops].find(result => result.status === 'rejected')
+        if (failed) throw failed.reason
     },
 })

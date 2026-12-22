@@ -9,8 +9,20 @@ import ts from 'typescript'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const FERROBASE = resolve(APP_DIR, '../ferrobase/ferrobase')
-const SCAN_ROOTS = ['app', 'lib', 'packages/core']
-const EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json'])
+// Not `scripts/`: `lane.mjs` has the one approved table, from a repo name to its package directory
+const SCAN_ROOTS = [
+    'app',
+    'lib',
+    'packages/core',
+    'tests',
+    'global.css',
+    'package.json',
+    'playwright.config.ts',
+    'react-native.config.cjs',
+    'vite.config.ts',
+    'vitest.config.ts',
+]
+const EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.css'])
 const SELECTS_PACKAGE = /package|pkg|slug|registry|installed/i
 const COMPARISONS = new Set([
     ts.SyntaxKind.EqualsEqualsToken,
@@ -99,7 +111,10 @@ function pathRule(node, name) {
         new RegExp(`(^|/)${parent}/${segment}`).test(text) ||
         (new RegExp(`^${segment}`).test(text) &&
             new RegExp(`(^|/)${parent}/$`).test(textBefore(node)))
-    if (new RegExp(`^@tinycld/${segment}`).test(text) || follows(IMPORT_PARENT)) return 'import'
+    // A path that is a word of a command, as in `scripts` of package.json
+    const inCommand = new RegExp(`\\s(\\./)?packages/${name}($|[/\\s])`).test(text)
+    if (new RegExp(`^@tinycld/${segment}`).test(text) || follows(IMPORT_PARENT) || inCommand)
+        return 'import'
     // A path from the root, or the part of a template after its base address
     if (follows(ROUTE_PARENT) || new RegExp(`^/${segment}`).test(text)) return 'route'
 }
@@ -116,13 +131,29 @@ function ruleFor(node, source, { name, collections }, grouped) {
     if (text === name && selectsPackage(node, source)) return 'package'
 }
 
+// The quoted texts of a stylesheet as TypeScript statements, each on its line: `@source` and `@import` hold paths
+function cssAsScript(css) {
+    const blank = text => text.replace(/[^\n]/g, '')
+    const code = css.replace(/\/\*[\s\S]*?\*\//g, blank)
+    return code.replace(/("[^"\n]*"|'[^'\n]*')|[^"'\n]+|["']/g, (_, quoted) =>
+        quoted ? `${quoted};` : ''
+    )
+}
+
 export function findReferences({ files, packages }) {
     const names = new Set(packages.map(p => p.name))
     const found = []
     for (const { path, text } of files) {
         // Only string literals and object keys count, so a comment or an identifier is never a reference
         const kind = path.endsWith('.json') ? ts.ScriptKind.JSON : undefined
-        const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, kind)
+        const isCss = path.endsWith('.css')
+        const source = ts.createSourceFile(
+            isCss ? `${path}.ts` : path,
+            isCss ? cssAsScript(text) : text,
+            ts.ScriptTarget.Latest,
+            true,
+            kind
+        )
         const grouped = new Set()
         const visit = node => {
             const held = groupedNames(node).filter(n => names.has(n.text))
@@ -159,7 +190,7 @@ export function featureNames() {
     )
 }
 
-function trackedFiles() {
+export function trackedFiles() {
     return execFileSync('git', ['ls-files', '-z', '--', ...SCAN_ROOTS], {
         cwd: APP_DIR,
         encoding: 'utf8',
@@ -169,21 +200,30 @@ function trackedFiles() {
         .map(path => ({ path, text: readFileSync(join(APP_DIR, path), 'utf8') }))
 }
 
-function main() {
-    const packages = featureNames().map(name => ({ name, collections: collectionsOf(name) }))
+export function report({ files, packages }) {
     // With no feature there is no name to find, and "no reference" would say more than is known
     if (packages.length === 0) {
-        console.log('skipped core isolation: no feature package in packages/')
-        return
+        return { ok: true, lines: ['skipped core isolation: no feature package in packages/'] }
     }
-    const files = trackedFiles()
+    // The shell always has files, so a search of none did not look at the app
+    if (files.length === 0) {
+        return { ok: false, lines: ['core isolation found no file of core to read'] }
+    }
     const found = findReferences({ files, packages })
-    for (const { file, line, rule } of found)
-        console.log(`${file}:${line}: names a package (${rule})`)
-    console.log(
-        `${found.length} reference(s): ${packages.length} package(s), ${files.length} file(s)`
-    )
-    if (found.length > 0) process.exitCode = 1
+    return {
+        ok: found.length === 0,
+        lines: [
+            ...found.map(({ file, line, rule }) => `${file}:${line}: names a package (${rule})`),
+            `${found.length} reference(s): ${packages.length} package(s), ${files.length} file(s)`,
+        ],
+    }
+}
+
+function main() {
+    const packages = featureNames().map(name => ({ name, collections: collectionsOf(name) }))
+    const { ok, lines } = report({ files: trackedFiles(), packages })
+    console.log(lines.join('\n'))
+    if (!ok) process.exitCode = 1
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main()

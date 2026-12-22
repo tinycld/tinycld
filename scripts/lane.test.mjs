@@ -353,6 +353,22 @@ test('the command makes a lane beside the lane of the clone that runs it', async
     )
 })
 
+test('make refuses a clone that is not in a lane directory', async () => {
+    const elsewhere = join(root, 'other', 'code')
+    mkdirSync(elsewhere, { recursive: true })
+    const lines = []
+    const options = {
+        appDir: join(elsewhere, 'tinycld'),
+        remoteBase,
+        run,
+        print: line => lines.push(line),
+    }
+    assert.equal(await main(['make', 'first'], options), 1)
+    assert.match(lines.join('\n'), /must start with "tinycld-v1-"/)
+    assert.equal(existsSync(join(root, 'other', 'tinycld-v1-first')), false)
+    assert.deepEqual(calls, [])
+})
+
 test('the command shows the usage and fails without a known command', async () => {
     for (const argv of [[], ['list'], ['make'], ['add'], ['add', 'a', 'b'], ['remove', 'a', 'b']]) {
         const lines = []

@@ -1,5 +1,6 @@
 // The one check of this app: each step runs, also after a failure, so one run shows each problem.
 //   pnpm run check [--package <name>]
+import './node-version.mjs'
 import { spawnSync } from 'node:child_process'
 import {
     copyFileSync,
@@ -16,7 +17,11 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { buildOutcome } from './build-warnings.mjs'
 import { featureNames } from './core-isolation.mjs'
+import { pinProblem } from './get-ferrobase.mjs'
+import { checkLockfile } from './lockfile.mjs'
+import { strayTests } from './stray-tests.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const FERROBASE_DIR = resolve(APP_DIR, '../ferrobase')
@@ -36,12 +41,17 @@ if (only !== undefined && !existsSync(join(APP_DIR, 'packages', only, 'manifest.
 const scope = only === undefined ? [] : [`packages/${only}/`]
 
 function run(command, commandArgs, { cwd = APP_DIR, env = {} } = {}) {
-    const result = spawnSync(command, commandArgs, {
-        cwd,
-        env: { ...process.env, ...env },
-        encoding: 'utf8',
-        maxBuffer: 256 * 1024 * 1024,
-    })
+    return outcomeOf(
+        spawnSync(command, commandArgs, {
+            cwd,
+            env: { ...process.env, ...env },
+            encoding: 'utf8',
+            maxBuffer: 256 * 1024 * 1024,
+        })
+    )
+}
+
+function outcomeOf(result) {
     const signal = result.signal ? `stopped by signal ${result.signal}` : undefined
     const output = [result.stdout, result.stderr, result.error?.message, signal]
         .filter(Boolean)
@@ -95,19 +105,7 @@ function lockfile() {
             mkdirSync(join(app, 'packages', name), { recursive: true })
             copyFileSync(join(APP_DIR, manifest), join(app, manifest))
         }
-        const result = run(
-            'pnpm',
-            [
-                // The release age of a version needs registry data. Nothing is installed here.
-                '--config.minimum-release-age=0',
-                'install',
-                '--frozen-lockfile',
-                '--lockfile-only',
-                '--offline',
-                '--ignore-scripts',
-            ],
-            { cwd: app }
-        )
+        const result = outcomeOf(checkLockfile(app))
         // pnpm names its own pnpm-lock.yaml and its own commands, which do not update the committed file
         if (result.status === 'failed' && STALE_LOCKFILE.test(result.output)) {
             result.output += `\n${UPDATE_LOCKFILE}`
@@ -129,20 +127,45 @@ function biome() {
     return bin('biome', ['check', '--error-on-warnings', ...unmatched, ...scope])
 }
 
-// The progress lines of the build are not warnings
-const build = () =>
-    run(FERROBASE, ['build', '--out', '../build', '--app', '.'], {
-        env: { RUST_LOG: process.env.RUST_LOG ?? 'warn' },
+function build() {
+    const result = spawnSync(FERROBASE, ['build', '--out', '../build', '--app', '.', '--json'], {
+        cwd: APP_DIR,
+        // The progress lines of the build are not warnings, and each line that is left fails the step
+        env: { ...process.env, RUST_LOG: 'warn' },
+        encoding: 'utf8',
+        maxBuffer: 256 * 1024 * 1024,
     })
+    return result.error ? outcomeOf(result) : buildOutcome(result)
+}
+
+async function strays() {
+    const { default: vitestConfig } = await import('../vitest.config.ts')
+    const { include } = vitestConfig.test
+    const root = only === undefined ? 'packages' : `packages/${only}`
+    const files = strayTests({ appDir: APP_DIR, include, root })
+    if (files.length === 0) return { status: 'ok' }
+    const rule = `Vitest does not run these files. It runs only ${include.join(' and ')}:`
+    return { status: 'failed', output: [rule, ...files].join('\n') }
+}
+
+// The one failure that stops the run: with another binary, each later result is of the wrong version, and
+// `ferrobase types` writes the wrong files
+const problem = pinProblem(APP_DIR)
+if (problem) {
+    console.error(problem)
+    process.exit(1)
+}
 
 const steps = [
     ['ferrobase types', () => ferrobase('types')],
     ['ferrobase package check', () => ferrobase('package', 'check')],
+    ['ferrobase ota patch --check', () => ferrobase('ota', 'patch', '--check')],
     ['ferrobase migrate check', () => ferrobase('migrate', 'check')],
     ['tsc --noEmit', () => bin('tsc', ['--noEmit'])],
     ['biome check', biome],
     ['node --test', () => run(process.execPath, ['--test', 'scripts/**/*.test.mjs'])],
     ['vitest run', () => bin('vitest', ['run', ...scope], { env: { FERROBASE_BIN: FERROBASE } })],
+    ['unit tests outside the Vitest directories', strays],
     ['ferrobase build', build],
     ['playwright test --list', listSpecs],
     ['core isolation', isolation],
@@ -150,16 +173,16 @@ const steps = [
 ]
 
 // A step that throws is a failed step, and the other steps still run
-function outcome(step) {
+async function outcome(step) {
     try {
-        return step()
+        return await step()
     } catch (error) {
         return { status: 'failed', output: error.message }
     }
 }
 
 for (const [name, step] of steps) {
-    const { status, reason, output } = outcome(step)
+    const { status, reason, output } = await outcome(step)
     console.log(`${status.padEnd(8)}${name}${reason ? `: ${reason}` : ''}`)
     if (output) console.log(output.trimEnd())
     if (status === 'failed') process.exitCode = 1

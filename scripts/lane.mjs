@@ -1,6 +1,7 @@
 // Makes and removes a lane directory: a clone of this app, with feature repos in packages/ and the
 // Ferrobase build of its pin beside it (docs/v1/workspace.md).
-// It runs before the first `pnpm install` of the new lane, so it imports only Node built-ins.
+// It runs before the first `pnpm install` of the new lane, so it imports no npm package.
+import './node-version.mjs'
 import { execFileSync } from 'node:child_process'
 import {
     copyFileSync,
@@ -13,7 +14,7 @@ import {
     rmSync,
     writeFileSync,
 } from 'node:fs'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const REMOTE_BASE = 'git@github.com:tinycld/'
@@ -154,6 +155,7 @@ export async function main(argv, { appDir, remoteBase, run, print }) {
     try {
         if (command === 'make' && args.length >= 1) {
             const [lane, ...repos] = args
+            checkInLane(appDir)
             const laneDir = await makeLane({ lane, repos, parent, remoteBase, run })
             print(`The lane is ready: ${laneDir}`)
         } else if (command === 'add' && args.length === 1) {
@@ -185,6 +187,16 @@ function isRemoval([lane, flag, ...rest]) {
     return (
         lane !== undefined && rest.length === 0 && [undefined, '--discard-ignored'].includes(flag)
     )
+}
+
+// `make` puts the new lane two levels above the app. From another layout that is a directory that nobody expects.
+function checkInLane(appDir) {
+    const laneDir = resolve(appDir, '..')
+    if (!basename(laneDir).startsWith(PREFIX)) {
+        throw new Error(
+            `This clone is in ${laneDir}, and the name of that directory must start with "${PREFIX}". Clone ${REMOTE_BASE}tinycld.git (branch ${BRANCH}) to <parent>/${PREFIX}<lane>/tinycld and run the command there (docs/v1/workspace.md, "Make a lane").`
+        )
+    }
 }
 
 function checkName(kind, name) {

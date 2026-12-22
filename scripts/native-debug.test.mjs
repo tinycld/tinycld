@@ -192,8 +192,8 @@ test('a fingerprint that changed during the build stops before the install', () 
 })
 
 test('blockersOf passes a machine that has everything', () => {
-    const lockfiles = { local: 'a', core: 'a' }
-    const machine = { env: { ANDROID_HOME: '/sdk' }, javaRelease: JDK_17, freeGb: 18, lockfiles }
+    const lockfile = { status: 0 }
+    const machine = { env: { ANDROID_HOME: '/sdk' }, javaRelease: JDK_17, freeGb: 18, lockfile }
     assert.deepEqual(blockersOf({ platform: 'android', ...machine }), [])
     assert.deepEqual(blockersOf({ platform: 'ios', ...machine, env: {}, javaRelease: '' }), [])
 })
@@ -204,11 +204,12 @@ test('blockersOf names each thing that is missing', () => {
         env: {},
         javaRelease: 'JAVA_VERSION="21.0.1"\n',
         freeGb: 17,
-        lockfiles: { local: 'a', core: 'b' },
+        lockfile: { status: 1, stdout: '', stderr: 'ERR_PNPM_OUTDATED_LOCKFILE' },
     })
     const text = blockers.join('\n')
     assert.equal(blockers.length, 4)
-    for (const part of ['18 GB', 'pnpm-lock.core.yaml', 'ANDROID_HOME', 'JDK 17']) {
+    const parts = ['18 GB', 'Run `pnpm install`', 'ERR_PNPM_', 'ANDROID_HOME', 'JDK 17']
+    for (const part of parts) {
         assert.ok(text.includes(part), part)
     }
 })

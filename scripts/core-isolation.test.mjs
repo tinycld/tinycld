@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { findReferences } from './core-isolation.mjs'
+import { findReferences, report, trackedFiles } from './core-isolation.mjs'
 
 const packages = [{ name: 'fruit', collections: ['apples'] }]
 const rules = (text, path = 'app/x.ts') =>
@@ -126,6 +126,58 @@ test('gives the file and the line', () => {
     assert.deepEqual(findReferences({ files, packages }), [
         { file: 'lib/a.json', line: 2, rule: 'collection' },
     ])
+})
+
+test('finds a path in a stylesheet, with its line', () => {
+    const text = `/* the fruit package:\n   "./packages/fruit" */\n@source not "./docs";\n@source "./packages/fruit";\n.fruit { content: 'fruit'; }\n`
+    assert.deepEqual(findReferences({ files: [{ path: 'global.css', text }], packages }), [
+        { file: 'global.css', line: 4, rule: 'import' },
+    ])
+})
+
+test('finds a package in package.json', () => {
+    assert.deepEqual(rules(`{ "dependencies": { "@tinycld/fruit": "1.0.0" } }`, 'package.json'), [
+        'import',
+    ])
+    const script = `{ "scripts": { "x": "vitest run packages/fruit" } }`
+    assert.deepEqual(rules(script, 'package.json'), ['import'])
+})
+
+test('reads the shell, the tests and the config files of the root, but not the scripts', () => {
+    const paths = trackedFiles().map(({ path }) => path)
+    for (const path of [
+        'app/_layout.tsx',
+        'tests/e2e/harness/test.ts',
+        'global.css',
+        'package.json',
+        'playwright.config.ts',
+        'react-native.config.cjs',
+        'vite.config.ts',
+        'vitest.config.ts',
+    ]) {
+        assert.ok(paths.includes(path), path)
+    }
+    assert.equal(
+        paths.some(path => path.startsWith('scripts/')),
+        false
+    )
+})
+
+test('fails when a package is present and there is no file to read', () => {
+    assert.equal(report({ files: [], packages }).ok, false)
+    const clean = [{ path: 'app/x.ts', text: 'export {}' }]
+    assert.deepEqual(report({ files: clean, packages }), {
+        ok: true,
+        lines: ['0 reference(s): 1 package(s), 1 file(s)'],
+    })
+    const named = [{ path: 'app/x.ts', text: `usePackage('fruit')` }]
+    assert.equal(report({ files: named, packages }).ok, false)
+})
+
+test('says that it did nothing when no feature is present', () => {
+    const { ok, lines } = report({ files: [], packages: [] })
+    assert.equal(ok, true)
+    assert.match(lines[0], /^skipped core isolation: no feature package/)
 })
 
 test('finds nothing with no package', () => {

@@ -9,6 +9,10 @@
 @source not "./cli";
 @source not "./docs";
 @source not "./tests";
+@source not "./scripts";
+@source not "./native";
+@source not "./patches";
+@source not "./biome-plugins";
 
 @layer theme {
     :root {

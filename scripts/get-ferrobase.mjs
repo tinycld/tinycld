@@ -1,6 +1,7 @@
 // Fills ../ferrobase/ with the Ferrobase binary and client of the commit in ferrobase-version.json.
-// It runs before the first `pnpm install`, so it imports only Node built-ins.
-import { execFileSync } from 'node:child_process'
+// It runs before the first `pnpm install`, so it imports no npm package.
+import './node-version.mjs'
+import { execFileSync, spawnSync } from 'node:child_process'
 import {
     cpSync,
     existsSync,
@@ -30,29 +31,43 @@ export function readPin(appDir) {
     return commit
 }
 
-export async function ensureFerrobase({ appDir, cacheRoot, build }) {
-    const commit = readPin(appDir)
-    const entry = join(cacheRoot, commit)
-    const dest = resolve(appDir, '..', 'ferrobase')
-    // Checked first, so that a directory that stops the script does not cost a build
-    const held = heldCommit(dest)
-
-    if (!existsSync(entry)) await fillCache(commit, entry, build)
-    // An unchanged ../ferrobase stays: a dev server of this lane can be using it
-    if (held !== commit) replaceDir(entry, dest)
-
-    return { binary: join(dest, 'ferrobase'), client: join(dest, 'client') }
+// The commit of the build in ../ferrobase (null when there is no complete build), and the commit of the pin
+export function ferrobaseCommits(appDir) {
+    const dir = ferrobaseDir(appDir)
+    const complete = [MARKER, 'ferrobase', 'client'].every(name => existsSync(join(dir, name)))
+    return {
+        held: complete ? readFileSync(join(dir, MARKER), 'utf8') : null,
+        pinned: readPin(appDir),
+    }
 }
 
-function heldCommit(dest) {
-    if (!existsSync(dest)) return null
-    const marker = join(dest, MARKER)
-    if (!existsSync(marker)) {
+// The commands that use ../ferrobase ask this first: with another build, their results are of the wrong version
+export function pinProblem(appDir) {
+    const { held, pinned } = ferrobaseCommits(appDir)
+    if (held === pinned) return undefined
+    return 'The Ferrobase binary is not at the pinned commit. Run `node scripts/get-ferrobase.mjs`.'
+}
+
+export async function ensureFerrobase({ appDir, cacheRoot, build }) {
+    const dest = ferrobaseDir(appDir)
+    // Checked first, so that a directory that stops the script does not cost a build
+    if (existsSync(dest) && !existsSync(join(dest, MARKER))) {
         throw new Error(
             `${dest} exists and this script did not make it. Move it away, then run again.`
         )
     }
-    return readFileSync(marker, 'utf8')
+    const { held, pinned } = ferrobaseCommits(appDir)
+    const entry = join(cacheRoot, pinned)
+
+    if (!existsSync(entry)) await fillCache(pinned, entry, build)
+    // An unchanged ../ferrobase stays: a dev server of this lane can be using it
+    if (held !== pinned) replaceDir(entry, dest)
+
+    return { binary: join(dest, 'ferrobase'), client: join(dest, 'client') }
+}
+
+function ferrobaseDir(appDir) {
+    return resolve(appDir, '..', 'ferrobase')
 }
 
 // The entry appears by one rename, so a failed or interrupted build never looks like a cached one
@@ -85,10 +100,28 @@ function replaceDir(from, dest) {
     }
 }
 
+// Before the build, which would find a missing tool only after minutes
+export function checkTools(tools) {
+    const missing = tools.filter(
+        tool => spawnSync(tool, ['--version'], { stdio: 'ignore' }).error?.code === 'ENOENT'
+    )
+    if (missing.length > 0) {
+        throw new Error(
+            `To build Ferrobase from source, install ${missing.join(', ')} (docs/v1/workspace.md, "The version pin").`
+        )
+    }
+}
+
 async function buildFromSource(commit, outDir) {
+    checkTools(['git', 'cargo', 'cmake', 'ninja'])
     // Beside the cache entry and not in the system temp directory, which can be too small for a Rust build
     const source = mkdtempSync(`${outDir}.src-`)
-    const env = { ...process.env, CARGO_TARGET_DIR: join(source, 'target') }
+    const env = {
+        ...process.env,
+        CARGO_TARGET_DIR: join(source, 'target'),
+        // Without this, a build that finds no Hermes compiler passes, and its binary cannot build a native bundle
+        FERROBASE_REQUIRE_HERMESC: '1',
+    }
     // The cache key is only the commit, so the caller's shell must not change what goes into the binary
     delete env.FERROBASE_HERMESC
     delete env.RUSTUP_TOOLCHAIN
@@ -108,10 +141,15 @@ async function buildFromSource(commit, outDir) {
 }
 
 if (import.meta.main) {
-    const { binary } = await ensureFerrobase({
-        appDir: resolve(dirname(fileURLToPath(import.meta.url)), '..'),
-        cacheRoot: join(homedir(), '.cache', 'tinycld-ferrobase'),
-        build: buildFromSource,
-    })
-    console.log(`Ferrobase is ready: ${binary}`)
+    try {
+        const { binary } = await ensureFerrobase({
+            appDir: resolve(dirname(fileURLToPath(import.meta.url)), '..'),
+            cacheRoot: join(homedir(), '.cache', 'tinycld-ferrobase'),
+            build: buildFromSource,
+        })
+        console.log(`Ferrobase is ready: ${binary}`)
+    } catch (error) {
+        console.error(error.message)
+        process.exitCode = 1
+    }
 }

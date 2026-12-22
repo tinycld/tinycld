@@ -11,7 +11,13 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
-import { ensureFerrobase, readPin } from './get-ferrobase.mjs'
+import {
+    checkTools,
+    ensureFerrobase,
+    ferrobaseCommits,
+    pinProblem,
+    readPin,
+} from './get-ferrobase.mjs'
 
 const COMMIT = 'a'.repeat(40)
 const OTHER = 'b'.repeat(40)
@@ -75,6 +81,32 @@ test('a changed pin replaces ../ferrobase', async () => {
     assert.equal(readFileSync(binary, 'utf8'), OTHER)
     assert.equal(client, join(root, 'lane', 'ferrobase', 'client'))
     assert.equal(existsSync(join(client, 'package.json')), true)
+})
+
+const STALE =
+    'The Ferrobase binary is not at the pinned commit. Run `node scripts/get-ferrobase.mjs`.'
+
+test('pinProblem passes only the build of the pin', async () => {
+    assert.equal(pinProblem(appDir), STALE)
+    await ensureFerrobase(options)
+    assert.deepEqual(ferrobaseCommits(appDir), { held: COMMIT, pinned: COMMIT })
+    assert.equal(pinProblem(appDir), undefined)
+    writePin(OTHER)
+    assert.deepEqual(ferrobaseCommits(appDir), { held: COMMIT, pinned: OTHER })
+    assert.equal(pinProblem(appDir), STALE)
+})
+
+test('a missing binary is a problem, and the script puts it back', async () => {
+    const { binary } = await ensureFerrobase(options)
+    rmSync(binary)
+    assert.equal(pinProblem(appDir), STALE)
+    await ensureFerrobase(options)
+    assert.equal(pinProblem(appDir), undefined)
+})
+
+test('checkTools names each tool that is missing', () => {
+    checkTools(['git'])
+    assert.throws(() => checkTools(['git', 'no-such-tool', 'nor-this']), /no-such-tool, nor-this/)
 })
 
 // ../ferrobase can be a source checkout of Ferrobase, which must not be deleted
