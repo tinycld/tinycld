@@ -3,7 +3,6 @@
         "moduleSuffixes": [".web", ".native", ""],
         "paths": {
             "~/*": ["./*"],
-            "@tanstack/db": ["./node_modules/@tanstack/db/dist/esm/index"],
             "@tinycld/core/*": ["./packages/core/*"]
         },
         "allowImportingTsExtensions": true,
