@@ -74,7 +74,7 @@ The kit is Gluestack UI (headless parts) with Uniwind (Tailwind 4 for React Nati
 - Text: `Text` + `className="text-sm text-foreground"` — use semantic color tokens (`text-foreground`, `text-muted`, `text-accent`, `text-danger`).
 - Colors via className: `bg-background`, `bg-surface-secondary`, `border-border`, `text-muted`, `bg-accent`, `text-accent-foreground`, `bg-danger-soft`, `text-danger`.
 - Colors via hook (for non-className contexts like Lucide icons, RN style props): import `useThemeColor` from `@tinycld/core/lib/use-app-theme`. This provides both built-in tokens (`foreground`, `background`, `muted-foreground`, etc.) and custom app tokens (`rail-background`, `rail-text`, `rail-active-text`, `sidebar-background`, `active-indicator`, `hover-background`).
-- Tuple form for multiple colors: `const [fg, bg] = useThemeColor(['foreground', 'background'])`.
+- `useThemeColor` takes one color and gives one string. For two colors, call it two times: `const fg = useThemeColor('foreground')`, then `const bg = useThemeColor('background')`.
 - Custom theme tokens are defined in `global.css` under `@variant light` / `@variant dark`.
 - The class scan of the native build reads the whole directory of `global.css`. A new top-level directory with text that is not app code needs a line `@source not "./<directory>"` there.
 - Do not use `StyleSheet.create` — prefer `className` or inline `style` objects.
