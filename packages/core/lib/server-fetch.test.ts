@@ -281,6 +281,34 @@ test('a sign-out cuts a request on the wire', async () => {
     expect(isReachable()).toBe(true)
 })
 
+test('a change to another user cuts a request on the wire', async () => {
+    const serverFetch = fetchOfUser()
+    const auth = currentSession()?.auth
+    const ownerId = auth?.user?.id
+    const ownerToken = await auth?.accessToken()
+    const real = globalThis.fetch
+    const sent: (string | null)[] = []
+    let signal: AbortSignal | null | undefined
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+        if (!String(input).endsWith(ROUTE)) return real(input, init)
+        sent.push(new Headers(init?.headers).get('authorization'))
+        signal = init?.signal
+        // It ends only with its signal, as a request that the server does not answer
+        return new Promise((_resolve, reject) => {
+            signal?.addEventListener('abort', () => reject(signal?.reason))
+        })
+    })
+    const refused = expect(serverFetch(ROUTE)).rejects.toMatchObject({ code: 'other_user' })
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    await currentSession()?.signIn(MEMBER, PASSWORD)
+    expect(auth?.user?.id).not.toBe(ownerId)
+    expect(signal?.aborted).toBe(true)
+    await refused
+    // One request, as the owner: nothing went out with the token of the member
+    expect(sent).toEqual([`Bearer ${ownerToken}`])
+    expect(isReachable()).toBe(true)
+})
+
 // Ferrobase still has the user then, and refuses the request itself, with the code `signed_out`
 test('a request that begins while a sign-out runs has the code of a gone user', async () => {
     const serverFetch = fetchOfUser()

@@ -181,6 +181,7 @@ These packages import the npm name: `@react-navigation/elements`, `@react-naviga
 | free, second run | 67 of 89 frames | 87 of 88 frames | 1 / 1 frame |
 | busy: 60 ms of each 100 ms | 81 of 90 frames | 51 of 88 frames | 1 / 1 frame |
 
+- The saved output of each run is a screenshot of its numbers, `<platform>-trial-pan-run1.png`, `<platform>-trial-pan.png` (second run) and `<platform>-trial-pan-busy.png`. They are in `native-trial-shots/pin-9ac16922/` of the lane, not in this repo. There is no log of each frame.
 - A busy JS thread does not stop the view: the longest stop is 1 frame. With `runOnJS(true)` it was 3 frames for the same swipe.
 - No frame took more than 25 ms.
 - The view moved at almost each update of the gesture. So the frames with no movement come from the number of updates, and the swipe tool can be the cause.

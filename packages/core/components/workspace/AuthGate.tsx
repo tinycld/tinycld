@@ -38,7 +38,7 @@ function useGateScreen(): keyof typeof SCREENS | null {
 
     if (address === null) return 'noServer'
     if (isLoggedIn) return isEnrolling ? 'recoveryCodes' : null
-    // Before each other screen: the server never gives these codes again
+    // Before each screen of the sign-in: the server never gives these codes again
     if (mustSignInAgain) return 'recoveryCodes'
     if (problem === 'unreachable') return 'unreachable'
     if (isInitializing) return 'starting'

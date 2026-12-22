@@ -1,8 +1,8 @@
 // Safe-area insets — side-corrected for landscape — and the one rule for
 // combining them with design spacing.
 //
-// The raw insets come from `one`, never from `react-native-safe-area-context`:
-// the binary has no native code of that package, so its hook throws.
+// The raw insets come from `one`. Do not import `react-native-safe-area-context`:
+// the app does not list it, and the build gives its importers the copy of One.
 //
 // Why a feature needs this at all: most screens render inside the workspace
 // chrome, which insets its content for them. The exception is a surface that

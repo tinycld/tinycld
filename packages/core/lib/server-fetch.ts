@@ -121,6 +121,8 @@ async function send(user: RequestUser, path: string, init?: RequestInit): Promis
         cut.release()
         // Our own abort says nothing about the server. Ferrobase can also refuse the request first: while a sign-out
         // runs it says `signed_out`. The caller gets one code for each of them.
+        // A new sign-in of the SAME user during the request also comes here: its `signed_out` becomes `other_user`,
+        // which no screen shows, while the user is signed in. A later "sign in again" screen must handle that.
         if (cut.isCut() || isSessionEnd(error)) {
             checkUser(user)
             throw otherUser()
