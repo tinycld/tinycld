@@ -1,16 +1,23 @@
 import { FerrobaseError } from '@ferrobase/client'
+import { createAuth, memoryStorage } from '@ferrobase/client/auth'
 import { reportQueryError } from '@tinycld/core/lib/query-errors'
-import { ServerUnreachableError, serverFetch } from '@tinycld/core/lib/server-fetch'
+import {
+    type ServerFetch,
+    ServerUnreachableError,
+    serverFetchOf,
+} from '@tinycld/core/lib/server-fetch'
 import { setActiveServer } from '@tinycld/core/lib/servers'
 import { currentSession } from '@tinycld/core/lib/session'
 import {
     resetServerReachable,
     useConnectivityStore,
 } from '@tinycld/core/lib/stores/connectivity-store'
+import { tokenStorage } from '@tinycld/core/lib/token-storage'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 
 const OWNER = 'user@tinycld.org'
+const MEMBER = 'collaborator@tinycld.org'
 const PASSWORD = 'TestUser1234!'
 const ROUTE = '/api/pkg/notes/export'
 
@@ -51,26 +58,48 @@ function answerWith(...answers: (() => Response | Promise<Response>)[]) {
     })
 }
 
+/** The `fetch` that the `Db` of the signed-in user has. */
+function fetchOfUser(): ServerFetch {
+    const auth = currentSession()?.auth
+    if (!auth?.user) throw new Error('nobody is signed in')
+    return serverFetchOf({ auth, userId: auth.user.id })
+}
+const serverFetch: ServerFetch = (path, request) => fetchOfUser()(path, request)
+
 const isReachable = () => useConnectivityStore.getState().isServerReachable
 
 test('it sends the request as the signed-in user, and gives an error status to the caller', async () => {
+    const serverFetch = fetchOfUser()
     const own = await serverFetch('/api/auth/sessions')
     expect(own.status).toBe(200)
     const missing = await serverFetch('/api/pkg/no-such-package/route')
     expect(missing.status).toBe(404)
 
     await currentSession()?.auth.signOut()
-    await expect(serverFetch('/api/auth/sessions')).rejects.toMatchObject({ code: 'signed_out' })
+    await expect(serverFetch('/api/auth/sessions')).rejects.toMatchObject({ code: 'other_user' })
 })
 
 test('it asks again after a read-only pause of the server', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    const sent = answerWith(readOnly, () => Response.json({ saved: true }))
-    const answer = serverFetch(ROUTE, { method: 'POST', body: '{}' })
-    await vi.advanceTimersByTimeAsync(1_000)
-    expect(await (await answer).json()).toEqual({ saved: true })
-    expect(sent).toHaveBeenCalledTimes(2)
-    expect(sent.mock.calls[1][1]).toMatchObject({ method: 'POST', body: '{}' })
+    const repeatable = { method: 'POST', body: '{}', repeatable: true }
+    for (const request of [undefined, { method: 'head' }, repeatable]) {
+        const sent = answerWith(readOnly, () => new Response('saved'))
+        const answer = serverFetch(ROUTE, request)
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect((await answer).status).toBe(200)
+        expect(sent).toHaveBeenCalledTimes(2)
+        sent.mockRestore()
+    }
+})
+
+// The handler of the route can have sent a mail before a write in it met the pause
+test('it does not repeat a request that can change something', async () => {
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+        const sent = answerWith(readOnly)
+        expect((await serverFetch(ROUTE, { method })).status).toBe(503)
+        expect(sent).toHaveBeenCalledTimes(1)
+        sent.mockRestore()
+    }
 })
 
 test('it gives the last answer when the pause does not end, with a body to read', async () => {
@@ -92,7 +121,8 @@ test('it does not ask again for another 503', async () => {
 test('it does not send a stream again', async () => {
     const sent = answerWith(readOnly)
     const { body } = new Response('text')
-    expect((await serverFetch(ROUTE, { method: 'POST', body })).status).toBe(503)
+    const request = { method: 'POST', body, repeatable: true }
+    expect((await serverFetch(ROUTE, request)).status).toBe(503)
     expect(sent).toHaveBeenCalledTimes(1)
 })
 
@@ -112,10 +142,53 @@ test('it does not send the request again after a sign-out', async () => {
     await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1))
     sent.mockImplementation(async () => new Response(null, { status: 204 }))
     await currentSession()?.auth.signOut()
+    const refused = expect(answer).rejects.toMatchObject({ code: 'other_user' })
     await vi.advanceTimersByTimeAsync(1_000)
-    expect((await answer).status).toBe(503)
+    await refused
     const routes = sent.mock.calls.filter(([url]) => String(url).endsWith(ROUTE))
     expect(routes).toHaveLength(1)
+})
+
+/** The addresses of the requests to `ROUTE` that left the device, with the real server behind them. */
+function watchRoute() {
+    const real = globalThis.fetch
+    const sent: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        if (!String(input).endsWith(ROUTE)) return real(input, init)
+        sent.push(String(input))
+        return new Response('ok')
+    })
+    return sent
+}
+
+// The refresh token of the browser is one cookie for all tabs, so another tab can change its user
+test('a request does not go out as the user that its own token renewal gives', async () => {
+    const serverFetch = fetchOfUser()
+    const otherTab = createAuth({
+        url: server.url,
+        storage: tokenStorage,
+        plainStorage: memoryStorage(),
+    })
+    await otherTab.signIn(MEMBER, PASSWORD)
+    const sent = watchRoute()
+    // The token in memory is old by then
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * 60 * 1000)
+    const request = serverFetch(ROUTE, { method: 'POST', body: 'of the owner' })
+    await expect(request).rejects.toMatchObject({ code: 'other_user' })
+    expect(currentSession()?.auth.user?.id).toBe(otherTab.user?.id)
+    expect(sent).toEqual([])
+})
+
+test('the second request of a mutation does not go out as the next user', async () => {
+    const serverFetch = fetchOfUser()
+    const sent = watchRoute()
+    async function save() {
+        await serverFetch(ROUTE, { method: 'POST', body: 'first' })
+        await currentSession()?.signIn(MEMBER, PASSWORD)
+        await serverFetch(ROUTE, { method: 'POST', body: 'second' })
+    }
+    await expect(save()).rejects.toMatchObject({ code: 'other_user' })
+    expect(sent).toHaveLength(1)
 })
 
 test('two failures in a row make the server unreachable, and an answer ends that', async () => {
@@ -155,12 +228,13 @@ test('a request that the caller cancelled is no failure of the server', async ()
 test('only a defect of a query is an error in the log', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
     const lines = vi.spyOn(console, 'info').mockImplementation(() => {})
-    const key = ['org-info']
+    const key = ['org-search', 'a text of the user']
     reportQueryError(new FerrobaseError('signed_out', 'No user is signed in'), key)
     reportQueryError(new ServerUnreachableError(new TypeError('Failed to fetch')), key)
     expect(errors).not.toHaveBeenCalled()
     expect(lines).toHaveBeenCalledTimes(2)
+    expect(JSON.stringify(lines.mock.calls)).not.toContain('a text of the user')
     const defect = new TypeError('x.split is not a function')
     reportQueryError(defect, key)
-    expect(errors).toHaveBeenCalledWith('[query.error]', defect, { queryKey: key })
+    expect(errors).toHaveBeenCalledWith('[query.error]', defect, { query: 'org-search' })
 })

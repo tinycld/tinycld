@@ -9,22 +9,21 @@ export class QueryRefusal extends Error {}
 
 /**
  * The one handler for a failed `useQuery`, which gives its error only as state: without this handler a failure that a
- * screen does not show would leave no trace.
+ * screen does not show would leave no trace. The log gets only the first part of the key, which names the query: the
+ * others can be a text that the user typed.
  */
-export function reportQueryError(error: unknown, queryKey: readonly unknown[]): void {
+export function reportQueryError(error: unknown, [query]: readonly unknown[]): void {
     if (isSessionEnd(error)) {
-        log.info('query.session-ended', 'a query was refused because the session ended', {
-            queryKey,
-        })
+        log.info('query.session-ended', 'a query was refused because the session ended', { query })
         return
     }
     if (error instanceof QueryRefusal) {
-        log.info('query.refused', error.message, { queryKey })
+        log.info('query.refused', error.message, { query })
         return
     }
     if (isUnreached(error)) {
-        log.info('query.offline', 'a query could not reach the server', { queryKey })
+        log.info('query.offline', 'a query could not reach the server', { query })
         return
     }
-    logFailure('query.error', error, { queryKey })
+    logFailure('query.error', error, { query })
 }

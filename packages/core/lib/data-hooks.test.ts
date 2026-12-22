@@ -2,12 +2,12 @@
 // The page of the test has another origin than the test server:
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
 import { FerrobaseError, newId } from '@ferrobase/client'
-import { FerrobaseProvider, usePackage } from '@ferrobase/client/react'
-import { eq } from '@tanstack/db'
+import { createFerrobaseContext, FerrobaseProvider, usePackage } from '@ferrobase/client/react'
+import { eq, type InitialQueryBuilder } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
-import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { type Db, openDb } from '@tinycld/core/lib/data'
+import { DbProvider } from '@tinycld/core/lib/data-context'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/lib/error-notice'
 import { atomic, useMutation, useStagedMutation } from '@tinycld/core/lib/mutations'
 import { useConnectivityStore } from '@tinycld/core/lib/stores/connectivity-store'
@@ -26,6 +26,20 @@ let db: Db
 let notices: ErrorNotice[] = []
 let stopNotices = () => {}
 
+// While true, no message of the server arrives. A save on the wire then has no answer when the test closes the `Db`:
+// a socket can still get one between its close and the answer of the server to the close.
+let isServerSilent = false
+
+class SilentSocket extends WebSocket {
+    constructor(url: string) {
+        super(url)
+        // The first listener, so it runs before the one of the connection
+        this.addEventListener('message', event => {
+            if (isServerSilent) event.stopImmediatePropagation()
+        })
+    }
+}
+
 beforeAll(async () => {
     server = await startCoreServer()
 })
@@ -35,6 +49,8 @@ afterAll(() => server?.stop())
 beforeEach(async () => {
     const { id, token } = await server.signIn({ role: 'member' })
     // `connect` also takes a function that gives the token, so the test needs no sign-in of the client
+    isServerSilent = false
+    vi.stubGlobal('WebSocket', SilentSocket)
     const auth = (() => token) as unknown as Parameters<typeof openDb>[0]['auth']
     db = openDb({ url: server.url, auth }, id)
     notices = []
@@ -46,14 +62,17 @@ afterEach(() => {
     db.close()
     stopNotices()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
 })
 
 const wrapper = ({ children }: { children: ReactNode }) =>
-    createElement(
-        QueryClientProvider,
-        { client: db.queryClient },
-        createElement(FerrobaseProvider, { value: db.context }, children)
-    )
+    createElement(DbProvider, { db }, children)
+
+/** Waits until `write` was called. */
+async function untilCalled({ mock }: { mock: { calls: unknown[] } }): Promise<void> {
+    for (let turn = 0; turn < 100 && mock.calls.length === 0; turn++) await Promise.resolve()
+    expect(mock.calls).toHaveLength(1)
+}
 const render = <T>(hook: () => T) => renderHook(hook, { wrapper })
 
 const settingsOf = () => db.context.collection({ package: 'core', collection: schema.settings })
@@ -128,6 +147,43 @@ describe('useMutation', () => {
             body: "You're offline — changes can't be saved right now",
         })
         expect(logged).not.toHaveBeenCalled()
+    })
+
+    // A write that had not left the device ends with another code than one that was on the wire
+    test.each([
+        { code: 'offline', isSent: false },
+        { code: 'unknown_outcome', isSent: true },
+    ])('a save that a close ends with $code is no message for the next user', async params => {
+        const { status } = db.connection
+        if (params.isSent) await waitFor(() => expect(status()).toBe('open'))
+        else expect(status()).not.toBe('open')
+        const write = vi.spyOn(db.connection, 'write')
+        const settings = settingsOf()
+        const { result } = render(() =>
+            useMutation({
+                mutationFn: function* () {
+                    yield settings.insert(setting('closing', params.code))
+                },
+            })
+        )
+        isServerSilent = true
+        act(() => result.current.mutate())
+        await untilCalled(write)
+        db.close()
+        await waitFor(() => expect(result.current.isError).toBe(true))
+        await expect(write.mock.results[0].value).rejects.toMatchObject({ code: params.code })
+        // The `onError` of a screen can also see that the session ended
+        expect(result.current.error).toMatchObject({ code: 'other_user' })
+        expect(notices).toEqual([])
+    })
+
+    test('a finished mutation leaves nothing of its values in memory', async () => {
+        const { result, unmount } = render(() =>
+            useMutation({ mutationFn: async (_password: string) => {} })
+        )
+        await act(() => result.current.mutateAsync('secret'))
+        unmount()
+        await waitFor(() => expect(db.queryClient.getMutationCache().getAll()).toEqual([]))
     })
 
     test('its own onError replaces the message and the log', async () => {
@@ -213,6 +269,31 @@ describe('useStagedMutation', () => {
         expect(result.current.names).toEqual(['good'])
         expect(onError).toHaveBeenCalledTimes(1)
     })
+
+    test('the calls that wait reject when the Db closes, and no message shows', async () => {
+        const { result } = renderStaged('staged-close')
+        await waitFor(() => expect(db.connection.status()).toBe('open'))
+        await waitFor(() => expect(result.current.names).toEqual([]))
+        const write = vi.spyOn(db.connection, 'write')
+        isServerSilent = true
+        let calls: Promise<unknown>[] = []
+        act(() => {
+            calls = ['a', 'b', 'c'].map(name =>
+                result.current.create.mutateAsync(name).catch((error: unknown) => error)
+            )
+        })
+        await untilCalled(write)
+        // The calls after the first one wait for their turn
+        const mutations = db.queryClient.getMutationCache().getAll()
+        expect(mutations.filter(({ state }) => state.isPaused)).toHaveLength(2)
+        db.close()
+        const errors = await act(() => Promise.all(calls))
+        for (const error of errors) expect(error).toMatchObject({ code: 'other_user' })
+        // The first one was on the wire, the others had not left
+        await expect(write.mock.results[0].value).rejects.toMatchObject({ code: 'unknown_outcome' })
+        expect(settingsOf().size).toBe(0)
+        expect(notices).toEqual([])
+    }, 5_000)
 })
 
 describe('the hooks that read', () => {
@@ -240,6 +321,25 @@ describe('the hooks that read', () => {
             rerender({ app: 'mine-too' })
             await waitFor(() => expect(apps()).toEqual(['mine-too']))
         }
+    })
+
+    // An empty id is a real value: it matches the rows whose relation is empty
+    test('useMyLiveQuery asks for nothing while the user is not known', async () => {
+        const settings = settingsOf()
+        const subscribe = vi.spyOn(db.connection, 'subscribe')
+        const queryFn = vi.fn((q: InitialQueryBuilder, { userId }: { userId: string }) =>
+            q.from({ row: settings }).where(({ row }) => eq(row.name, userId))
+        )
+        for (const userId of [null, '']) {
+            const value = createFerrobaseContext(db.connection, userId)
+            const { result } = renderHook(() => useMyLiveQuery(queryFn), {
+                wrapper: ({ children }: { children: ReactNode }) =>
+                    createElement(FerrobaseProvider, { value }, children),
+            })
+            expect(result.current).toMatchObject({ data: undefined, isEnabled: false })
+        }
+        expect(queryFn).not.toHaveBeenCalled()
+        expect(subscribe).not.toHaveBeenCalled()
     })
 
     test('useRecord follows its id and the row, and an empty id asks for nothing', async () => {
@@ -315,6 +415,24 @@ describe('useUserPreference', () => {
         expect(result.current[0]).toBe('list')
         expect(notices).toEqual([])
         expect(logged).toHaveBeenCalledTimes(1)
+    })
+
+    test('retry also recovers a collection that crashed', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        const { result } = renderView()
+        await waitFor(() => expect(result.current[2].isReady).toBe(true))
+        const preferences = db.context.collection({
+            package: 'core',
+            collection: schema.user_preferences,
+        })
+        // No public call makes a crash: it is a broken rule of the store itself
+        act(() => preferences._lifecycle.crash(new Error('broken')))
+        await waitFor(() => expect(result.current[2].isError).toBe(true))
+        await act(() => result.current[2].retry())
+        await waitFor(() => expect(result.current[2]).toMatchObject({ isReady: true }))
+        expect(result.current[2].isError).toBe(false)
+        act(() => result.current[1]('grid'))
+        await waitFor(() => expect(result.current[0]).toBe('grid'))
     })
 
     test('a read that fails writes nothing until retry', async () => {

@@ -1,10 +1,12 @@
+import { FerrobaseError } from '@ferrobase/client'
 import { createTransaction, type Transaction } from '@tanstack/db'
 import {
     type UseMutationOptions,
     type UseMutationResult,
     useMutation as useTanStackMutation,
 } from '@tanstack/react-query'
-import { writeBatch } from '@tinycld/core/lib/data'
+import { type Db, writeBatch } from '@tinycld/core/lib/data'
+import { useDb } from '@tinycld/core/lib/data-context'
 import { showErrorNotice } from '@tinycld/core/lib/error-notice'
 import {
     errorToString,
@@ -96,6 +98,19 @@ async function run<TData, TVariables>(
     return data
 }
 
+/**
+ * After a change of the user, an error of a save of the old user is no message for the new one. Its code does not tell
+ * that: a write that was on the wire ends with `unknown_outcome`, and one that had not left ends with `offline`.
+ */
+async function ofUser<TData>(db: Db | null, work: () => Promise<TData>): Promise<TData> {
+    try {
+        return await work()
+    } catch (error) {
+        if (!db?.isClosed) throw error
+        throw new FerrobaseError('other_user', 'The user changed before the save ended')
+    }
+}
+
 /** Makes an async function of a generator function that yields transactions. */
 export function mutation<TData = void, TVariables = void>(
     genFn: (variables: TVariables) => MutationGenerator<TData>
@@ -147,10 +162,11 @@ export function useMutation<TData = unknown, TError = Error, TVariables = void>(
     mutationFn,
     ...options
 }: MutationOptions<TData, TError, TVariables>): UseMutationResult<TData, TError, TVariables> {
+    const db = useDb()
     return useTanStackMutation<TData, TError, TVariables>({
         ...options,
         onError: options.onError ?? reportMutationError(options.mutationKey),
-        mutationFn: variables => run(mutationFn, variables),
+        mutationFn: variables => ofUser(db, () => run(mutationFn, variables)),
     })
 }
 
@@ -187,6 +203,7 @@ export function useStagedMutation<TData = unknown, TError = Error, TVariables = 
     stage,
     ...options
 }: StagedMutationOptions<TData, TError, TVariables>): UseMutationResult<TData, TError, TVariables> {
+    const db = useDb()
     return useTanStackMutation<TData, TError, TVariables>({
         ...options,
         onError: options.onError ?? reportMutationError(options.mutationKey),
@@ -200,7 +217,7 @@ export function useStagedMutation<TData = unknown, TError = Error, TVariables = 
             stagedCalls.delete(context)
             // It is not pending when a failed write to one of its rows took it back. `settled` gives the errors.
             if (transaction.state === 'pending') transaction.commit().catch(() => {})
-            await settled(transaction)
+            await ofUser(db, () => settled(transaction))
             return data as TData
         },
     })

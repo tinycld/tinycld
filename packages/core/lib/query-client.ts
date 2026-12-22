@@ -10,6 +10,7 @@ export const createQueryClient = () =>
         defaultOptions: {
             // The default holds a mutation back while the browser says that it is offline, with no error for the user.
             // The connection has its own wait for a write, which ends with an error.
-            mutations: { networkMode: 'always' },
+            // The variables of a finished mutation can hold a password or a record, and the default keeps them 5 minutes.
+            mutations: { networkMode: 'always', gcTime: 0 },
         },
     })

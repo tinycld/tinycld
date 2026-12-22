@@ -42,16 +42,16 @@ export const isSessionEnd = (error: unknown): boolean =>
     error instanceof FerrobaseError && SESSION_END_CODES.has(error.code)
 
 /**
- * `log.error` for a failure of a request. The message of a `rejected` write is a text of the app for the user, which can
- * hold a value of the record, so the log gets only its reason.
+ * `log.error` for a failure of a request. The message of a `FerrobaseError` can be a text that a route or a rule of the
+ * app wrote for the user, with a value of the record in it, so the log gets only the code, the reason and the field.
  */
 export function logFailure(context: string, error: unknown, extra?: Record<string, unknown>): void {
-    if (!(error instanceof FerrobaseError) || error.code !== 'rejected') {
+    if (!(error instanceof FerrobaseError)) {
         log.error(context, error, extra)
         return
     }
     const { code, reason, field } = error
-    const text = `the app rejected the write (${reason ?? 'no reason'})`
+    const text = `the request failed (${reason ?? code})`
     log.error(context, new FerrobaseError(code, text, undefined, { reason, field }), extra)
 }
 

@@ -108,17 +108,22 @@ test('the text and the fields of an error', () => {
     expect(extractValidationErrors(new Error('boom'))).toBeNull()
 })
 
-test('the log of a rejected write has its reason and not its text', () => {
+test('the log of a refused request has its code and not its text', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     onTestFinished(() => logged.mockRestore())
     logFailure('test.save', rejected('taken', 'secret@example.com is taken', 'email'))
     const [, error] = logged.mock.calls[0]
     expect(error).toMatchObject({ code: 'rejected', reason: 'taken', field: 'email' })
-    expect(String(error)).not.toContain('secret@example.com')
+    // A route can throw a code and a text of its own
+    logFailure('test.save', new FerrobaseError('mail_refused', 'No mail for secret@example.com'))
+    expect(logged.mock.calls[1][1]).toMatchObject({ code: 'mail_refused' })
+    for (const [, shown] of logged.mock.calls) {
+        expect(String(shown)).not.toContain('secret@example.com')
+    }
 
     const failure = new Error('boom')
     captureException('test.save', failure)
-    expect(logged.mock.calls[1]).toEqual(['[test.save]', failure])
+    expect(logged.mock.calls[2]).toEqual(['[test.save]', failure])
 })
 
 test('a failure that no part of the app shows leaves a line in the log', () => {

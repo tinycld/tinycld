@@ -9,10 +9,20 @@ import { handleMutationErrorsWithForm } from '@tinycld/core/lib/errors'
 import { atomic, performMutations } from '@tinycld/core/lib/mutations'
 import { setActiveServer } from '@tinycld/core/lib/servers'
 import { currentSession, openSession, type Session } from '@tinycld/core/lib/session'
+import { create } from '@tinycld/core/lib/store'
+import { resetOnUserChange } from '@tinycld/core/lib/store-reset'
 import { tokenStorage } from '@tinycld/core/lib/token-storage'
 import schema from '@tinycld/core/schema'
 import { connectAs, startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
+
+// A browser tells a page of a change in another tab with an event, which Node does not have. The session listens from its
+// import on.
+const browser = vi.hoisted(() => {
+    const events = new EventTarget()
+    globalThis.addEventListener = events.addEventListener.bind(events)
+    return events
+})
 
 const OWNER = 'user@tinycld.org'
 const MEMBER = 'collaborator@tinycld.org'
@@ -311,6 +321,78 @@ describe('the Db of the app', () => {
         expect(currentDb()?.userId).toBe(first.userId)
         expect(currentDb()).not.toBe(first)
         expect(new Set([first.key, other.key, currentDb()?.key]).size).toBe(3)
+    })
+
+    test('its fetch sends nothing as the next user', async () => {
+        setActiveServer(server.url)
+        const owner = await signIn(OWNER)
+        expect((await owner.fetch('/api/auth/sessions')).status).toBe(200)
+        const member = await signIn(MEMBER)
+        const refused = owner.fetch('/api/auth/sessions')
+        await expect(refused).rejects.toMatchObject({ code: 'other_user' })
+        expect((await member.fetch('/api/auth/sessions')).status).toBe(200)
+    })
+
+    test('an impersonation has the rows of the target, and its fetch refuses', async () => {
+        setActiveServer(server.url)
+        const target = await signIn(MEMBER)
+        await currentSession()?.signIn('admin@tinycld.org', 'AdminPass1234!')
+        const superuser = currentDb()
+        const auth = currentSession()?.auth
+        await auth?.impersonate(target.userId)
+
+        const acting = currentDb()
+        expect(acting?.userId).toBe(target.userId)
+        expect(auth?.user?.id).toBe(superuser?.userId)
+        expect(superuser?.isClosed).toBe(true)
+        // Not a code of the end of a session: the person must see why the request did not go out
+        const refused = acting?.fetch('/api/auth/sessions')
+        await expect(refused).rejects.toMatchObject({ code: 'impersonating' })
+
+        await auth?.stopImpersonation()
+        expect(currentDb()?.userId).toBe(superuser?.userId)
+        expect((await currentDb()?.fetch('/api/auth/sessions'))?.status).toBe(200)
+    })
+
+    test('a store with the content of a record goes back at a change of the user', async () => {
+        setActiveServer(server.url)
+        await currentSession()?.auth.signOut()
+        const useDraft = create<{ text: string }>()(() => ({ text: '' }))
+        resetOnUserChange(useDraft)
+        useDraft.setState({ text: 'before the sign-in' })
+        await signIn(OWNER)
+        expect(useDraft.getState().text).toBe('before the sign-in')
+
+        useDraft.setState({ text: 'of the owner' })
+        await signIn(MEMBER)
+        expect(useDraft.getState()).toEqual({ text: '' })
+        useDraft.setState({ text: 'of the member' })
+        await currentSession()?.auth.signOut()
+        expect(useDraft.getState()).toEqual({ text: '' })
+    })
+
+    test('follows another Auth of the same server', async () => {
+        setActiveServer(server.url)
+        const owner = await signIn(OWNER)
+        const auth = currentSession()?.auth
+        const otherTab = createAuth({
+            url: server.url,
+            storage: tokenStorage,
+            plainStorage: memoryStorage(),
+        })
+        await otherTab.signIn(MEMBER, PASSWORD)
+        const newValue = otherTab.user?.id
+        browser.dispatchEvent(
+            Object.assign(new Event('storage'), { key: 'ferrobase.user.test', newValue })
+        )
+        // In the same call, before the new one knows its user
+        expect(currentSession()?.auth).not.toBe(auth)
+        expect(owner.connection.status()).toBe('closed')
+        expect(currentDb()).toBeNull()
+        await vi.waitFor(() => expect(currentDb()?.userId).toBe(newValue), { timeout: 5_000 })
+        await expect(owner.fetch('/api/auth/sessions')).rejects.toMatchObject({
+            code: 'other_user',
+        })
     })
 
     test('keeps its Db when the token changes and the user stays', async () => {

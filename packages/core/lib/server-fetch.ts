@@ -29,7 +29,10 @@ function retryAfterMs(header: string | null): number {
     return Math.min(seconds * 1_000, MAX_RETRY_AFTER_MS)
 }
 
-/** The server refuses each write for a short time, for example during an update, and it did not run this one. */
+/**
+ * The server refuses each write for a short time, for example during an update. The answer does not tell whether the
+ * route ran: a handler can save or send something first, and then get this refusal for a later write.
+ */
 async function isReadOnly(response: Response): Promise<boolean> {
     if (response.status !== 503) return false
     const body: unknown = await response
@@ -55,8 +58,32 @@ const wait = (ms: number, signal?: AbortSignal | null) =>
         signal?.addEventListener('abort', end)
     })
 
-async function send(auth: Session['auth'], path: string, init?: RequestInit): Promise<Response> {
+/** The user that a request goes out as. */
+export interface RequestUser {
+    auth: Session['auth']
+    userId: string
+}
+
+function checkUser({ auth, userId }: RequestUser): void {
+    const isCurrent = currentSession()?.auth === auth
+    if (isCurrent && auth.user?.id === userId) return
+    // The connection gives the rows of the target then, but a route would answer for the superuser
+    if (isCurrent && auth.impersonating?.id === userId) {
+        const text = 'You cannot do this while you act as another user.'
+        throw new FerrobaseError('impersonating', text)
+    }
+    throw new FerrobaseError('other_user', 'The user of this request is no longer signed in')
+}
+
+async function send(user: RequestUser, path: string, init?: RequestInit): Promise<Response> {
+    const { auth } = user
     try {
+        // A renewal of the token can give another user: the browser has one cookie for all tabs. So it comes first, and
+        // `auth.fetch` then takes the token that this call left in memory. One case stays open, which only Ferrobase can
+        // close: after a 401 `token_expired`, `auth.fetch` renews the token by itself and sends the request again with
+        // no check of the user.
+        await auth.accessToken()
+        checkUser(user)
         const response = await auth.fetch(path, init)
         const isUnreached = isUnreachedStatus(response.status)
         recordServerResult(
@@ -71,28 +98,36 @@ async function send(auth: Session['auth'], path: string, init?: RequestInit): Pr
     }
 }
 
-/**
- * `fetch` for a route of a package on the current server, as the signed-in user. `path` starts with `/`. With no user it
- * rejects with the code `signed_out`. It sends a request again that the server refused because it is read-only for a
- * short time. It does not reject for an error status: the caller reads `response.ok`.
- *
- *     const response = await serverFetch('/api/pkg/notes/export', { method: 'POST' })
- */
-export async function serverFetch(path: string, init?: RequestInit): Promise<Response> {
-    const auth = currentSession()?.auth
-    if (auth === undefined) throw new FerrobaseError('signed_out', 'No server is chosen')
-    const userId = auth.user?.id
-    // A request of one user must not go out again as another one
-    const isSameUser = () => currentSession()?.auth === auth && auth.user?.id === userId
-    // A stream can be read only one time. React Native has no global `ReadableStream` to compare with.
-    const canRepeat = !(isRecord(init?.body) && 'getReader' in init.body)
-
-    let response = await send(auth, path, init)
-    for (let retry = 0; retry < MAX_READ_ONLY_RETRIES; retry++) {
-        if (!canRepeat || !(await isReadOnly(response))) break
-        await wait(retryAfterMs(response.headers.get('Retry-After')), init?.signal)
-        if (init?.signal?.aborted || !isSameUser()) break
-        response = await send(auth, path, init)
-    }
-    return response
+export interface ServerRequest extends RequestInit {
+    /** The route can run two times with the same result, so a method other than `GET` and `HEAD` can go out again. */
+    repeatable?: boolean
 }
+
+function canRepeat({ method = 'GET', body }: RequestInit, repeatable: boolean): boolean {
+    // A stream can be read only one time. React Native has no global `ReadableStream` to compare with.
+    if (isRecord(body) && 'getReader' in body) return false
+    return repeatable || ['GET', 'HEAD'].includes(method.toUpperCase())
+}
+
+export type ServerFetch = (path: string, request?: ServerRequest) => Promise<Response>
+
+/**
+ * `fetch` for the routes of the packages, as `user` only: it rejects with the code `other_user` when that user is no
+ * longer the one of the session. A component uses `useServerFetch()`, and other code `currentDb()?.fetch`.
+ *
+ * `path` starts with `/`. A request that can run two times goes out again when the server is read-only for a short time.
+ * It does not reject for an error status: the caller reads `response.ok`.
+ */
+export const serverFetchOf =
+    (user: RequestUser): ServerFetch =>
+    async (path, { repeatable = false, ...init } = {}) => {
+        const mayRepeat = canRepeat(init, repeatable)
+        let response = await send(user, path, init)
+        for (let retry = 0; retry < MAX_READ_ONLY_RETRIES; retry++) {
+            if (!mayRepeat || !(await isReadOnly(response))) break
+            await wait(retryAfterMs(response.headers.get('Retry-After')), init.signal)
+            if (init.signal?.aborted) break
+            response = await send(user, path, init)
+        }
+        return response
+    }

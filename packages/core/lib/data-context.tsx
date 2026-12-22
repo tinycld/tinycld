@@ -1,8 +1,9 @@
 import { FerrobaseProvider } from '@ferrobase/client/react'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { currentDb, subscribeDb } from '@tinycld/core/lib/data'
+import { currentDb, type Db, subscribeDb } from '@tinycld/core/lib/data'
 import { createQueryClient } from '@tinycld/core/lib/query-client'
-import { type ReactNode, useSyncExternalStore } from 'react'
+import type { ServerFetch } from '@tinycld/core/lib/server-fetch'
+import { createContext, type ReactNode, useContext, useSyncExternalStore } from 'react'
 
 // For the screens above the sign-in. It never holds the answer of a route for a signed-in user.
 const publicQueryClient = createQueryClient()
@@ -10,6 +11,35 @@ const publicQueryClient = createQueryClient()
 /** `useMutation` and `useQuery` for the screens that work with no user. The root layout has it. */
 export function PublicDataProvider({ children }: { children: ReactNode }) {
     return <QueryClientProvider client={publicQueryClient}>{children}</QueryClientProvider>
+}
+
+const DbContext = createContext<Db | null>(null)
+
+/** The `Db` that the component belongs to, also after another one took its place. Null above `DataProvider`. */
+export const useDb = (): Db | null => useContext(DbContext)
+
+/**
+ * `fetch` for the routes of the packages, as the user of the screen. After a change of the user it rejects with the code
+ * `other_user`, also for a mutation that began before the change. It works only below `DataProvider`.
+ *
+ *     const serverFetch = useServerFetch()
+ *     const response = await serverFetch('/api/pkg/notes/export', { method: 'POST' })
+ */
+export function useServerFetch(): ServerFetch {
+    const db = useDb()
+    if (db === null) throw new Error('useServerFetch needs a DataProvider above it')
+    return db.fetch
+}
+
+/** `DataProvider` for one `Db`. Only the tests use it alone. */
+export function DbProvider({ db, children }: { db: Db; children?: ReactNode }) {
+    return (
+        <DbContext value={db}>
+            <QueryClientProvider client={db.queryClient}>
+                <FerrobaseProvider value={db.context}>{children}</FerrobaseProvider>
+            </QueryClientProvider>
+        </DbContext>
+    )
 }
 
 /**
@@ -20,8 +50,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const db = useSyncExternalStore(subscribeDb, currentDb, currentDb)
     if (db === null) return null
     return (
-        <QueryClientProvider key={db.key} client={db.queryClient}>
-            <FerrobaseProvider value={db.context}>{children}</FerrobaseProvider>
-        </QueryClientProvider>
+        <DbProvider key={db.key} db={db}>
+            {children}
+        </DbProvider>
     )
 }

@@ -1,8 +1,7 @@
 import { newId } from '@ferrobase/client'
 import { useFerrobase, usePackage } from '@ferrobase/client/react'
 import { and, eq } from '@tanstack/db'
-import { logFailure } from '@tinycld/core/lib/errors'
-import { log } from '@tinycld/core/lib/logger'
+import { isSessionEnd, logFailure } from '@tinycld/core/lib/errors'
 import { useMutation } from '@tinycld/core/lib/mutations'
 import { useMyLiveQuery } from '@tinycld/core/lib/use-my-live-query'
 import schema from '@tinycld/core/schema'
@@ -71,6 +70,7 @@ export function useUserPreference<T>(
         },
         onError: onSaveError
             ? (error: Error) => {
+                  if (isSessionEnd(error)) return
                   logFailure('core.user-preference', error, { app, key })
                   onSaveError(error)
               }
@@ -87,11 +87,14 @@ export function useUserPreference<T>(
 
     const retry = useCallback(async () => {
         try {
+            // `reload` refuses a collection that crashed. A cleanup ends the crash, and `reload` then starts it again.
+            if (preferences.status === 'crashed') await preferences.cleanup({ dependents: true })
+            if (query?.status === 'crashed') await query.cleanup()
             await query?.reload()
         } catch (error) {
-            log.error('core.user-preference', error, { app, key })
+            logFailure('core.user-preference', error, { app, key })
         }
-    }, [query, app, key])
+    }, [preferences, query, app, key])
 
     const saved = rows?.[0]
     const value = saved ? (saved.value as T) : defaultValue

@@ -7,6 +7,7 @@ import { clientBuild } from '@tinycld/core/lib/client-build'
 import { noteBatchError } from '@tinycld/core/lib/errors'
 import { log } from '@tinycld/core/lib/logger'
 import { createQueryClient } from '@tinycld/core/lib/query-client'
+import { type ServerFetch, serverFetchOf } from '@tinycld/core/lib/server-fetch'
 import { currentSession, type Session, subscribeSession } from '@tinycld/core/lib/session'
 import {
     recordServerResult,
@@ -23,7 +24,14 @@ export interface Db {
     readonly connection: Connection
     /** The answers of the routes for this user. */
     readonly queryClient: QueryClient
-    /** Closes the connection and drops each record of the user from memory, also under a mounted live query. */
+    /** Sends a request to a route as this user, and never as another one. */
+    readonly fetch: ServerFetch
+    /** The user signed out, or another user or server took the place of this one. */
+    readonly isClosed: boolean
+    /**
+     * Closes the connection and drops each record of the user from memory, also under a mounted live query. Each mutation
+     * that runs or waits then ends with an error.
+     */
     close(): void
 }
 
@@ -76,7 +84,9 @@ export function openDb({ url, auth }: Pick<Session, 'url' | 'auth'>, userId: str
         if (isClosed) return
         isClosed = true
         connection.close()
-        queryClient.clear()
+        // Not `queryClient.clear()`: it forgets the mutations that wait for their turn, and those would never end. They
+        // run now, and the closed connection and `fetch` refuse them.
+        queryClient.getQueryCache().clear()
         // A closed connection keeps its rows, and a mounted live query keeps its own copy of them
         for (const store of made) {
             store
@@ -93,6 +103,10 @@ export function openDb({ url, auth }: Pick<Session, 'url' | 'auth'>, userId: str
         context: { connection, userId, collection },
         connection,
         queryClient,
+        fetch: serverFetchOf({ auth, userId }),
+        get isClosed() {
+            return isClosed
+        },
         close,
     }
 }
@@ -129,7 +143,11 @@ let followedUrl: string | null = null
 let stopFollowing: (() => void) | undefined
 const listeners = new Set<() => void>()
 
-/** The user whose records the connection of `auth` gives. */
+/**
+ * The user whose records the connection of `auth` gives. During an impersonation that is the target, but `auth.user`
+ * (so also `useAuth().user`) stays the superuser, and so does the token of `auth.fetch`. A route would then answer for
+ * another user than the rows on the screen, so `Db.fetch` rejects with the code `impersonating` until it ends.
+ */
 function dataUserOf(auth: Auth | null): string | null {
     if (auth?.state !== 'signedIn') return null
     return (auth.impersonating ?? auth.user)?.id ?? null
@@ -139,10 +157,20 @@ function dataUserOf(auth: Auth | null): string | null {
 function followUser(): void {
     const userId = dataUserOf(followedAuth)
     if (userId === (db?.userId ?? null)) return
-    db?.close()
+    closeDb()
     const session = currentSession()
-    db = session === null || userId === null ? null : openDb(session, userId)
-    for (const listener of [...listeners]) listener()
+    try {
+        if (session !== null && userId !== null) db = openDb(session, userId)
+    } finally {
+        for (const listener of [...listeners]) listener()
+    }
+}
+
+/** `db` is null before anything can fail, so a closed `Db` is never the current one. */
+function closeDb(): void {
+    const closing = db
+    db = null
+    closing?.close()
 }
 
 // A replaced `Auth` still says `signedIn` and holds a token. If its connection asked for a new token while the new `Auth`
@@ -152,14 +180,13 @@ function followSession(): void {
     const auth = session?.auth ?? null
     if (auth === followedAuth) return
     stopFollowing?.()
-    db?.close()
+    const hadDb = db !== null
+    closeDb()
     followedAuth = auth
     const url = session?.url ?? null
     if (url !== followedUrl) resetServerReachable()
     followedUrl = url
 
-    const hadDb = db !== null
-    db = null
     stopFollowing = auth?.subscribe(followUser)
     followUser()
     if (hadDb && db === null) for (const listener of [...listeners]) listener()
