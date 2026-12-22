@@ -8,17 +8,176 @@ Rules:
 2. If you solve a new kind of problem, add the recipe in the same PR as the first solution.
 3. If a recipe is wrong, correct it. In the correction, name the lanes that used it.
 
+The examples use a package `widgets` that does not exist. A `G` number is a row of `FERROBASE-GAPS.md`.
+
+## Names of collections and fields
+
+Ferrobase refuses a SQLite keyword as the name of a collection or a field. This is a decision of Ferrobase, not a gap. Use these names, so that all packages use the same ones:
+
+| Old | New |
+|---|---|
+| `key` | `name` |
+| `order` | `position` |
+| `group` | `group_id` |
+| `from`, `to`, `end` | A name that tells what it is, such as `from_account`, `to_account`, `ends_at` |
+| `action`, `trigger`, `update`, `values`, `row`, `rows`, `groups` | A name that tells what it is |
+
+- A name has lower-case letters, digits and `_`, and starts with a letter.
+- Change the name in the schema, the queries, the forms, the seed and the specs in one PR.
+
 ## PocketBase rule to rule expression
 
-No recipe yet.
+Example: `packages/core/schema/shell.ts`, with its test `packages/core/server/schema.test.ts`.
+
+Old:
+
+```js
+const nonGuest = '@request.auth.id != "" && @request.auth.role != "guest"'
+settings.listRule = nonGuest
+
+preferences.listRule = 'user = @request.auth.id'
+```
+
+New:
+
+```ts
+const notGuest = () => inList(user.role, ['owner', 'admin', 'member'])
+
+// in the options of a collection
+rules: { read: notGuest }
+rules: { read: row => eq(row.user, user.id) }
+```
+
+| Old | New |
+|---|---|
+| `listRule` and `viewRule` | One `read` rule |
+| `null` | Leave the rule out. A missing rule denies |
+| `@request.auth.id != ""` in front of another condition | Leave it out. A connection always has a user |
+| `@request.auth.id != ""` alone | `() => and()`: each signed-in user, also a guest |
+| `@request.auth.role != "guest"` | `inList(user.role, ['owner', 'admin', 'member'])`: write the roles that pass |
+| `order.author = @request.auth.id` (a field of a related row) | `row => exists(orders, o => and(eq(o.id, row.order_id), eq(o.author, user.id)))` |
+
+- An update or a delete needs read access to the row. Without it the answer is `not_found`, not `rule_denied`.
+- The server checks the update rule on the old row and on the new row. So `eq(row.user, user.id)` also stops a user who gives the row away.
+- `exists` is one level deep: no `exists` inside an `exists`. Its condition is only `eq`, joined by `and`.
+- A comparison with a null field denies. Test for null with `isNull(x)`.
+- A schema file imports another schema file of its package by a relative path. Ferrobase refuses a package name there.
+- Test each role and each action, also the ones that deny. Assert the `code` of the refusal: `unknown_collection` is a refusal too.
 
 ## pbtsdb query to the Ferrobase adapter
 
-No recipe yet.
+```tsx
+import { usePackage } from '@ferrobase/client/react'
+import { eq } from '@tanstack/db'
+import { useLiveQuery } from '@tanstack/react-db'
+import schema from '../schema'
+
+const orders = usePackage('widgets').collection(schema.orders)
+const { data, isLoadingError, isCrashed } = useLiveQuery(q =>
+    q.from({ order: orders }).where(({ order }) => eq(order.status, 'open'))
+)
+```
+
+| Old | New |
+|---|---|
+| `useStore('orders')` | `usePackage('widgets').collection(schema.orders)` |
+| `useStore('users')` | `useFerrobaseCollection({ collection: ferrobaseSchema.users })`, with no package |
+| `useMyLiveQuery((q, { userId }) => …)` | The same, from `@tinycld/core/lib/use-my-live-query` |
+| `useRecord(collection, id)` | The same, from `@tinycld/core/lib/use-record` |
+| `materialize()` | The same |
+| `.innerJoin()` | `materialize()` in the `select`. Use a `left` join only to filter or sort by the related row |
+| `relations`, `alwaysFetchRelations` | `orders.fetchRelations('author')` in `q.from(...)` |
+| `isError` of a live query | `isLoadingError \|\| isCrashed` |
+| A new start after an error | See "A crashed collection" below |
+| `collectionByName`, `insertByName` | Gone. A collection whose name is data waits for G32 |
+| A live query on a page with no user (`/p/...`) | Gone. The page reads from a public route |
+| `accept`, `evict` and `reload` of `server-rows` | Nothing. A write of the server reaches each live query through the socket |
+
+- The hooks that read records work only below `DataProvider`. Do not call them in a component above the sign-in. Make one component for a signed-in user, and one with the default values.
+- The server refuses a query that matches more than 10,000 rows. Give a `where`, or an `orderBy` with a `limit` of 1000 or less.
+- Do not filter on a `json` field. Put the value that you filter by in a field of its own.
+- `useUserPreference(app, name, defaultValue)` gives `[value, setValue, { isReady, isError, retry }]`. `setValue` does nothing before `isReady`.
+
+**A crashed collection.** `reload()` rejects while the collection is crashed. Clean it up first:
+
+```ts
+await orders.cleanup({ dependents: true })
+await query.reload() // `collection` of the result of `useLiveQuery`
+```
+
+`retry` of `useUserPreference` does this by itself.
 
 ## Mutation
 
-No recipe yet.
+```ts
+const create = useMutation({
+    mutationFn: function* ({ title }: OrderValues) {
+        const id = newId()
+        yield orders.insert({ id, title, status: 'open' })
+        yield lines.insert({ id: newId(), order_id: id })
+    },
+    onSuccess: close,
+    onError: handleMutationErrorsWithForm({ setError, getValues, collection: 'widgets/orders' }),
+})
+```
+
+| Old | New |
+|---|---|
+| `newRecordId()` | `newId()` from `@ferrobase/client` |
+| `yield <Promise>` in a generator | Not possible. A generator yields a transaction or an array of them. For other work, use an `async` `mutationFn` |
+| `await atomic(fn)` | `await atomic(fn).when('settled')`, or give `atomic(fn)` back from `mutationFn`. A plain `await` does not wait |
+| `collection: 'orders'` in `handleMutationErrorsWithForm` | `collection: 'widgets/orders'` |
+| `pb.send(...)`, `fetch(...)` to our server | `const serverFetch = useServerFetch()` from `@tinycld/core/lib/data-context`, then `serverFetch('/api/widgets/…')` |
+| The same, outside a component | `currentDb()?.fetch('/api/widgets/…')`, with `currentDb` from `@tinycld/core/lib/data` |
+
+- `useMutation`, `useStagedMutation`, `performMutations` and `atomic` are in `@tinycld/core/lib/mutations`.
+- Several writes in an async function: `await performMutations(function* () { … })`.
+- **An error status does not reject `serverFetch`.** Read `response.ok`.
+- A `POST` goes out again after a `read_only` answer only with `repeatable: true`. Give that only when the route can run two times with the same result.
+- With no `onError`, a failure shows a message and goes to the log. Remove your own toast for the same failure.
+- Only `onError` in the options of `useMutation` replaces the message. With `mutate(values, { onError })`, or a `catch` of `mutateAsync`, the user sees two messages.
+- Throw a `UserError` (`@tinycld/core/lib/user-error`) when your own code has a text for the user. The text of a plain `Error` goes only to the log.
+- After a change of the user, `onSuccess` does not run. Your own `onError` and `onSettled` still run, with the code `other_user`. When they do more than `handleMutationErrorsWithForm`, return first when `isSessionEnd(error)` is true (`@tinycld/core/lib/errors`).
+- An `AbortError` counts as a cancel and shows nothing. A direct call of `auth.*` of Ferrobase also ends with an `AbortError` at its limit of 30 s, so the user sees nothing. Call it through `signInStep` of `@tinycld/core/lib/auth`, which gives that error a text.
+
+## Zustand store
+
+A store lives as long as the app, not as long as its user. A store that holds the content of a record (a draft, the target of a dialog, a search text) must go back to its first state at a change of the user:
+
+```ts
+import { create } from '@tinycld/core/lib/store'
+import { resetOnUserChange } from '@tinycld/core/lib/store-reset'
+
+export const useDraftStore = create<DraftState>()(set => ({
+    text: '',
+    setText: text => set({ text }),
+}))
+resetOnUserChange(useDraftStore)
+```
+
+- The saved fields of a `persist` store go back too. Put a panel width or another setting of the device in a store of its own, with no reset.
+- A `persist` store with the reset must use `asyncStorage` of `@tinycld/core/lib/store`.
+
+## The user and the server
+
+| Old | New |
+|---|---|
+| `useAuthStore(s => s.user)` in a component | `useAuth().user`. It throws when nobody is signed in |
+| The same, on a page that also works with no user | `useAuth({ throwIfAnon: false }).user`, which can be null |
+| `useAuthStore.getState()` outside a component | `currentSession()?.auth` from `@tinycld/core/lib/session` |
+| `user.isDemo` | Gone |
+| `await getResolvedAddress()` | `getResolvedAddress()`: it is synchronous |
+| `setResolvedAddress(x)` | `setActiveServer(x)` of `@tinycld/core/lib/servers` |
+
+- `user` has `id`, `name`, `email` and `role`. `email` can be null.
+- With `throwIfAnon: false`, `isInitializing` is true while the app does not know yet if a user is signed in. Do not redirect then. `problem` tells why: `unreachable` or `storage`.
+- For the role on a screen, use `useCurrentRole()`. It is live. Wait for its `isReady` before a redirect.
+- The sign-in takes an email only, until G9.
+- Do your clean-up for a user when the id of the user changes, not only at a press of "Sign out". Another tab can sign the user out, and another user can sign in with no sign-out before.
+- **Other servers.** The user switches with `useSavedServers()`: `servers`, `activeOrigin`, `switchTo(origin)`, `remove(address)`. `connectToServer(address)` saves a typed address and goes to it.
+- A web page cannot send a request to another server: the page policy refuses it. So `probeServer` is only for native.
+- The app refuses plain `http` to another machine. An Android emulator reaches a local server at `http://127.0.0.1:<port>`, after `adb reverse tcp:<port> tcp:<port>`.
+- **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password` and `/a/setup`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
 
 ## Go hook to TS hook
 
@@ -34,15 +193,207 @@ No recipe yet.
 
 ## Registry registration
 
-No recipe yet.
+No recipe yet. The registries wait for G5, G32 and G35.
 
 ## Seed
 
-No recipe yet.
+Example: `packages/core/seed.ts`, with its test `packages/core/server/seed.test.ts`. For dates, read "Seed dates" below.
+
+| Old | New |
+|---|---|
+| `seed.ts` with a PocketBase client | `packages/<name>/seed.ts`, `export default defineSeed(async ctx => { … })` from `@ferrobase/client/seed` |
+| Find a row, else create it | `await ctx.put('<package>/<collection>', { id: ctx.id('<key>'), … })`. A second run updates the row, and deletes a row that the seed no longer puts |
+| A stored id, or a search for a row made before | `ctx.id('<key>')`: the same key gives the same id in the same package and environment |
+| A created user | `await ctx.users.create({ email, username, name, role, password })`. Without `id`, the id comes from the email |
+| A user that core made | `await ctx.users.get('user@tinycld.org')`. Core seeds first when the package has core as a peer |
+| A superuser write in a spec | A row in the environment `test`. For a row that other specs must not see: an environment `test-<word>` |
+
+**Environments.** One run has one environment, and it runs the seed of each package.
+
+| Environment | Seed of core |
+|---|---|
+| `test`, `dev`, `test-<word>` | The users `user@tinycld.org` (owner), `collaborator@tinycld.org` (member) and `admin@tinycld.org` (owner and superuser) |
+| `firstrun` | No user: a server that nobody has set up |
+| Each other name, also `demo` | Refused: the start stops |
+
+- A lane names its own environment `test-<word>`, such as `test-long-lists`. Core does not change. A spec uses it with `test.use({ seedEnv: 'test-long-lists' })` at the top of the file.
+- The seed of a feature returns at once on `firstrun`, because its users are not there. It must not throw on a name that it does not know, because the name can belong to another package. It then makes its normal rows.
+
+```ts
+export default defineSeed(async ctx => {
+    if (ctx.env === 'firstrun') return
+    // the normal rows
+    if (ctx.env === 'test-long-lists') {
+        // the rows that only this environment has
+    }
+})
+```
+
+- **Never run `ferrobase seed` or `ferrobase dev --seed` on the data directory of a server: the passwords of the seed users are public.** Core refuses a database that has users and no seeded account. It cannot refuse a server that has no user yet, or a database that a seed filled before: a new run sets the public passwords again.
+- Await each `ctx.put`. Puts in a `Promise.all` are refused.
+- Do not read a setting or a variable of the process in a seed. It is not in the key of the snapshot, so a server can start with old rows.
+- A write through `ctx.db` is not recorded. A second run does not set it back or delete it.
+- To seed a new directory by hand: `FERROBASE_HTTP_PUBLIC_URL=http://127.0.0.1:7100 ../ferrobase/ferrobase seed --app . --data ../seed-check --env test`. Without the variable, the command stops.
+
+## Seed dates
+
+> **This recipe is for the present `lib/seed/`, and it will change.** Ferrobase builds dates into its seed context: `ctx.clock.day`, `ctx.clock.at('+1d10m')`, `ctx.clock.dayAt(...)`, the setting `seed.utcOffsetMinutes`, and a public module for specs. The PR that raises the pin to that version replaces `lib/seed/` and writes this recipe again.
+>
+> These decisions of the owner stay the same after that change:
+>
+> - Most seeded dates are relative to the anchor, so the seed data stays fresh. Some fixed dates are permitted where they help tests.
+> - The anchor becomes the UTC date of the clock of the seed.
+> - A seeded moment becomes an interval from the midnight of the anchor (`-1d`, `+10m`, `+1d10m`), rounded to the minute. An offset from UTC in minutes is stored with it. The default is 0.
+> - When a demo runs its seed again, the dated rows are written again from the day of that run.
+
+The anchor is one day. The first seed of a database stores it, and each later run keeps it.
+
+**1. The manifest.** `core` must be a peer. Without it, your seed can run before the seed of core, and `seedAnchorOf` throws.
+
+```ts
+peerVersions: { ferrobase: '>=0.0.1 <1', core: '>=1.0.0 <2' },
+```
+
+**2. The data,** in `packages/<name>/lib/seed-data.ts`. The seed, the unit test and the specs read it.
+
+```ts
+import type { SeedDate } from '../../../lib/seed/seed-dates'
+
+interface SeedOrder {
+    title: string
+    due: SeedDate
+    sent: SeedDate
+}
+
+export const ORDERS = {
+    late: {
+        title: 'Blue widgets',
+        due: { days: -10 },
+        sent: { months: -2, day: 5, hour: 12 },
+    },
+    current: {
+        title: 'Red widgets',
+        due: { months: 0, day: 'end' },
+        sent: { days: -1, hour: 12 },
+    },
+} satisfies Record<string, SeedOrder>
+```
+
+| Descriptor | Day |
+|---|---|
+| `{ days: -10 }` | 10 days before the anchor |
+| `{ months: -1, day: 5 }`, `{ months: 0, day: 'end' }` | A day of a month near the anchor. `day` is 1 to 28, or `'end'` |
+| `{ years: -2, month: 8, day: 15 }` | A day of the calendar in another year. 29 February is refused |
+
+`hour` and `minute` are optional in each. Do not mix the forms.
+
+**3. The seed,** `packages/<name>/seed.ts`:
+
+```ts
+import { defineSeed } from '@ferrobase/client/seed'
+import { seedAnchorOf } from '../../lib/seed/seed-anchor'
+import { seedDay, seedInstant } from '../../lib/seed/seed-dates'
+import { ORDERS } from './lib/seed-data'
+
+export default defineSeed(async ctx => {
+    // A server that nobody has set up. It has no anchor.
+    if (ctx.env === 'firstrun') return
+    const anchor = await seedAnchorOf(ctx)
+    for (const [key, { title, due, sent }] of Object.entries(ORDERS)) {
+        await ctx.put('widgets/orders', {
+            id: ctx.id(`order-${key}`),
+            title,
+            due: seedDay(due, anchor),
+            sent_at: seedInstant(sent, anchor),
+        })
+    }
+})
+```
+
+- `seedDay` gives `YYYY-MM-DD`, for a `text` field that holds a day. Use it for each due date, document date and all-day event.
+- `seedInstant` gives milliseconds since 1970 UTC, for a `date` field. Use it only for a moment, such as the time of a message.
+- `hour` is the local hour of the process that seeds. With a later pin it is the UTC hour.
+- Never call `new Date()`, `Date.now()` or `new Date(year, month, day)` in a seed. The first two give the clock of the seed, which is not the local day of today. The third can be an hour wrong, and then on the day before.
+- A row at `{ days: 0, hour: 15 }` can be in the future when the seed runs. If the row must be older than what a spec makes, use `{ days: -1 }` or earlier.
+
+**4. The unit test,** `packages/<name>/lib/seed-data.test.ts`. It tests each relation that the rows need, on each kind of day:
+
+```ts
+import { describe, expect, test } from 'vitest'
+import { type SeedDate, seedDay } from '../../../lib/seed/seed-dates'
+import { ORDERS } from './seed-data'
+
+/** The first, the 15th and the last day of each month of 2027 and 2028, and 29 February 2028. */
+const ANCHORS = [
+    '2028-02-29',
+    ...Array.from({ length: 24 }, (_, months) =>
+        ([1, 15, 'end'] as const).map(day => seedDay({ months, day }, '2027-01-01'))
+    ).flat(),
+]
+
+describe.each(ANCHORS)('the orders at the anchor %s', anchor => {
+    const day = (date: SeedDate) => seedDay(date, anchor)
+
+    test('each order is sent before it is due', () => {
+        for (const { sent, due } of Object.values(ORDERS)) expect(day(sent) < day(due)).toBe(true)
+    })
+
+    test('one order is late, and one is due this month', () => {
+        expect(day(ORDERS.late.due) < anchor).toBe(true)
+        expect(day(ORDERS.current.due) >= anchor).toBe(true)
+        expect(day(ORDERS.current.due).slice(0, 7)).toBe(anchor.slice(0, 7))
+    })
+})
+```
+
+**5. A spec,** `packages/<name>/tests/orders.spec.ts`. This example compiles, but it did not run, because no feature has a screen on `v1` yet:
+
+```ts
+import { seedDay } from '../../../lib/seed/seed-dates'
+import { expect, seedAnchor, test } from '../../../tests/e2e/harness/test'
+import { login } from '../../../tests/e2e/helpers'
+import { ORDERS } from '../lib/seed-data'
+
+test('the late order shows its day', async ({ page, server }) => {
+    await login(page, { startAt: `${server.url}/widgets` })
+    const row = page.getByRole('row', { name: ORDERS.late.title })
+    await expect(row).toContainText(seedDay(ORDERS.late.due, seedAnchor()))
+})
+```
+
+- Call `seedAnchor()` in the test, not at the top of the file. It is the anchor of the server of the worker. For a server of `startSecondServer()`, use `await readSeedAnchor(server)` from `tests/e2e/harness/seed-anchor.ts`.
+- Compare days, not instants.
+
+**When a fixed date is right:** the test is about that date (a leap day, a change of the clocks, a tax year, a file that is parsed), the date is a birthday, or no default view selects or sorts the row by date.
+
+**When a fixed date is wrong:** the row must be "open", "late", "this month" or "recent", or a screen selects or sorts by the date when it opens.
+
+**Rows that a spec makes itself** and reads only through a period that it types can have fixed days in the reserved years: 2019 for the rows, 2018 for ranges that must be empty, 2017 for a close date and its rows. So no row of a seed is older than `{ years: -6, month: 1, day: 1 }`, and no default view reaches those years. A row that a spec reads in a view relative to today is an offset too: `seedDay({ days: -5 }, seedAnchor())`.
+
+**The far run.** Run the specs of your package also with an anchor about three months away:
+
+```sh
+TINYCLD_SEED_ANCHOR=2027-03-01 pnpm run e2e --skip-build <files…>
+```
+
+- A failure shows a date that a seed or a spec fixed, or a screen that compares with the clock.
+- Core seeds no dated row, so this run proves little today. **The first lane with dated rows must run it, and says so in its PR.**
+- When the harness says that the seed has another anchor, remove `.ferrobase/cache/seed` and run again.
+
+**The clocks.** In e2e, the server and the browser have the real time. In a default run, the anchor can be one day before or after their day. In a far run, "late" for the server and "late" for the anchor are different. Do not write a spec that needs both. For the browser, `page.clock` can set the time. For the server, there is no way at this pin.
 
 ## e2e helper
 
-No recipe yet.
+`docs/v1/test-harness.md` has the replacement of each old helper. These exist now, in `tests/e2e/`:
+
+| File | Exports |
+|---|---|
+| `harness/test.ts` | `test`, `expect`, `seedAnchor`, the option `seedEnv`, the fixtures `server` and `startSecondServer` |
+| `harness/seed-anchor.ts` | `readSeedAnchor` |
+| `helpers.ts` | `login(page, { startAt, landed })`, `loginAs(page, email, password, { startAt })`, `signInWith`, `appShell`, `clearSession`, and the `TEST_…` accounts |
+
+- `navigateToPackage` and `clickSidebarItem` arrive with the frame of the shell, and `@tinycld/core/e2e-helpers` with the e2e helpers of core. Until then, a feature imports from `tests/e2e/` by a relative path, and opens its page with `startAt`.
+- Do not make a worker fixture of your own. Ferrobase will supply the Playwright fixture (G26), and the harness then changes in one place.
 
 ## View collection
 
@@ -50,16 +401,246 @@ No recipe yet.
 
 ## Multi-value field
 
-No recipe yet.
+No recipe yet. For a list of files, see "File field".
 
 ## File field
 
-No recipe yet.
+**Old:** a record and its file go in one multipart request. **New:** upload the file, then write its id in a `file` field.
+
+| Old | New |
+|---|---|
+| `uploadFormDataWithProgress`, `uploadRecordWithFile` | `uploadFile` of `useFiles()`, then an insert |
+| `pb.files.getURL(...)` | `await fileUrl(id)` of `useFiles()`, which gives `{ url, expiresAt }` |
+| Code that is not a component | `filesOf(db)` of `@tinycld/core/lib/upload-file` |
+
+```tsx
+import { newId } from '@ferrobase/client'
+import type { Transaction } from '@tanstack/db'
+import { handleMutationErrorsWithForm } from '@tinycld/core/lib/errors'
+import { useMutation } from '@tinycld/core/lib/mutations'
+import { throttleProgress, type UploadFile } from '@tinycld/core/lib/upload-file'
+import { useFiles } from '@tinycld/core/lib/use-files'
+import { useForm, z, zodResolver } from '@tinycld/core/ui/form'
+import { useRef, useState } from 'react'
+
+const photoSchema = z.object({ title: z.string().trim().min(1, 'Enter a title') })
+type PhotoValues = z.infer<typeof photoSchema>
+
+// `photos.insert` of the feature. `image` is its `file` field.
+type InsertPhoto = (row: { id: string; title: string; image: string }) => Transaction
+
+export function useSavePhoto(file: UploadFile, insertPhoto: InsertPhoto, onSaved: () => void) {
+    const { uploadFile } = useFiles()
+    const { control, setError, getValues, handleSubmit } = useForm<PhotoValues>({
+        resolver: zodResolver(photoSchema),
+        defaultValues: { title: '' },
+    })
+    const [sent, setSent] = useState(0)
+    const running = useRef<AbortController | null>(null)
+    // When the save of the record fails, the next try must not upload the file again
+    const uploaded = useRef<{ file: UploadFile; id: string } | null>(null)
+
+    async function idOf(signal: AbortSignal): Promise<string> {
+        if (uploaded.current?.file === file) return uploaded.current.id
+        const onProgress = throttleProgress((bytes, total) => setSent(bytes / Math.max(total, 1)))
+        const { id } = await uploadFile(file, { onProgress, signal })
+        uploaded.current = { file, id }
+        return id
+    }
+
+    const save = useMutation({
+        mutationFn: async ({ title }: PhotoValues) => {
+            running.current = new AbortController()
+            const image = await idOf(running.current.signal)
+            return insertPhoto({ id: newId(), title, image })
+        },
+        onSuccess: () => {
+            // A second record needs an upload of its own
+            uploaded.current = null
+            onSaved()
+        },
+        // The text of a refusal is for the user, and a cancel shows nothing
+        onError: handleMutationErrorsWithForm({ setError, getValues, operation: 'save a photo' }),
+    })
+    const submit = handleSubmit(values => save.mutate(values))
+    const cancel = () => running.current?.abort()
+    return { control, submit, cancel, sent, isBusy: save.isPending }
+}
+```
+
+**The record**
+
+- **Write a correct `read` rule on the record that holds the file.** The server gives an attached file only to a user who can read that record and that field. A rule that is too wide gives the file to too many users. Only its owner can read a file with no record.
+- A file in a `public` field has a URL with no end, for everyone who has it. Use `public` only for a file that all may see.
+- The server deletes a file that no record has after 24 hours.
+- A file cannot be in two records. For a copy of a record, upload the file again.
+- For a list of files, use a collection with a `file` field and a relation to the parent.
+- The server checks `types` and `maxBytes` of the field at the write of the record, with the code `invalid_row`. Check them in the zod schema of the form too, before the upload.
+
+**The upload**
+
+- Start all uploads at once. The app sends 1 at a time on native and 4 on web, and the others wait.
+- On native, `uploadFileFromUri(uri, name, type)` of `lib/upload-file` makes the file from the result of a picker. On web, the picker gives a `File`.
+- On native, the full file is in memory until G20. The limit is 50 MB on Android and 200 MB on iOS, and a larger file gives `too_large`. On web, only the server has a limit: `files.maxUploadMb`, 100 by default.
+- On native, `onProgress` has only its last call until G20.
+- An upload that takes too long ends with `upload_timeout`. On native, the limit is 2 minutes and 32 s for each MB. On web, it is 2 minutes with no progress. When all bytes left the browser, it is 5 minutes and 1 s for each MB.
+- The message of a `FerrobaseError` of `uploadFile` is a text for the user.
+
+**The URL**
+
+```ts
+import { useQuery } from '@tanstack/react-query'
+import type { FileUrl } from '@tinycld/core/lib/upload-file'
+import { useFiles } from '@tinycld/core/lib/use-files'
+
+const MARGIN_MS = 60_000
+
+/** How long a cache may give the URL again, by the clock of the device. A public file has a URL with no end. */
+const lifeOf = (data: FileUrl | undefined, gotAt: number) =>
+    data?.expiresAt == null ? Infinity : Math.max(0, data.expiresAt - gotAt - MARGIN_MS)
+
+/** `url` is null while there is none that works. Call `renew` one time for each `url` that fails to load. */
+export function useFileUrl(id: string) {
+    const { fileUrl } = useFiles()
+    const { data, dataUpdatedAt, refetch, isError } = useQuery({
+        queryKey: ['file-url', id],
+        queryFn: () => fileUrl(id),
+        staleTime: ({ state }) => lifeOf(state.data, state.dataUpdatedAt),
+        refetchInterval: ({ state }) => {
+            const life = lifeOf(state.data, state.dataUpdatedAt)
+            // Never without a pause, also when the clock of the device is ahead
+            return life === Infinity ? false : Math.max(life, MARGIN_MS)
+        },
+    })
+    const expiresAt = data?.expiresAt ?? Infinity
+    // A URL that was old when it came shows only that the clock of the device is ahead: it works
+    const isExpired = expiresAt <= Date.now() && expiresAt > dataUpdatedAt
+    return { url: data && !isExpired ? data.url : null, renew: () => refetch(), isError }
+}
+```
+
+- `useFileUrl` is not in core. The first lane that needs it adds it to core, in place of a copy in each feature.
+- Never put the URL in the log, in a persisted store or in a record. Who has it can read the file.
+- When an image or a download fails, call `renew()` one time for that URL. Without the limit, a broken image asks without end.
+- `expiresAt` is the time of the server, and the calculation uses the clock of the device. With a wrong clock, a URL can fail before its time. `renew()` repairs that.
+
+**What the file storage lane must measure and test**
+
+- The time that the server needs to store a large file. The limit after the last byte supposes 1 MB in a second.
+- A store that takes more than 5 minutes, in each browser.
+- A file of more than 4 GB on web: the progress, a cancel, a loss of the network near the end, and a renewal of the token during the upload.
+- Four long uploads on web hold all the places, so a small upload waits.
+- Give a `file` field for large files no small `maxBytes`.
+- After G20: the same on native.
+
+**Owners of two old sections:** `legacy/core/components/settings/OrgBrandingSection.tsx` is of lane 1g. `legacy/core/components/settings/AvatarSection.tsx` is of lane 1a.
+
+## UI kit
+
+The import texts `@tinycld/core/ui/*` and `@tinycld/core/components/*` are the same as before. Prove the imports of a file with `node scripts/prove-imports.mjs <file>`.
+
+| Old | New |
+|---|---|
+| `Image` of `expo-image` | `Image` of `@tinycld/core/components/Image`: `source` → `url`, `contentFit` → `fit`, `recyclingKey` and `cachePolicy` → `cacheKey`. `transition` and `contentPosition` have no match |
+| `Image` of `react-native` for a file | The same `Image`: `source={{ uri }}` → `url`, `resizeMode` → `fit` |
+| `ui/icon` | `lucide-react-native` |
+| `ui/bottom-drawer` | `Sheet` of `@tinycld/core/ui/sheet` |
+| `useThemePreference()` | It gives `{ preference, resolved, setPreference }`, and works only below `DataProvider`. Before the sign-in, use `useResolvedTheme('system')` |
+| `NavigationThemeProvider` | It needs the prop `resolved` |
+| `FileField`, `RelationRecordPicker`, `use-labelled-records` | Not moved. They wait for G32 |
+
+**Pictures**
+
+- `fit` is only `cover` (the default) or `contain`. The modes `stretch` and `center` of React Native have no match.
+- The box of the picture must have a size, from `className` or `style`.
+- `Image` has no prop for a load or an error. Give `fallback`: it shows when there is no `url`, or when the picture does not load.
+- A `cacheKey` is the name of one content. Use the id of the file, not the id of the person. The component adds the server and the user. The address of a file changes with each signature, and the key stays the same.
+- On the web, the page policy refuses a picture of another origin.
+
+**Motion and gestures**
+
+- `useAnimatedStyle`, `useAnimatedProps`, `useDerivedValue` and `useAnimatedReaction` need a dependency array with each shared value. It is the third argument of `useAnimatedReaction` and the second of the others. Without it, nothing moves on the web. Lint checks it.
+- **Drag and drop on the web waits for G52.** This applies to `SortableList` and to each direct use of `react-native-drax`. In `ferrobase dev`, a route with it shows the error page. In a build, nothing moves during the drag, but a drop still changes the order, so no data is lost. Native works. Do not patch the library, and do not add a workaround.
+- `SortableList` needs `DraxProvider` and `GestureHandlerRootView` above it.
+- A callback of a gesture runs on the UI thread. Do not write `runOnJS(true)`. Call JS with `runOnJS(fn)()`.
+- `useSwipeToDismiss` gives an empty style while it is disabled. Do not read a value from it.
+
+**Other rules**
+
+- An input in a dialog gets the focus with `autoFocus`. Remove `requestAnimationFrame` and timers.
+- Do not add `StatusBar.currentHeight` to a measured position. The Android app is edge-to-edge.
+- The root layout has the one `ToastRenderer`. A second one shows each message two times.
+- `FAB` and the actions of `SwipeableRow` have the role `button`. Change a test that finds them in another way.
+- The text and the icon of a swipe action use `primary-foreground`. Check the contrast with your `backgroundColor`, in light and in dark.
+- Shadows use the tokens of the theme. Remove a shadow with a color of its own.
+- `href` of `EmptyState` has the type `Href` of `one`.
+- On a phone in the browser, the names of the persons who reacted are in a popover, not in a tooltip.
+- On Android, an underline can go away when a screen renders again. Do not make it the only sign of a link.
+
+**Emoji.** Call `normalizeEmoji(text)` before you write an emoji to a table. It gives null for a text that is no emoji. Client code imports `@tinycld/core/lib/emoji/normalize`. A file in `packages/<name>/server/` imports `../../../lib/emoji/normalize`.
+
+**Behavior with no test now.** The owner ports or writes the test:
+
+| Behavior | Owner |
+|---|---|
+| Menu: arrow keys, typeahead, submenus | Base lane, Task 17 |
+| Drawer and sheet: order of Escape and backdrop, side, dismissal | Base lane, Task 17 |
+| Popover: placement again after a change of size or scroll | Base lane, Task 17 |
+| Overlay: inert background and carried contexts | Base lane, Task 17 |
+| `Dialog.ActionButton` and `ServerActionButton` with no connection | Base lane, Task 17 |
+| Toast: place, and a press through it | Base lane, Task 17 |
+| `Image` with `fallback` on the web | Base lane, Task 20 |
+| `ResponsiveToolbar`, emoji picker, reaction chip and names of the reactors | Lane 1e |
+| `PickMenu` | Lane 1d |
+| `PromptDialog`, and the return of the focus after a dialog | Lane 1a |
+| The form inputs of `ui/form` | Lane 1b |
+| `SortableList` on the web | The PR that raises the pin to a commit with G52 |
 
 ## Date and number fields
 
-No recipe yet.
+| Old | New |
+|---|---|
+| `type: 'date', required: true` | `date({ required: true })` |
+| `type: 'number'` | `int()` or `real()` |
+| `new Date().toISOString()` as a value | `Date.now()` |
+| `''` as an empty date | `null` |
+
+- A date is a number: milliseconds since 1970 UTC. For a day with no time, use a `text` field with `YYYY-MM-DD`.
+- An empty optional field is null, not `''` or `0`.
+- For a field that `docs/v1/schema-inventory.md` marks `(check)`, read what writes it, then choose `int` or `real`.
+- `min`, `max` and `pattern` have no replacement in the schema. Put them in the zod schema of the form. `required` refuses null, but takes an empty text. To refuse an empty text, use `ne(row.title, '')` in the rule.
+- `autodate` has no replacement. Declare `created` or `updated` only when a screen or a rule reads it. The id holds the time of creation, but the client makes the id, so it proves nothing.
 
 ## Ids
 
-No recipe yet.
+| Old | New |
+|---|---|
+| `newRecordId()` of `pbtsdb/core` | `newId()` of `@ferrobase/client` |
+
+- An id is a ULID: 26 characters in upper case. The server refuses another text with `invalid_row`, also an old id of 15 characters. An insert with no id is refused.
+- Ids sort by the time of creation, and an id shows that time to each user who sees it.
+
+## Open items
+
+Work that is decided but not done. The PR that closes an item removes it here.
+
+| Item | When, and by whom |
+|---|---|
+| Drag and drop on the web (G52). Check: drag a row in a browser at 1280 and at 390 px | The PR that raises the pin to a commit with G52. See "The version pin" in `docs/v1/workspace.md` |
+| Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
+| One emoji normalizer in place of two copies with the same text: `lib/emoji/` and `packages/core/lib/emoji/` | After G50 |
+| Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
+| `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
+| A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
+| Clean-up of the push registration at a sign-out | Lane 1e |
+| Passkeys, the list of sign-in methods, change of the password | Lane 1a |
+| Help topics for the sign-in and the servers | Base lane, Task 17 |
+| The security checks of the old stack | Before the switch. See "Open before the switch" in `docs/v1/README.md` |
+
+**Note for the `mail` lane: shared mailbox state.** Decided by the owner (2026-12-22):
+
+- A message has one state row for all members of a mailbox. When one member reads, stars, archives or deletes it, this applies to all members. There is no personal mode and no setting for it.
+- Labels, Sent, snooze, mute and the IMAP flags are shared too.
+- A draft is private to its author until it is sent.
+- A group address does not change.
+- Rewrite the help topics and the specs that describe a state for each member.
