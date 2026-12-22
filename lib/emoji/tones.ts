@@ -1,5 +1,7 @@
 // Skin tones, derived rather than stored.
 //
+// In two places with the same text: change both (see `normalize.ts`).
+//
 // Upstream emoji data ships an explicit list of toned variants per emoji —
 // 56KB for 329 emoji. Almost all of it is mechanical: a tone modifier goes
 // directly after the base codepoint. Deriving it instead of shipping it is
