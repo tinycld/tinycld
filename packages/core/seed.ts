@@ -27,16 +27,29 @@ const accounts: SeedUserInput[] = [
     },
 ]
 
-const accountsOf = new Map([
-    ['test', accounts],
-    ['dev', accounts],
+function accountsOf(env: string): SeedUserInput[] {
     // A server that nobody has set up
-    ['firstrun', []],
-])
+    if (env === 'firstrun') return []
+    // A package names an environment of its own `test-<word>`, so core needs no list of them
+    if (env === 'test' || env === 'dev' || env.startsWith('test-')) return accounts
+    // `demo` or `production` must not get accounts with a public password
+    throw new Error(
+        `the seed of core has no environment "${env}": use test, dev, firstrun or test-<word>`
+    )
+}
 
 export default defineSeed(async ctx => {
-    const users = accountsOf.get(ctx.env)
-    // A misspelled name must not start a server with no user
-    if (!users) throw new Error(`the seed of core has no environment "${ctx.env}"`)
+    const users = accountsOf(ctx.env)
+    if (users.length === 0) return
+    // The passwords are public, so a database with users must not get these accounts. One that this seed filled
+    // before has the first account, and it can also hold users that a developer made.
+    if ((await ctx.users.get('user@tinycld.org')) === null) {
+        const others = await ctx.users.list({ seeded: false, limit: 1 })
+        if (others.length > 0) {
+            throw new Error(
+                'the seed of core does not add its test accounts to a database that has users'
+            )
+        }
+    }
     for (const user of users) await ctx.users.create(user)
 })

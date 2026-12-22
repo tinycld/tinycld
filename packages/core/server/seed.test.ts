@@ -1,5 +1,12 @@
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+
+const app = resolve(import.meta.dirname, '../../..')
+const binary = process.env.FERROBASE_BIN ?? resolve(app, '../ferrobase/ferrobase')
 
 const accounts = [
     {
@@ -35,7 +42,7 @@ const signInWithPassword = (server: TestServer, name: string, password: string) 
         body: JSON.stringify({ name, password }),
     })
 
-describe.each(['test', 'dev'])('the environment %s', env => {
+describe.each(['test', 'dev', 'test-x'])('the environment %s', env => {
     let server: TestServer
 
     beforeAll(async () => {
@@ -68,12 +75,71 @@ describe('the environment firstrun', () => {
     })
 
     test.each(accounts)('has no $email', async ({ email }) => {
-        await expect(server.signInAs(email)).rejects.toThrow(/404/)
+        await expect(server.signInAs(email)).rejects.toThrow(/answered 404/)
+    })
+
+    test('has no user but the one that this test makes', async () => {
+        const reader = await server.signIn({ role: 'owner' })
+        const answer = await reader.fetch('/api/auth/admin/users')
+        expect(answer.status).toBe(200)
+        const { users } = await answer.json()
+        expect(users.map((user: { id: string }) => user.id)).toEqual([reader.id])
     })
 })
 
-test('an unknown environment stops the start, and the error names it', async () => {
-    await expect(startCoreServer('no-such-env')).rejects.toThrow(
-        'the seed of core has no environment "no-such-env"'
+test.each([
+    'production',
+    'demo',
+    'testing',
+])('the environment %s stops the start, and the error says which names are permitted', async env => {
+    await expect(startCoreServer(env)).rejects.toThrow(
+        `the seed of core has no environment "${env}": use test, dev, firstrun or test-<word>`
     )
+})
+
+describe('a seed of a database that exists', () => {
+    let data: string
+
+    beforeEach(() => {
+        data = mkdtempSync(join(tmpdir(), 'tinycld-seed-'))
+    })
+
+    afterEach(() => {
+        rmSync(data, { recursive: true, force: true })
+    })
+
+    const ferrobase = (args: string[], input = '') =>
+        spawnSync(binary, [...args, '--app', app, '--data', data], {
+            input,
+            encoding: 'utf8',
+            env: { ...process.env, FERROBASE_HTTP_PUBLIC_URL: 'http://127.0.0.1' },
+        })
+
+    const seed = (env: string) => ferrobase(['seed', '--env', env])
+
+    const createPerson = (email: string) => {
+        const person = ['--email', email, '--role', 'owner', '--password-stdin']
+        const made = ferrobase(['auth', 'create-user', ...person], 'a long password of a person\n')
+        expect(made.status, made.stderr).toBe(0)
+    }
+
+    test('refuses one that has users and no seeded account', () => {
+        // This seed makes the tables and no user
+        const empty = seed('firstrun')
+        expect(empty.status, empty.stderr).toBe(0)
+        createPerson('person@example.test')
+        const refused = seed('dev')
+        expect(refused.status).toBe(1)
+        expect(refused.stderr).toContain(
+            'the seed of core does not add its test accounts to a database that has users'
+        )
+    })
+
+    test('runs again on one that it filled, also after a person added a user', () => {
+        for (const step of ['first', 'again', 'with a person']) {
+            if (step === 'with a person') createPerson('person@example.test')
+            const { status, stderr } = seed('dev')
+            expect(status, `${step}: ${stderr}`).toBe(0)
+        }
+    })
 })
