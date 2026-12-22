@@ -162,6 +162,17 @@ Three repairs were necessary:
 - **On iOS, the swipe from the left edge opened the sidebar in place of going back.** The edge area of the drawer now takes no touch when the stack has a page behind the one on the screen (`use-has-page-behind.ts`).
 - **The system back of Android left the page below an open sidebar drawer.** The drawer is now a layer, so back and Escape close it.
 
+**Icons with `css-select` 7.** `pnpm-workspace.yaml` puts version 7.0.0 below `react-native-svg`. After that change, on 2026-12-22, the same debug binaries ran with a new bundle of `ferrobase dev`. The icons of the sign-in form, the More drawer, the settings and the page of the servers show on both platforms, and the picture on the page of the servers also.
+
+**Back from the page of the servers** (`/a/settings`, More, "Add server", `/a/connect`), on 2026-12-22:
+
+| Way back | iOS | Android |
+|---|---|---|
+| The "Back" control of the page | works, no error on the screen | works, no error on the screen |
+| The system back | the swipe from the left edge does nothing: the page stays | works, no error on the screen |
+
+The swipe needs a stack, and the root of the app is a `Slot`. The swipe works inside the settings, which have a stack.
+
 **Not run:** a real phone, a release binary, a tablet or a phone in landscape, a change of the theme of the device while the app runs, the notice on iOS, and the return of the connection on a device: `ferrobase dev` loads the app again when it starts. The e2e specs test the last one on web.
 
 ## Crypto on a device
