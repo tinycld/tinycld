@@ -97,7 +97,7 @@ This document gives one outcome to each directory of `core/server/`.
 | `ratelimit` | 167 | drive, boards, books | removed | - | Built in part. All routes share one fixed limit, 3,000 requests in 5 minutes for each address: `client/README.md:195`. Left: core's limiter takes a chosen limit for each endpoint. Each such limit, for a key (a link, an email, a user) or for an address, is a counter in `kv`: `client/README.md:244`. A limit for an address also needs the client address in a route, which `RouteContext` does not have (`client/src/server.d.ts:341`): gap G19. The header `X-Forwarded-For` reaches a route unchecked, so a client can write a false address in it |
 | `readonly` | 522 | mail, drive, calendar, boards, books | removed | - | Built. In an operation the writer holds the client writes: `README.md:1240`. For an org of a shard: `README.md:4715` |
 | `realtime` | 4547 | drive, boards, text, calc | removed | - | Planned (2d-3). Rooms, awareness, access, checkpoints and share visitors: `docs/specs/2026-12-17-sync-2d-design.md` sections 11, 12 and 14. Not built at this commit (`docs/specs/2026-12-17-sync-2d-design.md` section 22.3) |
-| `render` | 692 | books, text, calc | ferrobase | - | Server code has no HTML sanitizer. The Rust `mail` package plans `ammonia` for its own use (`docs/specs/2026-12-17-mail-package-design.md` section 10.5). Gap G12. Left: the allow lists, in `text` and `calc` |
+| `render` | 692 | books, text, calc | ferrobase | - | Server code has no HTML sanitizer. The Rust `mailproto` package plans `ammonia` for its own use (`docs/specs/2026-12-17-mail-package-design.md` section 10.5). Gap G12. Left: the allow lists, in `text` and `calc` |
 | `reports` | 27126 | books | ts | reports | The report engine is TinyCld logic. Heavy work is in SQL. Needs G5, G13 and G35 |
 | `rlstest` | 1447 | mail (tests), drive (tests), calendar (tests), contacts (tests), boards (tests), books (tests), text (tests), calc (tests) | removed | - | Built. `startServer` runs the shipped schema and rules, and `signIn` gives a user of each role: `client/README.md:303` |
 | `safehttp` | 166 | - | removed | - | Built. `fetch` refuses private addresses: `README.md:4336`. `redirect: "manual"` stops redirects: `crates/ferrobase-js/src/fetch.rs:183` |
@@ -153,7 +153,7 @@ Two more files are TS in part:
 | Place | Effect for a demo user | In v1 |
 |---|---|---|
 | `mail/server/endpoints_send.go:265` | The message goes to Sent, but not to the provider | The `mail` package |
-| `mail/server/smtp_session.go:390` | The same, for a mail program | The Rust mail package has a planned send gate that can refuse (`docs/specs/2026-12-17-mail-package-design.md:983`). It cannot store the message and skip the send |
+| `mail/server/smtp_session.go:390` | The same, for a mail program | The Rust `mailproto` package has a planned send gate that can refuse (`docs/specs/2026-12-17-mail-package-design.md:983`). It cannot store the message and skip the send |
 | `drive/server/endpoints_share.go:113` and `:176` | The share or the link is made, with no email | The `drive` package |
 | `coreserver/invite.go:217` and `:274`, `coreserver/invite_link.go:133` | No invite email | Ferrobase sends this mail itself, and no app code runs before it. See "For the owner", question 5 |
 | `notify/notify.go:150` | No Expo push | `notify` in `core` |
