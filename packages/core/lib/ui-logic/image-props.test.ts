@@ -13,6 +13,15 @@ test('without a key, a new signature of the address is the same picture', () => 
     expect(first).not.toBe(cacheKeyOf(ada, `${FILE}/thumb/200x200?exp=1&sig=secret`))
 })
 
+test('the query of another server can name the picture, so it stays in the key', () => {
+    const others = ['https://pictures.example.org/show', `${SERVER}.example.org/show`]
+    for (const address of others) {
+        expect(cacheKeyOf(ada, `${address}?id=1`)).not.toBe(cacheKeyOf(ada, `${address}?id=2`))
+    }
+    const nobody = { server: null, userId: undefined }
+    expect(cacheKeyOf(nobody, `${FILE}?id=1`)).not.toBe(cacheKeyOf(nobody, `${FILE}?id=2`))
+})
+
 test('a fixed key names another picture for another server and for another user', () => {
     const keys = [
         ada,
