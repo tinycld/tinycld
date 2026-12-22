@@ -1,5 +1,7 @@
 packages: ["packages/*"]
 nodeLinker: hoisted
+# Without this, `pnpm run` installs by itself after a manifest changed, and changes node_modules under whoever reads it.
+verifyDepsBeforeRun: error
 overrides:
     # The version that the example app of Ferrobase pins.
     rolldown: 1.3.3

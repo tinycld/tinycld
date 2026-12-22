@@ -52,6 +52,69 @@ test('ignores a bare name that does not select a package', () => {
     assert.deepEqual(rules(`usePackageField({ type: 'fruit' })`), [])
 })
 
+const two = [
+    { name: 'fruit', collections: ['apples'] },
+    { name: 'veg', collections: [] },
+]
+const both = (text, path = 'app/x.ts') =>
+    findReferences({ files: [{ path, text }], packages: two }).map(r => r.rule)
+
+test('looks past a comparison or a case for the code that selects a package', () => {
+    assert.deepEqual(rules(`packages.find(p => p.name === 'fruit')`), ['package'])
+    assert.deepEqual(rules(`usePackages().some(({ name }) => name === 'fruit')`), ['package'])
+    assert.deepEqual(rules(`packages.map(p => { switch (p.name) { case 'fruit': return 1 } })`), [
+        'package',
+    ])
+})
+
+test('finds two or more package names in one group', () => {
+    const found = ['package', 'package']
+    assert.deepEqual(both(`const ORDER = ['fruit', 'veg']`), found)
+    assert.deepEqual(both(`const ICONS = { fruit: Apple, veg: Leaf }`), found)
+    assert.deepEqual(both(`const ICONS = { 'fruit': Apple, 'veg': Leaf }`), found)
+    assert.deepEqual(both(`const ORDER = new Map([['fruit', 1], ['veg', 2]])`), found)
+    assert.deepEqual(both(`const ORDER = new Set(['fruit', 'veg'])`), found)
+})
+
+test('finds a path with a package name as a segment', () => {
+    assert.deepEqual(rules(`const to = 'a/fruit'`), ['route'])
+    assert.deepEqual(rules(`const to = '/a/' + 'fruit'`), ['route'])
+    assert.deepEqual(rules(`const to = origin + '/p/' + 'fruit'`), ['route'])
+    assert.deepEqual(rules(`const to = \`\${base}/fruit/x\``), ['route'])
+    assert.deepEqual(rules(`import x from '../../fruit/lib/x'`), ['import'])
+})
+
+test('finds a name that a call of a registry gets', () => {
+    assert.deepEqual(rules(`installed.has('fruit')`), ['package'])
+    assert.deepEqual(rules(`useRegistry('fruit')`), ['package'])
+    assert.deepEqual(rules(`packageRegistry.includes('fruit')`), ['package'])
+})
+
+// The known gaps: nothing near the name says that it is a package
+test('cannot tell a bare name from a common word', () => {
+    assert.deepEqual(rules(`const ok = p.name === 'fruit'`), [])
+    assert.deepEqual(rules(`const ok = name === 'fruit'`), [])
+    assert.deepEqual(rules(`switch (name) { case 'fruit': break }`), [])
+    assert.deepEqual(rules(`new Map([['fruit', 1]])`), [])
+})
+
+test('keeps the common uses of a word that is a package name', () => {
+    assert.deepEqual(both(`const a = { type: 'fruit' }`), [])
+    assert.deepEqual(both(`useThemeColor('fruit')`), [])
+    assert.deepEqual(both(`const type = 'fruit/plain'`), [])
+    assert.deepEqual(both(`const ok = node.type.name === 'fruit'`), [])
+    assert.deepEqual(both(`const a = <View className="fruit:center" />`, 'app/x.tsx'), [])
+    assert.deepEqual(both(`const id = 'fruit:getting-started'`), [])
+    assert.deepEqual(both(`const a = { fruit: 1, other: 2 }`), [])
+    assert.deepEqual(both(`const a = { fruit, veg }`), [])
+    assert.deepEqual(both(`const a = ['fruit', 'fruit']`), [])
+})
+
+test('finds a list of scopes', () => {
+    assert.deepEqual(rules(`const scope = 'fruit:write'`), ['package'])
+    assert.deepEqual(rules(`const scope = 'fruit:read fruit:write'`), ['package'])
+})
+
 test('finds a collection in other forms', () => {
     assert.deepEqual(rules(`const rule = 'fruit/apples.owner'`), ['collection'])
     assert.deepEqual(rules(`const a = \`fruit/apples:\${id}\``), ['collection'])

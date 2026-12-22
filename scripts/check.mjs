@@ -16,10 +16,14 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { featureNames } from './core-isolation.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const FERROBASE_DIR = resolve(APP_DIR, '../ferrobase')
 const FERROBASE = join(FERROBASE_DIR, 'ferrobase')
+const STALE_LOCKFILE = /ERR_PNPM_\w*(OUTDATED_LOCKFILE|LOCKFILE_CONFIG_MISMATCH|NO_IMPORTER)/
+const UPDATE_LOCKFILE =
+    'To update pnpm-lock.core.yaml: with no feature clone in packages/, run `pnpm install`, copy pnpm-lock.yaml to pnpm-lock.core.yaml, and commit it.'
 
 // pnpm can hand the `--` of `pnpm run check -- --package x` to the script
 const args = process.argv.slice(2).filter(arg => arg !== '--')
@@ -38,9 +42,13 @@ function run(command, commandArgs, { cwd = APP_DIR, env = {} } = {}) {
         encoding: 'utf8',
         maxBuffer: 256 * 1024 * 1024,
     })
-    if (result.status === 0) return { status: 'ok' }
-    const output = [result.stdout, result.stderr, result.error?.message].filter(Boolean).join('\n')
-    return { status: 'failed', output }
+    const signal = result.signal ? `stopped by signal ${result.signal}` : undefined
+    const output = [result.stdout, result.stderr, result.error?.message, signal]
+        .filter(Boolean)
+        .join('\n')
+    if (result.status !== 0) return { status: 'failed', output }
+    // A warning goes to stderr, and a passing step must not hide it
+    return { status: 'ok', output: result.stderr.trim() ? output : undefined }
 }
 
 const skipped = reason => ({ status: 'skipped', reason })
@@ -87,7 +95,7 @@ function lockfile() {
             mkdirSync(join(app, 'packages', name), { recursive: true })
             copyFileSync(join(APP_DIR, manifest), join(app, manifest))
         }
-        return run(
+        const result = run(
             'pnpm',
             [
                 // The release age of a version needs registry data. Nothing is installed here.
@@ -100,28 +108,58 @@ function lockfile() {
             ],
             { cwd: app }
         )
+        // pnpm names its own pnpm-lock.yaml and its own commands, which do not update the committed file
+        if (result.status === 'failed' && STALE_LOCKFILE.test(result.output)) {
+            result.output += `\n${UPDATE_LOCKFILE}`
+        }
+        return result
     } finally {
         rmSync(scratch, { recursive: true, force: true })
     }
 }
+
+function isolation() {
+    if (featureNames().length === 0) return skipped('no feature package in packages/')
+    return run(process.execPath, ['scripts/core-isolation.mjs'])
+}
+
+function biome() {
+    // A package of only Markdown or SQL has no file for Biome. With no `--package`, no file means a broken config.
+    const unmatched = only === undefined ? [] : ['--no-errors-on-unmatched']
+    return bin('biome', ['check', '--error-on-warnings', ...unmatched, ...scope])
+}
+
+// The progress lines of the build are not warnings
+const build = () =>
+    run(FERROBASE, ['build', '--out', '../build', '--app', '.'], {
+        env: { RUST_LOG: process.env.RUST_LOG ?? 'warn' },
+    })
 
 const steps = [
     ['ferrobase types', () => ferrobase('types')],
     ['ferrobase package check', () => ferrobase('package', 'check')],
     ['ferrobase migrate check', () => ferrobase('migrate', 'check')],
     ['tsc --noEmit', () => bin('tsc', ['--noEmit'])],
-    // A package of only Markdown or SQL has no file for Biome
-    ['biome check', () => bin('biome', ['check', '--no-errors-on-unmatched', ...scope])],
+    ['biome check', biome],
     ['node --test', () => run(process.execPath, ['--test', 'scripts/**/*.test.mjs'])],
     ['vitest run', () => bin('vitest', ['run', ...scope], { env: { FERROBASE_BIN: FERROBASE } })],
-    ['ferrobase build', () => ferrobase('build', '--out', '../build')],
+    ['ferrobase build', build],
     ['playwright test --list', listSpecs],
-    ['core isolation', () => run(process.execPath, ['scripts/core-isolation.mjs'])],
+    ['core isolation', isolation],
     ['lockfile', lockfile],
 ]
 
+// A step that throws is a failed step, and the other steps still run
+function outcome(step) {
+    try {
+        return step()
+    } catch (error) {
+        return { status: 'failed', output: error.message }
+    }
+}
+
 for (const [name, step] of steps) {
-    const { status, reason, output } = step()
+    const { status, reason, output } = outcome(step)
     console.log(`${status.padEnd(8)}${name}${reason ? `: ${reason}` : ''}`)
     if (output) console.log(output.trimEnd())
     if (status === 'failed') process.exitCode = 1
