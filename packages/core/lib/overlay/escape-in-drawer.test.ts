@@ -10,6 +10,7 @@ import type { PopoverPresentation } from '@tinycld/core/ui/popover'
 import { Sheet } from '@tinycld/core/ui/sheet'
 import { type ReactNode, useState } from 'react'
 import { BackHandler, Platform, Text } from 'react-native'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from '../../../../tests/element'
 
@@ -20,9 +21,9 @@ import { h } from '../../../../tests/element'
  */
 function Shell({ children }: { children: ReactNode }) {
     return h(
-        OverlayProvider,
+        GestureHandlerRootView,
         null,
-        h(PortalHost, null, h(OverlayHost, { name: 'sheet' }), children)
+        h(OverlayProvider, null, h(PortalHost, null, h(OverlayHost, { name: 'sheet' }), children))
     )
 }
 

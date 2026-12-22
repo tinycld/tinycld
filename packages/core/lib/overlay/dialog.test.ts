@@ -6,11 +6,13 @@ import { Dialog } from '@tinycld/core/ui/dialog'
 import { OverlayProvider } from '@tinycld/core/ui/overlay'
 import type { ReactElement } from 'react'
 import { Platform, Text } from 'react-native'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from '../../../../tests/element'
 
-// Every surface renders through the overlay host, which the app mounts once.
-const render = (ui: ReactElement) => renderBare(h(OverlayProvider, null, ui))
+// Every surface renders through the overlay host, which the app mounts once, below the root of the gestures.
+const render = (ui: ReactElement) =>
+    renderBare(h(GestureHandlerRootView, null, h(OverlayProvider, null, ui)))
 
 const CLOSE_SELECTOR = '[role="dialog"] [aria-label="Close"]'
 function closeButton(container: HTMLElement): Element {

@@ -1,0 +1,233 @@
+import { __resetCoreConfigForTests, configureCore } from '@tinycld/core/lib/core-config'
+import { captureException, logDefect } from '@tinycld/core/lib/errors'
+import { log } from '@tinycld/core/lib/logger'
+import {
+    captureMessageToSentry,
+    endReports,
+    MAX_KEPT_RECORDS,
+    startReports,
+} from '@tinycld/core/lib/sentry'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+// The real library, with a network that keeps what goes out
+const DSN = 'https://public@reports.test/7'
+
+interface SentEvent {
+    level: string
+    message?: string
+    timestamp: number
+    environment: string
+    tags: Record<string, string>
+    extra: Record<string, unknown>
+    exception?: { values: { type: string; value: string; stacktrace?: { frames: object[] } }[] }
+    breadcrumbs?: { category: string; message: string; level: string; data?: object }[]
+}
+
+const isEvent = (item: object): item is SentEvent => 'event_id' in item && 'environment' in item
+
+let sent: { url: string; body: string }[] = []
+
+/** The events in the envelopes: each line of an envelope is one JSON value. */
+const events = (): SentEvent[] =>
+    sent.flatMap(({ body }) =>
+        body
+            .split('\n')
+            .filter(line => line !== '')
+            .map((line): object => JSON.parse(line))
+            .filter(isEvent)
+    )
+
+const start = (environment = 'production') => startReports({ sentryDsn: DSN, environment })
+const eventsAfter = (count: number) =>
+    vi.waitFor(() => {
+        expect(events()).toHaveLength(count)
+        return events()
+    })
+
+let consoleError: ReturnType<typeof vi.spyOn>
+
+beforeEach(() => {
+    vi.stubGlobal('__DEV__', false)
+    sent = []
+    consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', async (url: string, { body }: { body: string | Uint8Array }) => {
+        const text = typeof body === 'string' ? body : new TextDecoder().decode(body)
+        sent.push({ url, body: text })
+        return new Response('{}')
+    })
+})
+
+afterEach(async () => {
+    await endReports()
+    __resetCoreConfigForTests()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+})
+
+describe('the records before the answer of the server', () => {
+    test('go out after it, with their own time', async () => {
+        vi.useFakeTimers({ now: Date.UTC(2027, 0, 2), toFake: ['Date'] })
+        log.info('gizmos.compose', 'draft saved', { draftId: 'd1' })
+        log.error('gizmos.send', new TypeError('boom'), { messageId: 'm1' })
+        vi.setSystemTime(Date.UTC(2027, 0, 3))
+        expect(sent).toEqual([])
+
+        await start('staging')
+        const [event] = await eventsAfter(1)
+        expect(sent[0]?.url).toContain('https://reports.test/api/7/envelope/')
+        expect(event).toMatchObject({
+            level: 'error',
+            environment: 'staging',
+            timestamp: Date.UTC(2027, 0, 2) / 1000,
+            tags: { context: 'gizmos.send' },
+            extra: { messageId: 'm1' },
+        })
+        expect(event?.exception?.values[0]).toMatchObject({ type: 'TypeError', value: 'boom' })
+        expect(event?.exception?.values[0]?.stacktrace?.frames.length).toBeGreaterThan(0)
+        expect(event?.breadcrumbs).toMatchObject([
+            { category: 'gizmos.compose', message: 'draft saved', data: { draftId: 'd1' } },
+        ])
+    })
+
+    test('are at most 100, and the oldest go', async () => {
+        for (let n = 0; n <= MAX_KEPT_RECORDS; n++) log.info('gizmos.count', `number ${n}`)
+        log.error('gizmos.end', new Error('end'))
+        await start()
+        const [event] = await eventsAfter(1)
+        const texts = event?.breadcrumbs?.map(({ message }) => message)
+        expect(MAX_KEPT_RECORDS).toBe(100)
+        expect(texts).toHaveLength(99)
+        expect(texts?.[0]).toBe('number 2')
+    })
+
+    test('are lost when the server wants no reports', async () => {
+        log.error('gizmos.send', new Error('before'))
+        await startReports({ sentryDsn: null, environment: 'production' })
+        log.error('gizmos.send', new Error('after'))
+        // Only a test can start again. It shows that nothing was kept.
+        await start()
+        log.error('gizmos.send', new Error('later'))
+        const [event] = await eventsAfter(1)
+        expect(event?.exception?.values[0]?.value).toBe('later')
+    })
+
+    test('stay when the platform cannot load the library', async () => {
+        log.error('gizmos.send', new Error('boom'))
+        await startReports({ sentryDsn: DSN, environment: 'production' }, async () => null)
+        expect(sent).toEqual([])
+        expect(consoleError).toHaveBeenCalledTimes(1)
+        await start()
+        await eventsAfter(1)
+    })
+
+    test('do not go to the server that the user changes to', async () => {
+        log.error('gizmos.send', new Error('of the first server'))
+        await endReports()
+        await start()
+        log.error('gizmos.send', new Error('of the second server'))
+        const [event] = await eventsAfter(1)
+        expect(event?.exception?.values[0]?.value).toBe('of the second server')
+    })
+})
+
+describe('the log', () => {
+    test('below the level a call is only a breadcrumb', async () => {
+        await start()
+        log.debug('gizmos.compose', 'one')
+        log.info('gizmos.compose', 'two')
+        log.warn('gizmos.imap', 'three', { attempt: 2 })
+        const [event] = await eventsAfter(1)
+        expect(event).toMatchObject({
+            level: 'warning',
+            message: 'three',
+            tags: { context: 'gizmos.imap' },
+            extra: { attempt: 2 },
+        })
+        expect(event?.breadcrumbs?.map(({ message, level }) => [message, level])).toEqual([
+            ['one', 'debug'],
+            ['two', 'info'],
+        ])
+    })
+
+    test('the config can lower the level', async () => {
+        configureCore({ brandName: 'Test', logLevel: 'debug' })
+        await start()
+        log.debug('gizmos.compose', 'one')
+        const [event] = await eventsAfter(1)
+        expect(event).toMatchObject({ level: 'debug', message: 'one' })
+    })
+
+    test('each event is a breadcrumb of the next one, one time', async () => {
+        await start()
+        log.warn('gizmos.imap', 'first')
+        log.error('gizmos.send', new Error('second'))
+        log.error('gizmos.send', new Error('third'))
+        const third = (await eventsAfter(3)).at(-1)
+        expect(third?.breadcrumbs?.map(({ category, message }) => [category, message])).toEqual([
+            ['gizmos.imap', 'first'],
+            ['gizmos.send', 'second'],
+        ])
+    })
+
+    test('a message can be an event below the level', async () => {
+        await start()
+        captureMessageToSentry('gizmos.window', 'info', 'a second window', { count: 2 })
+        const [event] = await eventsAfter(1)
+        expect(event).toMatchObject({ level: 'info', message: 'a second window' })
+    })
+
+    test('the helpers of lib/errors use it', async () => {
+        await start()
+        captureException('gizmos.send', new Error('one'))
+        logDefect('save a gizmo', new Error('two'))
+        const tags = (await eventsAfter(2)).map(({ tags: { context } }) => context)
+        expect(tags).toEqual(['gizmos.send', 'mutation.error'])
+    })
+
+    test('no secret and no private value leaves the app', async () => {
+        await start()
+        log.info('gizmos.link', 'opened https://x.test/a/setup#token=secret-1', {
+            file: '/api/files/1?exp=1&sig=secret-2',
+            headers: { Cookie: '__Host-fb_refresh=secret-3' },
+        })
+        const error = new Error('refused: Authorization: Bearer secret-4')
+        log.error('gizmos.send', error, { url: '/f?token=secret-5', email: 'secret-6@x.test' })
+        await eventsAfter(1)
+        const text = sent.map(({ body }) => body).join('\n')
+        expect(text).toContain('https://x.test/a/setup')
+        expect(text).not.toContain('secret-')
+    })
+
+    test('a release writes an error to the console only while nothing sends it', async () => {
+        const lines = (['debug', 'info', 'warn'] as const).map(level =>
+            vi.spyOn(console, level).mockImplementation(() => {})
+        )
+        const failure = new Error('boom')
+        log.debug('gizmos.a', 'a')
+        log.info('gizmos.b', 'b')
+        log.warn('gizmos.c', 'c')
+        log.error('gizmos.send', failure)
+        expect(consoleError.mock.calls).toEqual([['[gizmos.send]', failure]])
+        await start()
+        log.error('gizmos.send', failure)
+        expect(consoleError).toHaveBeenCalledTimes(1)
+        for (const line of lines) expect(line).not.toHaveBeenCalled()
+    })
+
+    test('a development build writes each line to the console', () => {
+        vi.stubGlobal('__DEV__', true)
+        const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+        log.info('gizmos.b', 'b', { id: '1' })
+        expect(info.mock.calls).toEqual([['[gizmos.b]', 'b', { id: '1' }]])
+    })
+
+    test('a DSN that is none sends nothing, and the console says so', async () => {
+        await startReports({ sentryDsn: 'not-a-dsn', environment: 'production' })
+        const lines = consoleError.mock.calls.map(call => call.map(String).join(' '))
+        expect(lines.join('\n')).toContain('[core.reports] Error: The DSN is not valid')
+        log.error('gizmos.send', new Error('boom'))
+        expect(consoleError.mock.lastCall?.[0]).toBe('[gizmos.send]')
+        expect(sent).toEqual([])
+    })
+})

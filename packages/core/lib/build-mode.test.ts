@@ -12,21 +12,21 @@ describe('build-mode', () => {
 
     it('returns "production" when config.reviewMode is false', async () => {
         const config = await import('./core-config')
-        config.configureCore({ brandName: 'Test', serverShortcuts: {}, reviewMode: false })
+        config.configureCore({ brandName: 'Test', reviewMode: false })
         const { getBuildMode } = await import('./build-mode')
         expect(getBuildMode()).toBe('production')
     })
 
     it('returns "review" when config.reviewMode is true', async () => {
         const config = await import('./core-config')
-        config.configureCore({ brandName: 'Test', serverShortcuts: {}, reviewMode: true })
+        config.configureCore({ brandName: 'Test', reviewMode: true })
         const { getBuildMode } = await import('./build-mode')
         expect(getBuildMode()).toBe('review')
     })
 
     it('isReviewBuild reflects the same logic', async () => {
         const config = await import('./core-config')
-        config.configureCore({ brandName: 'Test', serverShortcuts: {}, reviewMode: true })
+        config.configureCore({ brandName: 'Test', reviewMode: true })
         const { isReviewBuild } = await import('./build-mode')
         expect(isReviewBuild()).toBe(true)
     })

@@ -1,0 +1,192 @@
+import { describe, expect, it } from 'vitest'
+import { PII_KEY_PATTERN, scrub, scrubEvent } from './sentry-scrub'
+
+describe('scrub', () => {
+    it('removes top-level PII keys', () => {
+        const input = { email: 'a@b.com', status: 500 }
+        expect(scrub(input)).toEqual({ email: '[Filtered]', status: 500 })
+    })
+
+    it('removes nested PII keys', () => {
+        const input = { user: { email: 'a@b.com', id: '1' } }
+        expect(scrub(input)).toEqual({ user: { email: '[Filtered]', id: '1' } })
+    })
+
+    it('scrubs arrays element-wise', () => {
+        const input = { contacts: [{ name: 'x', id: '1' }] }
+        expect(scrub(input)).toEqual({ contacts: [{ name: '[Filtered]', id: '1' }] })
+    })
+
+    it('scrubs body, subject, filename, phone, address, content, title', () => {
+        const input = {
+            body: 'x',
+            subject: 'x',
+            filename: 'x',
+            phone: 'x',
+            address: 'x',
+            content: 'x',
+            title: 'x',
+            ok: 'keep',
+        }
+        const out = scrub(input) as Record<string, unknown>
+        expect(out.ok).toBe('keep')
+        for (const k of ['body', 'subject', 'filename', 'phone', 'address', 'content', 'title']) {
+            expect(out[k]).toBe('[Filtered]')
+        }
+    })
+
+    it('handles null, undefined, primitives, cycles', () => {
+        expect(scrub(null)).toBe(null)
+        expect(scrub(undefined)).toBe(undefined)
+        expect(scrub(42)).toBe(42)
+        const a: Record<string, unknown> = {}
+        a.self = a
+        const out = scrub(a) as Record<string, unknown>
+        expect(out.self).toBe('[Circular]')
+    })
+
+    it('PII_KEY_PATTERN is case-insensitive', () => {
+        expect(PII_KEY_PATTERN.test('Email')).toBe(true)
+        expect(PII_KEY_PATTERN.test('USER_EMAIL')).toBe(true)
+        expect(PII_KEY_PATTERN.test('orgId')).toBe(false)
+    })
+
+    it('scrubs credential keys', () => {
+        const input = {
+            token: 'abc',
+            password: 'p',
+            secret: 's',
+            authorization: 'Bearer x',
+            apiKey: 'k',
+            api_key: 'k2',
+            s3_key: 'k3',
+            ok: 'keep',
+        }
+        const out = scrub(input) as Record<string, unknown>
+        expect(out.ok).toBe('keep')
+        for (const k of [
+            'token',
+            'password',
+            'secret',
+            'authorization',
+            'apiKey',
+            'api_key',
+            's3_key',
+        ]) {
+            expect(out[k]).toBe('[Filtered]')
+        }
+    })
+
+    it('does not over-scrub benign identifier keys', () => {
+        const input = { orgId: '1', monkey: 'ook', keyboard: 'qwerty', id: 'x' }
+        expect(scrub(input)).toEqual(input)
+    })
+
+    it('redacts the token in a [share-session, token] queryKey array', () => {
+        expect(scrub(['share-session', 'super-secret-token'])).toEqual([
+            'share-session',
+            '[Filtered]',
+        ])
+    })
+
+    it('redacts credential query params in URL string values', () => {
+        const input = { url: 'https://api.example.com/x?token=abc123&keep=1' }
+        const out = scrub(input) as Record<string, unknown>
+        expect(out.url).toBe('https://api.example.com/x?token=[Filtered]&keep=1')
+    })
+
+    it('redacts a bare ?token= URL passed as a top-level string', () => {
+        expect(scrub('/api/session?token=deadbeef')).toBe('/api/session?token=[Filtered]')
+    })
+
+    it('takes the fragment with the token out of the address of a link', () => {
+        const event = { request: { url: 'https://x.test/a/accept-invite#token=abc' } }
+        expect(scrub(event).request.url).toBe('https://x.test/a/accept-invite')
+        const page = 'https://x.test/a/reset-password'
+        expect(scrub(`${page}#next=1&token=abc&more=2`)).toBe(page)
+        // The link of the native app, and a link inside a text
+        const link = 'tinycld://a/setup?server=https%3A%2F%2Fx.test'
+        expect(scrub(`opened ${link}#token=a.b-c_d, then "${page}#token=x"`)).toBe(
+            `opened ${link}, then "${page}"`
+        )
+        expect(scrub('/login?next=%2Fa%2Fsetup%23token%3Dabc&keep=1')).toBe(
+            '/login?next=%2Fa%2Fsetup&keep=1'
+        )
+        expect(scrub(`${page}#section-token`)).toBe(`${page}#section-token`)
+    })
+
+    it('removes the session cookie from a header and from a text', () => {
+        expect(scrub({ headers: { Cookie: '__Host-fb_refresh=abc' } })).toEqual({
+            headers: { Cookie: '[Filtered]' },
+        })
+        expect(scrub({ cookies: { '__Host-fb_refresh': 'abc' } })).toEqual({
+            cookies: '[Filtered]',
+        })
+        expect(scrub('sent a=1; __Host-fb_refresh=abc.def; b=2')).toBe(
+            'sent a=1; __Host-fb_refresh=[Filtered]; b=2'
+        )
+    })
+
+    it('removes the Authorization header in each form', () => {
+        expect(scrub({ headers: { Authorization: 'Bearer abc' } })).toEqual({
+            headers: { Authorization: '[Filtered]' },
+        })
+        expect(scrub([['Authorization', 'Bearer abc']])).toEqual([['Authorization', '[Filtered]']])
+        expect(scrub('refused: Authorization: Bearer abc.DEF-1_2~3/4+5==, again')).toBe(
+            'refused: Authorization: Bearer [Filtered], again'
+        )
+    })
+
+    it('removes the signature of a file address', () => {
+        const file = 'https://x.test/api/files/01J/thumb/200?exp=1790000000000&sig='
+        expect(scrub(`${file}aBc-_9`)).toBe(`${file}[Filtered]`)
+        // The server can answer with an address of the bucket
+        const bucket = 'https://s3.test/files/abc?X-Amz-Expires=300'
+        expect(
+            scrub(`${bucket}&X-Amz-Credential=AK%2F1&X-Amz-Security-Token=t&X-Amz-Signature=ff`)
+        ).toBe(
+            `${bucket}&X-Amz-Credential=[Filtered]&X-Amz-Security-Token=[Filtered]&X-Amz-Signature=[Filtered]`
+        )
+    })
+})
+
+describe('scrubEvent', () => {
+    const frame = { filename: 'https://x.test/assets/index-1.js', function: 'send', lineno: 1 }
+
+    it('keeps what the reports group on: the stack, the library and the browser', () => {
+        const event = {
+            exception: { values: [{ type: 'TypeError', stacktrace: { frames: [frame] } }] },
+            sdk: { name: 'sentry.javascript.react-native', version: '8.34.0' },
+            contexts: { browser: { name: 'Firefox', version: '150' } },
+            tags: { context: 'gizmos.send' },
+        }
+        expect(scrubEvent(event)).toEqual(event)
+    })
+
+    it('still takes a secret out of the text of the error', () => {
+        const value = 'no answer from https://x.test/f?token=abc'
+        const event = { exception: { values: [{ type: 'Error', value }] } }
+        expect(scrubEvent(event).exception.values[0].value).toBe(
+            'no answer from https://x.test/f?token=[Filtered]'
+        )
+    })
+
+    it('removes private values from the rest', () => {
+        const event = {
+            message: 'opened /a/setup#token=abc',
+            request: { url: '/a/setup#token=abc', headers: { Authorization: 'Bearer abc' } },
+            extra: { email: 'a@b.com', messageId: 'm1' },
+            breadcrumbs: [{ category: 'fetch', data: { url: '/f?sig=abc', subject: 'Private' } }],
+            contexts: { device: { name: 'Phone of Ada', model: 'iPhone' } },
+        }
+        expect(scrubEvent(event)).toEqual({
+            message: 'opened /a/setup',
+            request: { url: '/a/setup', headers: { Authorization: '[Filtered]' } },
+            extra: { email: '[Filtered]', messageId: 'm1' },
+            breadcrumbs: [
+                { category: 'fetch', data: { url: '/f?sig=[Filtered]', subject: '[Filtered]' } },
+            ],
+            contexts: { device: { name: '[Filtered]', model: 'iPhone' } },
+        })
+    })
+})

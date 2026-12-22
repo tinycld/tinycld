@@ -257,7 +257,8 @@
                 "**/core/lib/server-fetch.ts",
                 "**/core/lib/server-address.ts",
                 "**/core/lib/progress-fetch.ts",
-                "**/core/lib/progress-fetch.native.ts"
+                "**/core/lib/progress-fetch.native.ts",
+                "**/core/lib/public-config.ts"
             ],
             "linter": {
                 "rules": {
@@ -282,8 +283,7 @@
                 "**/core/lib/sentry.ts",
                 "**/core/lib/logger.ts",
                 "**/core/lib/debug-trace.ts",
-                "**/core/lib/editor/webview-bundler/build.ts",
-                "**/core/components/AppErrorBoundary.tsx"
+                "**/core/lib/editor/webview-bundler/build.ts"
             ],
             "linter": {
                 "rules": {

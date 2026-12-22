@@ -7,6 +7,16 @@ export default defineManifest({
     peerVersions: { ferrobase: '>=0.0.1 <1' },
     server: 'server/index.ts',
     config: {
+        sentryDsn: {
+            type: 'string',
+            description:
+                'The Sentry DSN for the errors of the app. Each visitor can read it. Also add its origin to connect-src in http.csp. Default: no reports',
+        },
+        environment: {
+            type: 'string',
+            default: 'production',
+            description: 'The environment that the error reports of the app name',
+        },
         seedAnchor: {
             type: 'string',
             description:

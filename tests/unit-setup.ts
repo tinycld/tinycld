@@ -1,7 +1,8 @@
 import { vi } from 'vitest'
 
-// The build sets it, and the UI libraries read it when they load
-vi.stubGlobal('__DEV__', false)
+// The build sets it, and the UI libraries read it when they load. As in a development build, the log writes each line to
+// the console, where a test reads it. Not a stub, because `vi.unstubAllGlobals` of a test would remove it.
+Object.assign(globalThis, { __DEV__: true })
 
 // A document of a test has no size, and the app would show the parts for a phone
 if (typeof document !== 'undefined') {

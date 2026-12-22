@@ -17,6 +17,10 @@ export default defineManifest({
 `
 
 export interface ScratchApp {
+    /** The root of the copy, for `startServer`. */
+    dir: string
+    /** The server binary, for `startServer`. */
+    binary: string
     /** Runs a command of the server binary on the app. It throws with the output when the command fails. */
     run: (command: string[], env?: Record<string, string>) => string
     /** Seeds a new data directory with the environment `test`, and gives the log. */
@@ -58,5 +62,6 @@ export function makeScratchApp(files: Record<string, string>): ScratchApp {
         return run(['seed', '--env', 'test', '--data', data], env)
     }
 
-    return { run, seed, remove: () => rmSync(scratch, { recursive: true, force: true }) }
+    const remove = () => rmSync(scratch, { recursive: true, force: true })
+    return { dir: app, binary, run, seed, remove }
 }

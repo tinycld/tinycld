@@ -236,7 +236,7 @@ test('a server that never answers is given up', async () => {
 test('the public config needs no session, and a page of another origin cannot read it', async () => {
     const answer = await first.fetch('/api/core/public-config')
     expect(answer.headers.get('access-control-allow-origin')).toBeNull()
-    expect(await answer.json()).toEqual({ product: 'tinycld' })
+    expect(await answer.json()).toMatchObject({ product: 'tinycld' })
 })
 
 test('the current session follows the active server, and each server keeps its user', async () => {
