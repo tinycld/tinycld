@@ -1,10 +1,10 @@
 {
     "$schema": "https://biomejs.dev/schemas/2.5.1/schema.json",
-    "root": false,
+    "root": true,
     "vcs": {
         "enabled": true,
         "clientKind": "git",
-        "useIgnoreFile": true,
+        "useIgnoreFile": false,
         "root": "."
     },
     "files": {
@@ -13,13 +13,26 @@
             "**/*.ts",
             "**/*.tsx",
             "**/*.js",
+            "scripts/**/*.mjs",
             "**/*.jsx",
             "**/*.json",
-            "!server",
-            "!server/**/*",
             "!**/pb_test_data",
             "!types",
             "!lib/generated",
+            "!legacy",
+            "!ios",
+            "!android",
+            "!.ferrobase",
+            "!**/.vite",
+            "!**/build",
+            "!**/tmp",
+            "!**/*.tmp.js",
+            "!**/playwright-report",
+            "!**/playwright/.cache",
+            "!**/docs/superpowers",
+            "!packages/*/ferrobase-rpc.ts",
+            "!packages/*/server/ferrobase-*",
+            "!packages/*/server/tsconfig.json",
             "!node_modules",
             "!node_modules/**/*",
             "!**/routes.d.ts",
@@ -34,14 +47,8 @@
             "!**/core/ui/emoji-picker/emoji-data.ts",
             "!third_party",
             "!third_party/**/*",
-            "!**/server",
-            "!**/server/**/*",
             "!**/cli",
             "!**/cli/**/*",
-            "!**/pb-migrations",
-            "!**/pb-migrations/**/*",
-            "!**/pb-hooks",
-            "!**/pb-hooks/**/*",
             "!**/node_modules",
             "!**/node_modules/**/*",
             "!**/.claude",
@@ -67,43 +74,6 @@
     },
     "plugins": [
         {
-            "path": "./biome-plugins/pbtsdb-no-raw-pb-access.grit",
-            "includes": [
-                "**/*.ts",
-                "**/*.tsx",
-                "!**/*.spec.ts",
-                "!**/*.test.ts",
-                "!**/*.test.tsx",
-                "!**/tests/**",
-                "!**/__tests__/**",
-                "!**/scripts/**",
-                "!**/seed.ts",
-                "!**/seed-db.ts",
-                "!**/*.seed.ts",
-                "!**/core/lib/mutations.ts",
-                "!**/core/lib/pocketbase.ts",
-                "!**/core/lib/account-password.ts",
-                "!**/core/lib/web-push.ts",
-                "!**/core/lib/expo-push.ts",
-                "!**/core/lib/use-push-subscription.ts",
-                "!**/core/lib/stores/auth-store.ts",
-                "!**/core/lib/editor/use-share-visitor-role.tsx"
-            ]
-        },
-        {
-            "path": "./biome-plugins/pbtsdb-no-rest-collections-write.grit",
-            "includes": [
-                "**/*.ts",
-                "**/*.tsx",
-                "!**/*.spec.ts",
-                "!**/*.test.ts",
-                "!**/*.test.tsx",
-                "!**/tests/**",
-                "!**/__tests__/**",
-                "!**/scripts/**"
-            ]
-        },
-        {
             "path": "./biome-plugins/a11y-state-on-web.grit",
             "includes": ["**/*.tsx", "!**/*.test.tsx", "!**/tests/**", "!**/__tests__/**"]
         },
@@ -119,7 +89,8 @@
                 "!**/*.test.tsx",
                 "!**/tests/**",
                 "!**/__tests__/**",
-                "!**/scripts/**"
+                "!**/scripts/**",
+                "!**/server/**"
             ]
         },
         {
@@ -251,7 +222,21 @@
             }
         },
         {
-            "includes": ["**/core/lib/server-fetch.ts", "**/core/lib/upload-file.ts"],
+            "includes": [
+                "**/core/lib/server-fetch.ts",
+                "**/core/lib/upload-file.ts",
+                "**/core/lib/upload-file.native.ts"
+            ],
+            "linter": {
+                "rules": {
+                    "style": {
+                        "noRestrictedGlobals": "off"
+                    }
+                }
+            }
+        },
+        {
+            "includes": ["packages/*/server/**"],
             "linter": {
                 "rules": {
                     "style": {

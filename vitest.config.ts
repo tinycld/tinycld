@@ -1,0 +1,12 @@
+import { defineConfig } from 'vitest/config'
+
+// The server tests start `ferrobase test-server` (`FERROBASE_BIN`), so their limits are those of the Ferrobase
+// example app. UI behavior has e2e tests and is not here.
+export default defineConfig({
+    test: {
+        include: ['packages/*/server/**/*.test.ts', 'packages/*/lib/**/*.test.ts'],
+        testTimeout: 30_000,
+        hookTimeout: 120_000,
+        passWithNoTests: true,
+    },
+})

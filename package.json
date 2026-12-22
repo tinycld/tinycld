@@ -7,6 +7,9 @@
     "engines": {
         "node": ">=26"
     },
+    "scripts": {
+        "check": "node scripts/check.mjs"
+    },
     "ferrobase": {
         "nativeAppName": "TinyCld",
         "auth": {
