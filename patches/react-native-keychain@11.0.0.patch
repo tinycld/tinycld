@@ -1,0 +1,15 @@
+diff --git a/src/index.ts b/src/index.ts
+index 870eb04..2147356 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -376,7 +376,9 @@ export function canImplyAuthentication(
+ export function getSecurityLevel(
+   options?: AccessControlOption
+ ): Promise<null | SECURITY_LEVEL> {
+-  if (!RNKeychainManager.getSecurityLevel) {
++  // The spec names this method on each platform, but only the Android module has it: on iOS the test of the method
++  // passes, and the call ends the app.
++  if (Platform.OS !== 'android' || !RNKeychainManager.getSecurityLevel) {
+     return Promise.resolve(null);
+   }
+   return RNKeychainManager.getSecurityLevel(

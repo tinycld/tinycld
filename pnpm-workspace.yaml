@@ -15,6 +15,9 @@ patchedDependencies:
     lib0@0.2.119: patches/lib0@0.2.119.patch
     # `ferrobase ota patch` writes this file. With it, the app gives the address of its updates at run time.
     one@2.24.0: patches/one@2.24.0.patch
+    # On iOS, the keychain package calls a method that its iOS module does not have, and the first write of a refresh
+    # token ends the app. The patch makes the call on Android only.
+    react-native-keychain@11.0.0: patches/react-native-keychain@11.0.0.patch
     # On web, uniwind reads its colors from an element that it puts in the body. React takes out what it did not draw
     # when One draws the document, and each color of `useThemeColor` is then empty. The patch puts the element back.
     uniwind@1.14.0: patches/uniwind@1.14.0.patch
