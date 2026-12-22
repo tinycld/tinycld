@@ -100,6 +100,7 @@ The run in a release bundle used the debug binary with the output of `build-nati
   | 1 s | 8 | 3 | 0 |
   | 2 s | 10 | 10 | 6, with other work on the computer |
 
+- **Known limit on Android: an old link can take the place of a newer one.** Android can make the activity again with its first intent: when the system reclaims it, or when the font size, the display density or the language changes. A link L from that intent then replaces a later link M that is not finished, and the text that the user typed for M is lost. The JavaScript cannot tell this from a second tap on L. A new tap on M repairs it. The app sends nothing without the consent of the user. This comes from the code: not run on a device.
 - **The log names the page of each link that the app takes** (`core.link-token`), and not the token or the server. A lost link with no such line did not reach our listener.
 - **Another app can claim the scheme `tinycld`.** It then gets the link, with the one-time token and the name of the server. The system gives no protection against this: only an `https` link with a checked domain does.
 - **Links open the app only through `tinycld:` links, and no server sends one now (G48).** Ferrobase accepts a link template of a mail only with the origin of the public URL (`crates/ferrobase-auth/src/links.rs:50` at `4f345674`). Its `native` mode needs a scheme with a period (`links.rs:46`), so it also refuses `tinycld:`.

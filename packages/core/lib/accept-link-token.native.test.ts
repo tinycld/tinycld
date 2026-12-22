@@ -196,6 +196,26 @@ test('a new activity opens a link that another one replaced, when the user opens
     expect(links.lateLinkPage()).toBe('/a/accept-invite')
 })
 
+test('a link that the user closed and opened again is no ended link', async () => {
+    const { Linking, links } = await startApp(`${INVITE}#token=${TOKEN}`)
+    await Linking.getInitialURL()
+    links.forgetLinkToken()
+
+    // A read is not a new open by the user
+    await Linking.getInitialURL()
+    await becomeActive()
+    expect(links.hasEnded(TOKEN)).toBe(true)
+    expect(links.keptLink('/a/accept-invite')).toBeNull()
+
+    openLink(`${INVITE}#token=${TOKEN}`)
+    openLink(`${SERVER}/a/reset-password#token=second`)
+    appState = 'background'
+    links.endRoot()
+    await becomeActive()
+    expect(links.lateLinkPage()).toBe('/a/accept-invite')
+    expect(links.keptLink('/a/accept-invite')).toMatchObject({ token: TOKEN })
+})
+
 // Android gives such an activity the old start link, and the new link as an event
 test('the old start link does not take the place of a link that came after the end of the root', async () => {
     const { Linking, links } = await startApp(`${INVITE}#token=${TOKEN}`)

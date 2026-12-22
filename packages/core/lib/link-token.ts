@@ -103,8 +103,13 @@ export function keepLink(link: TokenLink | null, late = { isLate: false }): numb
     kept = link
     isLate = late.isLate
     count += 1
-    if (link !== null) openMarks.set(count, tokenMark(link.token))
-    limitMarks(openMarks)
+    if (link !== null) {
+        const mark = tokenMark(link.token)
+        openMarks.set(count, mark)
+        limitMarks(openMarks)
+        // The user can close a link and open it again. A read of the start link does not come here with an ended token.
+        endedMarks.delete(mark)
+    }
     tellListeners()
     return count
 }
