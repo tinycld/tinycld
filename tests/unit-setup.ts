@@ -1,0 +1,31 @@
+import { vi } from 'vitest'
+
+// The build sets it, and the UI libraries read it when they load
+vi.stubGlobal('__DEV__', false)
+
+// A document of a test has no size, and the app would show the parts for a phone
+if (typeof document !== 'undefined') {
+    Object.defineProperties(document.documentElement, {
+        clientWidth: { value: 1024, configurable: true },
+        clientHeight: { value: 768, configurable: true },
+    })
+}
+
+// It starts the app when it loads. A test that needs more of it, or another answer, mocks it again in its own file.
+vi.mock('one', () => ({
+    One: { Storage: globalThis.localStorage },
+    router: { push: () => {}, replace: () => {} },
+    useActiveParams: () => ({}),
+    useFocusEffect: () => {},
+    useNavigationContainerRef: () => ({ addListener: () => () => {}, isReady: () => false }),
+    usePathname: () => '/',
+    useSafeAreaInsets: vi.fn(() => ({ top: 0, right: 0, bottom: 0, left: 0 })),
+    useUnstableGlobalHref: () => '/',
+}))
+
+// It reads the style sheet of the build when it loads, and a unit test has no build and no style sheet
+vi.mock('uniwind', () => ({
+    useCSSVariable: () => '',
+    withUniwind: (component: unknown) => component,
+    Uniwind: { setTheme: () => {}, updateCSSVariables: () => {} },
+}))

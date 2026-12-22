@@ -1,20 +1,58 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { configDefaults, defineConfig } from 'vitest/config'
 
 const NATIVE_TESTS = 'packages/*/lib/**/*.native.test.ts'
 
 // The web build does the same. The native package has Flow source, which Vitest cannot read.
-const WEB_ALIAS = { 'react-native': 'react-native-web' }
+const WEB_ALIAS = {
+    'react-native': resolve('tests/react-native-with-class-names.ts'),
+    // Its default file is CommonJS, and Node reads what that one imports
+    'react-native-svg': resolve('node_modules/react-native-svg/lib/module/index.js'),
+}
 
 interface TestFiles {
     include: string[]
     exclude: string[]
 }
 
+const PACKAGE_LIST = 'ferrobase:packages'
+
+// The build of the app makes this module. A test that needs packages gives them with `vi.mock`, which works only for a
+// module that exists.
+const emptyPackageList = {
+    name: 'empty-package-list',
+    resolveId: (id: string) => (id === PACKAGE_LIST ? `\0${PACKAGE_LIST}` : undefined),
+    load: (id: string) =>
+        id === `\0${PACKAGE_LIST}`
+            ? 'export const packages = []; export default packages'
+            : undefined,
+}
+
+// Vite must read these, not Node: they import `react-native`, and files with no extension
+const UI_LIBRARIES = [
+    /node_modules\/(@gluestack-ui|@react-native-aria)\//,
+    /node_modules\/(lucide-react-native|react-native-)/,
+]
+
+// Their packages name source maps of files that they do not have, and Vite prints a warning for each
+const withoutSourceMaps = {
+    name: 'ui-libraries-without-source-maps',
+    load: (id: string) =>
+        /node_modules\/@gluestack-ui\/.*\.jsx?$/.test(id)
+            ? readFileSync(id, 'utf8').replace(/\/\/# sourceMappingURL=.*/, '')
+            : undefined,
+}
+
 /** The tests of one platform. The files of the platform come first, as in its build. */
 function project(name: 'web' | 'native', files: TestFiles) {
     return {
+        plugins: [emptyPackageList, withoutSourceMaps],
         resolve: {
-            extensions: [`.${name}.tsx`, `.${name}.ts`, '.tsx', '.ts', '.mjs', '.js', '.json'],
+            extensions: [
+                ...['tsx', 'ts', 'js'].map(extension => `.${name}.${extension}`),
+                ...['.tsx', '.ts', '.mjs', '.js', '.jsx', '.json'],
+            ],
             alias: name === 'web' ? WEB_ALIAS : undefined,
             // `@ferrobase/client` is a link to a directory that has no `node_modules`
             dedupe: ['react', '@tanstack/db'],
@@ -25,6 +63,8 @@ function project(name: 'web' | 'native', files: TestFiles) {
             execArgv: ['--localstorage-file=:memory:'],
             testTimeout: 30_000,
             hookTimeout: 120_000,
+            setupFiles: ['tests/unit-setup.ts'],
+            server: { deps: { inline: UI_LIBRARIES } },
             ...files,
         },
     }
