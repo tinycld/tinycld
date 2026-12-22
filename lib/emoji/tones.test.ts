@@ -1,12 +1,6 @@
-import {
-    applyTone,
-    hasTone,
-    NEUTRAL_TONE,
-    SKIN_TONES,
-    stripTone,
-} from '@tinycld/core/lib/emoji/tones'
 import { describe, expect, it } from 'vitest'
 import upstream from './__fixtures__/upstream-tones.json'
+import { applyTone, hasTone, NEUTRAL_TONE, SKIN_TONES, stripTone } from './tones'
 
 // The fixture is every skin-tone variation emoji-picker-react ships, captured
 // verbatim. Deriving tones instead of storing them only pays off if the

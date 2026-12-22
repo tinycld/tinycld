@@ -1,14 +1,8 @@
-import { spawnSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { makeScratchApp, type ScratchApp } from '@tinycld/core/server/scratch-app'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
 // The seed modules in the engine of the server, in the seed of a feature package. Its `Date` is not the one of Node:
 // the constructor with local fields gives a wrong time near a change of the clocks, so only a real seed can test this.
-
-const app = resolve(import.meta.dirname, '../../..')
-const binary = process.env.FERROBASE_BIN ?? resolve(app, '../ferrobase/ferrobase')
 
 // The clocks of Auckland go forward on this day
 const ANCHOR = '2027-09-26'
@@ -23,16 +17,6 @@ const ZONES = [
     { zone: 'Pacific/Auckland', missing: '2027-09-26 02:00', becomes: '2027-09-26 03:00' },
     { zone: 'America/Los_Angeles', missing: '2027-03-14 02:00', becomes: '2027-03-14 03:00' },
 ]
-
-const MANIFEST = `
-import { defineManifest } from '@ferrobase/client/manifest'
-export default defineManifest({
-    name: 'widgets',
-    version: '1.0.0',
-    description: 'Widgets',
-    peerVersions: { ferrobase: '>=0.0.1 <1', core: '>=1.0.0 <2' },
-})
-`
 
 const SEED = `
 import { defineSeed } from '@ferrobase/client/seed'
@@ -53,48 +37,21 @@ export default defineSeed(async ctx => {
 })
 `
 
-let scratch: string
+let app: ScratchApp
 
 beforeAll(() => {
-    scratch = mkdtempSync(join(tmpdir(), 'tinycld-seed-runtime-'))
-    const copy = join(scratch, 'app')
-    for (const path of ['package.json', 'lib/seed', 'packages/core']) {
-        cpSync(join(app, path), join(copy, path), { recursive: true })
-    }
-    symlinkSync(join(app, 'node_modules'), join(copy, 'node_modules'))
-    // `@ferrobase/client` is `link:../ferrobase/client`
-    symlinkSync(resolve(app, '../ferrobase'), join(scratch, 'ferrobase'))
-    for (const [path, text] of [
-        ['packages/widgets/manifest.ts', MANIFEST],
-        ['packages/widgets/seed.ts', SEED],
-    ]) {
-        mkdirSync(dirname(join(copy, path)), { recursive: true })
-        writeFileSync(join(copy, path), text)
-    }
+    app = makeScratchApp({ 'seed.ts': SEED })
 })
 
-afterAll(() => {
-    rmSync(scratch, { recursive: true, force: true })
-})
+afterAll(() => app.remove())
 
 test.each(ZONES)('the seed of a package stores the right instants in $zone', ({
     zone,
     missing,
     becomes,
 }) => {
-    const args = ['--env', 'test', '--app', join(scratch, 'app'), '--data', join(scratch, zone)]
-    mkdirSync(dirname(join(scratch, zone)), { recursive: true })
-    const { status, stderr } = spawnSync(binary, ['seed', ...args], {
-        encoding: 'utf8',
-        env: {
-            ...process.env,
-            FERROBASE_HTTP_PUBLIC_URL: 'http://127.0.0.1',
-            FERROBASE_PKG_CORE_SEED_ANCHOR: ANCHOR,
-            TZ: zone,
-        },
-    })
-    expect(status, stderr).toBe(0)
-    const lines = [...stderr.matchAll(/message="(\S+) (\d+) (\S+)"/g)]
+    const log = app.seed(zone, { FERROBASE_PKG_CORE_SEED_ANCHOR: ANCHOR, TZ: zone })
+    const lines = [...log.matchAll(/message="(\S+) (\d+) (\S+)"/g)]
 
     // The local time of an instant, from the data of `Intl` and not from the code under test
     const wall = new Intl.DateTimeFormat('sv-SE', {
