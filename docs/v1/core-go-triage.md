@@ -3,7 +3,7 @@
 This document gives one outcome to each directory of `core/server/`.
 
 - **tinycld commit:** `8cdcceb8` (branch `v1`)
-- **Ferrobase commit:** `9d72e487` (`origin/main`). Each Ferrobase path and line number is at this commit.
+- **Ferrobase commit of this document:** `9d72e487`, the first pin. Each Ferrobase path and line number is at this commit. The pin of today is in `ferrobase-version.json`.
 - **Feature repos ("Used by"):** the local checkouts on `main` on 2026-12-21.
 
 **Summary:** 88 modules, 104500 lines. `removed`: 53 modules, 55036 lines. `ts`: 26 modules, 43966 lines. `ferrobase`: 9 modules, 5498 lines.

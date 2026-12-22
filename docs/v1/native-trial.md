@@ -2,7 +2,7 @@
 
 One native debug binary for each platform, with the libraries that `native-modules.md` keeps. A temporary screen used each library. The screen is not in the repo.
 
-- **Date:** 2026-12-21. **Ferrobase commit:** `9d72e487`. **One:** 2.24.0. **React Native:** 0.88.0.
+- **Date:** 2026-12-21. **Ferrobase commit:** `9d72e487`, the first pin, but for a cell that names another one. **One:** 2.24.0. **React Native:** 0.88.0.
 - **iOS:** simulator iPhone 17 Pro Max, iOS 26.5. **Android:** emulator with API 37, arm64, 16 KB pages.
 - **Bundle columns:** `ferrobase build` and `ferrobase build-native` with one import of the full library (`import * as`), one library at a time.
 - **Run columns:** the bundle of `ferrobase dev`. A row says so when a release bundle gave another result.
@@ -43,7 +43,7 @@ One native debug binary for each platform, with the libraries that `native-modul
 | `react-native-marked` 8.3.2 | works | works | works | **fails:** `property is not configurable` (G41) | **fails:** the same |
 | `FlatList` of `react-native` 0.88.0 | works | works | works | **fails:** `property is not configurable` (G41), also in a release bundle | **fails:** the same, also in a release bundle |
 | `react-native-safe-area-context`, not listed in `package.json` | works | works | works | **fails:** `native component 'RNCSafeAreaProvider' is not registered` (G42). The hook of `one` works | **fails:** `Can't find ViewManager 'RNCSafeAreaProvider'` (G42). The hook of `one` works |
-| `@gluestack-ui/core` 5.0.15, `@gluestack-ui/utils` 5.0.6 | **fails:** `Could not resolve './withStyleContext'` (G37) | works | works | works: button. Others: not run | works: button. Others: not run |
+| `@gluestack-ui/core` 5.0.15, `@gluestack-ui/utils` 5.0.6 | works since `4f345674` (G37): the button builds and shows. Others: not run | works | works | works: button. Others: not run | works: button. Others: not run |
 | `@sentry/react-native` 8.34.0 | works | **fails** with the full library: `async generators are unsupported` (G39). Works with `init` and `addBreadcrumb` only | the same | **fails** in development: `async generators are unsupported`, and the app does not start. Works in a release bundle: native device data and a breadcrumb in the event | the same |
 | `react-native-blob-util` 0.25.1 | works | **fails:** ``fs.js:59:22: Expected `,` or `)` but found `:` `` (G38) | **fails:** the same | not run: no bundle | not run: no bundle |
 | `react-native-pdf` 7.0.5 | fails: `Flow is not supported`. For native only | **fails:** by `react-native-blob-util` (G38) | **fails:** the same | not run: no bundle | not run: no bundle |

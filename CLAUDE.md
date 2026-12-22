@@ -75,7 +75,7 @@ A lane is one directory for one piece of work: `tinycld-v1-<lane>/`. Each lane h
 
 ### Ferrobase
 
-- `ferrobase-version.json` is the only version pin. To change it, edit the commit, then run `node scripts/get-ferrobase.mjs`, `../ferrobase/ferrobase ota patch --app .` and `pnpm install`, in this order. After a pull that changed the pin, run the first and the last. The first build of a commit from source can take more than 30 minutes.
+- `ferrobase-version.json` is the only version pin. To change it, edit the commit, then run `node scripts/get-ferrobase.mjs`, `../ferrobase/ferrobase ota patch --app .` and `pnpm install`, in this order. After a pull that changed the pin, run the first and the last. When the new Ferrobase refuses `../data` because an older one made it, delete that directory. The first build of a commit from source can take more than 30 minutes.
 - Change Ferrobase only for a bug, or for a function that is useful to other apps too. All TinyCld code is TypeScript in a package. When you need a Ferrobase change, add a row to `FERROBASE-GAPS.md`. Do not build a workaround that nobody can find again.
 
 ### Dependencies
@@ -103,7 +103,7 @@ This repo names no code outside it that serves more than one organization. This 
 
 All data of a collection goes through live queries and collection writes. Never add a route or a server function to read or write rows that a rule can protect.
 
-- **Get a collection** with `usePackage('<package>').collection(schema.<name>)` from `@ferrobase/client/react`. The schema is the `schema.ts` of the package. For a built-in collection such as `users`, use `useFerrobaseCollection({ collection: core.users })` with no package. `core` is from `@ferrobase/client/schema`.
+- **Get a collection** with `usePackage('<package>').collection(schema.<name>)` from `@ferrobase/client/react`. The schema is the `schema.ts` of the package. For a built-in collection such as `users`, use `useFerrobaseCollection({ collection: ferrobaseSchema.users })` with no package. In a rule (`exists`), use `ferrobaseTables.users`. Both names are from `@ferrobase/client/schema`.
 - **Read** with `useLiveQuery` from `@tanstack/react-db`. For rows of the signed-in user, use `useMyLiveQuery` from `@tinycld/core/lib/use-my-live-query`, which gives `userId`. A page outside the sign-in gate (`/p/...`) has no user, so it cannot use these hooks.
 - **Write the query in the screen.** Make a shared hook only when three or more screens need the same query.
 - **One query for related data.** Never join the results of two `useLiveQuery` calls with a `Map`. Use `materialize()` of `@tanstack/react-db` in the `select`:

@@ -2,7 +2,7 @@
 
 This document decides how a developer, a lane and a CI job put core and a set of feature repos into one Ferrobase app on disk.
 
-- **Ferrobase commit:** `9d72e487` (`origin/main`). `README.md:<line>` below is the Ferrobase README at that commit.
+- **Ferrobase commit of the proof:** `9d72e487`, the first pin. `README.md:<line>` below is the Ferrobase README at that commit. The pin of today is in `ferrobase-version.json`.
 - **Binary of the proof:** a debug binary of version `0.0.1` that another lane built, so its commit can differ from `9d72e487`. The scripts of this repo now use the build of the pin (see "The version pin").
 - **Date of the proof:** 2026-12-21, macOS, pnpm 12.9.1. The first runs used Node 24.11.1. The lane sequence (row 8 of "Evidence") then ran again with Node 26.14.0.
 - **Node for a lane:** 26 or later. `@ferrobase/client` and the `package.json` of `tinycld` both have `"node": ">=26"`. `.node-version` and `.nvmrc` of `tinycld` have 26.14.0. The scripts stop on an older Node.
@@ -179,11 +179,12 @@ xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhos
 `ferrobase-version.json`:
 
 ```json
-{ "commit": "9d72e48711481fa3b2cba81066c5c309e1dacc07" }
+{ "commit": "4f345674694f926e82da854939983e68fcd76765" }
 ```
 
 - A lane that needs a newer Ferrobase changes this file in a PR of the `tinycld` repo.
 - After a change of the pin, run `node scripts/get-ferrobase.mjs`, then `../ferrobase/ferrobase ota patch --app .`, then `pnpm install`. The second command writes the patch of One in `patches/`. After a new version of One, run the last two. `pnpm run check` fails when the installed One does not have the patch.
+- Ferrobase has no upgrade path for its data directory. After a change of the pin, a start can stop with the text `this data directory was made by an older Ferrobase`. Then delete `$L/data` and start again. The change from `9d72e487` to `4f345674` does this: the built-in schema got the name `ferrobase`.
 - `scripts/get-ferrobase.mjs` reads the pin and fills `<lane>/ferrobase/` from a cache of the user, `~/.cache/tinycld-ferrobase/<commit>/`. When the cache does not have the commit, the script fills the cache first. CI uses the same script.
 - `check`, `e2e` and `native-debug.mjs` stop when `<lane>/ferrobase/` does not hold the build of the pin, for example after a pull that changed the pin.
 - `FERROBASE_REPO` gives the script another source to clone, for example a local clone of the Ferrobase repository: `FERROBASE_REPO=<path> node scripts/get-ferrobase.mjs`. It saves the download. The source must have the commit of the pin.
@@ -249,7 +250,7 @@ A feature with a required peer finds that peer in the same way. The workflow mus
 A package name matches `^[a-z][a-z0-9]{0,31}$` and must equal its directory name (`README.md:1155`).
 
 - `google-takeout-import` cannot be a package name. Decided by the owner (2026-12-21): the package name is `gtakeout`, cloned into `packages/gtakeout`. The repo name and the npm name do not change.
-- `core` is a reserved name until G1 closes, and `mail` until G2 closes.
+- `core` is a free name since `4f345674` (G1). `ferrobase` is reserved: it is the name of the built-in schema. `mail` waits for G2.
 - The stub packages of the tests lose their hyphens (`test-harness.md`).
 
 ## Shared client code of core

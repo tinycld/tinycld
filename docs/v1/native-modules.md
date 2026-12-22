@@ -3,7 +3,7 @@
 This document gives one outcome to each native module that TinyCld uses. The `v1` app has no Expo runtime.
 
 - **tinycld commit:** `d17441cf` (branch `v1`)
-- **Ferrobase commit:** `9d72e487` (`origin/main`). Each Ferrobase path and line number is at this commit.
+- **Ferrobase commit of this document:** `9d72e487`, the first pin. Each Ferrobase path and line number is at this commit. The pin of today is in `ferrobase-version.json`.
 - **One version:** 2.24.0, the version that Ferrobase pins (`example/package.json`).
 - **Feature repos (local checkouts, `main`):** mail `e6d0063`, drive `0410f6e`, calendar `92d4692`, contacts `84b73d8`, boards `b1ac4f8`, books `1def4cb2`, text `38ec152`, calc `4c0f5c1`, google-takeout-import `45d638a`
 

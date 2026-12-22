@@ -2,7 +2,7 @@
 
 This document lists each part of the test harness of today and gives its replacement on `v1`.
 
-- **Ferrobase commit:** `9d72e487` (`origin/main`). `README.md:<line>` is the Ferrobase README at that commit. "Master spec" is `docs/specs/2026-11-30-ferrobase-design.md` at that commit.
+- **Ferrobase commit of this document:** `9d72e487`, the first pin. The pin of today is in `ferrobase-version.json`. `README.md:<line>` is the Ferrobase README at that commit. "Master spec" is `docs/specs/2026-11-30-ferrobase-design.md` at that commit.
 - **tinycld:** branch `v1` at `7691cfb9`.
 - **Feature repos (local checkouts, `main`):** mail `e6d0063`, drive `0410f6e`, calendar `92d4692`, contacts `84b73d8`, boards `b1ac4f8`, books `1def4cb2`, text `38ec152`, calc `4c0f5c1`, google-takeout-import `45d638a`.
 
