@@ -42,6 +42,7 @@ function OpenedLink({ page, linkNumber, Content }: TokenLinkPageProps & { linkNu
                     origin={server.origin}
                     current={server.current}
                     onOpen={server.open}
+                    onCancel={server.cancel}
                 />
             )
         case 'opening':

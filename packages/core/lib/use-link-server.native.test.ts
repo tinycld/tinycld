@@ -1,15 +1,26 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
-import { finishLink, keepLink, linkInUrl, type TokenLink } from '@tinycld/core/lib/link-token'
+import {
+    finishLink,
+    keepLink,
+    keptLink,
+    linkInUrl,
+    type TokenLink,
+} from '@tinycld/core/lib/link-token'
 import { createQueryClient } from '@tinycld/core/lib/query-client'
 import { setActiveServer, useServersStore } from '@tinycld/core/lib/servers'
 import { useLinkServer } from '@tinycld/core/lib/use-link-server'
 import { createElement, type ReactNode } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-// As in the native app, where no page has an origin
-vi.mock('@tinycld/core/lib/page-origin', () => ({ pageOrigin: () => null }))
+const { replace } = vi.hoisted(() => ({ replace: vi.fn<(href: string) => void>() }))
+
+// Node cannot load the native files of these packages
+vi.mock('one', () => ({ router: { replace }, One: { Storage: localStorage } }))
+vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
+vi.mock('react-native-keychain', () => ({}))
+vi.mock('@ferrobase/client/auth/native', () => ({ secureStorage: () => ({}) }))
 
 const HOME = 'https://home.example.com'
 const OTHER = 'https://other.example.com'
@@ -45,8 +56,8 @@ function openPage(link: TokenLink) {
     const client = createQueryClient()
     const wrapper = ({ children }: { children: ReactNode }) =>
         createElement(QueryClientProvider, { client }, children)
-    const { result } = renderHook(() => useLinkServer(link, linkNumber), { wrapper })
-    return { page: result, linkNumber }
+    const { result, unmount } = renderHook(() => useLinkServer(link, linkNumber), { wrapper })
+    return { page: result, unmount }
 }
 
 /** Time for a request that must not go out. */
@@ -57,13 +68,16 @@ const saved = () => {
     return { active, servers: servers.map(({ origin }) => origin) }
 }
 
-function press(page: { current: ReturnType<typeof useLinkServer> }) {
-    const { current } = page
+function press(
+    { current }: { current: ReturnType<typeof useLinkServer> },
+    button: 'open' | 'cancel' = 'open'
+) {
     if (current.step !== 'confirm') throw new Error(`the step is ${current.step}`)
-    act(() => current.open())
+    act(() => current[button]())
 }
 
 beforeEach(() => {
+    replace.mockReset()
     fetched.mockReset()
     fetched.mockRejectedValue(new TypeError('no network'))
     vi.stubGlobal('fetch', fetched)
@@ -84,17 +98,30 @@ test.each([
     const before = saved()
     fetched.mockClear()
 
-    const { page, linkNumber } = openPage(linkTo(OTHER))
+    const { page } = openPage(linkTo(OTHER))
     await settle()
     expect(saved()).toEqual(before)
     expect(fetched).not.toHaveBeenCalled()
     expect(page.current).toMatchObject({ step: 'confirm', origin: OTHER, current })
 
-    // "Cancel"
-    expect(finishLink(linkNumber)).toBe(true)
+    press(page, 'cancel')
     await settle()
+    expect(keptLink('/a/reset-password')).toBeNull()
+    expect(replace.mock.calls).toEqual([['/']])
     expect(saved()).toEqual(before)
     expect(fetched).not.toHaveBeenCalled()
+})
+
+test('a user who leaves the page before the answer stays on the current server', async () => {
+    setActiveServer(HOME)
+    const answer = answerLater()
+    const { page, unmount } = openPage(linkTo(OTHER))
+    press(page)
+    await waitFor(() => expect(fetched).toHaveBeenCalled())
+    unmount()
+    answer()
+    await settle()
+    expect(saved()).toEqual({ active: HOME, servers: [HOME] })
 })
 
 test('after the user agrees, the app asks the server and then goes to it', async () => {

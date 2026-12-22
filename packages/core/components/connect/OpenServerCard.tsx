@@ -1,8 +1,6 @@
 import { PreAuthCard } from '@tinycld/core/components/connect/PreAuthCard'
-import { forgetLinkToken } from '@tinycld/core/lib/link-token'
 import { hostOf } from '@tinycld/core/lib/server-origin'
 import { Button, ButtonText } from '@tinycld/core/ui/button'
-import { router } from 'one'
 import { View } from 'react-native'
 
 interface OpenServerCardProps {
@@ -10,17 +8,13 @@ interface OpenServerCardProps {
     /** The current server. Null when the app has none. */
     current: string | null
     onOpen: () => void
-}
-
-function cancel(): void {
-    forgetLinkToken()
-    router.replace('/')
+    onCancel: () => void
 }
 
 const ADVICE = 'A link wants to open this server. Open it only if you know it.'
 
 /** Before a link takes the app to another server. Nothing went to that server yet. */
-export function OpenServerCard({ origin, current, onOpen }: OpenServerCardProps) {
+export function OpenServerCard({ origin, current, onOpen, onCancel }: OpenServerCardProps) {
     const host = hostOf(origin)
     const now = current === null ? '' : ` You are on ${hostOf(current)} now.`
     return (
@@ -31,16 +25,17 @@ export function OpenServerCard({ origin, current, onOpen }: OpenServerCardProps)
             description={`${ADVICE}${now}`}
         >
             <View className="gap-3">
-                <Button testID="open-server-confirm" size="lg" className="w-full" onPress={onOpen}>
-                    <ButtonText numberOfLines={1}>{`Open ${host}`}</ButtonText>
-                </Button>
                 <Button
-                    testID="open-server-cancel"
+                    testID="open-server-confirm"
                     size="lg"
                     variant="outline"
                     className="w-full"
-                    onPress={cancel}
+                    onPress={onOpen}
                 >
+                    <ButtonText numberOfLines={1}>{`Open ${host}`}</ButtonText>
+                </Button>
+                {/* The filled one: to open a server that a link names must not be the default */}
+                <Button testID="open-server-cancel" size="lg" className="w-full" onPress={onCancel}>
                     <ButtonText>Cancel</ButtonText>
                 </Button>
             </View>

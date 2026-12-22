@@ -1,14 +1,22 @@
+import { closeLink } from '@tinycld/core/lib/close-link'
 import { errorToString } from '@tinycld/core/lib/errors'
-import type { TokenLink } from '@tinycld/core/lib/link-token'
+import { isLastLink, type TokenLink } from '@tinycld/core/lib/link-token'
 import { useMutation } from '@tinycld/core/lib/mutations'
 import { openLinkServer } from '@tinycld/core/lib/server-handoff'
 import { useServerAddress } from '@tinycld/core/lib/use-server-address'
+import { useEffect, useRef } from 'react'
 
 export type LinkServerStep =
     /** The link is for the current server. */
     | { step: 'ready' }
     /** The link names another server. `current` is null when the app has none. */
-    | { step: 'confirm'; origin: string; current: string | null; open: () => void }
+    | {
+          step: 'confirm'
+          origin: string
+          current: string | null
+          open: () => void
+          cancel: () => void
+      }
     | { step: 'opening' }
     | { step: 'failed'; message: string; retry: () => void }
     /** The app does not open the server that the link names. */
@@ -21,8 +29,17 @@ export type LinkServerStep =
  */
 export function useLinkServer(link: TokenLink | null, linkNumber: number): LinkServerStep {
     const address = useServerAddress()
+    const isMounted = useRef(false)
+    useEffect(() => {
+        isMounted.current = true
+        return () => {
+            isMounted.current = false
+        }
+    }, [])
     const opening = useMutation({
-        mutationFn: (origin: string) => openLinkServer(origin, linkNumber),
+        // The answer can come after the user left the page, or after a second link
+        mutationFn: (origin: string) =>
+            openLinkServer(origin, () => isMounted.current && isLastLink(linkNumber)),
         // The page shows the message
         onError: () => {},
     })
@@ -34,5 +51,5 @@ export function useLinkServer(link: TokenLink | null, linkNumber: number): LinkS
     if (opening.error) {
         return { step: 'failed', message: errorToString(opening.error), retry: open }
     }
-    return { step: 'confirm', origin, current: address, open }
+    return { step: 'confirm', origin, current: address, open, cancel: closeLink }
 }
