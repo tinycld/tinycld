@@ -207,7 +207,8 @@ These modules were not in the first pass: `approutes`, `appstate`, `background`,
 
 - **1, `backup`:** the Proxmox target is necessary. It is gap G30 of `FERROBASE-GAPS.md`.
 - **2, `fts`:** an order by a field is sufficient.
-- **3 and 4:** not answered. They wait for the design of the outside process.
+- **3, the four limit modules:** Ferrobase gets a generic operator interface for the outside process. It is gap G31 of `FERROBASE-GAPS.md`.
+- **4, `maildomains`:** not answered. It waits for the design of the outside process.
 - **5, demo account:** the demo user gets a role that does not manage users.
 - **6, owners and admins:** the Ferrobase rule is acceptable.
 - **Temporary password (gap G4):** links only (invite and reset). The password that an admin sets goes.
