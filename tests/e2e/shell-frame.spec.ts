@@ -1,8 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
-import { appShell, login, openUserMenu } from './helpers'
-
-const PHONE = { width: 390, height: 844 }
+import { appShell, login, openUserMenu, PHONE } from './helpers'
 
 const root = (page: Page) => page.locator('html')
 
@@ -22,6 +20,47 @@ test('the theme follows the device until the user chooses one', async ({
     await expect(root(page)).toHaveClass(/\bdark\b/)
     await page.getByTestId('theme-system').click()
     await expect(root(page)).not.toHaveClass(/\bdark\b/)
+})
+
+declare global {
+    interface Window {
+        __mounts?: number
+    }
+}
+
+test('a page keeps its state when the window crosses a breakpoint', async ({ page }) => {
+    await page.setViewportSize(PHONE)
+    await login(page, { startAt: '/a/settings', landed: page.getByTestId('settings-index') })
+    // No page of core has a text field yet, so the test puts one in the page. A page that mounts again loses it.
+    await page.getByTestId('settings-index').evaluate(content => {
+        const draft = document.createElement('input')
+        draft.setAttribute('aria-label', 'Draft')
+        content.append(draft)
+        window.__mounts = 0
+        new MutationObserver(changes => {
+            const added = changes.flatMap(change => [...change.addedNodes])
+            const isPage = (node: Node) =>
+                node instanceof Element &&
+                (node.matches('[data-testid="settings-index"]') ||
+                    node.querySelector('[data-testid="settings-index"]') !== null)
+            window.__mounts = (window.__mounts ?? 0) + added.filter(isPage).length
+        }).observe(document, { subtree: true, childList: true })
+    })
+    const draft = page.getByLabel('Draft', { exact: true })
+    await draft.fill('not sent yet')
+
+    const widths = [
+        { size: { width: 1280, height: 720 }, shows: 'nav-home' },
+        { size: { width: 800, height: 720 }, shows: 'nav-home' },
+        { size: PHONE, shows: 'nav-more' },
+    ]
+    for (const { size, shows } of widths) {
+        await page.setViewportSize(size)
+        await expect(page.getByTestId(shows)).toBeVisible()
+        await expect(draft).toHaveValue('not sent yet')
+        await expect(draft).toBeFocused()
+    }
+    expect(await page.evaluate(() => window.__mounts)).toBe(0)
 })
 
 test('the More drawer of a phone closes with Escape and with a press beside it', async ({

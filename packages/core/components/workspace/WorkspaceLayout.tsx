@@ -14,7 +14,7 @@ import { View } from 'react-native'
  * The frame of the app around the page of a signed-in user: the rail in a wide window, the tab bar on a phone.
  *
  * The tree has one shape for each width, and only the parts around the page come and go. Another parent or place would
- * mount the page again when the window crosses a breakpoint.
+ * mount the page again when the window crosses a breakpoint (`tests/e2e/shell-frame.spec.ts`).
  */
 export function WorkspaceLayout({ children }: { children: ReactNode }) {
     const isMobile = useBreakpoint() === 'mobile'
