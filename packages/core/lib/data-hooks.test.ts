@@ -431,7 +431,7 @@ describe('the hooks that read', () => {
 
 describe('useUserPreference', () => {
     const renderView = (options?: Parameters<typeof useUserPreference>[3]) =>
-        render(() => useUserPreference<string>('drive', 'view', 'list', options))
+        render(() => useUserPreference<string>('notes', 'view', 'list', options))
 
     test('writes nothing before the read ends, and two quick saves make one row', async () => {
         const { result } = renderView()

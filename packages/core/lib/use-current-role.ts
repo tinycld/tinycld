@@ -9,8 +9,9 @@ import { useMyLiveQuery } from '@tinycld/core/lib/use-my-live-query'
  */
 export function useCurrentRole() {
     const users = useFerrobaseCollection({ collection: ferrobaseSchema.users })
-    const { data, isReady } = useMyLiveQuery((q, { userId }) =>
-        q.from({ user: users }).where(({ user }) => eq(user.id, userId))
+    const { data, isReady } = useMyLiveQuery(
+        (q, { userId }) => q.from({ user: users }).where(({ user }) => eq(user.id, userId)),
+        { queryKey: ['current-role'] }
     )
     const role = data?.[0]?.role ?? null
     const isAdmin = role === 'owner' || role === 'admin'

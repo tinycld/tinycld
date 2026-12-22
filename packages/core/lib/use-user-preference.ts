@@ -28,7 +28,7 @@ export interface UserPreferenceStatus {
  * One preference of the signed-in user: its value (`defaultValue` until a row loads), a setter, and the status of the
  * read. The setter does nothing before the read is ready. The hook works only below `DataProvider`.
  *
- *     const [view, setView] = useUserPreference('drive', 'view', 'list')
+ *     const [view, setView] = useUserPreference('notes', 'view', 'list')
  */
 export function useUserPreference<T>(
     app: string,
@@ -44,10 +44,14 @@ export function useUserPreference<T>(
         isLoadingError,
         isCrashed,
         collection: query,
-    } = useMyLiveQuery((q, me) =>
-        q
-            .from({ row: preferences })
-            .where(({ row }) => and(eq(row.app, app), eq(row.name, key), eq(row.user, me.userId)))
+    } = useMyLiveQuery(
+        (q, me) =>
+            q
+                .from({ row: preferences })
+                .where(({ row }) =>
+                    and(eq(row.app, app), eq(row.name, key), eq(row.user, me.userId))
+                ),
+        { queryKey: ['user-preference', app, key] }
     )
     const isError = isLoadingError || isCrashed
     const isReady = isSettled && !isError && userId !== null
