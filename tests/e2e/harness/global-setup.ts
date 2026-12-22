@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { requestedSeedAnchor } from '@tinycld/core/lib/seed-anchor'
 
 // The workers and their test servers take the environment of this process. `test-server` has no flag for a
 // setting, so a setting of the run goes here.
@@ -19,4 +20,15 @@ export default function globalSetup() {
     }
     process.env.FERROBASE_BIN ??= resolve(APP_DIR, '../ferrobase/ferrobase')
     Object.assign(process.env, LINKS)
+    requestAnchor()
+}
+
+/** `TINYCLD_SEED_ANCHOR=2027-03-01 pnpm run e2e` runs the specs on a seed of another day. */
+function requestAnchor() {
+    const requested = requestedSeedAnchor(process.env.TINYCLD_SEED_ANCHOR)
+    if (requested === null) return
+    process.env.FERROBASE_PKG_CORE_SEED_ANCHOR = requested
+    // The clock is in the key of a kept snapshot, and the anchor is not. With the clock of the default run (`today`),
+    // this run and the default runs of the day would share one snapshot.
+    process.env.FERROBASE_SEED_CLOCK = 'fixed'
 }
