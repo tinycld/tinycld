@@ -1,4 +1,4 @@
-import { getCoreConfigOptional } from './core-config'
+import { getCoreConfigOptional } from '@tinycld/core/lib/core-config'
 
 export type BuildMode = 'production' | 'review'
 

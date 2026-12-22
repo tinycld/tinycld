@@ -1,3 +1,4 @@
+import { PreAuthCard } from '@tinycld/core/components/connect/PreAuthCard'
 import { RecoveryCodesPanel } from '@tinycld/core/components/settings/security/RecoveryCodesPanel'
 import { SignInScreen } from '@tinycld/core/components/workspace/SignInScreen'
 import { EnrollStep } from '@tinycld/core/components/workspace/sign-in/EnrollStep'
@@ -13,7 +14,6 @@ import { endEnrolment, useEnrolmentStore } from '@tinycld/core/lib/stores/enrolm
 import { useServerAddress } from '@tinycld/core/lib/use-server-address'
 import { Redirect } from 'one'
 import type { ComponentType, ReactNode } from 'react'
-import { PreAuthCard } from '../connect/PreAuthCard'
 
 const SCREENS = {
     noServer: () => <Redirect href={CONNECT_HREF} />,

@@ -96,6 +96,8 @@
             --color-active-indicator: #0d9488;
             --hover-background: rgba(15, 23, 42, 0.05);
             --color-hover-background: rgba(15, 23, 42, 0.05);
+            /* Below a popover or a menu */
+            --color-shadow: rgba(0, 0, 0, 0.15);
         }
 
         @variant dark {
@@ -160,6 +162,7 @@
             --color-active-indicator: #5eead4;
             --hover-background: rgba(148, 163, 184, 0.06);
             --color-hover-background: rgba(148, 163, 184, 0.06);
+            --color-shadow: rgba(0, 0, 0, 0.15);
         }
 
         /* ── Color Accent Themes ──

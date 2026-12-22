@@ -12,6 +12,7 @@ type CustomThemeColor =
     | 'muted-foreground'
     | 'primary'
     | 'primary-foreground'
+    | 'shadow'
 
 type BuiltInThemeColor =
     | 'background'

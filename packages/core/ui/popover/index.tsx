@@ -6,6 +6,7 @@ import {
     useLayerFocus,
     useOverlayLayer,
 } from '@tinycld/core/ui/overlay'
+import { useSurfaceShadow } from '@tinycld/core/ui/overlay/surface-shadow'
 import { Sheet, type SheetSide } from '@tinycld/core/ui/sheet'
 import React, {
     createContext,
@@ -577,6 +578,7 @@ function OpenPopoverLayer({
         [close, surfaceRect, subSlot, focusTrigger]
     )
 
+    const shadow = useSurfaceShadow(8)
     const surfaceStyle = {
         position: 'absolute' as const,
         top: placed?.top ?? 0,
@@ -603,7 +605,7 @@ function OpenPopoverLayer({
                 tabIndex={-1}
                 pointerEvents={pointerTransparent ? 'none' : 'auto'}
                 className={surfaceClassName}
-                style={[SURFACE_SHADOW, surfaceStyle]}
+                style={[shadow, surfaceStyle]}
             >
                 {/* Measurement sits on the scroll CONTENT: placement derives
                     maxHeight from the natural size, and measuring the already
@@ -659,16 +661,6 @@ function OpenPopoverLayer({
 }
 
 const SURFACE_CLASS = 'min-w-[200px] border border-border bg-background rounded-lg py-1'
-const SURFACE_SHADOW =
-    Platform.OS === 'web'
-        ? ({ boxShadow: '0 4px 16px rgba(0,0,0,0.15)' } as object)
-        : {
-              elevation: 8,
-              shadowColor: '#000',
-              shadowOffset: { width: 0, height: 4 },
-              shadowOpacity: 0.15,
-              shadowRadius: 12,
-          }
 const SCROLL_CONTENT_STYLE = { flexGrow: 1 } as const
 const SUB_SLOT_STYLE = { position: 'absolute', top: 0, left: 0, width: 0, height: 0 } as const
 

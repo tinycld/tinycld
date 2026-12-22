@@ -1,5 +1,6 @@
 import { useWindowSizeStore } from '@tinycld/core/lib/stores/window-size-store'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
+import { useSurfaceShadow } from '@tinycld/core/ui/overlay/surface-shadow'
 import {
     type Placement,
     Popover,
@@ -826,6 +827,7 @@ function SubSurface({
     const viewportWidth = useWindowSizeStore(s => s.width)
     const viewportHeight = useWindowSizeStore(s => s.height)
     const [size, setSize] = useState<Size | null>(null)
+    const shadow = useSurfaceShadow(24)
 
     // DOM listeners rather than props: RN's View types have neither mouse
     // nor key handlers, and only web needs them.
@@ -903,7 +905,7 @@ function SubSurface({
                 )
             }}
             className={panelClassName}
-            style={[SUB_SHADOW, placedStyle, { zIndex: 50, elevation: 24 }]}
+            style={[shadow, placedStyle, { zIndex: 50 }]}
         >
             {children}
         </View>
@@ -916,16 +918,6 @@ function SubSurface({
     if (!subSlot) return null
     return createPortal(panel, subSlot)
 }
-
-const SUB_SHADOW =
-    Platform.OS === 'web'
-        ? ({ boxShadow: '0 4px 16px rgba(0,0,0,0.15)' } as object)
-        : {
-              shadowColor: '#000',
-              shadowOffset: { width: 0, height: 4 },
-              shadowOpacity: 0.15,
-              shadowRadius: 12,
-          }
 
 const Menu = Object.assign(MenuRoot, {
     Item: MenuItem,
