@@ -24,3 +24,7 @@ This list shows each Ferrobase function that is missing or slow.
 
 | ID | Need | Generic? | Waiting lanes | Brief | State |
 |----|------|----------|---------------|-------|-------|
+| G1 | A package can have the name `core`. The built-in schema gets another name. | yes | Plan 1 waits for G1 to G3 (base lane) | `/Users/nas/code/ferrobase-control/prep/free-core-name.md` | brief written |
+| G2 | A JS package can have the name `mail`. The Rust mail package gets the name `mailproto`. | yes | Plan 1 waits for G1 to G3 (base lane) | `/Users/nas/code/ferrobase-control/prep/mail-package-rename.md` | brief written |
+| G3 | The app project declares extra fields on `users`, with field rules. | yes | Plan 1 waits for G1 to G3 (base lane) | `/Users/nas/code/ferrobase-control/prep/app-user-fields.md` | brief written |
+| G4 | A user must change a temporary password at the next sign-in. | yes | None | `/Users/nas/code/ferrobase-control/prep/must-change-password.md` | brief written |
