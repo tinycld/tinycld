@@ -72,7 +72,11 @@ const order_lines = collection({
     indexes: [{ fields: ['order_id'] }],
     rules: {
         read: notGuest,
-        create: row => exists(orders, o => and(eq(o.id, row.order_id), eq(o.author, user.id))),
+        create: row =>
+            and(
+                notGuest(),
+                exists(orders, o => and(eq(o.id, row.order_id), eq(o.author, user.id)))
+            ),
     },
 })
 
@@ -87,6 +91,7 @@ const photos = collection({
 export default defineSchema({ orders, order_lines, photos })
 ```
 
+- An order line and a photo have no `update` and no `delete` rule, so no client changes or deletes one. Add the rules that your screen needs. The delete of an order also deletes its lines.
 - `due` is a day with no time, so it is a `text` field. `sent_at` is a moment, so it is a `date` field.
 - Then generate the migration and the types: see "Schema and rules" in `CLAUDE.md`.
 
@@ -162,6 +167,7 @@ const { data, isLoadingError, isCrashed } = useLiveQuery(q =>
 - The server refuses a query that matches more than 10,000 rows. Give a `where`, or an `orderBy` with a `limit` of 1000 or less.
 - Do not filter on a `json` field. Put the value that you filter by in a field of its own.
 - `useUserPreference(app, name, defaultValue)` gives `[value, setValue, { isReady, isError, retry }]`. `setValue` does nothing before `isReady`.
+- A value that a member saves goes in `user_preferences`. Only an owner or an admin writes `settings`.
 
 **A crashed collection.** `reload()` rejects while the collection is crashed. Clean up only what crashed. The query can crash alone:
 
@@ -227,7 +233,7 @@ export default function OrdersScreen() {
 
 function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
     return (
-        <View className="flex-row items-center gap-3 border-b border-border p-3">
+        <View testID="order-row" className="flex-row items-center gap-3 border-b border-border p-3">
             <Text className="flex-1 text-foreground">{order.title}</Text>
             <Text className="text-muted-foreground">{order.due}</Text>
             <ServerActionButton size="sm" onPress={onClose}>
@@ -239,6 +245,7 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 ```
 
 - This example compiles, but it did not run, for the two reasons above.
+- The update rule lets only the author close an order. A real screen shows a button only to a user whom the rule permits.
 - `FlatList` and `SectionList` of React Native fail on iOS and Android until G41. `docs/v1/native-trial.md` has the lists that work.
 
 ## Route and link
@@ -246,6 +253,8 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 No recipe yet. Task 17 of the base lane writes it.
 
 ## Mutation
+
+`packages/widgets/hooks/useCreateOrder.ts`:
 
 ```ts
 import { newId } from '@ferrobase/client'
@@ -534,7 +543,7 @@ import { ORDERS } from '../lib/seed-data'
 
 test('the late order shows its day', async ({ page, server }) => {
     await login(page, { startAt: `${server.url}/widgets` })
-    const row = page.getByRole('row', { name: ORDERS.late.title })
+    const row = page.getByTestId('order-row').filter({ hasText: ORDERS.late.title })
     await expect(row).toContainText(seedDay(ORDERS.late.due, seedAnchor()))
 })
 ```
@@ -556,7 +565,7 @@ TINYCLD_SEED_ANCHOR=2027-03-01 pnpm run e2e --skip-build <files…>
 ```
 
 - A failure shows a date that a seed or a spec fixed, or a screen that compares with the clock.
-- Core seeds no dated row, so this run proves little today. **The first lane with dated rows must run it, and says so in its PR.**
+- Core seeds no dated row, so this run proves little today. **The first lane with dated rows must run it, and says so in its PR.** Before Task 17, the far run also waits. Say this in the PR.
 - When the harness says that the seed has another anchor, remove `.ferrobase/cache/seed` and run again.
 
 **The clocks.** In e2e, the server and the browser have the real time. In a default run, the anchor can be one day before or after their day. In a far run, "late" for the server and "late" for the anchor are different. Do not write a spec that needs both. For the browser, `page.clock` can set the time. For the server, there is no way at this pin.
@@ -637,13 +646,14 @@ export async function pickPhoto(): Promise<UploadFile | null> {
 ```
 
 - For a file that is not a photo, use `One.DocumentPicker.getDocument({ type })`. Its result has `uri`, `name`, `mimeType` and `size`. See the rows `expo-document-picker` and `expo-image-picker` in `docs/v1/native-modules.md`.
-- **Do not use the pickers of One on the web for an upload.** They give a `blob:` address and not the `File`. The page policy of the server refuses a `fetch` of that address, so `uploadFileFromLocalUri` fails there too.
+- **Do not use the pickers of One on the web for an upload.** They give a `blob:` address and not the `File`. The page policy of the server refuses a `fetch` of that address, so `uploadFileFromLocalUri` does not work on web. For an image that the app made on a canvas, keep the `Blob` of `toBlob` and make `new File([blob], name, { type })`.
 
 **3. The zod schema,** `lib/photo-schema.ts`. It checks the type and the size before the upload:
 
 ```ts
 import type { UploadFile } from '@tinycld/core/lib/upload-file'
-import { z } from '@tinycld/core/ui/form'
+// Not from `ui/form`: a unit test cannot import a file that reaches `react-native`
+import { z } from 'zod'
 
 /** `maxBytes` of the field `image` in `schema.ts` */
 const MAX_BYTES = 5_000_000
@@ -707,6 +717,7 @@ function usePhotoForm(onSaved: () => void) {
 
     const save = useMutation({
         mutationFn: async ({ title, image }: PhotoValues) => {
+            setSent(0)
             running.current = new AbortController()
             const fileId = await idOf(image, running.current.signal)
             return photos.insert({ id: newId(), title, image: fileId })
@@ -738,9 +749,12 @@ function usePhotoForm(onSaved: () => void) {
 export function PhotoForm({ onSaved }: { onSaved: () => void }) {
     const { control, formState, sent, isBusy, choose, submit, cancel } = usePhotoForm(onSaved)
     const image = useWatch({ control, name: 'image' })
+    const { errors, isSubmitted } = formState
+    // Only the summary shows an error of the image, and the choice of a file comes before the first submit
+    const hasSummary = isSubmitted || errors.image !== undefined
     return (
         <View className="gap-3 p-4">
-            <FormErrorSummary errors={formState.errors} isEnabled />
+            <FormErrorSummary errors={errors} isEnabled={hasSummary} showFieldNames={false} />
             <TextInput control={control} name="title" label="Title" autoFocus />
             <Button variant="outline" onPress={choose} isDisabled={isBusy}>
                 <ButtonText>{image?.name ?? 'Choose a photo'}</ButtonText>
@@ -761,9 +775,10 @@ interface UploadStatusProps {
 
 function UploadStatus({ isVisible, sent, onCancel }: UploadStatusProps) {
     if (!isVisible) return null
+    const percent = Math.round(sent * 100)
     return (
         <View className="flex-row items-center gap-3">
-            <Text className="flex-1 text-muted-foreground">{Math.round(sent * 100)}% sent</Text>
+            <Text className="flex-1 text-muted-foreground">{percent}% sent</Text>
             <Button variant="ghost" onPress={onCancel}>
                 <ButtonText>Cancel</ButtonText>
             </Button>
@@ -943,7 +958,9 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Clean-up of the push registration at a sign-out | Lane 1e |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
 | Help topics for the sign-in and the servers | Base lane, Task 17 |
-| Only owner and admin will write `settings` (owner decision; not built yet). Put a value that a member saves in `user_preferences` | Base lane |
+| The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It is a value of the organization, not a preference: show the control only to an owner or an admin | Lane 1f, with `quota` |
+| `hooks/useAutoVersions.ts` of `drive` writes `auto_versions_default` in `settings`. It is a value of the organization too: the same control | `drive` lane |
+| The helper that makes an image smaller (`legacy/core/lib/downscale-image.web.ts`) gives a `blob:` address on web. It must give the `Blob`, and `avatar-upload.ts` makes a `File` from it. The section of the organization branding (lane 1g) uses the result | Lane 1a, with the avatar section |
 | The security checks of the old stack | Before the switch. See "Open before the switch" in `docs/v1/README.md` |
 
 **Note for the `mail` lane: shared mailbox state.** Decided by the owner (2026-12-22):
