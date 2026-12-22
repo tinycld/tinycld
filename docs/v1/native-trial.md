@@ -106,7 +106,7 @@ The run in a release bundle used the debug binary with the output of `build-nati
 - **Links open the app only through `tinycld:` links, and no server sends one now (G48).** Ferrobase accepts a link template of a mail only with the origin of the public URL (`crates/ferrobase-auth/src/links.rs:50` at `4f345674`). Its `native` mode needs a scheme with a period (`links.rs:46`), so it also refuses `tinycld:`.
 - **The domain in `vite.config.ts` serves one server only.** An `https` link of a mail opens the app for `demo.tinycld.org`. For each other server it opens the browser. **Not run:** an `https` link on a device.
 - **The keyboard covered the button on both platforms.** `KeyboardAvoidingView` in `PreAuthScreen` repairs it. `automaticallyAdjustKeyboardInsets` of iOS moves only the field into view, not the button.
-- **The app has `<Slot>` only,** so there is no header and no back gesture on iOS. The list of servers has its own "Back" control. A screen that a user can leave needs one until the shell has a `Stack`. `Stack` works since `9ac16922`.
+- **The pages before the sign-in have `<Slot>` only,** so there is no back gesture on iOS. The list of servers has its own "Back" control. The pages of the signed-in app have a stack: see "The shell".
 - iOS asks to save the password after a sign-in.
 - The Android emulator has no secure hardware, so the log has one warning: `The key store of this device has no SECURE_HARDWARE level`. Before the first unlock after a start of the device, Android does not start the app. After it, the user is still signed in.
 - **Not run:** a real phone, a device with no network at all (the server was stopped), HTTPS.
@@ -135,6 +135,34 @@ Three repairs were necessary, two for native and one for web:
 
 - After "Open", the first request to the other server is `GET /api/core/public-config`.
 - **Not run on a device:** the recovery codes when the device cannot keep the sign-in. `tests/e2e/invite-links.spec.ts` runs it on web.
+
+## The shell
+
+- **Date:** 2026-12-22. **Ferrobase commit:** `9ac16922`. **iOS:** simulator iPhone 17, iOS 26.5. **Android:** emulator with API 37. Debug binaries, with the bundle of `ferrobase dev`. A script pressed and typed.
+- A temporary package with a rail entry, two pages and one settings screen gave the shell something to show. A temporary page of the app had a sidebar, a stack, a menu and a sheet with an input. Neither is in the repo.
+
+| Step | iOS | Android |
+|---|---|---|
+| Sign in: the start page of the first package opens, with the tab bar | works | works |
+| More drawer: the settings, the servers, the sign-out | works | works |
+| Settings, a settings screen of a package, back with its control | works | works |
+| Back with the swipe (iOS) or the system back (Android) in the settings and in a stack beside a sidebar | works, after a repair | works |
+| Sidebar drawer: opens from a button, closes with a press beside it (iOS) or the system back (Android) | works | works, after a repair |
+| Sidebar drawer: opens with a swipe from the left edge | works | not possible: the system takes the swipe as "back" |
+| Theme light and dark, from the settings. A choice on one device shows on the other at once | works, after a repair | works, after a repair |
+| Menu with the keyboard open: hangs from the top edge, no row is covered | works | works |
+| Sheet with an input and the keyboard open: moves above the keyboard | works | works |
+| `tinycld://a/settings` with the app closed, three times | 3 of 3 | 2 of 3 showed the page after 12 s. The other one still showed the loading frame when the picture was taken |
+| The server stops: the notice names the server, also above an open sheet | not run | works |
+| Sign out: the form shows, in the theme of the device | works | works |
+
+Three repairs were necessary:
+
+- **The text of the status bar was dark on a dark page** when the user chose another theme than the device has. `ThemedStatusBar` sets it on Android, and the `statusBarStyle` of `PageStack` on iOS.
+- **On iOS, the swipe from the left edge opened the sidebar in place of going back.** The edge area of the drawer now takes no touch when the stack has a page behind the one on the screen (`use-has-page-behind.ts`).
+- **The system back of Android left the page below an open sidebar drawer.** The drawer is now a layer, so back and Escape close it.
+
+**Not run:** a real phone, a release binary, a tablet or a phone in landscape, a change of the theme of the device while the app runs, the notice on iOS, and the return of the connection on a device: `ferrobase dev` loads the app again when it starts. The e2e specs test the last one on web.
 
 ## Crypto on a device
 

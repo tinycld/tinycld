@@ -322,16 +322,16 @@ The proof (2026-12-22, Ferrobase `4f345674`) used one probe file for each form: 
 
 **One instance.** The probe module had a random id and a counter. Three importers read them: a route, a component of core that imports the module by name, and one that imports it by a relative path. All three got the same id, and the counts were 1, 2 and 3. So `preserveSymlinks` in `tsconfig.json` does not load a module of core two times.
 
-**Limit.** Vitest and Playwright run in Node, which cannot load `react-native` or `one`. A unit test, a spec and a helper import only files of core that do not reach these modules. So `lib/store` uses `localStorage` on web and in tests, and `One.Storage` only in the native file.
+**Limit.** Vitest and Playwright run in Node, which cannot load `react-native` or `one`. A spec and an e2e helper import only files of core that do not reach these modules. For a unit test, `vitest.config.ts` puts React Native Web in place of `react-native`, and `tests/unit-setup.ts` has a stub of `one`. `lib/store` uses `localStorage` on web and in tests, and `One.Storage` only in the native file.
 
 ### The list of import texts
 
-`scripts/import-texts.txt` has each text that the features import from the area `ui` of core. `scripts/prove-imports.mjs` builds a temporary route with all of them, because the build of the app reads only what a route imports. `pnpm run check` runs `tsc` and the web build, and the CI job `import-proof` also makes the iOS and the Android bundles.
+`scripts/import-texts.txt` has each text that the features import from the areas `ui` and `shell` of core, for the files that are moved. It also has the new files of `shell` that the features need: `PageStack`, `PressableLink`, `PackageSidebar` and `lib/packages`. `scripts/prove-imports.mjs` builds a temporary route with all of them, because the build of the app reads only what a route imports. `pnpm run check` runs `tsc` and the web build, and the CI job `import-proof` also makes the iOS and the Android bundles.
 
 A lane that moves an area adds the texts of that area. To make the list again, set `REPOS` to the directory that holds the clones of the feature repos, and add the names of the areas that are moved to `AREAS`:
 
 ```bash
-REPOS=<directory> AREAS='ui' SCRATCH=$(mktemp -d)
+REPOS=<directory> AREAS='ui|shell' SCRATCH=$(mktemp -d)
 for r in mail drive calendar contacts boards books text calc google-takeout-import; do
     git -C "$REPOS/$r" grep -hoE "@tinycld/core/[A-Za-z0-9/_.-]+['\"]" origin/main -- '*.ts' '*.tsx'
 done | tr -d "'\"" | sort -u > "$SCRATCH/texts.txt"
@@ -340,7 +340,7 @@ grep -oE "^\| \`@tinycld/core/[^\`]+\` .*\| \`($AREAS)\` \|\$" docs/v1/core-impo
 awk 'NR==FNR{p[$0];next}{for(k in p) if($0==k||index($0,k"/")==1){print;next}}' "$SCRATCH/paths.txt" "$SCRATCH/texts.txt"
 ```
 
-For more than one area, `AREAS` is `'ui|data'`. A feature that is ported has its code on `v1`: use `origin/v1` for it.
+Remove a text whose file is still in `legacy/`: its lane adds it. A feature that is ported has its code on `v1`: use `origin/v1` for it.
 
 ## Evidence
 

@@ -184,10 +184,9 @@ await query?.reload()
 
 A screen is a file in `routes/` of the package. `packages/widgets/routes/index.tsx` is the page `/widgets`, and `routes/about.tsx` is `/widgets/about`. The old file was in `tinycld/widgets/screens/`.
 
-**What does not work yet:**
+The root layout of the app gives each page the sign-in gate, the data provider and the frame. Do not put them in the feature.
 
-- Until G25 is in the pin, the build refuses an import of `@tinycld/core/...` in the client code of a feature.
-- A feature page is not below `AuthGate` and `DataProvider` yet: today only `app/index.tsx` has them. So the hooks that read records do not work in a feature page. Task 17 of the base lane makes the frame that gives them to each feature page. Do not put them in the feature.
+**What does not work yet:** until G25 is in the pin, the build refuses an import of `@tinycld/core/...` in the client code of a feature.
 
 ```tsx
 import { usePackage } from '@ferrobase/client/react'
@@ -244,13 +243,82 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 }
 ```
 
-- This example compiles, but it did not run, for the two reasons above.
+- This example compiles, but it did not run, because of G25.
 - The update rule lets only the author close an order. A real screen shows a button only to a user whom the rule permits.
 - `FlatList` and `SectionList` of React Native fail on iOS and Android until G41. `docs/v1/native-trial.md` has the lists that work.
 
 ## Route and link
 
-No recipe yet. Task 17 of the base lane writes it.
+**Where a page goes.** Move `tinycld/<name>/screens/<path>.tsx` to `packages/<name>/routes/<path>.tsx`, with a default export. No route file in the app names it. A settings screen goes in `packages/<name>/settings/`, and `client.settings` of the manifest names it. The app shows it at `/a/settings/<name>/<id>`.
+
+**What a page gets.** The root layout, `app/_layout.tsx`, puts each page below the sign-in gate, `DataProvider` and the frame (rail, tab bar). So a page always has a user, and its hooks can read records. A page at `/p/...` has none of them.
+
+**Addresses.** Users keep `/a/<package>` and `/p/<package>`. Until G33 is in the pin, the pages of a package are at `/<package>`. So no code writes the address of a package as text. The build gives it, and `packageHref` reads it. One address changes: `/a/google-takeout-import` becomes `/a/gtakeout`.
+
+| Old | New |
+|---|---|
+| `useRouter()`, `router` of `expo-router` | `router` of `one`: `push`, `replace`, `navigate`, `back` |
+| `usePathname`, `useSegments`, `useGlobalSearchParams` | `useUrl()` of `@tinycld/core/lib/use-url`. Lint refuses the hooks of `one` |
+| `useLocalSearchParams` for the parameters of its own route | `useParams` of `one` |
+| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `lib/landing-redirect`. It has no `isCancelled`: give null until the target is known |
+| `<Link asChild>` around a `Pressable` | `PressableLink` of `components/PressableLink`. With `<Link asChild>`, the browser loads the whole app again |
+| `<Link>` with text | `Link` of `one` |
+| `orgHref('<package>')`, `/a/<package>` as text | `packageHref('<package>')` |
+| `orgHref('settings')` | the same, from `useOrgHref()` or `appHref` of `lib/org-routes`: only for the pages of the app itself |
+| `activeSlugFromPathname` | `activePackageFromPathname` |
+| `usePackages` of `lib/packages/use-packages`, with `slug` | `usePackages` of `lib/packages`, with `name` |
+| `<Stack>` or `<Slot>` in a layout | `PageStack` of `components/PageStack`: a stack on native, so that the back swipe works, and one page at a time on web |
+| `sidebar` of the manifest | `PackageSidebar` in `routes/_layout.tsx`, as below |
+| A back control | `useNavigateBack(() => packageHref('<name>'))`. It also works when a link opened the page |
+
+```tsx
+import { PageStack } from '@tinycld/core/components/PageStack'
+import { SidebarItem, SidebarNav } from '@tinycld/core/components/sidebar-primitives'
+import { PackageSidebar } from '@tinycld/core/components/workspace/PackageSidebar'
+import { packageHref } from '@tinycld/core/lib/org-routes'
+import { useUrl } from '@tinycld/core/lib/use-url'
+import { Archive, Inbox } from 'lucide-react-native'
+import { type Href, router } from 'one'
+
+function WidgetsSidebar() {
+    const { pathname } = useUrl()
+    const home = packageHref('widgets')
+    const archive = `${home}/archive`
+    return (
+        <SidebarNav>
+            <SidebarItem
+                label="Open"
+                icon={Inbox}
+                isActive={pathname === home}
+                onPress={() => router.navigate(home as Href)}
+            />
+            <SidebarItem
+                label="Archive"
+                icon={Archive}
+                isActive={pathname === archive}
+                onPress={() => router.navigate(archive as Href)}
+            />
+        </SidebarNav>
+    )
+}
+
+export default function WidgetsLayout() {
+    return (
+        <PackageSidebar sidebar={<WidgetsSidebar />}>
+            <PageStack />
+        </PackageSidebar>
+    )
+}
+```
+
+- On a phone, the sidebar is a drawer. Open it with `setDrawerOpen(true)` of `useWorkspaceStore`. A press on a `SidebarItem` closes it.
+- Each user sees each settings screen of a package. The old app showed the screens of the organization only to an owner or an admin. A screen that writes `settings` must read the role with `useCurrentRole` of `lib/use-current-role` and show a text to the others. The rules of the collection protect the data.
+- The provider, the event source and the setup step of the old manifest wait for G32.
+- A package with a `nav` entry must have `routes/index.tsx`.
+- The frame remembers the last page of each package, and the rail goes back to it. When a record is gone, call `clearLastPackageHref('<name>')` of `useWorkspaceStore`.
+- A page has a safe area only at the edges that the frame touches. Do not add the inset of the status bar again.
+- The names of icons in `nav` are in `packages/core/components/workspace/package-icon-map.ts`. For a name that is not there, the rail shows a question mark: add the icon to the map.
+- This example compiles. It did not run in a feature, because of G25. The same parts ran in a temporary page of the app, on web, iOS and Android.
 
 ## Mutation
 
@@ -548,7 +616,7 @@ test('the late order shows its day', async ({ page, server }) => {
 })
 ```
 
-- `login` waits for the frame of the shell. A spec of a feature page can pass only after Task 17 of the base lane. Until then, write the spec and do not run it.
+- `login(page, { startAt })` signs in at a page of the feature and waits for the frame of the shell. It works at 1280 and at 390 px.
 - Call `seedAnchor()` in the test, not at the top of the file. It is the anchor of the server of the worker. For a server of `startSecondServer()`, use `await readSeedAnchor(server)` from `tests/e2e/harness/seed-anchor.ts`.
 - Compare days, not instants.
 
@@ -565,7 +633,7 @@ TINYCLD_SEED_ANCHOR=2027-03-01 pnpm run e2e --skip-build <files…>
 ```
 
 - A failure shows a date that a seed or a spec fixed, or a screen that compares with the clock.
-- Core seeds no dated row, so this run proves little today. **The first lane with dated rows must run it, and says so in its PR.** Before Task 17, the far run also waits. Say this in the PR.
+- Core seeds no dated row, so this run proves little today. **The first lane with dated rows must run it, and says so in its PR.**
 - When the harness says that the seed has another anchor, remove `.ferrobase/cache/seed` and run again.
 
 **The clocks.** In e2e, the server and the browser have the real time. In a default run, the anchor can be one day before or after their day. In a far run, "late" for the server and "late" for the anchor are different. Do not write a spec that needs both. For the browser, `page.clock` can set the time. For the server, there is no way at this pin.
@@ -578,10 +646,12 @@ No recipe yet. Task 19 of the base lane writes it. `docs/v1/test-harness.md` has
 |---|---|
 | `harness/test.ts` | `test`, `expect`, `seedAnchor`, the option `seedEnv`, the fixtures `server` and `startSecondServer` |
 | `harness/seed-anchor.ts` | `readSeedAnchor` |
-| `helpers.ts` | `login(page, { startAt, landed })`, `loginAs(page, email, password, { startAt })`, `signInWith`, `appShell`, `clearSession`, and the `TEST_…` accounts |
+| `helpers.ts` | `login(page, { startAt, landed })`, `loginAs(page, email, password, { startAt })`, `signInWith`, `signOut`, `appShell`, `clearSession`, `navigateToPackage(page, name, { waitFor })`, `packageScreen`, `clickSidebarItem(page, label)`, `openUserMenu`, `openSettings`, `openSettingsItem(page, label)`, `PHONE`, and the `TEST_…` accounts |
 
-- `login` waits for the frame of the shell. A spec of a feature page can pass only after Task 17 of the base lane. Until then, write the spec and do not run it.
-- `navigateToPackage` and `clickSidebarItem` arrive with the frame of the shell, and `@tinycld/core/e2e-helpers` with the e2e helpers of core. Until then, a feature imports from `tests/e2e/` by a relative path, and opens its page with `startAt`.
+- `login` waits for the frame of the shell, at 1280 and at 390 px. To begin at a page of the feature, give `startAt`. To go to another package, use `navigateToPackage`.
+- On a phone, the sidebar is a closed drawer: open it before `clickSidebarItem`.
+- `navigateToPackage` and `clickSidebarItem` ran only with a temporary package, because core has no page of a package.
+- `@tinycld/core/e2e-helpers` arrives with the e2e helpers of core. Until then, a feature imports from `tests/e2e/` by a relative path.
 - Do not make a worker fixture of your own. Ferrobase will supply the Playwright fixture (G26), and the harness then changes in one place.
 
 ## View collection
@@ -905,13 +975,6 @@ The import texts `@tinycld/core/ui/*` and `@tinycld/core/components/*` are the s
 
 | Behavior | Owner |
 |---|---|
-| Menu: arrow keys, typeahead, submenus | Base lane, Task 17 |
-| Drawer and sheet: order of Escape and backdrop, side, dismissal | Base lane, Task 17 |
-| Popover: placement again after a change of size or scroll | Base lane, Task 17 |
-| Popover: focus when it shows, and a press through its container (`popover-autofocus-on-show.test.tsx`, `popover-pointer-transparent.test.tsx`) | Base lane, Task 17 |
-| Overlay: inert background and carried contexts | Base lane, Task 17 |
-| `Dialog.ActionButton` and `ServerActionButton` with no connection | Base lane, Task 17 |
-| Toast: place, and a press through it | Base lane, Task 17 |
 | `Image` with `fallback` on the web | Base lane, Task 20 |
 | `ResponsiveToolbar`, emoji picker, reaction chip and names of the reactors | Lane 1e |
 | `PickMenu` | Lane 1d |
@@ -957,8 +1020,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
 | Clean-up of the push registration at a sign-out | Lane 1e |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
-| Help topics for the sign-in and the servers | Base lane, Task 17 |
-| The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It already shows only to an owner or an admin (`isAdmin`): keep that check, and write `name` in place of `key` | Lane 1f, with `quota` |
+| The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It already shows only to an owner or an admin (`isAdmin`): keep that check, and use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |
 | `hooks/useAutoVersions.ts` of `drive` writes `auto_versions_default` in `settings`. It is a value of the organization too: the same control | `drive` lane |
 | The helper that makes an image smaller (`legacy/core/lib/downscale-image.web.ts`) gives a `blob:` address on web. It must give the `Blob`, and `avatar-upload.ts` makes a `File` from it. The section of the organization branding (lane 1g) uses the result | Lane 1a, with the avatar section |
 | The security checks of the old stack | Before the switch. See "Open before the switch" in `docs/v1/README.md` |

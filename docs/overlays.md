@@ -38,7 +38,8 @@ The engine (`core/ui/overlay/`, internal) owns:
   there. A package whose layer content reads its own context registers it once
   with `carryIntoOverlays(MyContext)` from `@tinycld/core/ui/overlay/carried-contexts`;
   the portal reads the value where the layer is declared and provides it again
-  inside. Web portals keep every context and need nothing. An overlay `Drawer`
+  inside. A provider that sets more contexts from the same value gives its own
+  component as the second argument. Web portals keep every context and need nothing. An overlay `Drawer`
   (gluestack's own portal) carries the same registered contexts, on every
   platform.
 - **Dismissal.** Outside `pointerdown` in the capture phase, scoped to the

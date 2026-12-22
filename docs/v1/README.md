@@ -41,7 +41,7 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 
 | Gap | Merged at | What the app does now |
 |---|---|---|
-| G42: `Stack` and `Tabs` find the safe area | `daba6a7f` | The shell can use `<Stack>` with no interim. It still has `<Slot>` only: Task 17 of Plan 1 |
+| G42: `Stack` and `Tabs` find the safe area | `daba6a7f` | `PageStack` of core uses `<Stack>` on native: the pages of `/a/` have it, and a package puts it in its own layout |
 | G43: a gesture callback runs on the UI thread | `6ae6d93b` | New gestures need no `runOnJS(true)` |
 | G44: a sign-out during a save gives no unhandled rejection | `579572dd` | `packages/core/lib/data.test.ts` has a test for it |
 | G45: `auth.fetch` does not send with the token of another user | `5769e7bb` | `packages/core/lib/server-fetch.ts` keeps its guard: it also ends a request on the wire, and it gives one code, `other_user` |
