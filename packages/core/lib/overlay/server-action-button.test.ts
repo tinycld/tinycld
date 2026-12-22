@@ -37,6 +37,19 @@ describe('ServerActionButton', () => {
         expect(onPress).not.toHaveBeenCalled()
     })
 
+    // React Native Web shows the reason to nobody, so the test reads the prop that the button of native gets
+    it.each([
+        ['offline', { isOnline: false }],
+        ['with a server that does not answer', { isServerReachable: false }],
+    ])('gives the button the reason, %s', (_, state) => {
+        const hintOf = (view: ReturnType<typeof renderSave>) =>
+            view.getByTestId('save').getAttribute('data-accessibility-hint')
+        expect(hintOf(renderSave({ onPress: () => {} }))).toBeNull()
+        cleanup()
+        useConnectivityStore.setState(state)
+        expect(hintOf(renderSave({ onPress: () => {} }))).toMatch(/\w{3}/)
+    })
+
     it('comes back when the connection does', () => {
         useConnectivityStore.setState({ isOnline: false })
         const onPress = vi.fn()

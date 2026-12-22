@@ -9,6 +9,8 @@ import {
     signOut,
     TEST_COLLABORATOR_EMAIL,
     TEST_COLLABORATOR_PASSWORD,
+    TEST_USER_EMAIL,
+    TEST_USER_PASSWORD,
 } from './helpers'
 
 declare global {
@@ -48,7 +50,7 @@ test('the next user never sees the theme of the user before', async ({ page }) =
     const light = await frameColor(page)
     await signOut(page)
 
-    await signInWith(page, 'user@tinycld.org', 'TestUser1234!')
+    await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
     await openSettings(page)
     await chooseTheme(page, 'dark')
     await expect.poll(() => frameColor(page)).not.toBe(light)
@@ -68,8 +70,8 @@ test('the next user never sees the theme of the user before', async ({ page }) =
 
 test('no page of the user before stays for the next one', async ({ page }) => {
     await login(page, { startAt: '/a/settings' })
-    await expect(page.getByTestId('shell-user')).toHaveText('user@tinycld.org')
+    await expect(page.getByTestId('shell-user')).toHaveText(TEST_USER_EMAIL)
     await signOut(page)
     await expect(page.getByTestId('app-frame')).toHaveCount(0)
-    await expect(page.getByText('user@tinycld.org')).toHaveCount(0)
+    await expect(page.getByText(TEST_USER_EMAIL)).toHaveCount(0)
 })

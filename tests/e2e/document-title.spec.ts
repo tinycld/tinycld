@@ -11,8 +11,7 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         })
 
         test('the settings page has the brand and its area', async ({ page }) => {
-            await login(page)
-            await page.goto('/a/settings')
+            await login(page, { startAt: '/a/settings' })
             await expect(page).toHaveTitle('TinyCld: Settings')
         })
     })

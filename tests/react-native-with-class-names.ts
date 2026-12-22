@@ -1,5 +1,6 @@
 // `react-native` of the unit tests for web. React Native Web drops `className`. The build adds it to each component, and a
-// test that asks which edge a sheet is on needs it too.
+// test that asks which edge a sheet is on needs it too. It also drops `accessibilityHint`, which only native has: a test
+// reads it as `data-accessibility-hint`.
 import { type ComponentType, createElement } from 'react'
 import * as web from 'react-native-web'
 
@@ -18,3 +19,8 @@ function withClassName<P extends object>(Component: ComponentType<P>) {
 }
 
 export const View = withClassName(web.View)
+
+export function Pressable({ accessibilityHint, ...rest }: { accessibilityHint?: string }) {
+    const hint = accessibilityHint === undefined ? {} : { dataSet: { accessibilityHint } }
+    return createElement(web.Pressable, { ...rest, ...hint })
+}
