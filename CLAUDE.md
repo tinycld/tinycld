@@ -2,7 +2,7 @@
 
 TinyCld is an app of the Ferrobase server framework, with core and a set of feature packages. It runs on web, iOS and Android. This file is for all work on the branch `v1`, in this repo and in each feature clone below `packages/`. Start each session in the root of this repo.
 
-**Not built yet (2026-12-21):** `packages/core/` with the sign-in, the data layer, the UI kit, the seeds and the e2e helpers; the routes in `app/a/` and `app/p/`; `lib/`; the native debug binary; registries between packages (G5, G32); imports of core and of peers from a feature (G25); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
+**Not built yet (2026-12-21):** `packages/core/` with the sign-in, the data layer, the UI kit, the seeds and the e2e helpers; the routes in `app/a/` and `app/p/`; `lib/`; the native debug binary; registries between packages (G5, G32, G35); imports of core and of peers from a feature (G25); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
 
 A lane that changes a rule, a command or a path changes this file in the same PR. A lane that finds a new kind of change writes the recipe in `CONVERSION.md`.
 
@@ -52,7 +52,7 @@ A lane that changes a rule, a command or a path changes this file in the same PR
 
 - Import core by name, `@tinycld/core/...`, also from a file of core. Import the files of your own feature by a relative path.
 - A client file of a package can import its own files, npm modules and the `schema.ts` of a required peer. After G25 it can also import what core and its other peers export. The build refuses each other file of a package or of the app.
-- Until G5 closes, server code cannot import a file of another package. Client code can never import a file of `server/`. Packages meet through collections and registries.
+- Server code cannot import a file of another package. Client code can never import a file of `server/`. Packages meet through collections and registries.
 
 ### Generated files
 
@@ -67,7 +67,7 @@ A lane is one directory for one piece of work: `tinycld-v1-<lane>/`. Each lane h
 3. **Develop,** with a test before the code. Run only the checks and specs of your change while you work.
 4. **Try it** in the running app, on web and on native:
    `../ferrobase/ferrobase dev --app . --data ../data --port 0 --seed`
-   Port 0 is a free port. Read `url` in the `ready` line. The native debug binary arrives with a later task. It asks for port 8081, so one lane at a time uses `--port 8081 --native ios` (or `android`). On an iOS simulator, another lane can use its own port with `ferrobase dev device --port <port> --ios-bundle-id <id>`. To start again with new data, stop the server and delete `../data`.
+   Port 0 is a free port. Read `url` in the `ready` line. The native debug binary arrives with a later task. It asks for port 8081, so one lane at a time uses `--port 8081 --native ios` (or `android`). On an iOS simulator, another lane can use its own port with `ferrobase dev device --port <port> --ios-bundle-id <id>`. This sets each booted simulator, so boot only the simulator of that lane. To start again with new data, stop the server and delete `../data`.
 5. **Check it:** `pnpm run check`, then the e2e specs of the change.
 6. **Open a PR to `v1`.** Never commit to `main` or `v1`. Keep the description short. Commits and PRs credit no tool. When the change is in core and in a feature, open and merge the core PR first.
 7. **Remove it.** Stop your servers by process id, then run `node scripts/lane.mjs remove <lane>` from a clone outside the lane. It refuses when work can be lost. Read what it names before you use `--discard-ignored`.
@@ -93,7 +93,7 @@ This repo names no code outside it that serves more than one organization. This 
 
 ## Coupling between packages
 
-- **A feature uses another feature only as a declared peer.** Name it in `peerVersions` of the manifest, and also in `optionalPeers` when the feature must work without it. Import by the npm name (`@tinycld/drive/...`), with `?optional` for an optional peer. This works only after G25 closes. Until then, import only the `schema.ts` of a required peer, and do not copy its code. With no declared peer, a feature must build and run alone. To know if another package is present, read the list at run time with `usePackages()` from `@tinycld/core/lib/packages`, which reads `ferrobase:packages`. Never write a list of packages.
+- **A feature uses another feature only as a declared peer.** Name it in `peerVersions` of the manifest, and also in `optionalPeers` when the feature must work without it. Import by the npm name (`@tinycld/drive/...`), with `?optional` for an optional peer. For an optional peer, also give its npm name in `peerSources`. This works only after G25 closes. Until then, import only the `schema.ts` of a required peer, and do not copy its code. With no declared peer, a feature must build, typecheck and run alone. To know if another package is present, read the list at run time with `usePackages()` from `@tinycld/core/lib/packages`, which reads `ferrobase:packages`. Never write a list of packages.
 - **Core names no package:** no name, npm name, collection or `/api/<name>/` route of a feature in `app/`, `lib/` or `packages/core/`. A table in core with one row for each package makes a core PR necessary for each package change, and it is wrong on a server without that package. Core declares a registry, each package gives its entries, and core reads them at run time. When no registry fits, add one, and test it with a package that does not exist. Registries wait for gaps: G5 (server), G32 (client) and G35 (access to the collections that an entry names). Until then, leave that part to the end of the lane. Do not name the package in core.
 - `pnpm run check` tests the second rule only when `packages/` has a feature clone. Without one it prints `skipped`, which proves nothing.
 - Never write the address of a package as text. Use `packageHref(name)`, or `useOrgHref()` inside a package. Both arrive with the package `core`. The mount of the packages can change.
@@ -157,8 +157,8 @@ All data of a collection goes through live queries and collection writes. Never 
 Server code is TypeScript in `packages/<package>/server/`. It uses `ferrobase:server`.
 
 - **Use the smallest tool:** a rule in the schema, then a hook on the write, then `rpc.define`, then a route. Use a route for a caller that is not our client, a public page, a streamed body, a file answer, or an answer larger than 1 MiB.
-- **`ctx.db` before `ctx.admin.db`.** `ctx.db` follows the rules of the caller. `ctx.admin.db` follows none. Each use of `ctx.admin.db` has a comment that says why the rules cannot apply and what protects the data instead. A public route has no user, so it has only `ctx.admin.db`: its answer names each field and never copies a row.
-- The `db` that you import from `ferrobase:server` has full authority in a hook or a job. (In a `guard` it can only read, as the user.) In a route or a function it throws `unavailable_here`: use `ctx.db` or `ctx.admin.db`. In a hook or a job that acts for a user, use `db.as(user)`.
+- **`ctx.db` before `ctx.admin.db`.** In a route and a function, `ctx.db` follows the rules of the caller. `ctx.admin.db` follows none. Each use of `ctx.admin.db` has a comment that says why the rules cannot apply and what protects the data instead. A public route has no user, so it has only `ctx.admin.db`: its answer names each field and never copies a row.
+- The `db` that you import from `ferrobase:server` works in a job and in an `after` hook, with full authority. In a `guard`, a `before` hook, a `beforeCommit` hook, a route, a function, a channel rule and a listener it throws `unavailable_here`: use the `db` of the context. In a `before` or `beforeCommit` hook that `db` has full authority. In a `guard` it only reads, as the user. In a job or an `after` hook that acts for a user, use `db.as(user)`.
 - **Never copy a rule into code.** Ask with `can` or `authorize`. A copy becomes wrong when the rule changes.
 - **Never build SQL text from a variable.** Bind each value: `` db.sql`… WHERE id = ${id}` ``.
 - **Write with the record calls** (`create`, `update`, `delete`), because they validate and run the hooks. A raw SQL write does neither. It is only for rows that are copied or computed from validated rows, with a comment that says what it skips and why this is safe. Speed is not a reason.
@@ -245,4 +245,5 @@ Use `log` from `@tinycld/core/lib/logger`, never `console`. The first argument i
 - Link a topic with `[label](help://<package>:<id>)`. Open one with `openHelp('<package>:<id>')`, or put `<HelpIcon topic="<package>:<id>" />` beside a control.
 - Write shortcuts with the Mac glyphs `⌘` `⇧` `⌥`. The viewer changes them for other systems, but not in a code span.
 - Never write an example host name: a reader copies it, and it cannot connect. Write `{{server-host}}`.
+- An image is in `help/images/`. Its dark version is `<name>.dark.png`.
 - Do not change the public website for work on `v1`. It changes at the switch.
