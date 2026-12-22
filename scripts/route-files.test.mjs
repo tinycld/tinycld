@@ -22,6 +22,7 @@ test('each route file exports the error boundary of the app', () => {
 
 test('the root layout has the boundary as a component, because One uses no export of it', () => {
     const source = read(ROOT_LAYOUT)
-    assert.match(source, /<RootErrorBoundary>/)
+    // Inside the navigator: outside it, an error would unmount the navigator, which then loses the address
+    assert.match(source, /<Navigator>\s*<RootErrorBoundary view=\{FrameErrorView\}>\s*<Page \/>/)
     assert.doesNotMatch(source, /as ErrorBoundary/)
 })

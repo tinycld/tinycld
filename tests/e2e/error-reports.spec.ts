@@ -5,6 +5,7 @@ import { expect, type TestServer, test } from './harness/test'
 import {
     login,
     openSettings,
+    openUserMenu,
     PHONE,
     signInWith,
     TEST_USER_EMAIL,
@@ -81,21 +82,36 @@ async function breakSettingsPage(
 }
 
 /**
- * Makes the frame around the pages throw while it renders, until the page sets `isRepaired`. The file of the root layout
- * holds the frame, and the item `nav-home` of its rail throws here.
+ * Makes a part of the root layout throw while it renders, until the page sets `isRepaired`. The file of the layout holds
+ * all that is around the pages, and the element with `testId` throws here.
  */
-async function breakFrame(page: Page): Promise<void> {
+async function breakLayout(page: Page, testId: string): Promise<void> {
     await page.route(/\/assets\/route-layout-[^/]+\.js$/, async route => {
         const response = await route.fetch()
         const source = await response.text()
-        const item = /testID:([`'"])nav-home\1/
-        if (!item.test(source)) throw new Error('the file of the layout has no item nav-home')
+        const item = new RegExp(`testID:([\`'"])${testId}\\1`)
+        if (!item.test(source)) throw new Error(`the file of the layout has no item ${testId}`)
         const broken = `testID:(() => {
             if (!globalThis.isRepaired) throw new Error('broken frame, fb_rt_secret')
-            return 'nav-home'
+            return '${testId}'
         })()`
         await route.fulfill({ response, body: source.replace(item, () => broken) })
     })
+}
+
+/** The rail is of the wide layout. */
+const breakFrame = (page: Page) => breakLayout(page, 'nav-home')
+
+const setRepaired = (page: Page, isRepaired: boolean) =>
+    page.evaluate(value => Object.assign(globalThis, { isRepaired: value }), isRepaired)
+
+// The one address of core with params. Its page shows both of them, also when no package has the screen.
+const DEEP = '/a/settings/widgets/colors?tab=two'
+
+async function expectDeepPage(page: Page): Promise<void> {
+    await expect(page.getByText('There is no settings screen "widgets/colors".')).toBeVisible()
+    const { pathname, search } = new URL(page.url())
+    expect(pathname + search).toBe(DEEP)
 }
 
 async function openBrokenSettings(page: Page, startAt: string): Promise<void> {
@@ -133,6 +149,53 @@ test.describe('a page that throws', () => {
         await expect(page.getByTestId('error-boundary-retry')).toHaveText('Reload')
         await page.getByTestId('error-boundary-retry').click()
         await expect.poll(() => documents).toBe(3)
+    })
+})
+
+test.describe('a frame that throws', () => {
+    test('gives the page of a link with its params after a retry', async ({ page }) => {
+        await breakFrame(page)
+        await page.goto(DEEP)
+        await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
+        await expect(page.getByTestId('error-boundary')).toBeVisible()
+        await setRepaired(page, true)
+        await page.getByTestId('error-boundary-retry').click()
+        await expect(page.getByTestId('nav-home')).toBeVisible()
+        await expectDeepPage(page)
+    })
+
+    test('gives the page of a browser "back" after a retry', async ({ page }) => {
+        await breakFrame(page)
+        // Only the More drawer has a link to the page of the servers, and the phone does not draw the rail
+        await page.setViewportSize(PHONE)
+        await login(page, { startAt: DEEP })
+        await expectDeepPage(page)
+        await openUserMenu(page)
+        await page.getByTestId('drawer-add-server').click()
+        await expect(page.getByTestId('connect-back')).toBeVisible()
+        await page.setViewportSize({ width: 1280, height: 720 })
+
+        await page.goBack()
+        await expect(page.getByTestId('error-boundary')).toBeVisible()
+        await setRepaired(page, true)
+        await page.getByTestId('error-boundary-retry').click()
+        await expect(page.getByTestId('nav-home')).toBeVisible()
+        await expectDeepPage(page)
+    })
+
+    test('keeps the page when only the connection notice throws', async ({ page, context }) => {
+        await breakLayout(page, 'connection-indicator')
+        await login(page, { startAt: DEEP })
+        await context.setOffline(true)
+        await expect(page.getByTestId('overlay-error')).toBeVisible()
+        await expect(page.getByTestId('error-boundary')).toHaveCount(0)
+        await expect(page.getByTestId('nav-home')).toBeVisible()
+        await expectDeepPage(page)
+
+        await setRepaired(page, true)
+        await page.getByTestId('overlay-error-retry').click()
+        await expect(page.getByTestId('overlay-error')).toHaveCount(0)
+        await expect(page.getByTestId('connection-indicator')).toBeVisible()
     })
 })
 

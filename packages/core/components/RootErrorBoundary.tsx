@@ -1,22 +1,35 @@
-import { AppErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
-import { handleSkewError, isChunkLoadError } from 'one'
-import { Component, type ReactNode } from 'react'
+import { canRollBack, noteFirstCommit } from '@tinycld/core/lib/launch-rollback'
+import { type ErrorBoundaryProps, handleSkewError, isChunkLoadError } from 'one'
+import { Component, type ComponentType, type ReactNode } from 'react'
 import { Platform } from 'react-native'
+
+interface Props {
+    children: ReactNode
+    /** What shows in the place of the children. It reports the error. */
+    view: ComponentType<ErrorBoundaryProps>
+}
 
 interface State {
     error: Error | null
 }
 
 /**
- * Shows `AppErrorBoundary` in the place of the whole app when the frame, the sign-in gate or the records throw while
- * they render. For the root layout: One uses no `ErrorBoundary` export there, and its own view shows the raw error,
- * reports nothing and has no button on native.
+ * Shows `view` in the place of its children when one of them throws while it renders: the frame, the sign-in gate, the
+ * records. For the root layout: One uses no `ErrorBoundary` export there, and its own view shows the raw error, reports
+ * nothing and has no button on native.
+ *
+ * An error of `Providers` is above it. That one still goes to the view of One with no report, and the user of a native
+ * app must then start the app again.
  */
-export class RootErrorBoundary extends Component<{ children: ReactNode }, State> {
+export class RootErrorBoundary extends Component<Props, State> {
     state: State = { error: null }
 
     static getDerivedStateFromError(error: unknown): State {
         return { error: error instanceof Error ? error : new Error(String(error)) }
+    }
+
+    componentDidMount(): void {
+        noteFirstCommit()
     }
 
     componentDidCatch(error: unknown): void {
@@ -28,7 +41,10 @@ export class RootErrorBoundary extends Component<{ children: ReactNode }, State>
 
     render() {
         const { error } = this.state
-        if (error === null) return this.props.children
-        return <AppErrorBoundary error={error} retry={this.retry} />
+        const { children, view: View } = this.props
+        if (error === null) return children
+        // To show it here would commit the root, and One would keep the bad update
+        if (canRollBack()) throw error
+        return <View error={error} retry={this.retry} />
     }
 }

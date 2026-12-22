@@ -3,6 +3,8 @@ import '@tinycld/core/lib/zod-config'
 import { ConnectionIndicator } from '@tinycld/core/components/ConnectionIndicator'
 import { CoreShortcuts } from '@tinycld/core/components/CoreShortcuts'
 import { LateLink } from '@tinycld/core/components/connect/LateLink'
+import { FrameErrorView } from '@tinycld/core/components/FrameErrorView'
+import { OverlayErrorNotice } from '@tinycld/core/components/OverlayErrorNotice'
 import { Providers } from '@tinycld/core/components/Providers'
 import { RootErrorBoundary } from '@tinycld/core/components/RootErrorBoundary'
 import { ThemeSync } from '@tinycld/core/components/ThemeSync'
@@ -27,14 +29,16 @@ startErrorReports()
 export default function Layout() {
     return (
         <Providers>
-            {/* Below the providers, because the view of the error needs the theme */}
-            <RootErrorBoundary>
-                {/* Always there, also while the sign-in shows: it holds the address, so the page of a link opens after
-                    the sign-in with all its params */}
-                <Navigator>
+            {/* Always there, also while the sign-in or an error shows: it holds the address, so the page of a link opens
+                after them with all its params */}
+            <Navigator>
+                <RootErrorBoundary view={FrameErrorView}>
                     <Page />
-                </Navigator>
-                <LateLink />
+                </RootErrorBoundary>
+            </Navigator>
+            {/* In no boundary: when it unmounts, the app takes that as the end of the root and reads its links again */}
+            <LateLink />
+            <RootErrorBoundary view={OverlayErrorNotice}>
                 <ToastRenderer />
                 <ConnectionIndicator />
                 <ShortcutHelp />
