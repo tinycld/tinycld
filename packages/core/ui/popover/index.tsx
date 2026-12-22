@@ -28,18 +28,11 @@ import {
     Pressable,
     Modal as RNModal,
     ScrollView,
-    StatusBar,
     StyleSheet,
     View,
     type ViewInstance,
 } from 'react-native'
 import { type Placement, placePopover, type Rect, type Size, sheetSideForAnchor } from './place'
-
-// The native layer is a statusBarTranslucent RN Modal whose origin is the true
-// top of the screen, while `measureInWindow` reports Y from below the status
-// bar on Android. Add the inset back so anchor coordinates live in the
-// Modal's space. iOS and web: 0.
-const ANDROID_STATUS_BAR_OFFSET = Platform.OS === 'android' ? (StatusBar.currentHeight ?? 0) : 0
 
 export type PopoverPresentation = 'auto' | 'popover' | 'sheet'
 
@@ -416,7 +409,7 @@ function OpenPopoverLayer({
             setMeasured({
                 anchor: {
                     x: anchor.x,
-                    y: anchor.y + ANDROID_STATUS_BAR_OFFSET,
+                    y: anchor.y,
                     width: 0,
                     height: 0,
                 },
@@ -436,7 +429,7 @@ function OpenPopoverLayer({
         }
         node.measureInWindow((x, y, w, h) => {
             setMeasured({
-                anchor: { x, y: y + ANDROID_STATUS_BAR_OFFSET, width: w, height: h },
+                anchor: { x, y, width: w, height: h },
                 viewport,
             })
         })
@@ -640,7 +633,8 @@ function OpenPopoverLayer({
 
     // A full-screen, transparent, status-bar-translucent Modal: the one native
     // container that stacks above every host, shares measureInWindow's
-    // coordinates, and gives the backdrop something to catch outside taps on.
+    // coordinates (the Android app is edge-to-edge, so both start at the true
+    // top of the screen), and gives the backdrop something to catch outside taps on.
     return (
         <RNModal
             transparent
