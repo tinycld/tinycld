@@ -6,7 +6,7 @@ on:
     branches: [v1]
   # Each pull request, whatever its base: a stacked pull request with no run reads as one that passed
   pull_request:
-  # To fill the Ferrobase cache of `v1` by hand
+  # To fill the Ferrobase cache of `v1` by hand (it may need the trigger on the default branch)
   workflow_dispatch:
 
 permissions:

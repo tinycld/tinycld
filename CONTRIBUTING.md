@@ -104,7 +104,7 @@ The kit is Gluestack UI (headless parts) with Uniwind (Tailwind 4 for React Nati
 
 ## Dependency scans
 
-`pnpm audit --prod --audit-level high` checks the npm packages that we ship. The CI of `v1` runs it in the job `check`.
+`pnpm audit --prod --audit-level high` checks the npm packages that we ship. The CI of `v1` runs it in the job `check-run` (the required check `check` gives its result).
 
 - The audit of this repo sees only the dependencies of the app and of core. The CI of a feature audits the libraries that the feature adds.
 - A finding in a development dependency does not block: it is not in the app and not on the server.

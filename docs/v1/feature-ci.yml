@@ -5,6 +5,7 @@
 # Cost of the Ferrobase build: this repo cannot read the cache of tinycld/tinycld, so it builds Ferrobase itself,
 # in 20 to 50 minutes. The cache that a pull request saves is only for that pull request. So, after a change of the
 # pin, EACH pull request builds until a run on `v1` of this repo (a merge, or a run by hand) has saved the cache.
+# A run by hand is not proven (it may need the trigger on the default branch).
 # GitHub removes a cache after 7 days with no use, and then the same is true again.
 name: CI
 
@@ -12,7 +13,7 @@ on:
   push:
     branches: [v1]
   pull_request:
-  # To fill the Ferrobase cache of `v1` by hand
+  # To fill the Ferrobase cache of `v1` by hand (it may need the trigger on the default branch)
   workflow_dispatch:
 
 permissions:
@@ -137,6 +138,19 @@ jobs:
               git clone "https://github.com/tinycld/$peer" "$dir"
               git -C "$dir" checkout --detach "${entry#*:}"
           done
+
+      # `HAS_E2E: 'false'` must not hide specs that exist
+      - name: Check that a feature with no e2e has no spec
+        if: env.HAS_E2E == 'false'
+        working-directory: ws/tinycld
+        run: |
+          specs=$(find "packages/$PACKAGE" -name '*.spec.ts' -not -path '*/node_modules/*')
+          if [ -n "$specs" ]; then
+              echo "HAS_E2E is 'false', but the feature has specs:"
+              echo "$specs"
+              exit 1
+          fi
+          echo "e2e is skipped: HAS_E2E is 'false' and packages/$PACKAGE has no *.spec.ts file"
 
       - uses: ./ws/tinycld/.github/actions/ferrobase
 
