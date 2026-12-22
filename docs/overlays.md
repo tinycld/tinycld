@@ -54,11 +54,15 @@ The engine (`core/ui/overlay/`, internal) owns:
   which moves the focus ring and closes it. A menu's own keys (arrows,
   Home/End, typeahead) are handled on its surface and stop there.
 - **Focus.** Trap inside a dialog, restore to the trigger on close, and the
-  initial focus of a surface that has an input, without the `requestAnimationFrame`
-  workaround `PromptDialog` used to need.
+  initial focus of a surface that has an input: give the input `autoFocus`, and
+  no timer. On the web, Reanimated hides a surface until its enter animation
+  starts, and the browser gives no focus to a hidden element, so the engine
+  waits for that start.
 - **Animation.** Only predefined Reanimated animations. A custom keyframe
   makes Reanimated pin the element's width and height on web after it runs,
-  which is why dialogs could not grow with their content.
+  which is why dialogs could not grow with their content. An animated style of
+  your own needs a dependency array, or nothing moves on the web
+  (`CONTRIBUTING.md`, the plugin table).
 
 ## Dialog
 
@@ -215,11 +219,11 @@ its own Escape handling and its own hard unmount on close.
 
 ## Testing
 
-- `place.test.ts` pins the placement function: flip, clamp, cap, alignment,
-  submenu offset.
-- `overlay-dismiss.test.ts` pins the dismissal predicate: inside the surface,
-  inside a nested surface, on the trigger, outside.
-- `menu.test.tsx` and `dialog.test.tsx` render real surfaces under the
-  react-native stub and drive them by keyboard and click.
-- Every package's e2e suite is the acceptance test; the migration plan
+- `packages/core/lib/ui-logic/place-popover.test.ts` pins the placement
+  function: flip, clamp, cap, alignment, submenu offset.
+- `packages/core/lib/overlay/overlay-dismiss.test.ts` pins the dismissal
+  predicate: inside the surface, inside a nested surface, on the trigger,
+  outside.
+- No unit test renders a surface. Every package's e2e suite is the acceptance
+  test; the migration plan
   (`docs/plans/overlay-engine.md`) lists the specs that pin each surface.

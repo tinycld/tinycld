@@ -24,11 +24,12 @@ The files of core move from `legacy/core/` to `packages/core/`, one area after t
 - Client code cannot use the global `fetch`. Files in `packages/*/server/` can: there it is the `fetch` of Ferrobase.
 - The version of Biome is exact in `package.json`. A patch of Biome can change the format, and a range then gives one result on your machine and another in CI. Upgrade it in one commit, with the new format of all files.
 
-Three plugins in `biome-plugins/` find errors that web and e2e runs do not show:
+Four plugins in `biome-plugins/` find errors that web and e2e runs do not show:
 
 | Plugin | It refuses | Reason, and what to use |
 |---|---|---|
 | `a11y-state-on-web.grit` | A radio, checkbox, switch or selected item with no ARIA state | `accessibilityState` does not reach the browser, so a screen reader and `getByRole(..., { checked })` see the control as unchecked. Spread a helper of `@tinycld/core/lib/a11y-state`: `choiceA11y(role, checked, disabled?)` for a radio, checkbox or switch; `selectedA11y(selected, disabled?)` for the selected tab, row or option; `pressedA11y(pressed, disabled?)` for a toggle button |
+| `animated-hook-dependencies.grit` | `useAnimatedStyle`, `useAnimatedProps` or `useDerivedValue` with no dependency array | The web build does not run the worklets transform. Without the array, Reanimated does not know which shared values the function reads, and nothing moves on the web. Give an array with each shared value |
 | `hermes-intl.grit` | `formatToParts`, `formatRange`, `PluralRules`, `RelativeTimeFormat`, `ListFormat`, `Segmenter`, `DisplayNames`, `Locale` | Hermes does not have them on each platform, so the app throws on the phone. Build the text from `format()`. Web-only files, tests, scripts and server code are free |
 | `no-typeof-dom-global.grit` | `typeof` of `window`, `document`, `navigator` or `location` | These globals exist on native but are not the DOM. Use `Platform.OS === 'web'`. A `typeof` is permitted in the same expression after that check |
 
@@ -89,13 +90,26 @@ The kit is Gluestack UI (headless parts) with Uniwind (Tailwind 4 for React Nati
 - **Dialogs: use `Dialog` from `@tinycld/core/ui/dialog`** (there are no raw modal parts to reach for). It gives every dialog the same title row (with a close button), a `Dialog.Body` that scrolls once the dialog reaches 90% of the viewport, and a `Dialog.Footer` whose buttons stay put (`Dialog.CancelButton`, `Dialog.ActionButton`). Anything that must not scroll — a segmented control, a search field — goes between the two as an ordinary child. `ConfirmDialog` and `PromptDialog` are built on it. Do not hand-roll a header, a `ScrollView` with a fixed `maxHeight`, or a button row inside `ModalContent` — that layout is exactly what kept getting cut off.
 - Every surface animates in with a **predefined** Reanimated animation on purpose: a custom keyframe (`ZoomIn.withInitialValues(...)`) makes Reanimated pin the element's width and height on web after the animation, so a dialog can never grow with its content again.
 
+### Pictures and addresses
+
+- Show a picture with `Image` from `@tinycld/core/components/Image`: `url`, `cacheKey`, `fit` (`cover` or `contain`). The address of a file changes with each signature, so give a `cacheKey` that stays the same, for example the file id. On the web, the policy of the server refuses a picture of another origin.
+- Read the address with `useUrl()` from `@tinycld/core/lib/use-url`. The lint refuses the hooks of One for this in a component.
+
+### Messages
+
+- A failed `useMutation` with no `onError` shows one message at the edge of the screen. Do not add a second one. For a message of your own, use `useToastStore` from `@tinycld/core/lib/stores/toast-store`.
+
+### Import paths
+
+`node scripts/prove-imports.mjs <file>` proves a list of import texts (one on each line) with the type check and with the web, iOS and Android builds. Use `--testing` for texts that only Node loads.
+
 ### Buttons that write to the server
 
 - **`ServerActionButton` from `@tinycld/core/ui/button`** — the button for an action that sends a change to the server: Save, Send, Create, Delete, Invite, Approve/Deny. Same props as `Button`. While a write cannot reach the server (offline, or the server unreachable — `useWritesAvailable`), it disables itself and sets its `accessibilityHint` to the reason; the connection notice at the top of the app says the same thing on screen. Use plain `Button` for anything that stays on the device: open a dialog, cancel, navigate, toggle local state, a read-only preview/dry-run.
   - `Dialog.ActionButton`, `PromptDialog`, and `ConfirmDialog` already swap to `ServerActionButton` internally via a `requiresServer` prop that **defaults to `true`**. Pass `requiresServer={false}` only when that dialog's primary action does not write to the server (e.g. a "Done" or "Open" confirm). Do not add a separate plain `Button` next to these for the same action.
   - `SetupContinueButton` (setup wizard) follows the same pattern: `requiresServer` defaults to `true`; a step whose Continue only navigates (no save) passes `requiresServer={false}`.
   - When introducing a new shared button-ish component that wraps a server write (like `SaveRow` in `panel-chrome.tsx`), build it on `ServerActionButton`, not `Button` — do not hand-roll the disabled/hint logic again.
-  - **`ShortcutButton` from `@tinycld/core/ui/shortcut-button`** — for an action button that has a keyboard shortcut. It registers the shortcut (described by its label in the `?` overlay), shows the keys while ⌘/Ctrl is held, and names them in a tooltip. Pass `serverAction` for a server write. Do not register a button's shortcut separately with `useRegisterShortcut`. See `legacy/core/docs/keyboard-shortcuts.md`, "Shortcut buttons".
+  - **`ShortcutButton` from `@tinycld/core/ui/shortcut-button`** — for an action button that has a keyboard shortcut. It registers the shortcut (described by its label in the `?` overlay), shows the keys while ⌘/Ctrl is held, and names them in a tooltip. Pass `serverAction` for a server write. Do not register a button's shortcut separately with `useRegisterShortcut`. See `docs/keyboard-shortcuts.md`, "Shortcut buttons".
   - **`useServerActionState` from `@tinycld/core/lib/use-writes-available`** — for a server-write action whose visual can't be a plain `Button` (an icon-only row action, a list-row pill, a toggle row with a `Switch`). It merges your own `isDisabled`/`accessibilityHint` with `useWritesAvailable()` the same way `ServerActionButton` does internally, so drive your custom `Pressable`'s `disabled`/`accessibilityHint` (and opacity) from its result instead of re-deriving the outage logic at each call site. An instant-apply selector (a role radio, an access-level chip, an app-enable toggle) is a different pattern and is left plain, matching the existing role/access pickers.
 
 ### Toolbars
