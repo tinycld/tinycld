@@ -1,3 +1,4 @@
+import type { TokenStorage } from '@ferrobase/client/auth'
 import { latestWrites } from '@tinycld/core/lib/latest-writes'
 import { expect, test } from 'vitest'
 
@@ -25,9 +26,50 @@ function slowStore() {
 
 const turn = () => new Promise(resolve => setTimeout(resolve))
 
+/** What `createAuth` of Ferrobase does with its store: when an older write of it lands late, it writes its last value. */
+function storeOfAuth(storage: TokenStorage) {
+    let last: string | null = null
+    return {
+        async set(value: string | null) {
+            last = value
+            await storage.set('token', value)
+            if (last !== value) await storage.set('token', last)
+        },
+    }
+}
+
+async function landAll(store: ReturnType<typeof slowStore>) {
+    let landed = 0
+    while (landed < store.writes.length) {
+        store.writes[landed]?.land()
+        landed += 1
+        await turn()
+    }
+}
+
+test.each([
+    ['a sign-in', 'T3'],
+    ['a sign-out', null],
+])('late writes of a replaced auth change nothing after %s', async (_name, last) => {
+    const store = slowStore()
+    const writes = latestWrites(store)
+    const replaced = writes.open()
+    const old = storeOfAuth(replaced.storage)
+    void old.set('T1')
+    void old.set('T2')
+
+    replaced.retire()
+    void storeOfAuth(writes.open().storage).set(last)
+    // The writes of the old one land late: after the one of the new
+    store.writes[2]?.land()
+    await turn()
+    await landAll(store)
+    expect(store.values.get('token')).toBe(last)
+})
+
 test('an old write that lands late does not take the place of a newer one', async () => {
     const store = slowStore()
-    const storage = latestWrites(store)
+    const { storage } = latestWrites(store).open()
     const old = storage.set('token', 'old')
     const removal = storage.set('token', null)
     store.writes[1]?.land()
@@ -47,7 +89,7 @@ test('an old write that lands late does not take the place of a newer one', asyn
 
 test('a read gives a value that the store has not saved, and later the one of the store', async () => {
     const store = slowStore()
-    const storage = latestWrites(store)
+    const { storage } = latestWrites(store).open()
     const write = storage.set('token', 'new')
     expect(await storage.get('token')).toBe('new')
     store.writes[0]?.fail()
@@ -64,7 +106,7 @@ test('a read gives a value that the store has not saved, and later the one of th
 
 test('the keys do not know each other', async () => {
     const store = slowStore()
-    const storage = latestWrites(store)
+    const { storage } = latestWrites(store).open()
     void storage.set('first', 'a')
     expect(await storage.get('second')).toBeNull()
 })

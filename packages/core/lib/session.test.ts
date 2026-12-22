@@ -4,7 +4,12 @@ import type { AddressInfo } from 'node:net'
 import { createAuth, memoryStorage, type TokenStorage } from '@ferrobase/client/auth'
 import { probeServer } from '@tinycld/core/lib/server-address'
 import { connectToServer } from '@tinycld/core/lib/server-handoff'
-import { addServer, readServers, setActiveServer } from '@tinycld/core/lib/servers'
+import {
+    addServer,
+    MAX_SAVED_SERVERS,
+    readServers,
+    setActiveServer,
+} from '@tinycld/core/lib/servers'
 import {
     currentSession,
     forgetServer,
@@ -319,14 +324,52 @@ test('a change in another tab that this tab already has changes nothing', async 
     expect(session?.auth.user?.email).toBe(EMAIL)
 })
 
-test('a removed server loses its session, and the last other one becomes the active one', async () => {
+test('a browser store that fails after a sign-in does not take the result of it', async () => {
+    setActiveServer(first.url)
+    const session = currentSession()
+    const read = vi.spyOn(Storage.prototype, 'getItem')
+    onTestFinished(() => read.mockRestore())
+    const result = await session?.runSignIn(async auth => {
+        await auth.signIn(EMAIL, PASSWORD)
+        tellOfOtherTab(first.url)
+        read.mockImplementation(() => {
+            throw new Error('the store is damaged')
+        })
+        return 'the result'
+    })
+    expect(result).toBe('the result')
+    expect(session?.auth.user?.email).toBe(EMAIL)
+})
+
+const forgetAll = () => Promise.all(readServers().map(({ origin }) => forgetServer(origin)))
+
+test('a server that a full list drops loses its session', async () => {
+    await forgetAll()
+    setActiveServer(first.url)
+    await currentSession()?.auth.signIn(EMAIL, PASSWORD)
+    const dropped = currentSession()?.auth
+    setActiveServer(second.url)
+    for (let i = 2; i < MAX_SAVED_SERVERS; i++) addServer(`https://s${i}.example.com`)
+    expect(dropped?.state).toBe('signedIn')
+
+    addServer('https://one-more.example.com')
+    expect(readServers().map(server => server.origin)).not.toContain(first.url)
+    await vi.waitFor(() => expect(dropped?.state).toBe('signedOut'))
+    await forgetAll()
+
+    setActiveServer(first.url)
+    await currentSession()?.auth.start()
+    expect(currentSession()?.auth.state).toBe('signedOut')
+})
+
+test('a removed server loses its session, and no other one becomes the active one', async () => {
     addServer(second.url)
     setActiveServer(first.url)
     await currentSession()?.auth.signIn(EMAIL, PASSWORD)
 
     await forgetServer(first.url)
     expect(readServers().map(server => server.origin)).toEqual([second.url])
-    expect(currentSession()?.url).toBe(second.url)
+    expect(currentSession()).toBeNull()
 
     setActiveServer(first.url)
     await currentSession()?.auth.start()

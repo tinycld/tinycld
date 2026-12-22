@@ -8,6 +8,22 @@ interface Entry {
     running: number
 }
 
+/** The store as one `Auth` sees it. */
+export interface StoreHandle {
+    storage: TokenStorage
+    /**
+     * Another `Auth` takes the place of the one with this handle, so its later writes do nothing. Ferrobase also repairs
+     * a write that lands late: the replaced `Auth` would then write its own last token over the one of the new `Auth`, or
+     * over a sign-out.
+     */
+    retire: () => void
+}
+
+export interface LatestWrites {
+    /** A handle for one `Auth`. */
+    open: () => StoreHandle
+}
+
 /**
  * `store`, in which the last write of a key always wins. A key store can end a write late, after the caller gave up
  * waiting and another `Auth` wrote the same key. The last value is then written again, so an old token never stays. Until
@@ -15,7 +31,7 @@ interface Entry {
  *
  * The app has one for the whole process: two would not know the writes of each other.
  */
-export function latestWrites(store: TokenStorage): TokenStorage {
+export function latestWrites(store: TokenStorage): LatestWrites {
     // An entry goes when the store has its value and no write can change that, so no token stays in memory here
     const entries = new Map<string, Entry>()
 
@@ -38,17 +54,31 @@ export function latestWrites(store: TokenStorage): TokenStorage {
         write(key, entry, entry.value).catch(() => {})
     }
 
+    async function get(key: string): Promise<string | null> {
+        const entry = entries.get(key)
+        return entry ? entry.value : store.get(key)
+    }
+
+    function set(key: string, value: string | null): Promise<void> {
+        const entry = entries.get(key) ?? { value, isStored: false, running: 0 }
+        entry.value = value
+        entry.isStored = false
+        entries.set(key, entry)
+        return write(key, entry, value)
+    }
+
     return {
-        async get(key) {
-            const entry = entries.get(key)
-            return entry ? entry.value : store.get(key)
-        },
-        set(key, value) {
-            const entry = entries.get(key) ?? { value, isStored: false, running: 0 }
-            entry.value = value
-            entry.isStored = false
-            entries.set(key, entry)
-            return write(key, entry, value)
+        open() {
+            let isRetired = false
+            return {
+                storage: {
+                    get,
+                    set: async (key, value) => (isRetired ? undefined : set(key, value)),
+                },
+                retire() {
+                    isRetired = true
+                },
+            }
         },
     }
 }

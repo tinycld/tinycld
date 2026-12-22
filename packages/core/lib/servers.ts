@@ -92,16 +92,16 @@ export function setActiveServer(address: string | null): void {
 }
 
 /**
- * Takes a server from the list. When it was the active one, the last server of the list becomes active. The session of
- * the server stays on the device: a user removes a server with `forgetServer` of `lib/session`.
+ * Takes a server from the list. When it was the active one, no other server becomes active: the user must not type a
+ * password for a server that the user did not choose. A user removes a server with `forgetServer` of `lib/session`,
+ * which ends the session first.
  */
 export function removeServer(address: string): void {
     const origin = normalizeAddress(address)
     const { servers, active } = useServersStore.getState()
-    const remaining = servers.filter(server => server.origin !== origin)
     useServersStore.setState({
-        servers: remaining,
-        active: active === origin ? (remaining.at(-1)?.origin ?? null) : active,
+        servers: servers.filter(server => server.origin !== origin),
+        active: active === origin ? null : active,
     })
 }
 

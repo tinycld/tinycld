@@ -128,15 +128,14 @@ test('the active server is the address of the app, and it is in the list', () =>
     expect(origins()).toEqual(['https://a.example.com:8443'])
 })
 
-test('when the active server goes, the last one of the list becomes active', () => {
+test('when the active server goes, no other one becomes active', () => {
     for (const name of ['a', 'b', 'c']) addServer(`https://${name}.example.com`)
     setActiveServer('https://a.example.com')
     removeServer('b.example.com')
     expect(getResolvedAddress()).toBe('https://a.example.com')
     removeServer('a.example.com')
-    expect(getResolvedAddress()).toBe('https://c.example.com')
-    removeServer('c.example.com')
     expect(getResolvedAddress()).toBeNull()
+    expect(origins()).toEqual(['https://c.example.com'])
 })
 
 test('a damaged entry in the store does not take the other servers with it', async () => {

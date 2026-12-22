@@ -7,13 +7,13 @@ import {
     type TokenStorage,
 } from '@ferrobase/client/auth'
 import { getKeyValueStorage } from '@tinycld/core/lib/key-value-storage'
-import { latestWrites } from '@tinycld/core/lib/latest-writes'
+import { type LatestWrites, latestWrites } from '@tinycld/core/lib/latest-writes'
 import { log } from '@tinycld/core/lib/logger'
 import { onOtherTabChange } from '@tinycld/core/lib/other-tabs'
 import { pageOrigin } from '@tinycld/core/lib/page-origin'
 import { getResolvedAddress, subscribeResolvedAddress } from '@tinycld/core/lib/server-address'
 import { normalizeAddress, requireAddress } from '@tinycld/core/lib/server-origin'
-import { removeServer } from '@tinycld/core/lib/servers'
+import { removeServer, type SavedServer, useServersStore } from '@tinycld/core/lib/servers'
 import { tokenStorage } from '@tinycld/core/lib/token-storage'
 
 /**
@@ -96,8 +96,16 @@ function plainStorage(): TokenStorage {
 const sharedPlainStorage = checkedStorage(plainStorage())
 const sharedTokenStorage = latestWrites(checkedStorage(tokenStorage))
 
-const authOf = (url: string, storage: TokenStorage) =>
-    createAuth({ url, storage, plainStorage: sharedPlainStorage })
+interface OpenAuth {
+    auth: Auth
+    /** Another `Auth` takes its place: from now on it writes no token. */
+    retire: () => void
+}
+
+function authOf(url: string, writes: LatestWrites): OpenAuth {
+    const { storage, retire } = writes.open()
+    return { auth: createAuth({ url, storage, plainStorage: sharedPlainStorage }), retire }
+}
 
 // While a sign-in runs, no new `Auth` takes the place of the one that gets the answer
 let runningSignIns = 0
@@ -110,21 +118,29 @@ async function runSignIn<T>(work: () => Promise<T>): Promise<T> {
         return await work()
     } finally {
         runningSignIns -= 1
-        if (runningSignIns === 0 && missedHash !== null) {
-            const hash = missedHash
-            missedHash = null
-            followStoredUser(storedUser(hash))
-        }
+        if (runningSignIns === 0) followMissedChange()
+    }
+}
+
+function followMissedChange(): void {
+    if (missedHash === null) return
+    const hash = missedHash
+    missedHash = null
+    try {
+        followStoredUser(storedUser(hash))
+    } catch (error) {
+        // A browser can refuse its store. The result of the sign-in that ends here must reach its caller all the same.
+        log.error('core.session.other-tab', error)
     }
 }
 
 function startSession(
     url: string,
-    storage: TokenStorage,
-    firstAuth: Auth,
-    onChange: (auth: Auth) => void
+    writes: LatestWrites,
+    first: OpenAuth,
+    onChange: (opened: OpenAuth) => void
 ): Session {
-    let auth = firstAuth
+    let { auth, retire } = first
     let problem: SessionProblem | null = null
     let loggedCode: string | null = null
     let isClosed = false
@@ -150,7 +166,7 @@ function startSession(
         const isNew = found !== problem
         problem = found
         retryLater(count)
-        if (isNew) onChange(auth)
+        if (isNew) onChange({ auth, retire })
     }
 
     function retryLater(count: number): void {
@@ -166,8 +182,11 @@ function startSession(
         }
         if (problem === 'storage') {
             // An `Auth` keeps the failure of its first read, and gives it again at each start
-            auth = authOf(url, storage)
-            onChange(auth)
+            retire()
+            const next = authOf(url, writes)
+            auth = next.auth
+            retire = next.retire
+            onChange(next)
         }
         running = start(count + 1)
     }
@@ -199,18 +218,18 @@ function startSession(
  */
 export function openSession(options: { url: string; storage: TokenStorage }): Session {
     const url = requireAddress(options.url)
-    const storage = checkedStorage(options.storage)
-    return startSession(url, storage, authOf(url, storage), () => {})
+    const writes = latestWrites(checkedStorage(options.storage))
+    return startSession(url, writes, authOf(url, writes), () => {})
 }
 
 // One for each server, for the life of the process. Two could refresh with the same token at the same time, and the
 // server ends a session whose old token comes back too often.
-const auths = new Map<string, Auth>()
+const auths = new Map<string, OpenAuth>()
 
-function sharedAuth(url: string): Auth {
-    const auth = auths.get(url) ?? authOf(url, sharedTokenStorage)
-    auths.set(url, auth)
-    return auth
+function sharedAuth(url: string): OpenAuth {
+    const opened = auths.get(url) ?? authOf(url, sharedTokenStorage)
+    auths.set(url, opened)
+    return opened
 }
 
 let current: Session | null = null
@@ -221,8 +240,8 @@ function notify(): void {
 }
 
 const openShared = (url: string) =>
-    startSession(url, sharedTokenStorage, sharedAuth(url), auth => {
-        auths.set(url, auth)
+    startSession(url, sharedTokenStorage, sharedAuth(url), opened => {
+        auths.set(url, opened)
         notify()
     })
 
@@ -262,13 +281,25 @@ export async function signOutOf(auth: Auth): Promise<void> {
 
 /**
  * Signs the user out of a saved server and takes the server from the list. When it was the active server of the native
- * app, the last other server becomes active. A web page can sign out only of its own server.
+ * app, the app has no server until the user chooses one. A web page can sign out only of its own server.
  */
 export async function forgetServer(address: string): Promise<void> {
     const url = normalizeAddress(address)
     if (url === null) return
-    if (pageOrigin() === null || current?.url === url) await signOutOf(sharedAuth(url))
+    if (pageOrigin() === null || current?.url === url) await signOutOf(sharedAuth(url).auth)
     removeServer(url)
+}
+
+// A full list drops its oldest server. Without this, the token of that server would stay on the device, and no list of
+// the app would show it. A web page has no token of another server.
+function signOutOfDropped(servers: SavedServer[], before: SavedServer[]): void {
+    if (pageOrigin() !== null) return
+    const kept = new Set(servers.map(({ origin }) => origin))
+    for (const { origin } of before) {
+        if (kept.has(origin)) continue
+        const { auth } = sharedAuth(origin)
+        if (auth.state !== 'signedOut') void signOutOf(auth)
+    }
 }
 
 const USER_KEY = 'ferrobase.user.'
@@ -302,6 +333,7 @@ function followStoredUser(id: string | null): void {
 
     const { url } = current
     void current.close()
+    auths.get(url)?.retire()
     auths.delete(url)
     current = openShared(url)
     notify()
@@ -309,4 +341,5 @@ function followStoredUser(id: string | null): void {
 
 followAddress()
 subscribeResolvedAddress(followAddress)
+useServersStore.subscribe((state, before) => signOutOfDropped(state.servers, before.servers))
 onOtherTabChange(followOtherTab)
