@@ -117,6 +117,12 @@ function lockfile() {
     }
 }
 
+// The build of the app reads only what a route imports, so a file of core that no route uses yet can be broken there.
+// The CI job `import-proof` also makes the native builds.
+function importTexts() {
+    return run(process.execPath, ['scripts/prove-imports.mjs', '--web', 'scripts/import-texts.txt'])
+}
+
 function isolation() {
     if (featureNames().length === 0) return skipped('no feature package in packages/')
     return run(process.execPath, ['scripts/core-isolation.mjs'])
@@ -161,6 +167,7 @@ const steps = [
     ['unit tests outside the Vitest directories', strays],
     ['ferrobase build', () => buildApp(APP_DIR, { sourceMaps: mapsDir })],
     ['one copy of core', () => coreOutcome(sourcesOf(mapsDir))],
+    ['imports of the features', importTexts],
     ['playwright test --list', listSpecs],
     ['core isolation', isolation],
     ['lockfile', lockfile],

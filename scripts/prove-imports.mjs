@@ -1,6 +1,7 @@
 // Proves that a feature can import each text of a list: the real tools build a temporary route that imports them all.
-//   node scripts/prove-imports.mjs [--testing] <file>
-// The file has one import text on each line. Exit 0: each text builds for the types, the web, iOS and Android.
+//   node scripts/prove-imports.mjs [--web | --testing] <file>
+// The file has one import text on each line, and `#` starts a comment line. Exit 0: each text builds for the types, the
+// web, iOS and Android. With `--web`, only for the types and the web: `pnpm run check` does this for import-texts.txt.
 // With `--testing`, for the files that only Node loads (configs and spec helpers): the types, and the tool of each text.
 import './node-version.mjs'
 import { spawn } from 'node:child_process'
@@ -12,21 +13,30 @@ import { pinProblem } from './get-ferrobase.mjs'
 
 const FERROBASE = '../ferrobase/ferrobase'
 const ROUTE = 'app/import-proof.tsx'
-const TEMPORARY = [ROUTE, 'import-proof-*', 'tests/e2e/import-proof-*']
-const USAGE = 'Usage: node scripts/prove-imports.mjs [--testing] <file>'
+// The same names are in .gitignore and biome.json
+const TEMPORARY = [
+    ROUTE,
+    'import-proof-*.vitest.config.ts',
+    'import-proof-*.playwright.config.ts',
+    'tests/e2e/import-proof-*.spec.ts',
+]
+const USAGE = 'Usage: node scripts/prove-imports.mjs [--web | --testing] <file>'
 const TSC_ERROR = /^(\S[^(]*)\((\d+),\d+\): error /
 
 export function parseArguments(args) {
-    const files = args.filter(arg => arg !== '--testing')
-    if (files.length !== 1 || files[0].startsWith('-')) throw new Error(USAGE)
-    return { file: files[0], testing: files.length !== args.length }
+    const files = args.filter(arg => !arg.startsWith('-'))
+    const options = args.filter(arg => arg.startsWith('-'))
+    const [option = '--all'] = options
+    const isKnown = option === '--web' || option === '--testing' || options.length === 0
+    if (files.length !== 1 || options.length > 1 || !isKnown) throw new Error(USAGE)
+    return { file: files[0], mode: option.slice(2) }
 }
 
 export function textsOf(content) {
     const texts = content
         .split('\n')
         .map(line => line.trim())
-        .filter(Boolean)
+        .filter(line => line !== '' && !line.startsWith('#'))
     if (texts.length === 0) throw new Error('The file has no import text.')
     // Each text goes into the source of a module
     const wrong = texts.filter(text => !/^[\w@./~-]+$/.test(text))
@@ -177,7 +187,8 @@ export async function withTemporaryFiles(appDir, prove) {
 
 const TSC = 'node_modules/.bin/tsc'
 
-async function proveApp(texts, outDir, { write, run }) {
+/** With the mode `web`, no native build. */
+export async function proveApp(texts, outDir, { write, run }, mode) {
     const nativeBuild = platform => [
         'build-native',
         '--app',
@@ -194,14 +205,16 @@ async function proveApp(texts, outDir, { write, run }) {
         const result = await run(FERROBASE, args)
         return result.ok ? [] : buildErrors(result)
     }
-    const builds = [
+    const web = [
         ['tsc --noEmit', () => typeErrors(run)],
         ['ferrobase build', ferrobase(webBuild)],
+    ]
+    const native = [
         ['ferrobase build-native ios', ferrobase(nativeBuild('ios'))],
         ['ferrobase build-native android', ferrobase(nativeBuild('android'))],
     ]
     let isProven = true
-    for (const [name, errorsOf] of builds) {
+    for (const [name, errorsOf] of mode === 'web' ? web : [...web, ...native]) {
         const build = async built => {
             write(ROUTE, routeSource(built))
             return errorsOf()
@@ -244,7 +257,7 @@ async function proveTesting(texts, { write, run }) {
 
 async function main() {
     const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-    const { file, testing } = parseArguments(process.argv.slice(2))
+    const { file, mode } = parseArguments(process.argv.slice(2))
     const texts = textsOf(readFileSync(file, 'utf8'))
     const problem = pinProblem(appDir)
     if (problem) throw new Error(problem)
@@ -252,7 +265,7 @@ async function main() {
     const outDir = mkdtempSync(join(tmpdir(), 'tinycld-import-proof-'))
     try {
         const isProven = await withTemporaryFiles(appDir, tools =>
-            testing ? proveTesting(texts, tools) : proveApp(texts, outDir, tools)
+            mode === 'testing' ? proveTesting(texts, tools) : proveApp(texts, outDir, tools, mode)
         )
         if (!isProven) process.exitCode = 1
     } finally {

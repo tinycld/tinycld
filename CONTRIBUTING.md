@@ -93,7 +93,7 @@ The kit is Gluestack UI (headless parts) with Uniwind (Tailwind 4 for React Nati
 ### Pictures and addresses
 
 - Show a picture with `Image` from `@tinycld/core/components/Image`: `url`, `cacheKey`, `fallback`, `fit` (`cover` or `contain`). It has no prop for a load or an error: give the `fallback` that shows when there is no `url` or when the picture does not load, for example the initials of a person.
-- The device keeps a picture by its key. Without a `cacheKey`, the key is the address with no query, so a new signature of a file loads nothing again. Give a `cacheKey` when the rest of the address changes too. One key is one content: when the picture changes, the key must change, so use the id of the file and not the id of the person. The key is only for the current server and user. On the web, the policy of the server refuses a picture of another origin.
+- The device keeps a picture by its key. Without a `cacheKey`, the key is the address. For a file of our server it is the address with no query, so a new signature of a file loads nothing again. Give a `cacheKey` when the rest of the address changes too. One key is one content: when the picture changes, the key must change, so use the id of the file and not the id of the person. The key is only for the current server and user. On the web, the policy of the server refuses a picture of another origin.
 - Read the address with `useUrl()` from `@tinycld/core/lib/use-url`. The lint refuses the hooks of One for this in a component.
 
 ### Messages
@@ -103,7 +103,7 @@ The kit is Gluestack UI (headless parts) with Uniwind (Tailwind 4 for React Nati
 
 ### Import paths
 
-`node scripts/prove-imports.mjs <file>` proves a list of import texts (one on each line) with the type check and with the web, iOS and Android builds. Use `--testing` for texts that only Node loads.
+`node scripts/prove-imports.mjs <file>` proves a list of import texts (one on each line) with the type check and with the web, iOS and Android builds. Use `--testing` for texts that only Node loads, and `--web` for the type check and the web build only. `pnpm run check` runs it with `--web` for `scripts/import-texts.txt`, and the CI job `import-proof` runs all four. See [Imports of core](docs/v1/workspace.md#imports-of-core).
 
 ### Buttons that write to the server
 

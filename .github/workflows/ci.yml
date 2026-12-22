@@ -102,6 +102,32 @@ jobs:
           echo "check-run: $RESULT"
           test "$RESULT" = success
 
+  # Builds each import text that the features use from core, also for iOS and Android. `pnpm run check` makes only the web
+  # build of them. The plain JavaScript of `build-native` needs no Xcode and no Android SDK, so Linux can make both.
+  import-proof:
+    needs: ferrobase
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ws/tinycld
+
+      - uses: ./ws/tinycld/.github/actions/ferrobase
+
+      - name: Install
+        working-directory: ws/tinycld
+        run: cp pnpm-lock.core.yaml pnpm-lock.yaml && pnpm install --frozen-lockfile
+
+      # The build refuses a clone without the generated type files
+      - name: Write the type files
+        working-directory: ws/tinycld
+        run: ../ferrobase/ferrobase types --app .
+
+      - name: Prove the imports
+        working-directory: ws/tinycld
+        run: node scripts/prove-imports.mjs scripts/import-texts.txt
+
   # Searches core for the name of each feature of the organization. A job of its own: the clones must not be there for
   # the check of core alone. Of a feature that is not ported, it knows the name and not the collections.
   isolation:

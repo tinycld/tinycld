@@ -10,11 +10,12 @@ import {
     writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, matchesGlob } from 'node:path'
 import { test } from 'node:test'
 import {
     buildErrors,
     parseArguments,
+    proveApp,
     provenTexts,
     routeSource,
     testingProof,
@@ -32,18 +33,47 @@ function scratchApp(t) {
     return dir
 }
 
-test('the arguments are one file, and --testing', () => {
-    assert.deepEqual(parseArguments(['a.txt']), { file: 'a.txt', testing: false })
-    assert.deepEqual(parseArguments(['--testing', 'a.txt']), { file: 'a.txt', testing: true })
-    assert.deepEqual(parseArguments(['a.txt', '--testing']), { file: 'a.txt', testing: true })
-    for (const args of [[], ['--testing'], ['a.txt', 'b.txt'], ['--test', 'a.txt'], ['--help']]) {
-        assert.throws(() => parseArguments(args), /^Error: Usage/)
-    }
+test('the arguments are one file, and one mode', () => {
+    assert.deepEqual(parseArguments(['a.txt']), { file: 'a.txt', mode: 'all' })
+    assert.deepEqual(parseArguments(['--testing', 'a.txt']), { file: 'a.txt', mode: 'testing' })
+    assert.deepEqual(parseArguments(['a.txt', '--testing']), { file: 'a.txt', mode: 'testing' })
+    assert.deepEqual(parseArguments(['--web', 'a.txt']), { file: 'a.txt', mode: 'web' })
+    const wrong = [
+        [],
+        ['--testing'],
+        ['--web'],
+        ['a.txt', 'b.txt'],
+        ['--test', 'a.txt'],
+        ['--web', '--testing', 'a.txt'],
+        ['--help'],
+    ]
+    for (const args of wrong) assert.throws(() => parseArguments(args), /^Error: Usage/)
 })
 
-test('each line of the file is one text, one time', () => {
-    assert.deepEqual(textsOf('@x/a\n\n  @x/b/c-d \n@x/a\n'), ['@x/a', '@x/b/c-d'])
-    assert.throws(() => textsOf('\n'), /no import text/)
+test('--web makes no native build', async () => {
+    const commandsOf = async mode => {
+        const commands = []
+        const run = async (command, args) => {
+            const name = command.split('/').at(-1)
+            commands.push([name, args[0], ...args.filter(isPlatform)].join(' '))
+            return { ok: true }
+        }
+        assert.equal(await proveApp(['@x/a'], 'out', { write() {}, run }, mode), true)
+        return commands
+    }
+    const isPlatform = arg => arg === 'ios' || arg === 'android'
+    const web = ['tsc --noEmit', 'ferrobase build']
+    assert.deepEqual(await commandsOf('web'), web)
+    assert.deepEqual(await commandsOf('all'), [
+        ...web,
+        'ferrobase build-native ios',
+        'ferrobase build-native android',
+    ])
+})
+
+test('each line of the file is one text, one time, or a comment', () => {
+    assert.deepEqual(textsOf('# x\n@x/a\n\n  @x/b/c-d \n@x/a\n'), ['@x/a', '@x/b/c-d'])
+    assert.throws(() => textsOf('# x\n'), /no import text/)
     assert.throws(() => textsOf("@x/a'\n@x/b"), /Not an import text: @x\/a'/)
 })
 
@@ -137,7 +167,13 @@ test('the files that a killed run left go away at the start', async t => {
         'import-proof-12.playwright.config.ts',
         'tests/e2e/import-proof-3.spec.ts',
     ]
-    const others = ['app/index.tsx', 'tests/e2e/help.spec.ts', 'vitest.config.ts']
+    const others = [
+        'app/index.tsx',
+        'tests/e2e/help.spec.ts',
+        'vitest.config.ts',
+        'import-proof-notes.md',
+        'tests/e2e/import-proof-helper.ts',
+    ]
     for (const file of [...old, ...others]) writeFileSync(join(dir, file), 'text')
     await withTemporaryFiles(dir, async () => {
         for (const file of old) assert.equal(existsSync(join(dir, file)), false, file)
@@ -146,11 +182,16 @@ test('the files that a killed run left go away at the start', async t => {
 })
 
 test('git and Biome ignore each temporary file', () => {
-    const files = [ROUTE, ...['@x/vitest-config', '@x/helpers'].map(t => testingProof(t, 0).file)]
-    const ignored = spawnSync('git', ['check-ignore', ...files], { encoding: 'utf8' }).stdout
+    const texts = ['@x/vitest-config', '@x/playwright-config', '@x/helpers']
+    const files = [ROUTE, ...texts.map(text => testingProof(text, 0).file)]
+    const others = ['import-proof-notes.md', 'scripts/import-proof-0.mjs']
+    const args = ['check-ignore', ...files, ...others]
+    const ignored = spawnSync('git', args, { encoding: 'utf8' }).stdout
     assert.deepEqual(ignored.trim().split('\n'), files)
     const { includes } = JSON.parse(readFileSync('biome.json', 'utf8')).files
-    assert.ok(includes.includes('!**/import-proof*'))
+    const excluded = includes.filter(entry => entry.startsWith('!')).map(entry => entry.slice(1))
+    const isExcluded = file => excluded.some(pattern => matchesGlob(file, pattern))
+    assert.deepEqual([...files, ...others].filter(isExcluded), files)
 })
 
 test('a signal ends the command that runs and removes the temporary files', async t => {
