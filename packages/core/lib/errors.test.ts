@@ -10,6 +10,7 @@ import {
     SERVER_UNREACHED_MESSAGE,
 } from '@tinycld/core/lib/errors'
 import { ServerUnreachableError } from '@tinycld/core/lib/server-fetch'
+import { UserError } from '@tinycld/core/lib/user-error'
 import { expect, onTestFinished, test, vi } from 'vitest'
 
 const rejected = (reason: string, message: string, field?: string) =>
@@ -116,10 +117,37 @@ test('a cancel of the user is no failure', () => {
     for (const line of lines) expect(line).not.toHaveBeenCalled()
 })
 
+test('an error that nobody wrote for the user is a general text, and the log keeps it', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    const defect = new TypeError("undefined is not an object (evaluating 'row.id')")
+    const plain = setup({ operation: 'save a note' })
+    plain.handle(defect)
+    expect(plain.notices.map(({ body }) => body)).toEqual(['An unexpected error occurred'])
+    const root = setup({ rootMessage: true })
+    root.handle(defect)
+    expect(root.setError.mock.calls).toEqual([
+        ['root', { type: 'server', message: 'An unexpected error occurred' }],
+    ])
+    expect(logged.mock.calls.map(([, error]) => error)).toEqual([defect, defect])
+
+    // A text for the user is no defect
+    plain.handle(new UserError('Your list is full.'))
+    plain.handle(new FerrobaseError('upload_timeout', 'The upload took too long.'))
+    expect(plain.notices.slice(1).map(({ body }) => body)).toEqual([
+        'Your list is full.',
+        'The upload took too long.',
+    ])
+    expect(logged).toHaveBeenCalledTimes(2)
+})
+
 test('the text and the fields of an error', () => {
     expect(errorToString('plain')).toBe('plain')
-    expect(errorToString(new Error('boom'))).toBe('boom')
-    expect(errorToString(new Error(''))).toBe('An unexpected error occurred')
+    expect(errorToString(new UserError('Your list is full.'))).toBe('Your list is full.')
+    expect(errorToString(rejected('limit', 'Only 3 notes a day'))).toBe('Only 3 notes a day')
+    expect(errorToString(new Error('boom'))).toBe('An unexpected error occurred')
+    expect(errorToString({ message: 'boom' })).toBe('An unexpected error occurred')
+    expect(errorToString(rejected('limit', ''))).toBe('An unexpected error occurred')
     expect(errorToString(undefined, 'No answer')).toBe('No answer')
     expect(extractValidationErrors(rejected('x', 'Wrong', 'title'))).toEqual({ title: 'Wrong' })
     expect(extractValidationErrors(errorsOfFields({ title: 'Wrong' }))).toEqual({ title: 'Wrong' })

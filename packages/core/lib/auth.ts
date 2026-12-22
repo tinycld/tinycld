@@ -9,6 +9,7 @@ import {
     signOutOf,
     subscribeSession,
 } from '@tinycld/core/lib/session'
+import { UserError } from '@tinycld/core/lib/user-error'
 import { useSyncExternalStore } from 'react'
 
 export class AuthRequiredError extends Error {
@@ -79,7 +80,7 @@ const REFUSALS: Partial<Record<string, Partial<Refusal>>> = {
 }
 
 /** A step of a sign-in that failed, with a text for the user. A form takes it in `handleMutationErrorsWithForm`. */
-export class SignInError extends Error {
+export class SignInError extends UserError {
     /** The text for each field at fault. */
     readonly errors: Record<string, string> | undefined
 

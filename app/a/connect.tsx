@@ -2,7 +2,7 @@ import { ConnectScreen } from '@tinycld/core/components/connect/ConnectScreen'
 import { FormMessage } from '@tinycld/core/components/connect/FormMessage'
 import { SubmitButton } from '@tinycld/core/components/connect/SubmitButton'
 import { getCoreConfigOptional } from '@tinycld/core/lib/core-config'
-import { errorToString } from '@tinycld/core/lib/errors'
+import { errorToString, logDefect } from '@tinycld/core/lib/errors'
 import { useMutation } from '@tinycld/core/lib/mutations'
 import { openCurrentServer } from '@tinycld/core/lib/open-current-server'
 import { connectToServer } from '@tinycld/core/lib/server-handoff'
@@ -47,7 +47,7 @@ function DefaultServer({ isVisible, address }: { isVisible: boolean; address: st
         mutationFn: () => connectToServer(address),
         onSuccess: openCurrentServer,
         // The message is above the button
-        onError: () => {},
+        onError: error => logDefect('connect.default-server', error),
     })
     if (!isVisible) return null
     return (

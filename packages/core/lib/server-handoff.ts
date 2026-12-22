@@ -7,6 +7,7 @@ import {
     hasSpaceFor,
     setActiveServer,
 } from '@tinycld/core/lib/servers'
+import { UserError } from '@tinycld/core/lib/user-error'
 
 // A browser cannot read the storage of another origin, so a page knows only the servers that this browser opened from
 // it. A switch from A to B names A in the address of B, and B saves A. After one trip, each lists the other.
@@ -56,7 +57,8 @@ export async function connectToServer(address: string): Promise<void> {
  */
 export async function openLinkServer(origin: string, isWanted: () => boolean): Promise<void> {
     if (!hasSpaceFor(origin)) {
-        throw new Error('Your list of servers is full. Remove a server, then open the link again.')
+        const text = 'Your list of servers is full. Remove a server, then open the link again.'
+        throw new UserError(text)
     }
     const before = getResolvedAddress()
     await probeServer(origin)

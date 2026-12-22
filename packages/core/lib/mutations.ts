@@ -19,6 +19,7 @@ import {
 } from '@tinycld/core/lib/errors'
 import { log } from '@tinycld/core/lib/logger'
 import { useConnectivityStore } from '@tinycld/core/lib/stores/connectivity-store'
+import { UserError } from '@tinycld/core/lib/user-error'
 import { writesAvailability } from '@tinycld/core/lib/writes-available'
 
 type TransactionYield = Transaction | Transaction[]
@@ -31,7 +32,7 @@ async function settled(transaction: Transaction): Promise<void> {
         await transaction.when('settled')
     } catch (error) {
         // TanStack DB gives no error when an earlier write to the same row failed and took this one with it
-        throw error ?? new Error('An earlier change to the same record was not saved.')
+        throw error ?? new UserError('An earlier change to the same record was not saved.')
     }
 }
 

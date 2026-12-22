@@ -13,6 +13,7 @@ import {
 } from '@tinycld/core/lib/stores/sign-in-notice-store'
 import { useAuthForm } from '@tinycld/core/lib/use-auth-form'
 import { useServerHost } from '@tinycld/core/lib/use-server-address'
+import { UserError } from '@tinycld/core/lib/user-error'
 import { TextInput } from '@tinycld/core/ui/form'
 import { useState } from 'react'
 import { View } from 'react-native'
@@ -33,7 +34,7 @@ function useSignInForm() {
         // After a success the gate shows the app, or the second step, in place of this form
         save: async ({ identifier, password }) => {
             const { error } = await login(identifier, password)
-            if (error !== null) throw new Error(error)
+            if (error !== null) throw new UserError(error)
         },
         // The notice told why this sign-in was necessary. It must not come back with a later one.
         onSaved: clearNotice,

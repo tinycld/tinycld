@@ -1,5 +1,5 @@
 import { closeLink } from '@tinycld/core/lib/close-link'
-import { errorToString } from '@tinycld/core/lib/errors'
+import { errorToString, logDefect } from '@tinycld/core/lib/errors'
 import { isLastLink, type TokenLink } from '@tinycld/core/lib/link-token'
 import { useMutation } from '@tinycld/core/lib/mutations'
 import { openLinkServer } from '@tinycld/core/lib/server-handoff'
@@ -41,7 +41,7 @@ export function useLinkServer(link: TokenLink | null, linkNumber: number): LinkS
         mutationFn: (origin: string) =>
             openLinkServer(origin, () => isMounted.current && isLastLink(linkNumber)),
         // The page shows the message
-        onError: () => {},
+        onError: error => logDefect('link-server.open', error),
     })
     if (link?.refusal !== undefined) return { step: 'refused', message: link.refusal }
     const origin = link?.server ?? null

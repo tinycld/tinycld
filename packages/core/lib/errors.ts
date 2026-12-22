@@ -1,17 +1,22 @@
 import { FerrobaseError } from '@ferrobase/client'
 import { showErrorNotice } from '@tinycld/core/lib/error-notice'
 import { log } from '@tinycld/core/lib/logger'
+import { UserError } from '@tinycld/core/lib/user-error'
 import type { FieldValues, Path, UseFormSetError } from 'react-hook-form'
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null
 
-/** The text of `error` for the user. */
-export function errorToString(error: unknown, fallback = 'An unexpected error occurred'): string {
+/** The message of `error` when it is written for the user, else null: the user cannot use the text of a defect. */
+function textForUser(error: unknown): string | null {
     if (typeof error === 'string') return error
-    if (!isRecord(error)) return fallback
-    return typeof error.message === 'string' && error.message !== '' ? error.message : fallback
+    const isForUser = error instanceof FerrobaseError || error instanceof UserError
+    return isForUser && error.message !== '' ? error.message : null
 }
+
+/** The text of `error` for the user: the message of a `FerrobaseError` or a `UserError`, and `fallback` for the rest. */
+export const errorToString = (error: unknown, fallback = 'An unexpected error occurred'): string =>
+    textForUser(error) ?? fallback
 
 /** The messages of the fields at fault, or null when the error names no field. */
 export function extractValidationErrors(error: unknown): Record<string, string> | null {
@@ -78,6 +83,15 @@ export function logFailure(context: string, error: unknown, extra?: Record<strin
     }
     const text = `the request failed (${reason ?? code})`
     log.error(context, new FerrobaseError(code, text, undefined, { reason, field }), extra)
+}
+
+/**
+ * For an `onError` that shows the error with `errorToString` and writes no log: the user sees only the general text of
+ * a defect, so the log must keep the defect itself. A refusal with a text for the user leaves no line.
+ */
+export function logDefect(operation: string, error: unknown): void {
+    if (textForUser(error) !== null || isUnreached(error)) return
+    logFailure('mutation.error', error, { operation })
 }
 
 // The error of an atomic write does not tell which row failed. This keeps the collections of the write that have the
@@ -156,6 +170,7 @@ export function handleMutationErrorsWithForm<T extends FieldValues = FieldValues
         const fieldErrors = belongsToForm(error, form.collection)
             ? extractValidationErrors(error)
             : null
+        if (fieldErrors === null) logDefect(operation, error)
         if (form.rootMessage) {
             setRootError(form, error, fieldErrors)
             return

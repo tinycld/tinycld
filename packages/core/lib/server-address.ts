@@ -1,6 +1,7 @@
 import { pageOrigin } from '@tinycld/core/lib/page-origin'
 import { normalizeAddress, requireAddress } from '@tinycld/core/lib/server-origin'
 import { useServersStore } from '@tinycld/core/lib/servers'
+import { UserError } from '@tinycld/core/lib/user-error'
 
 /**
  * The origin of the server that this app talks to: the origin of the page on web, the active saved server on native.
@@ -14,7 +15,7 @@ export const subscribeResolvedAddress = (listener: () => void): (() => void) =>
         if (state.active !== previous.active) listener()
     })
 
-const notTinyCld = () => new Error('That address did not answer like a TinyCld server.')
+const notTinyCld = () => new UserError('That address did not answer like a TinyCld server.')
 
 function productOf(body: string): unknown {
     try {
@@ -32,7 +33,7 @@ async function ask(url: string, timeoutMs: number) {
         const response = await fetch(url, { credentials: 'omit', signal: controller.signal })
         return { response, body: await response.text() }
     } catch {
-        throw new Error(
+        throw new UserError(
             controller.signal.aborted
                 ? 'The server did not answer in time.'
                 : 'No server answered at that address. Check the address and your connection.'
@@ -51,11 +52,11 @@ async function ask(url: string, timeoutMs: number) {
 export async function probeServer(address: string, timeoutMs = 5000): Promise<void> {
     const origin = requireAddress(address)
     const { response, body } = await ask(`${origin}/api/core/public-config`, timeoutMs)
-    if (response.status >= 500) throw new Error(`Server returned HTTP ${response.status}`)
+    if (response.status >= 500) throw new UserError(`Server returned HTTP ${response.status}`)
     if (!response.ok || productOf(body) !== 'tinycld') throw notTinyCld()
     // A sign-in does not survive a redirect, and its password would go to the first address
     const answered = normalizeAddress(response.url)
     if (answered !== null && answered !== origin) {
-        throw new Error(`That address leads to ${answered}. Enter that address.`)
+        throw new UserError(`That address leads to ${answered}. Enter that address.`)
     }
 }

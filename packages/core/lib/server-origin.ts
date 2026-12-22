@@ -1,3 +1,5 @@
+import { UserError } from '@tinycld/core/lib/user-error'
+
 const ADDRESS = /^(https?):\/\/(\[[0-9a-f:]+\]|[a-z0-9.-]+)(?::(\d{1,5}))?(?:[/?#].*)?$/i
 const DEFAULT_PORT: Record<string, number> = { http: 80, https: 443 }
 
@@ -70,8 +72,8 @@ function isReadableOnTheWay(origin: string): boolean {
  */
 export function requireAddress(input: string): string {
     const origin = normalizeAddress(input)
-    if (origin === null) throw new Error('That is not a server address.')
-    if (isReadableOnTheWay(origin)) throw new Error('This address needs https.')
+    if (origin === null) throw new UserError('That is not a server address.')
+    if (isReadableOnTheWay(origin)) throw new UserError('This address needs https.')
     return origin
 }
 

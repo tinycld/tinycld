@@ -16,6 +16,7 @@ import { useMyLiveQuery } from '@tinycld/core/lib/use-my-live-query'
 import { useRecord } from '@tinycld/core/lib/use-record'
 import { useUserPreference } from '@tinycld/core/lib/use-user-preference'
 import { useServerActionState } from '@tinycld/core/lib/use-writes-available'
+import { UserError } from '@tinycld/core/lib/user-error'
 import schema from '@tinycld/core/schema'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
 import { createElement, type ReactNode } from 'react'
@@ -129,8 +130,26 @@ describe('useMutation', () => {
         act(() => result.current.mutate())
         await waitFor(() => expect(result.current.isError).toBe(true))
         const operation = 'notes.save'
-        expect(notices).toEqual([{ title: 'Something went wrong', body: 'boom', operation }])
-        expect(logged).toHaveBeenCalledWith('[mutation.error]', expect.any(Error), { operation })
+        const body = 'An unexpected error occurred'
+        expect(notices).toEqual([{ title: 'Something went wrong', body, operation }])
+        const [, error] = logged.mock.calls[0]
+        expect(error).toMatchObject({ message: 'boom' })
+        expect(logged.mock.calls).toEqual([['[mutation.error]', error, { operation }]])
+    })
+
+    test('a mutation that tries again gives one message, after the last try', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const noticesAtStart: number[] = []
+        const mutationFn = async () => {
+            noticesAtStart.push(notices.length)
+            throw new UserError('Your list is full.')
+        }
+        const { result } = render(() => useMutation({ retry: 2, retryDelay: 1, mutationFn }))
+        act(() => result.current.mutate())
+        await waitFor(() => expect(result.current.isError).toBe(true))
+        expect(noticesAtStart).toEqual([0, 0, 0])
+        expect(notices.map(({ body }) => body)).toEqual(['Your list is full.'])
+        expect(logged).toHaveBeenCalledTimes(1)
     })
 
     test('a cancel of the user gives no message and no line in the log', async () => {
