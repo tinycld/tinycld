@@ -51,7 +51,7 @@ A lane that changes a rule, a command or a path changes this file in the same PR
 
 ### Imports
 
-- Import core by name, `@tinycld/core/...`, also from a file of core, with no extension. See [Imports of core](docs/v1/workspace.md#imports-of-core). A unit test, a spec and a helper cannot import a file that reaches `react-native` or `one`. Import the files of your own feature by a relative path. A schema file imports the other schema files of its package by a relative path, also in core: Ferrobase refuses a package name there. Prove the imports of a file with `node scripts/prove-imports.mjs <file>`.
+- Import core by name, `@tinycld/core/...`, also from a file of core, with no extension. See [Imports of core](docs/v1/workspace.md#imports-of-core). A unit test, a spec and a helper cannot import a file that reaches `react-native` or `one`. Import the files of your own feature by a relative path. A schema file imports the other schema files of its package by a relative path, also in core: Ferrobase refuses a package name there. To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell, so it does not show what a feature may import before G25.
 - A client file of a package can import its own files, npm modules and the `schema.ts` of a required peer. After G25 it can also import what core and its other peers export. The build refuses each other file of a package or of the app.
 - Server code cannot import a file of another package. It can import `lib/seed/` and `lib/emoji/` of the app root by a relative path. A module there imports no file of `packages/` and no `ferrobase:server`. Client code can never import a file of `server/`. Packages meet through collections and registries.
 
@@ -174,7 +174,7 @@ Server code is TypeScript in `packages/<package>/server/`. It uses `ferrobase:se
 ## Checks and tests
 
 ```sh
-pnpm run check                      # all steps: types, manifests, migrations, tsc, Biome, unit tests, build, spec list
+pnpm run check                      # all steps: types, manifests, migrations, tsc, Biome, unit tests, build, imports of the features, spec list
 pnpm run check --package mail       # Biome, unit tests and the spec list only for packages/mail
 FERROBASE_BIN="$PWD/../ferrobase/ferrobase" pnpm exec vitest run <file>    # one unit test
 pnpm run e2e tests/e2e/smoke.spec.ts packages/mail/tests/inbox.spec.ts
