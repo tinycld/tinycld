@@ -291,6 +291,22 @@ describe('the calls at one time', () => {
         expect(calls).toHaveLength(8)
     })
 
+    test('the error of a package tells if its call started', async () => {
+        const { call } = holdCalls()
+        const texts: string[] = []
+        const onFailure = (_name: string, error: unknown) => void texts.push(String(error))
+        const search = runSearch({ call, packages: many, request, onFailure })
+        await vi.advanceTimersByTimeAsync(SEARCH_TIMEOUT_MS)
+        await search
+        expect(texts).toEqual([
+            ...many
+                .slice(0, 8)
+                .map(({ name }) => `Error: ${name}.search did not answer in 5000 ms`),
+            'Error: p8.search was not called: no place was free in 5000 ms',
+            'Error: p9.search was not called: no place was free in 5000 ms',
+        ])
+    })
+
     // The server counts a call until it ends, also when nobody waits for its answer
     test('are 8 at most over two searches', async () => {
         const first = holdCalls()

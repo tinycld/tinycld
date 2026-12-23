@@ -45,7 +45,8 @@ export interface SearchOptions {
     onPart?: (result: SearchResult) => void
     /**
      * Gets the cause for each package in `failed`, for the log: the error of the call, or an error of the search for a
-     * malformed answer and for the time-out. An error of the search has no text of the user and no content of a row.
+     * malformed answer and for the time-out. An error of the search has no text of the user and no content of a row. The
+     * message of an error of a call can contain a value, so log the error with `logFailure`, which leaves it out.
      */
     onFailure?: (name: string, error: unknown) => void
     /**
@@ -90,6 +91,7 @@ export function runSearch(options: SearchOptions): Promise<SearchResult> {
     const { call, packages, request, onPart, onFailure, signal } = options
     return new Promise((resolve, reject) => {
         const answers = new Map<string, SearchAnswer | null>()
+        const called = new Set<string>()
         // Takes the calls that still wait for a place out of both queues
         const ended = new AbortController()
 
@@ -115,8 +117,11 @@ export function runSearch(options: SearchOptions): Promise<SearchResult> {
             try {
                 for (const { name } of packages) {
                     if (answers.has(name)) continue
-                    const text = `${name}.search did not answer in ${SEARCH_TIMEOUT_MS} ms`
-                    noteFailure(name, new Error(text))
+                    // A package that was not called is not the slow one
+                    const text = called.has(name)
+                        ? `did not answer in ${SEARCH_TIMEOUT_MS} ms`
+                        : `was not called: no place was free in ${SEARCH_TIMEOUT_MS} ms`
+                    noteFailure(name, new Error(`${name}.search ${text}`))
                 }
                 finish()
             } catch (error) {
@@ -126,7 +131,10 @@ export function runSearch(options: SearchOptions): Promise<SearchResult> {
         // The wait for the package is outside, so that it holds no place of the others
         const callInTurn = (name: string) =>
             queueOf(name)(ended.signal, () =>
-                inTurn(ended.signal, () => call(`${name}.search`, request))
+                inTurn(ended.signal, () => {
+                    called.add(name)
+                    return call(`${name}.search`, request)
+                })
             )
         async function ask(name: string): Promise<void> {
             const outcome = await callInTurn(name)
