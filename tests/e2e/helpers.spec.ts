@@ -1,8 +1,10 @@
+import { createAuth, memoryStorage } from '@ferrobase/client/auth'
 import type { Page } from '@playwright/test'
 import {
     endSessionsOf,
     inviteAsOwner,
     newMemberOf,
+    newUserId,
     ownerOf,
     withMailLimitText,
 } from './harness/accounts'
@@ -20,6 +22,7 @@ import {
     signOut,
     TEST_COLLABORATOR_EMAIL,
     TEST_USER_EMAIL,
+    TEST_USER_PASSWORD,
 } from './helpers'
 
 /** The role that the server gives to the user of the next sign-in. */
@@ -84,6 +87,21 @@ test('one server takes more invites than its limit for one address, with one ses
     const before = (await listSessions()).length
     for (let count = 0; count < 31; count++) await inviteAsOwner(server, 'member')
     expect((await listSessions()).length).toBe(before)
+})
+
+test('the server still limits a client that names no address of its own', async ({
+    startSecondServer,
+}) => {
+    const { url } = await startSecondServer()
+    // The default `fetch`, so no header of `accounts.ts`: this is what a page is for the server
+    const owner = createAuth({ url, storage: memoryStorage(), plainStorage: memoryStorage() })
+    await owner.signIn(TEST_USER_EMAIL, TEST_USER_PASSWORD)
+    const invite = () => {
+        const id = newUserId()
+        return owner.admin.invite({ id, email: `${id}@example.com`, role: 'member' })
+    }
+    for (let count = 0; count < 30; count++) await invite()
+    await expect(invite()).rejects.toMatchObject({ code: 'rate_limited' })
 })
 
 test('a call after the end of the session of the owner makes a new one', async ({

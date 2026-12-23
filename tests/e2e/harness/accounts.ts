@@ -10,8 +10,8 @@ export const NEW_PASSWORD = 'NewUser12345!'
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
-/** A ULID. Not `newId` of `@ferrobase/client`: Node does not find the packages that its module imports. */
-function newId(): string {
+/** A ULID for a new user. Not `newId` of `@ferrobase/client`: Node does not find the packages that its module imports. */
+export function newUserId(): string {
     const digits = (value: bigint, count: number) =>
         Array.from({ length: count }, (_, index) => {
             const shift = BigInt(5 * (count - 1 - index))
@@ -118,7 +118,7 @@ function pathsOf(link: string | null, page: string): LinkPaths {
 }
 
 export async function inviteAsOwner(server: TestServer, role: string): Promise<Invite> {
-    const id = newId()
+    const id = newUserId()
     const email = `${id.toLowerCase()}@example.com`
     const { admin } = await ownerOf(server)
     const { invite } = await withMailLimitText(() => admin.invite({ id, email, role }))
