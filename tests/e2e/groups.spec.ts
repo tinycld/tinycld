@@ -250,6 +250,8 @@ test('a refused change of a member or a delete gives the row back, with a messag
     await button(page, 'Delete group').press('Enter')
     await dialog(page, 'Delete group').getByRole('button', { name: 'Delete' }).press('Enter')
     await expect(row(page, 'Kept')).toHaveCount(0)
+    // The focus moves one frame later. A refusal before that brings the row back, and the row then gets the focus
+    await expect(button(page, 'New group')).toBeFocused()
     await writes.refuse('conflict')
     await expect(toast.getByText('This group is in use')).toBeVisible()
     await expect(row(page, 'Kept')).toBeVisible()
