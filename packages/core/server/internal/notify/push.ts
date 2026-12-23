@@ -47,39 +47,69 @@ export async function enqueuePushes(
 const codeOf = (error: unknown) =>
     error instanceof Error && 'code' in error ? error.code : undefined
 
-async function inTime<T>(work: Promise<T>): Promise<T> {
+/** `later` when the server sends too many now. An error is worth another attempt. */
+type Result = 'done' | 'later'
+
+interface Turn {
+    isSending: boolean
+    isOver: boolean
+}
+
+/** Sends one notification, in the time that the job has for it. */
+async function sendInTime(
+    id: string,
+    until: number,
+    db: Db,
+    pkg: string,
+    server: NotifyServer
+): Promise<Result> {
+    const turn: Turn = { isSending: false, isOver: false }
     let timer: ReturnType<typeof setTimeout> | undefined
-    const limit = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('the push took too long')), SEND_LIMIT_MS)
+    const limit = new Promise<Result>((resolve, reject) => {
+        timer = setTimeout(() => {
+            turn.isOver = true
+            if (!turn.isSending) return reject(new Error('the push did not start in time'))
+            // The first send can still reach the device, and with a second one it would sound two times. The row is there.
+            const text = 'the answer of the push took too long, and it is not sent again'
+            server.log.warn('notify.push', text, { notification: id })
+            resolve('done')
+        }, SEND_LIMIT_MS)
     })
     try {
-        return await Promise.race([work, limit])
+        return await Promise.race([sendOne(id, until, turn, db, pkg, server), limit])
     } finally {
         clearTimeout(timer)
     }
 }
 
-/** Sends one notification. `later` when the server sends too many now. An error is worth another attempt. */
 async function sendOne(
     id: string,
     until: number,
+    turn: Turn,
     db: Db,
     pkg: string,
     { log, push }: NotifyServer
-): Promise<'done' | 'later'> {
+): Promise<Result> {
     const row = await db.get('core/notifications', id)
     // The user saw it, or the package withdrew it
     if (row === null || row.is_read || row.is_dismissed) return 'done'
     const { type, user, record_collection: collection, record_id: recordId } = row
+    const extra = { type, user, notification: id }
+    // It waited too long: the server sent too many, or it was off
+    if (Date.now() >= until) {
+        log.warn('notify.push', 'this push is too old, and does not go out', extra)
+        return 'done'
+    }
     const record = collection && recordId ? { collection, id: recordId } : null
     const decisions = await decideFor(db, pkg, { type, userIds: [user], record })
-    if (decisions.get(user) !== 'deliver') return 'done'
+    if (decisions.get(user) !== 'deliver' || turn.isOver) return 'done'
 
-    const extra = { type, user, notification: id }
+    turn.isSending = true
     try {
         const { sent, failed } = await push.send(pushMessage(row))
         // When one device has it, another attempt would sound again on that one. The others stay without, and the row is
-        // there. When no device has it, another attempt shows nothing two times.
+        // there. When all failed, no device has it: a device whose service gives no answer fails only after 10 s, and
+        // this wait ends before that.
         if (sent === 0 && failed > 0) throw new Error('no device of the user got the push')
     } catch (error) {
         const code = codeOf(error)
@@ -88,9 +118,8 @@ async function sendOne(
             log.error('notify.push', 'the push is refused', { ...extra, error: String(error) })
             return 'done'
         }
-        if (code !== 'rate_limited') throw error
-        if (Date.now() < until) return 'later'
-        log.warn('notify.push', 'the server sent too many pushes, and this one is old', extra)
+        if (code === 'rate_limited') return 'later'
+        throw error
     }
     return 'done'
 }
@@ -108,9 +137,7 @@ export async function sendPushes(
         await enqueuePushes(ids, until, pkg, server, { size: 1 })
         return
     }
-    const results = await Promise.allSettled(
-        ids.map(id => inTime(sendOne(id, until, db, pkg, server)))
-    )
+    const results = await Promise.allSettled(ids.map(id => sendInTime(id, until, db, pkg, server)))
     const idsWhere = (isOne: (result: (typeof results)[number]) => boolean) =>
         ids.filter((_, index) => {
             const result = results[index]

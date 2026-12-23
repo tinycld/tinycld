@@ -59,13 +59,15 @@ test('cuts a long title and a long body', () => {
 
 test('the id of a notification is a ULID that each part changes', async () => {
     const ids = await Promise.all([
-        notificationId('stub', 'k', 'u'),
-        notificationId('stub', 'k', 'v'),
-        notificationId('stub', 'l', 'u'),
-        notificationId('other', 'k', 'u'),
-        notificationId('stub', 'k,u', ''),
+        notificationId('stub', 'k', 'stub_a', 'u'),
+        notificationId('stub', 'k', 'stub_a', 'v'),
+        notificationId('stub', 'k', 'stub_b', 'u'),
+        notificationId('stub', 'l', 'stub_a', 'u'),
+        notificationId('other', 'k', 'stub_a', 'u'),
+        notificationId('stub', 'k,stub_a', 'u', ''),
     ])
     expect(new Set(ids).size).toBe(ids.length)
-    for (const id of ids) expect(id).toMatch(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/)
-    expect(await notificationId('stub', 'k', 'u')).toBe(ids[0])
+    // An id with a time starts with 7 only after the year 9,000, so no `newId()` has this mark
+    for (const id of ids) expect(id).toMatch(/^7[0-9A-HJKMNP-TV-Z]{25}$/)
+    expect(await notificationId('stub', 'k', 'stub_a', 'u')).toBe(ids[0])
 })

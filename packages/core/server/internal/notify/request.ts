@@ -3,6 +3,9 @@ import { fitText } from '@tinycld/core/server/internal/notify/fit-text'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
 import { safePath } from '@tinycld/core/server/internal/notify/safe-path'
 
+/** The first character of an id from a key, and the highest one of a ULID. `core/schema/notify.ts` has it too. */
+const SERVER_ID_MARK = '7'
+
 export interface NotificationRequest {
     type: string
     /** At most 200 characters. A longer one is cut. */
@@ -59,13 +62,19 @@ const ULID_CHARACTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 /**
  * The id of the notification of a user for a key. It is a ULID with no time in it. The same call always gives the same
  * id, so the row itself says that the user has this notification.
+ *
+ * Another user can know each of the parts. So the id has a mark, and the rules of the collection refuse a row of a
+ * client with the mark: that row would take the place of the notification.
  */
-export async function notificationId(pkg: string, key: string, userId: string): Promise<string> {
-    const parts = new TextEncoder().encode(JSON.stringify([pkg, key, userId]))
+export async function notificationId(
+    pkg: string,
+    key: string,
+    type: string,
+    userId: string
+): Promise<string> {
+    const parts = new TextEncoder().encode(JSON.stringify([pkg, key, type, userId]))
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', parts))
-    // A ULID has 26 characters of 5 bits, and the first one is at most 7
-    const characters = Array.from(digest.subarray(0, 26), (byte, index) =>
-        ULID_CHARACTERS.charAt(byte % (index === 0 ? 8 : 32))
-    )
-    return characters.join('')
+    // A ULID has 26 characters of 5 bits
+    const characters = Array.from(digest.subarray(0, 25), byte => ULID_CHARACTERS.charAt(byte % 32))
+    return SERVER_ID_MARK + characters.join('')
 }

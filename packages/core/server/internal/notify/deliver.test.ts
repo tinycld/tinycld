@@ -12,7 +12,10 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { newId } from '@ferrobase/client'
 import { type SignedIn, startServer, type TestServer } from '@ferrobase/client/testing'
+import { notificationId } from '@tinycld/core/server/internal/notify/request'
+import { denied, insert } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { connectAs } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // The delivery in a real server, for a package that has its own jobs. A package cannot import core before G25 closes, so
@@ -27,16 +30,15 @@ const MINUTE = 60_000
 
 const PROBE = `
 import { routes } from 'ferrobase:server'
-import { bindNotifications, isMuted, withdrawNotifications } from '@tinycld/core/server/notify'
+import { bindNotifications, isMuted } from '@tinycld/core/server/notify'
 import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
 import { notifyAdministrators } from '@tinycld/core/server/internal/notify'
 
-globalThis.coreNotify = { bindNotifications, isMuted, provideNotificationKinds, withdrawNotifications }
+globalThis.coreNotify = { bindNotifications, isMuted, provideNotificationKinds }
 
 const failed = { type: 'core.web_form.delivery_failed', title: 'A form failed' }
 routes.post('/administrators', async (request, ctx) => {
-    const { nobody } = await request.json()
-    await notifyAdministrators(nobody ? { find: async () => [] } : ctx.admin.db, failed)
+    await notifyAdministrators(failed)
     return Response.json({})
 }, { public: true })
 `
@@ -53,7 +55,7 @@ export default defineSchema({
 
 const SERVER = `
 import { can, hooks, jobs, kv, log, newId, push, routes } from 'ferrobase:server'
-const { bindNotifications, isMuted, provideNotificationKinds, withdrawNotifications } = globalThis.coreNotify
+const { bindNotifications, isMuted, provideNotificationKinds } = globalThis.coreNotify
 
 provideNotificationKinds('widgets', [
     {
@@ -65,6 +67,7 @@ provideNotificationKinds('widgets', [
             (await db.get('widgets/notes', id)) !== null && can(reader, 'read', 'widgets/notes', { id }),
     },
     { type: 'widgets_ready', package: 'widgets', access: 'self', isMutable: true },
+    { type: 'widgets_failed', package: 'widgets', access: 'administrators', isMutable: true },
     {
         type: 'widgets_breaks',
         package: 'widgets',
@@ -86,6 +89,12 @@ const answers = {
     error: () => { throw refusal('unavailable_here', 'no devices now') },
     limited: () => { throw refusal('rate_limited', 'too many') },
     invalid: () => { throw refusal('invalid_request', 'bad') },
+    // The service has the push at once, and its answer comes later than the limit of core
+    slow: async options => {
+        const answer = await push.send(options)
+        await new Promise(done => setTimeout(done, 9_000))
+        return answer
+    },
 }
 const service = {
     async send(options) {
@@ -93,20 +102,28 @@ const service = {
         await kv.set('sends:' + newId(), true)
         // The mode is of each user, or of one: 'down:<id>'
         const [name, only = options.users[0]] = (mode ?? '').split(':')
-        return name === '' || only !== options.users[0] ? push.send(options) : answers[name]()
+        return name === '' || only !== options.users[0] ? push.send(options) : answers[name](options)
     },
 }
-const { notifyUsers } = bindNotifications({ jobs, log, newId, push: service }, 'widgets')
+const { notifyUsers, notifyAdministrators, withdrawNotifications } = bindNotifications({ jobs, log, newId, push: service }, 'widgets')
 
 const ofNote = id => ({ collection: 'widgets/notes', id })
 const shared = note => ({ type: 'widgets_shared', title: note.title, body: 'Body of ' + note.title, path: '/a/widgets/' + note.id, record: ofNote(note.id) })
 
-hooks.beforeCommit('widgets/notes', async ({ changes, db }) => {
+hooks.before('widgets/notes', 'create', async ({ record }) => {
+    if (record.title.startsWith('before')) await notifyUsers([record.reader], { type: 'widgets_ready', title: record.title })
+})
+hooks.beforeCommit('widgets/notes', async ({ changes }) => {
     for (const { operation, id, record, old } of changes) {
         if (operation === 'create' && record.title.startsWith('hook')) await notifyUsers([record.reader], shared(record))
-        if (operation === 'delete') await withdrawNotifications(db, ofNote(id))
+        if (operation === 'create' && record.title.startsWith('admins')) await notifyAdministrators({ type: 'widgets_failed', title: record.title })
+        if (operation === 'create' && record.title.startsWith('crowd')) {
+            const users = Array.from({ length: 1000 }, () => newId())
+            await notifyUsers([record.reader, ...users], shared(record))
+        }
+        if (operation === 'delete') await withdrawNotifications(ofNote(id))
         if (operation === 'update' && old.reader !== null && old.reader !== record.reader) {
-            await withdrawNotifications(db, ofNote(id), [old.reader])
+            await withdrawNotifications(ofNote(id), [old.reader])
         }
     }
 })
@@ -143,6 +160,13 @@ post('/rows', ({ where }, db) => db.find('core/notifications', { where }))
 post('/muted', async ({ user, type }, db) => ({ isMuted: await isMuted(db, user, type) }))
 post('/mode', async ({ mode }) => void (mode === null ? await kv.delete('mode') : await kv.set('mode', mode)))
 post('/sends', async () => (await kv.list({ prefix: 'sends:' })).length)
+post('/many', async ({ user, note, count }, db) => {
+    const row = { ...ofNote(note), user, type: 'widgets_shared', package: 'widgets', title: 'One of many', is_read: false, is_dismissed: false, created_at: Date.now() }
+    const { collection: record_collection, id: record_id, ...rest } = row
+    for (let made = 0; made < count; made += 100) {
+        await db.batch(Array.from({ length: 100 }, () => ({ create: 'core/notifications', record: { ...rest, record_collection, record_id } })))
+    }
+})
 post('/note-that-fails', (record, db) => db.transaction(async tx => {
     await tx.create('widgets/notes', record)
     throw new Error('rolled back')
@@ -393,7 +417,7 @@ describe('one time for each user', () => {
     }
 
     test('a job that runs again writes no second row and sends no second push', async () => {
-        const payload = { key: newId(), userIds: [reader.id], request: ready('Again') }
+        const payload = { key: newId(), userIds: [reader.id], group: 0, request: ready('Again') }
         for (let run = 0; run < 2; run += 1) {
             await enqueue('widgets.notify.deliver', payload)
             await jobsDone()
@@ -413,6 +437,36 @@ describe('one time for each user', () => {
         expect(await count('With no key')).toEqual({ rows: 2, pushes: 2 })
     })
 
+    test('one event with two types gives one of each', async () => {
+        const key = `test:${newId()}`
+        const note = await makeNote('Two types', reader)
+        for (let run = 0; run < 2; run += 1) {
+            await send([reader.id], ready('Two types'), { key })
+            await send([reader.id], about(note), { key })
+        }
+        await jobsDone()
+        expect(await count('Two types')).toEqual({ rows: 2, pushes: 2 })
+    })
+
+    test('no other user can take the place of a notification', async () => {
+        const key = `test:${newId()}`
+        const id = await notificationId('widgets', key, 'widgets_ready', reader.id)
+        const connection = await connectAs(server, stranger)
+        const row = { id, user: stranger.id, type: 'x', package: 'x', title: 'x' }
+        const stolen = { ...row, is_read: false, is_dismissed: false, created_at: 1 }
+        try {
+            await expect(
+                insert({ id: stranger.id, connection }, 'core/notifications', stolen)
+            ).rejects.toMatchObject(denied)
+        } finally {
+            connection.close()
+        }
+        await send([reader.id], ready('Not taken'), { key })
+        await jobsDone()
+        const [found] = (await rowsOf(reader)).filter(({ title }) => title === 'Not taken')
+        expect(found.id).toBe(id)
+    })
+
     test('an after hook that runs two times', async () => {
         await makeNote('after a create', reader)
         await jobsDone()
@@ -425,6 +479,24 @@ describe('the transaction of the caller', () => {
         await makeNote('hook of a create', reader)
         await jobsDone()
         expect(await titlesOf(reader)).toContain('hook of a create')
+        await makeNote('before a create', reader)
+        await jobsDone()
+        expect(await titlesOf(reader)).toContain('before a create')
+    })
+
+    test('a hook sends to the administrators', async () => {
+        await makeNote('admins of a create', member)
+        await jobsDone()
+        expect(await titlesOf(owner)).toContain('admins of a create')
+        expect(await titlesOf(admin)).toContain('admins of a create')
+        expect(await titlesOf(member)).not.toContain('admins of a create')
+    })
+
+    // All of these hooks have 100 ms together
+    test('a hook sends to 1,001 users', async () => {
+        await makeNote('crowd of a create', reader)
+        await jobsDone()
+        expect(await titlesOf(reader)).toContain('crowd of a create')
     })
 
     test('a write that rolls back sends nothing', async () => {
@@ -449,25 +521,6 @@ describe('the transaction of the caller', () => {
     })
 })
 
-test('each user of a crowd gets one row and one push', async () => {
-    const guests: SignedIn[] = []
-    // A user of `signIn` has no password, whose hash takes time
-    while (guests.length < CROWD) guests.push(await server.signIn({ role: 'guest' }))
-    const withDevice = guests.slice(0, CROWD_DEVICES)
-    for (const guest of withDevice) await addDevices(guest, 1)
-    await server.hooks.settled()
-    const ids = guests.map(({ id }) => id)
-    await send(ids, ready('For all'))
-    await jobsDone()
-    const rows = await post<Notification[]>('widgets/rows', {
-        where: { title: { _eq: 'For all' } },
-    })
-    expect(rows.map(({ user }) => user).sort()).toEqual([...ids].sort())
-    expect(withDevice.map(guest => pushesTo(guest).length)).toEqual(withDevice.map(() => 1))
-    // No push had to wait for another attempt
-    expect(waitingJobs(PUSH)).toEqual([])
-})
-
 describe('withdraw', () => {
     test('the rows of a user who loses the access, and no push after it', async () => {
         const note = await makeNote('Withdrawn', reader)
@@ -480,6 +533,7 @@ describe('withdraw', () => {
             id: note.id,
             set: { reader: stranger.id },
         })
+        await jobsDone()
         expect(await titlesOf(reader)).not.toContain('Withdrawn')
         const before = pushesTo(reader).length
         await enqueue('widgets.notify.push', { ids: [row.id], until: Date.now() + 60 * MINUTE })
@@ -500,11 +554,34 @@ describe('withdraw', () => {
         expect(titles).not.toContain('Deleted')
         expect(titles).toContain('Not deleted')
     })
+
+    // A hook of the delete has 100 ms, and these rows need more
+    test('a record with 5,000 notifications can go away', async () => {
+        const note = await makeNote('Very known', stranger)
+        await post('widgets/many', { user: stranger.id, note: note.id, count: 5000 })
+        expect(await titlesOf(stranger)).toContain('One of many')
+        await post('widgets/delete', { address: 'widgets/notes', id: note.id })
+        await jobsDone()
+        expect(await titlesOf(stranger)).not.toContain('One of many')
+    })
+
+    test('the row of a later job stays', async () => {
+        const note = await makeNote('Back again', reader)
+        const until = Date.now()
+        await new Promise(done => setTimeout(done, 5))
+        await send([reader.id], about(note))
+        await jobsDone()
+        const record = { collection: 'widgets/notes', id: note.id }
+        await enqueue('widgets.notify.withdraw', { record, userIds: [reader.id], until })
+        await jobsDone()
+        expect(await titlesOf(reader)).toContain('Back again')
+    })
 })
 
 describe('the switches', () => {
     const TYPE = 'core.web_form.delivery_failed'
-    const typesOf = async (user: SignedIn) => (await rowsOf(user)).map(({ type }) => type)
+    const typesOf = async (user: SignedIn) =>
+        (await rowsOf(user)).map(({ type }) => type).filter(type => type === TYPE)
     const mute = (user: SignedIn, type: string) =>
         post('widgets/create', {
             address: 'core/user_preferences',
@@ -525,8 +602,8 @@ describe('the switches', () => {
         expect(await typesOf(disabledAdmin)).toEqual([])
     })
 
-    test('no administrator is no error', async () => {
-        await post('core/administrators', { nobody: true })
+    test('an empty list of users is no error', async () => {
+        await send([], ready('For nobody'))
     })
 
     test('a type that one admin switched off still reaches the other', async () => {
@@ -543,7 +620,31 @@ describe('the switches', () => {
     })
 })
 
-// Last: the clock moves, and then the sessions of the users end
+// The tests from here move the clock. The sessions of the users end then, and at this pin a hook does not see the new time.
+
+test('each user of a crowd gets one row and one push', async () => {
+    const guests: SignedIn[] = []
+    // A user of `signIn` has no password, whose hash takes time
+    while (guests.length < CROWD) guests.push(await server.signIn({ role: 'guest' }))
+    const [first, last] = [guests.slice(0, CROWD_DEVICES), guests.slice(-1)]
+    for (const guest of [...first, ...last]) await addDevices(guest, 1)
+    const pushCounts = (users: SignedIn[]) => users.map(user => pushesTo(user).length)
+    await server.hooks.settled()
+    const ids = guests.map(({ id }) => id)
+    await send(ids, ready('For all'))
+    await jobsDone()
+    const rows = await post<Notification[]>('widgets/rows', {
+        where: { title: { _eq: 'For all' } },
+    })
+    expect(rows.map(({ user }) => user).sort()).toEqual([...ids].sort())
+    expect(pushCounts(first)).toEqual(first.map(() => 1))
+    // The pushes of the later groups start later. This also shows that no other push waits for another attempt.
+    await server.clock.advance(2_000)
+    await jobsDone()
+    expect(pushCounts([...first, ...last])).toEqual([...first, ...last].map(() => 1))
+    expect(waitingJobs(PUSH)).toEqual([])
+})
+
 describe('a push that fails', () => {
     const sends = () => post<number>('widgets/sends')
 
@@ -647,7 +748,36 @@ describe('a push that fails', () => {
         await server.clock.advance(60 * MINUTE)
         await jobsDone()
         expect(waitingJobs(PUSH)).toEqual([])
-        expect(serverLog()).toContain('notify.push')
+        expect(serverLog()).toContain('this push is too old')
         expect(serverLog()).not.toContain('Too late')
+    })
+
+    // As after a stop of the server for a night
+    test('an old push does not go out', async () => {
+        await send([reader.id], ready('Of yesterday'))
+        await jobsDone()
+        const [row] = (await rowsOf(reader)).filter(({ title }) => title === 'Of yesterday')
+        const before = await sends()
+        await enqueue(PUSH, { ids: [row.id], until: Date.now() - 1 })
+        await jobsDone()
+        expect(await sends()).toBe(before)
+    })
+
+    // The device can have the push, and would sound again
+    test('does not send again when the answer takes too long', async () => {
+        const before = [await sends(), pushesTo(reader).length]
+        await setMode('slow')
+        await send([reader.id], ready('Slow'))
+        await vi.waitFor(async () => expect(await sends()).toBe(before[0] + 1), 10_000)
+        await vi.waitFor(() => expect(pushesTo(reader)).toHaveLength(before[1] + 1), 10_000)
+        await server.clock.advance(8_500)
+        await jobsDone()
+        expect(waitingJobs(PUSH)).toEqual([])
+        await setMode(null)
+        await server.clock.advance(5 * MINUTE)
+        await jobsDone()
+        expect(await sends()).toBe(before[0] + 1)
+        expect(pushesTo(reader)).toHaveLength(before[1] + 1)
+        expect(serverLog()).toContain('the answer of the push took too long')
     })
 })

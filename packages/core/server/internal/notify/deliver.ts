@@ -10,10 +10,12 @@ import {
 } from '@tinycld/core/server/internal/notify/request'
 
 export interface DeliverPayload {
-    /** One key gives a user one notification. */
+    /** One key gives a user one notification of a type. */
     key: string
     /** At most `MAX_USERS`. */
     userIds: string[]
+    /** The number of the group in its call: 0, 1, 2, … */
+    group: number
     request: NotificationRequest
 }
 
@@ -24,6 +26,12 @@ export const deliverJob = (pkg: string) => `${pkg}.notify.deliver`
  * (docs/v1/notify-speed.md). All rows of a group are in one transaction, which has 1 s.
  */
 export const MAX_USERS = 40
+
+/**
+ * The pushes of each group start this much later than those of the group before. The server sends to 16 devices at one time,
+ * so the pushes of a crowd that start together wait for one another, and the last ones pass their limit.
+ */
+const GROUP_DELAY_MS = 1000
 
 interface Person {
     /** Of the notification. */
@@ -85,7 +93,7 @@ async function writeRows(
 
 /** `attempt` is 1 for the first time that the job runs. */
 export async function deliver(
-    { key, userIds, request }: DeliverPayload,
+    { key, userIds, group, request }: DeliverPayload,
     attempt: number,
     db: Db,
     pkg: string,
@@ -93,7 +101,10 @@ export async function deliver(
 ): Promise<void> {
     const { jobs, log } = server
     const people = await Promise.all(
-        userIds.map(async userId => ({ userId, id: await notificationId(pkg, key, userId) }))
+        userIds.map(async userId => ({
+            userId,
+            id: await notificationId(pkg, key, request.type, userId),
+        }))
     )
     const [first] = people
     if (first === undefined) return
@@ -102,7 +113,7 @@ export async function deliver(
         await db.transaction(
             async () => {
                 for (const { userId } of people) {
-                    const one: DeliverPayload = { key, userIds: [userId], request }
+                    const one: DeliverPayload = { key, userIds: [userId], group, request }
                     await jobs.enqueue(deliverJob(pkg), one)
                 }
             },
@@ -115,7 +126,9 @@ export async function deliver(
     await db.transaction(
         async tx => {
             const written = await writeRows(tx, people, request, pkg, log)
-            await enqueuePushes(written, Date.now() + PUSH_WAIT_MS, pkg, server)
+            await enqueuePushes(written, Date.now() + PUSH_WAIT_MS, pkg, server, {
+                delay: group * GROUP_DELAY_MS,
+            })
         },
         { key: `notify-${first.id}` }
     )
