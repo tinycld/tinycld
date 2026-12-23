@@ -5,7 +5,6 @@ import {
     insert,
     remove,
     rows,
-    rowsAt,
     taken,
     testClients,
     unseen,
@@ -66,14 +65,14 @@ describe('settings', () => {
     test('an owner and an admin create, read, update and rename', async () => {
         for (const [role, client] of Object.entries({ owner, admin })) {
             const row = setting(`by-${role}`)
-            await expect(insert(client, 'settings', row)).resolves.toBeDefined()
-            await update(client, 'settings', row.id, { value: [role] })
-            expect(await rows(client, 'settings')).toContainEqual(
+            await expect(insert(client, 'core/settings', row)).resolves.toBeDefined()
+            await update(client, 'core/settings', row.id, { value: [role] })
+            expect(await rows(client, 'core/settings')).toContainEqual(
                 expect.objectContaining({ ...row, value: [role] })
             )
             const names = { app: `app-${role}`, name: `renamed-${role}` }
-            await update(client, 'settings', row.id, names)
-            expect(await rows(client, 'settings')).toContainEqual(
+            await update(client, 'core/settings', row.id, names)
+            expect(await rows(client, 'core/settings')).toContainEqual(
                 expect.objectContaining({ ...row, ...names, value: [role] })
             )
         }
@@ -81,20 +80,26 @@ describe('settings', () => {
 
     test('a manager updates the row of another manager', async () => {
         const row = setting('shared')
-        await insert(owner, 'settings', row)
-        await expect(update(admin, 'settings', row.id, { value: 'new' })).resolves.toBeUndefined()
+        await insert(owner, 'core/settings', row)
+        await expect(
+            update(admin, 'core/settings', row.id, { value: 'new' })
+        ).resolves.toBeUndefined()
     })
 
     test('a member reads each row and writes none', async () => {
         const row = setting('read-only-for-member')
-        await insert(owner, 'settings', row)
-        expect(await rows(member, 'settings')).toEqual(await rows(owner, 'settings'))
-        await expect(insert(member, 'settings', setting('by-member'))).rejects.toMatchObject(denied)
+        await insert(owner, 'core/settings', row)
+        expect(await rows(member, 'core/settings')).toEqual(await rows(owner, 'core/settings'))
+        await expect(insert(member, 'core/settings', setting('by-member'))).rejects.toMatchObject(
+            denied
+        )
         for (const change of [{ value: 'new' }, ...renames]) {
-            await expect(update(member, 'settings', row.id, change)).rejects.toMatchObject(denied)
+            await expect(update(member, 'core/settings', row.id, change)).rejects.toMatchObject(
+                denied
+            )
         }
-        await expect(remove(member, 'settings', row.id)).rejects.toMatchObject(denied)
-        expect(await rows(owner, 'settings')).toContainEqual(expect.objectContaining(row))
+        await expect(remove(member, 'core/settings', row.id)).rejects.toMatchObject(denied)
+        expect(await rows(owner, 'core/settings')).toContainEqual(expect.objectContaining(row))
     })
 
     // The rules read the role of the user, so a user must not choose it
@@ -112,43 +117,49 @@ describe('settings', () => {
 
     test('a guest reads, creates, updates, renames and deletes nothing', async () => {
         const row = setting('hidden-from-guest')
-        await insert(owner, 'settings', row)
-        expect(await rows(guest, 'settings')).toEqual([])
-        await expect(insert(guest, 'settings', setting('by-guest'))).rejects.toMatchObject(denied)
+        await insert(owner, 'core/settings', row)
+        expect(await rows(guest, 'core/settings')).toEqual([])
+        await expect(insert(guest, 'core/settings', setting('by-guest'))).rejects.toMatchObject(
+            denied
+        )
         for (const change of [{ value: 1 }, ...renames]) {
-            await expect(update(guest, 'settings', row.id, change)).rejects.toMatchObject(unseen)
+            await expect(update(guest, 'core/settings', row.id, change)).rejects.toMatchObject(
+                unseen
+            )
         }
-        await expect(remove(guest, 'settings', row.id)).rejects.toMatchObject(unseen)
-        expect(await rows(owner, 'settings')).toContainEqual(expect.objectContaining(row))
+        await expect(remove(guest, 'core/settings', row.id)).rejects.toMatchObject(unseen)
+        expect(await rows(owner, 'core/settings')).toContainEqual(expect.objectContaining(row))
     })
 
     test('nobody deletes', async () => {
         const row = setting('permanent')
-        await insert(owner, 'settings', row)
+        await insert(owner, 'core/settings', row)
         for (const client of [owner, admin, member]) {
-            await expect(remove(client, 'settings', row.id)).rejects.toMatchObject(denied)
+            await expect(remove(client, 'core/settings', row.id)).rejects.toMatchObject(denied)
         }
     })
 
     test('one row for each app and name', async () => {
         const row = setting('unique')
-        await insert(owner, 'settings', row)
-        await expect(insert(owner, 'settings', { ...row, id: newId() })).rejects.toMatchObject(
+        await insert(owner, 'core/settings', row)
+        await expect(insert(owner, 'core/settings', { ...row, id: newId() })).rejects.toMatchObject(
             taken
         )
         await expect(
-            insert(owner, 'settings', { ...row, id: newId(), app: 'other' })
+            insert(owner, 'core/settings', { ...row, id: newId(), app: 'other' })
         ).resolves.toBeDefined()
     })
 
     test('no empty app or name', async () => {
         const row = setting('not-empty')
-        await insert(owner, 'settings', row)
+        await insert(owner, 'core/settings', row)
         for (const empty of emptyNames) {
             await expect(
-                insert(owner, 'settings', { ...setting('other'), ...empty })
+                insert(owner, 'core/settings', { ...setting('other'), ...empty })
             ).rejects.toMatchObject(denied)
-            await expect(update(owner, 'settings', row.id, empty)).rejects.toMatchObject(denied)
+            await expect(update(owner, 'core/settings', row.id, empty)).rejects.toMatchObject(
+                denied
+            )
         }
     })
 })
@@ -158,60 +169,65 @@ describe('user_preferences', () => {
         for (const role of ['owner', 'admin', 'member', 'guest'] as const) {
             const client = await clients.signIn(role)
             const row = preference(client.id, 'theme')
-            await expect(insert(client, 'user_preferences', row)).resolves.toBeDefined()
-            await update(client, 'user_preferences', row.id, { value: 'dark' })
-            expect(await rows(client, 'user_preferences')).toEqual([
+            await expect(insert(client, 'core/user_preferences', row)).resolves.toBeDefined()
+            await update(client, 'core/user_preferences', row.id, { value: 'dark' })
+            expect(await rows(client, 'core/user_preferences')).toEqual([
                 expect.objectContaining({ ...row, value: 'dark' }),
             ])
-            await remove(client, 'user_preferences', row.id)
-            expect(await rows(client, 'user_preferences')).toEqual([])
+            await remove(client, 'core/user_preferences', row.id)
+            expect(await rows(client, 'core/user_preferences')).toEqual([])
         }
     })
 
     test('nobody reads or changes the row of another user', async () => {
         const row = preference(member.id, 'private')
-        await insert(member, 'user_preferences', row)
+        await insert(member, 'core/user_preferences', row)
         for (const client of [owner, admin, guest]) {
-            expect(await rows(client, 'user_preferences')).toEqual([])
+            expect(await rows(client, 'core/user_preferences')).toEqual([])
             await expect(
-                update(client, 'user_preferences', row.id, { value: 1 })
+                update(client, 'core/user_preferences', row.id, { value: 1 })
             ).rejects.toMatchObject(unseen)
-            await expect(remove(client, 'user_preferences', row.id)).rejects.toMatchObject(unseen)
+            await expect(remove(client, 'core/user_preferences', row.id)).rejects.toMatchObject(
+                unseen
+            )
         }
     })
 
     test('nobody makes a row for another user, or gives a row away', async () => {
         await expect(
-            insert(member, 'user_preferences', preference(owner.id, 'planted'))
+            insert(member, 'core/user_preferences', preference(owner.id, 'planted'))
         ).rejects.toMatchObject(denied)
         const row = preference(member.id, 'kept')
-        await insert(member, 'user_preferences', row)
+        await insert(member, 'core/user_preferences', row)
         await expect(
-            update(member, 'user_preferences', row.id, { user: owner.id })
+            update(member, 'core/user_preferences', row.id, { user: owner.id })
         ).rejects.toMatchObject(denied)
     })
 
     test('one row for each user, app and name', async () => {
         const row = preference(member.id, 'unique')
-        await insert(member, 'user_preferences', row)
+        await insert(member, 'core/user_preferences', row)
         await expect(
-            insert(member, 'user_preferences', { ...row, id: newId() })
+            insert(member, 'core/user_preferences', { ...row, id: newId() })
         ).rejects.toMatchObject(taken)
         await expect(
-            insert(admin, 'user_preferences', preference(admin.id, 'unique'))
+            insert(admin, 'core/user_preferences', preference(admin.id, 'unique'))
         ).resolves.toBeDefined()
     })
 
     test('no empty app or name', async () => {
         const row = preference(member.id, 'not-empty')
-        await insert(member, 'user_preferences', row)
+        await insert(member, 'core/user_preferences', row)
         for (const empty of emptyNames) {
             await expect(
-                insert(member, 'user_preferences', { ...preference(member.id, 'other'), ...empty })
+                insert(member, 'core/user_preferences', {
+                    ...preference(member.id, 'other'),
+                    ...empty,
+                })
             ).rejects.toMatchObject(denied)
-            await expect(update(member, 'user_preferences', row.id, empty)).rejects.toMatchObject(
-                denied
-            )
+            await expect(
+                update(member, 'core/user_preferences', row.id, empty)
+            ).rejects.toMatchObject(denied)
         }
     })
 
@@ -219,16 +235,18 @@ describe('user_preferences', () => {
     test('the rows of a deleted user stay, and nobody reads or changes them', async () => {
         const leaver = await clients.signIn('member')
         const row = preference(leaver.id, 'theme')
-        await insert(leaver, 'user_preferences', row)
+        await insert(leaver, 'core/user_preferences', row)
         await deleteUser(leaver)
         // Nobody can read the row, but its id shows that it is there
         const sameId = { ...preference(admin.id, 'same-id'), id: row.id }
-        await expect(insert(admin, 'user_preferences', sameId)).rejects.toMatchObject(taken)
+        await expect(insert(admin, 'core/user_preferences', sameId)).rejects.toMatchObject(taken)
         for (const client of [owner, admin, member, guest]) {
-            expect(await rows(client, 'user_preferences')).not.toContainEqual(
+            expect(await rows(client, 'core/user_preferences')).not.toContainEqual(
                 expect.objectContaining({ id: row.id })
             )
-            await expect(remove(client, 'user_preferences', row.id)).rejects.toMatchObject(unseen)
+            await expect(remove(client, 'core/user_preferences', row.id)).rejects.toMatchObject(
+                unseen
+            )
         }
     })
 })
@@ -238,7 +256,7 @@ describe('users', () => {
     test('of a deleted user, only the name and the state stay', async () => {
         const leaver = await clients.signIn('member')
         await changeUser(leaver, { method: 'PATCH', body: JSON.stringify({ name: 'Ann Leaver' }) })
-        const before = (await rowsAt(leaver, 'users')).find(row => row.id === leaver.id)
+        const before = (await rows(leaver, 'users')).find(row => row.id === leaver.id)
         expect(before).toMatchObject({ name: 'Ann Leaver', deleted: false, role: 'member' })
         await deleteUser(leaver)
         const kept = {
@@ -263,7 +281,7 @@ describe('users', () => {
             [guest, kept],
         ] as const
         for (const [client, row] of expected) {
-            const found = (await rowsAt(client, 'users')).find(({ id }) => id === leaver.id)
+            const found = (await rows(client, 'users')).find(({ id }) => id === leaver.id)
             expect(found).toEqual(row)
         }
     })
@@ -273,13 +291,15 @@ test('a connection with no valid session gets no row and writes none', async () 
     const connection = connect({ url: syncUrl(server), auth: () => 'no-session' })
     onTestFinished(() => connection.close())
     const nobody = { id: owner.id, connection }
-    await expect(rows(nobody, 'settings')).rejects.toMatchObject({ code: 'signed_out' })
+    await expect(rows(nobody, 'core/settings')).rejects.toMatchObject({ code: 'signed_out' })
     const signedOut = { code: 'signed_out' }
     const row = setting('by-nobody')
-    await expect(insert(nobody, 'settings', row)).rejects.toMatchObject(signedOut)
+    await expect(insert(nobody, 'core/settings', row)).rejects.toMatchObject(signedOut)
     const changes: Row[] = [{ value: 1 }, { app: 'other' }, { name: 'renamed' }]
     for (const change of changes) {
-        await expect(update(nobody, 'settings', row.id, change)).rejects.toMatchObject(signedOut)
+        await expect(update(nobody, 'core/settings', row.id, change)).rejects.toMatchObject(
+            signedOut
+        )
     }
-    await expect(remove(nobody, 'settings', row.id)).rejects.toMatchObject(signedOut)
+    await expect(remove(nobody, 'core/settings', row.id)).rejects.toMatchObject(signedOut)
 })

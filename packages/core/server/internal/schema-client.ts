@@ -1,7 +1,7 @@
 /**
  * For a rule test of core. `clients = testClients(server)` in `beforeAll`, `await clients.signIn('member')`
- * for a user of each role, and `clients.close()` in `afterAll`. Then `insert(member, 'settings', row)` and
- * `rows(member, 'settings')` take the name of a collection of core. A refusal matches `denied` (a rule),
+ * for a user of each role, and `clients.close()` in `afterAll`. Then `insert(member, 'core/settings', row)`
+ * and `rows(member, 'users')` take the address of a collection. A refusal matches `denied` (a rule),
  * `unseen` (the user cannot read the row) or `taken` (a unique index or an id).
  */
 import type { Connection, Row } from '@ferrobase/client'
@@ -33,21 +33,19 @@ export function testClients(server: TestServer) {
 const anyField = (values: Row) => ({ jsonFields: new Set(Object.keys(values)) })
 
 /** `row` has its `id`: make it with `newId()`. */
-export async function insert<T extends Row>({ connection }: Client, name: string, row: T) {
-    await connection.write([{ op: 'insert', collection: `core/${name}`, row }], anyField(row))
+export async function insert<T extends Row>({ connection }: Client, address: string, row: T) {
+    await connection.write([{ op: 'insert', collection: address, row }], anyField(row))
     return row
 }
 
-export const update = ({ connection }: Client, name: string, id: string, set: Row) =>
-    connection.write([{ op: 'update', collection: `core/${name}`, id, set }], anyField(set))
+export const update = ({ connection }: Client, address: string, id: string, set: Row) =>
+    connection.write([{ op: 'update', collection: address, id, set }], anyField(set))
 
-export const remove = ({ connection }: Client, name: string, id: string) =>
-    connection.write([{ op: 'delete', collection: `core/${name}`, id }])
+export const remove = ({ connection }: Client, address: string, id: string) =>
+    connection.write([{ op: 'delete', collection: address, id }])
 
-export const rows = (client: Client, name: string) => rowsAt(client, `core/${name}`)
-
-/** The rows that the server gives to this user. `address` is `users`, or `<package>/<collection>`. */
-export function rowsAt({ connection }: Client, address: string): Promise<Row[]> {
+/** The rows that the server gives to this user. */
+export function rows({ connection }: Client, address: string): Promise<Row[]> {
     return new Promise((resolve, reject) => {
         const end = connection.subscribe(
             address,
