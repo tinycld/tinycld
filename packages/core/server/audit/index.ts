@@ -10,8 +10,8 @@ export interface AuditConfig<R = Record<string, unknown>> {
      */
     label?: (keyof R & string) | readonly (keyof R & string)[]
     /**
-     * The fields whose values stay out of the log. Name each secret field and each field with a `read` rule: the log
-     * does not know the rules, and each manager reads it.
+     * The fields whose values stay out of the log. Name each secret field, each field with a `read` rule, and each
+     * private field of a row that a manager cannot read: the log does not know the rules, and each manager reads it.
      */
     redact?: readonly (keyof R & string)[]
     /** More fields to redact, for one record. An update asks for the old and for the new record, and hides both lists. */
@@ -27,7 +27,7 @@ interface AuditRow {
     resource_label: string | null
     changes?: Record<string, unknown>
     snapshot?: Record<string, unknown>
-    metadata?: Record<string, unknown>
+    metadata?: Record<string, unknown> | null
     created: number
 }
 
@@ -74,12 +74,21 @@ function labelOf(record: Values, { label }: AuditConfig, redact: readonly string
     return (label === undefined ? texts[0] : texts.join(':')) || null
 }
 
+// A record has each field of its collection, also a null one. A wrong name in `redact` would put the secret in the log.
+function checkNames(address: string, record: Values, names: readonly string[]) {
+    const wrong = names.find(name => !Object.hasOwn(record, name))
+    if (wrong !== undefined) {
+        throw new Error(`the audit log of ${address} names "${wrong}", which is no field of it`)
+    }
+}
+
 /** What the log says of a change, or null when no counted field changed. */
-function contentOf({ record, old }: AuditChange, config: AuditConfig) {
+function contentOf(address: string, { record, old }: AuditChange, config: AuditConfig) {
     const redact = [record, old].flatMap(row => (row && config.redactRecord?.(row)) ?? [])
     redact.push(...(config.redact ?? []))
     const current = record ?? old
     if (current === null) return null
+    checkNames(address, current, [...redact, ...[config.label ?? []].flat()])
     const resource_label = labelOf(current, config, redact)
     if (old === null) return { verb: 'created', resource_label }
     if (record === null) {
@@ -91,7 +100,8 @@ function contentOf({ record, old }: AuditChange, config: AuditConfig) {
 
 async function actorOf(db: AuditDb, actor: string | null) {
     const user = actor === null ? null : await db.get('users', actor)
-    return { actor, actor_name: user?.name ?? null }
+    // The relation refuses the id of a user who does not exist, and a job would then fail at each attempt
+    return user === null ? { actor: null, actor_name: null } : { actor, actor_name: user.name }
 }
 
 /**
@@ -108,7 +118,7 @@ export function auditCollection(
     server.hooks.beforeCommit(address, async ({ changes, user, db }) => {
         if (user === null) return
         const contents = changes.flatMap(change => {
-            const content = contentOf(change, config)
+            const content = contentOf(address, change, config)
             return content === null ? [] : [{ resource_id: change.id, ...content }]
         })
         if (contents.length === 0) return
@@ -144,7 +154,8 @@ export async function auditEvent(
         resource_type: event.resourceType,
         resource_id: event.resourceId,
         resource_label: event.label ?? null,
-        metadata: event.metadata,
+        // Ferrobase refuses `undefined` in a json field
+        metadata: event.metadata ?? null,
         created: Date.now(),
     }
     await db.batch([{ create: 'core/audit_logs', record }])

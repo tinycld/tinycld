@@ -19,13 +19,20 @@ import {
 } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
 
-/** The entries of a record, the oldest first. */
+/** The entries of a record, in no order: two can have the same millisecond. */
 async function entriesOf(manager: Client, record: string) {
     const all = await rows(manager, 'core/audit_logs')
-    return all
-        .filter(entry => entry.resource_id === record)
-        .sort((a, b) => Number(a.created) - Number(b.created))
+    return all.filter(entry => entry.resource_id === record)
 }
+
+/** The one entry of a record with this verb. */
+async function entryOf(manager: Client, record: string, verb: string) {
+    const found = (await entriesOf(manager, record)).filter(entry => entry.verb === verb)
+    expect(found, `the entries "${verb}" of ${record}`).toHaveLength(1)
+    return found[0]
+}
+
+const redacted = { before: '[redacted]', after: '[redacted]', redacted: true }
 
 describe('the collections of core', () => {
     let server: TestServer
@@ -130,9 +137,8 @@ describe('the collections of core', () => {
         }
         const row = await insert(member, 'core/label_assignments', { id: newId(), ...values })
         await remove(owner, 'core/labels', label.id)
-        expect((await entriesOf(owner, row.id)).at(-1)).toMatchObject({
+        expect(await entryOf(owner, row.id, 'deleted')).toMatchObject({
             actor: owner.id,
-            verb: 'deleted',
             snapshot: values,
         })
     })
@@ -145,8 +151,8 @@ describe('the collections of core', () => {
         ] as const) {
             const row = await insert(owner, 'core/settings', setting(app, name))
             await update(owner, 'core/settings', row.id, { value: 'two' })
-            expect((await entriesOf(owner, row.id)).at(-1)?.changes).toEqual({
-                value: { before: '[redacted]', after: '[redacted]', redacted: true },
+            expect((await entryOf(owner, row.id, 'updated'))?.changes).toEqual({
+                value: redacted,
             })
         }
     })
@@ -158,9 +164,9 @@ describe('the collections of core', () => {
         ] as const) {
             const row = await insert(owner, 'core/settings', setting('widgets', before))
             await update(owner, 'core/settings', row.id, { name: after, value: 'two' })
-            expect((await entriesOf(owner, row.id)).at(-1)?.changes).toEqual({
+            expect((await entryOf(owner, row.id, 'updated'))?.changes).toEqual({
                 name: { before, after },
-                value: { before: '[redacted]', after: '[redacted]', redacted: true },
+                value: redacted,
             })
         }
     })
@@ -179,21 +185,42 @@ describe('the collections of core', () => {
             // The refused change has no entry
             expect(await entriesOf(owner, label.id)).toHaveLength(1)
             await update(admin, 'core/labels', label.id, { name: 'Renamed' })
-            expect((await entriesOf(owner, label.id)).at(-1)).toMatchObject({
-                verb: 'updated',
-                resource_label: 'Renamed',
-                changes: { name: { before: 'Urgent', after: 'Renamed' } },
-            })
+            expect(await entriesOf(owner, label.id)).toHaveLength(2)
         }
+        expect(await entryOf(owner, ofAll.id, 'updated')).toMatchObject({
+            resource_label: 'Renamed',
+            changes: { name: { before: 'Urgent', after: 'Renamed' } },
+        })
+    })
+
+    // Each manager reads the log, and no manager reads the personal label of another user
+    test('the log does not show the name of a personal label', async () => {
+        const { id } = await insert(member, 'core/labels', {
+            ...personal(member),
+            name: 'Private 1',
+        })
+        await update(member, 'core/labels', id, { name: 'Private 2' })
+        await remove(member, 'core/labels', id)
+        const entry = { actor: member.id, resource_label: null }
+        expect(await entryOf(owner, id, 'created')).toMatchObject(entry)
+        expect(await entryOf(owner, id, 'updated')).toMatchObject({
+            ...entry,
+            changes: { name: redacted },
+        })
+        expect(await entryOf(owner, id, 'deleted')).toMatchObject({
+            ...entry,
+            snapshot: { name: '[redacted]', color: 'red', scope: 'personal', user: member.id },
+        })
+        expect(JSON.stringify(await entriesOf(owner, id))).not.toContain('Private')
     })
 })
 
 const SCHEMA = `
-import { and, collection, defineSchema, eq, json, relation, text, user } from '@ferrobase/client/schema'
+import { and, collection, date, defineSchema, eq, json, relation, text, user } from '@ferrobase/client/schema'
 const own = row => eq(row.owner, user.id)
 export default defineSchema({
     parts: collection({
-        fields: { title: text({ required: true }), token: text(), tags: json(), owner: relation('users') },
+        fields: { title: text({ required: true }), token: text(), tags: json(), owner: relation('users'), updated: date() },
         rules: { read: () => and(), create: own, update: own, delete: own },
     }),
     tools: collection({
@@ -204,7 +231,7 @@ export default defineSchema({
 `
 
 const SERVER = `
-import { hooks, rpc } from 'ferrobase:server'
+import { hooks, reject, rpc } from 'ferrobase:server'
 import { auditCollection, auditEvent } from './audit'
 
 hooks.beforeCommit('widgets/tools', async ({ changes, db }) => {
@@ -217,10 +244,20 @@ hooks.beforeCommit('widgets/tools', async ({ changes, db }) => {
 })
 auditCollection({ hooks }, 'widgets/parts', { label: 'title', redact: ['token'] })
 auditCollection({ hooks }, 'widgets/tools', { redact: ['name'] })
+hooks.beforeCommit('widgets/parts', ({ changes }) => {
+    if (changes.some(({ record }) => record?.title === 'Too late')) throw reject('too_late', 'Too late')
+})
 
 rpc.define('widgets.make', async ({ id }, ctx) => {
     // Full authority: no rule permits a part with no owner
     await ctx.admin.db.create('widgets/parts', { id, title: 'Made' })
+})
+rpc.define('widgets.report', ({ id, actor }, ctx) =>
+    auditEvent(ctx.admin.db, { verb: 'reported', resourceType: 'widgets/parts', resourceId: id, actor })
+)
+rpc.define('widgets.changeLabel', async ({ id, set }, ctx) => {
+    // Full authority: no rule permits these changes
+    await ctx.admin.db.update('core/labels', id, set)
 })
 hooks.after('widgets/tools', 'create', async ({ record, db }) => {
     const { restock: id, actor } = record
@@ -282,50 +319,95 @@ describe('the collections of a feature package', () => {
         const change = { title: 'Nut', token: 'secret-2', tags: ['a', 'b'] }
         await update(member, 'widgets/parts', id, change)
         await remove(member, 'widgets/parts', id)
-        const log = await entriesOf(owner, id)
         const entry = { actor: member.id, resource_type: 'widgets/parts', resource_id: id }
-        expect(log).toEqual([
-            expect.objectContaining({
-                ...entry,
-                verb: 'created',
-                resource_label: 'Bolt',
-                changes: null,
-                snapshot: null,
-            }),
-            expect.objectContaining({
-                ...entry,
-                verb: 'updated',
-                resource_label: 'Nut',
-                changes: {
-                    title: { before: 'Bolt', after: 'Nut' },
-                    token: { before: '[redacted]', after: '[redacted]', redacted: true },
-                    tags: { before: ['a,b'], after: ['a', 'b'] },
-                },
-                snapshot: null,
-            }),
-            expect.objectContaining({
-                ...entry,
-                verb: 'deleted',
-                resource_label: 'Nut',
-                changes: null,
-                snapshot: {
-                    title: 'Nut',
-                    token: '[redacted]',
-                    tags: ['a', 'b'],
-                    owner: member.id,
-                },
-            }),
-        ])
+        expect(await entryOf(owner, id, 'created')).toMatchObject({
+            ...entry,
+            resource_label: 'Bolt',
+            changes: null,
+            snapshot: null,
+        })
+        const updated = await entryOf(owner, id, 'updated')
+        expect(updated).toMatchObject({ ...entry, resource_label: 'Nut', snapshot: null })
+        expect(updated?.changes).toEqual({
+            title: { before: 'Bolt', after: 'Nut' },
+            token: redacted,
+            tags: { before: ['a,b'], after: ['a', 'b'] },
+        })
+        const deleted = await entryOf(owner, id, 'deleted')
+        expect(deleted).toMatchObject({ ...entry, resource_label: 'Nut', changes: null })
+        expect(deleted?.snapshot).toEqual({
+            title: 'Nut',
+            token: '[redacted]',
+            tags: ['a', 'b'],
+            owner: member.id,
+        })
+        const log = await entriesOf(owner, id)
+        expect(log).toHaveLength(3)
         expect(JSON.stringify(log)).not.toContain('secret-')
     })
 
-    test('a refused change and an update that changes nothing give no entry', async () => {
+    // The log refuses a field name that a record does not have, so each record must have all its fields
+    test('a record that leaves fields out has them as null', async () => {
+        const id = newId()
+        await insert(member, 'widgets/parts', { id, title: 'Bolt', owner: member.id })
+        await update(member, 'widgets/parts', id, { title: 'Nut' })
+        await remove(member, 'widgets/parts', id)
+        expect((await entryOf(owner, id, 'updated'))?.changes).toEqual({
+            title: { before: 'Bolt', after: 'Nut' },
+        })
+        expect((await entryOf(owner, id, 'deleted'))?.snapshot).toEqual({
+            title: 'Nut',
+            token: '[redacted]',
+            tags: null,
+            owner: member.id,
+        })
+    })
+
+    test('a refused change gives no entry', async () => {
         const { id } = await insert(owner, 'widgets/parts', part(owner))
-        await expect(update(member, 'widgets/parts', id, { title: 'x' })).rejects.toMatchObject(
-            denied
-        )
-        await update(owner, 'widgets/parts', id, { title: 'Bolt' })
+        const change = { title: 'x' }
+        await expect(update(member, 'widgets/parts', id, change)).rejects.toMatchObject(denied)
         expect(await entriesOf(owner, id)).toHaveLength(1)
+    })
+
+    test('a change of only the date of the row gives no entry', async () => {
+        const { id } = await insert(member, 'widgets/parts', part(member))
+        await update(member, 'widgets/parts', id, { updated: 5 })
+        expect(await rows(member, 'widgets/parts')).toContainEqual(
+            expect.objectContaining({ id, updated: 5 })
+        )
+        expect(await entriesOf(owner, id)).toHaveLength(1)
+    })
+
+    test('a refusal after the entry is written leaves no entry', async () => {
+        const row = { ...part(member), title: 'Too late' }
+        await expect(insert(member, 'widgets/parts', row)).rejects.toMatchObject({
+            reason: 'too_late',
+        })
+        expect(await entriesOf(owner, row.id)).toEqual([])
+    })
+
+    test('an event of a user who does not exist has no actor', async () => {
+        const id = newId()
+        await member.connection.call('widgets.report', { id, actor: newId() })
+        expect(await entriesOf(owner, id)).toMatchObject([{ actor: null, actor_name: null }])
+    })
+
+    test('no code changes the scope or the user of a label, also with full authority', async () => {
+        const id = newId()
+        const label = { id, name: 'Mine', color: 'red', scope: 'personal', user: member.id }
+        await insert(member, 'core/labels', label)
+        for (const set of [
+            { user: owner.id },
+            { scope: 'shared' },
+            { scope: 'shared', user: null },
+        ]) {
+            await expect(
+                member.connection.call('widgets.changeLabel', { id, set }),
+                JSON.stringify(set)
+            ).rejects.toMatchObject({ reason: 'label_scope_fixed' })
+        }
+        await member.connection.call('widgets.changeLabel', { id, set: { color: 'blue' } })
     })
 
     test('one write of many records gives an entry for each', async () => {
