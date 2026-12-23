@@ -67,8 +67,10 @@ vi.mock('@ferrobase/client/auth/native', () => ({
     secureStorage: () => ({ get: async () => null, set: async () => {} }),
 }))
 
+/** The copy that the picker made in the cache. */
+const PICKED = 'file:///picked'
 const picked = (type: string) =>
-    uploadFileToPickedFile({ uri: 'file:///picked', name: 'IMG_1', type, size: 999 })
+    uploadFileToPickedFile({ uri: PICKED, name: 'IMG_1', type, size: 999 })
 
 beforeEach(() => {
     Object.assign(device, { picture: null, written: [], deleted: [] })
@@ -86,7 +88,8 @@ test.each([
     const result = device.written.at(-1)
     expect(result).toMatchObject({ uri, width, height })
     // No other temporary file stays
-    expect(device.deleted).toEqual(device.written.slice(0, -1).map(file => file.uri))
+    const others = device.written.slice(0, -1).map(file => file.uri)
+    expect(device.deleted).toEqual([...others, PICKED])
 })
 
 test('a PNG stays one, and each other type becomes a JPEG', async () => {
@@ -101,16 +104,17 @@ test('a PNG stays one, and each other type becomes a JPEG', async () => {
     expect(device.written[1].options).toEqual({ format: 'jpeg', quality: 0.85 })
 })
 
-test('"release" deletes the file that the app wrote, and not the one of the user', async () => {
+test('"release" deletes the file that the app wrote', async () => {
     device.picture = { width: 300, height: 200, isTurned: false }
     const { uri, release } = await prepareAvatarImage(picked('image/jpeg'))
-    expect(device.deleted).toEqual([])
+    expect(device.deleted).toEqual([PICKED])
     release()
-    expect(device.deleted).toEqual([uri])
+    expect(device.deleted).toEqual([PICKED, uri])
 })
 
 test('a file that is no picture gives a text for the user', async () => {
     await expect(prepareAvatarImage(picked('image/jpeg'))).rejects.toThrow(
         'We could not read this picture'
     )
+    expect(device.deleted).toEqual([PICKED])
 })

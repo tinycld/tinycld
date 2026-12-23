@@ -14,14 +14,20 @@ import {
 import { One } from 'one'
 import { Image } from 'react-native'
 
+/** Takes a file of a picker and deletes it: it is a copy in the cache, with the full size of the photo. */
 export async function reencodePicture(file: UploadFile, type: string): Promise<ReencodedPicture> {
     const outputType = reencodedType(type)
-    const uri = await transform(uploadFileUri(file), outputType)
-    return {
-        uri,
-        type: outputType,
-        asFile: name => uploadFileFromUri(uri, name, outputType),
-        release: () => remove(uri),
+    const source = uploadFileUri(file)
+    try {
+        const uri = await transform(source, outputType)
+        return {
+            uri,
+            type: outputType,
+            asFile: name => uploadFileFromUri(uri, name, outputType),
+            release: () => remove(uri),
+        }
+    } finally {
+        remove(source)
     }
 }
 

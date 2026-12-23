@@ -41,6 +41,7 @@ export function usePickAvatarImage(): (
     }
 }
 
+/** `picked` is a file of `pickFiles`, and does not work after this. */
 export async function prepareAvatarImage(picked: PickedFile): Promise<PreparedAvatarImage> {
     try {
         return await reencodePicture(picked.file, picked.type)
