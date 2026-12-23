@@ -1,8 +1,8 @@
 // The limit of the storage of each user, and who uses the storage. No package of core stores data that counts, so the
 // counters come from the seed `test-storage`. That a write over the limit is refused is in the tests of
 // packages/core/server/internal/quota/.
-import type { Page } from '@playwright/test'
-import { deleteUser, newMemberOf } from './harness/accounts'
+import type { Locator, Page } from '@playwright/test'
+import { deleteUser, disableUser, newMemberOf } from './harness/accounts'
 import { expect, test } from './harness/test'
 import { holdWrites } from './held-writes'
 import {
@@ -28,6 +28,19 @@ async function openStorage(page: Page) {
     await expect(limit(page)).toBeVisible()
 }
 
+/** The limit of the seed `test-storage`, in bytes. */
+const SEED_LIMIT = '5400000000'
+
+/** The elements around `part` that are wider inside than outside, so that they cut the content or scroll sideways. */
+const tooWideAround = (part: Locator) =>
+    part.evaluate(element => {
+        const found: string[] = []
+        for (let box = element.parentElement; box !== null; box = box.parentElement) {
+            if (box.scrollWidth > box.clientWidth) found.push(box.outerHTML.slice(0, 200))
+        }
+        return found
+    })
+
 /** The writes of settings that this page sends from now on. Call it before the page loads the app. */
 function recordSettingWrites(page: Page): string[] {
     const writes: string[] = []
@@ -48,7 +61,6 @@ for (const { layout, viewport } of [
         if (viewport) await page.setViewportSize(viewport)
         await login(page)
         await openStorage(page)
-        await expect(limit(page)).toBeFocused()
         await expect(limit(page)).toHaveValue('5.03')
         await expect(saveButton(page)).toBeDisabled()
         // The largest use first, then by email
@@ -63,12 +75,77 @@ for (const { layout, viewport } of [
         await expect(row(page, TEST_COLLABORATOR_EMAIL)).toContainText(TEST_COLLABORATOR_EMAIL)
         await expect(page.getByText(/over the limit/i)).toHaveCount(1)
         await expect(total(page)).toContainText('11.0 GB')
-        const isTooWide = await page.evaluate(
-            () => document.documentElement.scrollWidth > window.innerWidth
-        )
-        expect(isTooWide).toBe(false)
+        // On a phone, the keyboard would cover the lists
+        if (viewport) await expect(limit(page)).not.toBeFocused()
+        else await expect(limit(page)).toBeFocused()
+        for (const part of [limit(page), total(page), row(page, TEST_COLLABORATOR_EMAIL)]) {
+            expect(await tooWideAround(part)).toEqual([])
+        }
     })
 }
+
+test('a region with a decimal comma: the comma and the point give the same number', async ({
+    browser,
+    startSecondServer,
+}) => {
+    const second = await startSecondServer()
+    const context = await browser.newContext({ locale: 'de-DE' })
+    const page = await context.newPage()
+    await login(page, { startAt: second.url })
+    await openStorage(page)
+    await limit(page).fill('')
+    // Key by key: the field refuses a key, and not a text
+    await limit(page).pressSequentially('1,5')
+    await expect(limit(page)).toHaveValue('1.5')
+    await limit(page).press('Enter')
+    await expect(saveButton(page)).toBeDisabled()
+    await page.reload()
+    await expect(limit(page)).toHaveValue('1.5')
+    await limit(page).fill('')
+    await limit(page).pressSequentially('2.5')
+    await expect(limit(page)).toHaveValue('2.5')
+    await context.close()
+})
+
+test('a stored limit that is not valid shows an error, and an owner repairs it', async ({
+    page,
+    startSecondServer,
+}) => {
+    const second = await startSecondServer()
+    // The server refuses to store such a value, so the page gets it in place of the limit of the seed
+    let changed = 0
+    await page.routeWebSocket('**/ws', socket => {
+        socket.connectToServer().onMessage(message => {
+            const text = String(message)
+            if (text.includes(SEED_LIMIT)) changed += 1
+            socket.send(text.replaceAll(SEED_LIMIT, '"5 GB"'))
+        })
+    })
+    await login(page, { startAt: second.url })
+    await openStorage(page)
+    expect(changed).toBeGreaterThan(0)
+    const error = page.getByText('The stored limit is not valid', { exact: false })
+    await expect(error).toBeVisible()
+    await expect(limit(page)).toHaveValue('')
+    await expect(page.getByText(/over the limit/i)).toHaveCount(0)
+    // An empty field is a repair too: it stores "no limit"
+    await saveButton(page).click()
+    await expect(error).toHaveCount(0)
+    await expect(saveButton(page)).toBeDisabled()
+    await page.reload()
+    await expect(limit(page)).toHaveValue('')
+    await expect(error).toHaveCount(0)
+})
+
+test('a disabled user stays in the list, with a mark', async ({ page, server, newMember }) => {
+    const { id, email } = await newMember()
+    await login(page)
+    await openStorage(page)
+    await expect(row(page, email)).toBeVisible()
+    await expect(row(page, email)).not.toContainText('Disabled')
+    await disableUser(server, id)
+    await expect(row(page, email)).toContainText('Disabled')
+})
 
 test('an owner sets the first limit, changes it and removes it', async ({
     page,
@@ -79,7 +156,7 @@ test('an owner sets the first limit, changes it and removes it', async ({
     await login(page, { startAt: second.url })
     await openStorage(page)
     await expect(limit(page)).toHaveValue('')
-    await expect(page.getByText('Leave it empty for no limit.')).toBeVisible()
+    await expect(page.getByText('Leave it empty, or enter 0, for no limit.')).toBeVisible()
     await limit(page).fill('5')
     await saveButton(page).click()
     await expect(saveButton(page)).toBeDisabled()

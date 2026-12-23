@@ -14,8 +14,9 @@ import {
     View,
     type ViewProps,
 } from 'react-native'
+import { decimalSign } from './decimal-sign'
 import { iosInputCenteringStyle } from './ios-input-style'
-import { numberKeyboardType, parseNumberText } from './number-input-text'
+import { isTextOfValue, numberKeyboardType, parseNumberText } from './number-input-text'
 
 type NumberInputCommonProps = {
     label?: string
@@ -71,7 +72,7 @@ type NumberInputFieldProps<T extends FieldValues> = {
 /**
  * Text mode, for a caller that keeps the text itself (a table cell whose text
  * drives other cells): no form field. `onChangeText` gets each accepted text,
- * with U+2212 read as a minus; `error` colours the border and shows under the
+ * with U+2212 read as a minus and a decimal comma as a point; `error` colours the border and shows under the
  * input unless `hideError`.
  */
 type NumberInputTextProps = {
@@ -154,7 +155,7 @@ function FieldNumberInput<T extends FieldValues>(
     const [typed, setTyped] = useState<string | null>(null)
 
     const handleTextChange = (raw: string) => {
-        const parsed = parseNumberText(raw, { allowDecimal, min, max })
+        const parsed = parseNumberText(raw, { allowDecimal, min, max }, decimalSign())
         if (!parsed) return
         if (allowDecimal) setTyped(parsed.text)
         field.onChange(parsed.value ?? parsed.text)
@@ -175,10 +176,7 @@ function FieldNumberInput<T extends FieldValues>(
         props.onBlur?.()
     }
 
-    // The field holds the text itself while it is no number. Another value came from outside, such as a reset.
-    const isTypedCurrent =
-        typed !== null &&
-        (typeof field.value === 'number' ? Number(typed) === field.value : typed === field.value)
+    const isTypedCurrent = typed !== null && isTextOfValue(typed, field.value)
     const displayValue = isTypedCurrent
         ? typed
         : field.value === '' || field.value === '-'
@@ -213,7 +211,7 @@ function TextNumberInput(props: NumberInputCommonProps & NumberInputTextProps) {
     const currentNumber = Number.isFinite(current) ? current : 0
 
     const handleTextChange = (raw: string) => {
-        const parsed = parseNumberText(raw, { allowDecimal, min, max })
+        const parsed = parseNumberText(raw, { allowDecimal, min, max }, decimalSign())
         if (parsed) onChangeText(parsed.text)
     }
 

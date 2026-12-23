@@ -42,10 +42,28 @@ function parseInteger(text: string, rules: NumberTextRules): ParsedNumberText | 
  * What a NumberInput keeps of a typed text: null refuses the keystroke (not a
  * number, or outside min and max). Decimals are kept as typed, so a caller
  * that limits them can say so with its own message.
+ *
+ * `decimalSign` is the sign of the region of the device. It becomes a point, and
+ * a point counts in each region. Without it, "1,5" typed key by key gave 15.
  */
-export function parseNumberText(raw: string, rules: NumberTextRules): ParsedNumberText | null {
-    const text = raw.replace(MINUS_SIGN, '-')
+export function parseNumberText(
+    raw: string,
+    rules: NumberTextRules,
+    decimalSign: string
+): ParsedNumberText | null {
+    const text = raw.replace(MINUS_SIGN, '-').replaceAll(decimalSign, '.')
     return rules.allowDecimal ? parseDecimal(text, rules) : parseInteger(text, rules)
+}
+
+/**
+ * True while `text`, which the user typed, still belongs to the value of the
+ * field. The field holds the text itself while it is no number. Another value
+ * came from outside, such as a reset.
+ */
+export function isTextOfValue(text: string, value: unknown): boolean {
+    if (typeof value !== 'number') return text === value
+    // `Number('')` is 0, but an empty field holds no number
+    return text !== '' && Number(text) === value
 }
 
 /**

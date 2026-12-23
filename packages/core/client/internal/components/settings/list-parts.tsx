@@ -12,6 +12,12 @@ export function ListMessage({ text }: { text: string }) {
     return <Text className="py-6 text-center text-base text-muted-foreground">{text}</Text>
 }
 
+/** In the row of a user who cannot sign in. */
+export function DisabledMark({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return <Text className="text-sm text-muted-foreground">Disabled</Text>
+}
+
 /** The answer of the server that belongs to no field. Each field shows its own error. */
 export function Refusal({ message }: { message: string | undefined }) {
     if (message === undefined) return null

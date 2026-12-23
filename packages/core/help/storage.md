@@ -13,10 +13,10 @@ Only an owner or an admin can open the storage settings.
 2. Type the limit in GB in **Limit (GB)**. You can use two decimals, for example `1.5`.
 3. Choose **Save Limit**, or press ⌘S.
 
-The limit is the same for each user. It counts all that a user owns in all
-apps. It does not count shared data that has no owner.
+The limit is the same for each user. It counts the files and other stored data
+that the apps measure. It does not count shared data that has no owner.
 
-To remove the limit, make the field empty and save.
+To remove the limit, make the field empty, or enter `0`, and save.
 
 ## See who uses the storage
 
@@ -36,6 +36,6 @@ To make space, the user deletes files. An owner or an admin can also set a
 higher limit.
 
 The operator of the server can set a limit for the organization. When the
-message starts with **Organization**, the full organization has reached that
-limit. A higher limit for each user does not help then. Delete data, or ask the
-operator for more space.
+message starts with **Organization**, the new data does not fit in that limit. A
+higher limit for each user does not help then. Delete data, or ask the operator
+for more space.

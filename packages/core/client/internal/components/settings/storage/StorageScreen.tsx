@@ -22,13 +22,13 @@ export function StorageScreen() {
 }
 
 function StorageSettings() {
-    const { limit, rowId, isReady, isError } = useStorageLimit()
+    const { limit, rowId, isInvalid, isReady, isError } = useStorageLimit()
     if (isError) return <ListMessage text="The storage settings did not load." />
     if (!isReady) return null
     return (
         <View className="gap-6">
             <SettingsGroup title="Limit for each user">
-                <LimitForm limit={limit} rowId={rowId} />
+                <LimitForm limit={limit} rowId={rowId} isInvalid={isInvalid} />
             </SettingsGroup>
             <SettingsGroup title="Used by the organization">
                 <TotalUse />

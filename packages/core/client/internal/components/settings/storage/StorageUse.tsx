@@ -1,4 +1,7 @@
-import { ListMessage } from '@tinycld/core/client/internal/components/settings/list-parts'
+import {
+    DisabledMark,
+    ListMessage,
+} from '@tinycld/core/client/internal/components/settings/list-parts'
 import {
     type UserUse,
     useTotalUse,
@@ -45,7 +48,7 @@ interface UserRowProps {
 }
 
 function UserRow({ user, isOver, isFirst }: UserRowProps) {
-    const { name, email, bytes } = user
+    const { name, email, bytes, disabled: isDisabled = false } = user
     const title = name || email || 'Unknown person'
     const subtitle = name ? email : null
     return (
@@ -59,6 +62,7 @@ function UserRow({ user, isOver, isFirst }: UserRowProps) {
                 </Text>
                 <Subtitle text={subtitle} />
             </View>
+            <DisabledMark isVisible={isDisabled} />
             <View className="shrink-0 items-end">
                 <Text className={`text-base ${isOver ? 'text-danger' : 'text-foreground'}`}>
                     {storageText(bytes)}

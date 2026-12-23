@@ -6,6 +6,7 @@ import {
     useGroupMutations,
 } from '@tinycld/core/client/internal/components/settings/groups/use-groups'
 import {
+    DisabledMark,
     RowAction,
     SearchField,
 } from '@tinycld/core/client/internal/components/settings/list-parts'
@@ -198,9 +199,4 @@ function PersonRow({ testID, person, isDisabled = false, isFirst, children }: Pe
             {children}
         </View>
     )
-}
-
-function DisabledMark({ isVisible }: { isVisible: boolean }) {
-    if (!isVisible) return null
-    return <Text className="text-sm text-muted-foreground">Disabled</Text>
 }

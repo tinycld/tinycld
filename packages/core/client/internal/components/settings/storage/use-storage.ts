@@ -20,7 +20,10 @@ import { sumBytes, usersByUse } from '@tinycld/core/shared/internal/lib/quota/st
 const useSettings = () => usePackage('core').collection(schema.settings)
 const useCounters = () => usePackage('core').collection(schema.storage_usage)
 
-/** The limit of each user in bytes, 0 is "no limit". `rowId` is undefined until somebody sets the first limit. */
+/**
+ * The limit of each user in bytes, 0 is "no limit". `rowId` is undefined until somebody sets the first limit. With
+ * `isInvalid`, the row holds something else, and `limit` is 0.
+ */
 export function useStorageLimit() {
     const settings = useSettings()
     const { data, isReady, isLoadingError, isCrashed } = useLiveQuery({
@@ -33,8 +36,11 @@ export function useStorageLimit() {
                 ),
     })
     const row = data?.[0]
-    const limit = isStorageLimit(row?.value) ? row.value : 0
-    return { rowId: row?.id, limit, isReady, isError: isLoadingError || isCrashed }
+    const stored = row === undefined ? 0 : row.value
+    // Only a write with no hook can store such a value, and the server then refuses each write that needs the limit
+    const isInvalid = !isStorageLimit(stored)
+    const limit = isInvalid ? 0 : stored
+    return { rowId: row?.id, limit, isInvalid, isReady, isError: isLoadingError || isCrashed }
 }
 
 /** The users who are not deleted, with the bytes of each one in all packages. */
@@ -51,6 +57,7 @@ export function useUseByUser() {
                     id: user.id,
                     name: user.name,
                     email: user.email,
+                    disabled: user.disabled,
                     usage: materialize(
                         q
                             .from({ counter: counters })
