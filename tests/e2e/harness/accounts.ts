@@ -20,13 +20,81 @@ function newId(): string {
     return `${digits(BigInt(Date.now()), 10)}${digits(BigInt(`0x${randomBytes(10).toString('hex')}`), 16)}`
 }
 
-const authOf = ({ url }: TestServer): Auth =>
-    createAuth({ url, storage: memoryStorage(), plainStorage: memoryStorage() })
+let addresses = 0
 
-async function owner(server: TestServer): Promise<Auth> {
+/**
+ * The next address of 198.18.0.0/15, the range for tests of networks.
+ *
+ * Interim: the server counts invites and reset links for each client address, and the specs of a worker need more than
+ * its limit. `global-setup.ts` lets the test server read this header. Both go away when `test-server` has no limits
+ * (`FERROBASE-GAPS.md`, "Next pin raise").
+ */
+function nextAddress(): string {
+    addresses = (addresses + 1) % 2 ** 17
+    return `198.${18 + (addresses >> 16)}.${(addresses >> 8) & 255}.${addresses & 255}`
+}
+
+const fromNewAddress: typeof fetch = (input, init) => {
+    const headers = new Headers(init?.headers)
+    headers.set('x-forwarded-for', nextAddress())
+    return fetch(input, { ...init, headers })
+}
+
+const authOf = ({ url }: TestServer): Auth =>
+    createAuth({
+        url,
+        storage: memoryStorage(),
+        plainStorage: memoryStorage(),
+        fetch: fromNewAddress,
+    })
+
+const MAIL_LIMIT_TEXT = [
+    'The test server refused this call: it takes 30 requests in 15 minutes from one client address, and 3 in an hour for one email address.',
+    'It counts each invite, reset link, reset request, email verification, email change and sign-in code, of all specs of the worker.',
+    "Ways out: an account of the seed; users in a seed environment, with test.use({ seedEnv: 'test-<word>' }); a server of its own, with startSecondServer().",
+].join('\n')
+
+/** Runs a call that the server counts as a mail. The error of the limit alone does not say what a spec can do. */
+export async function withMailLimitText<T>(call: () => Promise<T>): Promise<T> {
+    try {
+        return await call()
+    } catch (error) {
+        const isLimit = error instanceof Error && 'code' in error && error.code === 'rate_limited'
+        if (!isLimit) throw error
+        throw new Error(`${MAIL_LIMIT_TEXT}\n${error.message}`, { cause: error })
+    }
+}
+
+async function signInOwner(server: TestServer): Promise<Auth> {
     const auth = authOf(server)
     await auth.signIn(TEST_USER_EMAIL, TEST_USER_PASSWORD)
     return auth
+}
+
+const owners = new WeakMap<TestServer, Promise<Auth>>()
+
+// False for each failure: the next sign-in then gives the error of a server that does not answer
+const hasSession = (owner: Promise<Auth>): Promise<boolean> =>
+    owner
+        .then(auth => auth.listSessions())
+        .then(
+            () => true,
+            () => false
+        )
+
+/**
+ * The seeded owner, with one session for each server, so that a spec does not add a session at each call. A page can end
+ * that session ("Sign out everywhere"): the next call then makes a new one.
+ */
+export async function ownerOf(server: TestServer): Promise<Auth> {
+    const kept = owners.get(server)
+    if (kept !== undefined && (await hasSession(kept))) return kept
+    const current = owners.get(server)
+    // Another call can make the new session during the check
+    if (current !== undefined && current !== kept) return current
+    const owner = signInOwner(server)
+    owners.set(server, owner)
+    return owner
 }
 
 export interface Invite extends LinkPaths {
@@ -52,7 +120,8 @@ function pathsOf(link: string | null, page: string): LinkPaths {
 export async function inviteAsOwner(server: TestServer, role: string): Promise<Invite> {
     const id = newId()
     const email = `${id.toLowerCase()}@example.com`
-    const { invite } = await (await owner(server)).admin.invite({ id, email, role })
+    const { admin } = await ownerOf(server)
+    const { invite } = await withMailLimitText(() => admin.invite({ id, email, role }))
     return { id, email, token: invite.token, ...pathsOf(invite.link, '/a/accept-invite') }
 }
 
@@ -71,12 +140,12 @@ export async function acceptInvite(page: Page): Promise<void> {
 
 /** Ends each session of the user on the server. A browser keeps its cookie, which the server then refuses. */
 export async function endSessionsOf(server: TestServer, userId: string): Promise<void> {
-    await (await owner(server)).admin.signOut(userId)
+    await (await ownerOf(server)).admin.signOut(userId)
 }
 
 /** The username of the user with this email. */
 export async function usernameOf(server: TestServer, email: string): Promise<string | null> {
-    const { users } = await (await owner(server)).admin.users({ limit: 100 })
+    const { users } = await (await ownerOf(server)).admin.users({ limit: 100 })
     const user = users.find(row => row.email === email)
     if (user === undefined) throw new Error('the server has no user with this email')
     return user.username
@@ -95,7 +164,7 @@ export interface NewMember {
  * A user of one test, who has a password. It runs in Node with sessions of its own, so no page changes its user. A spec
  * takes the fixture `newMember`; this is for a server that the spec started with `startSecondServer`.
  *
- * A server permits 30 invites and reset links in 15 minutes, for all specs of a worker together (G26).
+ * The user stays in the database of the worker, so a spec must not count the users of a shared server.
  */
 export async function newMemberOf(
     server: TestServer,
@@ -119,9 +188,9 @@ export async function userWithTotp(server: TestServer) {
 /** A password reset link of a new user. */
 export async function resetLinkAsOwner(server: TestServer): Promise<LinkPaths & { email: string }> {
     const { id, email } = await newMemberOf(server)
-    const auth = await owner(server)
+    const auth = await ownerOf(server)
     await auth.reauth({ password: TEST_USER_PASSWORD })
-    const { link } = await auth.admin.passwordResetLink(id)
+    const { link } = await withMailLimitText(() => auth.admin.passwordResetLink(id))
     return { email, ...pathsOf(link, '/a/reset-password') }
 }
 

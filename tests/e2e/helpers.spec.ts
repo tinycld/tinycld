@@ -1,4 +1,11 @@
 import type { Page } from '@playwright/test'
+import {
+    endSessionsOf,
+    inviteAsOwner,
+    newMemberOf,
+    ownerOf,
+    withMailLimitText,
+} from './harness/accounts'
 import { expect, test } from './harness/test'
 import {
     isPackageLinked,
@@ -66,6 +73,45 @@ test('a second user has a browser of its own, and a new member signs nobody in',
     expect(collaborator.page.isClosed()).toBe(true)
     await page.reload()
     await expect(shellUser(page)).toHaveText(TEST_USER_EMAIL)
+})
+
+test('one server takes more invites than its limit for one address, with one session of the owner', async ({
+    startSecondServer,
+}) => {
+    // A server of its own, so that no other spec changes the sessions of the owner
+    const server = await startSecondServer()
+    const { listSessions } = await ownerOf(server)
+    const before = (await listSessions()).length
+    for (let count = 0; count < 31; count++) await inviteAsOwner(server, 'member')
+    expect((await listSessions()).length).toBe(before)
+})
+
+test('a call after the end of the session of the owner makes a new one', async ({
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const { id } = await newMemberOf(server)
+    // As a page that ends the session: the client of the helper does not know it
+    const auth = await ownerOf(server)
+    const current = (await auth.listSessions()).find(session => session.current)
+    await auth.endSession(current?.id ?? '')
+    await endSessionsOf(server, id)
+})
+
+test('the limit of the server on mails gives an error that names the ways out', async () => {
+    // Node does not load the module that has `FerrobaseError`
+    const refusal = (code: string, message: string) => Object.assign(new Error(message), { code })
+    const refused = refusal('rate_limited', 'too many attempts; try again in 896 seconds')
+    const error = await withMailLimitText(() => Promise.reject(refused)).catch(reason => reason)
+    expect(error.message).toContain('30 requests in 15 minutes from one client address')
+    expect(error.message).toContain('3 in an hour for one email address')
+    expect(error.message).toContain("test.use({ seedEnv: 'test-<word>' })")
+    expect(error.message).toContain('startSecondServer()')
+    expect(error.message).toContain('try again in 896 seconds')
+    expect(error.cause).toBe(refused)
+
+    const other = refusal('not_allowed', 'the role is not below your own')
+    await expect(withMailLimitText(() => Promise.reject(other))).rejects.toBe(other)
 })
 
 test('the helpers find the layout of a new width', async ({ page }) => {
