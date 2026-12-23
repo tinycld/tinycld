@@ -231,13 +231,9 @@ export const MentionNode = Node.create<MentionNodeOptions>({
     },
 
     /**
-     * Turn a literal token into a node as it is typed or pasted.
-     *
-     * This is what makes EXISTING descriptions readable. Stored bodies are full
-     * of `[[@id]]`, and they reach the editor by several routes — setContent on
-     * open, a Yjs update from a collaborator, a paste — so converting at any one
-     * load point would leave the others showing raw tokens. An input rule runs
-     * wherever the text appears, so all of them are covered by one rule.
+     * Turn a token into a node when someone types its last character. An input
+     * rule runs only on typing; the plugin below changes a token that arrives
+     * in another way.
      */
     addInputRules() {
         return [
@@ -365,32 +361,4 @@ function escapeMentionName(name: string): string {
 function unescapeMentionName(raw: string | undefined): string | null {
     if (!raw) return null
     return raw.replace(/%5D/gi, ']').replace(/%7C/gi, '|').replace(/%25/gi, '%') || null
-}
-
-/**
- * Rewrite the wire tokens in a markdown string into the HTML the node parses.
- * The editor does not use it for its content: the plugin above changes the
- * document, and never the source.
- */
-export function mentionTokensToHtml(markdown: string, triggerId?: string): string {
-    const triggerIds = triggerId ? [triggerId] : []
-    if (!markdown || markdown.indexOf('[@') === -1) return markdown
-    return markdown.replace(
-        new RegExp(TOKEN_PATTERN, 'g'),
-        (_match, userId: string, rawName: string | undefined) => {
-            const name = unescapeMentionName(rawName)
-            const label = lookupLabel(triggerIds, userId, name ?? undefined)
-            const nameAttr = name ? ` data-mention-name="${escapeHtmlAttr(name)}"` : ''
-            return `<span data-mention-id="${userId}"${nameAttr}>@${escapeHtmlAttr(label)}</span>`
-        }
-    )
-}
-
-/** The name is user-controlled, so it must not be able to close the attribute. */
-function escapeHtmlAttr(value: string): string {
-    return value
-        .replace(/&/g, '&amp;')
-        .replace(/"/g, '&quot;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
 }

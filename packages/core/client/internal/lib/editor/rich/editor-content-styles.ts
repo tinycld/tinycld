@@ -3,8 +3,8 @@
  *
  * ONE string, two deliveries. The page of the native editor adds it to the CSS
  * of its isolated document; the web editor puts it into `document.head` with the
- * selectors scoped to the wrapper of the editor. Keeping a single source is not tidiness — the caret rules previously
- * lived only in the WebView string, so web shipped no caret CSS at all and the
+ * selectors scoped to the wrapper of the editor. Keeping a single source is not
+ * tidiness — the caret rules previously lived only in the WebView string, so web shipped no caret CSS at all and the
  * carets rendered as an invisible zero-width span.
  *
  * Selectors target a bare `.ProseMirror`. On native that is safe (isolated
@@ -12,9 +12,10 @@
  * because an unscoped sheet in the shared `document.head` leaks onto every other
  * ProseMirror on the page.
  *
- * Colors arrive as CSS custom properties with literal fallbacks rather than
- * interpolated values, so the string is a constant both platforms can share:
- * native resolves them from the init payload, web from `useThemeColor`.
+ * Colors arrive as CSS custom properties rather than interpolated values, so
+ * the string is a constant both platforms can share. Each host sets them:
+ * `--editor-placeholder-color`, `--editor-primary-color`,
+ * `--editor-accent-color` and `--editor-caret-label-color`.
  */
 export const EDITOR_SCOPE_CLASS = 'tinycld-rich-editor'
 
@@ -119,7 +120,7 @@ export const EDITOR_CONTENT_STYLES = `
 /* Placeholder is a decoration on the first empty node, not real text — it must
    not be selectable or it lands in copied content. */
 .ProseMirror .is-editor-empty:first-child::before {
-    color: var(--editor-placeholder-color, #9ca3af);
+    color: var(--editor-placeholder-color);
     content: attr(data-placeholder);
     float: left;
     height: 0;
@@ -164,12 +165,12 @@ export const EDITOR_CONTENT_STYLES = `
     font-weight: 600;
 }
 .ProseMirror blockquote {
-    border-left: 3px solid var(--editor-placeholder-color, #9ca3af);
+    border-left: 3px solid var(--editor-placeholder-color);
     padding-left: 1rem;
     margin-left: 0;
 }
 .ProseMirror a {
-    color: var(--editor-primary-color, #2563eb);
+    color: var(--editor-primary-color);
     text-decoration: underline;
 }
 /* Indent in \`em\`, not \`rem\`: a rem is the APP's root size, which has nothing
@@ -220,7 +221,7 @@ export const EDITOR_CONTENT_STYLES = `
        The fill is a mid-grey at low alpha: it reads as a subtle tint against
        both a light and a dark page, so it needs no theme-specific variant and
        no second CSS variable for the host to keep in step. */
-    color: var(--editor-primary-color, #2563eb);
+    color: var(--editor-primary-color);
     background-color: rgba(127, 127, 127, 0.16);
 }
 /* Task lists: the checkbox is interactive, so it needs a real hit area on touch,
@@ -248,7 +249,7 @@ export const EDITOR_CONTENT_STYLES = `
     table-layout: fixed;
 }
 .ProseMirror td, .ProseMirror th {
-    border: 1px solid var(--editor-placeholder-color, #9ca3af);
+    border: 1px solid var(--editor-placeholder-color);
     padding: 4px 8px;
     vertical-align: top;
 }
@@ -261,7 +262,7 @@ export const EDITOR_CONTENT_STYLES = `
 }
 .ProseMirror hr {
     border: none;
-    border-top: 1px solid var(--editor-placeholder-color, #9ca3af);
+    border-top: 1px solid var(--editor-placeholder-color);
 }
 
 /* ── Remote collaborator carets (CollaborationCaret v3) ────────────────────
@@ -324,7 +325,7 @@ export const EDITOR_CONTENT_STYLES = `
     border-radius: 4px 4px 4px 0;
     font: 600 11px/1.3 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     letter-spacing: 0.01em;
-    color: #fff;
+    color: var(--editor-caret-label-color);
     white-space: nowrap;
     user-select: none;
     pointer-events: none;

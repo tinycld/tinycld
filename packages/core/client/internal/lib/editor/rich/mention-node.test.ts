@@ -1,10 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import {
-    mentionTokensToHtml,
-    resetMentionLabels,
-    serializeMentionToken,
-    setMentionLabels,
-} from './mention-node'
+// @vitest-environment happy-dom
+//
+// Tiptap needs a DOM to mount an editor; core's suite defaults to node.
+import { Editor } from '@tiptap/core'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { buildRichEditorExtensions } from './extensions'
+import { resetMentionLabels, serializeMentionToken, setMentionLabels } from './mention-node'
 
 // The mention node shows a NAME while storing an ID. Both halves matter: the
 // name is what makes a description readable, and the id is what the server
@@ -12,55 +12,77 @@ import {
 // that renders correctly but serializes wrong notifies nobody.
 
 const TRIGGER = 'recipes-mention'
+const PEOPLE = [
+    { id: 'u1', label: 'Ada Lovelace' },
+    { id: 'u2', label: 'Grace Hopper' },
+]
+
+const openEditors: Editor[] = []
+
+/** An editor that loads the markdown, so the plugin changes its tokens. */
+function load(markdown: string) {
+    const editor = new Editor({
+        element: document.createElement('div'),
+        extensions: buildRichEditorExtensions({
+            triggers: [
+                {
+                    id: TRIGGER,
+                    char: '@',
+                    allItems: PEOPLE,
+                    insertTemplate: '[[@{id}]] ',
+                    insertsMentionNode: true,
+                    onStateChange: () => {},
+                },
+            ],
+        }),
+    })
+    openEditors.push(editor)
+    editor.commands.setContent(markdown, { contentType: 'markdown' as never })
+    return editor
+}
 
 describe('mention labels', () => {
     beforeEach(() => {
         resetMentionLabels()
-        setMentionLabels(TRIGGER, [
-            { id: 'u1', label: 'Ada Lovelace' },
-            { id: 'u2', label: 'Grace Hopper' },
-        ])
+        setMentionLabels(TRIGGER, PEOPLE)
     })
 
-    it('renders a known id as that person’s name', () => {
-        expect(mentionTokensToHtml('hi [[@u1]]', TRIGGER)).toBe(
-            'hi <span data-mention-id="u1">@Ada Lovelace</span>'
-        )
+    afterEach(() => {
+        for (const editor of openEditors.splice(0)) editor.destroy()
     })
 
-    it('rewrites every mention in a body', () => {
-        const html = mentionTokensToHtml('[[@u1]] and [[@u2]]', TRIGGER)
-        expect(html).toContain('@Ada Lovelace')
-        expect(html).toContain('@Grace Hopper')
+    it('shows the name of each known id', () => {
+        expect(load('[[@u1]] and [[@u2]]').getText()).toBe('@Ada Lovelace and @Grace Hopper')
     })
 
     // The editor serializes through markdown, where `[` is syntax, so a stored
-    // token round-trips escaped. Matching only the bare spelling is what left
-    // raw tokens on screen before.
+    // token can be escaped.
     it('matches the backslash-escaped spelling markdown produces', () => {
-        expect(mentionTokensToHtml('hi \\[\\[@u1\\]\\]', TRIGGER)).toContain('@Ada Lovelace')
+        expect(load('hi \\[\\[@u1\\]\\]').getText()).toBe('hi @Ada Lovelace')
     })
 
-    // A token with no name AND no roster entry is the only case left with
-    // nothing to show — a legacy `[[@id]]` naming someone who has since left.
     it('falls back to a placeholder for an unknown id with no name', () => {
-        expect(mentionTokensToHtml('hi [[@ghost]]', TRIGGER)).toBe(
-            'hi <span data-mention-id="ghost">@someone</span>'
-        )
+        expect(load('hi [[@ghost]]').getText()).toBe('hi @someone')
     })
 
-    // The whole point of carrying the name: leaving does not un-say
-    // the sentence that named you, so the mention stays readable even though
-    // the roster cannot resolve the id.
+    // A person who leaves does not un-say the sentence that named them.
     it('uses the name in the token when the roster does not know the id', () => {
-        const html = mentionTokensToHtml('hi [[@gone|Grace Hopper]]', TRIGGER)
-        expect(html).toContain('@Grace Hopper')
-        expect(html).not.toContain('@someone')
+        expect(load('hi [[@gone|Grace Hopper]]').getText()).toBe('hi @Grace Hopper')
     })
 
     // The roster is live, so a rename shows up without rewriting stored text.
     it('prefers the live roster over the name baked into the token', () => {
-        expect(mentionTokensToHtml('hi [[@u1|Old Name]]', TRIGGER)).toContain('@Ada Lovelace')
+        expect(load('hi [[@u1|Old Name]]').getText()).toBe('hi @Ada Lovelace')
+    })
+
+    it('keeps the id on the node', () => {
+        expect(load('[[@u1]]').getHTML()).toContain('data-mention-id="u1"')
+    })
+
+    // The editor of one trigger must not take names from the roster of another.
+    it('scopes labels to the triggers of its editor', () => {
+        setMentionLabels('other', [{ id: 'u9', label: 'Wrong Person' }])
+        expect(load('[[@u9]]').getText()).toBe('@someone')
     })
 
     describe('the wire token', () => {
@@ -76,35 +98,17 @@ describe('mention labels', () => {
         // into the document as visible text. Percent-encoded, not backslashed:
         // markdown strips a backslash before the token is ever matched.
         it('encodes delimiters a user could type into their own name', () => {
-            const token = serializeMentionToken('u1', 'a]b|c')
-            expect(token).toBe('[[@u1|a%5Db%7Cc]]')
-            expect(mentionTokensToHtml(token, 'unregistered')).toContain('@a]b|c')
+            const token = serializeMentionToken('gone', 'a]b|c')
+            expect(token).toBe('[[@gone|a%5Db%7Cc]]')
+            expect(load(token).getText()).toBe('@a]b|c')
         })
 
         it('round-trips a percent sign without corrupting it', () => {
-            const token = serializeMentionToken('u1', '100%5D')
-            expect(mentionTokensToHtml(token, 'unregistered')).toContain('@100%5D')
+            expect(load(serializeMentionToken('gone', '100%5D')).getText()).toBe('@100%5D')
         })
     })
 
     it('leaves a body with no tokens untouched', () => {
-        expect(mentionTokensToHtml('nothing here', TRIGGER)).toBe('nothing here')
-    })
-
-    it('preserves the id, not the label, in the markup', () => {
-        // The id is the wire format — it must survive into the node's attribute
-        // so serializing back reproduces the token the server parses.
-        expect(mentionTokensToHtml('[[@u1]]', TRIGGER)).toContain('data-mention-id="u1"')
-    })
-
-    // Two triggers on one editor must not resolve each other's ids.
-    it('scopes labels to their own trigger', () => {
-        setMentionLabels('other', [{ id: 'u1', label: 'Wrong Person' }])
-        expect(mentionTokensToHtml('[[@u1]]', TRIGGER)).toContain('@Ada Lovelace')
-        expect(mentionTokensToHtml('[[@u1]]', 'other')).toContain('@Wrong Person')
-    })
-
-    it('placeholders everything when the trigger is unknown', () => {
-        expect(mentionTokensToHtml('[[@u1]]', 'never-registered')).toContain('@someone')
+        expect(load('nothing here').getText()).toBe('nothing here')
     })
 })

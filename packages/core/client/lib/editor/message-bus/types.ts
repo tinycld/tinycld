@@ -36,9 +36,8 @@
 //
 //   result  (WebView -> host, response)
 //     payload: { markdown: string }, requestId echoed.
-//     The WebView applies repairMarkdown() before posting — unrepaired
-//     @tiptap/markdown output corrupts code spans containing a backtick and
-//     drops table-cell pipe escapes, and this value gets persisted.
+//     The WebView posts getEditorMarkdown(). `editor.getMarkdown()` damages a
+//     code span that holds a backtick, and this value gets persisted.
 //
 // 'yjs' and 'awareness' namespaces (native collaborative editing):
 //

@@ -142,6 +142,11 @@ describe('scopeEditorStyles', () => {
         )
     })
 
+    it('takes each color from the host', () => {
+        expect(EDITOR_CONTENT_STYLES.match(/#[0-9a-f]{3,8}\b/gi)).toBeNull()
+        expect(EDITOR_CONTENT_STYLES).toContain('color: var(--editor-caret-label-color)')
+    })
+
     it('scopes every rule in the real stylesheet, leaking none', () => {
         const scoped = scopeEditorStyles(EDITOR_CONTENT_STYLES)
         for (const selector of scoped.split('{').slice(0, -1)) {

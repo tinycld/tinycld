@@ -1,20 +1,20 @@
 ## What we know
 
-Boards with **200+ cards** take several seconds to first paint.
-Profile `useActiveBoard` and the initial render before changing anything.
+Lists with **200+ rows** take several seconds to first paint.
+Profile `useVisibleRows` and the initial render before changing anything.
 
 ### Suspects
 
-- The six live queries that feed the board tree
+- The six queries that feed the tree
 - Structural sharing missing a field, so every column re-renders
-- Label and assignee lookups resolving per card
+- Name and owner lookups resolving per row
 
-| Board size | First paint |
-| ---------- | ----------- |
-| 50 cards   | fine        |
-| 200 cards  | \~2s        |
-| 500 cards  | \~6s        |
+| List size | First paint |
+| --------- | ----------- |
+| 50 rows   | fine        |
+| 200 rows  | \~2s        |
+| 500 rows  | \~6s        |
 
 > Measure first. The last two "obvious" fixes here made it slower.
 
-See [the board query notes](https://example.com/notes).
+See [the query notes](https://example.com/notes).

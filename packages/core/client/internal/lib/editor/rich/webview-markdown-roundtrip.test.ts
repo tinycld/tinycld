@@ -3,15 +3,15 @@
 // Tiptap needs a DOM to mount an editor; core's suite defaults to node.
 import { Editor } from '@tiptap/core'
 import { afterEach, describe, expect, it } from 'vitest'
+import { getEditorMarkdown } from './editor-markdown'
 import { buildRichEditorExtensions } from './extensions'
-import { repairMarkdown } from './markdown-repair'
 
 /**
  * Proves markdown is the editor's native format in the WebView.
  *
  * This exercises exactly what the page does on a `markdown.get` /
- * `markdown.set`: parse markdown in, serialize markdown out, repair on the way
- * out. Nothing pivots through HTML — which is the property the previous native
+ * `markdown.set`: parse markdown in, serialize markdown out with
+ * getEditorMarkdown. Nothing pivots through HTML — which is the property the previous native
  * implementation could not offer, and the reason this task exists.
  *
  * The device path has no other mechanical coverage, so the round-trip is
@@ -32,7 +32,7 @@ function roundTrip(markdown: string): string {
         content: markdown,
         contentType: 'markdown',
     })
-    return repairMarkdown(editor.getMarkdown()).trim()
+    return getEditorMarkdown(editor).trim()
 }
 
 describe('WebView markdown round-trip', () => {
@@ -105,7 +105,7 @@ describe('WebView markdown round-trip', () => {
         const src = '/api/files/01JABC'
         const max = editor.state.doc.content.size
         editor.commands.insertContentAt(Math.min(9999, max), { type: 'image', attrs: { src } })
-        expect(repairMarkdown(editor.getMarkdown())).toContain(`![](${src})`)
+        expect(getEditorMarkdown(editor)).toContain(`![](${src})`)
     })
 
     it('is stable across a second round-trip', () => {

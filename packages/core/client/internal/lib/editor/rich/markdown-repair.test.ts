@@ -1,55 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { findDamagedTableRows, repairMarkdown } from './markdown-repair'
 
-// These are two defects of the serializer of @tiptap/markdown that damage
-// content, not only its look. Real descriptions showed them.
-//
-// The overriding property is idempotence: the repaired output is compared
-// against a stored baseline to decide whether a document changed, so a repair
-// that kept adding fencing or escaping would rewrite every row on every save.
+// The output of the editor is compared against a stored baseline to decide
+// whether a document changed, so a repair must never change a correct text.
 
-describe('code span fencing', () => {
-    it('widens a single-backtick fence around content holding a backtick', () => {
-        // The raw serializer emits `a ` b`, which re-parses as a broken span.
-        expect(repairMarkdown('A span: `a ` b`.')).toBe('A span: `` a ` b ``.')
-    })
-
-    it('leaves a correctly fenced span alone', () => {
-        const already = 'A span: `` a ` b ``.'
-        expect(repairMarkdown(already)).toBe(already)
-    })
-
-    it('is idempotent', () => {
-        const once = repairMarkdown('A span: `a ` b`.')
-        expect(repairMarkdown(once)).toBe(once)
-    })
-
-    it('leaves ordinary code spans untouched', () => {
-        expect(repairMarkdown('Call `useActiveList` now.')).toBe('Call `useActiveList` now.')
-    })
-
+describe('code spans', () => {
+    // The text does not say where a broken span ends. getEditorMarkdown writes
+    // the fences from the document.
     it.each([
+        'A span: `a ` b`.',
         'Both `a` and `b` work.',
-        '`a`, `b` and `c`',
-        '| `a` | `b` |',
-        'A literal \\` and `code`.',
-    ])('does not join the spans of one line: %s', line => {
-        expect(repairMarkdown(line)).toBe(line)
-    })
-
-    it('does not guess when a broken span shares its line with another span', () => {
-        const line = '`a` then `x ` y`'
-        expect(repairMarkdown(line)).toBe(line)
-    })
-
-    it('does not touch fenced code blocks', () => {
-        const block = '```go\nfmt.Println("`")\n```\n'
-        expect(repairMarkdown(block)).toBe(block)
-    })
-
-    it('handles a span made entirely of backticks', () => {
-        const repaired = repairMarkdown('Literal: `` ` ``.')
-        expect(repairMarkdown(repaired)).toBe(repaired)
+        '`C:\\` and `x`',
+        '\\\\`a` and `b`',
+        'x `a`` y\n\nNext `p ` q` end',
+        '```go\nfmt.Println("`")\n```\n',
+    ])('does not guess a fence: %j', source => {
+        expect(repairMarkdown(source)).toBe(source)
     })
 })
 

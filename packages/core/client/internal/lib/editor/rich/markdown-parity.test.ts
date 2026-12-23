@@ -5,8 +5,8 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Editor } from '@tiptap/core'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { getEditorMarkdown } from './editor-markdown'
 import { buildRichEditorExtensions } from './extensions'
-import { repairMarkdown } from './markdown-repair'
 
 /**
  * Checks the markdown of the editor against the corpus of the canonical spelling.
@@ -29,7 +29,7 @@ function serialize(markdown: string): string {
         content: markdown,
         contentType: 'markdown',
     })
-    const out = repairMarkdown(editor.getMarkdown())
+    const out = getEditorMarkdown(editor)
     editor.destroy()
     return out
 }

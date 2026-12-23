@@ -3,6 +3,7 @@
  * `@tinycld/core/client/lib/editor/rich`.
  */
 
+export { getEditorMarkdown } from '@tinycld/core/client/internal/lib/editor/rich/editor-markdown'
 export type { RichEditorCollabOptions } from '@tinycld/core/client/internal/lib/editor/rich/extensions'
 export { buildRichEditorExtensions } from '@tinycld/core/client/internal/lib/editor/rich/extensions'
 export {
