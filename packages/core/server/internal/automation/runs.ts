@@ -1,0 +1,59 @@
+// What the jobs of a run give one another: the plan in the row of the run, and the payload of a step.
+
+import type { Rec } from 'ferrobase:server'
+import type { Row } from '@tinycld/core/server/internal/automation/parts'
+import type { RuleActionItem } from '@tinycld/core/shared/internal/lib/automation/api'
+import type { FieldType } from '@tinycld/core/shared/lib/automation/types'
+
+export interface ActionResult {
+    ref: string
+    status: 'ok' | 'error' | 'skipped'
+    message?: string
+}
+
+/** A value that the rule may use. The key of a value that is no field of the record starts with `fields.`. */
+export interface PlannedField {
+    key: string
+    label: string
+    type: FieldType
+    value: unknown
+}
+
+/**
+ * What a run does, as it was at the event: an edit of the rule during the run changes nothing. The owner of the rule
+ * reads the row, so the plan has only the values that this user may see, and no secret.
+ */
+export interface RunPlan {
+    trigger: string
+    /** An edit can give the rule another owner, whose access the old actions must not get. */
+    owner: string
+    depth: number
+    /** "Run now" also runs a rule that is off. */
+    evenIfOff: boolean
+    actions: RuleActionItem[]
+    /** Null for a run with no record. */
+    fields: PlannedField[] | null
+}
+
+export interface StepPayload {
+    /** The runs of one event, in their order. The first one runs now. */
+    runIds: string[]
+    action: number
+}
+
+export const STEP_JOB = 'automation-step'
+
+export const RULE_OFF = 'This rule was turned off before the run ended.'
+
+export type Run = Rec<'core/rule_runs'>
+export type Rule = Rec<'core/rules'>
+
+export const planOf = (run: Run) => (run.run_plan ?? null) as RunPlan | null
+export const resultsOf = (run: Run) => (run.results ?? []) as ActionResult[]
+
+/** The record as the rule sees it. */
+export function visibleRecord({ record_id }: Run, { fields }: RunPlan): Row | null {
+    if (!record_id || fields === null) return null
+    const values = fields.filter(({ key }) => !key.startsWith('fields.'))
+    return { ...Object.fromEntries(values.map(({ key, value }) => [key, value])), id: record_id }
+}
