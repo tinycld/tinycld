@@ -3,6 +3,8 @@
 # `rewrite-core-imports.mjs` reads the lists too: the old text of a line is its text without `client/`, `server/` or
 # `shared/`. When more is different, write the old text after the new one. The rules are in docs/v1/core-layout.md.
 @tinycld/core/client/components/AppErrorBoundary
+@tinycld/core/client/components/Avatar
+@tinycld/core/client/components/AvatarStack
 @tinycld/core/client/components/context-menu-press-guard
 @tinycld/core/client/components/ContextMenu
 @tinycld/core/client/components/DataTableHeader
@@ -37,6 +39,7 @@
 @tinycld/core/client/components/workspace/useBreakpoint
 @tinycld/core/client/lib/a11y-state
 @tinycld/core/client/lib/auth
+@tinycld/core/shared/lib/avatar
 @tinycld/core/shared/lib/color-utils
 @tinycld/core/shared/lib/confirm-text-schema  @tinycld/core/ui/form/confirm-text-schema
 @tinycld/core/client/lib/core-config
@@ -87,9 +90,11 @@
 @tinycld/core/client/lib/upload-file-types
 @tinycld/core/client/lib/url-from-state
 @tinycld/core/client/lib/use-app-theme
+@tinycld/core/client/lib/use-avatar-url
 @tinycld/core/client/lib/use-current-role
 @tinycld/core/client/lib/use-debounced-value
 @tinycld/core/client/lib/use-detail-surface
+@tinycld/core/client/lib/use-file-url
 @tinycld/core/client/lib/use-files
 @tinycld/core/client/lib/use-my-live-query
 @tinycld/core/client/lib/use-navigate-back
@@ -100,6 +105,7 @@
 @tinycld/core/client/lib/use-url
 @tinycld/core/client/lib/use-url-state-sync
 @tinycld/core/client/lib/use-user-preference
+@tinycld/core/client/lib/use-users
 @tinycld/core/client/lib/use-web-styles
 @tinycld/core/client/lib/use-writes-available
 @tinycld/core/client/lib/user-error

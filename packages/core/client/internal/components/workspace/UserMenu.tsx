@@ -1,20 +1,19 @@
+import { CurrentUserAvatar } from '@tinycld/core/client/internal/components/workspace/CurrentUserAvatar'
 import { canSwitchInPlace, switchUrlFor } from '@tinycld/core/client/internal/lib/server-handoff'
 import { useSavedServers } from '@tinycld/core/client/internal/lib/use-saved-servers'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import type { SavedServer } from '@tinycld/core/client/lib/servers'
-import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { Menu } from '@tinycld/core/client/ui/menu'
-import { LogOut, Server, Settings, Trash2, User } from 'lucide-react-native'
+import { LogOut, Server, Settings, Trash2 } from 'lucide-react-native'
 import { router } from 'one'
 import { useState } from 'react'
 import { Pressable, Text } from 'react-native'
 
 /** The menu at the bottom of the rail. A tablet has the rail, so there it is the only way to another server. */
 export function UserMenu() {
-    const iconColor = useThemeColor('rail-active-text')
     const { user, logout } = useAuth()
     const switcher = useServerSwitcher()
 
@@ -25,9 +24,9 @@ export function UserMenu() {
                     <Pressable
                         accessibilityRole="button"
                         accessibilityLabel="User menu"
-                        className="size-8 items-center justify-center rounded-full bg-rail-active-text/15"
+                        className="rounded-full"
                     >
-                        <User size={20} color={iconColor} />
+                        <CurrentUserAvatar size={32} />
                     </Pressable>
                 }
                 placement="top-start"

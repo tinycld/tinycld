@@ -1,7 +1,7 @@
 import { cacheKeyOf, type ImageProps } from '@tinycld/core/client/internal/components/image-props'
 import { useServerAddress } from '@tinycld/core/client/internal/lib/use-server-address'
 import { useAuth } from '@tinycld/core/client/lib/auth'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { View } from 'react-native'
 import { NativeNitroImage, useImageLoader } from 'react-native-nitro-image'
 
@@ -15,6 +15,7 @@ export function Image({
     style,
     accessibilityLabel,
     testID,
+    onError,
 }: ImageProps) {
     const server = useServerAddress()
     const { user } = useAuth({ throwIfAnon: false })
@@ -28,7 +29,7 @@ export function Image({
             accessibilityRole="image"
             accessibilityLabel={accessibilityLabel}
         >
-            <Picture url={url} cacheKey={key} fallback={fallback} fit={fit} />
+            <Picture url={url} cacheKey={key} fallback={fallback} fit={fit} onError={onError} />
         </View>
     )
 }
@@ -36,17 +37,19 @@ export function Image({
 interface PictureProps extends Required<Pick<ImageProps, 'cacheKey' | 'fit'>> {
     url: ImageProps['url']
     fallback: ImageProps['fallback']
+    onError: ImageProps['onError']
 }
 
 function Picture({ url, fallback, ...rest }: PictureProps) {
     return url ? <LoadedPicture url={url} fallback={fallback} {...rest} /> : fallback
 }
 
-function LoadedPicture({ url, cacheKey, fallback, fit }: PictureProps & { url: string }) {
+function LoadedPicture({ url, cacheKey, fallback, fit, onError }: PictureProps & { url: string }) {
     // The view asks the loader for the picture. `loadImage` refuses an animated one on Android.
     const image = useImageLoader({ url, options: { cacheKey } })
-    const hasFailed = useHasFailed(image, fallback !== undefined)
-    if (hasFailed) return fallback
+    const isWatched = fallback !== undefined || onError !== undefined
+    const hasFailed = useHasFailed(image, isWatched, onError)
+    if (hasFailed && fallback !== undefined) return fallback
     return (
         <NativeNitroImage
             image={image}
@@ -64,13 +67,17 @@ type Loader = ReturnType<typeof useImageLoader>
 const isAnimated = (error: unknown) => String(error).includes('not a Bitmap')
 
 /** The view tells nobody that its picture did not load, so this asks the loader too. Both use one cache. */
-function useHasFailed(image: Loader, isWatched: boolean): boolean {
+function useHasFailed(image: Loader, isWatched: boolean, onError: ImageProps['onError']): boolean {
     const [failed, setFailed] = useState<Loader>(undefined)
+    // A new function in a render must not ask the loader again
+    const reportError = useEffectEvent(() => onError?.())
     useEffect(() => {
         if (!isWatched || !image || !('loadImage' in image)) return
         let isCurrent = true
         image.loadImage().catch((error: unknown) => {
-            if (isCurrent && !isAnimated(error)) setFailed(() => image)
+            if (!isCurrent || isAnimated(error)) return
+            setFailed(() => image)
+            reportError()
         })
         return () => {
             isCurrent = false
