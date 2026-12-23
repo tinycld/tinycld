@@ -185,12 +185,13 @@ describe('useEditorForm', () => {
     })
 })
 
+const nick = newCustomField('text', 'Nick', 'main', new Set())
+const withNick = {
+    ...plain,
+    definition: { ...plain.definition, fields: [...plain.definition.fields, nick] },
+}
+
 describe('useEditorForm reads the row once', () => {
-    const nick = newCustomField('text', 'Nick', 'main', new Set())
-    const withNick = {
-        ...plain,
-        definition: { ...plain.definition, fields: [...plain.definition.fields, nick] },
-    }
     it('keeps the draft and the server error through an optimistic write and its rollback', async () => {
         const hook = renderHook(({ row }) => useEditorForm(row, host), {
             initialProps: { row: withNick },
@@ -242,6 +243,59 @@ describe('useEditorForm reads the row once', () => {
         expect(hook.result.current.isDirty).toBe(false)
         hook.rerender({ row: withNick })
         expect(hook.result.current.isChangedElsewhere).toBe(false)
+    })
+})
+
+describe('useEditorForm edits while a save runs', () => {
+    /** Saves a draft with one more field, and does `during` before the server answers. */
+    async function saveWith(during: (editor: ReturnType<typeof useEditorForm>) => void) {
+        const hook = renderHook(({ row }) => useEditorForm(row, host), {
+            initialProps: { row: plain },
+        })
+        act(() => hook.result.current.apply(def => ({ ...def, fields: [...def.fields, nick] })))
+        save.mockImplementationOnce(async () => {
+            hook.rerender({ row: withNick })
+            during(hook.result.current)
+        })
+        await act(async () => {
+            await hook.result.current.save()
+        })
+        return hook
+    }
+
+    it('keeps them, dirty, over the saved definition', async () => {
+        const hook = await saveWith(editor =>
+            editor.form.setValue('fields.0.label', 'Later', { shouldDirty: true })
+        )
+        expect(hook.result.current.form.getValues('fields.0.label')).toBe('Later')
+        expect(hook.result.current.isDirty).toBe(true)
+        expect(hook.result.current.isChangedElsewhere).toBe(false)
+        expect(hook.result.current.form.formState.defaultValues?.fields?.at(-1)?.key).toBe('nick')
+    })
+
+    it('saves them the next time, and is then clean', async () => {
+        const hook = await saveWith(editor =>
+            editor.form.setValue('fields.0.label', 'Later', { shouldDirty: true })
+        )
+        await act(async () => {
+            await hook.result.current.save()
+        })
+        expect(save).toHaveBeenLastCalledWith({
+            id: 'f1',
+            definition: expect.objectContaining({
+                fields: expect.arrayContaining([expect.objectContaining({ label: 'Later' })]),
+            }),
+        })
+        expect(hook.result.current.isDirty).toBe(false)
+    })
+
+    it('is clean when an edit was taken back before the answer', async () => {
+        const hook = await saveWith(editor => {
+            const label = editor.form.getValues('fields.0.label')
+            editor.form.setValue('fields.0.label', 'Later', { shouldDirty: true })
+            editor.form.setValue('fields.0.label', label, { shouldDirty: true })
+        })
+        expect(hook.result.current.isDirty).toBe(false)
     })
 })
 

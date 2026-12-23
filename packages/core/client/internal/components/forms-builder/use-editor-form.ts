@@ -3,6 +3,8 @@ import {
     mapDefinitionErrors,
     useFormAdmin,
 } from '@tinycld/core/client/internal/lib/forms/use-form-admin'
+import { isFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
+import { handleMutationErrorsWithForm, isSessionEnd } from '@tinycld/core/client/lib/errors'
 import type { FormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import type { FormRow } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { log } from '@tinycld/core/client/lib/logger'
@@ -312,6 +314,13 @@ export function useEditorWithSave(row: EditorRow, host: FormHost, saveDefinition
     }
 
     const showServerErrors = (error: unknown) => {
+        // A form that left the screen shows nothing, and a user who signed out has nothing to hear: core knows what to
+        // do with both
+        if (isFormGone(form.setError) || isSessionEnd(error)) {
+            const { setError, getValues } = form
+            handleMutationErrorsWithForm({ setError, getValues, operation: 'forms.save' })(error)
+            return
+        }
         const mapped = mapDefinitionErrors(error)
         if (Object.keys(mapped).length === 0) {
             log.error('forms.editor', error, { formId: row.id })
@@ -327,9 +336,13 @@ export function useEditorWithSave(row: EditorRow, host: FormHost, saveDefinition
     const save = async (): Promise<boolean> => {
         let isSaved = false
         await form.handleSubmit(async definition => {
+            // The user can go on with the draft while the save runs
+            const submitted = canonical(form.getValues())
             try {
                 await saveDefinition.mutateAsync({ id: row.id, definition })
-                form.reset(toDraft(definition))
+                const isUntouched = canonical(form.getValues()) === submitted
+                // With edits since the submit, only the base moves: they stay in the form, and it is dirty
+                form.reset(toDraft(definition), { keepValues: !isUntouched })
                 setBase(definition)
                 isSaved = true
             } catch (error) {

@@ -1,0 +1,103 @@
+// A save of the form builder whose answer is late or is a refusal. The specs hold the write of the page.
+import type { Page } from '@playwright/test'
+import { expect, test } from './harness/test'
+import { holdWrites } from './held-writes'
+import { login } from './helpers'
+import {
+    addField,
+    canvas,
+    createForm,
+    openFormsSettings,
+    pageKeys,
+    propControl,
+    select,
+} from './web-forms-helpers'
+
+const notices = (page: Page) => page.getByTestId('toast-card')
+
+/** A new form with one text field that is not saved, in a page whose writes can be held. */
+async function dirtyForm(page: Page) {
+    const writes = await holdWrites(page)
+    await login(page)
+    await openFormsSettings(page)
+    const name = `Late ${test.info().workerIndex}-${Date.now()}`
+    await createForm(page, name)
+    const [firstPage] = await pageKeys(page)
+    await addField(page, firstPage, 'text', 'Draft note')
+    writes.start()
+    return { writes, name }
+}
+
+async function saveAndLeave(page: Page) {
+    await page.getByTestId('form-save').click()
+    await page.getByTestId('form-back').click()
+    await page.getByRole('button', { name: 'Discard', exact: true }).click()
+    await expect(page.getByTestId('forms-new')).toBeVisible()
+}
+
+const REFUSALS = [
+    { code: 'rejected', field: 'definition.fields.0.label', text: 'text of the server' },
+    { code: 'conflict', field: undefined, text: '' },
+    { code: 'offline', field: undefined, text: '' },
+]
+
+for (const refusal of REFUSALS) {
+    test(`says that a form that the user left was not saved (${refusal.code})`, async ({
+        page,
+    }) => {
+        const { writes } = await dirtyForm(page)
+        await saveAndLeave(page)
+        await writes.refuse(refusal.code, refusal.field)
+        await expect(notices(page)).toContainText('Something went wrong in the form you left')
+        await expect(notices(page)).toContainText(refusal.text)
+        await expect(page.getByTestId('toast-variant-error')).toHaveCount(1)
+    })
+}
+
+test('shows a refused save on its field, with no message outside the form', async ({ page }) => {
+    const { writes } = await dirtyForm(page)
+    await page.getByTestId('form-save').click()
+    await writes.refuse('rejected', 'definition.fields.0.label')
+    await expect(page.getByTestId('form-errors')).toContainText('Draft note')
+    await expect(page.getByTestId('form-errors')).toContainText('text of the server')
+    await expect(page.getByTestId('form-save')).toBeEnabled()
+    await expect(notices(page)).toHaveCount(0)
+})
+
+test('keeps the edits that are made while a save runs', async ({ page }) => {
+    const { writes, name } = await dirtyForm(page)
+    const save = page.getByTestId('form-save')
+    await save.click()
+    await writes.arrived()
+    await select(page, 'draft_note', 'Draft note')
+    await propControl(page, 'label').first().fill('Typed during the save')
+    await writes.accept()
+
+    // The save is done and the later edit is not saved: the guard holds it
+    await expect(save).toContainText('Save')
+    await expect(save).toBeEnabled()
+    await expect(canvas(page).getByText('Typed during the save', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('form-changed-elsewhere')).toHaveCount(0)
+    await page.getByTestId('form-back').click()
+    await expect(page.getByText('Discard changes?', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+
+    // The next save sends it
+    await save.click()
+    await writes.accept()
+    await expect(save).toBeDisabled()
+    await page.getByTestId('form-back').click()
+    await page.locator('[data-testid^="forms-open-"]').filter({ hasText: name }).click()
+    await expect(canvas(page).getByText('Typed during the save', { exact: true })).toBeVisible()
+})
+
+test('is clean after a save during which nothing changes', async ({ page }) => {
+    const { writes } = await dirtyForm(page)
+    await page.getByTestId('form-save').click()
+    await writes.accept()
+    await expect(page.getByTestId('form-save')).toBeDisabled()
+    await expect(page.getByTestId('form-changed-elsewhere')).toHaveCount(0)
+    await page.getByTestId('form-back').click()
+    await expect(page.getByTestId('forms-new')).toBeVisible()
+    await expect(page.getByText('Discard changes?', { exact: true })).toHaveCount(0)
+})
