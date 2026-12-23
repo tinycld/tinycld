@@ -1392,16 +1392,21 @@ const countOne = (db: Db, token: string) =>
         return true
     })
 
-/** Runs a route below its limit of requests, and answers when the link or the session is refused. `key` is a token. */
-async function guarded(
+/**
+ * Checks the link or the session, then the limit of requests, then runs the route. `check` throws for a wrong `token`,
+ * so only a token that is proved to be valid gets an entry in `kv`.
+ */
+async function guarded<T>(
     db: Db,
     rule: RateRule,
-    key: string,
-    run: () => Promise<Response>
+    token: string,
+    check: () => Promise<T>,
+    run: (checked: T) => Promise<Response>
 ): Promise<Response> {
-    if (!(await allowRequest({ db, kv }, rule, key))) return tooManyRequests(rule.windowMs)
     try {
-        return await run()
+        const checked = await check()
+        if (!(await allowRequest({ db, kv }, rule, token))) return tooManyRequests(rule.windowMs)
+        return await run(checked)
     } catch (error) {
         const refusal = shareRefusal(error)
         if (refusal === null) throw error
@@ -1418,8 +1423,8 @@ routes.post(
         const { db } = ctx.admin
         const { data } = openArgs.safeParse(await request.json())
         const token = data?.token ?? ''
-        return guarded(db, SHARE_LIMITS.link, token, async () => {
-            const link = await resolveShareLink(token, findIn(db))
+        const check = () => resolveShareLink(token, findIn(db))
+        return guarded(db, SHARE_LIMITS.link, token, check, async link => {
             const photo = await db.get('widgets/photos', link.target)
             if (photo === null) return notFound()
             const session = await openShareSession({ tokens }, SCOPE, link, data?.visitorId)
@@ -1436,8 +1441,8 @@ routes.post(
     (request, ctx) => {
         const { db } = ctx.admin
         const session = shareTokenOf(request) ?? ''
-        return guarded(db, SHARE_LIMITS.link, session, async () => {
-            const { role, link } = await checkShareSession({ tokens }, SCOPE, session, findIn(db))
+        const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
+        return guarded(db, SHARE_LIMITS.link, session, check, async ({ role, link }) => {
             if (!canEdit(role)) return new Response('Forbidden', { status: 403 })
             const { data } = titleArgs.safeParse(await request.json())
             if (!data) return new Response('Bad request', { status: 400 })
@@ -1453,9 +1458,9 @@ routes.get(
     (request, ctx) => {
         const { db } = ctx.admin
         const session = shareTokenOf(request) ?? ''
-        // The order: the limit of requests, the link, the count, the bytes
-        return guarded(db, SHARE_LIMITS.attachment, session, async () => {
-            const { link } = await checkShareSession({ tokens }, SCOPE, session, findIn(db))
+        const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
+        // The order: the session, the limit of requests, the count, the bytes
+        return guarded(db, SHARE_LIMITS.attachment, session, check, async ({ link }) => {
             const photo = await db.get('widgets/photos', link.target)
             if (photo === null) return notFound()
             if (startsDownload(request) && !(await countOne(db, link.token))) {
@@ -1479,8 +1484,9 @@ routes.get(
 | `sharequota.RegisterMetered` and its `Meter` | `countDownload` in a transaction of the package, before the bytes. At the limit: 429 `download_limit` of `downloadLimitReached()` |
 
 - **Check the session in each request,** before each read and each write. The check reads the link again, so a session ends when the link is revoked, ends, gets another target or permits less.
-- **The order in a route:** the limit of requests, the link, the count of downloads, the bytes. The count is not in the transaction of `allowRequest`, and `files` does not work in a transaction.
-- **The key of the limit is a token that the client sent.** It limits the requests with one token. It does not limit a client that sends a new text each time: each new text starts a new count. A token of 64 random characters cannot be guessed, so the data is safe. A limit for each address waits for G19.
+- **The order in a route:** the link or the session, the limit of requests, the count of downloads, the bytes. The check of a link is a check of its shape and one indexed read. The count is not in the transaction of `allowRequest`, and `files` does not work in a transaction.
+- **The key of the limit is a token that is proved to be valid.** A wrong token gets the refusal of the link and never writes to `kv`. No limit applies to wrong tokens, but a token of 64 random characters cannot be guessed, so the data is safe.
+- **The 60 openings for each minute are for one link and all its visitors,** until G19 gives the address of the client. In the old app they are for one address.
 - **Each GET of the file counts as a download,** also one with a `Range`, because the answer is always the full file until G63. HEAD does not count. A download that is cut has counted too.
 - **Use `session.role`, not `session.link.role`.** The first is the role that the visitor got. The second is the role of the link now, which can be higher.
 - **The package that opens a session checks it.** Ferrobase signs a token for one package, so another package cannot check it.
