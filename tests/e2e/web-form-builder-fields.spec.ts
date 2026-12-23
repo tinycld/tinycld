@@ -21,8 +21,6 @@ import {
     watchErrors,
 } from './web-forms-helpers'
 
-// The other spec of the builder has no such check: it moves to and from the list of forms faster than the gesture
-// library can set up its rows, and the library then logs an error
 let errors: string[]
 
 test.beforeEach(({ page }) => {
@@ -104,6 +102,8 @@ test('adds, moves and deletes fields, and keeps the key of a field', async ({ pa
     await page.mouse.move(handle.x + handle.width / 2 + 24, handle.y + handle.height / 2, {
         steps: 4,
     })
+    // The drag did start: without this, a drag that never began would pass too
+    await expect(page.getByTestId('form-drag-ghost')).toBeVisible()
     await page.mouse.up()
     await expect(page.getByTestId('form-save')).toBeDisabled()
 
@@ -321,6 +321,9 @@ test('builds a formula from its parts', async ({ page }) => {
     await number('0').fill('5')
     await pick(page, `${formula}-1-part`, 'number')
     await number('1').fill('7')
+    // The chip of a part says which part it picks
+    await expect(page.getByLabel('Formula part: Add', { exact: true })).toBeVisible()
+    await expect(page.getByLabel('Part 2: Number', { exact: true })).toBeVisible()
     await expect(page.getByTestId(`${formula}-0-remove`)).toHaveCount(0)
     await page.getByTestId(`${formula}-root-add`).click()
     for (const name of ['Add part to Add', 'Remove part 3 of Add'])
@@ -351,10 +354,14 @@ test('builds a formula from its parts', async ({ page }) => {
     await pick(page, `${formula}-root-field`, 'tax')
     await expect(page.getByTestId(`${formula}-error`)).toContainText('formula cycle')
     await pick(page, `${formula}-root-part`, 'number')
+    await number('root').fill('2.5')
     await propControl(page, 'decimals').fill('')
     await saveForm(page)
 
     await page.reload()
+    await select(page, 'grand_total', 'Grand total')
+    await expect(number('root')).toHaveValue('2.5')
+    await expect(summary).toHaveText('= 2.5')
     await select(page, 'tax', 'Tax')
     await expect(propControl(page, 'decimals')).toHaveValue('0')
 })
@@ -493,6 +500,78 @@ test('previews the draft with its defaults', async ({ page }) => {
     await expect(dialog.getByTestId('form-preview-viewport-phone')).toBeVisible()
     await page.setViewportSize(PHONE)
     await expect(dialog.getByTestId('form-preview-viewport-phone')).toHaveCount(0)
+})
+
+test('keeps a hidden field, a title typed without Enter and a list of defaults', async ({
+    page,
+}) => {
+    const firstPage = await newForm(page, 'Kept')
+    await addField(page, firstPage, 'text', 'Secret')
+    await propControl(page, 'hidden').click()
+    await addField(page, firstPage, 'select', 'Tags')
+    await propControl(page, 'multiple').click()
+    await properties(page).getByTestId('form-option-add').click()
+    await pickDefault(page, 'literal')
+    const option = (value: string) => page.getByTestId(`form-default-option-${value}`)
+    await option('option_1').click()
+    await option('option_2').click()
+    const title = page.getByTestId(`form-page-title-${firstPage}`)
+    await title.fill('Details')
+    await title.blur()
+    await saveForm(page)
+
+    await page.reload()
+    await expect(title).toHaveValue('Details')
+    await select(page, 'tags', 'Tags')
+    await expect(option('option_1')).toBeChecked()
+    await expect(option('option_2')).toBeChecked()
+    await select(page, 'secret', 'Secret')
+    await expect(propControl(page, 'hidden')).toBeChecked()
+
+    await page.getByTestId('form-preview').click()
+    const dialog = page.getByTestId('form-preview-dialog')
+    await expect(dialog.getByTestId('form-field-tags')).toBeVisible()
+    await expect(dialog.getByTestId('form-field-secret')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+
+    // A condition on a text field takes a typed value, which has a name
+    await page.getByTestId('form-tab-rules').click()
+    await page.getByTestId('form-rule-add').click()
+    await page.getByTestId('form-cond-add-0').click()
+    await pick(page, 'form-cond-field-0-0', 'secret')
+    await expect(page.getByRole('textbox', { name: 'Condition value', exact: true })).toBeVisible()
+})
+
+test('edits and deletes a field in the sheet of a phone', async ({ page }) => {
+    const firstPage = await newForm(page, 'Sheet')
+    await addField(page, firstPage, 'text', 'Kept')
+    await addField(page, firstPage, 'text', 'Gone')
+    await saveForm(page)
+    await page.setViewportSize(PHONE)
+    const sheet = page.getByTestId('form-panel-sheet')
+    const closeSheet = async () => {
+        await page.keyboard.press('Escape')
+        await expect(sheet).toBeHidden()
+    }
+
+    // The last field is still selected, so its sheet opens with the phone layout
+    await expect(sheet).toBeVisible()
+    await closeSheet()
+    await select(page, 'kept', 'Kept')
+    await expect(sheet).toBeVisible()
+    await propControl(page, 'label').first().fill('Renamed')
+    await closeSheet()
+    await select(page, 'gone', 'Gone')
+    await properties(page).getByTestId('form-prop-delete').click()
+    await button(page, 'Delete').click()
+    await expect(canvas(page).getByTestId('form-field-gone')).toHaveCount(0)
+    await expect(sheet).toBeHidden()
+    await saveForm(page)
+
+    await page.reload()
+    await expect(canvas(page).getByTestId('form-field-kept')).toContainText('Renamed')
+    await expect(canvas(page).getByTestId('form-field-gone')).toHaveCount(0)
 })
 
 test('offers a size limit for a file of a web form', async ({ page }) => {

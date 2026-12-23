@@ -29,7 +29,16 @@ import {
     saveForm,
     select,
     setWidth,
+    watchErrors,
 } from './web-forms-helpers'
+
+let errors: string[]
+
+test.beforeEach(({ page }) => {
+    errors = watchErrors(page)
+})
+
+test.afterEach(() => expect(errors).toEqual([]))
 
 /** A form name that no other test of this worker uses: they share one database. */
 function uniqueName(prefix: string): string {
@@ -174,7 +183,7 @@ test('builds a form with fields, pages, a drag and a rule, saves it and previews
     await expect(page.getByTestId('form-action-kind-0-0')).toContainText('Require')
     await expect(page.getByTestId('form-action-target-0-0')).toContainText('Steps')
 
-    // A removed rule is gone from the card list
+    // The rule is in the card list after the load
     await expect(page.getByTestId('form-rule-0')).toBeVisible()
 
     // Preview: a two-step wizard where High makes Steps required
@@ -406,6 +415,9 @@ test('renames and deletes forms; the default form cannot be deleted', async ({
     for (const id of [copyId, scratchId]) {
         await page.getByTestId(`forms-menu-${id}`).click()
         await page.getByTestId(`forms-delete-${id}`).click()
+        const warning =
+            'Records using this form must change type first; the server refuses to delete a form in use.'
+        await expect(page.getByText(warning, { exact: true })).toBeVisible()
         await page.getByRole('button', { name: 'Delete', exact: true }).click()
         await expect(page.getByTestId(`forms-row-${id}`)).toBeHidden()
     }
@@ -666,6 +678,8 @@ test('signs out from a dirty form', async ({ page }) => {
     await openFormsSettings(page)
     await createForm(page, uniqueName('Guard sign out'))
     await makeDirty(page, 'Draft note', false)
+    // Collected until here: at a sign-out the Ferrobase client logs its closed WebSocket as an error
+    page.removeAllListeners('console')
     await signOut(page)
 })
 
@@ -703,7 +717,59 @@ test('a form that another admin adds shows in the list', async ({ page, newMembe
     await page.getByTestId('form-reload').click()
     await expect(canvas(page).getByTestId('form-field-from_another')).toBeVisible()
     await expect(page.getByTestId('form-changed-elsewhere')).toHaveCount(0)
+
+    // The form goes while the first admin has it open
+    await other.getByTestId('form-back').click()
+    const sharedId = await formIdOf(other, name)
+    await other.getByTestId(`forms-menu-${sharedId}`).click()
+    await other.getByTestId(`forms-delete-${sharedId}`).click()
+    await other.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(page.getByTestId('form-not-found')).toBeVisible()
+
+    // Rename, Make default and Delete stay on their row too, when another form arrives under the menu
+    await page.getByTestId('form-back').click()
+    const arriveUnderMenu = async () => {
+        await page.getByTestId(`forms-menu-${ownId}`).click()
+        const arrived = uniqueName('Under')
+        await createForm(other, arrived)
+        await expect(formRow(page, arrived)).toBeVisible()
+        await other.getByTestId('form-back').click()
+    }
+    await page.getByTestId(`forms-menu-${ownId}`).click()
+    await page.getByTestId(`forms-archive-${ownId}`).click()
+    await expect(page.getByTestId(`forms-row-${ownId}`)).not.toContainText('Archived')
+    await arriveUnderMenu()
+    await page.getByTestId(`forms-rename-${ownId}`).click()
+    await expect(page.getByRole('textbox', { name: 'Rename form', exact: true })).toHaveValue(own)
+    await page.keyboard.press('Escape')
+    const previousDefault = await formIdOf(page, 'Web form')
+    await arriveUnderMenu()
+    await page.getByTestId(`forms-default-${ownId}`).click()
+    await expect(page.getByTestId(`forms-row-${ownId}`)).toContainText('Default')
+    // The other tests of this server expect the first form to be the default
+    await page.getByTestId(`forms-menu-${previousDefault}`).click()
+    await page.getByTestId(`forms-default-${previousDefault}`).click()
+    await expect(page.getByTestId(`forms-row-${previousDefault}`)).toContainText('Default')
+    await arriveUnderMenu()
+    await page.getByTestId(`forms-delete-${ownId}`).click()
+    await page.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(page.getByTestId(`forms-row-${ownId}`)).toBeHidden()
     await context.close()
+})
+
+test('a member and a guest do not get the editor at its address', async ({ page, newMember }) => {
+    await login(page)
+    await openFormsSettings(page)
+    const address = `/a/settings/forms/${await formIdOf(page, 'Web form')}`
+    for (const role of ['member', 'guest'] as const) {
+        const user = await newMember(role)
+        await clearSession(page)
+        await loginAs(page, user.email, user.password, { startAt: address })
+        await expect(
+            page.getByText('Only an owner or admin can change this.', { exact: true })
+        ).toBeVisible()
+        await expect(page.getByTestId('form-editor')).toHaveCount(0)
+    }
 })
 
 test('a member has no Forms item in Settings', async ({ page }) => {
