@@ -10,7 +10,7 @@ import {
     wasConsumedByLayerDismissal,
 } from '@tinycld/core/client/ui/overlay'
 import { AbandonedScope, HIDDEN } from '@tinycld/core/client/ui/overlay/abandoned-scope'
-import { useIsAbandoned, useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
+import { useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
 import { useHoldNativeFocusOut } from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { shouldDismissSwipe } from '@tinycld/core/client/ui/swipe-dismiss/should-dismiss'
@@ -134,9 +134,7 @@ function SheetRoot({
     const isKeptOpen = useOpenUnlessCovered(isOpenProp)
     // An abandoned sheet slides out as a closed one, and its content stays
     // mounted until the owner closes it.
-    const [hasLeft, setHasLeft] = useState(false)
-    const isInAbandoned = useIsAbandoned()
-    const isAbandoned = isKeptOpen && (hasLeft || isInAbandoned)
+    const { isAbandoned, watcher } = useCloseOnNavigate(isKeptOpen, onClose, closesOnNavigate)
     const isOpen = isKeptOpen && !isAbandoned
     const overlayBg = useThemeColor('overlay-backdrop')
     const surfaceBg = useThemeColor(surface)
@@ -298,19 +296,14 @@ function SheetRoot({
         ],
     }))
 
-    if (!mounted && !isAbandoned) return null
+    if (!mounted && !isAbandoned) return <>{watcher}</>
 
     return (
         <>
             {/* Beside the portal: when the `sheet` host goes away, the portal
-                mounts its content again in the root host, and the hook would
+                mounts its content again in the root host, and the watcher would
                 then take the new path as the one of the open. */}
-            <CloseOnNavigate
-                isOpen={isKeptOpen}
-                onClose={onClose}
-                closesOnNavigate={closesOnNavigate}
-                onAbandoned={setHasLeft}
-            />
+            {watcher}
             <OverlayPortal host={host}>
                 <LayerScope onEscape={close} isActive={isOpen} isHidden={!mounted}>
                     <View
@@ -394,24 +387,6 @@ function SheetRoot({
             </OverlayPortal>
         </>
     )
-}
-
-interface CloseOnNavigateProps {
-    isOpen: boolean
-    onClose: () => void
-    closesOnNavigate: boolean
-    onAbandoned: (isAbandoned: boolean) => void
-}
-
-/** Not a hook of the Sheet: each row of a list can have a menu, and its closed Sheet must not read the address. */
-function CloseOnNavigate({ isOpen, onClose, closesOnNavigate, onAbandoned }: CloseOnNavigateProps) {
-    const isAbandoned = useCloseOnNavigate(isOpen, onClose, closesOnNavigate)
-    useLayoutEffect(() => {
-        if (!isAbandoned) return
-        onAbandoned(true)
-        return () => onAbandoned(false)
-    }, [isAbandoned, onAbandoned])
-    return null
 }
 
 /** The drag pill, drawn at the edge the user pulls away from. */

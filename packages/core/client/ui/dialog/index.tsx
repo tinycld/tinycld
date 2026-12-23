@@ -10,7 +10,7 @@ import {
     wasConsumedByLayerDismissal,
 } from '@tinycld/core/client/ui/overlay'
 import { AbandonedScope, HIDDEN } from '@tinycld/core/client/ui/overlay/abandoned-scope'
-import { useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
+import { AbandonedProvider, useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
 import { useHoldNativeFocusOut } from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
@@ -42,12 +42,16 @@ export type DialogPresentation = 'auto' | 'dialog' | 'sheet'
 
 export interface DialogProps {
     isOpen: boolean
-    /** It can refuse, and then it must change nothing: a form that saves stays open. */
+    /**
+     * It can refuse, and then it must change nothing: a form that saves stays
+     * open. After a navigation it can run more than one time.
+     */
     onClose: () => void
     /**
      * Close when the path changes (the default). While `onClose` refuses, the
      * dialog is hidden. A dialog that its route owns passes false: it goes with
-     * its route, and its `onClose` may navigate.
+     * its route, and its `onClose` may navigate. In an overlay that the user
+     * left, it is hidden and `onClose` does not run.
      */
     closesOnNavigate?: boolean
     title: string
@@ -113,63 +117,73 @@ function DialogRoot({
 }: DialogProps) {
     // A dialog that covered content opens by itself would draw over the cover.
     const isOpen = useOpenUnlessCovered(isOpenProp)
+    const { isAbandoned, watcher } = useCloseOnNavigate(isOpen, onClose, closesOnNavigate)
     const isMobile = useBreakpoint() === 'mobile'
     const isSheet = presentation === 'sheet' || (presentation === 'auto' && isMobile)
 
     if (isSheet) {
         return (
-            <Sheet
-                isOpen={isOpen}
-                onClose={onClose}
-                closesOnNavigate={closesOnNavigate}
-                title={header ? undefined : title}
-                label={title}
-                description={description}
-                initialFocusRef={initialFocusRef}
-                onRestoreFocus={onRestoreFocus}
-                testID={testID}
-            >
-                {/* Inside the Sheet's content: on native the Sheet draws its
-                    content in an overlay host, which a provider around the
-                    Sheet does not reach. */}
-                <DialogPresentationContext.Provider value="sheet">
-                    {header}
-                    {children}
-                </DialogPresentationContext.Provider>
-            </Sheet>
+            <>
+                {watcher}
+                <AbandonedProvider value={isAbandoned}>
+                    <Sheet
+                        isOpen={isOpen}
+                        onClose={onClose}
+                        // The hook above asks for it
+                        closesOnNavigate={false}
+                        title={header ? undefined : title}
+                        label={title}
+                        description={description}
+                        initialFocusRef={initialFocusRef}
+                        onRestoreFocus={onRestoreFocus}
+                        testID={testID}
+                    >
+                        {/* Inside the Sheet's content: on native the Sheet draws its
+                            content in an overlay host, which a provider around the
+                            Sheet does not reach. */}
+                        <DialogPresentationContext.Provider value="sheet">
+                            {header}
+                            {children}
+                        </DialogPresentationContext.Provider>
+                    </Sheet>
+                </AbandonedProvider>
+            </>
         )
     }
     if (!isOpen) return null
     return (
-        <DialogLayer
-            onClose={onClose}
-            closesOnNavigate={closesOnNavigate}
-            label={title}
-            sizeClass={size === 'full' && isMobile ? FULL_MOBILE_CLASS : SIZE_CLASS[size]}
-            testID={testID}
-            initialFocusRef={initialFocusRef}
-            onRestoreFocus={onRestoreFocus}
-            header={
-                header === undefined ? (
-                    <DialogHeader
-                        title={title}
-                        description={description}
-                        onClose={onClose}
-                        hasCloseButton={hasCloseButton}
-                    />
-                ) : (
-                    header
-                )
-            }
-        >
-            {children}
-        </DialogLayer>
+        <>
+            {watcher}
+            <DialogLayer
+                onClose={onClose}
+                isAbandoned={isAbandoned}
+                label={title}
+                sizeClass={size === 'full' && isMobile ? FULL_MOBILE_CLASS : SIZE_CLASS[size]}
+                testID={testID}
+                initialFocusRef={initialFocusRef}
+                onRestoreFocus={onRestoreFocus}
+                header={
+                    header === undefined ? (
+                        <DialogHeader
+                            title={title}
+                            description={description}
+                            onClose={onClose}
+                            hasCloseButton={hasCloseButton}
+                        />
+                    ) : (
+                        header
+                    )
+                }
+            >
+                {children}
+            </DialogLayer>
+        </>
     )
 }
 
 function DialogLayer({
     onClose,
-    closesOnNavigate,
+    isAbandoned,
     label,
     sizeClass,
     testID,
@@ -179,7 +193,7 @@ function DialogLayer({
     children,
 }: {
     onClose: () => void
-    closesOnNavigate: boolean
+    isAbandoned: boolean
     /** The dialog's accessible name: its title, also when a custom header replaces the title row. */
     label: string
     sizeClass: string
@@ -193,7 +207,6 @@ function DialogLayer({
     // State from a callback ref: the surface mounts inside the host a commit
     // after this component does, and the focus effect must run then.
     const [surfaceNode, setSurfaceNode] = useState<ViewInstance | null>(null)
-    const isAbandoned = useCloseOnNavigate(true, onClose, closesOnNavigate)
 
     // The backdrop covers the host, so an outside press is a backdrop press;
     // the layer joins the stack for the Android back button and for Escape.

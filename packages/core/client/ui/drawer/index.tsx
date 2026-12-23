@@ -370,7 +370,11 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
 ) {
     const isInline = presentation === 'inline'
     const [contentNode, setContentNode] = React.useState<HTMLElement | null>(null)
-    const isAbandoned = useCloseOnNavigate(props.isOpen, props.onClose, closesOnNavigate)
+    const { isAbandoned, watcher } = useCloseOnNavigate(
+        props.isOpen,
+        props.onClose,
+        closesOnNavigate
+    )
     // Escape belongs to whatever has focus beside an inline panel, which is
     // not modal; only an overlay claims it.
     const isLayer = props.isOpen === true && !isInline && !isAbandoned
@@ -410,17 +414,22 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
 
     if (isInline) {
         return (
-            <DrawerCloseContext.Provider value={props.onClose}>
-                <DrawerPresentationContext.Provider value="inline">
-                    <RootComponent
-                        className={inlineDrawerStyle({ anchor, class: className })}
-                        context={{ size, anchor }}
-                        style={isAbandoned ? HIDDEN : undefined}
-                    >
-                        <AbandonedScope isAbandoned={isAbandoned}>{props.children}</AbandonedScope>
-                    </RootComponent>
-                </DrawerPresentationContext.Provider>
-            </DrawerCloseContext.Provider>
+            <>
+                {watcher}
+                <DrawerCloseContext.Provider value={props.onClose}>
+                    <DrawerPresentationContext.Provider value="inline">
+                        <RootComponent
+                            className={inlineDrawerStyle({ anchor, class: className })}
+                            context={{ size, anchor }}
+                            style={isAbandoned ? HIDDEN : undefined}
+                        >
+                            <AbandonedScope isAbandoned={isAbandoned}>
+                                {props.children}
+                            </AbandonedScope>
+                        </RootComponent>
+                    </DrawerPresentationContext.Provider>
+                </DrawerCloseContext.Provider>
+            </>
         )
     }
 
@@ -429,29 +438,32 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
     // UIDrawer does not reach the drawer's content. Around all the children, so
     // a Sheet placed beside DrawerContent (also inside the portal) sees it too.
     return (
-        <UIDrawer
-            ref={ref}
-            {...props}
-            style={style}
-            onClose={gluestackClose}
-            closeOnOverlayClick={closeOnOverlayClick}
-            isKeyboardDismissable={false}
-            pointerEvents="box-none"
-            className={drawerStyle({ size, anchor, class: className })}
-            context={{ size, anchor }}
-        >
-            <DrawerCloseContext.Provider value={props.onClose}>
-                <DrawerBackdropPressContext.Provider value={onBackdropPress}>
-                    <DrawerContentRefContext.Provider value={setContentNode}>
-                        <DrawerOverlayContext.Provider value>
-                            <AbandonedScope isAbandoned={isAbandoned}>
-                                {withCarriedValues(carriedValues, props.children)}
-                            </AbandonedScope>
-                        </DrawerOverlayContext.Provider>
-                    </DrawerContentRefContext.Provider>
-                </DrawerBackdropPressContext.Provider>
-            </DrawerCloseContext.Provider>
-        </UIDrawer>
+        <>
+            {watcher}
+            <UIDrawer
+                ref={ref}
+                {...props}
+                style={style}
+                onClose={gluestackClose}
+                closeOnOverlayClick={closeOnOverlayClick}
+                isKeyboardDismissable={false}
+                pointerEvents="box-none"
+                className={drawerStyle({ size, anchor, class: className })}
+                context={{ size, anchor }}
+            >
+                <DrawerCloseContext.Provider value={props.onClose}>
+                    <DrawerBackdropPressContext.Provider value={onBackdropPress}>
+                        <DrawerContentRefContext.Provider value={setContentNode}>
+                            <DrawerOverlayContext.Provider value>
+                                <AbandonedScope isAbandoned={isAbandoned}>
+                                    {withCarriedValues(carriedValues, props.children)}
+                                </AbandonedScope>
+                            </DrawerOverlayContext.Provider>
+                        </DrawerContentRefContext.Provider>
+                    </DrawerBackdropPressContext.Provider>
+                </DrawerCloseContext.Provider>
+            </UIDrawer>
+        </>
     )
 })
 

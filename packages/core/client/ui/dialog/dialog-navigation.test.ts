@@ -4,17 +4,21 @@
 // pages, so they would stay on the screen of the new page. The web has the same for an overlay of a layout.
 import { FerrobaseError } from '@ferrobase/client'
 import { OverlayProvider as DrawerHost } from '@gluestack-ui/core/overlay/creator'
+import { IsFocusedContext } from '@react-navigation/native'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
+import { log } from '@tinycld/core/client/lib/logger'
 import { currentScopeId, resetScopes } from '@tinycld/core/client/lib/shortcuts/scopes'
 import { useUrl } from '@tinycld/core/client/lib/use-url'
+import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { Drawer, DrawerBody, DrawerContent } from '@tinycld/core/client/ui/drawer'
 import { TextInput, useForm } from '@tinycld/core/client/ui/form'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { modalLayerCount, OverlayHost, OverlayProvider } from '@tinycld/core/client/ui/overlay'
 import { resetLayers } from '@tinycld/core/client/ui/overlay/layer-stack'
+import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
 import { Popover } from '@tinycld/core/client/ui/popover'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { Fragment, type ReactElement, type ReactNode, useState } from 'react'
@@ -160,6 +164,16 @@ describe.each(['ios', 'web'] as const)('on %s', os => {
         expect(isShown('body')).toBe(true)
     })
 
+    test('a confirm and a prompt can stay too', () => {
+        const onClose = vi.fn()
+        const props = { isOpen: true, onClose, closesOnNavigate: false }
+        const confirm = h(ConfirmDialog, { ...props, title: 'Remove', onConfirm: () => {} })
+        const prompt = h(PromptDialog, { ...props, title: 'Rename', onSubmit: () => {} })
+        render(shell(h(Fragment, null, confirm, prompt)))
+        goTo('/cogs/1')
+        expect(onClose).not.toHaveBeenCalled()
+    })
+
     test.each(ALL)('a %s that the path itself closes does not ask', name => {
         const onClose = vi.fn()
         function Owner() {
@@ -249,6 +263,135 @@ describe.each(['ios', 'web'] as const)('on %s', os => {
         act(() => owner.succeed())
         await vi.waitFor(() => expect(screen.queryByTestId('name')).toBeNull())
         expect(notices).toEqual([])
+    })
+
+    // A turn of the phone changes a dialog into a sheet, or back
+    test.each([
+        [Dialog, 'dialog', 'sheet'],
+        [Dialog, 'sheet', 'dialog'],
+        [Popover, 'popover', 'sheet'],
+        [Popover, 'sheet', 'popover'],
+    ] as const)('%o stays hidden when it changes from a %s to a %s', async (kind, first, second) => {
+        const owner = { turn: () => {}, refuse: () => {}, onClose: vi.fn() }
+        const notices: ErrorNotice[] = []
+        onTestFinished(onErrorNotice(notice => notices.push(notice)))
+        function Owner() {
+            const [presentation, setPresentation] = useState<typeof first | typeof second>(first)
+            const { control, setError, getValues } = useForm({ defaultValues: { name: 'Cog' } })
+            owner.turn = () => setPresentation(second)
+            owner.refuse = () =>
+                handleMutationErrorsWithForm({ setError, getValues, rootMessage: true })(refusal)
+            const input = h(TextInput<{ name: string }>, { control, name: 'name' })
+            const props = { isOpen: true, onClose: owner.onClose, children: input }
+            if (kind === Dialog) return dialog(presentation as 'dialog' | 'sheet', props)
+            return popover(presentation as 'popover' | 'sheet', props)
+        }
+        render(shell(h(Owner)))
+        expect(isShown('name')).toBe(true)
+        goTo('/gizmos')
+        await vi.waitFor(() => expect(isShown('name')).toBe(false))
+
+        act(() => owner.turn())
+        expect(isShown('name')).toBe(false)
+        expect(modalLayerCount()).toBe(0)
+        goTo('/cogs')
+        expect(isShown('name')).toBe(false)
+
+        act(() => owner.refuse())
+        if (kind === Dialog) expect(notices).toHaveLength(1)
+    })
+
+    /** `null` is a place outside of all pages, as the root layout. */
+    const onPage = (isFocused: boolean | null, children: ReactNode) =>
+        h(IsFocusedContext.Provider, { value: isFocused ?? undefined }, children)
+
+    test.each(ALL)('a %s that a left page opens closes at once, and never shows', name => {
+        const owner = { open: () => {}, onClose: vi.fn() }
+        function Owner() {
+            const [isOpen, setIsOpen] = useState(false)
+            owner.open = () => setIsOpen(true)
+            const close = () => {
+                owner.onClose()
+                setIsOpen(false)
+            }
+            return PANELS[name]({ isOpen, onClose: close, children: body })
+        }
+        const element = h(Owner)
+        const { rerender } = render(shell(onPage(false, element)))
+        const shown: boolean[] = []
+        const observer = new MutationObserver(() => shown.push(isShown('body')))
+        observer.observe(document.body, { childList: true, subtree: true, attributes: true })
+        onTestFinished(() => observer.disconnect())
+
+        act(() => owner.open())
+        expect(owner.onClose).toHaveBeenCalledOnce()
+        rerender(shell(onPage(true, element)))
+        expect(isShown('body')).toBe(false)
+        expect(shown).not.toContain(true)
+
+        act(() => owner.open())
+        expect(isShown('body')).toBe(true)
+    })
+
+    test.each(ALL)('a busy %s that a left page opens stays hidden on the way back', name => {
+        const panel = PANELS[name]({ isOpen: true, onClose: () => {}, children: body })
+        const { rerender } = render(shell(onPage(false, panel)))
+        expect(isShown('body')).toBe(false)
+        rerender(shell(onPage(true, panel)))
+        expect(isShown('body')).toBe(false)
+    })
+
+    test.each(ALL)('a %s outside of all pages opens', name => {
+        const panel = PANELS[name]({ isOpen: true, onClose: () => {}, children: body })
+        render(shell(onPage(null, panel)))
+        expect(isShown('body')).toBe(true)
+    })
+
+    test.each(ALL)('a %s that its route owns opens on a page below another one', name => {
+        const props = { isOpen: true, onClose: () => {}, closesOnNavigate: false, children: body }
+        render(shell(onPage(false, PANELS[name](props))))
+        expect(isShown('body')).toBe(true)
+    })
+
+    test.each(
+        WITH_FORMS
+    )('a dialog with `closesOnNavigate` false in a %s hides with it, and is not asked', async name => {
+        const onClose = vi.fn()
+        const inner = h(
+            Dialog,
+            { isOpen: true, onClose, closesOnNavigate: false, title: 'Inner' },
+            h(Text, { testID: 'inner' }, 'inner')
+        )
+        render(shell(PANELS[name]({ isOpen: true, onClose: () => {}, children: inner })))
+        expect(isShown('inner')).toBe(true)
+        goTo('/gizmos')
+        await vi.waitFor(() => expect(isShown('inner')).toBe(false))
+        expect(onClose).not.toHaveBeenCalled()
+    })
+
+    test.each(ALL)('a %s whose refusal renders its owner each time does not hang', name => {
+        // React says it too, in a development build
+        const printed = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const logged = vi.spyOn(log, 'error').mockImplementation(() => {})
+        onTestFinished(() => {
+            printed.mockRestore()
+            logged.mockRestore()
+        })
+        const asked = { count: 0 }
+        function Owner() {
+            const [, setRefusals] = useState(0)
+            const refuse = () => {
+                asked.count += 1
+                // The test itself must end when the panel does not stop
+                if (asked.count < 1000) setRefusals(asked.count)
+            }
+            return PANELS[name]({ isOpen: true, onClose: refuse, children: body })
+        }
+        render(shell(h(Owner)))
+        goTo('/gizmos')
+        expect(asked.count).toBeLessThan(1000)
+        expect(logged).toHaveBeenCalledOnce()
+        expect(logged.mock.calls[0]?.[0]).toBe('core.overlay.navigate')
     })
 
     /** The outer panel waits for the answer to the dialog in it, as a form that asks for the password. */
