@@ -8,6 +8,7 @@ import {
     insert,
     remove,
     rows,
+    type SignedInClient,
     testClients,
     update,
 } from '@tinycld/core/server/internal/schema-client'
@@ -17,7 +18,7 @@ import {
     startCoreServer,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 
 /** The entries of a record, in no order: two can have the same millisecond. */
 async function entriesOf(manager: Client, record: string) {
@@ -227,6 +228,7 @@ export default defineSchema({
         fields: { name: text(), title: text(), address: text(), label_name: text(), restock: text(), actor: relation('users') },
         rules: { read: () => and(), create: () => and(), update: () => and() },
     }),
+    visits: collection({ fields: { note: text() }, rules: { create: () => and() } }),
 })
 `
 
@@ -279,6 +281,24 @@ hooks.after('widgets/tools', 'create', async ({ record, db }) => {
         verb: 'restocked', resourceType: 'widgets/parts', resourceId: id, label: 'Bolt', actor, metadata: { from: 'depot' },
     })
 })
+
+const noteCaller = ({ user, record, db }) =>
+    auditEvent(db, {
+        verb: 'seen', resourceType: 'widgets/visits', resourceId: record.id, actor: null,
+        metadata: { caller: user === null ? null : user.id },
+    })
+hooks.after('widgets/visits', 'create', noteCaller)
+// A deleted user keeps the row, so a delete is an update too
+hooks.after('users', 'update', noteCaller)
+rpc.define('widgets.visit', async ({ id }, ctx) => {
+    // Full authority: the test is about the user of such a write
+    await ctx.admin.db.create('widgets/visits', { id })
+})
+routes.post('/visits/:id', async (_request, ctx) => {
+    // Full authority: the test is about the user of such a write
+    await ctx.admin.db.create('widgets/visits', { id: ctx.params.id })
+    return new Response(null, { status: 204 })
+})
 `
 
 // A feature cannot import a file of core before G25 closes. Until then `widgets` gets a copy of the modules.
@@ -297,8 +317,8 @@ describe('the collections of a feature package', () => {
     let app: ScratchApp
     let server: TestServer
     let clients: ReturnType<typeof testClients>
-    let owner: Client
-    let member: Client
+    let owner: SignedInClient
+    let member: SignedInClient
 
     beforeAll(async () => {
         app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER, ...auditModules() })
@@ -468,7 +488,7 @@ describe('the collections of a feature package', () => {
         for (const actor of [null, member.id]) {
             const restock = newId()
             await insert(member, 'widgets/tools', tool({ restock, actor }))
-            await vi.waitFor(async () => expect(await entriesOf(owner, restock)).not.toEqual([]))
+            await server.hooks.settled()
             expect(await entriesOf(owner, restock)).toEqual([
                 expect.objectContaining({
                     actor,
@@ -479,6 +499,45 @@ describe('the collections of a feature package', () => {
                 }),
             ])
         }
+    })
+
+    /** The callers that the `after` hooks saw for the writes of a record. */
+    async function callersOf(record: string) {
+        await server.hooks.settled()
+        const seen = (await entriesOf(owner, record)).filter(({ verb }) => verb === 'seen')
+        return seen.map(({ metadata }) => metadata)
+    }
+
+    test('an after hook gets the user of a write of a client', async () => {
+        const id = newId()
+        await insert(member, 'widgets/visits', { id })
+        expect(await callersOf(id)).toEqual([{ caller: member.id }])
+    })
+
+    test('an after hook gets the user of a function and of a route that write with full authority', async () => {
+        const byFunction = newId()
+        await member.connection.call('widgets.visit', { id: byFunction })
+        expect(await callersOf(byFunction)).toEqual([{ caller: member.id }])
+
+        const byRoute = newId()
+        const answer = await member.fetch(`/api/widgets/visits/${byRoute}`, { method: 'POST' })
+        expect(answer.status).toBe(204)
+        expect(await callersOf(byRoute)).toEqual([{ caller: member.id }])
+    })
+
+    // G82: the hook cannot tell which manager made the change
+    test('an after hook gets no user when a manager changes or deletes a user', async () => {
+        const user = await server.signIn({ role: 'member' })
+        const request = (method: string, body: object) =>
+            owner.fetch(`/api/auth/admin/users/${user.id}`, {
+                method,
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify(body),
+            })
+        expect((await request('PATCH', { role: 'guest' })).status).toBe(200)
+        expect(await callersOf(user.id)).toEqual([{ caller: null }])
+        expect((await request('DELETE', {})).status).toBe(204)
+        expect(await callersOf(user.id)).toEqual([{ caller: null }, { caller: null }])
     })
 
     test('a record that a hook makes for a user gives an entry of that user', async () => {
