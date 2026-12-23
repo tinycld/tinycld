@@ -1,0 +1,5 @@
+# Lane 1g: settings and help. The rules are in base.txt.
+@tinycld/core/client/lib/help/open-help
+@tinycld/core/client/lib/help/search-store
+@tinycld/core/client/lib/help/types
+@tinycld/core/client/lib/help/use-report-issue

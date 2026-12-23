@@ -18,7 +18,9 @@ export default defineManifest({
     description: 'Accounts, settings, the UI kit and the shared parts of TinyCld',
     peerVersions: { ferrobase: '>=0.0.1 <1' },
     server: 'server/index.ts',
-    client: { slotTypes: sidebarSlots },
+    client: {
+        slotTypes: { ...sidebarSlots, issueAddress: 'client/lib/help/types#IssueAddress' },
+    },
     config: {
         sentryDsn: {
             type: 'string',
