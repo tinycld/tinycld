@@ -874,8 +874,8 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 
 **An `after` hook must be safe to run again.** At the pin it runs one time, and a run of more than 10 s is lost with a line in the log. A later Ferrobase runs it again until it succeeds. So a second run for the same commit must not make a second entry, notification, message or counter step. Do not move the work to a job for this reason. There are two ways:
 
-- **A key:** give `auditEvent` the `key` `${record.id}:${seq}`, with the `seq` of the context. It is the same in each run for a commit, and no client can choose it.
-- **A unique index** on a column with such a key. The insert decides, not a read before it, because two runs can be at the same time. Catch only the error with the code `conflict` and the `field` of that column. Example: `auditEvent` in `packages/core/server/audit/index.ts`.
+- **A key:** give `auditEvent` the `key` `${record.id}:${seq}`, with the `seq` of the context. It is the same in each run for a commit, and no client can choose it. Two events of one hook with the same verb and record need different keys.
+- **A unique index** on a column with such a key. The insert decides, not a read before it, because two runs can be at the same time. Catch only the error with the code `conflict` and the `field` of that column. When the hook also writes other rows, such as a counter, put the insert and those writes in one `db.transaction`, and catch the conflict outside it: a catch inside lets the other writes run again. `auditEvent` protects only its own entry.
 
 **Check stored data in `before`, not in `guard`.** A `guard` runs before the transaction, so another write can change the row after the check. Its `old` is null when the user cannot read the row. It does not run for a write with full authority.
 
