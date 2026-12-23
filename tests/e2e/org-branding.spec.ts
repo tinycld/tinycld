@@ -10,6 +10,10 @@ import {
     openSettingsItem,
     openUserMenu,
     PHONE,
+    signInWith,
+    signOut,
+    TEST_COLLABORATOR_EMAIL,
+    TEST_COLLABORATOR_PASSWORD,
     TEST_USER_EMAIL,
     TEST_USER_PASSWORD,
 } from './helpers'
@@ -288,6 +292,13 @@ async function fileIn(logo: Locator): Promise<string> {
     return src.replace(/^.*(\/api\/files\/\w+)\/thumb.*$/, '$1')
 }
 
+/** The radius of the corners as a part of the width: 0.5 or more is a circle. */
+const roundingOf = (element: Locator) =>
+    element.evaluate((box: HTMLElement) => {
+        const radius = Number.parseFloat(getComputedStyle(box).borderTopLeftRadius)
+        return radius / box.offsetWidth
+    })
+
 for (const [size, viewport] of [
     ['a wide screen', undefined],
     ['a phone', PHONE],
@@ -321,7 +332,10 @@ for (const [size, viewport] of [
             await button(page, 'Close menu').click()
             await expect(page.getByTestId('more-drawer')).toHaveCount(0)
         }
-        await inShell(async logo => expect(await fileIn(logo)).toBe(stored))
+        await inShell(async logo => {
+            expect(await fileIn(logo)).toBe(stored)
+            expect(await roundingOf(logo)).toBeCloseTo(0.32)
+        })
         const context = await browser.newContext()
         const visitor = await context.newPage()
         await visitor.goto(server.url)
@@ -329,6 +343,7 @@ for (const [size, viewport] of [
 
         await button(page, 'Reposition').click()
         await expect(pictureInFrame(page)).toBeVisible()
+        expect(await roundingOf(page.getByTestId('avatar-cropper-viewport'))).toBeCloseTo(0.32)
         await zoom(page).fill('3')
         await saveCrop(page).click()
         await expect(cropper(page)).toHaveCount(0)
@@ -340,6 +355,13 @@ for (const [size, viewport] of [
         expect(uploads).toHaveLength(1)
         expect(writes).toHaveLength(2)
         expect(writes[1]).not.toContain('"logo"')
+        await visitor.reload()
+        const pictureOf = (logo: Locator) => logo.getByTestId('org-logo-image')
+        await expect(pictureOf(signInLogo(visitor))).toHaveCSS('width', `${3 * 44}px`)
+        await signInWith(visitor, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD)
+        await expect(pictureOf(railLogo(visitor))).toHaveCSS('width', `${3 * 32}px`)
+        expect(await fileIn(railLogo(visitor))).toBe(stored)
+        await signOut(visitor)
 
         await button(page, 'Remove').click()
         await expect(preview(page)).toHaveText('TO')
@@ -441,6 +463,77 @@ test('after a refused save the old logo stays, and "Try again" uploads nothing',
     await expect(button(page, 'Try again')).toHaveCount(0)
     await expect(uploadLogo(page)).toBeFocused()
     expect(uploads).toHaveLength(2)
+})
+
+test('when the server deleted the file before the save, "Try again" uploads it again', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const { uploads } = watchLogo(page)
+    const writes = await holdWrites(page)
+    await openAsAdmin(page, server)
+    writes.start()
+    await chooseLogo(page, await squareOf(page, '#ff0000'))
+    await writes.refuse('invalid_row')
+    await expect(toast(page)).toContainText('The server did not take this logo.')
+    await expect(preview(page)).toHaveText('TO')
+    expect(uploads).toHaveLength(1)
+
+    writes.stop()
+    await button(page, 'Try again').click()
+    await expectColors(preview(page), RED)
+    await expect(button(page, 'Try again')).toHaveCount(0)
+    expect(uploads).toHaveLength(2)
+})
+
+/** `surface-secondary`, which is also behind the picture in the frame. */
+const SURFACES = [
+    ['light', Array(5).fill([248, 250, 252])],
+    ['dark', Array(5).fill([18, 24, 40])],
+] as const
+
+test('the neutral surface of the frame is behind a transparent logo', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    await openAsAdmin(page, server)
+    const colorOf = (logo: Locator) =>
+        logo.evaluate(element => getComputedStyle(element).backgroundColor)
+    const colorOfInitials = await colorOf(preview(page))
+    const clear = await drawPicture(page, { width: 40, height: 40, fill: 'nothing' })
+    await chooseLogo(page, clear)
+    await fileIn(preview(page))
+    const expectSurface = async (logo: Locator) => {
+        await fileIn(logo)
+        for (const [colorScheme, surface] of SURFACES) {
+            await page.emulateMedia({ colorScheme })
+            await expectColors(logo, surface)
+        }
+    }
+    await expectSurface(preview(page))
+    await expectSurface(railLogo(page))
+    await button(page, 'Reposition').click()
+    await expect(pictureInFrame(page)).toBeVisible()
+    for (const [colorScheme, surface] of SURFACES) {
+        await page.emulateMedia({ colorScheme })
+        await expectColors(page.getByTestId('avatar-cropper-viewport'), surface)
+    }
+    await button(page, 'Cancel').click()
+    await page.setViewportSize(PHONE)
+    await openUserMenu(page)
+    await expectSurface(drawerLogo(page))
+    await button(page, 'Close menu').click()
+    await button(page, 'Remove').click()
+    await expect(preview(page)).toHaveText('TO')
+    await page.emulateMedia({ colorScheme: 'light' })
+    await expect.poll(() => colorOf(preview(page))).toBe(colorOfInitials)
+
+    await chooseLogo(page, clear)
+    await fileIn(preview(page))
+    await signOut(page)
+    await expectSurface(signInLogo(page))
 })
 
 test('after a refused upload, "Try again" sends the logo again', async ({

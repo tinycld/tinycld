@@ -283,7 +283,7 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 **The logo did not run on native.** The e2e spec `tests/e2e/org-branding.spec.ts` covers the web at both sizes. The dialog is the one of "The avatar", so its gestures ran there on iOS. By hand on iOS and Android, as an owner or an admin, in light and dark:
 
 1. Open **Settings**, **Branding**, and touch **Upload logo**. Does the sheet offer the photo library and the documents, and no camera? Cancel each of the two. Nothing changes.
-2. Choose a PNG with transparent parts from the documents. The dialog "Frame your logo" opens, and its frame has round corners and is no circle. Zoom and drag, then **Save**. Does the same part show in the section and in the More drawer? On a tablet, also in the bar at the left.
+2. Choose a PNG with transparent parts from the documents. The dialog "Frame your logo" opens, and its frame has round corners and is no circle. Zoom and drag, then **Save**. Does the same part show in the section and in the More drawer, with the neutral surface of the frame behind it and not the color of the initials? On a tablet, also in the bar at the left.
 3. Sign out. The sign-in page shows the logo with the same part.
 4. **Reposition** opens the full picture with its frame. Turn the phone with the dialog open: the frame stays. Save.
 5. **Upload logo** with a JPEG from the photo library. The new logo takes the place of the old one in the section and in the drawer, with no new start of the app.

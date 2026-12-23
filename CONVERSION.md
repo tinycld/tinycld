@@ -769,7 +769,7 @@ return author ? <Avatar user={author} size={24} /> : null
 | A person with no account | `user={{ name, email }}` |
 | `color` for a person who only looks at a page | The same. It is only for a color that is not of the user |
 | `OrgLogo` for the organization | The same, from `@tinycld/core/client/components/OrgLogo`, with `org={useOrgInfo().org}`. It is a `squircle` now, as the frame in the settings, and no circle |
-| `avatar={{ fileUrl, crop }}` for another logo, or for a file that is not saved yet | `AvatarCircle` of the same file, with `picture={{ url, crop }}` |
+| `avatar={{ fileUrl, crop }}` for another logo, or for a file that is not saved yet | `AvatarCircle` of the same file, with `picture={{ url, crop }}`. For a logo, add `ground="neutral"`: a neutral surface is then behind a transparent picture, and the color stays behind the initials |
 | An item of `AvatarStack`: `{ key, name, color, colorKey }` | `{ key, user: { id, name }, color }` |
 | `avatarColor(key)`, a hex color | The name of a color, from `AVATAR_COLORS`. The class is `bg-avatar-<name>` |
 | `softAvatarColors(key)` | `palette="soft"`, or the classes `bg-avatar-<name>-soft` and `text-avatar-<name>-soft-foreground` |

@@ -24,6 +24,7 @@ export function OrgLogo({ org, size = 36, fallback = null }: OrgLogoProps) {
             picture={picture}
             size={size}
             shape="squircle"
+            ground="neutral"
             testID="org-logo"
         />
     )

@@ -35,6 +35,7 @@ export function OrgLogoSection(props: LogoEditorProps) {
                 <AvatarCircle
                     user={{ name: branding?.name || 'Organization' }}
                     picture={picture}
+                    ground="neutral"
                     size={96}
                     shape="squircle"
                     testID="avatar-preview"

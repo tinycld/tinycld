@@ -2,6 +2,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { appShell, login, openUserMenu, PHONE, TEST_USER_NAME } from './helpers'
+import { colorsOf, expectColors } from './pictures'
 
 test.use({ seedEnv: 'test-branding' })
 
@@ -45,6 +46,14 @@ test('a logo that does not load gives the initials of the name', async ({ page }
     await expect(signInLogo(page)).toHaveText('TO')
     await login(page)
     await expect(railLogo(page)).toHaveText('TO')
+
+    // The initials have their color, and not the surface of a logo
+    const failed = await colorsOf(railLogo(page))
+    await answerWith(page, { name: NAME, logoUrl: null, logoCrop: null })
+    await page.reload()
+    await expect(railLogo(page)).toHaveText('TO')
+    await expect(railLogo(page).getByTestId('org-logo-image')).toHaveCount(0)
+    await expectColors(railLogo(page), failed)
 })
 
 /** The answer of a server whose organization has other values. */
