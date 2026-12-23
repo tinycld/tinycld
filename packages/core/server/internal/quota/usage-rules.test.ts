@@ -10,6 +10,7 @@ import {
     remove,
     rows,
     type SignedInClient,
+    taken,
     testClients,
     update,
 } from '@tinycld/core/server/internal/schema-client'
@@ -133,7 +134,7 @@ describe('the counters of storage', () => {
 
     test('has only one total for each package, also with a null user', async () => {
         const answer = await addCounter(counter(null, 1))
-        expect(answer.ok).toBe(false)
+        expect(await answer.json()).toMatchObject({ error: taken })
         expect(await usageRows(owner)).toHaveLength(3)
     })
 

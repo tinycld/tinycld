@@ -225,6 +225,7 @@ describe('the limits that the server reads', () => {
     })
 
     test('are an error, and not "no limit", with a stored value that is no limit', async () => {
+        await saveLimit(owner, ABOVE_32_BITS)
         for (const json of ['-1', '"5"', '1.5', 'null']) {
             storeLimit(json)
             expect((await answer()).status, json).toBe(500)
