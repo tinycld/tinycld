@@ -1,5 +1,5 @@
-import { selectedA11y } from '@tinycld/core/lib/a11y-state'
-import type { FormPage } from '@tinycld/core/lib/forms/definition'
+import { selectedA11y } from '@tinycld/core/client/lib/a11y-state'
+import type { FormPage } from '@tinycld/core/shared/lib/forms/definition'
 import { Text, View } from 'react-native'
 
 export interface WizardStepsProps {

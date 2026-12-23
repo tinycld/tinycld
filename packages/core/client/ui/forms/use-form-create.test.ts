@@ -1,37 +1,20 @@
 // @vitest-environment happy-dom
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import { asFormHost, gizmos } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
+import { widgetHost } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
+import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
+import { defaultDefinitionFor, hostDefSchema } from '@tinycld/core/shared/lib/forms/host'
+import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
+import type { HostSchemas } from '@tinycld/core/shared/lib/forms/values'
+import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { widgetHost } from '../../../lib/forms/__tests__/fixtures'
-import { definitionSchema } from '../../../lib/forms/definition'
-import { defaultDefinitionFor, hostDefSchema } from '../../../lib/forms/host'
-import type { HostSchemas } from '../../../lib/forms/values'
-import { useFormCreate } from '../use-form-create'
+import type { FormChoices } from './form-choices'
+import { useCreateFromChoices } from './use-form-create'
 
-const host = {
-    ...widgetHost,
-    pkgSlug: 'gizmos',
-    pkgName: 'Gizmos',
-    ui: async () => ({ components: {} }),
-}
-const plain = {
-    id: 'f1',
-    host: host.key,
-    name: 'Widget',
-    slug: 'widget',
-    is_default: true,
-    archived: false,
-    order: 0,
-    definition: defaultDefinitionFor(widgetHost),
-}
+const plain = { id: 'f1', definition: defaultDefinitionFor(widgetHost) }
 const bug = {
     id: 'f2',
-    host: host.key,
-    name: 'Bug',
-    slug: 'bug',
-    is_default: false,
-    archived: false,
-    order: 1,
     definition: definitionSchema.parse({
         ...defaultDefinitionFor(widgetHost),
         fields: [
@@ -48,16 +31,27 @@ const bug = {
     }),
 }
 
-const loaded = { forms: [plain, bug], defaultForm: plain, isReady: true }
-const formsOfHost = vi.hoisted(() => vi.fn())
-vi.mock('../../../lib/forms/use-forms-of-host', () => ({ useFormsOfHost: formsOfHost }))
+const loaded: FormChoices = { forms: [plain, bug], defaultForm: plain, isReady: true }
+const loading: FormChoices = { forms: [], defaultForm: undefined, isReady: false }
 
 const ctx = { today: '2026-01-10', userId: 'me' }
 
+function renderCreate(
+    formId: string | undefined,
+    initial?: FormValues,
+    host: FormHost = gizmos,
+    choices: FormChoices = loaded,
+    schemas?: HostSchemas
+) {
+    return renderHook(
+        (now: FormChoices) => useCreateFromChoices(now, host, formId, ctx, initial, schemas),
+        { initialProps: choices }
+    )
+}
+
 describe('useFormCreate', () => {
-    beforeEach(() => formsOfHost.mockReturnValue(loaded))
     it('seeds defaults for the chosen form and splits on submit', async () => {
-        const { result } = renderHook(() => useFormCreate(host, 'f2', ctx))
+        const { result } = renderCreate('f2')
         expect(result.current.form.getValues('severity')).toBe('low')
         expect(result.current.form.getValues('due')).toBe('2026-01-31')
         act(() => result.current.form.setValue('name', 'W'))
@@ -70,13 +64,13 @@ describe('useFormCreate', () => {
         })
     })
     it('returns null and sets errors when required fields are empty', async () => {
-        const { result } = renderHook(() => useFormCreate(host, 'f2', ctx))
+        const { result } = renderCreate('f2')
         const split = await result.current.submit()
         expect(split).toBeNull()
         expect(result.current.form.getFieldState('name').error).toBeTruthy()
     })
     it('switchForm keeps shared keys and re-applies defaults for the rest', () => {
-        const { result } = renderHook(() => useFormCreate(host, 'f1', ctx))
+        const { result } = renderCreate('f1')
         act(() => result.current.form.setValue('name', 'Keep me'))
         act(() => result.current.switchForm('f2'))
         expect(result.current.formId).toBe('f2')
@@ -84,17 +78,13 @@ describe('useFormCreate', () => {
         expect(result.current.form.getValues('severity')).toBe('low')
     })
     it('seeds defaults when the forms resolve after first render', () => {
-        formsOfHost.mockReturnValue({ forms: [], defaultForm: undefined, isReady: false })
-        const { result, rerender } = renderHook(() => useFormCreate(host, 'f2', ctx))
+        const { result, rerender } = renderCreate('f2', undefined, gizmos, loading)
         expect(result.current.form.getValues('severity')).toBeUndefined()
-        formsOfHost.mockReturnValue(loaded)
-        rerender()
+        rerender(loaded)
         expect(result.current.form.getValues('severity')).toBe('low')
     })
     it('lays initial values over the defaults, once, and keeps them across a form switch', async () => {
-        const { result } = renderHook(() =>
-            useFormCreate(host, undefined, ctx, { name: 'Typed first' })
-        )
+        const { result } = renderCreate(undefined, { name: 'Typed first' })
         await waitFor(() => expect(result.current.isReady).toBe(true))
         expect(result.current.form.getValues('name')).toBe('Typed first')
         act(() => result.current.switchForm(bug.id))
@@ -105,7 +95,7 @@ describe('useFormCreate', () => {
 const gadgetHostDef = hostDefSchema.parse({
     key: 'gizmos:gadget',
     label: 'Gadget',
-    collection: 'gizmos_gadgets',
+    collection: 'gizmos/gadgets',
     formColumn: 'form',
     fieldsColumn: 'fields',
     columns: ['title', 'amount', 'label'],
@@ -121,32 +111,14 @@ const gadgetHostDef = hostDefSchema.parse({
         { key: 'label', label: 'Label', kind: 'text', storage: 'column', component: 'AmountField' },
     ],
 })
-const gadget = {
-    ...gadgetHostDef,
-    pkgSlug: 'gizmos',
-    pkgName: 'Gizmos',
-    ui: async () => ({ components: {} }),
-}
-const gadgetForm = {
-    id: 'g-form',
-    host: gadget.key,
-    name: 'Gadget',
-    slug: 'gadget',
-    is_default: true,
-    archived: false,
-    order: 0,
-    definition: defaultDefinitionFor(gadgetHostDef),
-}
+const gadget = asFormHost(gadgetHostDef)
+const gadgetForm = { id: 'g-form', definition: defaultDefinitionFor(gadgetHostDef) }
+const gadgetChoices: FormChoices = { forms: [gadgetForm], defaultForm: gadgetForm, isReady: true }
 const schemas: HostSchemas = { AmountField: z.number().min(0, 'Use 0 or more') }
 
 describe('useFormCreate, host component schemas', () => {
-    beforeEach(() =>
-        formsOfHost.mockReturnValue({ forms: [gadgetForm], defaultForm: gadgetForm, isReady: true })
-    )
     async function submitWith(amount: number) {
-        const { result } = renderHook(() =>
-            useFormCreate(gadget, undefined, ctx, { amount }, schemas)
-        )
+        const { result } = renderCreate(undefined, { amount }, gadget, gadgetChoices, schemas)
         await waitFor(() => expect(result.current.isReady).toBe(true))
         act(() => result.current.form.setValue('title', 'T'))
         let split: Awaited<ReturnType<typeof result.current.submit>> | undefined

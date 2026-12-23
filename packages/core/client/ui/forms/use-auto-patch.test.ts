@@ -1,26 +1,22 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from '@testing-library/react'
-import { log } from '@tinycld/core/lib/logger'
+import { gizmos } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
+import { widgetHost } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
+import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
+import { defaultDefinitionFor } from '@tinycld/core/shared/lib/forms/host'
+import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
+import type { SplitValues } from '@tinycld/core/shared/lib/forms/values'
 import { useForm } from 'react-hook-form'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { widgetHost } from '../../../lib/forms/__tests__/fixtures'
-import { definitionSchema } from '../../../lib/forms/definition'
-import { defaultDefinitionFor } from '../../../lib/forms/host'
-import type { FormValues } from '../../../lib/forms/logic'
-import type { SplitValues } from '../../../lib/forms/values'
-import { useAutoPatch } from '../use-auto-patch'
-import type { PatchResult } from '../use-form-edit'
-import { useFormEdit } from '../use-form-edit'
+import { useAutoPatch } from './use-auto-patch'
+import type { PatchResult } from './use-form-edit'
+import { useEditFromChoices } from './use-form-edit'
 
-vi.mock('@tinycld/core/lib/logger', () => ({
-    log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
-}))
-
-beforeEach(() => {
-    vi.useFakeTimers()
-    vi.mocked(log.error).mockClear()
+beforeEach(() => vi.useFakeTimers())
+afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
 })
-afterEach(() => vi.useRealTimers())
 
 function setUp(patchResult: PatchResult | null) {
     const save = vi.fn(async () => {})
@@ -121,6 +117,7 @@ describe('useAutoPatch', () => {
 
     it('logs a failed save once and leaves the form dirty', async () => {
         const failure = new Error('write refused')
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
         const save = vi.fn(async () => {
             throw failure
         })
@@ -144,8 +141,7 @@ describe('useAutoPatch', () => {
         await act(async () => {
             await vi.advanceTimersByTimeAsync(300)
         })
-        expect(log.error).toHaveBeenCalledTimes(1)
-        expect(log.error).toHaveBeenCalledWith('forms.auto-patch', failure)
+        expect(logged.mock.calls).toEqual([['[forms.auto-patch]', failure]])
         expect(markSaved).not.toHaveBeenCalled()
         expect(hook.result.current.getFieldState('name').isDirty).toBe(true)
     })
@@ -164,12 +160,6 @@ describe('useAutoPatch', () => {
 
 const gizmoForm = {
     id: 'f2',
-    host: widgetHost.key,
-    name: 'Bug',
-    slug: 'bug',
-    is_default: true,
-    archived: false,
-    order: 0,
     definition: definitionSchema.parse({
         ...defaultDefinitionFor(widgetHost),
         fields: [
@@ -178,17 +168,9 @@ const gizmoForm = {
         ],
     }),
 }
-vi.mock('../../../lib/forms/use-forms-of-host', () => ({
-    useFormsOfHost: () => ({ forms: [gizmoForm], defaultForm: gizmoForm, isReady: true }),
-}))
+const choices = { forms: [gizmoForm], defaultForm: gizmoForm, isReady: true }
 
-describe('useAutoPatch with the real useFormEdit', () => {
-    const host = {
-        ...widgetHost,
-        pkgSlug: 'gizmos',
-        pkgName: 'Gizmos',
-        ui: async () => ({ components: {} }),
-    }
+describe('useAutoPatch with the real edit hook', () => {
     const record = {
         id: 'w1',
         name: 'N',
@@ -209,7 +191,7 @@ describe('useAutoPatch with the real useFormEdit', () => {
                 })
         )
         const hook = renderHook(() => {
-            const edit = useFormEdit(host, record, ctx)
+            const edit = useEditFromChoices(choices, gizmos, record, ctx)
             useAutoPatch(edit, save, 300)
             return edit.form
         })

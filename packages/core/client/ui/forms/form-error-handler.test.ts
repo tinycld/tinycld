@@ -1,29 +1,36 @@
-import { useToastStore } from '@tinycld/core/lib/stores/toast-store'
+import { FerrobaseError } from '@ferrobase/client'
+import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import { noteBatchError } from '@tinycld/core/client/lib/errors'
+import { widgetHost } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { widgetHost } from '../../../lib/forms/__tests__/fixtures'
-import { formErrorHandler, mapHostErrors } from '../form-error-handler'
+import { formErrorHandler, mapHostErrors } from './form-error-handler'
 
-vi.mock('@tinycld/core/lib/pocketbase', () => ({
-    notificationsCollection: {
-        insert: vi.fn(() => ({ when: () => Promise.resolve() })),
-    },
-}))
-vi.mock('@tinycld/core/lib/notifications', () => ({
-    showOsNotification: vi.fn(() => Promise.resolve()),
-}))
+let notices: ErrorNotice[] = []
+let stopNotices = () => {}
 
-// The shape the PocketBase SDK rejects with: ClientResponseError.response is
-// the parsed body, whose `data` maps each failing field to { code, message }.
-function clientResponseError(data: Record<string, { code: string; message: string }>) {
-    return {
-        status: 400,
-        message: 'Failed to update record.',
-        response: { code: 400, message: 'Failed to update record.', data },
-    }
-}
+beforeEach(() => {
+    notices = []
+    stopNotices = onErrorNotice(notice => notices.push(notice))
+    // A failure that no field takes is also a line in the log
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => {
+    stopNotices()
+    vi.restoreAllMocks()
+})
+
+/** A refusal of a hook of the server: the reason is its code, and the field is the column or `fields.<key>`. */
+const refusal = (reason: string, message: string, field: string) =>
+    new FerrobaseError('rejected', message, undefined, { reason, field })
 
 function fakeForm(values: Record<string, unknown>) {
     return { setError: vi.fn(), getValues: () => values }
+}
+
+function handle(values: Record<string, unknown>, error: unknown) {
+    const form = fakeForm(values)
+    formErrorHandler(widgetHost, form)(error)
+    return form.setError
 }
 
 describe('mapHostErrors', () => {
@@ -42,58 +49,54 @@ describe('mapHostErrors', () => {
 })
 
 describe('formErrorHandler', () => {
-    beforeEach(() => useToastStore.setState({ toasts: [] }))
-    afterEach(() => useToastStore.setState({ toasts: [] }))
-
     it('puts a custom field error on the field', () => {
-        const form = fakeForm({ name: 'n', steps: '' })
-        formErrorHandler(
-            widgetHost,
-            form
-        )(
-            clientResponseError({
-                'fields.steps': { code: 'validation_required', message: 'Steps is required' },
-            })
-        )
-        expect(form.setError).toHaveBeenCalledWith(
-            'steps',
-            expect.objectContaining({ message: 'Steps is required' })
-        )
-        expect(useToastStore.getState().toasts).toHaveLength(0)
+        const error = refusal('invalid_record', 'Name is required', 'fields.name')
+        const setError = handle({ name: '' }, error)
+        expect(setError).toHaveBeenCalledWith('name', {
+            type: 'server',
+            message: 'Name is required',
+        })
+        expect(notices).toHaveLength(0)
     })
 
-    it('puts an error about the record form on the form root', () => {
-        const form = fakeForm({ name: 'n' })
-        formErrorHandler(
-            widgetHost,
-            form
-        )(
-            clientResponseError({
-                form: { code: 'validation_unknown_form', message: 'Wrong form' },
-            })
+    it('puts a built-in column error and a person error on their fields', () => {
+        const column = handle({ name: '' }, refusal('invalid_record', 'Name is too long', 'name'))
+        expect(column).toHaveBeenCalledWith('name', expect.anything())
+        const person = handle(
+            { owner_two: '' },
+            refusal('unknown_user', 'Two names a person who is not a user.', 'fields.owner_two')
         )
-        expect(form.setError).toHaveBeenCalledWith(
-            'root',
-            expect.objectContaining({ message: 'Wrong form' })
-        )
-        expect(useToastStore.getState().toasts).toHaveLength(0)
+        expect(person).toHaveBeenCalledWith('owner_two', expect.anything())
     })
 
-    it('falls back to a toast for a key the form does not have', () => {
-        const form = fakeForm({ name: 'n' })
-        formErrorHandler(
-            widgetHost,
-            form
-        )(clientResponseError({ 'fields.ghost': { code: 'x', message: 'Unknown field ghost' } }))
-        expect(form.setError).not.toHaveBeenCalled()
-        const toasts = useToastStore.getState().toasts
-        expect(toasts).toHaveLength(1)
-        expect(toasts[0].body).toContain('Failed to update record.')
+    it.each(['unknown_form', 'unreadable_form'])('puts %s on the form root', reason => {
+        const setError = handle({ name: 'n' }, refusal(reason, 'Wrong form', 'form'))
+        expect(setError).toHaveBeenCalledWith('root', { type: 'server', message: 'Wrong form' })
+        expect(notices).toHaveLength(0)
     })
 
-    it('falls back to a toast for an error that is not a validation error', () => {
-        const form = fakeForm({ name: 'n' })
-        formErrorHandler(widgetHost, form)(new Error('Network unreachable'))
-        expect(useToastStore.getState().toasts[0].body).toContain('Network unreachable')
+    it('gives a message for a key the form does not have', () => {
+        const error = refusal('invalid_record', 'Unknown field ghost', 'fields.ghost')
+        expect(handle({ name: 'n' }, error)).not.toHaveBeenCalled()
+        expect(notices.map(notice => notice.body)).toEqual(['Unknown field ghost'])
+    })
+
+    it('gives a message for an error that names no field', () => {
+        const setError = handle({ name: 'n' }, new FerrobaseError('offline', 'no socket'))
+        expect(setError).not.toHaveBeenCalled()
+        expect(notices).toHaveLength(1)
+    })
+
+    it('does not put the error of a row of another collection on a field of the form', () => {
+        const error = refusal('invalid_record', 'The file needs a name', 'name')
+        noteBatchError(error, new Set(['gizmos/files']))
+        expect(handle({ name: 'n' }, error)).not.toHaveBeenCalled()
+        expect(notices.map(notice => notice.body)).toEqual(['The file needs a name'])
+    })
+
+    it('puts the error of an atomic write on the field when only the collection of the host has it', () => {
+        const error = refusal('invalid_record', 'Name is required', 'name')
+        noteBatchError(error, new Set([widgetHost.collection]))
+        expect(handle({ name: '' }, error)).toHaveBeenCalledWith('name', expect.anything())
     })
 })

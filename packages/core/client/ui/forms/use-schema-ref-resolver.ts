@@ -1,5 +1,5 @@
-import type { FormValues } from '@tinycld/core/lib/forms/logic'
-import { zodResolver } from '@tinycld/core/ui/form'
+import { zodResolver } from '@tinycld/core/client/ui/form'
+import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import { useRef } from 'react'
 import type { Resolver } from 'react-hook-form'
 import type { ZodType } from 'zod'

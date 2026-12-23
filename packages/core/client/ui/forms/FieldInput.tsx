@@ -1,16 +1,12 @@
-import { choiceA11y } from '@tinycld/core/lib/a11y-state'
-import type { FormField, SelectOption } from '@tinycld/core/lib/forms/definition'
-import { resolveFragment } from '@tinycld/core/lib/forms/host'
+import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
 import type {
     BuiltinFieldProps,
     CollabDoc,
     FieldMode,
     FormHostUi,
-} from '@tinycld/core/lib/forms/host-ui'
-import type { FormValues } from '@tinycld/core/lib/forms/logic'
-import { type ChecklistItem, resolveKind, tableColumnsOf } from '@tinycld/core/lib/forms/values'
-import type { FormHost } from '@tinycld/core/lib/packages/derive-form-hosts'
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
+} from '@tinycld/core/client/lib/forms/host-ui'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import {
     type Control,
     Controller,
@@ -20,19 +16,24 @@ import {
     TextAreaInput,
     TextInput,
     Toggle,
-} from '@tinycld/core/ui/form'
+} from '@tinycld/core/client/ui/form'
+import type { CustomKind, FormField, SelectOption } from '@tinycld/core/shared/lib/forms/definition'
+import { resolveFragment } from '@tinycld/core/shared/lib/forms/host'
+import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
+import {
+    type ChecklistItem,
+    resolveKind,
+    tableColumnsOf,
+} from '@tinycld/core/shared/lib/forms/values'
 import { CheckSquare, Square } from 'lucide-react-native'
 import type { ComponentType, ReactElement } from 'react'
 import type { UseFormGetValues } from 'react-hook-form'
 import { Pressable, Text, View } from 'react-native'
+import { type FieldKindProps, fieldKinds } from './field-kinds'
 import { ChecklistField } from './fields/ChecklistField'
 import { DateField } from './fields/DateField'
-import { FileField } from './fields/FileField'
 import { formatComputed } from './fields/format-computed'
-import { PendingFileField } from './fields/PendingFileField'
-import { RichTextField } from './fields/RichTextField'
 import { TableField } from './fields/TableField'
-import { UserField } from './fields/UserField'
 
 export interface FieldInputProps {
     host: FormHost
@@ -56,15 +57,8 @@ export interface FieldInputProps {
     pendingFiles?: boolean
 }
 
-type Resolved = ReturnType<typeof resolveKind>
-
-interface KindProps extends FieldInputProps {
-    resolved: Resolved
-    disabled: boolean
-    testID: string
-    /** The field's label, read by assistive technology as the input's name. */
-    label: string
-}
+type KindProps = FieldKindProps
+type Resolved = KindProps['resolved']
 
 function Uncontrolled<T>({
     name,
@@ -364,29 +358,6 @@ function DateKind({ field, control, resolved, disabled, testID, label }: KindPro
     )
 }
 
-function UserKind({ field, control, resolved, disabled, testID, label }: KindProps) {
-    const multiple =
-        (resolved.custom?.kind === 'user' && resolved.custom.multiple) ||
-        resolved.builtin?.multiple ||
-        false
-    return (
-        <Uncontrolled<string | string[] | null>
-            name={field.key}
-            control={control}
-            render={(v, set) => (
-                <UserField
-                    value={v}
-                    onChange={set}
-                    multiple={multiple}
-                    disabled={disabled}
-                    testID={testID}
-                    accessibilityLabel={label}
-                />
-            )}
-        />
-    )
-}
-
 function ChecklistKind({ field, control, disabled, testID, label }: KindProps) {
     return (
         <Uncontrolled<ChecklistItem[] | null>
@@ -396,59 +367,6 @@ function ChecklistKind({ field, control, disabled, testID, label }: KindProps) {
                 <ChecklistField
                     value={v}
                     onChange={set}
-                    disabled={disabled}
-                    testID={testID}
-                    accessibilityLabel={label}
-                />
-            )}
-        />
-    )
-}
-
-function FileKind({
-    host,
-    field,
-    control,
-    resolved,
-    recordId,
-    pendingFiles,
-    disabled,
-    testID,
-    label,
-}: KindProps) {
-    const file = resolved.custom?.kind === 'file' ? resolved.custom : undefined
-    if (!recordId && pendingFiles)
-        return (
-            <Uncontrolled<string | string[] | null>
-                name={field.key}
-                control={control}
-                render={(v, set) => (
-                    <PendingFileField
-                        value={v}
-                        onChange={set}
-                        multiple={file?.multiple ?? false}
-                        accept={file?.accept ?? []}
-                        disabled={disabled}
-                        testID={testID}
-                        accessibilityLabel={label}
-                    />
-                )}
-            />
-        )
-    if (!recordId) return <Text className="text-muted-foreground">Add files after creating.</Text>
-    return (
-        <Uncontrolled<string[] | null>
-            name={field.key}
-            control={control}
-            render={(v, set) => (
-                <FileField
-                    host={host}
-                    fieldKey={field.key}
-                    recordId={recordId}
-                    value={v}
-                    onChange={set}
-                    multiple={file?.multiple ?? false}
-                    accept={file?.accept ?? []}
                     disabled={disabled}
                     testID={testID}
                     accessibilityLabel={label}
@@ -473,40 +391,6 @@ function fragmentFor(
     const template = host.collaborative?.fragment
     if (!isCollaborative(resolved) || !recordId || !template) return undefined
     return resolveFragment(template, recordId, key, resolved.kind === 'markdown' ? 'md' : 'html')
-}
-
-function RichTextKind({
-    host,
-    field,
-    control,
-    resolved,
-    recordId,
-    collab,
-    disabled,
-    testID,
-    label,
-}: KindProps) {
-    const isMarkdown = resolved.kind === 'markdown'
-    const fragment = fragmentFor(host, resolved, field.key, recordId)
-    return (
-        <Uncontrolled<string | null>
-            name={field.key}
-            control={control}
-            render={(v, set) => (
-                <RichTextField
-                    fieldKey={field.key}
-                    value={v}
-                    onChange={set}
-                    format={isMarkdown ? 'markdown' : 'html'}
-                    collab={fragment ? collab : undefined}
-                    fragment={fragment}
-                    disabled={disabled}
-                    testID={testID}
-                    accessibilityLabel={label}
-                />
-            )}
-        />
-    )
 }
 
 /** Mounts a host component for a built-in with the props every host component receives. */
@@ -584,7 +468,7 @@ function hasHostComponent(resolved: Resolved, ui: FormHostUi | null): boolean {
 function DesignPlaceholder({ host }: { host: FormHost }) {
     return (
         <View className="rounded-md border border-dashed border-border px-3 py-2">
-            <Text className="text-muted-foreground text-sm">Shown by {host.pkgName}</Text>
+            <Text className="text-muted-foreground text-sm">Shown by {host.packageName}</Text>
         </View>
     )
 }
@@ -688,6 +572,21 @@ function TableKind(props: KindProps) {
     )
 }
 
+/** The input of a kind that `fieldKinds` gives. */
+function RegisteredKind({ kind, ...props }: KindProps & { kind: CustomKind }) {
+    const Component = fieldKinds[kind]
+    if (Component) return <Component {...props} />
+    return (
+        <Text
+            testID={props.testID}
+            accessibilityLabel={props.label}
+            className="py-2 text-muted-foreground"
+        >
+            This field is not available yet.
+        </Text>
+    )
+}
+
 function KindInput(props: KindProps) {
     const { field, control, resolved, disabled, testID, label } = props
     switch (resolved.kind) {
@@ -733,15 +632,13 @@ function KindInput(props: KindProps) {
             return <SelectKind {...props} />
         case 'date':
             return <DateKind {...props} />
-        case 'user':
-            return <UserKind {...props} />
         case 'checklist':
             return <ChecklistKind {...props} />
+        case 'user':
         case 'file':
-            return <FileKind {...props} />
         case 'markdown':
         case 'richtext':
-            return <RichTextKind {...props} />
+            return <RegisteredKind {...props} kind={resolved.kind} />
         case 'table':
             return <TableKind {...props} />
         case 'computed':

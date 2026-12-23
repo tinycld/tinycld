@@ -1,17 +1,13 @@
-import type { HostTableColumn } from '@tinycld/core/lib/forms/definition'
-import type { HostInsertShortcuts, HostRowKind } from '@tinycld/core/lib/forms/host'
 import type {
     BuiltinFieldProps,
     FieldMode,
     FormHostUi,
     TableCellContext,
-} from '@tinycld/core/lib/forms/host-ui'
-import type { FormValues } from '@tinycld/core/lib/forms/logic'
-import type { TableRow } from '@tinycld/core/lib/forms/values'
-import { formatHint } from '@tinycld/core/lib/shortcuts/hint'
-import { useScopeOwner } from '@tinycld/core/lib/shortcuts/scopes'
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { Button, ButtonIcon, ButtonText } from '@tinycld/core/ui/button'
+} from '@tinycld/core/client/lib/forms/host-ui'
+import { formatHint } from '@tinycld/core/client/lib/shortcuts'
+import { useScopeOwner } from '@tinycld/core/client/lib/shortcuts/scopes'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import {
     ButtonGroup,
     type Control,
@@ -20,9 +16,13 @@ import {
     TextInput,
     Toggle,
     useController,
-} from '@tinycld/core/ui/form'
-import { Menu } from '@tinycld/core/ui/menu'
-import { ShortcutButton } from '@tinycld/core/ui/shortcut-button'
+} from '@tinycld/core/client/ui/form'
+import { Menu } from '@tinycld/core/client/ui/menu'
+import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
+import type { HostTableColumn } from '@tinycld/core/shared/lib/forms/definition'
+import type { HostInsertShortcuts, HostRowKind } from '@tinycld/core/shared/lib/forms/host'
+import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
+import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
 import { EllipsisVertical, Plus } from 'lucide-react-native'
 import { type ComponentType, type ReactNode, useState } from 'react'
 import type { UseFormGetValues } from 'react-hook-form'

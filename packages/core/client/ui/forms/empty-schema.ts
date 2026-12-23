@@ -1,5 +1,5 @@
-import type { FormDefinition } from '@tinycld/core/lib/forms/definition'
-import type { FormState } from '@tinycld/core/lib/forms/logic'
+import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
+import type { FormState } from '@tinycld/core/shared/lib/forms/logic'
 
 export const EMPTY_DEFINITION: FormDefinition = {
     version: 1,

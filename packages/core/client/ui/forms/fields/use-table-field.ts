@@ -1,19 +1,19 @@
-import type { HostTableColumn } from '@tinycld/core/lib/forms/definition'
-import type { HostRowKind } from '@tinycld/core/lib/forms/host'
-import type { TableFocus } from '@tinycld/core/lib/forms/host-ui'
-import type { FormValues } from '@tinycld/core/lib/forms/logic'
+import { newId } from '@ferrobase/client'
+import type { TableFocus } from '@tinycld/core/client/lib/forms/host-ui'
+import { moveFocus } from '@tinycld/core/client/lib/move-focus'
+import type { Shortcut } from '@tinycld/core/client/lib/shortcuts/types'
+import { useRegisterShortcuts } from '@tinycld/core/client/lib/shortcuts/use-register'
+import type { HostTableColumn } from '@tinycld/core/shared/lib/forms/definition'
+import type { HostRowKind } from '@tinycld/core/shared/lib/forms/host'
+import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import {
     duplicateRow,
     insertRow,
     moveRow,
     newTableRow,
     replaceRows,
-} from '@tinycld/core/lib/forms/table-rows'
-import type { TableRow } from '@tinycld/core/lib/forms/values'
-import { moveFocus } from '@tinycld/core/lib/move-focus'
-import type { Shortcut } from '@tinycld/core/lib/shortcuts/types'
-import { useRegisterShortcuts } from '@tinycld/core/lib/shortcuts/use-register'
-import { newRecordId } from 'pbtsdb/core'
+} from '@tinycld/core/shared/lib/forms/table-rows'
+import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type Control, type UseFormGetValues, useController, useWatch } from 'react-hook-form'
 import { type HostInstance, Platform } from 'react-native'
@@ -214,6 +214,10 @@ export function useTableField(input: UseTableFieldInput) {
      * frame after that commit and then dropped, found or not, so it cannot
      * take focus later from what the user focused meanwhile. A newer request
      * replaces an older one.
+     *
+     * The frame is necessary for a row action of a menu that is a Sheet: the rest of the app is `inert` until a
+     * commit after the Sheet closes, and an inert element takes no focus and gives no error (see
+     * `ui/overlay/focus.ts`).
      */
     const focusAfterChange = (key: string, next: readonly TableRow[]) => {
         pendingFocus.current = {
@@ -238,7 +242,7 @@ export function useTableField(input: UseTableFieldInput) {
 
     const newRow = (kindKey?: string) => {
         const kind = rowKinds?.find(k => k.key === kindKey) ?? rowKinds?.[0]
-        return newTableRow(columns, newRecordId(), kind?.key)
+        return newTableRow(columns, newId(), kind?.key)
     }
     const insert = (index: number, kindKey?: string) => {
         const row = newRow(kindKey)
@@ -267,7 +271,7 @@ export function useTableField(input: UseTableFieldInput) {
         const before = currentRows()
         const source = before.find(r => r.id === id)
         if (!source || !isRemovable(source)) return
-        const copyId = newRecordId()
+        const copyId = newId()
         const next = duplicateRow(before, id, copyId)
         field.onChange(next)
         focusAfterChange(focusKeyIn({ ...source, id: copyId }, columnKey), next)

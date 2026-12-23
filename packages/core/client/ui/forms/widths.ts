@@ -1,4 +1,4 @@
-import type { FieldWidth } from '@tinycld/core/lib/forms/definition'
+import type { FieldWidth } from '@tinycld/core/shared/lib/forms/definition'
 
 /**
  * Below this measured container width a field with a `narrowWidth` uses it

@@ -1,12 +1,13 @@
-import type { FormDefinition } from '@tinycld/core/lib/forms/definition'
+import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import { useFormsOfHost } from '@tinycld/core/client/internal/lib/forms/use-forms-of-host'
+import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import {
     applyDefaults,
     type EvalContext,
     evaluate,
     type FormValues,
-} from '@tinycld/core/lib/forms/logic'
-import { completeTableRows } from '@tinycld/core/lib/forms/table-rows'
-import { useFormsOfHost } from '@tinycld/core/lib/forms/use-forms-of-host'
+} from '@tinycld/core/shared/lib/forms/logic'
+import { completeTableRows } from '@tinycld/core/shared/lib/forms/table-rows'
 import {
     buildSchema,
     emptyTablesOf,
@@ -16,12 +17,13 @@ import {
     splitValues,
     type TableRow,
     tableColumnsOf,
-} from '@tinycld/core/lib/forms/values'
-import type { FormHost } from '@tinycld/core/lib/packages/derive-form-hosts'
+} from '@tinycld/core/shared/lib/forms/values'
 import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import type { ZodTypeAny } from 'zod'
+import { withoutComputedColumns } from './client-columns'
 import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
+import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
 
@@ -35,6 +37,11 @@ function startingValues(
     return { ...emptyTablesOf(definition, host), ...applyDefaults(definition, context), ...given }
 }
 
+/**
+ * Create mode: `submit()` gives the values of a new record, split for the host's insert, or null when one is invalid.
+ * It leaves out the computed built-in columns, which only the server writes. The host writes the record and the rows of
+ * its tables in one `atomic` call.
+ */
 export function useFormCreate(
     host: FormHost,
     initialFormId: string | undefined,
@@ -46,7 +53,28 @@ export function useFormCreate(
     /** The host UI's whole-record schema (`FormHostUi.recordSchema`), run after the field schemas. */
     recordSchema?: ZodTypeAny
 ) {
-    const { forms, defaultForm, isReady } = useFormsOfHost(host.key)
+    const choices = useFormsOfHost(host.key)
+    return useCreateFromChoices(
+        choices,
+        host,
+        initialFormId,
+        context,
+        initialValues,
+        schemas,
+        recordSchema
+    )
+}
+
+/** `useFormCreate` with the forms of the host from the caller, so that a test needs no server. */
+export function useCreateFromChoices(
+    { forms, defaultForm, isReady }: FormChoices,
+    host: FormHost,
+    initialFormId: string | undefined,
+    context: EvalContext,
+    initialValues: FormValues = {},
+    schemas: HostSchemas = {},
+    recordSchema?: ZodTypeAny
+) {
     // Which type the dialog shows: local UI state until the record exists.
     const [formId, setFormId] = useState(initialFormId ?? defaultForm?.id ?? '')
     const row = forms.find(f => f.id === (formId || defaultForm?.id))
@@ -105,7 +133,8 @@ export function useFormCreate(
         )
         let out: SplitValues | null = null
         await form.handleSubmit(values => {
-            out = splitValues(host, definition, prepareValues(definition, host, values))
+            const split = splitValues(host, definition, prepareValues(definition, host, values))
+            out = withoutComputedColumns(host, split)
         })()
         return out
     }

@@ -1,4 +1,4 @@
-import { log } from '@tinycld/core/lib/logger'
+import { log } from '@tinycld/core/client/lib/logger'
 import { useEffect, useRef } from 'react'
 import type { PatchResult, useFormEdit } from './use-form-edit'
 

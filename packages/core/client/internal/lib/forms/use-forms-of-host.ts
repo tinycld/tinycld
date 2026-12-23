@@ -1,9 +1,10 @@
+import { usePackage } from '@ferrobase/client/react'
 import { eq } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
-import { log } from '@tinycld/core/lib/logger'
-import { useStore } from '@tinycld/core/lib/pocketbase'
+import { log } from '@tinycld/core/client/lib/logger'
+import schema from '@tinycld/core/schema'
+import { definitionSchema, type FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import { useMemo } from 'react'
-import { definitionSchema, type FormDefinition } from './definition'
 
 /** Rows already reported, so a bad definition logs once, not on every render. */
 const warnedInvalid = new Set<string>()
@@ -32,13 +33,14 @@ export function parseFormRows<T extends { id: string; definition: unknown }>(
 }
 
 export function useFormsOfHost(hostKey: string | undefined) {
-    const [formsCollection] = useStore('forms')
+    const collection = usePackage('core').collection(schema.forms)
     const { data, isReady } = useLiveQuery({
-        query: query =>
-            query
-                .from({ f: formsCollection })
+        queryKey: ['forms-of-host', hostKey ?? ''],
+        query: q =>
+            q
+                .from({ f: collection })
                 .where(({ f }) => eq(f.host, hostKey ?? ''))
-                .orderBy(({ f }) => f.order, 'asc'),
+                .orderBy(({ f }) => f.position, 'asc'),
     })
     const forms = useMemo(() => parseFormRows(data ?? []), [data])
     return { forms, defaultForm: forms.find(f => f.is_default), isReady: Boolean(isReady) }
@@ -47,9 +49,10 @@ export function useFormsOfHost(hostKey: string | undefined) {
 export type FormRow = ReturnType<typeof useFormsOfHost>['forms'][number]
 
 export function useFormRow(formId: string | undefined) {
-    const [formsCollection] = useStore('forms')
+    const collection = usePackage('core').collection(schema.forms)
     const { data, isReady } = useLiveQuery({
-        query: query => query.from({ f: formsCollection }).where(({ f }) => eq(f.id, formId ?? '')),
+        queryKey: ['form-row', formId ?? ''],
+        query: q => q.from({ f: collection }).where(({ f }) => eq(f.id, formId ?? '')),
     })
     const row = useMemo(() => parseFormRows(data ?? [])[0], [data])
     return { row, isReady: Boolean(isReady) }

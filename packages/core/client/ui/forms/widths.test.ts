@@ -1,6 +1,6 @@
-import { FIELD_WIDTHS } from '@tinycld/core/lib/forms/definition'
+import { FIELD_WIDTHS } from '@tinycld/core/shared/lib/forms/definition'
 import { describe, expect, it } from 'vitest'
-import { effectiveWidth, NARROW_BELOW, widthClass } from '../widths'
+import { effectiveWidth, NARROW_BELOW, widthClass } from './widths'
 
 const tokensOf = (classes: string) => classes.split(/\s+/).filter(Boolean)
 

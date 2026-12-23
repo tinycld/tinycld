@@ -1,11 +1,12 @@
 import {
+    belongsToForm,
     errorToString,
     extractValidationErrors,
     type FormErrorHandler,
     handleMutationErrorsWithForm,
-} from '@tinycld/core/lib/errors'
-import type { FormHostDef } from '@tinycld/core/lib/forms/host'
-import type { FormValues } from '@tinycld/core/lib/forms/logic'
+} from '@tinycld/core/client/lib/errors'
+import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
+import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
 
 export interface HostFieldErrors {
     /** A message about the record's form as a whole. */
@@ -34,10 +35,12 @@ export function mapHostErrors(host: HostColumns, errors: Record<string, string>)
 /**
  * The `onError` for a host's create or update mutation: server field errors
  * land on their fields, a form-level error on the form root, and anything
- * else goes to `handleMutationErrorsWithForm` (a toast).
+ * else goes to `handleMutationErrorsWithForm` (a toast). That includes the
+ * field of a row of another collection in an `atomic` write, which can have
+ * the name of a field of the form.
  */
 export function formErrorHandler(
-    host: HostColumns,
+    host: HostColumns & Pick<FormHostDef, 'collection'>,
     form: Pick<FormErrorHandler<FormValues>, 'setError' | 'getValues'>,
     operation?: string
 ) {
@@ -45,9 +48,10 @@ export function formErrorHandler(
         setError: form.setError,
         getValues: form.getValues,
         operation,
+        collection: host.collection,
     })
     return (error: unknown) => {
-        const found = extractValidationErrors(error)
+        const found = belongsToForm(error, host.collection) ? extractValidationErrors(error) : null
         if (!found) {
             delegate(error)
             return

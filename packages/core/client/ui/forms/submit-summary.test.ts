@@ -1,6 +1,6 @@
 import { createFormControl, type FieldErrors, type FieldValues } from 'react-hook-form'
 import { describe, expect, it } from 'vitest'
-import { submitSummary } from '../submit-summary'
+import { submitSummary } from './submit-summary'
 
 type Form = ReturnType<typeof createFormControl<FieldValues>>
 

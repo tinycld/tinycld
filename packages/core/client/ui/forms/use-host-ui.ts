@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import type { FormHostUi } from '@tinycld/core/lib/forms/host-ui'
-import type { FormHost } from '@tinycld/core/lib/packages/derive-form-hosts'
+import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import type { FormHostUi } from '@tinycld/core/client/lib/forms/host-ui'
 
 /** The host's lazy UI module. React Query caches the promise, so every field shares one load. */
 export function useHostUi(host: FormHost | undefined): FormHostUi | null {

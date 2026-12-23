@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from '@testing-library/react'
+import { gizmos, partsDefinition } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
+import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
+import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import { useForm } from 'react-hook-form'
 import { describe, expect, it } from 'vitest'
-import { gizmos, partsDefinition } from '../../../lib/forms/__tests__/table-fixtures'
-import { definitionSchema } from '../../../lib/forms/definition'
-import type { FormValues } from '../../../lib/forms/logic'
-import { useFormState } from '../use-form-state'
+import { useFormState } from './use-form-state'
 
 const ctx = { today: '2026-01-01', userId: 'u' }
 const def = definitionSchema.parse({

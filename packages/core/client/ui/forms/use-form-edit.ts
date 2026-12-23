@@ -1,12 +1,13 @@
-import type { FormDefinition } from '@tinycld/core/lib/forms/definition'
-import type { FormHostDef } from '@tinycld/core/lib/forms/host'
-import { type EvalContext, evaluate, type FormValues } from '@tinycld/core/lib/forms/logic'
+import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import { useFormsOfHost } from '@tinycld/core/client/internal/lib/forms/use-forms-of-host'
+import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
+import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
+import { type EvalContext, evaluate, type FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import {
     completeTableRows,
     planTableWrites,
     type TableWritePlan,
-} from '@tinycld/core/lib/forms/table-rows'
-import { useFormsOfHost } from '@tinycld/core/lib/forms/use-forms-of-host'
+} from '@tinycld/core/shared/lib/forms/table-rows'
 import {
     buildSchema,
     type ChecklistItem,
@@ -18,11 +19,12 @@ import {
     splitValues,
     type TableRow,
     tableColumnsOf,
-} from '@tinycld/core/lib/forms/values'
-import type { FormHost } from '@tinycld/core/lib/packages/derive-form-hosts'
+} from '@tinycld/core/shared/lib/forms/values'
 import { useForm } from 'react-hook-form'
 import type { ZodTypeAny } from 'zod'
+import { withoutComputedColumns } from './client-columns'
 import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
+import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
 
@@ -31,6 +33,9 @@ import { useSchemaRefResolver } from './use-schema-ref-resolver'
  * that changed, split for the host's update mutation. When a custom key
  * changed, `fields` is the record's whole JSON column with the changes laid
  * over it, so the host can write it as is without dropping other keys.
+ * `columns` has only the columns to write, and never a computed built-in one:
+ * the server writes those. The host writes the record and the rows of its
+ * tables in one `atomic` call.
  *
  * The record is a live row, so the `values` prop updates when another client
  * edits it, and react-hook-form resets to it while keeping what the user is
@@ -102,7 +107,21 @@ export function useFormEdit(
     /** The host UI's whole-record schema (`FormHostUi.recordSchema`), run after the field schemas. */
     recordSchema?: ZodTypeAny
 ) {
-    const { forms, defaultForm, isReady } = useFormsOfHost(host.key)
+    const choices = useFormsOfHost(host.key)
+    return useEditFromChoices(choices, host, record, context, rows, tables, schemas, recordSchema)
+}
+
+/** `useFormEdit` with the forms of the host from the caller, so that a test needs no server. */
+export function useEditFromChoices(
+    { forms, defaultForm, isReady }: FormChoices,
+    host: FormHost,
+    record: Record<string, unknown> & { id: string },
+    context: EvalContext,
+    rows: Record<string, ChecklistItem[]> = {},
+    tables: Record<string, TableRow[]> = {},
+    schemas: HostSchemas = {},
+    recordSchema?: ZodTypeAny
+) {
     const named = (record[host.formColumn] as string) || ''
     const found = forms.find(f => f.id === named)
     const chosen = found ?? defaultForm
@@ -166,7 +185,7 @@ export function useFormEdit(
         // reads rows not passed in kept its stored value, so it is not written.
         for (const key of computedKeysOf(definition, host))
             if (!sameValue(current[key], values[key])) changed[key] = current[key]
-        const split = splitValues(host, definition, changed)
+        const split = withoutComputedColumns(host, splitValues(host, definition, changed))
         const stored = (record[host.fieldsColumn] ?? {}) as Record<string, unknown>
         const hasCustom = Object.keys(split.fields).length > 0
         return {

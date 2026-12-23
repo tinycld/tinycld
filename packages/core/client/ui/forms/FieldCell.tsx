@@ -1,4 +1,4 @@
-import type { FieldWidth } from '@tinycld/core/lib/forms/definition'
+import type { FieldWidth } from '@tinycld/core/shared/lib/forms/definition'
 import type { ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { FIELD_CELL_BORDER_WIDTH } from './fields/table-layout'

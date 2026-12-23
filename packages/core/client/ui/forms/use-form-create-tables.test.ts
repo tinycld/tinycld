@@ -1,42 +1,30 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
     gizmos,
     orderDefinition,
     orderFormHost,
     partsDefinition,
-} from '../../../lib/forms/__tests__/table-fixtures'
-import { definitionSchema } from '../../../lib/forms/definition'
-import { useFormCreate } from '../use-form-create'
+} from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
+import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
+import { describe, expect, it } from 'vitest'
+import { useCreateFromChoices } from './use-form-create'
 
-const orderForm = {
-    id: 'o1',
-    host: orderFormHost.key,
-    name: 'Order',
-    slug: 'order',
-    is_default: true,
-    archived: false,
-    order: 0,
-    definition: orderDefinition,
-}
-const formsOfHost = vi.hoisted(() => vi.fn())
-vi.mock('../../../lib/forms/use-forms-of-host', () => ({ useFormsOfHost: formsOfHost }))
+const orderForm = { id: 'o1', definition: orderDefinition }
+const orders = { forms: [orderForm], defaultForm: orderForm, isReady: true }
 
 const ctx = { today: '2026-01-10', userId: 'me' }
 
-describe('useFormCreate with tables', () => {
-    beforeEach(() =>
-        formsOfHost.mockReturnValue({ forms: [orderForm], defaultForm: orderForm, isReady: true })
-    )
+const useOrderCreate = () => useCreateFromChoices(orders, orderFormHost, undefined, ctx)
 
+describe('useFormCreate with tables', () => {
     it('seeds every table with no rows, so totals start at 0', () => {
-        const { result } = renderHook(() => useFormCreate(orderFormHost, undefined, ctx))
+        const { result } = renderHook(useOrderCreate)
         expect(result.current.form.getValues('lines')).toEqual([])
     })
 
     it('submits rows with computed cells filled and cleared numbers as null', async () => {
-        const { result } = renderHook(() => useFormCreate(orderFormHost, undefined, ctx))
+        const { result } = renderHook(useOrderCreate)
         act(() => {
             result.current.form.setValue('name', 'N')
             result.current.form.setValue('lines', [
@@ -52,11 +40,12 @@ describe('useFormCreate with tables', () => {
             { id: 'r1', item: 'gear', qty: 2, rate: 1.25, amount: 2.5 },
             { id: 'r2', item: 'cog', qty: null, rate: 3, amount: 0 },
         ])
-        expect(split?.columns).toEqual({ name: 'N', subtotal: 2.5 })
+        // `subtotal` is a computed built-in column, which only the server writes
+        expect(split?.columns).toEqual({ name: 'N' })
     })
 
     it('refuses a row whose required cell is empty and names the column', async () => {
-        const { result } = renderHook(() => useFormCreate(orderFormHost, undefined, ctx))
+        const { result } = renderHook(useOrderCreate)
         act(() => {
             result.current.form.setValue('name', 'N')
             result.current.form.setValue('lines', [{ id: 'r1', item: null, qty: 1, rate: 1 }])
@@ -73,16 +62,6 @@ describe('useFormCreate with tables', () => {
 })
 
 describe('useFormCreate switching forms with a custom table', () => {
-    const formOf = (id: string, definition: typeof partsDefinition, isDefault: boolean) => ({
-        id,
-        host: gizmos.key,
-        name: id,
-        slug: id,
-        is_default: isDefault,
-        archived: false,
-        order: 0,
-        definition,
-    })
     const narrow = definitionSchema.parse({
         ...partsDefinition,
         fields: partsDefinition.fields.map(f =>
@@ -99,9 +78,12 @@ describe('useFormCreate switching forms with a custom table', () => {
     })
 
     it('completes carried rows against the new form columns, so an added column is null', () => {
-        const forms = [formOf('narrow', narrow, true), formOf('wide', partsDefinition, false)]
-        formsOfHost.mockReturnValue({ forms, defaultForm: forms[0], isReady: true })
-        const { result } = renderHook(() => useFormCreate(gizmos, undefined, ctx))
+        const forms = [
+            { id: 'narrow', definition: narrow },
+            { id: 'wide', definition: partsDefinition },
+        ]
+        const choices = { forms, defaultForm: forms[0], isReady: true }
+        const { result } = renderHook(() => useCreateFromChoices(choices, gizmos, undefined, ctx))
         act(() => {
             result.current.form.setValue('parts', [
                 { id: 'a', label: 'A', qty: 1 },

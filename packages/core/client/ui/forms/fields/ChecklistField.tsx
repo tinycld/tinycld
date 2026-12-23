@@ -1,9 +1,9 @@
-import { choiceA11y } from '@tinycld/core/lib/a11y-state'
-import type { ChecklistItem } from '@tinycld/core/lib/forms/values'
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { PlainInput } from '@tinycld/core/ui/PlainInput'
+import { newId } from '@ferrobase/client'
+import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
+import type { ChecklistItem } from '@tinycld/core/shared/lib/forms/values'
 import { Check, Square, X } from 'lucide-react-native'
-import { newRecordId } from 'pbtsdb/core'
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 
@@ -89,7 +89,7 @@ function Composer({ store, disabled, testID }: ViewProps) {
     const submit = () => {
         const text = draft.trim()
         if (!text) return
-        store.insert({ id: newRecordId(), text, done: false })
+        store.insert({ id: newId(), text, done: false })
         setDraft('')
     }
     return (
