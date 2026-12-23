@@ -3,6 +3,7 @@
 import type { Address, Db, Tx } from 'ferrobase:server'
 import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import {
+    countSlowRun,
     type Evaluated,
     ended,
     evaluate,
@@ -173,6 +174,7 @@ export async function startRequested(
             const now = await tx.get('core/rule_runs', runId)
             if (!now || now.finished_at !== null || now.run_plan !== null) return
             await tx.update('core/rule_runs', runId, evaluatedValues(evaluated))
+            await countSlowRun(tx, rule.id, evaluated, server)
             const step: StepPayload = { runIds: [runId], action: 0 }
             if (evaluated.plan !== null) await server.jobs.enqueue(STEP_JOB, step)
             isWritten = true

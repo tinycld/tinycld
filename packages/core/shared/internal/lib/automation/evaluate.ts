@@ -13,27 +13,58 @@ export type ExposedFields = ReadonlyMap<string, { type: FieldType; value: unknow
 
 const DAY_MS = 86_400_000
 
+/** `isLate` said that the evaluation must stop. There is no answer then: the record can match or not. */
+export class TooSlowError extends Error {
+    override name = 'TooSlowError'
+}
+
+/** What the search in a text needs. */
+interface TextSearch {
+    foldedOf: (key: string) => string
+    /** Throws when the evaluation must stop. */
+    checkTime: () => void
+}
+
 /**
  * Whether the record matches. `fields` is null when the run has no record
  * (a schedule, "Run now"): then only a rule with no groups matches.
+ *
+ * `isLate` is asked before each condition and during the search of a long text. When it says yes, the evaluation throws
+ * a `TooSlowError`.
  */
 export function evaluateConditions(
     ast: ConditionsAst,
     fields: ExposedFields | null,
-    now: number
+    now: number,
+    isLate: () => boolean = () => false
 ): boolean {
     if (ast.groups.length === 0) return true
     if (!fields) return false
-    const foldedOf = foldedTexts(fields)
+    const checkTime = () => {
+        if (isLate()) throw new TooSlowError()
+    }
+    const search = { foldedOf: foldedTexts(fields), checkTime }
     return combine(
         ast.match,
         ast.groups,
         group =>
             group.conditions.length === 0 ||
-            combine(group.match, group.conditions, condition =>
-                holds(condition, fields, foldedOf, now)
-            )
+            combine(group.match, group.conditions, condition => {
+                checkTime()
+                return holds(condition, fields, search, now)
+            })
     )
+}
+
+const PIECE = 16 * 1024
+
+/** `includes`, in pieces that overlap: nothing can stop one search, and it can take seconds in a very long text. */
+function includesText(text: string, want: string, checkTime: () => void): boolean {
+    for (let start = 0; start === 0 || start < text.length; start += PIECE) {
+        if (start > 0) checkTime()
+        if (text.slice(start, start + PIECE + want.length).includes(want)) return true
+    }
+    return false
 }
 
 /** The text of a field in lower case. It makes it one time: the text can be long, and many conditions can ask for it. */
@@ -53,7 +84,7 @@ function combine<T>(match: 'all' | 'any', items: T[], test: (item: T) => boolean
 function holds(
     condition: Condition,
     fields: ExposedFields,
-    foldedOf: (key: string) => string,
+    { foldedOf, checkTime }: TextSearch,
     now: number
 ): boolean {
     const field = fields.get(condition.field)
@@ -72,9 +103,9 @@ function holds(
     }
     switch (op) {
         case 'contains':
-            return foldedOf(condition.field).includes(fold(want))
+            return includesText(foldedOf(condition.field), fold(want), checkTime)
         case 'not_contains':
-            return !foldedOf(condition.field).includes(fold(want))
+            return !includesText(foldedOf(condition.field), fold(want), checkTime)
         case 'equals':
             return foldedOf(condition.field) === fold(want)
         case 'starts_with':

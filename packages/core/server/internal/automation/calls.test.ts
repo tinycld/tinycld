@@ -106,7 +106,9 @@ rpc.define('core.probeCalls', async ({ op, id, row, values, key, value, request 
     if (op === 'set') return kv.set(key, value)
     if (op === 'get') return kv.get(key)
     if (op === 'delete run') return admin.db.delete('core/rule_runs', id)
-    if (op === 'count') return (await admin.db.find('core/rule_runs')).length
+    // Not the rows: the values of all the runs can be more than the memory of a call
+    if (op === 'count') return (await admin.db.sql\`SELECT COUNT(*) AS total FROM core_rule_runs\`)[0].total
+    if (op === 'failures') return admin.db.sql\`UPDATE core_rules SET failed_runs = \${value} WHERE id = \${id}\`
     if (op === 'raw') return admin.db.sql\`UPDATE core_rules SET actions = \${value} WHERE id = \${id}\`
     if (op === 'start, then change') return admin.db.transaction(async tx => {
         await startRun(tx, request)
@@ -478,6 +480,79 @@ describe('run again', () => {
     })
 })
 
+// Many seconds of work with no limit, so also a fast machine passes the limit. The test server has the default limits of
+// Ferrobase, which ends a job with 1 s of JS with no wait.
+const SLOW_TEXT = `${'a'.repeat(999)}€`.repeat(300)
+const SLOW = {
+    match: 'any',
+    groups: [
+        {
+            match: 'any',
+            conditions: Array.from({ length: 100 }, (_, index) => ({
+                field: 'title',
+                op: 'contains',
+                value: `${'a'.repeat(196)}#${100 + index}`,
+            })),
+        },
+    ],
+}
+
+describe('conditions that take too long', () => {
+    const TOO_LONG = {
+        matched: false,
+        results: [],
+        error: 'The conditions of this rule take too long.',
+    }
+
+    test('end their own run, and the other rules of the event go on', async () => {
+        const member = await clients.signIn('member')
+        const ofPart = { trigger_ref: 'widgets:part-added' }
+        const slow: string[] = []
+        for (const failures of [0, 0, 19]) {
+            const id = await makeRule(member, { ...ofPart, conditions: SLOW, position: 1 })
+            await probe({ op: 'failures', id, value: failures })
+            slow.push(id)
+        }
+        const normal = { ...ofPart, conditions: when('title', 'contains', 'a€a') }
+        const personal = await makeRule(member, { ...normal, position: 2 })
+        const ofOrg = await makeRule(by.admin, { ...normal, scope: 'org' })
+
+        const part = { id: newId(), title: SLOW_TEXT, owner: member.id }
+        await insert(member, 'widgets/parts', part)
+        for (const id of slow) expect(await runsOf(member, id)).toMatchObject([TOO_LONG])
+        const works = { matched: true, results: [OK], error: null }
+        expect(await runsOf(member, personal)).toMatchObject([works])
+        expect(await runsOf(by.admin, ofOrg)).toMatchObject([works])
+
+        // It is a failure of the rule
+        const rules = await rows(member, 'core/rules')
+        const states = slow.map(id => rules.find(rule => rule.id === id))
+        expect(states).toMatchObject([
+            { enabled: true, failed_runs: 1 },
+            { enabled: true, failed_runs: 1 },
+            { enabled: false, failed_runs: 20 },
+        ])
+
+        const [first = ''] = slow
+        const again = () => retry(member, first, part.id)
+        expect(await newRun(member, first, again)).toMatchObject(TOO_LONG)
+        const now = (await rows(member, 'core/rules')).find(({ id }) => id === first)
+        expect(now?.failed_runs).toBe(2)
+    })
+
+    test('end the dry run with a text for the person', async () => {
+        const member = await clients.signIn('member')
+        for (let made = 0; made < 2; made++) {
+            const part = { id: newId(), title: SLOW_TEXT, owner: member.id }
+            await insert(member, 'widgets/parts', part)
+        }
+        const test = { trigger: 'widgets:part-added', conditions: SLOW }
+        await expect(dryRun(member, test, 'widgets.automationDryRun')).rejects.toMatchObject(
+            refusal('too_slow', 'This test takes too long. Use fewer conditions.')
+        )
+    })
+})
+
 describe('the dry run', () => {
     const trigger = 'gadgets:label-added'
     const namesOf = ({ matches }: DryRunResponse) => matches.map(({ summary }) => summary.name)
@@ -636,15 +711,21 @@ describe('the dry run', () => {
             )
         }
         // A save and a test refuse too much, with a text for the person
-        const large = when('name', 'contains', 'x'.repeat(1001))
+        const long = when('name', 'contains', 'x'.repeat(201))
+        const condition = { field: 'name', op: 'contains', value: 'x' }
+        const conditions = Array.from({ length: 101 }, () => condition)
+        const many = { match: 'all', groups: [{ match: 'all', conditions }] }
         const at = 'conditions.groups.0.conditions.0.value'
-        const refused = refusal('too_large', 'Use 1,000 characters or fewer.', at)
-        await expect(dryRun(by.member, { trigger, conditions: large })).rejects.toMatchObject(
-            refused
-        )
-        await expect(makeRule(by.member, { ...ON_LABEL, conditions: large })).rejects.toMatchObject(
-            refused
-        )
+        const tooLarge = [
+            [long, refusal('too_large', 'Use 200 characters or fewer.', at)],
+            [many, refusal('too_large', 'Use 100 conditions or fewer.', 'conditions.groups')],
+        ] as const
+        for (const [conditions, refused] of tooLarge) {
+            await expect(dryRun(by.member, { trigger, conditions })).rejects.toMatchObject(refused)
+            await expect(makeRule(by.member, { ...ON_LABEL, conditions })).rejects.toMatchObject(
+                refused
+            )
+        }
         await expect(
             dryRun(by.member, { trigger: 'core:manual' }, 'core.automationDryRun')
         ).rejects.toMatchObject(refusal('no_record', 'This rule does not run for a record.'))

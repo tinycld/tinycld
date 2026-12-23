@@ -10,13 +10,15 @@ const ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const PKG_RE = /^[a-z0-9-]+$/
 const REF_RE = /^[a-z0-9-]+:[a-z0-9-]+$/
 
-// The server asks each condition for each event, and a test in the builder asks them for 50 records. The refusal of a
-// save shows the text of a limit to the person.
+// The job of an event asks all the conditions of a rule on the full text of a field, which can be a long mail. The
+// server stops a job that takes too long, and then no other rule runs for the event. The refusal of a save shows the
+// text of a limit to the person.
 const MAX_GROUPS = 20
-const MAX_CONDITIONS = 50
-const MAX_VALUE = 1000
+/** In all the groups together. */
+const MAX_CONDITIONS = 100
+const MAX_VALUE = 200
 
-const conditionText = z.string().max(MAX_VALUE, 'Use 1,000 characters or fewer.')
+const conditionText = z.string().max(MAX_VALUE, `Use ${MAX_VALUE} characters or fewer.`)
 
 export const conditionSchema = z
     .object({
@@ -37,18 +39,29 @@ export const conditionSchema = z
 
 export const conditionGroupSchema = z.object({
     match: z.enum(['all', 'any']),
-    conditions: z
-        .array(conditionSchema)
-        .min(1)
-        .max(MAX_CONDITIONS, `Use ${MAX_CONDITIONS} conditions or fewer.`),
+    conditions: z.array(conditionSchema).min(1),
 })
 
 // One level of grouping by construction: groups contain conditions, never
 // other groups (spec: condition AST).
-export const conditionsAstSchema = z.object({
-    match: z.enum(['all', 'any']),
-    groups: z.array(conditionGroupSchema).max(MAX_GROUPS, `Use ${MAX_GROUPS} groups or fewer.`),
-})
+export const conditionsAstSchema = z
+    .object({
+        match: z.enum(['all', 'any']),
+        groups: z.array(conditionGroupSchema).max(MAX_GROUPS, `Use ${MAX_GROUPS} groups or fewer.`),
+    })
+    .superRefine(({ groups }, ctx) => {
+        const count = groups.reduce((sum, { conditions }) => sum + conditions.length, 0)
+        if (count <= MAX_CONDITIONS) return
+        ctx.addIssue({
+            code: 'too_big',
+            origin: 'array',
+            maximum: MAX_CONDITIONS,
+            inclusive: true,
+            input: groups,
+            path: ['groups'],
+            message: `Use ${MAX_CONDITIONS} conditions or fewer.`,
+        })
+    })
 
 /** `TriggerConfig` of a stored rule. */
 export const triggerConfigSchema = z.object({

@@ -3,6 +3,7 @@
 import type { Db, Tx } from 'ferrobase:server'
 import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import {
+    countSlowRun,
     type Evaluated,
     evaluate,
     evaluatedValues,
@@ -91,6 +92,7 @@ async function dispatchChange(
                 ...evaluatedValues(run),
             })
             if (run.plan !== null) runIds.push(row.id)
+            await countSlowRun(tx, rule.id, run, server)
         }
         const step: StepPayload = { runIds, action: 0 }
         if (runIds.length > 0) await server.jobs.enqueue(STEP_JOB, step)

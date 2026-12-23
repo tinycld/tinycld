@@ -73,17 +73,20 @@ describe('conditionsAstSchema', () => {
     }
 
     it('accepts the largest conditions', () => {
-        expect(conditionsAstSchema.safeParse(ast(20, 50, 1000)).success).toBe(true)
+        for (const largest of [ast(20, 5, 200), ast(1, 100, 200)]) {
+            expect(conditionsAstSchema.safeParse(largest).success).toBe(true)
+        }
     })
 
     it.each([
         ['groups', ast(21, 1, 1), 'groups', 'Use 20 groups or fewer.'],
-        ['conditions', ast(1, 51, 1), 'groups.0.conditions', 'Use 50 conditions or fewer.'],
+        ['conditions in a group', ast(1, 101, 1), 'groups', 'Use 100 conditions or fewer.'],
+        ['conditions in all groups', ast(17, 6, 1), 'groups', 'Use 100 conditions or fewer.'],
         [
             'characters',
-            ast(1, 1, 1001),
+            ast(1, 1, 201),
             'groups.0.conditions.0.value',
-            'Use 1,000 characters or fewer.',
+            'Use 200 characters or fewer.',
         ],
     ])('rejects too many %s', (_name, bad, path, message) => {
         const [issue] = conditionsAstSchema.safeParse(bad).error?.issues ?? []

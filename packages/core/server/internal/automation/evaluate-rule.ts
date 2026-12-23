@@ -1,14 +1,16 @@
 // Whether a rule matches an event, and what its run will do. A rule never gets a value here that its owner may not see.
 
-import type { Address, ReadDb } from 'ferrobase:server'
+import type { Address, ReadDb, Tx } from 'ferrobase:server'
 import {
     eventFields,
     exposedFields,
     type NamedField,
     ownerFieldOf,
 } from '@tinycld/core/server/internal/automation/checks'
+import { conditionTime, RULE_TIME } from '@tinycld/core/server/internal/automation/condition-time'
 import type { Entry, findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
+import { countEnd } from '@tinycld/core/server/internal/automation/failed-runs'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { type Actor, ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import type {
@@ -27,6 +29,7 @@ import {
     dateOf,
     evaluateConditions,
     numberOf,
+    TooSlowError,
 } from '@tinycld/core/shared/internal/lib/automation/evaluate'
 import { humanizeFieldKey } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import {
@@ -55,10 +58,13 @@ export interface Evaluated {
     summary: Record<string, unknown>
     /** Null for a run that ends here. */
     plan: RunPlan | null
+    /** The conditions took too long. It is a failure of the rule: `countSlowRun`. */
+    isTooSlow?: true
 }
 
 const NO_CONDITIONS = { match: 'all', groups: [] }
 const BAD_CONDITIONS = 'The conditions of this rule are not correct.'
+const TOO_LONG = 'The conditions of this rule take too long.'
 const BAD_ACTIONS = 'The actions of this rule are not correct.'
 export const BAD_VALUES = 'The values of this event are not available.'
 
@@ -193,7 +199,15 @@ export async function evaluate(
     const conditions = conditionsAstSchema.safeParse(rule.conditions ?? NO_CONDITIONS)
     if (!conditions.success) return ended({ error: BAD_CONDITIONS, summary })
     const values = record && new Map(fields.map(field => [field.key, field]))
-    if (!evaluateConditions(conditions.data, values, Date.now())) return ended({ summary })
+    try {
+        const isMatch = conditionTime(RULE_TIME)(isLate =>
+            evaluateConditions(conditions.data, values, Date.now(), isLate)
+        )
+        if (!isMatch) return ended({ summary })
+    } catch (error) {
+        if (!(error instanceof TooSlowError)) throw error
+        return ended({ error: TOO_LONG, summary, isTooSlow: true })
+    }
 
     const actions = ruleActionsSchema.safeParse(rule.actions)
     if (!actions.success) return ended({ matched: true, error: BAD_ACTIONS, summary })
@@ -238,6 +252,19 @@ export async function ownersOf(
     const field = ownerFieldOf(parts.schema, trigger)
     const owner = field === undefined ? undefined : record[field]
     return new Set(typeof owner === 'string' ? [owner] : [])
+}
+
+/** Counts the failure of a rule whose conditions took too long, in the transaction that writes its run. */
+export async function countSlowRun(
+    tx: Tx,
+    ruleId: string,
+    { isTooSlow }: Evaluated,
+    server: Pick<EngineServer, 'log'>
+): Promise<void> {
+    if (!isTooSlow) return
+    // The count of now: one job can have many events of the rule
+    const rule = await tx.get('core/rules', ruleId)
+    if (rule !== null) await countEnd(tx, rule, true, server)
 }
 
 /** What the row of a run has from its evaluation. */

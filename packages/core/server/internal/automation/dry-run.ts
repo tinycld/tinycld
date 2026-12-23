@@ -11,6 +11,10 @@ import {
     refuseNoManager,
 } from '@tinycld/core/server/internal/automation/call-checks'
 import { exposedFields, ownerFieldOf } from '@tinycld/core/server/internal/automation/checks'
+import {
+    conditionTime,
+    DRY_RUN_TIME,
+} from '@tinycld/core/server/internal/automation/condition-time'
 import type { TestConditions } from '@tinycld/core/server/internal/automation/entries'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import {
@@ -31,7 +35,10 @@ import {
     unknownTrigger,
 } from '@tinycld/core/server/internal/automation/rule-checks'
 import type { DryRunMatch, DryRunResponse } from '@tinycld/core/shared/internal/lib/automation/api'
-import { evaluateConditions } from '@tinycld/core/shared/internal/lib/automation/evaluate'
+import {
+    evaluateConditions,
+    TooSlowError,
+} from '@tinycld/core/shared/internal/lib/automation/evaluate'
 import {
     conditionsAstSchema,
     triggerConfigSchema,
@@ -41,6 +48,7 @@ import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 const MAX_RECORDS = 50
 /** An answer of more than 1 MiB is refused, and a field can hold the text of a mail. */
 const MAX_TEXT = 200
+const TOO_SLOW = 'This test takes too long. Use fewer conditions.'
 
 const requestSchema = z.object({
     trigger: z.string(),
@@ -76,6 +84,7 @@ async function ofPackage<T>({ trigger }: Test, run: () => T | Promise<T>): Promi
     try {
         return await run()
     } catch (error) {
+        if (error instanceof TooSlowError) throw reject('too_slow', TOO_SLOW)
         log.error('automation.dry_run', 'the trigger could not test its records', {
             trigger: trigger.ref,
             ...kindOfError(error),
@@ -119,7 +128,8 @@ async function isAbout({ trigger, config, isPersonal }: Test, record: Row, { use
 async function matchOf(
     { trigger, config, conditions }: Test,
     record: Row,
-    { user, db }: Context
+    { user, db }: Context,
+    inTime: ReturnType<typeof conditionTime>
 ): Promise<DryRunMatch | null> {
     const { entry, trigger: definition } = trigger
     if ('synthetic' in definition) return null
@@ -130,7 +140,7 @@ async function matchOf(
     const fields = plannedFields(visible, record)
     const dynamic = await dynamicFields(trigger, { db, ownerId: user.id, config, record })
     const values = new Map([...fields, ...dynamic].map(field => [field.key, field]))
-    if (!evaluateConditions(conditions, values, Date.now())) return null
+    if (!inTime(isLate => evaluateConditions(conditions, values, Date.now(), isLate))) return null
     const summary = Object.entries(summaryOf(fields)).map(([key, value]) => [key, shortText(value)])
     return { id: record.id, summary: Object.fromEntries(summary) }
 }
@@ -141,13 +151,19 @@ export const dryRun: TestConditions = async (pkg, args, context): Promise<DryRun
     if (!test.isPersonal) refuseNoManager(context.user)
     if ('synthetic' in test.trigger.trigger) throw noRecord()
     const records = await recordsFor(test, context)
+    // The records can be large, and their JSON took a part of the second that Ferrobase gives to JS with no wait. The
+    // answer of a timer starts it again.
+    await new Promise<void>(resolve => {
+        setTimeout(resolve, 0)
+    })
+    const inTime = conditionTime(DRY_RUN_TIME)
     return ofPackage(test, async () => {
         const matches: DryRunMatch[] = []
         let total = 0
         for (const record of records) {
             if (!(await isAbout(test, record, context))) continue
             total += 1
-            const match = await matchOf(test, record, context)
+            const match = await matchOf(test, record, context, inTime)
             if (match !== null) matches.push(match)
         }
         return { total, matches }
