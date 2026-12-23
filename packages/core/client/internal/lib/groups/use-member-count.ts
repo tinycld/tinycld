@@ -35,28 +35,35 @@ function sharedCounts(db: Db): MemberCounts {
 }
 
 /**
- * The number of the members of a group. It is live, and follows a change after about 250 ms. It is undefined before the
- * first answer, and when the server cannot count: it refuses to count for more than 1,000 groups with members. A failed
- * count starts again with the next mount.
+ * `hasFailed` is true when the server cannot count: it refuses to count for more than 1,000 groups with members. After a
+ * failure the store keeps the old numbers. A failed count starts again with the next mount.
  */
-export function useMemberCount(groupId: string): number | undefined {
+export function useMemberCounts() {
     const db = useDb()
-    if (db === null) throw new Error('useMemberCount needs a DataProvider above it')
+    if (db === null) throw new Error('The member counts need a DataProvider above them')
     // Only at the mount: in each render, a count that always fails would start again without end
     const [counts] = useState(() => sharedCounts(db))
-    // After a failure the store keeps the old numbers
     const hasErrors = () => counts.health.hasErrors
-    const isStopped = useSyncExternalStore(
+    const hasFailed = useSyncExternalStore(
         onChange => counts.on('health:change', onChange),
         hasErrors,
         hasErrors
     )
+    return { counts, hasFailed }
+}
+
+/**
+ * The number of the members of a group. It is live, and follows a change after about 250 ms. It is undefined before the
+ * first answer and after a failure.
+ */
+export function useMemberCount(groupId: string): number | undefined {
+    const { counts, hasFailed } = useMemberCounts()
     const { data, isReady } = useLiveQuery(q =>
         q
             .from({ count: counts })
             .where(({ count }) => eq(count.group_id, groupId))
             .findOne()
     )
-    if (isStopped || !isReady) return undefined
+    if (hasFailed || !isReady) return undefined
     return data?.members ?? 0
 }

@@ -1,6 +1,9 @@
 import type { Group } from '@tinycld/core/client/internal/components/settings/groups/use-groups'
 import { ListMessage } from '@tinycld/core/client/internal/components/settings/list-parts'
-import { useMemberCount } from '@tinycld/core/client/internal/lib/groups/use-member-count'
+import {
+    useMemberCount,
+    useMemberCounts,
+} from '@tinycld/core/client/internal/lib/groups/use-member-count'
 import { memberLabel } from '@tinycld/core/client/lib/groups/use-group-summary'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { ChevronRight } from 'lucide-react-native'
@@ -36,7 +39,23 @@ export function GroupList(props: GroupListProps) {
         />
     ))
     return (
-        <View className="overflow-hidden rounded-xl border border-border bg-surface">{rows}</View>
+        <View className="gap-3">
+            <CountsFailure />
+            <View className="overflow-hidden rounded-xl border border-border bg-surface">
+                {rows}
+            </View>
+        </View>
+    )
+}
+
+function CountsFailure() {
+    const { hasFailed } = useMemberCounts()
+    if (!hasFailed) return null
+    return (
+        <Text testID="group-counts-failure" className="text-sm text-muted-foreground">
+            The numbers of members did not load. This occurs when more than 1,000 groups have
+            members.
+        </Text>
     )
 }
 
