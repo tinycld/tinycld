@@ -150,7 +150,7 @@ Three repairs were necessary, two for native and one for web:
 | The links `verify` and `email-change` show "The app cannot open this link" | works, with `verify` | works, with `email-change` |
 | A live query (the theme of the user) with no alias of `@tanstack/db`: it reads, writes and survives a start | works | works |
 
-- **In `ferrobase dev`, the setup line and each mail link give 404, and no reset link or change of a user works (G74).** Until G74 merges, open `/a/setup#token=…` or `/a/accept-invite#token=…` with the token of the link, or use `ferrobase serve`.
+- **In `ferrobase dev`, the setup line and each mail link give 404, and an admin can make no reset link and change no user (G74).** Until G74 merges, open `/a/setup#token=…`, `/a/accept-invite#token=…` or `/a/reset-password#token=…` with the token of the link, or use `ferrobase serve`.
 
 ## Error reports
 
@@ -178,7 +178,7 @@ Three repairs were necessary, two for native and one for web:
 | One whose root layout throws in its first render | the app goes back to the update before, and shows no error screen | the same |
 | One that throws in the frame after the first render | our error screen shows, and the report arrives. "Try again" opens the page when the cause is gone | the same |
 
-- **After the app goes back, it has no connection to the server.** The bad update is still the current one, so the server refuses the older build as stale (4005). The app shows the records as empty, with no message. It connects again only after `ferrobase ota rollback` and the next request for an update.
+- **After the app goes back, it has no connection to the server.** The bad update is still the current one, so the server refuses the older build as stale (4005). The app shows the records as empty, with no message. It connects again only after `ferrobase ota rollback` or a new release, and the next request for an update. After 24 h the device tries the bad release again.
 - An error of a route with no `ErrorBoundary` export shows the view of One, and gives no report. Each route file must export it.
 - **`ota embed` needs a clean `node_modules`.** `one prebuild` changes files that the fingerprint reads, and `ota embed` then refuses the bundle. Run it before the prebuild, or after a new install. On iOS it reads the compiled pods, so there only the second way works.
 

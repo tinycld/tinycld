@@ -101,7 +101,7 @@ The app sends its errors to the Sentry service of the operator, and to no other 
 
 - The app reads the first two from `GET /api/core/public-config` after the first paint. It keeps at most 100 log records until then.
 - The native app sends its reports in the same way. Its native library sends the report of a native crash itself, and `sentry-scrub.ts` does not see that one. So the native library makes no breadcrumb and no session: `lib/sentry.ts` turns them off. The library has no option for the breadcrumbs of touches on Android, and no test run had one.
-- These stay in the native app, with no scrub of ours: the reports of a native crash, of a hang (iOS) and of an app that does not answer (Android). Each native report has a random id of the installation. It is not the id of an account.
+- These stay in the native app, with no scrub of ours: the reports of a native crash, of a hang or an end for too much memory (iOS), and of an app that does not answer (Android). Each native report has a random id of the installation. It is not the id of an account.
 - A development build sends nothing.
 - `packages/core/lib/sentry-scrub.ts` removes tokens, cookies, `Authorization` headers, signatures of file addresses, email addresses and private fields before a report goes out.
 - By default Ferrobase serves no source maps (`serve --source-maps` does), so the stack of a web report has the names of the build.

@@ -230,7 +230,7 @@ These paths of `packages/core/` are missing. "Package lanes" means that no file 
 | `lib/proxy-image-urls` | `lib` | `mail` |
 | `components/settings/SectionCard` | `shell` | 1a |
 | `components/setup/wizard/` (`SetupBackButton`, `SetupContinueButton`, `SetupTabs`, `SetupWizardShell`, `StepHeading`), `lib/setup/types`, `lib/setup/wizard-logic` | `shell` | 1g |
-| `components/sidebar-primitives/SidebarSlot`, `lib/packages/derive-components` | `shell` | 1g, with the setup steps of a package, after G32. Only the setup step of `mail` uses them |
+| `components/sidebar-primitives/SidebarSlot`, `lib/packages/derive-components` | `shell` | 1g, with the setup steps of a package, after G32 (the gap is of lane 1b): `ferrobase:packages` has no list of entries for a slot. The sidebars of `mail` (`sidebar.after-labels`), `drive` (`sidebar.after-tree`), `calendar` (`sidebar.after-calendars`) and `books` (`sidebar.after-navigation`, `sidebar.after-new`, `sidebar.after-reports`) use `SidebarSlot`. The setup step of `mail` uses `derive-components`. Until then a sidebar leaves the slot out |
 | `lib/use-mail-host`, `lib/use-managed-settings` | `shell` | `mail`: no replacement in core |
 | `lib/event-sources/` (`registry`, `types`, `use-event-source-module`) | `shell` | 1e |
 | `lib/stores/comments-drawer-store` | `shell` | 1e, with the area `comments` |

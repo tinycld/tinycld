@@ -429,7 +429,7 @@ resetOnUserChange(useDraftStore)
 - A web page cannot send a request to another server: the page policy refuses it. So `probeServer` is only for native.
 - The app refuses plain `http` to another machine. An Android emulator reaches a local server at `http://127.0.0.1:<port>`, after `adb reverse tcp:<port> tcp:<port>`.
 - **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password` and `/a/setup`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
-- **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET` and `FERROBASE_AUTH_URLS_SETUP`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `lib/link-token` has the list. A new page for a link needs a row there. In `ferrobase dev`, the page `/api/auth/open/<name>` gives 404 until G74 merges: open `/a/setup#token=…` or `/a/accept-invite#token=…` with the token of the link, or use `ferrobase serve`.
+- **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET` and `FERROBASE_AUTH_URLS_SETUP`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `lib/link-token` has the list. A new page for a link needs a row there. In `ferrobase dev`, the page `/api/auth/open/<name>` gives 404 until G74 merges: open `/a/setup#token=…`, `/a/accept-invite#token=…` or `/a/reset-password#token=…` with the token of the link, or use `ferrobase serve`.
 
 ## Language of the server code
 
@@ -785,7 +785,12 @@ Each sign-in helper waits for the frame of the shell, but `signInWith` does not 
 - The specs of a worker share the accounts of the seed. A test that changes an account (its password, name, role or settings) makes one with `newMember`.
 - `newMember()` gives `{ id, email, password }`, with a new email at each call, so tests and workers share nothing. The name is always "New User". No page signs in and no page changes its user.
 - It makes these calls to the server from Node: the sign-in of the owner of the seed, the invite (`POST /api/auth/admin/users`), and the accept of the invite. Use it in place of the invite screens when the invite is not the subject.
-- **One server permits 30 invites and reset links in 15 minutes** (G26). The specs of a worker share that number, and the next call fails with "too many attempts". So use the accounts of the seed when the test does not change the account, and make one member for a test, not one for each step. A spec that needs many users puts them in a seed environment.
+- **The user stays in the database of the worker.** So a spec must not count the users of a shared server. Look for the row of your user by its email, or count on a server of your own.
+- **The helpers keep one session of the owner of the seed on each server.** So a spec must not count the sessions of that owner. Look for the session of this browser, or sign in as a `newMember` and count its sessions.
+- **One server takes 30 requests that can send a mail in 15 minutes from one client address, and 3 in an hour for one email address** (G26). These count: an invite, a reset link of an admin, a reset request on the sign-in form, an email verification, an email change and a sign-in code. The specs of a worker share the number.
+  - `newMember`, `inviteAsOwner` and `resetLinkAsOwner` send a new client address at each request, so the 30 do not stop them. This is an interim of the test run only.
+  - The requests of a page all have one address, so they count together. Past a limit, the sign-in form shows the usual answer and the server sends no mail.
+  - Ways out: an account of the seed, users in a seed environment, or a server of your own.
 
 **Two users at the same time.** The second one gets a browser context of their own:
 
@@ -861,7 +866,9 @@ test('a setting of the server', async ({ page, startSecondServer }) => {
 export { default } from '@tinycld/core/playwright-config'
 ```
 
-`@tinycld/core/vitest-config` is the same for Vitest. Start the e2e run in the root of the app: the test server takes its paths from there.
+`@tinycld/core/vitest-config` is the same for Vitest. Do not merge it with options of your own: its projects have their own `include`, so an `include` of yours has no effect and no error. Start the e2e run in the root of the app: the test server takes its paths from there.
+
+**Delete the `tsconfig.json` in the root of the feature.** The old one extends `tsconfig.package-base.json` of core, which is only in `legacy/`. Playwright, Vitest and the editor take the nearest `tsconfig.json`, so with the old one no import of `@tinycld/core/*` works. When a tool wants the file, it has only `{ "extends": "../../tsconfig.json" }`, with no `paths`.
 
 **Move an old spec.** `git mv legacy/tests/e2e/<name>.spec.ts tests/e2e/`, change the imports, and change what is different on `v1`. Then remove its row from "Specs that are still in `legacy/`" in `docs/v1/test-harness.md`. Run it before you write the screen, and see it fail for the right reason.
 
@@ -1142,6 +1149,8 @@ The import texts `@tinycld/core/ui/*` and `@tinycld/core/components/*` are the s
 
 - To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell, so it does not show what a feature may import before G25.
 - `pnpm run check` proves the texts of `scripts/import-texts.txt` with the type check and the web build. The CI job `import-proof` also makes the iOS and Android bundles. The list has the areas `ui`, `shell`, `lib` and `data` now. The texts of configs and specs are in `scripts/import-texts-testing.txt`. A lane that moves an area adds the texts of that area. See "The list of import texts" in `docs/v1/workspace.md`.
+- **The proof checks the paths, not the names.** A path can be there without a name that your code imports. `tsc` shows it when the feature is in `packages/`.
+- `SidebarSlot` of `components/sidebar-primitives` waits for G32. Until then, leave the slot out of the sidebar of the feature. The old component also drew nothing when no package gave it an entry.
 
 | Old | New |
 |---|---|
@@ -1233,7 +1242,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
 | Clean-up of the push registration at a sign-out | Lane 1e |
-| The updates of the native app: `connectUpdates`, and a message for each state of `@ferrobase/client/updates`. After a bad update the app goes back to the bundle before, which opens and is usable offline. The server refuses its sync as stale (4005) until the operator runs `ferrobase ota rollback` or publishes a new release. This is intended. After 24 h the device tries the bad release one more time. The message "reload or update the app" is wrong on that device. Ferrobase builds a state for it: see "Next pin raise" in `FERROBASE-GAPS.md`, and "A bad update" in `docs/v1/native-trial.md` | Lane 1g (versions and updates) |
+| The updates of the native app: `connectUpdates`, and a message for each state of `@ferrobase/client/updates`. After a bad update the app goes back to the bundle before, which opens and is usable offline. **Check this:** the trial in `docs/v1/native-trial.md` saw the records as empty then. The server refuses its sync as stale (4005) until the operator runs `ferrobase ota rollback` or publishes a new release. This is intended. After 24 h the device tries the bad release one more time. The message "reload or update the app" is wrong on that device. Ferrobase builds a state for it: see "Next pin raise" in `FERROBASE-GAPS.md`, and "A bad update" in `docs/v1/native-trial.md` | Lane 1g (versions and updates) |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
 | The pages for the links "verify an email" and "change an email". Today the native app shows `/a/unsupported-link` for them, and does not use the token. With the two pages: change their rows in `PAGES_OF_THE_SERVER` and add them to `LINK_PAGES` (`lib/link-token`), and remove `app/a/unsupported-link.tsx`. Then the operator sets `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE` too | Lane 1a |
 | The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It already shows only to an owner or an admin (`isAdmin`): keep that check, and use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |

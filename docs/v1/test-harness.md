@@ -143,6 +143,7 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1e notify and editor | `notify-registry` | The registry (G5) |
 | 1f search and sharing | `search-palette` | The search, and its fixture packages |
 | 1g settings and help | `help`, `org-brand-color`, `package-terms-owner`, `package-terms-blocked`, `admin`, `document-title` (the name of the organization, the help hub), `admin-role-access` (the other cases) | The screens of the lane, and the fixture package `termsstub` |
+| 1g settings and help | `server-switcher`: "Desktop: Settings → Servers → Add server". The other cases are ported, and the file is gone from `legacy/`: read it with `git show 9840b0c6:legacy/tests/e2e/server-switcher.spec.ts` | The screen "Servers" in the settings |
 | 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
 
 No plan of a lane named `sheet-swipe-refuse` and `sheet-in-drawer` before. They are in 1c because both use the screens or the stub of the reports.
@@ -209,7 +210,7 @@ A linked fixture package is outside `packages/`, but it is inside the app, so it
 
 These cases wait for the fixture packages, because core has no package with a page:
 
-- A spec for each of `navigateToPackage`, `packageScreen` and `openSettingsItem`.
+- A spec for each of `navigateToPackage`, `packageScreen`, `clickSidebarItem` and `openSettingsItem`.
 - A real settings screen of a package in `PackageSettingsScreen`.
 - "Back" from `/a/connect` to a private page that is not the landing target. In `public-page-back.spec.ts` the page before is `/a/settings`, which is also the landing target, so that spec looks at each address.
 
