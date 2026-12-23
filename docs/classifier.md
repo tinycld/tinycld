@@ -49,8 +49,9 @@ estimate. When no answer comes, the estimate stays. A cost of more than 100 time
 the estimate counts too, and the log has a warning with both numbers: such a cost
 can use the budget of the month.
 
-An owner or an admin sets these numbers. They are rows of `core/settings` with
-the `app` `core`. A wrong value gives the default.
+An owner or an admin sets these numbers in Settings, AI classification. This page
+also shows the state of the provider and the spend of the month. The numbers are
+rows of `core/settings` with the `app` `core`. A wrong value gives the default.
 
 | Name | Default | Values |
 |---|---|---|

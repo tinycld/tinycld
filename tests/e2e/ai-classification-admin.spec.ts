@@ -1,0 +1,257 @@
+// Settings → AI classification. The provider is an outside service, so no test makes a request to it: the server of the
+// specs has no key. "Verify connection" with a key, and what starts and ends a pause, is covered by
+// `packages/core/server/classifier/classifier.test.ts`. The tests of a pause here give the answers of the two functions in
+// place of the server, so they cover only the screen. The editor for the labels has no screen in core.
+import type { Page } from '@playwright/test'
+import { newMemberOf } from './harness/accounts'
+import { expect, type TestServer, test } from './harness/test'
+import { login, loginAs, openSettings, openSettingsItem, PHONE } from './helpers'
+
+const ITEM = 'AI classification'
+
+const budget = (page: Page) => page.getByTestId('classifier-budget')
+const fullThreshold = (page: Page) => page.getByTestId('classifier-full-threshold')
+const autoAction = (page: Page) => page.getByTestId('classifier-auto-action-threshold')
+const save = (page: Page) => page.getByTestId('classifier-save')
+const verify = (page: Page) => page.getByTestId('classifier-verify')
+const status = (page: Page) => page.getByTestId('classifier-status')
+
+async function openAsAdmin(page: Page, server: TestServer): Promise<void> {
+    const { email, password } = await newMemberOf(server, 'admin')
+    await loginAs(page, email, password, { startAt: server.url })
+    await openSettingsItem(page, ITEM)
+}
+
+test('the numbers save together and stay after a reload', async ({ page, startSecondServer }) => {
+    const server = await startSecondServer()
+    await login(page, { startAt: server.url })
+    await openSettingsItem(page, ITEM)
+    await expect(budget(page)).toHaveValue('5')
+    await expect(fullThreshold(page)).toHaveValue('0.7')
+    await expect(autoAction(page)).toHaveValue('0.9')
+    await expect(save(page)).toBeDisabled()
+
+    await budget(page).fill('12.5')
+    await fullThreshold(page).fill('0.6')
+    await autoAction(page).fill('0.95')
+    await save(page).click()
+    await expect(save(page)).toBeDisabled()
+    const spend = page.getByTestId('classifier-month-spend')
+    await expect(spend).toHaveText('$0.0000 of $12.50, 0 calls')
+
+    await page.reload()
+    await expect(budget(page)).toHaveValue('12.5')
+    await expect(fullThreshold(page)).toHaveValue('0.6')
+    await expect(autoAction(page)).toHaveValue('0.95')
+
+    // The rows exist now, so this save changes them
+    await autoAction(page).fill('0.8')
+    await autoAction(page).press('Enter')
+    await expect(save(page)).toBeDisabled()
+    await page.reload()
+    await expect(autoAction(page)).toHaveValue('0.8')
+    await expect(budget(page)).toHaveValue('12.5')
+})
+
+test('a budget of 0 says that no classification runs', async ({ page, startSecondServer }) => {
+    const server = await startSecondServer()
+    await openAsAdmin(page, server)
+    await expect(page.getByTestId('classifier-budget-used')).toHaveCount(0)
+    await budget(page).fill('0')
+    await save(page).click()
+    await expect(page.getByTestId('classifier-budget-used')).toBeVisible()
+})
+
+test('refuses numbers outside their limits', async ({ page }) => {
+    await login(page)
+    await openSettingsItem(page, ITEM)
+    await expect(autoAction(page)).toHaveValue('0.9')
+    await autoAction(page).fill('0.4')
+    await save(page).click()
+    await expect(page.getByText('Use a value from 0.5 to 1', { exact: true })).toBeVisible()
+    await fullThreshold(page).fill('1.1')
+    await expect(page.getByText('Use a value from 0 to 1', { exact: true })).toBeVisible()
+    await budget(page).fill('-1')
+    await expect(page.getByText('The budget cannot be negative', { exact: true })).toBeVisible()
+    await budget(page).fill('')
+    await expect(page.getByText('Enter a value', { exact: true })).toBeVisible()
+    await budget(page).fill('five')
+    await expect(page.getByText('Enter a number', { exact: true })).toBeVisible()
+    await page.reload()
+    await expect(autoAction(page)).toHaveValue('0.9')
+})
+
+test('with no key it shows the command and cannot verify the connection', async ({ page }) => {
+    await login(page)
+    await openSettingsItem(page, ITEM)
+    await expect(status(page)).toContainText('No key is set')
+    await expect(page.getByTestId('classifier-key-command')).toHaveText(
+        'ferrobase config secret set pkg.core.classifierApiKey --value-stdin'
+    )
+    await expect(verify(page)).toBeDisabled()
+})
+
+test('a refusal of the server shows above the numbers, and they stay', async ({ page }) => {
+    // In place of the server: the form refuses each number that the server refuses
+    const error = { code: 'rejected', reason: 'refused', message: 'Not these numbers.' }
+    await page.routeWebSocket('**/ws', socket => {
+        const server = socket.connectToServer()
+        socket.onMessage(message => {
+            const { t, id } = JSON.parse(String(message))
+            if (t !== 'write') server.send(message)
+            else socket.send(JSON.stringify({ t: 'writeResult', id, ok: false, error }))
+        })
+    })
+    await login(page)
+    await openSettingsItem(page, ITEM)
+    await budget(page).fill('7')
+    await autoAction(page).fill('0.8')
+    await save(page).click()
+    await expect(page.getByTestId('classifier-error')).toContainText('Not these numbers.')
+    await expect(budget(page)).toHaveValue('7')
+    await expect(autoAction(page)).toHaveValue('0.8')
+    await expect(save(page)).toBeEnabled()
+})
+
+test('a number typed during a save stays, and can be saved', async ({
+    page,
+    startSecondServer,
+}) => {
+    const second = await startSecondServer()
+    let holdWrites = false
+    let release = () => {}
+    await page.routeWebSocket('**/ws', socket => {
+        const server = socket.connectToServer()
+        socket.onMessage(message => {
+            if (!holdWrites || JSON.parse(String(message)).t !== 'write') server.send(message)
+            else release = () => server.send(message)
+        })
+    })
+    await openAsAdmin(page, second)
+    await expect(budget(page)).toHaveValue('5')
+    holdWrites = true
+    await budget(page).fill('7')
+    await save(page).click()
+    await expect(save(page)).toBeDisabled()
+    await budget(page).fill('8')
+    await expect(save(page)).toBeDisabled()
+    holdWrites = false
+    release()
+    await expect(save(page)).toBeEnabled()
+    await expect(budget(page)).toHaveValue('8')
+    await save(page).click()
+    await expect(save(page)).toBeDisabled()
+    await expect(page.getByTestId('classifier-month-spend')).toContainText('of $8.00')
+})
+
+interface Answers {
+    status: unknown
+    verify: unknown
+}
+
+/** Answers the two functions of the classifier in place of the server. The test can change `answers` later. */
+async function answerCalls(page: Page, answers: Answers): Promise<void> {
+    await page.routeWebSocket('**/ws', socket => {
+        const server = socket.connectToServer()
+        socket.onMessage(message => {
+            const { t, id, name } = JSON.parse(String(message))
+            const isStatus = name === 'core.classifierStatus'
+            if (t !== 'call' || !(isStatus || name === 'core.classifierVerify')) {
+                server.send(message)
+                return
+            }
+            const answer = isStatus ? answers.status : answers.verify
+            const result = answer instanceof Error ? { ok: false } : { ok: true, value: answer }
+            const error = { code: 'rejected', reason: 'refused', message: 'no' }
+            socket.send(JSON.stringify({ t: 'callResult', id, ...result, error }))
+        })
+    })
+}
+
+test('a pause says what to do, and a check that works ends it on the screen', async ({ page }) => {
+    const answers: Answers = {
+        status: { available: false, state: 'auth_failed', hasKey: true },
+        verify: { ok: false, error: 'authentication_failed' },
+    }
+    await answerCalls(page, answers)
+    await login(page)
+    await openSettingsItem(page, ITEM)
+    await expect(status(page)).toContainText('The provider refused the key')
+    const result = page.getByTestId('classifier-verify-result')
+
+    await verify(page).click()
+    await expect(result).toHaveText('The provider refused the key.')
+    answers.verify = { ok: false, error: 'a_new_code' }
+    await verify(page).click()
+    await expect(result).toHaveText('The check did not work. Try again later.')
+
+    answers.verify = { ok: true, error: '' }
+    answers.status = { available: true, state: 'ok', hasKey: true }
+    await verify(page).click()
+    await expect(result).toHaveText('The connection works.')
+    await expect(status(page)).toContainText('Classification is on')
+})
+
+for (const [state, text] of [
+    ['no_credits', 'has no credits'],
+    ['access_denied', 'may not use the model'],
+    ['a_new_state', 'Classification is paused'],
+]) {
+    test(`the pause ${state} has its text`, async ({ page }) => {
+        await answerCalls(page, {
+            status: { available: false, state, hasKey: true },
+            verify: null,
+        })
+        await login(page)
+        await openSettingsItem(page, ITEM)
+        await expect(status(page)).toContainText(text)
+        await expect(verify(page)).toBeEnabled()
+    })
+}
+
+test('a state that did not load says so, and loads after another try', async ({ page }) => {
+    const answers: Answers = { status: new Error('refused'), verify: null }
+    await answerCalls(page, answers)
+    await login(page)
+    await openSettingsItem(page, ITEM)
+    const failure = page.getByTestId('classifier-status-failure')
+    await expect(failure).toContainText('This setting did not load.')
+    await expect(verify(page)).toBeDisabled()
+    answers.status = { available: true, state: 'ok', hasKey: true }
+    await failure.getByRole('button', { name: 'Try again' }).click()
+    await expect(status(page)).toContainText('Classification is on')
+    await expect(failure).toHaveCount(0)
+})
+
+test('a member has no item for it, and does not open it at its address', async ({
+    page,
+    newMember,
+}) => {
+    const { email, password } = await newMember('member')
+    await loginAs(page, email, password)
+    await openSettings(page)
+    await expect(page.getByTestId('settings-link-account-about')).toBeVisible()
+    await expect(page.getByTestId('settings-role-loading')).toHaveCount(0)
+    await expect(page.getByText(ITEM, { exact: true })).toHaveCount(0)
+
+    await page.goto('/a/settings/ai-classification')
+    await expect(page.getByText('Only an owner or admin can change this.')).toBeVisible()
+    await expect(budget(page)).toHaveCount(0)
+    await expect(verify(page)).toHaveCount(0)
+})
+
+test.describe('on a phone', () => {
+    test.use({ viewport: PHONE })
+
+    test('an admin saves the budget', async ({ page, startSecondServer }) => {
+        const server = await startSecondServer()
+        await openAsAdmin(page, server)
+        await expect(budget(page)).toHaveValue('5')
+        await budget(page).fill('20')
+        await save(page).click()
+        await expect(save(page)).toBeDisabled()
+        await expect(page.getByTestId('classifier-month-spend')).toContainText('of $20.00')
+        await page.reload()
+        await expect(budget(page)).toHaveValue('20')
+    })
+})

@@ -1545,6 +1545,20 @@ provideWebhookSource('acme-orders', {
 - **One step is one request at most.** The old call made up to four requests in one run, and a job has only 10 s.
 - **A setting is a JSON number.** The old code also took a number in a text. Now a text gives the default.
 
+The screens of a package that classifies:
+
+| Old | New |
+|---|---|
+| `<TaxonomyEditor>` of `@tinycld/core/components/classifier/TaxonomyEditor` | The same component and props, from `@tinycld/core/client/components/classifier/TaxonomyEditor`. It needs a screen that scrolls |
+| `useTaxonomy(app, scope)` with `save.mutate({ rows })` | `save.mutate({ rows, loaded })`. `loaded` has the rows that the form started from, so the save keeps what another person changed. With a third argument `{ setError, getValues }`, the form gets the refusals |
+| A row `{ name, assignWhen, autoAction }` | It also has `id`. A new row gets `newId()`. A row of a `TaxonomyPreset` has none |
+| `useClassifierAvailable()`, a boolean | `{ available, isKnown }`. Show no state while `isKnown` is false |
+| One label is enough | At least two: the server does not start a classification with one |
+
+- **`app` is the name of the package,** the same text as `app` in `startClassify`.
+- **Show `scope="org"` only to an owner or an admin.** The server refuses each other user, and the editor then shows the refusal only after the save.
+- **A label with the same name is used again,** in the same scope and with any case. A new name of a row does not change the name of its label.
+
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
 1. `entries.ts` has the list, and `checks.ts` finds what is wrong with an entry. They do not reach `ferrobase:server`, because the public file imports them. Each start of the server code fills the list again, so it is not state that a call leaves for the next one.
