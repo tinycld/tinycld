@@ -83,6 +83,8 @@ export function EmojiPickerGrid({
                 getItemType={row => row.kind}
                 onViewableItemsChanged={handleViewableItemsChanged}
                 showsVerticalScrollIndicator={false}
+                // On a device, the first tap after a search would only close the keyboard
+                keyboardShouldPersistTaps="handled"
             />
         </View>
     )
