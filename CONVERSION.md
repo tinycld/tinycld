@@ -352,7 +352,7 @@ client: { slots: { 'core.sidebarAfterTree': 'components/TreePart' } },
 - An entry can import components of core only after G25. Until then, a part with `SidebarItem` does not build in a feature.
 - A Rust package gives no entry.
 - An entry that does not load, or that throws, draws nothing. `SlotEntries` reports it as `core.slot` with the name of the package, and the page of the owner stays.
-- After a failed load, the entry stays empty until the slot mounts again, for example when the user opens the sidebar or the drawer again. It then loads again. Measured in Chromium with a production build: the request of the file was stopped one time, and the next mount asked again and showed the entry. Safari, Firefox and the native apps are not measured.
+- After a failed load, the entry stays empty until the slot mounts again. To close and open the sidebar or the drawer does not mount it again, because both keep their content. A new load of the page does. A new mount loads the file again: measured in Chromium with a production build: the request of the file was stopped one time, and the next mount asked again and showed the entry. Safari, Firefox and the native apps are not measured.
 - The entries are in the order of `order`, then of the package, then of the manifest.
 - Each entry is a file of its own, which loads when the slot shows. So data that the owner needs before that goes in the default export of a small module: an entry has only `slot`, `package`, `order` and `load`.
 - An edit of an entry shows in `ferrobase dev` with no new load of the page.
@@ -526,6 +526,7 @@ resetOnUserChange(useDraftStore)
 - On web, a page saves the server that the user came from with no question. The owner decided this (2026-12-22) and accepts the risk: see `acceptServerHandoff` in `packages/core/client/internal/lib/server-handoff.ts`. Do not add a question.
 - A web page cannot send a request to another server: the page policy refuses it. So `probeServer` is only for native.
 - The app refuses plain `http` to another machine. An Android emulator reaches a local server at `http://127.0.0.1:<port>`, after `adb reverse tcp:<port> tcp:<port>`.
+- On Android, a reload from `dev` during the start of the app gives a red screen (`Failed to install Nitro`): close the app and start it again (G81).
 - **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password` and `/a/setup`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
 - **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET` and `FERROBASE_AUTH_URLS_SETUP`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `packages/core/client/internal/lib/link-token.ts` has the list. A new page for a link needs a row there.
 ## Language of the server code

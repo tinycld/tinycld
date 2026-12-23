@@ -181,6 +181,7 @@ xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhos
 - This is the command that `ferrobase dev device` runs (`README.md:230`), but for one simulator. React Native reads the key at each start of the app (`RCTBundleURLProvider.mm`). It was not run in a lane.
 - **Danger:** `ferrobase dev device --port <port> --ios-bundle-id org.tinycld.app` writes the address to **each** booted simulator, also to those of other lanes. It has no option for one device.
 - On Android, only the lane with port 8081 can run the app. The README of Ferrobase gives no other way than a binary that is built for the port.
+- On Android, a reload from `dev` during the start of the app gives a red screen (`Failed to install Nitro`): close the app and start it again (G81).
 
 ### The version pin
 
