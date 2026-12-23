@@ -9,7 +9,6 @@ import { createQueryClient } from '@tinycld/core/client/internal/lib/query-clien
 import { useThemeStore } from '@tinycld/core/client/internal/lib/stores/theme-store'
 import type { Db } from '@tinycld/core/client/lib/data'
 import { DbProvider } from '@tinycld/core/client/lib/data-context'
-import { useHelpSearchStore } from '@tinycld/core/client/lib/help/search-store'
 import type { IssueAddress } from '@tinycld/core/client/lib/help/types'
 import { useReportIssue } from '@tinycld/core/client/lib/help/use-report-issue'
 import { createElement, type ReactNode } from 'react'
@@ -96,7 +95,6 @@ beforeEach(() => {
 
 afterEach(() => {
     cleanup()
-    useHelpSearchStore.getState().close()
     useThemeStore.setState({ preference: 'system' })
     vi.restoreAllMocks()
 })
@@ -162,6 +160,26 @@ describe('useHelpGroups', () => {
             ])
         )
         expect(warned).not.toHaveBeenCalled()
+    })
+
+    // The headers came, and then the connection went away
+    it('logs an answer that stops in its body as information', async () => {
+        const told = vi.spyOn(console, 'info').mockImplementation(() => {})
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        answered.mockImplementation(async () => {
+            const body = new ReadableStream({
+                start: stream => stream.error(new TypeError('network error')),
+            })
+            return new Response(body, { status: 200 })
+        })
+        render(topicIds)
+        const text = 'a query could not reach the server'
+        await waitFor(() =>
+            expect(told.mock.calls).toEqual([
+                ['[query.offline]', text, { query: 'core.help.values' }],
+            ])
+        )
+        expect(logged).not.toHaveBeenCalled()
     })
 
     it('logs an answer with no JSON, and the next reader asks again', async () => {
@@ -295,25 +313,40 @@ describe('useHelpBody', () => {
 })
 
 describe('useHelpSearch', () => {
-    const search = (query: string) => render(() => useHelpSearch(query).map(({ id }) => id)).result
+    const search = (query: string, isActive = true) => {
+        const db = openFakeDb()
+        const wrapper = ({ children }: { children: ReactNode }) =>
+            createElement(DbProvider, { db }, children)
+        const hook = (props: { isActive: boolean }) => {
+            const { topics, isLoading } = useHelpSearch(query, props)
+            return { ids: topics.map(({ id }) => id), isLoading }
+        }
+        return renderHook(hook, { wrapper, initialProps: { isActive } })
+    }
 
-    it('loads the bodies when the search opens, and finds a title before that', async () => {
-        const byTitle = search('orders')
-        const byBody = search('zebra')
-        expect(byTitle.current).toEqual(['shop:orders'])
-        expect(byBody.current).toEqual([])
+    it('loads the bodies only while it is active, and finds a title before that', async () => {
+        expect(search('orders', false).result.current).toEqual({
+            ids: ['shop:orders'],
+            isLoading: false,
+        })
+        const { result, rerender } = search('zebra', false)
+        expect(result.current).toEqual({ ids: [], isLoading: false })
         expect(loadOrders).not.toHaveBeenCalled()
 
-        act(() => useHelpSearchStore.getState().open())
-        await waitFor(() => expect(byBody.current).toEqual(['shop:orders']))
+        rerender({ isActive: true })
+        expect(result.current).toEqual({ ids: [], isLoading: true })
+        await waitFor(() =>
+            expect(result.current).toEqual({ ids: ['shop:orders'], isLoading: false })
+        )
     })
 
-    it('finds the other bodies when one does not load', async () => {
+    it('finds the other bodies when one does not load, and does not wait for it', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {})
         loadOrders.mockRejectedValue(new TypeError('no chunk'))
-        const result = search('lion')
-        act(() => useHelpSearchStore.getState().open())
-        await waitFor(() => expect(result.current).toEqual(['shop:cards']))
+        const { result } = search('lion')
+        await waitFor(() =>
+            expect(result.current).toEqual({ ids: ['shop:cards'], isLoading: false })
+        )
     })
 })
 
@@ -374,6 +407,19 @@ describe('useReportIssue', () => {
         ])
         result.current?.()
         expect(openURL.mock.calls[0][0]).toMatch(/^https:\/\/github\.com\/tinycld\/tinycld\//)
+    })
+
+    it('logs a wrong address one time, also when the row shows again', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        loadAddress.mockResolvedValue({ default: { url: 'http://example.com/again' } })
+        const db = openFakeDb()
+        const first = render(() => useReportIssue('shop'), db)
+        await waitFor(() => expect(logged).toHaveBeenCalledTimes(1))
+        first.unmount()
+        render(() => useReportIssue('shop'), db)
+        await waitFor(() => expect(loadAddress).toHaveBeenCalledTimes(2))
+        await waitFor(() => expect(db.queryClient.isFetching()).toBe(0))
+        expect(logged).toHaveBeenCalledTimes(1)
     })
 
     it('takes the address of the package when the network is back', async () => {

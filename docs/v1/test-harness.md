@@ -123,7 +123,7 @@ State after Task 19 of Plan 1. `legacy/tests/e2e/` has the old files. A lane tha
 | `shownReport`, `inStatement`, `waitForTableFit`, `report-view-helpers.ts`, `reports-helpers.ts` | Lane 1c |
 | `web-forms-helpers.ts` | Lane 1b |
 | `e2e-setup-helpers.ts` of core (read it with `git show origin/main:core/e2e-setup-helpers.ts`), `package-terms-helpers.ts` | Lane 1g |
-| `first-frame-helpers.ts`, `slow-frames.ts` | The first of the lanes 1e, 1f and 1g that moves a spec with them |
+| `first-frame-helpers.ts`, `slow-frames.ts` | In `tests/e2e/`, for the specs of core. `readFirstFrame` also reads the animations of the elements in the surface |
 | `realtimeOutage` | With the live documents |
 | `shortcutStubInstalled`, `skipWithoutShortcutStub`, `skipWithoutFormsStub`, `skipWithoutReportsStub`, `LANDED_URL` | Not moved. No spec needs them |
 
@@ -142,7 +142,8 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1d automation | `rules`, `menu-pointer-focus`, `ai-classification-admin` | The screens of the lane |
 | 1e notify and editor | `notify-registry` | The registry (G5) |
 | 1f search and sharing | `search-palette` | The search, and its fixture packages |
-| 1g settings and help | `help`, `package-terms-owner`, `package-terms-blocked`, `admin`, `document-title` (the name of the organization, the help hub), `admin-role-access` (the other cases) | The screens of the lane, and the fixture package `termsstub` |
+| 1g settings and help | `help` (the image of a topic) | The topic `themes`, and G79 |
+| 1g settings and help | `package-terms-owner`, `package-terms-blocked`, `admin`, `document-title` (the name of the organization), `admin-role-access` (the other cases) | The screens of the lane, and the fixture package `termsstub` |
 | 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
 
 No plan of a lane named `sheet-swipe-refuse` and `sheet-in-drawer` before. They are in 1c because both use the screens or the stub of the reports.

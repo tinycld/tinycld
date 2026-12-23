@@ -9,7 +9,7 @@ import { Linking, Pressable, ScrollView, Text, View } from 'react-native'
 
 export function AboutScreen() {
     return (
-        <CoreSettingsScreen id="account-about" title="About">
+        <CoreSettingsScreen id="account-about" title="About" help="core:app-updates">
             <AboutContent />
         </CoreSettingsScreen>
     )

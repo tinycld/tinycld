@@ -13,6 +13,7 @@ import { useOrgInfo } from '@tinycld/core/client/lib/use-org-info'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import {
     Building2,
+    HelpCircle,
     type LucideIcon,
     PanelLeftClose,
     PanelLeftOpen,
@@ -21,7 +22,7 @@ import {
 import type { Href } from 'one'
 import { Pressable, ScrollView, View } from 'react-native'
 
-/** The bar at the left of a wide window: the packages, the settings and the user. */
+/** The bar at the left of a wide window: the packages, the help, the settings and the user. */
 export function PackageRail({ isVisible }: { isVisible: boolean }) {
     const packages = useSortedPackages()
     const { left, bottom } = useDeviceInsets()
@@ -47,6 +48,7 @@ export function PackageRail({ isVisible }: { isVisible: boolean }) {
 
             <View className="items-center gap-2">
                 <SidebarToggle />
+                <RailLink testID="nav-help" label="Help" href={appHref('help')} Icon={HelpCircle} />
                 <RailLink
                     testID="nav-settings"
                     label="Settings"

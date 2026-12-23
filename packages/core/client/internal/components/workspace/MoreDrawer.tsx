@@ -15,11 +15,11 @@ import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-sto
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useOrgInfo } from '@tinycld/core/client/lib/use-org-info'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
-import { LogOut, Settings, X } from 'lucide-react-native'
+import { HelpCircle, LogOut, Settings, X } from 'lucide-react-native'
 import { router } from 'one'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 
-/** What a phone has no tab for: the settings, the servers, the sign-out and the packages after the first ones. */
+/** What a phone has no tab for: the help, the settings, the servers, the sign-out and the packages after the first ones. */
 export function MoreDrawer() {
     const isOpen = useWorkspaceStore(s => s.isMoreOpen)
     const setMoreOpen = useWorkspaceStore(s => s.setMoreOpen)
@@ -46,6 +46,12 @@ export function MoreDrawer() {
                 showsVerticalScrollIndicator={false}
                 bounces={false}
             >
+                <DrawerRow
+                    testID="nav-help"
+                    label="Help"
+                    Icon={HelpCircle}
+                    onPress={() => closeAnd(() => router.push(appHref('help')))}
+                />
                 <DrawerRow
                     label="Settings"
                     Icon={Settings}

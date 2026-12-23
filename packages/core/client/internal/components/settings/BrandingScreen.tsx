@@ -8,7 +8,7 @@ import { ScrollView, View } from 'react-native'
 /** What the organization looks like for each user and visitor. */
 export function BrandingScreen() {
     return (
-        <CoreSettingsScreen id="org-branding" title="Branding" help="core:organization-branding">
+        <CoreSettingsScreen id="org-branding" title="Branding">
             <ScrollView
                 contentContainerClassName="p-4"
                 keyboardShouldPersistTaps="handled"

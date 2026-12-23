@@ -368,7 +368,7 @@ export default function WidgetsLayout() {
 
 **A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`. The frame `CoreSettingsScreen` is internal to core: a feature gives its screens in `client.settings` of its manifest. A public way for a feature to use the parts of the frame comes with the fixture packages (G25, G33).
 
-1. The component, below `packages/core/client/internal/components/`. `CoreSettingsScreen` gives the title, the way back and the check of the role. The children bring their own scroll view. `help` takes the id of a help topic, which a later task shows. Hooks of the component that renders `CoreSettingsScreen` run before the check of the role, so put the content in its own component below the frame, with its queries and its `useForm` there.
+1. The component, below `packages/core/client/internal/components/`. `CoreSettingsScreen` gives the title, the way back and the check of the role. The children bring their own scroll view. `help` takes the id of a help topic, and shows an icon beside the title that opens it. Leave it out until the topic exists. Hooks of the component that renders `CoreSettingsScreen` run before the check of the role, so put the content in its own component below the frame, with its queries and its `useForm` there.
 
 ```tsx
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
@@ -519,7 +519,19 @@ const step = (await steps[0]?.load())?.default // SetupStep | undefined
 
 ## Help topic
 
-**The help viewer is not there yet.** The build reads and checks the topics, and the functions below work: `openHelp` changes the state of the drawer. No drawer, page or search box shows it yet. They come later in lane 1g, with `HelpIcon`.
+The user reads the topics in the drawer (`openHelp`, `HelpIcon`), on the pages below `/a/help`, and with the search (⌘/, `HelpSearchButton`). The frame of the app has the drawer and the search, so a package adds neither.
+
+```tsx
+import { HelpIcon } from '@tinycld/core/client/components/help/HelpIcon'
+import { HelpSearchButton } from '@tinycld/core/client/components/help/HelpSearchButton'
+
+<HelpIcon topic="widgets:orders" />
+<HelpSearchButton />
+```
+
+`HelpIcon` stands beside the title or the control that the topic explains, also in a dialog. `HelpSearchButton` is for the toolbar of a package.
+
+**On web, the body of a topic is plain text with its Markdown marks until G79 closes.** A link in the body does not work there, and an image does not show. So write no e2e spec that needs one. On native, `MarkdownRenderer` shows the body.
 
 The files stay in `help/` of the package, one `<id>.md` for each topic. The manifest needs no key for them. An example, `packages/widgets/help/orders.md`:
 
@@ -580,13 +592,15 @@ export default { url: 'https://github.com/tinycld/widgets', template: 'bug.yml' 
 | Old | New |
 |---|---|
 | `@tinycld/core/lib/help/…`: `open-help`, `search-store`, `types`, `use-report-issue` | `@tinycld/core/client/lib/help/…`, with the same names. A feature can import them after G25 |
+| `HelpIcon`, `HelpSearchButton` of `@tinycld/core/components/help/…` | `@tinycld/core/client/components/help/…`, with the same props. The space around the icon is part of the button now: 44 px for a finger |
+| `HelpDrawer`, `HelpSearchPalette` | Nothing: the frame of the app has them |
 | `openHelp('widgets:orders')`, `closeHelp()` | The same |
 | `openHelpPackage(pkgSlug)`, `useReportIssue(pkgSlug)` | The same, with the name of the package |
 | `pkgSlug`, `topicId` and `body` of a `HelpTopic` | `topic` is the part of the id after the `:`. A topic has no body: it is a file of its own, which loads when a reader opens the topic |
 | `packageName` and `pkgSlug` of a `HelpGroup` | `label` and `name` |
 | `keyPrefix: mail.` | `hiddenWhen`, with a `bool` key of the package |
 | `lib/help/tokens.ts` of core, with `{{mail-host}}` | `client.helpTokens` of the package that has the value. With no value, `{{mail-host}}` gave the host of the server. It now gives `your-mail-host` |
-| `useHelpGroupForPackage(pkgSlug)` | Core only: `useHelpGroups().find(group => group.name === name)` |
+| `useHelpGroupForPackage(pkgSlug)` | Core only: `useHelpGroup(name)` |
 | `parseHelpTopicId(id)` | `helpLinkTarget(href)` of `@ferrobase/client/packages` gives the id of a `help://` link, or null. The two parts of an id are `name` of the group and `topic` of the topic |
 | `MarkdownRenderer` of `@tinycld/core/components/help/MarkdownRenderer` | `@tinycld/core/client/components/MarkdownRenderer`, with the same props, on native only until G79. With no `onLinkPress`, a link to a topic or to a page of the server opens in the app, and a file below `/api/` or a link with `#token=` opens outside. A text that costs too much to parse shows as plain text. Only `https:`, `http:` and `mailto:` open outside, and no longer `tel:` or another scheme |
 | `openHelpLink` of the same file | `@tinycld/core/client/lib/help/open-help` |
@@ -2210,7 +2224,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | One emoji normalizer in place of two copies with the same text: `lib/emoji/` and `packages/core/shared/lib/emoji/` | After G50 |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
-| `MarkdownRenderer` on web, with its e2e spec. Today it throws there, so no screen shows it on web | The PR that raises the pin to a commit with G79. See "Next pin raise" in `FERROBASE-GAPS.md` |
+| `MarkdownRenderer` on web, with its e2e spec. Today it throws there, so no screen shows it on web, and a help topic is plain text there (`HelpBody.web.tsx`) | The PR that raises the pin to a commit with G79. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on Android. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |

@@ -14,5 +14,10 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
             await login(page, { startAt: '/a/settings' })
             await expect(page).toHaveTitle('TinyCld: Test Organization — Settings')
         })
+
+        test('the help has the brand, the organization and its area', async ({ page }) => {
+            await login(page, { startAt: '/a/help' })
+            await expect(page).toHaveTitle('TinyCld: Test Organization — Help')
+        })
     })
 }

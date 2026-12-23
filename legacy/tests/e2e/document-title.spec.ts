@@ -32,10 +32,4 @@ test.describe('Document title', () => {
         // react-helmet-async ordering, producing the more-specific title.
         await expect(page).toHaveTitle(`TinyCld: ${ORG_NAME} — Settings — Profile`)
     })
-
-    test('help hub uses pkg without a leaf', async ({ page }) => {
-        await login(page)
-        await page.goto('/a/help')
-        await expect(page).toHaveTitle(`TinyCld: ${ORG_NAME} — Help`)
-    })
 })

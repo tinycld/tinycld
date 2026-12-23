@@ -360,7 +360,23 @@ Three repairs were necessary:
 
 - The image of `react-native-marked` asks for the size of the picture again after each answer, with no end. Core draws its own. An SVG picture with no largest height still uses the component of the library, and did not run.
 - **By hand on Android:** each row of this table. Also check with TalkBack that it reads each link in a paragraph.
-- **On web, nothing shows until G79 closes.** Then write an e2e spec for a help topic: see "Next pin raise" in `FERROBASE-GAPS.md`.
+- **On web, no Markdown shows until G79 closes.** The body of a help topic is plain text there. Then write an e2e spec for a help topic: see "Next pin raise" in `FERROBASE-GAPS.md`.
+
+## The help
+
+The screens of the help did not run on native. The e2e spec `tests/e2e/help.spec.ts` covers the web at both sizes.
+
+**By hand on iOS and Android,** on a phone and on a tablet, in light and dark:
+
+1. Open **More**, then **Help**. On a tablet, select the question mark in the bar at the left. Search for a word that is only in the text of a topic, such as `QR`. Open the topic. Is its text drawn, and does it scroll to its end?
+2. Go back with the control and with the back of the system. Does the list of the found topics show again?
+3. Open **Settings**, **Servers**, and touch the question mark beside the title. Does the drawer open over the full width of the phone, below the status bar and above the home indicator? Does its text scroll while its title and **Read all help** stay?
+4. Close the drawer with the X, with a swipe to the right, with the back of the system on Android, and with a touch beside it on a tablet.
+5. Touch a link to another topic in the text. The drawer shows that topic. Touch a link to a page of the app. The page opens, and the drawer closes.
+6. Turn the airplane mode on, and open a topic that you did not open before. It must show, because the app has each text.
+7. On an iPad with a keyboard, press ⌘/. The search opens with the cursor in its field. Type a word at once: is the first letter there? Use the arrow keys, Enter, Escape, and ⌘/ to close. **The arrow keys are the largest risk:** the field must send `ArrowUp` and `ArrowDown` in `onKeyPress`. If it does not, write it in this file. A touch on a row works without them.
+8. Open the search on a phone. No screen of core has `HelpSearchButton` yet, so use a package that has it. Can you scroll to the last row above the keyboard? Does one touch on a row open the topic while the keyboard shows?
+9. With VoiceOver and with TalkBack: the reader stays in the drawer and in the search, reads the title of the drawer, reads each row as a button, and finds **Close**.
 
 ## Drag and drop on the web
 

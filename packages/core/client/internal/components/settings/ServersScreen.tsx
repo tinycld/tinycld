@@ -31,7 +31,7 @@ const screenCopy = () => (canSwitchInPlace() ? NATIVE_COPY : WEB_COPY)
 /** The servers of this device: open one, add one, remove one. */
 export function ServersScreen() {
     return (
-        <CoreSettingsScreen id="account-servers" title="Servers">
+        <CoreSettingsScreen id="account-servers" title="Servers" help="core:servers">
             <ScrollView contentContainerClassName="p-4">
                 <View className="w-full max-w-[640px] gap-6 self-center">
                     <Servers />
