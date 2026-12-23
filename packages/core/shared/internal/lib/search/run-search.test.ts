@@ -38,6 +38,9 @@ function holdCalls() {
     return { calls, call, named: (name: string) => calls.find(held => held.name === name) }
 }
 
+/** The reason of a signal whose caller gave none. `isCancelled` of the client knows it by this name. */
+const ABORTED = { name: 'AbortError' }
+
 const flush = () => vi.advanceTimersByTimeAsync(0)
 
 beforeEach(() => void vi.useFakeTimers())
@@ -137,6 +140,76 @@ describe('a failure', () => {
         expect(result.rows.map(row => row.package)).toEqual(['beta'])
     })
 
+    describe('`onFailure`', () => {
+        const secret: SearchRequest = { include: ['private-text'], exclude: [], limit: 20 }
+        const failuresOf = async (call: (name: string) => Promise<unknown>) => {
+            const onFailure = vi.fn<(name: string, error: unknown) => void>()
+            const search = runSearch({ call, packages, request: secret, onFailure })
+            await vi.advanceTimersByTimeAsync(SEARCH_TIMEOUT_MS)
+            expect((await search).failed).toEqual(['alpha'])
+            expect(onFailure).toHaveBeenCalledTimes(1)
+            const [name, error] = onFailure.mock.calls[0] ?? []
+            expect(name).toBe('alpha')
+            return error
+        }
+
+        test('gets the error of the call', async () => {
+            const refused = new Error('refused')
+            const call = async (name: string) => {
+                if (name === 'alpha.search') throw refused
+                return answerOf(1)
+            }
+            expect(await failuresOf(call)).toBe(refused)
+        })
+
+        test('gets the place of the fault in a malformed answer, and not its content', async () => {
+            const rows = [{ id: '1', title: 'private-title', at: 'private-date' }]
+            const call = async (name: string) =>
+                name === 'alpha.search' ? { rows, more: false } : answerOf(1)
+            const error = await failuresOf(call)
+            expect(error).toMatchObject({
+                message: expect.stringContaining('alpha.search gave a malformed answer: rows.0.at'),
+            })
+            expect(String(error)).not.toContain('private')
+        })
+
+        test('gets the time-out, and nothing for the late answer', async () => {
+            const { call: hold, calls } = holdCalls()
+            const call = (name: string) =>
+                name === 'alpha.search' ? hold(name, null) : Promise.resolve(answerOf(1))
+            const error = await failuresOf(call)
+            expect(error).toMatchObject({ message: 'alpha.search did not answer in 5000 ms' })
+            calls[0]?.fail(new Error('late'))
+            await flush()
+        })
+
+        test('gets nothing when the search is stopped', async () => {
+            const { call, calls } = holdCalls()
+            const onFailure = vi.fn()
+            const controller = new AbortController()
+            const { signal } = controller
+            const search = runSearch({ call, packages, request, signal, onFailure })
+            const stopped = expect(search).rejects.toMatchObject(ABORTED)
+            await flush()
+            controller.abort()
+            await stopped
+            for (const { fail } of calls) fail(new Error('late'))
+            await flush()
+            expect(onFailure).not.toHaveBeenCalled()
+        })
+
+        test('ends the search with its own error, also at the time-out', async () => {
+            const { call } = holdCalls()
+            const onFailure = () => {
+                throw new Error('of the screen')
+            }
+            const search = runSearch({ call, packages, request, onFailure })
+            const ended = expect(search).rejects.toThrow('of the screen')
+            await vi.advanceTimersByTimeAsync(SEARCH_TIMEOUT_MS)
+            await ended
+        })
+    })
+
     test('an error of `onPart` ends the search with that error', async () => {
         const { call, named } = holdCalls()
         const onPart = () => {
@@ -225,7 +298,7 @@ describe('the calls at one time', () => {
         const controller = new AbortController()
         const { signal } = controller
         const old = runSearch({ call: first.call, packages: many, request, signal })
-        const stopped = expect(old).rejects.toThrow('The search was stopped')
+        const stopped = expect(old).rejects.toMatchObject(ABORTED)
         await flush()
         controller.abort()
         await stopped
@@ -241,6 +314,47 @@ describe('the calls at one time', () => {
         for (const { answer } of second.calls) answer(answerOf(5))
         expect((await search).rows.map(({ at }) => at)).toEqual([5, 5])
     })
+
+    test('a package that hangs does not stop the others in later searches', async () => {
+        const { call: hang, calls: hanging } = holdCalls()
+        const call = (name: string, args: unknown) =>
+            name === 'alpha.search' ? hang(name, args) : Promise.resolve(answerOf(1))
+        for (let count = 0; count < 10; count++) {
+            const controller = new AbortController()
+            const old = runSearch({ call, packages, request, signal: controller.signal })
+            const stopped = expect(old).rejects.toMatchObject(ABORTED)
+            await flush()
+            controller.abort()
+            await stopped
+        }
+        expect(hanging).toHaveLength(2)
+
+        const search = runSearch({ call, packages, request })
+        await vi.advanceTimersByTimeAsync(SEARCH_TIMEOUT_MS)
+        const { rows, failed } = await search
+        expect(rows.map(row => row.package)).toEqual(['beta'])
+        expect(failed).toEqual(['alpha'])
+
+        // The searches that ended left no call behind in the queue
+        for (const { answer } of hanging) answer(answerOf(1))
+        await flush()
+        expect(hanging).toHaveLength(2)
+    })
+
+    test('a call that waits for its own package holds no place of the others', async () => {
+        const { call: hang, calls: hanging } = holdCalls()
+        const call = (name: string, args: unknown) =>
+            name === 'alpha.search' ? hang(name, args) : Promise.resolve(answerOf(1))
+        const onPart = vi.fn()
+        const searches = Array.from({ length: 10 }, () =>
+            runSearch({ call, packages, request, onPart })
+        )
+        await flush()
+        // Before the time-out, because the end of a search gives its places back
+        expect([hanging.length, onPart.mock.calls.length]).toEqual([2, 10])
+        await vi.advanceTimersByTimeAsync(SEARCH_TIMEOUT_MS)
+        for (const { failed } of await Promise.all(searches)) expect(failed).toEqual(['alpha'])
+    })
 })
 
 describe('a new search before the old one ended', () => {
@@ -252,7 +366,7 @@ describe('a new search before the old one ended', () => {
         const controller = new AbortController()
         const { signal } = controller
         const old = runSearch({ call: first.call, packages, request, signal, onPart: onOldPart })
-        const stopped = expect(old).rejects.toThrow('The search was stopped')
+        const stopped = expect(old).rejects.toMatchObject(ABORTED)
         await flush()
         controller.abort()
         await stopped
@@ -271,10 +385,9 @@ describe('a new search before the old one ended', () => {
 
     test('a search that is stopped before its start asks nobody', async () => {
         const { call, calls } = holdCalls()
-        const signal = AbortSignal.abort()
-        await expect(runSearch({ call, packages, request, signal })).rejects.toThrow(
-            'The search was stopped'
-        )
+        const reason = new Error('of the caller')
+        const signal = AbortSignal.abort(reason)
+        await expect(runSearch({ call, packages, request, signal })).rejects.toBe(reason)
         await flush()
         expect(calls).toHaveLength(0)
     })

@@ -1,8 +1,7 @@
-import { FerrobaseError } from '@ferrobase/client'
 import { useQuery } from '@tanstack/react-query'
 import { useServerFetch } from '@tinycld/core/client/lib/data-context'
-import { errorToString, isRecord } from '@tinycld/core/client/lib/errors'
-import { isUnreachedStatus, ServerUnreachableError } from '@tinycld/core/client/lib/server-fetch'
+import { errorToString } from '@tinycld/core/client/lib/errors'
+import { refusalOf } from '@tinycld/core/client/lib/server-fetch'
 import { useDebouncedValue } from '@tinycld/core/client/lib/use-debounced-value'
 
 const FAILED = 'Search failed'
@@ -25,21 +24,12 @@ interface UseApiSearchReturn<TResult> {
     error: string | null
 }
 
-async function errorOf(response: Response): Promise<Error> {
-    const { status } = response
-    if (isUnreachedStatus(status)) return new ServerUnreachableError(`status ${status}`)
-    // The answer of a proxy is a page, with no text for the user
-    const body: unknown = await response.json().catch(() => null)
-    const { code, message } = isRecord(body) && isRecord(body.error) ? body.error : {}
-    return new FerrobaseError(
-        typeof code === 'string' ? code : 'server_error',
-        typeof message === 'string' ? message : FAILED
-    )
-}
-
 /**
  * The search field of one screen, through a route of its package. It waits until the user stops to type, and an answer
  * to an old text never replaces a newer one. It works only below `DataProvider`.
+ *
+ * `extractResults` and `extractTotal` run one time for each answer, not in the render. When one throws, `error` has a
+ * text. Two fields with the same `endpoint` and parameters share one result, so give them the same two functions.
  *
  *     const { results, isSearching, error } = useApiSearch(text, {
  *         endpoint: '/api/widgets/search',
@@ -64,11 +54,18 @@ export function useApiSearch<TResult>(
 
     const search = useQuery({
         queryKey: ['api-search', endpoint, params],
-        queryFn: async ({ signal }): Promise<unknown> => {
+        // The two functions run here and not in `select`: a caller gives new ones at each render, and `select` would then
+        // run again each time and give a new error, which renders again
+        queryFn: async ({ signal }) => {
             const path = `${endpoint}?${new URLSearchParams(params)}`
             const response = await serverFetch(path, { signal })
-            if (!response.ok) throw await errorOf(response)
-            return response.json()
+            if (!response.ok) throw await refusalOf(response, FAILED)
+            const answer: unknown = await response.json()
+            const results = extractResults(answer)
+            const total = extractTotal?.(answer) ?? 0
+            // A caller that only casts the answer gives `undefined` for a missing list
+            if (!Array.isArray(results)) throw new Error('The answer of the search has no list')
+            return { results, total }
         },
         enabled,
         // The user types again, so a second try and a new read at a focus have no use
@@ -79,8 +76,8 @@ export function useApiSearch<TResult>(
     if (!enabled) return { results: [], total: 0, isSearching: false, error: null }
 
     return {
-        results: search.data ? extractResults(search.data) : [],
-        total: search.data && extractTotal ? extractTotal(search.data) : 0,
+        results: search.data?.results ?? [],
+        total: search.data?.total ?? 0,
         isSearching: search.isFetching,
         error: search.error ? errorToString(search.error, FAILED) : null,
     }

@@ -180,7 +180,12 @@ describe('parseQuery — operator stripping', () => {
         ['"quoted phrase"', ['quoted', 'phrase']],
         ['(grouped)', ['grouped']],
     ])('strips operators from %s', (input, expected) => {
-        expect(parseQuery(input, NAMES).include).toEqual(expected)
+        expect(parseQuery(input, NAMES)).toEqual({
+            chips: [],
+            include: expected,
+            exclude: [],
+            remainder: input,
+        })
     })
 
     it('preserves operator words embedded in hyphenated literals', () => {

@@ -21,10 +21,9 @@ type goldenFile struct {
 	Cases []goldenCase `json:"cases"`
 }
 
-// The fixture is shared with the TypeScript parser's test
-// (core/tests/unit/search-query-grammar-golden.test.ts). A grammar change that
-// lands in only one language fails here or there — which is the whole point of
-// there being one file rather than two lists of cases.
+// The TypeScript parser does not read this fixture. Its test
+// (packages/core/shared/internal/lib/search/parse-query.test.ts) has the same
+// cases with other package names, so a grammar change goes in both by hand.
 func TestParseQueryMatchesGoldenFixture(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("testdata", "query-grammar.json"))
 	if err != nil {

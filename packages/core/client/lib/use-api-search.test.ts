@@ -51,6 +51,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+    vi.useRealTimers()
     cleanup()
     opened.close()
     vi.restoreAllMocks()
@@ -100,6 +101,52 @@ test('the answer to an old text does not replace the new one', async () => {
     await answerNext(found('new'))
     await act(async () => requests[0]?.answer(found('old')))
     await waitFor(() => expect(result.current.results).toEqual([{ id: 'new' }]))
+})
+
+test('texts that change fast send one request, for the last one', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    // Undefined is the wait of the hook itself, 300 ms
+    const { rerender } = renderSearch('', { debounceMs: undefined })
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+    for (const query of ['pl', 'pla', 'plan']) {
+        rerender({ query })
+        await pass(299)
+    }
+    expect(requests).toHaveLength(0)
+    await pass(1)
+    expect(requests.map(({ path }) => path)).toEqual(['/api/widgets/search?q=plan'])
+})
+
+test.each([
+    ['the results', { items: null, total: 0 }],
+    ['the total', { items: [], total: null }],
+])('an answer with a wrong form of %s is an error, and not a crash', async (_name, answer) => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let renders = 0
+    const { result } = renderLiveHook(
+        () => {
+            renders++
+            // New functions at each render, as most callers have them
+            return useApiSearch<Hit>('plan', {
+                ...options,
+                extractResults: response => (response as { items: Hit[] }).items.map(hit => hit),
+                extractTotal: response => (response as { total: { count: number } }).total.count,
+            })
+        },
+        { db }
+    )
+    await answerNext(Response.json(answer))
+    await waitFor(() => expect(result.current).toEqual({ ...NOTHING, error: 'Search failed' }))
+    expect(requests).toHaveLength(1)
+    expect(renders).toBeLessThan(10)
+    expect(logged).toHaveBeenCalledTimes(1)
+})
+
+test('an answer with no list is an error for a caller that only casts it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { result } = renderSearch('plan')
+    await answerNext(Response.json({}))
+    await waitFor(() => expect(result.current).toEqual({ ...NOTHING, error: 'Search failed' }))
 })
 
 test('an error of the route is a text, and there is no second request', async () => {
