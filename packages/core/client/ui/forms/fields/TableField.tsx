@@ -1,3 +1,4 @@
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import type {
     BuiltinFieldProps,
     FieldMode,
@@ -532,6 +533,7 @@ function DuplicateAndRemoveItems({
 function RowMenu(props: RowProps) {
     const { base, table, row, index } = props
     const fg = useThemeColor('foreground')
+    const target = useFingerTarget()
     if (!base.isEditable) return null
     const n = index + 1
     const isOpen = table.menuRowId === row.id
@@ -547,7 +549,7 @@ function RowMenu(props: RowProps) {
             onBlur={onBlur}
             accessibilityRole="button"
             accessibilityLabel={`Line ${n} actions`}
-            className="p-1.5 rounded-md"
+            className={`p-1.5 rounded-md ${target}`}
             testID={`${base.ids}-menu-${row.id}`}
         >
             <EllipsisVertical size={16} color={fg} />
@@ -764,6 +766,7 @@ function EmptyRows({ isVisible, testID }: { isVisible: boolean; testID: string }
 function AddRowButton({ base, table }: { base: TableBase; table: TableFieldApi }) {
     const fg = useThemeColor('foreground')
     const buttonRef = table.refFor(ADD_BUTTON)
+    const target = useFingerTarget()
     return (
         <Pressable
             ref={buttonRef}
@@ -771,7 +774,7 @@ function AddRowButton({ base, table }: { base: TableBase; table: TableFieldApi }
             accessibilityRole="button"
             accessibilityLabel="Add row"
             testID={`${base.ids}-add`}
-            className="flex-row items-center gap-1 self-start mt-2 px-2 py-1 rounded-md border border-border"
+            className={`flex-row items-center gap-1 self-start mt-2 px-2 py-1 rounded-md border border-border ${target}`}
         >
             <Plus size={16} color={fg} />
             <Text className="text-sm text-foreground">Add row</Text>
@@ -809,6 +812,7 @@ function FirstKindAction({
     kind: HostRowKind
 }) {
     const owner = useScopeOwner() ?? undefined
+    const target = useFingerTarget()
     const onPress = () => table.addAfterFocused(kind.key)
     const testID = `${base.ids}-add`
     if (kind.shortcut) {
@@ -826,13 +830,14 @@ function FirstKindAction({
                 onPress={onPress}
                 variant="outline"
                 size="sm"
+                className={target}
                 scopeOwner={owner}
                 testID={testID}
             />
         )
     }
     return (
-        <Button onPress={onPress} variant="outline" size="sm" testID={testID}>
+        <Button onPress={onPress} variant="outline" size="sm" className={target} testID={testID}>
             <ButtonIcon as={Plus} />
             <ButtonText>{kind.addLabel}</ButtonText>
         </Button>
@@ -850,6 +855,7 @@ function MoreKindsMenu({
     kinds: HostRowKind[]
 }) {
     const [isOpen, setOpen] = useState(false)
+    const target = useFingerTarget()
     if (kinds.length === 0) return null
     const keyText = (kind: HostRowKind) =>
         kind.shortcut ? formatHint(kind.shortcut).text : undefined
@@ -865,7 +871,7 @@ function MoreKindsMenu({
     ))
     const items = isOpen ? rows : null
     const trigger = (
-        <Button variant="outline" size="sm" testID={`${base.ids}-add-more`}>
+        <Button variant="outline" size="sm" className={target} testID={`${base.ids}-add-more`}>
             <ButtonText>Add…</ButtonText>
         </Button>
     )

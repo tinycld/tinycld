@@ -61,6 +61,7 @@ function Row({ item, store, disabled, testID }: ViewProps & { item: ChecklistIte
             <Pressable
                 onPress={() => store.remove(item.id)}
                 disabled={disabled}
+                accessibilityRole="button"
                 accessibilityLabel={`Remove ${item.text}`}
                 testID={`${testID}-remove-${item.id}`}
             >

@@ -77,6 +77,35 @@ A field can start with a fixed value. A date can also start at today or a number
 
 **Preview** shows the draft with its rules at work. Select Phone to see how the columns stack on a small screen.
 
+## To publish a web form
+
+A **web form** is a form that people fill on a website, without an account. A web form can use text, long text, number, date, toggle, choice list, checklist, file, table and calculated fields. For a file field, you can set **Largest file (MB)**.
+
+1. Open the form in **Settings**, **Forms**, **Web form**. Save it.
+2. Open the **Publish** tab.
+3. Turn on **Accept submissions**.
+4. In **Websites that may show this form**, type the address of each website with its scheme, for example `https://example.com`. Other sites only. Separate them with spaces. When the list is empty, any website can show the form.
+5. Write the **Message after sending**.
+6. Select **Save**, then **Copy embed code**.
+7. Paste the code into the HTML of the website, where the form must show.
+
+The code loads the form from `https://{{server-host}}`. The form sizes itself to its content.
+
+A web developer can listen for the `tinycld:form-submitted` event of the iframe, for example to show a thank-you page:
+
+    iframe.addEventListener('tinycld:form-submitted', event => { /* event.detail.form */ })
+
+**Keep submissions for (days)** sets when old submissions and their files are deleted. The default is 90 days. **Largest upload for each submission (MB)** limits the files of one submission together. One submission can hold at most 100 files.
+
+## Spam protection of a web form
+
+Each web form has a hidden trap field and a minimum time to fill it, and limits how often one address can send. For more protection, turn on **Ask the browser to prove it is not a bot**. The browser of the visitor then does about one second of work before it sends. The visitor sees no puzzle. This needs the server on https.
+
+## To turn a web form off or change its link
+
+- Turn off **Accept submissions** to stop new submissions. The website then shows "This form is not available."
+- **Regenerate link** makes a new embed code. The old code stops working, so paste the new code on each website.
+
 ## To fill a table
 
 Select **Add row** below a table. Each row has a menu (⋮) with **Insert line above**, **Insert line below**, **Move up**, **Move down**, **Duplicate** and **Remove**. A star after a column name shows a required column. A calculated cell changes while you type. On a phone, each row shows as a card.

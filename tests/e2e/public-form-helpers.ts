@@ -96,7 +96,11 @@ export async function publishForm(
     }
     for (const field of options.fields ?? []) await addExtraField(page, pageKey, field)
     await saveForm(page)
+    return publishDraft(page, options)
+}
 
+/** Publishes the saved form of the editor that is open; gives the address of its public page. */
+export async function publishDraft(page: Page, options: PublishOptions = {}): Promise<string> {
     await page.getByTestId('form-tab-publish').click()
     await page.getByTestId('web-form-enabled').click()
     if (options.domains) await page.getByTestId('web-form-domains').fill(options.domains)
@@ -123,9 +127,10 @@ export const visitorErrors = (visitor: Page): string[] => errorsOfVisitors.get(v
 export async function visitAnonymously(
     browser: Browser,
     url: string,
-    viewport?: { width: number; height: number }
+    viewport?: { width: number; height: number },
+    touch?: { hasTouch: boolean; isMobile: boolean }
 ): Promise<Page> {
-    const context = await browser.newContext(viewport ? { viewport } : {})
+    const context = await browser.newContext({ ...(viewport ? { viewport } : {}), ...touch })
     const page = await context.newPage()
     errorsOfVisitors.set(page, watchErrors(page))
     // The one legitimate goto: the first load of a new, anonymous context.

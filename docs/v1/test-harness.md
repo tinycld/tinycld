@@ -121,7 +121,7 @@ State after Task 19 of Plan 1. `legacy/tests/e2e/` has the old files. A lane tha
 | `newInvitedUser`, `openMembers`, `sendInvite`, `createInvitedUser` for the invite flow, `openAccountSecurity` | Lane 1a |
 | `email-log-helpers.ts` | Lane 1a, after G27 |
 | `shownReport`, `inStatement`, `waitForTableFit`, `report-view-helpers.ts`, `reports-helpers.ts` | Lane 1c |
-| `web-forms-helpers.ts` | `tests/e2e/web-forms-helpers.ts` has the helpers of the builder. The helpers for publishing are in `legacy/` (lane 1b) |
+| `web-forms-helpers.ts` | `tests/e2e/web-forms-helpers.ts` has the helpers of the builder, `public-form-helpers.ts` those of publishing and of the public page. The old file stays in `legacy/` for the specs that are there |
 | `e2e-setup-helpers.ts` of core (read it with `git show origin/main:core/e2e-setup-helpers.ts`), `package-terms-helpers.ts` | Lane 1g |
 | `first-frame-helpers.ts`, `slow-frames.ts` | The first of the lanes 1e, 1f and 1g that moves a spec with them |
 | `realtimeOutage` | With the live documents |
@@ -137,7 +137,7 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | Base | `password-reset`: the mail goes out, and its link works | G27. `invite-links.spec.ts` covers the link itself, a bad token, and that the form gives the same answer for each address |
 | 1a org | `change-password`, `demo-lead`, `invite-flow`, `member-lifecycle`, `admin-sign-in-help`, `security-mfa`, `signup-flow` | The screens of the lane. A case that reads a mail: G27 |
 | 1a org | `password-reveal` (the form that changes the password), `login-return-to` (`/a/settings/profile`), `document-title` (the title of a settings screen), `admin-role-access` (what a member sees) | The settings screens |
-| 1b forms | `forms-table`, `web-forms`, `web-forms-phone-layout`, `web-forms-rules`, `web-forms-select`, `web-forms-widths` | The screens of the lane, and the fixture package of the forms |
+| 1b forms | `forms-table`, `web-forms` (the two cases with a frame), `web-forms-rules` | The screens of the lane, and the fixture package of the forms |
 | 1c reports | Each `reports-…` spec, `sheet-swipe-refuse`, `sheet-in-drawer` | The screens of the lane, and the fixture package `salesstub`. The part of `sheet-in-drawer` with the drawer of a group is done: `tests/e2e/groups.spec.ts` |
 | 1d automation | `rules`, `menu-pointer-focus`, `ai-classification-admin` | The screens of the lane |
 | 1e notify and editor | `notify-registry` | The registry (G5) |
