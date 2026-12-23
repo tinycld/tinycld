@@ -752,6 +752,20 @@ return author ? <Avatar user={author} size={24} /> : null
 - The server makes no thumbnail of a HEIC or SVG file, so such a picture shows the initials.
 - **Known cost.** On web, each load of the page and each renewal of the URL (one each hour) gives a new signed address. The cache of the browser then has no match, and each picture loads again. Native has a cache key that stays the same. Each picture also has its own sign request, so a list of 50 persons with a picture sends 50. Measure before the people list of lane 1a.
 
+**The choice and the crop of a photo or a logo.** `AvatarSection.tsx` and `use-avatar-editor.ts` in `packages/core/client/internal/components/settings/profile/` are the example.
+
+| Old | New |
+|---|---|
+| `pickAvatarImage()`, then `downscaleImage(uri)` | `const pickAvatarImage = usePickAvatarImage()` of `@tinycld/core/client/lib/avatar-upload`. Its result is ready for the crop and for the upload: a PNG or a JPEG of at most 1024 px |
+| An address or a file from another place | `prepareAvatarImage(picked)`, with an entry of `pickFiles` |
+| `AvatarCropper` with its own modal | `AvatarCropper` is the content of a `Dialog`. It brings the footer. `shape="squircle"` is for a logo |
+| The upload in the record | `uploadFile(avatarUploadFile(image, 'avatar'))`, then one write with the file and the crop |
+
+- Call `image.release()` one time, when nothing uses the picture: after a cancel, at the end of the upload, and when the screen goes away with the dialog open.
+- **Write the id of a new file with `{ optimistic: false }`** when the row then shows a thumbnail. The server gives a thumbnail only when the record has the file. An optimistic row asks for it too early, gets a 404, and shows the initials.
+- An update after an upload needs the row in the store, and the user can leave the screen before that. Hold the row with a live query until the write ends, as `holdUser` of `packages/core/client/internal/lib/hold-user.ts` does.
+- A PNG of 1024 px can have 4 MB. When the field permits less, compare `size` of the upload file with `maxBytes` before the upload.
+
 ## Language of the server code
 
 Server code is TypeScript. When a measured hot path is too slow, the fix is first a generic feature of Ferrobase. Rust beside core (a second package, `core-native`) is the last choice: only for a measured hot path, only for code that is not generic, and only with the owner's approval for each use. Reason: a Rust package is compiled into the server binary, so a change needs a new binary and a restart. While core has no Rust, app updates stay fast.
@@ -1799,7 +1813,7 @@ return <Image url={url} cacheKey={photo.image} onError={renew} className="size-2
 - Give a `file` field for large files no small `maxBytes`.
 - After G20: the same on native.
 
-**Owners of two old sections:** `legacy/core/components/settings/OrgBrandingSection.tsx` is of lane 1g. `legacy/core/components/settings/AvatarSection.tsx` is of lane 1a.
+**Owner of an old section:** `legacy/core/components/settings/OrgBrandingSection.tsx` is of lane 1g. For the crop of a photo or a logo, see "Avatar".
 
 ## Imports of core
 
@@ -2013,7 +2027,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Check with two builds and `ferrobase serve` that an open page loads again after a release that changes only client files. The page now sends its build (G72, `packages/core/client/internal/lib/running-build.ts`), but a test server does not compare builds, so no test covers the reload | Before the switch |
 | Upload the source maps to the error-report service, for the release `tinycld@<build>`. Without them, the stack of a web report has the names of the build. `tests/e2e/source-maps.spec.ts` shows that the maps of a build are right | Before the switch, with the release work |
 | `hooks/useAutoVersions.ts` of `drive` writes `auto_versions_default` in `settings`. It is a value of the organization too: the same control | `drive` lane |
-| The helper that makes an image smaller (`legacy/core/lib/downscale-image.web.ts`) gives a `blob:` address on web. It must give the `Blob`, and `avatar-upload.ts` makes a `File` from it. The section of the organization branding (lane 1g) uses the result | Lane 1a, with the avatar section |
 | The security checks of the old stack | Before the switch. See "Open before the switch" in `docs/v1/README.md` |
 
 **Note for the `mail` lane: shared mailbox state.** Decided by the owner (2026-12-22):

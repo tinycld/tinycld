@@ -341,6 +341,10 @@ function DialogFooter({ children, className }: { children: ReactNode; className?
     )
 }
 
+/** 44 px for a finger: a sheet is on a phone. */
+const useFooterButtonClass = () =>
+    useContext(DialogPresentationContext) === 'sheet' ? 'min-h-11' : undefined
+
 interface DialogCancelButtonProps {
     onPress: () => void
     label?: string
@@ -355,8 +359,16 @@ function DialogCancelButton({
     isDisabled = false,
     testID,
 }: DialogCancelButtonProps) {
+    const className = useFooterButtonClass()
     return (
-        <Button onPress={onPress} isDisabled={isDisabled} size="sm" variant="ghost" testID={testID}>
+        <Button
+            onPress={onPress}
+            isDisabled={isDisabled}
+            size="sm"
+            variant="ghost"
+            className={className}
+            testID={testID}
+        >
             <ButtonText>{label}</ButtonText>
         </Button>
     )
@@ -413,6 +425,7 @@ function ActionButtonControl({
     testID,
 }: DialogActionButtonProps & { requiresServer: boolean }) {
     const variant = isDestructive ? 'destructive' : 'default'
+    const className = useFooterButtonClass()
     if (shortcut) {
         return (
             <ShortcutButton
@@ -423,6 +436,7 @@ function ActionButtonControl({
                 serverAction={requiresServer}
                 size="sm"
                 variant={variant}
+                className={className}
                 testID={testID}
             />
         )
@@ -434,6 +448,7 @@ function ActionButtonControl({
             isDisabled={isDisabled}
             size="sm"
             variant={variant}
+            className={className}
             testID={testID}
         >
             <ButtonText>{label}</ButtonText>

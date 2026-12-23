@@ -22,13 +22,16 @@ export async function holdWrites(page: Page) {
             })
         })
     })
+    const arrived = () => expect.poll(() => held.length).toBe(1)
     return {
         start: () => {
             isHolding = true
         },
+        /** Waits until the page sent a write. */
+        arrived,
         /** `field` is the field at fault, when the refusal names one. */
         async refuse(code: string, field?: string) {
-            await expect.poll(() => held.length).toBe(1)
+            await arrived()
             held.pop()?.(code, field)
         },
     }

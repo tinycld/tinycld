@@ -1,0 +1,61 @@
+import {
+    JPEG_QUALITY,
+    MAX_EDGE,
+    type ReencodedPicture,
+    type ReencodedType,
+    reencodedType,
+} from '@tinycld/core/client/internal/lib/picture-size'
+import { log } from '@tinycld/core/client/lib/logger'
+import {
+    type UploadFile,
+    uploadFileFromUri,
+    uploadFileUri,
+} from '@tinycld/core/client/lib/upload-file'
+import { One } from 'one'
+import { Image } from 'react-native'
+
+export async function reencodePicture(file: UploadFile, type: string): Promise<ReencodedPicture> {
+    const outputType = reencodedType(type)
+    const uri = await transform(uploadFileUri(file), outputType)
+    return {
+        uri,
+        type: outputType,
+        asFile: name => uploadFileFromUri(uri, name, outputType),
+        release: () => remove(uri),
+    }
+}
+
+/** The manipulator turns the picture as its EXIF data says. */
+async function transform(source: string, type: ReencodedType): Promise<string> {
+    const write = (resize?: { width: number } | { height: number }) =>
+        One.ImageManipulator.transform(source, {
+            resize,
+            ...(type === 'image/png'
+                ? { format: 'png' as const }
+                : // The manipulator refuses a quality for a PNG
+                  { format: 'jpeg' as const, quality: JPEG_QUALITY }),
+        })
+    // From the header of the file: the manipulator cannot write a large photo again in its full size to measure it
+    const { width, height } = await Image.getSize(source)
+    if (Math.max(width, height) <= MAX_EDGE) return (await write()).uri
+
+    const byWidth = { width: MAX_EDGE }
+    const byHeight = { height: MAX_EDGE }
+    const [guess, other] = width >= height ? [byWidth, byHeight] : [byHeight, byWidth]
+    const result = await write(guess)
+    if (Math.max(result.width, result.height) <= MAX_EDGE) return result.uri
+    // The header has the sides of a photo before its turn, so the guess was the short side
+    remove(result.uri)
+    return (await write(other)).uri
+}
+
+function remove(uri: string): void {
+    try {
+        new One.FileSystem.File(uri).delete()
+    } catch (error) {
+        // The system empties the folder of the cache when it needs the space
+        log.warn('core.picture.remove', 'a temporary picture stays in the cache', {
+            error: String(error),
+        })
+    }
+}
