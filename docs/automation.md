@@ -249,7 +249,7 @@ address.
   the delivery, and `X-TinyCld-Timestamp` has the time in seconds since 1970.
   There is no `X-TinyCld-Event`. With a secret, `X-TinyCld-Signature-256` has the
   signature. The secret is nowhere else in the request. Without a secret there
-  is no signature.
+  is no signature. "Check a post of a rule" below has an example with values.
 - The address starts with `https://` or `http://`, and has no user name. A
   placeholder can be in the path, the query or the fragment, and not in the
   host. Each value is escaped with `encodeURIComponent`, so it cannot add a part
@@ -261,6 +261,57 @@ address.
   answer.", and a status outside 2xx is an error with its number. The history
   never shows the answer.
 - The posts have the same two limits as the emails, with their own numbers.
+
+### Check a post of a rule
+
+A receiver on another server makes the same signature and compares. With the
+secret `a-secret-of-the-rule`, core sends for example these headers and this
+body:
+
+```
+X-TinyCld-Delivery: 0b7f4a52-6c1d-4e9b-9d3a-5f2e8c7a1b60-0
+X-TinyCld-Timestamp: 1767225600
+X-TinyCld-Signature-256: sha256=b9e04be24c4c3f38ddeeddf1b35adde27e12fe06847f55cd21a5f6f757bfe44c
+
+{"collection":"widgets/orders","record":{"title":"A new order"},"rule":{"id":"rule-1","name":"Tell the shop"}}
+```
+
+The signed text has four lines, and then the bytes of the body: `v1`, the id, the
+time and the event. A post of a rule has no event, so the fourth line is empty.
+No line feed comes after the body.
+
+```
+v1
+0b7f4a52-6c1d-4e9b-9d3a-5f2e8c7a1b60-0
+1767225600
+
+{"collection":"widgets/orders","record":{"title":"A new order"},"rule":{"id":"rule-1","name":"Tell the shop"}}
+```
+
+The signature is the HMAC-SHA-256 of this text with the secret as the key, in
+hexadecimal. In JavaScript for Node:
+
+```js
+import { createHmac, timingSafeEqual } from 'node:crypto'
+
+// `body` has the bytes as they came. Do not parse and write the JSON again: one other space changes the signature.
+export function isFromTinyCld(headers, body, secret, now = Date.now()) {
+    const id = headers['x-tinycld-delivery'] ?? ''
+    const time = headers['x-tinycld-timestamp'] ?? ''
+    const event = headers['x-tinycld-event'] ?? ''
+    // An old post that somebody sends again
+    if (!(Math.abs(now / 1000 - Number(time)) <= 300)) return false
+    const hmac = createHmac('sha256', secret)
+    hmac.update(`v1\n${id}\n${time}\n${event}\n`).update(body)
+    const expected = Buffer.from(`sha256=${hmac.digest('hex')}`)
+    const given = Buffer.from(headers['x-tinycld-signature-256'] ?? '')
+    return given.length === expected.length && timingSafeEqual(given, expected)
+}
+```
+
+Keep the id of each post for a time, and ignore a post with an id that you have.
+
+### The limits
 
 **The numbers of these limits are in one file,**
 `packages/core/server/internal/automation/limits.ts`. To change a limit, change

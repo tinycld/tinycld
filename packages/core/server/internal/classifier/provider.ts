@@ -5,8 +5,6 @@ import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind
 import type { HttpAnswer } from '@tinycld/core/server/internal/classifier/answer'
 import type { Connection } from '@tinycld/core/server/internal/classifier/connection'
 
-// A job has 10 s, and it must still write the cost
-const LIMIT_MS = 8_000
 const MAX_ANSWER_BYTES = 1024 * 1024
 
 /** The text of the answer, or null when it is too large. */
@@ -27,7 +25,7 @@ async function textOf({ body }: Response): Promise<string | null> {
     }
 }
 
-/** The server sent nothing: the package of the job, or the server, may not reach the host. */
+/** The server sent nothing: core has no grant for the host, or the server may not reach the address. */
 const REFUSED_CODES: ReadonlySet<string | undefined> = new Set([
     'capability_missing',
     'egress_refused',
@@ -36,7 +34,8 @@ const REFUSED_CODES: ReadonlySet<string | undefined> = new Set([
 /** `lost` is no answer, or only a part of it: the request can have a cost then too. `refused` was never sent. */
 export async function ask(
     { endpoint, key }: Connection,
-    payload: string
+    payload: string,
+    limitMs: number
 ): Promise<HttpAnswer | 'lost' | 'refused'> {
     try {
         const response = await fetch(endpoint, {
@@ -45,7 +44,7 @@ export async function ask(
             body: payload,
             // Another address must not get the key or the evidence
             redirect: 'manual',
-            signal: AbortSignal.timeout(LIMIT_MS),
+            signal: AbortSignal.timeout(limitMs),
         })
         const { status, ok, headers } = response
         const body = await textOf(response).catch(error => {
@@ -61,7 +60,7 @@ export async function ask(
             log.warn('classifier.request', 'the provider gave no answer', kind)
             return 'lost'
         }
-        // An operator or a developer must correct this
+        // An operator must correct this
         log.error('classifier.request', 'this server may not reach the provider', kind)
         return 'refused'
     }

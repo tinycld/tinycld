@@ -25,6 +25,8 @@ Set **Budget for a month (USD)**. Before each request, the server adds the estim
 
 **Verify connection** also works when the budget is used, and its cost counts.
 
+One person gets at most 200 labels from the model in an hour, and 1,000 in a day. So one person cannot use the full budget. Items above the limit get no label.
+
 ## Set the confidence
 
 The model says how sure it is of its label, from 0 to 1.

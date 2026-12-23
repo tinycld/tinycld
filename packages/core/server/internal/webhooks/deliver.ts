@@ -2,6 +2,7 @@
 
 import { type JobContext, log, type Rec } from 'ferrobase:server'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
+import { withinTime } from '@tinycld/core/server/internal/time-limit'
 import { findSource } from '@tinycld/core/server/internal/webhooks/entries'
 
 export const DELIVERY_JOB = 'webhook-delivery'
@@ -23,19 +24,12 @@ type Row = Rec<'core/webhook_deliveries'>
 async function failureOf({ source, delivery_id, event, body }: Row) {
     const found = findSource(source)
     if (found === undefined) return { error: 'NoSource' }
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const end = new Promise<never>((_, reject) => {
-        const tooLate = new DOMException('The source took too long.', 'TimeoutError')
-        timer = setTimeout(() => reject(tooLate), HANDLE_LIMIT_MS)
-    })
     try {
         const delivery = { event: event ?? '', body: body ?? '', id: delivery_id }
-        await Promise.race([found.handle(delivery), end])
+        await withinTime(HANDLE_LIMIT_MS, () => found.handle(delivery))
         return null
     } catch (error) {
         return kindOfError(error)
-    } finally {
-        clearTimeout(timer)
     }
 }
 

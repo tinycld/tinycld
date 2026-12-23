@@ -25,7 +25,7 @@ export type AnswerError =
     | 'provider_unavailable'
     | 'request_rejected'
     | 'transport_error'
-    /** No key, a wrong endpoint, a pause, or a server or a package that may not reach the provider. */
+    /** No key, a wrong endpoint, a pause, or a server that may not reach the provider. */
     | 'unavailable'
     | 'invalid_json'
     | 'missing_answer'
