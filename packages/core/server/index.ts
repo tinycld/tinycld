@@ -2,5 +2,6 @@
 import './internal/automation'
 import './internal/branding'
 import './internal/org'
+import './internal/quota'
 import './internal/shell/public-config'
 import './rpc'
