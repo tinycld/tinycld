@@ -24,5 +24,6 @@ The record has 40 custom fields (12 numbers, 12 texts, 11 selects and 5 formulas
 |---|---|---|---|---|
 | 2026-12-23 | 610 | 0.23, 2.9 ms | 1, 21, 139 ms | - |
 | 2026-12-23 | 667 | 0.22, 1.5 ms | 2, 10, 45 ms | 24, 35, 95 ms |
+| 2026-12-23 | 222 to 340 | 0.22, 1.2 ms | 1, 8, 31 ms | 24, 36, 82 ms |
 
-The target is at most 10 ms at the 95th percentile. One run of two meets it. The machine had far more work than it can do, so these runs do not show what an idle machine gives. Measure again there.
+The target is at most 10 ms at the 95th percentile. Two runs of three meet it. The machine had far more work than it can do, so these runs do not show what an idle machine gives. Measure again there.
