@@ -10,12 +10,19 @@ export type ComponentSlotName = {
     [Name in keyof SlotTypes]: [PropsOf<SlotTypes[Name]>] extends [never] ? never : Name
 }[keyof SlotTypes]
 
+/** When `Name` is one of some slots, the props that fit each of them. */
+type PropsFor<Name extends ComponentSlotName> = (
+    Name extends unknown
+        ? (props: PropsOf<SlotTypes[Name]>) => void
+        : never
+) extends (props: infer All extends object) => void
+    ? All
+    : never
+
 /** `props` is necessary when the type of the slot has a necessary prop. */
 type SlotEntriesProps<Name extends ComponentSlotName> = {
     name: Name
-} & (object extends PropsOf<SlotTypes[Name]>
-    ? { props?: PropsOf<SlotTypes[Name]> }
-    : { props: PropsOf<SlotTypes[Name]> })
+} & (object extends PropsFor<Name> ? { props?: PropsFor<Name> } : { props: PropsFor<Name> })
 
 type AnyComponent = ComponentType<object>
 type Entry = SlotEntry<AnyComponent>
@@ -82,6 +89,11 @@ export function SlotEntries<Name extends ComponentSlotName>({
     // The type of the slot was compared with `props` above, and with each entry in `ferrobase-slots.ts`
     const entries = slot<string>(name) as readonly Entry[]
     return entries.map((entry, index) => (
-        <EntryView key={`${entry.package}-${index}`} entry={entry} props={props} />
+        <EntryView
+            // With the slot, because `EntryView` keeps the component of its entry when `name` changes
+            key={`${entry.slot}-${entry.package}-${index}`}
+            entry={entry}
+            props={props}
+        />
     ))
 }
