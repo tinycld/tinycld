@@ -62,6 +62,53 @@ test('a budget of 0 says that no classification runs', async ({ page, startSecon
     await expect(page.getByTestId('classifier-budget-used')).toBeVisible()
 })
 
+test('a comma is the decimal point, and a budget with thousands is refused', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    await openAsAdmin(page, server)
+    await budget(page).fill('1,234')
+    await fullThreshold(page).fill('0,8')
+    await save(page).click()
+    const refusal = 'Use at most two decimals, and no separator for thousands'
+    await expect(page.getByText(refusal, { exact: true })).toBeVisible()
+    await budget(page).fill('12,5')
+    await save(page).click()
+    await expect(save(page)).toBeDisabled()
+    await expect(page.getByTestId('classifier-month-spend')).toContainText('of $12.50')
+    await expect(budget(page)).toHaveValue('12.5')
+    await expect(fullThreshold(page)).toHaveValue('0.8')
+    // The same number is no change
+    await fullThreshold(page).fill('0,8')
+    await expect(save(page)).toBeDisabled()
+})
+
+test('a spend that did not load says so, and loads after another try', async ({ page }) => {
+    let isRefused = true
+    await page.routeWebSocket('**/ws', socket => {
+        const server = socket.connectToServer()
+        socket.onMessage(message => {
+            const { t, id, collection } = JSON.parse(String(message))
+            if (!isRefused || t !== 'sub' || collection !== 'core/classifier_usage') {
+                server.send(message)
+                return
+            }
+            // In place of the server: no rule of it refuses this read to an owner
+            socket.send(JSON.stringify({ t: 'error', id, code: 'forbidden', message: 'no' }))
+        })
+    })
+    await login(page)
+    await openSettingsItem(page, ITEM)
+    const failure = page.getByTestId('classifier-usage-failure')
+    await expect(failure).toContainText('This value did not load.')
+    await expect(budget(page)).toHaveValue('5')
+    isRefused = false
+    await failure.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByTestId('classifier-month-spend')).toContainText('of $5.00')
+    await expect(failure).toHaveCount(0)
+})
+
 test('refuses numbers outside their limits', async ({ page }) => {
     await login(page)
     await openSettingsItem(page, ITEM)
@@ -178,6 +225,9 @@ test('a pause says what to do, and a check that works ends it on the screen', as
     await openSettingsItem(page, ITEM)
     await expect(status(page)).toContainText('The provider refused the key')
     const result = page.getByTestId('classifier-verify-result')
+    // A screen reader says only the change of a region that is there already
+    await expect(result).toHaveAttribute('aria-live', 'polite')
+    await expect(result).toHaveText('')
 
     await verify(page).click()
     await expect(result).toHaveText('The provider refused the key.')
@@ -190,6 +240,14 @@ test('a pause says what to do, and a check that works ends it on the screen', as
     await verify(page).click()
     await expect(result).toHaveText('The connection works.')
     await expect(status(page)).toContainText('Classification is on')
+
+    // The state after this check did not load, so the page does not show the old one
+    answers.verify = { ok: false, error: 'authentication_failed' }
+    answers.status = new Error('refused')
+    await verify(page).click()
+    await expect(result).toHaveText('The provider refused the key.')
+    await expect(page.getByTestId('classifier-status-failure')).toBeVisible()
+    await expect(status(page)).toHaveText('')
 })
 
 for (const [state, text] of [
@@ -216,6 +274,8 @@ test('a state that did not load says so, and loads after another try', async ({ 
     await openSettingsItem(page, ITEM)
     const failure = page.getByTestId('classifier-status-failure')
     await expect(failure).toContainText('This setting did not load.')
+    await expect(status(page)).toHaveAttribute('aria-live', 'polite')
+    await expect(status(page)).toHaveText('')
     await expect(verify(page)).toBeDisabled()
     answers.status = { available: true, state: 'ok', hasKey: true }
     await failure.getByRole('button', { name: 'Try again' }).click()

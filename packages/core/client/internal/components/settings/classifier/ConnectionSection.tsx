@@ -30,12 +30,13 @@ export function ConnectionSection() {
         <SettingsGroup title="Connection">
             <LoadFailure
                 testID="classifier-status-failure"
-                isVisible={isError && status === undefined}
+                isVisible={isError}
                 onRetry={() => void refetch()}
             />
-            <View className="gap-4 p-4">
-                <Status status={status} />
-                <View className="gap-2">
+            <View className="p-4">
+                {/* After an error, the old state can be wrong */}
+                <Status status={isError ? undefined : status} />
+                <View>
                     <ServerActionButton
                         testID="classifier-verify"
                         variant="outline"
@@ -47,8 +48,10 @@ export function ConnectionSection() {
                             {verify.isPending ? 'Verifying…' : 'Verify connection'}
                         </ButtonText>
                     </ServerActionButton>
-                    <VerifyResult answer={verify.data} />
-                    <Text className="text-xs text-muted-foreground">
+                    <View testID="classifier-verify-result" accessibilityLiveRegion="polite">
+                        <VerifyResult answer={verify.data} />
+                    </View>
+                    <Text className="mt-2 text-xs text-muted-foreground">
                         This makes one small request to the provider, which costs money.
                     </Text>
                 </View>
@@ -57,17 +60,33 @@ export function ConnectionSection() {
     )
 }
 
-function Status({ status }: { status: ReturnType<typeof useClassifierStatus>['data'] }) {
-    if (status === undefined) return null
-    const { tone, title, detail } = statusText(status)
-    const isKeyWanted = !status.hasKey || status.available || status.state === 'auth_failed'
+interface StatusProps {
+    status: ReturnType<typeof useClassifierStatus>['data']
+}
+
+// A screen reader says only a change of a live region that is on the page already. So the region is there from the start,
+// also with no text, and only its content has margins. The region of the result of a check is the same.
+function Status({ status }: StatusProps) {
+    const isKeyWanted =
+        status !== undefined &&
+        (!status.hasKey || status.available || status.state === 'auth_failed')
     return (
-        <View className="gap-2">
-            <View testID="classifier-status" accessibilityLiveRegion="polite" className="gap-1">
-                <Text className={`text-base font-semibold ${TITLE_COLORS[tone]}`}>{title}</Text>
-                <Text className="text-sm text-foreground">{detail}</Text>
+        <>
+            <View testID="classifier-status" accessibilityLiveRegion="polite">
+                <StatusText status={status} />
             </View>
             <KeyCommand isVisible={isKeyWanted} />
+        </>
+    )
+}
+
+function StatusText({ status }: StatusProps) {
+    if (status === undefined) return null
+    const { tone, title, detail } = statusText(status)
+    return (
+        <View className="mb-4 gap-1">
+            <Text className={`text-base font-semibold ${TITLE_COLORS[tone]}`}>{title}</Text>
+            <Text className="text-sm text-foreground">{detail}</Text>
         </View>
     )
 }
@@ -79,7 +98,7 @@ function KeyCommand({ isVisible }: { isVisible: boolean }) {
         <Text
             selectable
             testID="classifier-key-command"
-            className="rounded-lg border border-border bg-background px-3 py-2.5 font-mono text-sm text-foreground"
+            className="-mt-2 mb-4 rounded-lg border border-border bg-background px-3 py-2.5 font-mono text-sm text-foreground"
         >
             {KEY_COMMAND}
         </Text>
@@ -89,11 +108,7 @@ function KeyCommand({ isVisible }: { isVisible: boolean }) {
 function VerifyResult({ answer }: { answer: ReturnType<typeof useVerifyClassifier>['data'] }) {
     if (answer === undefined) return null
     return (
-        <Text
-            testID="classifier-verify-result"
-            accessibilityLiveRegion="polite"
-            className={`text-sm ${answer.ok ? 'text-foreground' : 'text-destructive'}`}
-        >
+        <Text className={`mt-2 text-sm ${answer.ok ? 'text-foreground' : 'text-destructive'}`}>
             {verifyText(answer)}
         </Text>
     )
