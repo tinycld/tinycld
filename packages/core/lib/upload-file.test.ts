@@ -293,6 +293,23 @@ describe('a file over the limit of the server', () => {
         expect(count).toEqual({ limits: 3, uploads: 3 })
     })
 
+    test('goes out when the second question for the limit fails', async () => {
+        const answers = [
+            () => Response.json({ maxUploadBytes: MIB + 1 }),
+            () => new Response(null, { status: 500 }),
+        ]
+        const count = countRequests(async () => {
+            const answer = answers.shift()
+            if (answer === undefined) throw new Error('no more answers')
+            return answer()
+        })
+        const { uploadFile } = files()
+        await uploadFile(overOneMib())
+        const larger = new File([new Uint8Array(MIB + 2)], 'larger.bin')
+        expect(await uploadFile(larger)).toMatchObject({ size: MIB + 2 })
+        expect(count).toEqual({ limits: 2, uploads: 2 })
+    })
+
     // The setting of the server is at least 1 MB
     test('a file of 1 MB fits each server, so the app does not ask', async () => {
         const count = countRequests()

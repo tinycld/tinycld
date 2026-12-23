@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { SourceMap } from 'node:module'
 import { basename, join } from 'node:path'
+import { MAPS_DIR } from '../../scripts/build-warnings.mjs'
 import { expect, test } from './harness/test'
 
 declare global {
@@ -31,7 +32,7 @@ test('the source maps lead from a frame of an error to the file and the line', a
     const frame = /(\/assets\/[^:?)]+\.js):(\d+):(\d+)/.exec(stack)
     if (frame === null) throw new Error(`no frame of the app in: ${stack}`)
     const [, script = '', line, column] = frame
-    const map = join('../build-maps/assets', `${basename(script)}.map`)
+    const map = join(MAPS_DIR, 'assets', `${basename(script)}.map`)
     if (!existsSync(map)) throw new Error(`${map} is not there: build with \`pnpm run e2e\``)
     const origin = new SourceMap(JSON.parse(readFileSync(map, 'utf8'))).findOrigin(
         Number(line),

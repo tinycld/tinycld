@@ -172,7 +172,7 @@ export async function endReports(): Promise<void> {
     kept = []
     // The breadcrumbs are in the scope, which stays when the client closes
     ended?.getIsolationScope().clear()
-    // `close` writes its failure in the console and does not reject
+    // `close` catches its failure and does not reject
     ending = Promise.all([ending, ended?.close()])
     await ending
 }
