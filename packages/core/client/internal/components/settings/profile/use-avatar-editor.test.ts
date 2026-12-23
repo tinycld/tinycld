@@ -21,6 +21,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vi
 
 // The orders of events that a browser test cannot make: a change of the user, a late photo, a row that leaves the store.
 
+const page = vi.hoisted(() => ({ pathname: '' }))
+vi.mock('@tinycld/core/client/lib/use-url', () => ({
+    useReadCommittedUrl: () => () => ({ ...page, params: {}, href: page.pathname }),
+}))
+
 let server: TestServer
 let db: Db
 let otherId: string
@@ -41,6 +46,7 @@ beforeEach(async () => {
     otherId = (await server.signIn({ role: 'member' })).id
     const auth = (() => token) as unknown as Parameters<typeof openDb>[0]['auth']
     db = openDb({ url: server.url, auth }, id)
+    page.pathname = '/a/settings/profile'
     notices = []
     stopNotices = onErrorNotice(notice => notices.push(notice))
 })
@@ -166,6 +172,18 @@ test('a photo is released when the user changes while the app reads it', async (
     const { photo, release } = photoOf()
     const reading = start()
     db.close()
+    reading.resolve(photo)
+    await waitFor(() => expect(release).toHaveBeenCalledOnce())
+    expect(onPhoto).not.toHaveBeenCalled()
+    expect(notices).toEqual([])
+})
+
+// On native the page stays mounted below the next one, and its dialog would open above that page
+test('a photo is released when the user went to another page while the app reads it', async () => {
+    const { onPhoto, start } = renderPick()
+    const { photo, release } = photoOf()
+    const reading = start()
+    page.pathname = '/a/settings/labels'
     reading.resolve(photo)
     await waitFor(() => expect(release).toHaveBeenCalledOnce())
     expect(onPhoto).not.toHaveBeenCalled()

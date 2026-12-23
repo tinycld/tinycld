@@ -1,6 +1,7 @@
 import { showRefusal } from '@tinycld/core/client/internal/lib/refusals'
 import type { PreparedAvatarImage } from '@tinycld/core/client/lib/avatar-upload'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { useReadCommittedUrl } from '@tinycld/core/client/lib/use-url'
 import { useRef, useState } from 'react'
 
 /** `pickAvatarImage` of `usePickAvatarImage`. */
@@ -8,6 +9,8 @@ type PickPhoto = (onPicked: () => void) => Promise<PreparedAvatarImage | null>
 
 interface Pick {
     turn: number
+    /** The path of the page at the press. */
+    from: string | undefined
     picking: ReturnType<PickPhoto>
 }
 
@@ -18,14 +21,17 @@ export function usePhotoPick(onPhoto: (photo: PreparedAvatarImage) => void) {
     const started = useRef(0)
     const shown = useRef(0)
     const [reading, setReading] = useState<number | null>(null)
+    const readUrl = useReadCommittedUrl()
 
     const pick = useMutation({
         mutationKey: [PICK],
         mutationFn: ({ picking }: Pick) => picking,
-        onSuccess: (photo, { turn }) => {
+        onSuccess: (photo, { turn, from }) => {
             if (photo === null) return
+            // On native the page stays mounted below the next one, and its dialog would open above that page
+            const hasLeft = readUrl()?.pathname !== from
             // A large photo can come after one that the user chose later
-            if (turn < shown.current) {
+            if (hasLeft || turn < shown.current) {
                 photo.release()
                 return
             }
@@ -47,7 +53,8 @@ export function usePhotoPick(onPhoto: (photo: PreparedAvatarImage) => void) {
         start: (pickPhoto: PickPhoto) => {
             started.current += 1
             const turn = started.current
-            pick.mutate({ turn, picking: pickPhoto(() => setReading(turn)) })
+            const from = readUrl()?.pathname
+            pick.mutate({ turn, from, picking: pickPhoto(() => setReading(turn)) })
         },
     }
 }

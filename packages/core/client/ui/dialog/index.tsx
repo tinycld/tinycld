@@ -10,6 +10,7 @@ import {
     wasConsumedByLayerDismissal,
 } from '@tinycld/core/client/ui/overlay'
 import { useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
+import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { type ButtonShortcut, ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import { X } from 'lucide-react-native'
@@ -194,6 +195,7 @@ function DialogLayer({
         initialFocusRef,
         onRestoreFocus,
     })
+    useCloseOnNavigate(true, onClose)
 
     return (
         <OverlayPortal>

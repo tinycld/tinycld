@@ -5,8 +5,10 @@ import { useEffect, useRef } from 'react'
 // live at a persistent layout level and hold their open state in a store, so on
 // native — where nothing unmounts them — they otherwise linger across
 // navigation (the left workspace drawer avoids this only because the org layout
-// closes it by hand on every pathname change). The shared Drawer wires this in
-// so every right-anchored drawer has it.
+// closes it by hand on every pathname change). A Dialog or Sheet of a page has
+// the same problem on native: the page stays mounted below the next one, and the
+// host that draws the overlay is above all pages. The shared Drawer, Dialog and
+// Sheet wire this in, so every one of them has it.
 //
 // onClose is read through a ref so a caller passing an inline closure (its
 // identity changing each render) doesn't re-arm the effect; the effect depends

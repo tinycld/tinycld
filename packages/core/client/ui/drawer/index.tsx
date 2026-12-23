@@ -15,6 +15,7 @@ import {
     useOverlayLayer,
     wasConsumedByLayerDismissal,
 } from '@tinycld/core/client/ui/overlay/layer-stack'
+import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { useSwipeToDismiss } from '@tinycld/core/client/ui/swipe-dismiss'
 import React from 'react'
 import { type GestureResponderEvent, Platform, Pressable, ScrollView, View } from 'react-native'
@@ -33,7 +34,6 @@ import Animated, {
     SlideOutUp,
 } from 'react-native-reanimated'
 import { DrawerCloseContext, DrawerOverlayContext, useDrawerClose } from './overlay-context'
-import { useCloseOnNavigate } from './use-close-on-navigate'
 
 const SCOPE = 'MODAL'
 

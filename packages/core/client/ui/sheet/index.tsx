@@ -10,6 +10,7 @@ import {
     wasConsumedByLayerDismissal,
 } from '@tinycld/core/client/ui/overlay'
 import { useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
+import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { shouldDismissSwipe } from '@tinycld/core/client/ui/swipe-dismiss/should-dismiss'
 import { X } from 'lucide-react-native'
 import type { ReactNode, RefObject } from 'react'
@@ -288,6 +289,7 @@ function SheetRoot({
 
     return (
         <OverlayPortal host={host}>
+            <CloseOnNavigate isOpen={isOpen} onClose={onClose} />
             <LayerScope onEscape={close} isActive={isOpen}>
                 <View
                     ref={keyboard.hostRef}
@@ -367,6 +369,12 @@ function SheetRoot({
             </LayerScope>
         </OverlayPortal>
     )
+}
+
+/** Not a hook of the Sheet: each row of a list can have a menu, and its closed Sheet must not read the address. */
+function CloseOnNavigate({ isOpen, onClose }: Pick<SheetProps, 'isOpen' | 'onClose'>) {
+    useCloseOnNavigate(isOpen, onClose)
+    return null
 }
 
 /** The drag pill, drawn at the edge the user pulls away from. */

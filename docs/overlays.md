@@ -49,6 +49,9 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   from inside a field); the Android back button; the backdrop on native. A
   surface opts into or out of each. One press dismisses one layer, the
   topmost.
+- **Navigation.** An open Dialog, Sheet or Drawer calls `onClose` when the path
+  of the address changes. On native a page stays mounted below the next one, so
+  its dialog would stay on the screen of the new page.
 - **The keyboard.** A Dialog or Sheet pushes the `modal` shortcut scope, so
   the screen's own shortcuts (a list's j/k) are muted while it is up. A
   Popover or Menu does NOT: a picker open over a list still yields to `j`,
