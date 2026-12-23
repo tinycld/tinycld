@@ -60,6 +60,15 @@ test('the caret in a link is enough to change the whole link', async () => {
     expect(await last().editor.getMarkdown?.()).toBe('a [link](https://two.example) b')
 })
 
+// The page sets no color of its own, so without one the text is black, also on the dark theme
+test('the text has the color of the theme', () => {
+    render(h(Host, { initialContent: '<p>one</p>' }))
+    const dom = liveEditor()?.view.dom
+    if (!dom) throw new Error('no editor')
+    document.documentElement.style.setProperty('--color-foreground', 'green')
+    expect(getComputedStyle(dom).color).toBe('green')
+})
+
 // The Markdown writer of Tiptap damages this one
 test('a read gives a code span with a backtick back', async () => {
     const markdown = 'a `` b`c `` d'

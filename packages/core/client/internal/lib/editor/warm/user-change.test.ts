@@ -38,9 +38,9 @@ beforeEach(async () => {
     await currentSession()?.signIn(OWNER, PASSWORD)
 })
 
-afterEach(async () => {
+// No sign-out: it does not wait for its request, and the server would stop before the answer. Each test signs in again.
+afterEach(() => {
     cleanup()
-    await currentSession()?.auth.signOut()
     setActiveServer(null)
 })
 

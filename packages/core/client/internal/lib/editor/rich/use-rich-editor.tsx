@@ -361,6 +361,7 @@ function addContentStyles() {
 
 // Tokens and not their values, so that they are right in light, in dark and in a part of the page with its own theme
 const COLOR_VARIABLES = {
+    '--editor-text-color': 'var(--color-foreground)',
     '--editor-placeholder-color': 'var(--color-field-placeholder)',
     '--editor-primary-color': 'var(--color-primary)',
     '--editor-accent-color': 'var(--color-primary)',
