@@ -180,24 +180,7 @@ jobs:
         working-directory: ws/tinycld
         run: ../ferrobase/ferrobase types --app .
 
-      - name: Read the Playwright version
-        id: playwright
-        working-directory: ws/tinycld
-        shell: bash
-        run: |
-          set -euo pipefail
-          version=$(pnpm exec playwright --version | awk '{print $NF}')
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
-
-      # With a cached browser this installs only the system libraries, which no cache holds
-      - name: Install Chromium
-        working-directory: ws/tinycld
-        run: pnpm exec playwright install --with-deps chromium
+      - uses: ./ws/tinycld/.github/actions/chromium
 
       - name: Run the e2e specs
         working-directory: ws/tinycld
