@@ -13,7 +13,7 @@ type Editor = ReturnType<typeof useEditorForm>
 
 export interface AffectedFieldsProps {
     editor: Editor
-    ruleIndex: number
+    ruleIndex: number | null
     isVisible: boolean
 }
 
@@ -50,15 +50,19 @@ export function badgesFor(rule: DraftRule, definition: FormDefinition): Record<s
 interface PaneProps {
     editor: Editor
     host: NonNullable<Editor['host']>
-    ruleIndex: number
+    ruleIndex: number | null
 }
 
+/**
+ * The column keeps its width also with no rule chosen. A press on a control of a rule chooses that rule first; a column
+ * that appeared then would narrow the rules and move the control from under the pointer, and the press would be lost.
+ */
 function AffectedPane({ editor, host, ruleIndex }: PaneProps) {
     const { definition } = useCanvasDefinition(editor.form.control)
-    const rule = useWatch({ control: editor.form.control, name: `rules.${ruleIndex}` })
+    const rule = useWatch({ control: editor.form.control, name: `rules.${ruleIndex ?? 0}` })
     // FormRenderer's inputs need a form instance; in design mode its values never matter.
     const inert = useForm<FormValues>({ defaultValues: {} })
-    if (!definition || !rule) return null
+    if (ruleIndex === null || !definition || !rule) return <View className="w-[360px]" />
     // A picture of the rule beside its editor: the controls it shows are not for use.
     return (
         <View className="w-[360px]" pointerEvents="none" aria-hidden testID="form-rule-affected">

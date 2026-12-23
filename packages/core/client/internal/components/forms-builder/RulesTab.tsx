@@ -79,11 +79,7 @@ export function RulesTab({ editor, isVisible }: RulesTabProps) {
                     <ButtonText>Add rule</ButtonText>
                 </Button>
             </View>
-            <AffectedFields
-                editor={editor}
-                ruleIndex={tab.selected ?? 0}
-                isVisible={tab.hasPane && tab.selected !== null}
-            />
+            <AffectedFields editor={editor} ruleIndex={tab.selected} isVisible={tab.hasPane} />
         </View>
     )
 }
