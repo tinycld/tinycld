@@ -17,11 +17,12 @@ export function useFocusEffect(effect: EffectCallback, deps: readonly unknown[] 
     const [isLoaded, setLoaded] = useState(false)
     useEffect(() => setLoaded(true), [])
 
-    const kept = useRef({ effect, deps })
+    const kept = useRef({ effect, deps, isLoaded })
     const isNewDeps =
         kept.current.deps.length !== deps.length ||
         kept.current.deps.some((dep, i) => !Object.is(dep, deps[i]))
-    if (!isLoaded || isNewDeps) kept.current = { effect, deps }
+    // `kept` is not loaded in the first loaded render too, so that render gives the callback
+    if (!kept.current.isLoaded || isNewDeps) kept.current = { effect, deps, isLoaded }
     const subscribed = kept.current
 
     useEffect(() => {

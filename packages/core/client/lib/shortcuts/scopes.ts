@@ -27,11 +27,12 @@ export interface ScopeOptions {
      * scopes is on top — a list screen that keeps its own keys while an inline
      * form on it holds the keyboard. On a key both own, the newer scope wins.
      *
-     * An entry with this option is never placed above an entry of a scope it
-     * names: pushed while such entries are on top, it goes below them (and
-     * below any open `modal` entries first, as every non-modal entry does). React
-     * runs a child's effects first, so a list can be pushed after the `compose`
-     * entry of the document it holds, and on top it would shadow that entry.
+     * When an entry with this option is pushed, or takes a new value, it does
+     * not go above the entries of a scope it names that are on top: it goes
+     * below them (a push goes below any open `modal` entries first, as every
+     * non-modal push does). React runs a child's effects first, so a list can be
+     * pushed after the `compose` entry of the document it holds, and on top it
+     * would shadow that entry.
      */
     activeUnder?: readonly Scope[]
 }
@@ -64,7 +65,7 @@ function makeEntry(
  * - A list that stays active under `compose` can be pushed AFTER the `compose`
  *   entry of the document it holds. On top, the list would cut the chain
  *   (`compose` did not opt in) and every key of the document would be dead. An
- *   entry of a scope the list names is always meant to be above it.
+ *   entry of a scope the list names is meant to be above it.
  */
 function insertEntry(entry: ScopeEntry) {
     let index = stack.length
@@ -82,9 +83,12 @@ function belowNamed({ activeUnder }: ScopeEntry, index: number): number {
 }
 
 /**
- * Give a new value to an entry that is on the stack. It does not take the entry off and put it on again, which would
- * move it above the entries that are newer than it. It moves only down, when its new `activeUnder` names the entry
- * below it.
+ * Give a new value to an entry that is on the stack. It does not take the entry off and insert it again, which would
+ * move it above the newer screens (open dialogs stay above it). It moves only down, when its new `activeUnder` names
+ * the entry below it.
+ *
+ * Only this entry takes the order rules of `insertEntry`: an entry above it that names its new scope does not move, and
+ * a change from or to `modal` keeps its place. No screen does this now.
  */
 function updateEntry(entry: ScopeEntry) {
     const index = stack.findIndex(e => e.id === entry.id)
@@ -304,7 +308,8 @@ export function useShortcutScope(scope: Scope, options?: ScopeOptions): ScopeOwn
     const activeUnderKey = activeUnderKeyOf(options?.activeUnder)
 
     // A new value changes the entry in its place. It is not a `deps` of the focus effect below, because that effect
-    // then pops the entry and puts it on top. Before the focus effect, which reads the value.
+    // then pops the entry and inserts it again, above the newer screens (open dialogs stay above it). This effect comes
+    // before the focus effect, because the focus effect reads the values that it writes.
     useEffect(() => {
         owner.scope = scope
         owner.activeUnder = activeUnderFromKey(activeUnderKey)

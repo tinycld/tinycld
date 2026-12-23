@@ -41,8 +41,8 @@ const screen = (initial: Props) => {
     }
 }
 
-// The entries from the newest one down, as long as each is active under those above it
 const EVERY: Scope[] = ['list', 'thread', 'compose', 'modal']
+// The entries from the newest one down, as long as each is active under those above it
 const stack = () => activeScopeEntries().map(({ id, scope }) => ({ id, scope }))
 
 test('takes a new scope while the screen is open, and keeps its id', () => {
@@ -65,6 +65,15 @@ test('keeps the place of the screen below the entries above it when its scope ch
         { id: upper, scope: 'thread' },
         { id: lower.id(), scope: 'list' },
     ])
+})
+
+test('does not put a screen above a newer one when its scope changes', () => {
+    const list = screen({ scope: 'list' })
+    list.id()
+    const form = pushScope('compose')
+
+    list.set({ scope: 'thread' })
+    expect(stack()).toEqual([{ id: form, scope: 'compose' }])
 })
 
 test('takes a new `activeUnder` while the screen is open', () => {
