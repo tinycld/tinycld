@@ -151,7 +151,7 @@ const { data, isLoadingError, isCrashed } = useLiveQuery(q =>
 | Old | New |
 |---|---|
 | `useStore('orders')` | `usePackage('widgets').collection(schema.orders)` |
-| `useStore('users')` | `useFerrobaseCollection({ collection: ferrobaseSchema.users })`, with no package |
+| `useStore('users')` | `useUsers()` of `@tinycld/core/client/lib/use-users`. Never `ferrobaseSchema.users`: it does not have the fields of the app, and two handles for `users` disturb each other |
 | `useMyLiveQuery((q, { userId }) => …)` | The same, from `@tinycld/core/client/lib/use-my-live-query` |
 | `useRecord(collection, id)` | The same, from `@tinycld/core/client/lib/use-record` |
 | `materialize()` | The same |
@@ -529,6 +529,34 @@ resetOnUserChange(useDraftStore)
 - On Android, a reload from `dev` during the start of the app gives a red screen (`Failed to install Nitro`): close the app and start it again (G81).
 - **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password` and `/a/setup`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
 - **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET` and `FERROBASE_AUTH_URLS_SETUP`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `packages/core/client/internal/lib/link-token.ts` has the list. A new page for a link needs a row there.
+## Avatar
+
+```tsx
+import { Avatar } from '@tinycld/core/client/components/Avatar'
+import { useRecord } from '@tinycld/core/client/lib/use-record'
+import { useUsers } from '@tinycld/core/client/lib/use-users'
+
+const { record: author } = useRecord(useUsers(), comment.author)
+return author ? <Avatar user={author} size={24} /> : null
+```
+
+| Old | New |
+|---|---|
+| `name`, `email`, `colorKey={user.id}`, `emoji`, `color={user.avatar_color}` and `avatar={useAvatarUrl(user)}` of `Avatar` | `user={user}`, the row of `users`. The component gets the picture itself |
+| A person with no account | `user={{ name, email }}` |
+| `color` for a person who only looks at a page | The same. It is only for a color that is not of the user |
+| `avatar={{ fileUrl, crop }}` for a logo, or for a file that is not saved yet | `AvatarCircle` of the same file, with `picture={{ url, crop }}` |
+| An item of `AvatarStack`: `{ key, name, color, colorKey }` | `{ key, user: { id, name }, color }` |
+| `avatarColor(key)`, a hex color | The name of a color, from `AVATAR_COLORS`. The class is `bg-avatar-<name>` |
+| `softAvatarColors(key)` | `palette="soft"`, or the classes `bg-avatar-<name>-soft` and `text-avatar-<name>-soft-foreground` |
+| `readableForegroundFor(color)` | The same, and it gives `'black'` or `'white'` |
+| `useAvatarUrl(user).fileUrl` | `useAvatarUrl(user)?.url` |
+
+- `users.avatar_color` holds a name of `AVATAR_COLORS`, and no hex color. An unknown text counts as no color.
+- The fields and their rules are in `packages/core/schema/users.ts`. A guest reads only the own avatar fields, so for a guest the others have initials.
+- The user alone writes `avatar_crop`, `avatar_color` and `avatar_emoji`. A manager can also write `avatar`. Check the texts in the form with `avatarTextsSchema` of `@tinycld/core/shared/lib/avatar`: the server checks no length.
+- On a page with no user (`/p/...`), give `Avatar` no `avatar`: a stored picture needs a signed-in user.
+
 ## Language of the server code
 
 Server code is TypeScript. When a measured hot path is too slow, the fix is first a generic feature of Ferrobase. Rust beside core (a second package, `core-native`) is the last choice: only for a measured hot path, only for code that is not generic, and only with the owner's approval for each use. Reason: a Rust package is compiled into the server binary, so a change needs a new binary and a restart. While core has no Rust, app updates stay fast.
@@ -1187,38 +1215,16 @@ function UploadStatus({ isVisible, sent, onCancel }: UploadStatusProps) {
 
 **The URL**
 
-```ts
-import { useQuery } from '@tanstack/react-query'
-import type { FileUrl } from '@tinycld/core/client/lib/upload-file'
-import { useFiles } from '@tinycld/core/client/lib/use-files'
+```tsx
+import { Image } from '@tinycld/core/client/components/Image'
+import { useFileUrl } from '@tinycld/core/client/lib/use-file-url'
 
-const MARGIN_MS = 60_000
-
-/** How long a cache may give the URL again, by the clock of the device. A public file has a URL with no end. */
-const lifeOf = (data: FileUrl | undefined, gotAt: number) =>
-    data?.expiresAt == null ? Infinity : Math.max(0, data.expiresAt - gotAt - MARGIN_MS)
-
-/** `url` is null while there is none that works. Call `renew` one time for each `url` that fails to load. */
-export function useFileUrl(id: string) {
-    const { fileUrl } = useFiles()
-    const { data, dataUpdatedAt, refetch, isError } = useQuery({
-        queryKey: ['file-url', id],
-        queryFn: () => fileUrl(id),
-        staleTime: ({ state }) => lifeOf(state.data, state.dataUpdatedAt),
-        refetchInterval: ({ state }) => {
-            const life = lifeOf(state.data, state.dataUpdatedAt)
-            // Never without a pause, also when the clock of the device is ahead
-            return life === Infinity ? false : Math.max(life, MARGIN_MS)
-        },
-    })
-    const expiresAt = data?.expiresAt ?? Infinity
-    // A URL that was old when it came shows only that the clock of the device is ahead: it works
-    const isExpired = expiresAt <= Date.now() && expiresAt > dataUpdatedAt
-    return { url: data && !isExpired ? data.url : null, renew: () => refetch(), isError }
-}
+const { url, renew, isError } = useFileUrl(photo.image)
+return <Image url={url} cacheKey={photo.image} className="size-24" />
 ```
 
-- `useFileUrl` is not in core. The first lane that needs it adds it to core, in place of a copy in each feature.
+- `url` is null while there is none that works. The hook asks for a new URL before the old one ends.
+- For a thumbnail, put `/thumb/<size>` before the `?` of the URL. The size is one of `thumbs` of the field.
 - Never put the URL in the log, in a persisted store or in a record. Who has it can read the file.
 - When an image or a download fails, call `renew()` one time for that URL. Without the limit, a broken image asks without end.
 - `expiresAt` is the time of the server, and the calculation uses the clock of the device. With a wrong clock, a URL can fail before its time. `renew()` repairs that.
@@ -1311,7 +1317,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 
 | Behavior | Owner |
 |---|---|
-| `Image` with `fallback` on the web | Base lane, Task 20 |
+| `Image` with `fallback` on the web, and the picture, the emoji and the chosen color of `Avatar` | Lane 1a, with the screen that uploads an avatar |
 | `ResponsiveToolbar`, emoji picker, reaction chip and names of the reactors | Lane 1e |
 | `PickMenu` | Lane 1d |
 | `PromptDialog`, and the return of the focus after a dialog | Lane 1a |

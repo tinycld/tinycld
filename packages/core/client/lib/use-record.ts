@@ -9,8 +9,7 @@ import { useLiveQuery } from '@tanstack/react-db'
  *
  * With an empty id there is no query, `record` is undefined and `isLoading` is false.
  *
- *     const users = useFerrobaseCollection({ collection: ferrobaseSchema.users })
- *     const { record: author } = useRecord(users, comment.author)
+ *     const { record: author } = useRecord(useUsers(), comment.author)
  */
 export function useRecord<C extends CollectionHandle>(
     collection: FerrobaseCollection<C>,
