@@ -230,7 +230,7 @@ describe('a row that a delete leaves', () => {
     })
 
     test('after the last round waits for the next night, with one line in the log', async () => {
-        const { forms, count, pass, night, waiting } = app
+        const { forms, count, pass, night, rounds, waiting } = app
         const form = await oldRow('heavy')
         await forms.heavy(true)
 
@@ -252,6 +252,7 @@ describe('a row that a delete leaves', () => {
 
         await forms.heavy(false)
         await night()
+        await rounds()
         expect(count(form)).toBe(0)
     })
 

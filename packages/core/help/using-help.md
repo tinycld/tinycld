@@ -15,7 +15,7 @@ Some apps have a search button, which opens the same search. The page with all t
 
 ## To read about the page that you see
 
-Select the question mark beside the title of a page. The topic opens at the side, and your page stays open. Select **Read all help** at the bottom for all topics.
+Some pages have a question mark beside the title. Select it. The topic opens at the side, and your page stays open. Select **Read all help** at the bottom for all topics.
 
 ## To see all topics
 
