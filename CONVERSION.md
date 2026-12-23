@@ -828,6 +828,34 @@ export function useCloseOrder() {
 - The client never sends a call again. After `unknown_outcome`, nobody knows if the function ran.
 - The server part of this example ran on a test server, and all of it compiles.
 
+**Limit the requests of a public route.** Call `allowRequest` before the work that the limit protects. When it gives false, answer with `tooManyRequests`. A refused request does not count. This is the public route of the example, with a limit. It reads the order before the limit, so the limit counts only requests for an order that exists. Without that read, each unknown id that a client guesses starts a new count. The import of core works after G25 and G50. Until then, the build of a feature refuses it (`server_cross_package_import`):
+
+```ts
+import { kv, routes } from 'ferrobase:server'
+import { allowRequest, tooManyRequests } from '@tinycld/core/server/rate-limit'
+
+// At most 60 requests each minute for one order. `name` keeps its counts apart from the counts of another limit
+const STATUS_LIMIT = { name: 'status', limit: 60, windowMs: 60_000 }
+
+routes.get(
+    '/orders/:id/status',
+    async (_request, ctx) => {
+        // No user, so the rules cannot apply. The visitor must know the id, and gets the status and nothing else.
+        const order = await ctx.admin.db.get('widgets/orders', ctx.params.id ?? '')
+        if (order === null) return new Response('Not found', { status: 404 })
+        // The function writes only its counts, in `kv` of this package
+        const allowed = await allowRequest({ db: ctx.admin.db, kv }, STATUS_LIMIT, order.id)
+        if (!allowed) return tooManyRequests(STATUS_LIMIT.windowMs)
+        return Response.json({ status: order.status })
+    },
+    { public: true }
+)
+```
+
+- A route cannot read the address of the client (G19). Thus the key is a value of the request, and all clients that send it share the count. Thus one client can use up the count, and then the route is closed to all clients until the window ends.
+- Do not use a key that a client can change at will. Each new key starts a new count.
+- Ferrobase builds `ctx.limit({ key, max, windowMs })`: atomic, and keyed by the network of the client. When `ctx.limit` is in the pin (planned for the third pin raise), the body of `allowRequest` becomes a call of it.
+
 ## Cron to job
 
 No recipe yet. The first lane that needs it writes it.
@@ -1158,7 +1186,46 @@ No recipe yet. The first lane that needs it writes it.
 
 ## Multi-value field
 
-No recipe yet. The first lane that needs it writes it. For a list of files, see "File field".
+A field holds one value. A list of records or of files is a collection of its own, with one row for each entry.
+
+Example: `form_submission_files` in `packages/core/schema/forms.ts`.
+
+| Old | New |
+|---|---|
+| `file` with `maxSelect` above 1 | A collection with a `file` field and a relation to the parent: one row for each file |
+| `relation` with `maxSelect` above 1 | A collection with two relations, one to each side, and a unique index on the two |
+| `select` with `maxSelect` above 1 | A `json` field with a list of texts. When a query filters by a value, a collection with one row for each value |
+
+```ts
+// Old: `orders.attachments`, a file field with many files
+const order_files = collection({
+    fields: {
+        order_id: relation('orders', { required: true, onDelete: 'cascade' }),
+        file: file({ required: true, maxBytes: 20_000_000 }),
+        name: text({ required: true }),
+    },
+    indexes: [{ fields: ['order_id'] }],
+    rules: {
+        read: notGuest,
+        create: row =>
+            and(
+                notGuest(),
+                exists(orders, o => and(eq(o.id, row.order_id), eq(o.author, user.id)))
+            ),
+        delete: row =>
+            and(
+                notGuest(),
+                exists(orders, o => and(eq(o.id, row.order_id), eq(o.author, user.id)))
+            ),
+    },
+})
+```
+
+- The read rule of the new collection decides who gets the file. It must not be wider than the read rule of the parent.
+- `onDelete: 'cascade'` deletes the rows with the parent, and frees their files.
+- To show the files with their record, use `materialize()` in the query of the parent.
+- The order of the entries needs a field of its own, `position`.
+- For the upload, see "File field".
 
 ## File field
 
