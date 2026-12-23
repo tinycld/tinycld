@@ -13,7 +13,7 @@ import { currentSession } from '@tinycld/core/client/lib/session'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../../../../tests/element'
-import { editorOf, liveEditor, newProbe, TestSurface } from '../editor-test-surface'
+import { editorOf, liveEditor, loadEditor, newProbe, TestSurface } from '../editor-test-surface'
 import { createDraftStore } from './draft-store'
 import { EditorSingletonProvider } from './editor-singleton'
 import { holdText, markUnsaved, textsToShow } from './kept-texts'
@@ -26,6 +26,8 @@ const PASSWORD = 'TestUser1234!'
 vi.mock('@tinycld/core/client/internal/lib/page-origin', () => ({ pageOrigin: () => null }))
 
 let server: TestServer
+
+beforeAll(loadEditor)
 
 beforeAll(async () => {
     server = await startCoreServer()
