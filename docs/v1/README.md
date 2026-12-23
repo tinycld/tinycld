@@ -100,7 +100,8 @@ The app sends its errors to the Sentry service of the operator, and to no other 
 | `FERROBASE_HTTP_CSP` | `{"connect-src":["https://<host of the DSN>"]}`. Without it, the policy of the page refuses each report |
 
 - The app reads the first two from `GET /api/core/public-config` after the first paint. It keeps at most 100 log records until then.
-- The native app sends its reports in the same way. Its native library sends the report of a native crash itself, and `sentry-scrub.ts` does not see that one. So the native library makes no breadcrumb of a request or of a touch.
+- The native app sends its reports in the same way. Its native library sends the report of a native crash itself, and `sentry-scrub.ts` does not see that one. So the native library makes no breadcrumb and no session: `lib/sentry.ts` turns them off. The library has no option for the breadcrumbs of touches on Android, and no test run had one.
+- These stay in the native app, with no scrub of ours: the reports of a native crash, of a hang (iOS) and of an app that does not answer (Android). Each native report has a random id of the installation. It is not the id of an account.
 - A development build sends nothing.
 - `packages/core/lib/sentry-scrub.ts` removes tokens, cookies, `Authorization` headers, signatures of file addresses, email addresses and private fields before a report goes out.
 - By default Ferrobase serves no source maps (`serve --source-maps` does), so the stack of a web report has the names of the build.
@@ -117,6 +118,18 @@ The app sends its errors to the Sentry service of the operator, and to no other 
 3. Look for "report check" in the error-report service. If it is not there, look for a line about `Content Security Policy` in the console, and correct `connect-src`.
 
 The app does not tell the server about a refused report. No route takes a log line from a page, and one that works before the sign-in would let each visitor write in the log of the server.
+
+## Links in a mail
+
+The setup line and each mail link go to a page of the server that offers "Open in the app". The operator sets three values, so that the page also offers "Continue in the browser":
+
+| Setting | Value |
+|---|---|
+| `FERROBASE_AUTH_URLS_SETUP` | `https://<server>/a/setup#token={token}` |
+| `FERROBASE_AUTH_URLS_INVITE` | `https://<server>/a/accept-invite#token={token}` |
+| `FERROBASE_AUTH_URLS_RESET` | `https://<server>/a/reset-password#token={token}` |
+
+Without a value, the page of that link offers only the app. A user with only a browser then cannot set up the server, accept the invite or set a new password from the link.
 
 ## Open before the switch: security checks
 

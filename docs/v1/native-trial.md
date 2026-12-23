@@ -150,7 +150,7 @@ Three repairs were necessary, two for native and one for web:
 | The links `verify` and `email-change` show "The app cannot open this link" | works, with `verify` | works, with `email-change` |
 | A live query (the theme of the user) with no alias of `@tanstack/db`: it reads, writes and survives a start | works | works |
 
-- **`ferrobase dev` cannot make a reset link or change a user (G74).** Use `ferrobase serve` for that.
+- **In `ferrobase dev`, the setup line and each mail link give 404, and no reset link or change of a user works (G74).** Until G74 merges, open `/a/setup#token=…` or `/a/accept-invite#token=…` with the token of the link, or use `ferrobase serve`.
 
 ## Error reports
 
@@ -163,7 +163,9 @@ Three repairs were necessary, two for native and one for web:
 | A crash of the native code, after a request with the token and touches on labelled buttons | arrives after the next start. No address, no token, no label | the same |
 
 - `Sentry.nativeCrash()` does not end a debug binary on Android: React Native catches the exception and shows it. The crash of the table is the signal `SIGSEGV`.
-- The native library of Android adds breadcrumbs of its own: the state of the activity and the kind of the network. They hold no address and no text.
+- **Breadcrumbs in the report of a native crash,** in the release binaries with an update of the later options in `lib/sentry.ts`. Before the crash: the app went to the background and came back, one request, and touches on labelled buttons. iOS: none. Android: one, a line of our own log (`core.token-storage`), which is scrubbed. No breadcrumb of the activity, the network or a touch.
+- The library has no option in JavaScript for the breadcrumbs of touches on Android. No crash run had one.
+- No session goes out. The first iOS crash with these options still sent the session that the version before had started.
 - **The library is in the native bundle now, so the iOS link set has the group `widgets`.** The analysis finds the text `"widget"` in the library. The fingerprint of a release binary changed from `d1008653872566717b6c` to `e732812d45b769d9451f`: an older release binary of iOS cannot run a new bundle.
 
 ## A bad update
