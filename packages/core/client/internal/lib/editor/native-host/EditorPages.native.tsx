@@ -12,6 +12,7 @@ import {
 import { WebView } from 'react-native-webview'
 import { followLink } from './open-link'
 import { editorPages, type PooledPage } from './page-pool'
+import { isPlaced, PARKED, pageViewOf } from './page-view'
 
 /** The web views of all native editors. Each shows at the place with its name, or outside the screen with no place. */
 export function EditorPages() {
@@ -34,10 +35,7 @@ export function EditorPages() {
 
 interface EditorPageProps {
     page: PooledPage
-    /**
-     * An input that opens the keyboard of Android. For a page, Android opens it only after the user pressed in that page
-     * one time, and the first press is on the read view. It stays open when the focus goes on to the page.
-     */
+    /** See `pageViewOf`. */
     opener: RefObject<TextInputInstance | null>
 }
 
@@ -49,22 +47,18 @@ function EditorPage({ page: { source, boot }, opener }: EditorPageProps) {
                 editorPages.attach(key, boot, null)
                 return
             }
-            editorPages.attach(key, boot, {
-                postMessage: data => view.postMessage(data),
-                requestFocus: () => {
-                    // An input that goes away with the focus, as the one of a dialog, closes the keyboard
-                    const isInputFocused = TextInput.State.currentlyFocusedInput() !== null
-                    if (isInputFocused || !Keyboard.isVisible()) opener.current?.focus()
-                    view.requestFocus()
-                },
+            const page = pageViewOf(view, {
+                opener: () => opener.current,
+                isInputFocused: () => TextInput.State.currentlyFocusedInput() !== null,
+                isKeyboardVisible: () => Keyboard.isVisible(),
             })
+            editorPages.attach(key, boot, page)
         },
         [key, boot, opener]
     )
     const onLost = () => editorPages.lose(key, boot)
     const onLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
-        const isParked = layout.width === PARKED.width && layout.height === PARKED.height
-        if (!isParked) editorPages.noteLayout(key)
+        if (isPlaced(layout)) editorPages.noteLayout(key)
     }
     return (
         <One.UI.Portal hostName={key} name={key} style={styles.page}>
@@ -98,9 +92,6 @@ function EditorPage({ page: { source, boot }, opener }: EditorPageProps) {
 }
 
 const ANY = ['*']
-
-// With a real size, because a page with no size does not start
-const PARKED = { width: 320, height: 200 }
 
 const styles = StyleSheet.create({
     parked: { position: 'absolute', left: -10000, top: 0, ...PARKED },

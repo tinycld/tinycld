@@ -28,7 +28,8 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
     let timer: ReturnType<typeof setTimeout> | undefined
 
     function giveNow(position: FocusPosition) {
-        isGiven = true
+        // A page that has the focus already says nothing about it, so nothing would end the wait
+        isGiven = !isFocused
         give(position)
     }
 

@@ -149,6 +149,19 @@ test('the focus goes to the web view and to the page, when the page has a place'
     expect(posted().at(-1)).toEqual({ namespace: 'app', type: 'focus', payload: 'end' })
 })
 
+test('the focus goes to the page again when the web view gets its place late', () => {
+    const { hook, start, show, key } = mount()
+    start()
+    show()
+    act(() => hook.result.current.editor.focus())
+    vi.advanceTimersByTime(1000)
+    expect(view.requestFocus).toHaveBeenCalledOnce()
+    editorPages.noteLayout(key)
+    vi.advanceTimersByTime(1000)
+    expect(view.requestFocus).toHaveBeenCalledTimes(2)
+    expect(posted().at(-1)).toEqual({ namespace: 'app', type: 'focus', payload: 'keep' })
+})
+
 test('a value from a dialog gives the focus back to the text', () => {
     const { hook, start, show } = mount()
     start()
