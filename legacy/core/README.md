@@ -11,7 +11,6 @@ app consumes from the generated `tinycld.config.ts`:
 
 - `config-types` — `PackageEntry` and `definePackageEntry`, the typed shape of a `tinycld.config.ts` entry.
 - `types` — `PackageManifest` and the manifest blocks it carries (terms, ports, report panels, `notificationTypes`).
-- `derive-automation` — the automation trigger/action catalog from each package's definitions.
 - `derive-components` — package sidebars, providers, settings panels, sidebar contributions and notification settings (`deriveNotificationSettings` / `packageNotificationSettings`: the component a package shows under a notification type's switch).
 - `derive-form-hosts` — the form hosts of core and of each package, with their lazy-loaded UI.
 - `derive-seeds` — the seed list, ordered by package dependencies.

@@ -967,7 +967,137 @@ No recipe yet. The first lane that needs it writes it.
 
 ## Registry registration
 
-No recipe yet. The registries of server code wait for G5 and G35. The first lane that needs it writes it. For client code, use a client slot: see "Client slot".
+A Go package called a `Register…` function of core. Now it calls a function of core at the top of its `server/index.ts`, and gives it its own objects of `ferrobase:server`. Core cannot address the collection of a feature, so core acts on it only through these objects. An error in an entry stops the load of the server code, so the author sees it at the first start.
+
+**What works today.** At the pin `b2088dee`, only core gives entries, from its own server code. A feature cannot import core (G25), and a package that is not Rust cannot declare a registry for its peers (G5). Write the entries of a feature at the end of its lane, after G25.
+
+**There are two forms.** Use form (a) when core needs no list of the entries.
+
+| Form | Core has | Example |
+|---|---|---|
+| (a) A binder: the function binds hooks, jobs or functions to the objects of the package | No list | `auditCollection({ hooks }, 'widgets/orders', { label: 'title' })`: see "The audit log" in "Go hook to TS hook" |
+| (b) A `provide…` call: it checks the entry, binds its hooks, and adds it to a list of core | A list, which a function of core reads | `provideAutomation`, below |
+
+For client code there is a slot in the manifest: see "Client slot".
+
+**Example of form (b): the triggers and actions of automation.** `packages/widgets/server/automation.ts`. The file `automation.ts` of the old package becomes `definitions`, and `index.ts` has the line `import './automation'`:
+
+```ts
+import { db, hooks, newId, rpc } from 'ferrobase:server'
+import { provideAutomation, type SchemaShape } from '@tinycld/core/server/automation/registry'
+import type { AutomationDefinitions } from '@tinycld/core/shared/lib/automation/types'
+
+const definitions: AutomationDefinitions = {
+    triggers: [
+        {
+            id: 'order-added',
+            label: 'An order is added',
+            collection: 'widgets/orders',
+            on: 'create',
+            fields: ['title', 'status', { key: 'due', label: 'Due date' }],
+        },
+    ],
+    actions: [
+        {
+            id: 'add-line',
+            label: 'Add a line to an order',
+            kind: 'native',
+            params: [
+                { key: 'order', type: 'relation', relationTarget: 'widgets/orders' },
+                { key: 'note', type: 'text', required: true },
+            ],
+        },
+    ],
+}
+
+// Server code cannot import the value of `schema.ts`
+const schema: SchemaShape = {
+    'widgets/orders': {
+        fields: {
+            title: { type: 'text' },
+            due: { type: 'text' },
+            sent_at: { type: 'date' },
+            status: { type: 'select', options: ['open', 'closed'] },
+            author: { type: 'relation', target: 'users' },
+        },
+    },
+}
+
+provideAutomation('widgets', definitions, {
+    server: { hooks, db, rpc },
+    schema,
+    triggers: {
+        'order-added': {
+            accepts: record => record.status === 'open',
+            owners: record => [String(record.author)],
+        },
+    },
+    actions: {
+        'add-line': {
+            async run({ params, write, skip }) {
+                const { order = '', note = '' } = params
+                if (note === '') skip('The note is empty')
+                const id = newId()
+                await write({ collection: 'widgets/order_lines', id }, tx =>
+                    tx.create('widgets/order_lines', { id, order_id: order, note })
+                )
+            },
+            mayUseRecord: {
+                // `ctx.db` has the rules of the owner of the rule
+                order: async (id, ctx) => (await ctx.db.get('widgets/orders', id)) !== null,
+            },
+        },
+    },
+})
+```
+
+| Old | New |
+|---|---|
+| The definitions in `automation.ts`, with the name of a collection | The second argument, with addresses: `widgets/orders`, `core/labels`, `users` |
+| `RegisterAction` | `actions.<id>.run` |
+| `RegisterRelationAuthorizer` | `actions.<id>.mayUseRecord.<param>` |
+| `RegisterTriggerRecordAuthorizer` | Nothing. Write the check in the update or delete rule of the collection |
+| `RegisterTriggerFilter` | `triggers.<id>.accepts` |
+| `RegisterOwnerResolver` | `triggers.<id>.owners` |
+| `RegisterRuleFilter`, `RegisterRuleScope` | `triggers.<id>.wantsRule`, `triggers.<id>.dryRunWhere` |
+| `RegisterFieldsResolver`, `RegisterExtraFieldFilter` | `triggers.<id>.fields`, `triggers.<id>.offersField` |
+| `RegisterRunObserver` | `triggers.<id>.onRun` |
+| `RegisterSendGuard`, `RegisterFilesProvider` | `sendGuards.<address>`, `files.<address>` |
+| `MarkEngineWrite` | `write` of the context of the action |
+| `req.Trigger`, `req.Record.Collection()` | `trigger.ref` and `trigger.collection` of the context of the action. The collection is an address, or null when there is no record |
+| `TriggerRow` | `row()` of the context of the action. A date is a number: milliseconds since 1970 UTC |
+| `RecipientParams` | `recipientParams(ref)`. Call it only in a function or a hook: it closes the list, so a call at the top of a file makes the `provide…` call of the next package fail |
+
+- **Today only the catalog and `recipientParams` read the entries.** The engine that starts the rules and calls the parts comes with the next tasks of lane 1d.
+- **These stop the load.** The old code showed such an action as not available, or ignored the error.
+    - A native action with no `run`, or a record action with one.
+    - A relation param with no `mayUseRecord`.
+    - A `set` that writes a param in a relation field, when the param is no relation to the same collection. Also a relation param in a field that is no relation, and a param in a json or file field.
+    - `extraFields` with no `fields` function of the trigger.
+    - Parts of a trigger or an action that is not defined.
+    - A collection or a field that `schema` does not have.
+    - A package name with other characters than `a-z`, `0-9` and `-`.
+    - A second call of the package, and a call after the load.
+- **`schema` is plain data,** because server code cannot import the value of a schema (`server_imports_schema`). Give the fields of each collection that the definitions name, and those of the target of each relation that a rule reads or sets. Mark a field that has a `read` rule with `hasReadRule: true`: core cannot know it. A test must compare the data with `schema.ts`. Core generates its file with such a test: `packages/core/server/internal/automation/core-shape.test.ts`. When `ferrobase-fields.ts` has the kinds, the values and the targets, the file and `schema` go away. This needs an addition to Ferrobase.
+- **The type of a field in `schema` is its type in Ferrobase.** An `enumOf` is a `select`, and a `text` is `text`. You can describe a text field with fixed values as a `select` with `options`, when each value of the field is in the list. Then the builder shows the list. Take the values from the one place that has them, and let the test compare the lists. The example is `role` of `users`: Ferrobase has it as a text, and core gives the values of `auth.roles` in the root `package.json`. The list is of the build: it does not follow a server that sets other roles with `FERROBASE_AUTH_ROLES`.
+- **The fields that a rule sees.** A trigger with no `fields` shows each field, but not a json field, a file field or a field with a `read` rule. A trigger that names a field with a `read` rule shows it to each rule that may see the fields of the trigger, whatever the read rule says. So name one only when a rule needs it. To name a json or file field is an error.
+- **A trigger on `users` can lose an event** when the server stops at that moment. The sign-in system makes a user with no `beforeCommit` hook, so core binds an `after` hook there. For each other collection it binds `beforeCommit`.
+- **A param with a secret** has `secret: true`. The catalog tells the client, which does not show the value again. It takes no placeholders, because a key can contain `{{`.
+- **An area of core** that has the collection of a trigger in the definitions of core gives its parts with `provideTriggerParts('core:<id>', parts)`, imported from `@tinycld/core/server/internal/automation`. Until then, a trigger in `waiting` is not in the catalog.
+
+**Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
+
+1. `entries.ts` has the list, and `checks.ts` finds what is wrong with an entry. They do not reach `ferrobase:server`, because the public file imports them. Each start of the server code fills the list again, so it is not state that a call leaves for the next one.
+2. `server/<area>/registry.ts` is the public file, with only the functions and the types that a feature uses.
+3. `index.ts` gives the entries of core, with the objects of core.
+4. The first read closes the list. Ferrobase itself refuses `hooks` and `rpc.define` after the load (`unavailable_here`), but an entry with no hook needs this second check.
+
+**Open until the third pin raise.** Two texts of Ferrobase do not agree about the instance of core in which the list is when a feature calls `provide…`. One says that an exported file stays in the chunk of its owner. The other says that it runs in the instance of the importer, and then core does not see the entry. The PR that raises the pin must prove it with a feature package on a server (lane 1d, Task 15). These can change then:
+
+- the `exports` map of `packages/core/package.json`;
+- the import text in the feature;
+- the place of the list;
+- the access of core to the collections of the package (G35).
 
 ## Seed
 
@@ -1351,42 +1481,21 @@ These examples compile. They did not run as a screen, for the reasons in "List s
 image: file({ required: true, types: ['image/*'], maxBytes: 5_000_000 }),
 ```
 
-**2. The choice of a file.** `FileField` comes with lane 1b. Until then, write two files with the same export. The native build takes the one with `.native`.
-
-`lib/pick-photo.ts`, for web:
+**2. The choice of a file.** `FileField` comes with lane 1b. Until then, use `pickFiles` of `usePickFiles()`. It works on web, iOS and Android:
 
 ```ts
-import type { UploadFile } from '@tinycld/core/client/lib/upload-file'
+import { usePickFiles } from '@tinycld/core/client/file-viewer/use-pick-files'
 
-/** Null when the user cancels. */
-export function pickPhoto(): Promise<UploadFile | null> {
-    return new Promise(resolve => {
-        const input = document.createElement('input')
-        input.type = 'file'
-        input.accept = 'image/*'
-        input.onchange = () => resolve(input.files?.[0] ?? null)
-        input.oncancel = () => resolve(null)
-        input.click()
-    })
-}
+const { pickFiles } = usePickFiles()
+const files = await pickFiles({ sources: ['photoLibrary'], mimeTypes: ['image/*'], multiple: false })
 ```
 
-`lib/pick-photo.native.ts`:
-
-```ts
-import { type UploadFile, uploadFileFromUri } from '@tinycld/core/client/lib/upload-file'
-import { One } from 'one'
-
-/** Null when the user cancels. */
-export async function pickPhoto(): Promise<UploadFile | null> {
-    const { assets } = await One.ImagePicker.launchLibrary({ mediaTypes: 'images' })
-    const photo = assets?.[0]
-    if (photo === undefined) return null
-    return uploadFileFromUri(photo.uri, photo.fileName ?? 'photo', photo.mimeType ?? '')
-}
-```
-
-- For a file that is not a photo, use `One.DocumentPicker.getDocument({ type })`. Its result has `uri`, `name`, `mimeType` and `size`. See the rows `expo-document-picker` and `expo-image-picker` in `docs/v1/native-modules.md`.
+- Each entry has `name`, `type`, `size` and `file`. Give `file` to `uploadFile`. A cancel gives `[]`, and a picker that fails rejects.
+- The default is all the sources (`photoLibrary`, `camera`, `documents`) and many files. Each entry of `mimeTypes` is a MIME type, such as `image/*` or `text/csv`. An extension (`.csv`) works on web only: native rejects it.
+- `mimeTypes` also limits the media kinds of the photo library. With no image type, the camera is not offered.
+- On web, it always opens a file input, so `sources` has no effect.
+- On native, two or more sources open a sheet. The root layout draws it, so it works on each page, also on a public one.
+- Call it from the press of the user, with no request or timer before it: a browser opens a file input only then.
 - **Do not use the pickers of One on the web for an upload.** They give a `blob:` address and not the `File`. The page policy of the server refuses a `fetch` of that address, so `uploadFileFromLocalUri` does not work on web. For an image that the app made on a canvas, keep the `Blob` of `toBlob` and make `new File([blob], name, { type })`.
 
 **3. The zod schema,** `lib/photo-schema.ts`. It checks the type and the size before the upload:
@@ -1414,6 +1523,7 @@ export type PhotoValues = z.infer<typeof photoSchema>
 ```tsx
 import { newId } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
+import { usePickFiles } from '@tinycld/core/client/file-viewer/use-pick-files'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { throttleProgress, type UploadFile } from '@tinycld/core/client/lib/upload-file'
@@ -1423,7 +1533,6 @@ import { FormErrorSummary, TextInput, useForm, useWatch, zodResolver } from '@ti
 import { useRef, useState } from 'react'
 import { Text, View } from 'react-native'
 import { type PhotoValues, photoSchema } from '../lib/photo-schema'
-import { pickPhoto } from '../lib/pick-photo'
 import schema from '../schema'
 
 function usePhotoForm(onSaved: () => void) {
@@ -1439,12 +1548,14 @@ function usePhotoForm(onSaved: () => void) {
     // When the save of the record fails, the next try must not upload the file again
     const uploadedId = useRef<string | null>(null)
 
+    const { pickFiles } = usePickFiles()
     const pick = useMutation({
-        mutationFn: pickPhoto,
-        onSuccess: file => {
-            if (file === null) return
+        mutationFn: () =>
+            pickFiles({ sources: ['photoLibrary'], mimeTypes: ['image/*'], multiple: false }),
+        onSuccess: ([picked]) => {
+            if (picked === undefined) return
             uploadedId.current = null
-            setValue('image', file, { shouldValidate: true })
+            setValue('image', picked.file, { shouldValidate: true })
         },
     })
 

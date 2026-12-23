@@ -1,0 +1,3 @@
+# The public modules of lane 1f (search, quota and sharing). The format is that of base.txt.
+@tinycld/core/client/file-viewer/picked-file
+@tinycld/core/client/file-viewer/use-pick-files

@@ -1,7 +1,6 @@
 # Lane 1d
 @tinycld/core/components/classifier/TaxonomyEditor
 @tinycld/core/components/rules/RulesPanel
-@tinycld/core/lib/automation/types
 @tinycld/core/lib/classifier/taxonomy-schema
 @tinycld/core/lib/classifier/use-classifier-available
 @tinycld/core/lib/classifier/use-taxonomy
