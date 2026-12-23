@@ -59,12 +59,16 @@ export function retryAfterMs(header: string | null): number {
  * route ran: a handler can save or send something first, and then get this refusal for a later write.
  */
 async function isReadOnly(response: Response): Promise<boolean> {
-    if (response.status !== 503) return false
+    return response.status === 503 && (await refusalCodeOf(response)) === 'read_only'
+}
+
+/** The code of a refusal, or undefined for another answer. The caller can still read the body: this reads a copy. */
+export async function refusalCodeOf(response: Response): Promise<unknown> {
     const body: unknown = await response
         .clone()
         .json()
         .catch(() => null)
-    return (body as { error?: { code?: unknown } } | null)?.error?.code === 'read_only'
+    return isRecord(body) && isRecord(body.error) ? body.error.code : undefined
 }
 
 /** Ends early when the caller cancels. */
@@ -89,7 +93,8 @@ export interface RequestUser {
     userId: string
 }
 
-function checkUser({ auth, userId }: RequestUser): void {
+/** Throws `other_user` when the user is no longer the one of the session, and `impersonating` during an impersonation. */
+export function checkUser({ auth, userId }: RequestUser): void {
     const isCurrent = currentSession()?.auth === auth
     if (isCurrent && auth.user?.id === userId) return
     // The connection gives the rows of the target then, but a route would answer for the superuser

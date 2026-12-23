@@ -1,6 +1,6 @@
 import { Refusal } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
-import { signInStep } from '@tinycld/core/client/lib/auth'
+import { useAccountStep } from '@tinycld/core/client/lib/auth'
 import { useReauth } from '@tinycld/core/client/lib/use-reauth'
 import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
@@ -75,18 +75,21 @@ const otherEmailSchema = (present: string | null) =>
 
 function useEmailForm({ email: present, onRequested }: EmailFormOptions) {
     const inputRef = useRef<TextInputInstance>(null)
-    const focusInput = () => inputRef.current?.focus()
+    const focusInput = () => {
+        if (!isGone()) inputRef.current?.focus()
+    }
+    const accountStep = useAccountStep()
     // "Send link" is disabled while the proof is open
     const { withProof, dialog: proofDialog } = useReauth({ onRestoreFocus: focusInput })
     const { available: canSend } = useWritesAvailable()
-    const { control, error, isBusy, submit } = useAuthForm({
+    const { control, error, isBusy, isGone, submit } = useAuthForm({
         schema: otherEmailSchema(present),
         defaultValues: { email: '' },
         operation: 'settings.profile.change-email',
         isReusable: true,
         save: async ({ email }) => {
             try {
-                await withProof(() => signInStep(auth => auth.requestEmailChange(email)))
+                await withProof(() => accountStep(auth => auth.requestEmailChange(email)))
             } catch (failure) {
                 focusInput()
                 throw failure

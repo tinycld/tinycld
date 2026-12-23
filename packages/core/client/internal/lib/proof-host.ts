@@ -1,5 +1,7 @@
 import { FerrobaseError } from '@ferrobase/client'
-import { isRecord } from '@tinycld/core/client/lib/errors'
+import type { Db } from '@tinycld/core/client/lib/data'
+import { isRecord, sessionEnded } from '@tinycld/core/client/lib/errors'
+import { refusalCodeOf } from '@tinycld/core/client/lib/server-fetch'
 
 export interface ProofDialogState {
     /** Another one for each open, for the `key` of the dialog. */
@@ -23,6 +25,12 @@ export interface ProofHost {
 
 const needsProof = (error: unknown) => isRecord(error) && error.code === 'reauth_required'
 
+/** `fetch` does not reject for a refusal, so the answer itself tells it. */
+const isProofRefusal = async (result: unknown) =>
+    result instanceof Response &&
+    result.status === 403 &&
+    (await refusalCodeOf(result)) === 'reauth_required'
+
 const cancelled = () => new FerrobaseError('reauth_cancelled', 'The user gave no proof')
 
 interface Asked {
@@ -42,7 +50,8 @@ function newAsked(): Asked {
     return { promise, resolve, reject }
 }
 
-export function createProofHost(): ProofHost {
+/** `user` is the `Db` of the screen. After a change of the user, nothing goes out and nobody is asked. */
+export function createProofHost(user: Pick<Db, 'isClosed'>): ProofHost {
     let state: ProofDialogState = { id: 0, isOpen: false }
     let waiting: Asked | null = null
     let isMounted = false
@@ -73,18 +82,27 @@ export function createProofHost(): ProofHost {
         show({ ...state, isOpen: false })
     }
 
-    const cancel = () => end(asked => asked.reject(cancelled()))
+    // A change of the user also takes the screen away
+    const cancel = () => end(asked => asked.reject(user.isClosed ? sessionEnded() : cancelled()))
+
+    function checkUser(): void {
+        if (user.isClosed) throw sessionEnded()
+    }
 
     return {
         async withProof(run) {
+            checkUser()
             const proofsBefore = proofs
             try {
-                return await run()
+                const result = await run()
+                if (!(await isProofRefusal(result))) return result
             } catch (error) {
                 if (!needsProof(error)) throw error
             }
+            checkUser()
             // The user can give a proof for another request while this one is on its way
             if (proofs === proofsBefore) await ask()
+            checkUser()
             return run()
         },
         confirm: () =>

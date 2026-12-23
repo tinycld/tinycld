@@ -62,7 +62,7 @@ const isProofCancelled = (error: unknown): boolean =>
 
 /**
  * The user cancelled the request, so there is nothing to tell. The time limit of the `auth` client of Ferrobase has the
- * same name: a mutation must call that client through `signInStep`, which gives it a text.
+ * same name: a mutation must call that client through `useAccountStep` or `signInStep`, which give it a text.
  */
 export const isCancelled = (error: unknown): boolean =>
     isProofCancelled(error) || (isRecord(error) && error.name === 'AbortError')

@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
+import { isFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useForm } from '@tinycld/core/client/ui/form/use-form'
@@ -64,6 +65,8 @@ export function useAuthForm<TValues extends FieldValues, TResult = unknown>({
         /** Empties the form. For a dialog that stays for a moment after its close, with a password in it. */
         reset: () => form.reset(),
         isBusy,
+        /** The user left the form while it was busy. It must not take the focus then: on native that opens the keyboard. */
+        isGone: () => isFormGone(setError),
         error: errors.root?.message ?? null,
         // The button disables itself. This also stops the Enter key.
         submit: () => {

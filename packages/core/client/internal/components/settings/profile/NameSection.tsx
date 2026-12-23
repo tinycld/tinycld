@@ -5,7 +5,7 @@ import { TextInput } from '@tinycld/core/client/ui/form'
 import { View } from 'react-native'
 
 export function NameSection({ profile }: { profile: Profile }) {
-    const { control, saveOnBlur, saveOnEnter } = useNameForm(profile)
+    const { control, onFocus, onBlur, saveOnEnter } = useNameForm(profile)
     return (
         <SettingsGroup title="Name">
             <View className="px-4 pt-4 pb-1">
@@ -18,7 +18,8 @@ export function NameSection({ profile }: { profile: Profile }) {
                     autoComplete="name"
                     textContentType="name"
                     returnKeyType="done"
-                    onBlur={saveOnBlur}
+                    onFocus={onFocus}
+                    onBlur={onBlur}
                     onSubmitEditing={saveOnEnter}
                 />
             </View>

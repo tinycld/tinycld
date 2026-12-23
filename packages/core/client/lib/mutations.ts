@@ -106,8 +106,11 @@ async function run<TData, TVariables>(
  * After a change of the user, the end of a save of the old user is nothing for the new one: each result becomes the
  * error `other_user`. The code of an error does not tell that by itself (`unknown_outcome` for a write on the wire,
  * `offline` for one that had not left), and an answer that still comes in must not run `onSuccess` of the old screen.
+ *
+ * Work that waited for its turn or for its next try does not start at all: it could go out as the next user.
  */
 async function ofUser<TData>(db: Db | null, work: () => Promise<TData>): Promise<TData> {
+    if (db?.isClosed) throw sessionEnded()
     try {
         const data = await work()
         if (!db?.isClosed) return data
@@ -171,7 +174,8 @@ type MutationOptions<TData, TError, TVariables> = Omit<
  *
  * After a sign-out or a change of the user, `onSuccess` does not run, also when the save succeeded. Your own `onError`
  * and `onSettled` still run, with the error `other_user`. When they do more than `handleMutationErrorsWithForm`, they
- * must return first when `isSessionEnd(error)` is true: another user can be on the screen.
+ * must return first when `isSessionEnd(error)` is true: another user can be on the screen. A `mutationFn` that has not
+ * started by then never runs.
  *
  *     const create = useMutation({
  *         mutationFn: function* (values: FormValues) {

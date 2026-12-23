@@ -1,7 +1,7 @@
 import { FerrobaseError } from '@ferrobase/client'
 import { useQuery } from '@tanstack/react-query'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
-import { SignInError, signInStep } from '@tinycld/core/client/lib/auth'
+import { SignInError, useAccountStep } from '@tinycld/core/client/lib/auth'
 import { useServerFetch } from '@tinycld/core/client/lib/data-context'
 import { isRecord } from '@tinycld/core/client/lib/errors'
 import { proofSchemas } from '@tinycld/core/shared/internal/lib/sign-in-schemas'
@@ -56,6 +56,7 @@ function refusalOf({ code, message }: SignInError, factor: SecondFactor): SignIn
 /** The form of `ReauthDialog`. */
 export function useProofForm({ onProved }: { onProved: () => void }) {
     const needs = useProofNeeds()
+    const accountStep = useAccountStep()
     const [isCodeAsked, setIsCodeAsked] = useState(false)
     const [isRecovery, setIsRecovery] = useState(false)
     const [isFactorFocused, setIsFactorFocused] = useState(false)
@@ -68,6 +69,7 @@ export function useProofForm({ onProved }: { onProved: () => void }) {
 
     // A browser takes the focus from the button that the user pressed, because it becomes disabled
     const focusField = (code: string) => {
+        if (isGone()) return
         if (code !== 'invalid_code') passwordRef.current?.focus()
         else if (factor === 'none') {
             setIsFactorFocused(true)
@@ -75,7 +77,7 @@ export function useProofForm({ onProved }: { onProved: () => void }) {
         } else codeRef.current?.focus()
     }
 
-    const { reset, ...form } = useAuthForm({
+    const { reset, isGone, ...form } = useAuthForm({
         schema: proofSchemas[factor],
         defaultValues: { password: '', code: '', recoveryCode: '' },
         operation: 'confirm the user',
@@ -83,7 +85,7 @@ export function useProofForm({ onProved }: { onProved: () => void }) {
         save: async ({ password, code, recoveryCode }) => {
             const second = { none: {}, totp: { totp: code }, recovery: { recoveryCode } }[factor]
             try {
-                await signInStep(auth => auth.reauth({ password, ...second }))
+                await accountStep(auth => auth.reauth({ password, ...second }))
             } catch (error) {
                 if (!(error instanceof SignInError)) throw error
                 focusField(error.code)

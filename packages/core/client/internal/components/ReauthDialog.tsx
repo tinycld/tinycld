@@ -82,7 +82,11 @@ function ProofForm({ isVisible, form, onClose }: ProofFormProps) {
                         onSubmitEditing={submit}
                     />
                     <SecondFactorInput form={form} />
-                    <FactorSwitch factor={factor} onSwitch={form.switchFactor} />
+                    <FactorSwitch
+                        factor={factor}
+                        onSwitch={form.switchFactor}
+                        isDisabled={isBusy}
+                    />
                 </View>
             </Dialog.Body>
             <Dialog.Footer>
@@ -107,7 +111,13 @@ function SecondFactorInput({ form }: Pick<ProofFormProps, 'form'>) {
     return null
 }
 
-function FactorSwitch({ factor, onSwitch }: { factor: SecondFactor; onSwitch: () => void }) {
+interface FactorSwitchProps {
+    factor: SecondFactor
+    onSwitch: () => void
+    isDisabled: boolean
+}
+
+function FactorSwitch({ factor, onSwitch, isDisabled }: FactorSwitchProps) {
     // 44 px for a finger
     const className = useBreakpoint() === 'mobile' ? 'min-h-11' : undefined
     if (factor === 'none') return null
@@ -120,6 +130,7 @@ function FactorSwitch({ factor, onSwitch }: { factor: SecondFactor; onSwitch: ()
                 size="sm"
                 className={`px-0 ${className ?? ''}`}
                 onPress={onSwitch}
+                isDisabled={isDisabled}
             >
                 <ButtonText>{label}</ButtonText>
             </Button>
@@ -127,7 +138,10 @@ function FactorSwitch({ factor, onSwitch }: { factor: SecondFactor; onSwitch: ()
     )
 }
 
-/** For an account that signs in only with another service. The server takes only a password as a proof. */
+/**
+ * The app signs in only with a password now, so no user comes here. The passkeys (lane 1a, Task 17) add their proof in this
+ * place.
+ */
 function NoPassword({ isVisible, onClose }: { isVisible: boolean; onClose: () => void }) {
     if (!isVisible) return null
     return (

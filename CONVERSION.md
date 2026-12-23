@@ -659,7 +659,8 @@ export function useCreateOrder(close: () => void) {
 - Only `onError` in the options of `useMutation` replaces the message. With `mutate(values, { onError })`, or a `catch` of `mutateAsync`, the user sees two messages.
 - Throw a `UserError` (`@tinycld/core/client/lib/user-error`) when your own code has a text for the user. The text of a plain `Error` goes only to the log.
 - After a change of the user, `onSuccess` does not run. Your own `onError` and `onSettled` still run, with the code `other_user`. When they do more than `handleMutationErrorsWithForm`, return first when `isSessionEnd(error)` is true (`@tinycld/core/client/lib/errors`).
-- An `AbortError` counts as a cancel and shows nothing. A direct call of `auth.*` of Ferrobase also ends with an `AbortError` at its limit of 30 s, so the user sees nothing. Call it through `signInStep` of `@tinycld/core/client/lib/auth`, which gives that error a text.
+- An `AbortError` counts as a cancel and shows nothing. A direct call of `auth.*` of Ferrobase also ends with an `AbortError` at its limit of 30 s, so the user sees nothing. For a change of the own account, call it through `useAccountStep()` of `@tinycld/core/client/lib/auth`, which gives that error a text. It also binds the call to the user of the screen. `signInStep` has only the calls that need no signed-in user.
+- A mutation that waits (`scope`, `retry`) never starts after a change of the user. Work that you queue in another way does not have this: keep the `Db` of `useDb()` from the moment of the action, and stop when `db.isClosed` is true, or listen to `db.closed`.
 
 ## Zustand store
 
@@ -712,21 +713,24 @@ resetOnUserChange(useDraftStore)
 **A route that needs a proof.** Some routes of the server refuse a request with `reauth_required` when the last proof of the user (a sign-in, or the password again) is more than some minutes old: a new password, a new email, the second factor, the password link of another user. `useReauth` asks for the password in a dialog, and sends the request one time more:
 
 ```tsx
-import { signInStep } from '@tinycld/core/client/lib/auth'
+import { useAccountStep } from '@tinycld/core/client/lib/auth'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useReauth } from '@tinycld/core/client/lib/use-reauth'
 
+const accountStep = useAccountStep()
 const { withProof, dialog } = useReauth()
 const changePassword = useMutation({
     mutationFn: ({ password }: PasswordValues) =>
-        withProof(() => signInStep(auth => auth.changePassword(password))),
+        withProof(() => accountStep(auth => auth.changePassword(password))),
     onError: handleMutationErrorsWithForm({ setError, getValues }),
 })
 ```
 
 - Render `dialog`, else the call waits for ever. When the call comes from a dialog or a drawer, render it inside the content of that one: on native, a dialog that is not inside stays below it.
 - `run` can run two times. Put only the request in it.
+- With `useServerFetch`, `run` returns the `Response`: `withProof(() => serverFetch(path, init))`. `withProof` sees a refusal with the status 403 in it too. Read `response.ok` of the result, after `withProof`.
+- After a change of the user, `run` does not run, and the call rejects with the code `other_user`.
 - When the user closes the dialog, the call rejects with the code `reauth_cancelled`. `handleMutationErrorsWithForm` and the default `onError` show nothing for it. Your own `onError` returns first when `isCancelled(error)` is true.
 - A button that is disabled while the request runs cannot get the focus back. Then give `useReauth({ onRestoreFocus })`.
 - A user who has no password cannot give a proof in the dialog, which says what to do: sign in again.
@@ -2258,7 +2262,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once | Open: the owner decides |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
 | A proof for a user who has no password: `useReauth` asks them to sign in again. A new sign-in with the other service in the dialog needs the screens of the sign-in methods | Later, with the list of sign-in methods |
-| The email in the User menu, in the More drawer and on the settings page is the one of the session. After a change of the email it is the old one for up to 10 minutes. The profile screen reads the row of the user, so it is right at once | Lane 1g, with the shell |
 | The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It shows only to an owner or an admin (`isAdmin`): `CoreSettingsScreen id="storage"` does this check, so the content needs none. Use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |
 | The total storage limit (old `core` / `org_storage_limit_bytes`) is a server setting that the operator sets, not a row of `settings` (owner decision). A `settings` row has no delete (owner decision). | Lane 1f, with `quota` |
 | The public key for Web Push. The old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more. Lane 1e gives it to the client | Lane 1e |

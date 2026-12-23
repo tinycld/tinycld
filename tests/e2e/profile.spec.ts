@@ -1,13 +1,21 @@
 // The name and the email of the signed-in user, and the proof that the server asks for before it changes an email. The
 // avatar is in avatar.spec.ts. The link in the mail waits for G27, because no spec can read a mail: email-links.spec.ts
 // has the pages that it opens.
-import type { Page } from '@playwright/test'
+import type { Page, Request } from '@playwright/test'
 import { changeAnswers } from './changed-answers'
-import { addTotp, newUserId } from './harness/accounts'
+import { addTotp, newUserId, renameElsewhere } from './harness/accounts'
 import { readableStores, recordPage } from './harness/readable'
 import { expect, test } from './harness/test'
 import { totpCode } from './harness/totp'
-import { loginAs, openSettingsItem, openUserMenu, PHONE } from './helpers'
+import {
+    loginAs,
+    openSettingsItem,
+    openUserMenu,
+    PHONE,
+    shellUser,
+    signInWith,
+    signOut,
+} from './helpers'
 
 const CHANGE_EMAIL = '/api/auth/email/change/request'
 const VERIFY_EMAIL = '/api/auth/email/verify/request'
@@ -60,6 +68,25 @@ function countRequests(page: Page, path: string) {
     return seen
 }
 
+const isNameSave = (request: Request) =>
+    new URL(request.url()).pathname === UPDATE_NAME && request.method() === 'PATCH'
+
+/** Holds the first save of a name until `release`. `sent` has the name of each save that left the page. */
+async function holdFirstName(page: Page) {
+    const sent: string[] = []
+    let release = () => {}
+    const held = new Promise<void>(resolve => {
+        release = resolve
+    })
+    await page.route(`**${UPDATE_NAME}`, async route => {
+        if (!isNameSave(route.request())) return route.continue()
+        sent.push(route.request().postDataJSON().name)
+        if (sent.length === 1) await held
+        await route.continue()
+    })
+    return { sent, release: () => release() }
+}
+
 /** Opens the dialog, types an address and sends it. */
 async function sendNewEmail(page: Page, email: string): Promise<void> {
     await changeEmail(page).click()
@@ -98,25 +125,15 @@ test.describe('the name', () => {
     })
 
     test('two quick changes save in their order', async ({ page, newMember }) => {
-        let release = () => {}
-        const held = new Promise<void>(resolve => {
-            release = resolve
-        })
         await openProfile(page, await newMember())
-        let requests = 0
-        await page.route(`**${UPDATE_NAME}`, async route => {
-            if (route.request().method() !== 'PATCH') return route.continue()
-            requests += 1
-            if (requests === 1) await held
-            await route.continue()
-        })
+        const { sent, release } = await holdFirstName(page)
         await nameField(page).fill('First Name')
         await nameField(page).press('Enter')
-        await expect.poll(() => requests).toBe(1)
+        await expect.poll(() => sent).toEqual(['First Name'])
         await nameField(page).fill('Second Name')
         await nameField(page).press('Enter')
         release()
-        await expect.poll(() => requests).toBe(2)
+        await expect.poll(() => sent).toEqual(['First Name', 'Second Name'])
         await expect(page.getByTestId('avatar-preview')).toHaveText('SN')
         // The answer to the first save does not take the text of the user away
         await expect(nameField(page)).toHaveValue('Second Name')
@@ -162,7 +179,109 @@ test.describe('the name', () => {
         await expect(page.getByTestId('avatar-preview')).toHaveText('AT')
         await expect(page.getByText('Too many attempts.')).toHaveCount(0)
     })
+
+    test('a name that waits goes away with its user, and not to the next one', async ({
+        page,
+        newMember,
+    }) => {
+        const [first, second] = [await newMember(), await newMember()]
+        const { sent, release } = await holdFirstName(page)
+        await openProfile(page, first)
+        await nameField(page).fill('First Name')
+        await nameField(page).press('Enter')
+        await expect.poll(() => sent).toEqual(['First Name'])
+        await nameField(page).fill('Second Name')
+        await nameField(page).press('Enter')
+
+        // The same tab, with no reload: the queue of the first user is still in the memory of the page
+        await signOut(page)
+        await signInWith(page, second.email, second.password)
+        await openSettingsItem(page, 'Profile')
+        await expect(nameField(page)).toHaveValue('New User')
+        const ended = page.waitForEvent('requestfinished', isNameSave)
+        release()
+        await ended
+        await nameField(page).fill('Own Name')
+        await nameField(page).press('Enter')
+        await expect(page.getByTestId('avatar-preview')).toHaveText('ON')
+        expect(sent).toEqual(['First Name', 'Own Name'])
+        await expect(nameField(page)).toHaveValue('Own Name')
+    })
+
+    test('a name from another device waits until the user leaves the field', async ({
+        page,
+        server,
+        newMember,
+    }) => {
+        const member = await newMember()
+        const saves = countRequests(page, UPDATE_NAME)
+        await openProfile(page, member)
+        await nameField(page).focus()
+        await renameElsewhere(server, member, 'Other Name')
+        await expect(page.getByTestId('avatar-preview')).toHaveText('ON')
+        await expect(nameField(page)).toHaveValue('New User')
+        await page.getByTestId('avatar-upload').focus()
+        await expect(nameField(page)).toHaveValue('Other Name')
+        // The user typed nothing, so the old text does not go over the new name
+        expect(saves.count).toBe(0)
+    })
+
+    test('a name that is typed and not saved is saved at a back', async ({ page, newMember }) => {
+        await openProfile(page, await newMember())
+        await nameField(page).fill(' Ada Test ')
+        await page.goBack()
+        await expect(page.getByTestId('settings-index')).toBeVisible()
+        await openUserMenu(page)
+        await expect(page.getByRole('menu').getByText('Ada Test', { exact: true })).toBeVisible()
+    })
+
+    test('a name that is not permitted is not sent at a back', async ({ page, newMember }) => {
+        const saves = countRequests(page, UPDATE_NAME)
+        await openProfile(page, await newMember())
+        await nameField(page).fill('  ')
+        await page.goBack()
+        await expect(page.getByTestId('settings-index')).toBeVisible()
+        await openSettingsItem(page, 'Profile')
+        await nameField(page).fill('Ada Test')
+        await nameField(page).press('Enter')
+        await expect(page.getByTestId('avatar-preview')).toHaveText('AT')
+        expect(saves.count).toBe(1)
+    })
 })
+
+for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
+    // The link in the mail waits for G27, and no call of the admin changes an email. So the page gets the new address
+    // from the spec, in the event of a real change of the row.
+    test(`a new email shows in the shell with no reload, at ${viewport.width} px`, async ({
+        page,
+        newMember,
+    }) => {
+        const member = await newMember()
+        const email = freshEmail()
+        let isChanged = false
+        await changeAnswers(page, {
+            refuse: () => undefined,
+            change: answer => {
+                if (!isChanged) return answer
+                return JSON.parse(JSON.stringify(answer).replaceAll(member.email, email))
+            },
+        })
+        await page.setViewportSize(viewport)
+        await openProfile(page, member)
+        isChanged = true
+        await nameField(page).fill('Ada Test')
+        await nameField(page).press('Enter')
+        await expect(emailText(page)).toHaveText(email)
+
+        const menu = viewport === PHONE ? page.getByTestId('more-drawer') : page.getByRole('menu')
+        await openUserMenu(page)
+        await expect(menu.getByText(email)).toBeVisible()
+        await expect(menu.getByText('Ada Test', { exact: true })).toBeVisible()
+        await menu.getByText('Settings', { exact: true }).click()
+        await expect(shellUser(page)).toHaveText(email)
+        await expect(page.getByText(member.email)).toHaveCount(0)
+    })
+}
 
 test.describe('the email', () => {
     test('a change asks for the password, and the old email stays', async ({ page, newMember }) => {
@@ -347,11 +466,15 @@ test.describe('the email', () => {
         )
     })
 
-    test('the proof stays open while the server checks it', async ({ page, newMember }) => {
+    test('the proof stays as it is while the server checks it', async ({
+        page,
+        server,
+        newMember,
+    }) => {
         const member = await newMember()
         const email = freshEmail()
         await openProfile(page, member)
-        await askForProof(page, CHANGE_EMAIL)
+        const { secret } = await addTotp(server, member)
         let release = () => {}
         const held = new Promise<void>(resolve => {
             release = resolve
@@ -362,8 +485,10 @@ test.describe('the email', () => {
         })
         await sendNewEmail(page, email)
         await password(page).fill(member.password)
+        await page.getByTestId('mfa-code').fill(totpCode(secret, 1))
         await password(page).press('Enter')
         await expect(button(page, 'Cancel').last()).toBeDisabled()
+        await expect(page.getByTestId('mfa-switch')).toBeDisabled()
         await page.keyboard.press('Escape')
         await expect(proof(page)).toBeVisible()
         release()

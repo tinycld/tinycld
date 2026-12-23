@@ -1,4 +1,3 @@
-import type { Auth } from '@ferrobase/client/auth'
 import { ContinueButton } from '@tinycld/core/client/internal/components/connect/ContinueButton'
 import { FormMessage } from '@tinycld/core/client/internal/components/connect/FormMessage'
 import { InvalidLinkCard } from '@tinycld/core/client/internal/components/connect/InvalidLinkCard'
@@ -12,7 +11,7 @@ import { finishLink } from '@tinycld/core/client/internal/lib/link-token'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { useServerHost } from '@tinycld/core/client/internal/lib/use-server-address'
 import { useSignedInNote } from '@tinycld/core/client/internal/lib/use-signed-in-note'
-import { SignInError, signInStep } from '@tinycld/core/client/lib/auth'
+import { type SignInAuth, SignInError, signInStep } from '@tinycld/core/client/lib/auth'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 import { useState } from 'react'
 import { View } from 'react-native'
@@ -25,7 +24,7 @@ interface EmailLink {
     done: { title: string; description: string }
     /** What the user can do when the link is old. */
     help: string
-    confirm: (auth: Auth, token: string) => Promise<void>
+    confirm: (auth: SignInAuth, token: string) => Promise<void>
 }
 
 const LINKS = {

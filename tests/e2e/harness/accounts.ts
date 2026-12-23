@@ -207,6 +207,17 @@ export async function addTotp(
     return enrolTotp(auth)
 }
 
+/** Changes the name of a user from a session of its own, as another device does. */
+export async function renameElsewhere(
+    server: TestServer,
+    { email, password }: { email: string; password: string },
+    name: string
+): Promise<void> {
+    const auth = authOf(server)
+    await auth.signIn(email, password)
+    await auth.updateProfile({ name })
+}
+
 /** A password reset link of a new user. */
 export async function resetLinkAsOwner(server: TestServer): Promise<LinkPaths & { email: string }> {
     const { id, email } = await newMemberOf(server)

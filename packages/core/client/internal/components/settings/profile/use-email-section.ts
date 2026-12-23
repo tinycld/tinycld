@@ -1,7 +1,7 @@
 import type { Profile } from '@tinycld/core/client/internal/components/settings/profile/use-profile'
 import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
 import { showRefusal } from '@tinycld/core/client/internal/lib/refusals'
-import { signInStep } from '@tinycld/core/client/lib/auth'
+import { useAccountStep } from '@tinycld/core/client/lib/auth'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useState } from 'react'
 
@@ -25,9 +25,10 @@ export function useEmailSection(profile: Profile) {
     const [note, setNote] = useState<EmailNote | null>(null)
     const showNote = (text: string) => setNote({ text, email, isConfirmed })
 
+    const accountStep = useAccountStep()
     const verification = useMutation({
         mutationKey: [SEND_VERIFICATION],
-        mutationFn: (_address: string) => signInStep(auth => auth.requestEmailVerification()),
+        mutationFn: (_address: string) => accountStep(auth => auth.requestEmailVerification()),
         onSuccess: (_data, address) =>
             showNote(`We sent a mail to ${address}. Open the link in it to confirm the address.`),
         onError: showRefusal(SEND_VERIFICATION, {}),
