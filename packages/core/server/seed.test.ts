@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
@@ -147,6 +148,41 @@ describe('the command `ferrobase seed`', () => {
         expect(refused.stderr).toContain(
             'the seed of core does not add its test accounts to a database that has users'
         )
+    })
+
+    /** The rows of the web forms in the database, from its tables: the command starts no server. */
+    function formRows() {
+        const database = new DatabaseSync(join(data, 'db/data.sqlite'), { readOnly: true })
+        try {
+            const all = (table: string) => database.prepare(`SELECT * FROM "${table}"`).all()
+            return {
+                forms: all('core_forms'),
+                publications: all('core_form_publications'),
+                submissions: all('core_form_submissions'),
+                files: all('core_form_submission_files'),
+            }
+        } finally {
+            database.close()
+        }
+    }
+
+    // Other specs of core must not see these rows
+    test.each(['test', 'dev', 'test-x'])('the environment %s has no web form', env => {
+        const { status, stderr } = seed(env)
+        expect(status, stderr).toBe(0)
+        expect(formRows()).toEqual({ forms: [], publications: [], submissions: [], files: [] })
+    })
+
+    test('a second run of `test-forms` keeps each row and each stored file', () => {
+        const run = () => {
+            const { status, stderr } = seed('test-forms')
+            expect(status, stderr).toBe(0)
+            return formRows()
+        }
+        const first = run()
+        expect(first.submissions).toHaveLength(2)
+        expect(first.files).toHaveLength(3)
+        expect(run()).toEqual(first)
     })
 
     test('runs again on a database that it filled, also after a person added a user', () => {
