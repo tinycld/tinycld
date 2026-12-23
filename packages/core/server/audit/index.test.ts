@@ -1,4 +1,9 @@
-import { type AuditConfig, type AuditHooks, auditCollection } from '@tinycld/core/server/audit'
+import {
+    type AuditConfig,
+    type AuditHooks,
+    auditCollection,
+    auditEvent,
+} from '@tinycld/core/server/audit'
 import { expect, test } from 'vitest'
 
 type Run = Parameters<AuditHooks['beforeCommit']>[1]
@@ -27,6 +32,24 @@ test.each<[string, AuditConfig]>([
     ['label', { label: ['title', 'tokn'] }],
 ])('a field name in %s that the record does not have is an error', async (_option, config) => {
     await expect(change(config)).rejects.toThrow(/widgets\/parts.*tokn/)
+})
+
+// The entry would be lost, and nobody would see it. `org-audit.test.ts` has the refusal of a second entry.
+test.each([
+    ['a conflict of another field', { code: 'conflict', field: 'entry' }],
+    ['a conflict with no field', { code: 'conflict' }],
+    ['another error of the key', { code: 'invalid_row', field: 'event_key' }],
+])('an event passes on %s', async (_name, details) => {
+    const error = Object.assign(new Error('refused'), details)
+    const db = { get: () => Promise.resolve(null), batch: () => Promise.reject(error) }
+    const event = {
+        key: '1:7',
+        verb: 'closed',
+        resourceType: 'widgets/parts',
+        resourceId: '1',
+        actor: null,
+    }
+    await expect(auditEvent(db, event)).rejects.toBe(error)
 })
 
 test('a field that is null is no error', async () => {

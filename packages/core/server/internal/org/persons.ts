@@ -42,6 +42,7 @@ export const persons = rpc.define(
 const CHANGED = 'core.personsChanged'
 channels.define(CHANGED, { subscribe: 'signedIn' })
 
+// A hook can run again for one change. That is safe: a second signal makes the clients read the same list again.
 const signal = () => channels.publish(CHANGED, null)
 // The writes of auth run these hooks too. A deleted user keeps the row, so that is an update.
 hooks.after('users', 'create', signal)

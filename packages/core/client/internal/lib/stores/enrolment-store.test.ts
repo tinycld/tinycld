@@ -2,6 +2,7 @@ import { createAuth, memoryStorage } from '@ferrobase/client/auth'
 import {
     confirmEnrolment,
     endEnrolment,
+    newEnrolmentSecret,
     useEnrolmentStore,
 } from '@tinycld/core/client/internal/lib/stores/enrolment-store'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
@@ -39,10 +40,13 @@ afterEach(() => {
 })
 
 /** Signs in with the password, up to the first code of a new authenticator app. */
-async function startEnrolment(email: string): Promise<{ session: Session; code: string }> {
+async function startEnrolment(
+    email: string,
+    password = PASSWORD
+): Promise<{ session: Session; code: string }> {
     const session = currentSession()
     if (session === null) throw new Error('no server is active')
-    await session.signIn(email, PASSWORD)
+    await session.signIn(email, password)
     expect(session.auth.pending?.purpose).toBe('mfa_enrol')
     const { secret } = await session.auth.startMfaEnrol()
     return { session, code: totpCode(secret) }
@@ -79,6 +83,22 @@ test('the user gets the recovery codes when the device cannot save the sign-in',
     expect(session.auth.state).toBe('signedIn')
     await session.auth.signOut()
     expect(useEnrolmentStore.getState()).toEqual(START)
+})
+
+// Ferrobase sends both calls for the signed-in user when no sign-in waits, so the codes of that user would change
+test('a late step of an ended sign-in sends nothing for the user who is signed in now', async () => {
+    const { session, code } = await startEnrolment('admin@tinycld.org', 'AdminPass1234!')
+    await session.runSignIn(auth => auth.confirmMfaEnrol(code))
+    expect(session.auth.state).toBe('signedIn')
+    const recoveryCodes = ['code of the signed-in user']
+    useEnrolmentStore.setState({ isEnrolling: true, recoveryCodes })
+
+    const sent = vi.spyOn(globalThis, 'fetch')
+    await expect(newEnrolmentSecret()).rejects.toMatchObject({ code: 'other_user' })
+    await expect(confirmEnrolment('123456')).rejects.toMatchObject({ code: 'other_user' })
+    expect(sent).not.toHaveBeenCalled()
+    expect(useEnrolmentStore.getState()).toMatchObject({ isEnrolling: true, recoveryCodes })
+    await session.auth.signOut()
 })
 
 test('a refused code leaves nothing behind, and a sign-out during the request keeps the codes', async () => {

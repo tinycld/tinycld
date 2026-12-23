@@ -114,6 +114,9 @@ export const org = {
             changes: json(),
             snapshot: json(),
             metadata: json(),
+            // Refuses the second entry of one event, because an `after` hook can run again. Null in an entry of a change:
+            // that entry is in the transaction of the change.
+            event_key: text({ unique: true }),
             created: date({ required: true }),
         },
         indexes: [

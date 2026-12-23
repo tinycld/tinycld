@@ -80,7 +80,7 @@ const putAsset = async (ctx: SeedContext, name: string, type: string) => {
 }
 
 // `avatar.png` has four squares of one color each. The crop shows only the one at the top right.
-const TOP_RIGHT = '{"x":1,"y":0,"zoom":2}'
+const TOP_RIGHT = '{"x":1,"y":0,"zoom":2,"aspect":1}'
 
 const putLogo = async (ctx: SeedContext) => ({
     logo: await putAsset(ctx, 'avatar.png', 'image/png'),

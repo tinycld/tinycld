@@ -4,7 +4,12 @@ import type {
     CropEditorHandle,
     CropEditorProps,
 } from '@tinycld/core/client/internal/components/avatar/crop-editor-props'
-import { cropText, panned, zoomedTo } from '@tinycld/core/client/internal/lib/crop-moves'
+import {
+    cropText,
+    panned,
+    withAspect,
+    zoomedTo,
+} from '@tinycld/core/client/internal/lib/crop-moves'
 import { autoFocusDataSet } from '@tinycld/core/client/ui/overlay/focus'
 import {
     type CropRect,
@@ -58,6 +63,7 @@ export function CropEditor({
                     testID="avatar-cropper-image"
                     url={imageUri}
                     onError={onLoadError}
+                    onLoad={picture => setCrop(current => withAspect(current, picture))}
                     className="absolute"
                     style={{ width, height, left: translateX, top: translateY }}
                 />

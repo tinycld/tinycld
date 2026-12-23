@@ -9,7 +9,7 @@ import {
     type SettingsSection,
     settingsSections,
 } from '@tinycld/core/client/internal/components/settings/settings-sections'
-import { useAuth } from '@tinycld/core/client/lib/auth'
+import { useShownUser } from '@tinycld/core/client/internal/lib/use-shown-user'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { usePackages } from '@tinycld/core/client/lib/packages'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
@@ -51,7 +51,7 @@ function RoleLoading({ isVisible }: { isVisible: boolean }) {
 }
 
 function AccountGroup({ rows }: { rows: SettingsRow[] }) {
-    const { user } = useAuth()
+    const user = useShownUser()
     return (
         <SettingsGroup title="Account">
             <View className="px-4 py-3.5">

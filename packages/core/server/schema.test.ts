@@ -316,7 +316,8 @@ describe('the avatar of a user', () => {
     test('only the user writes the crop, the color and the emoji', async () => {
         for (const role of ['owner', 'admin', 'member', 'guest'] as const) {
             const user = await clients.signIn(role)
-            const own = { avatar_crop: '{"x":0,"y":1,"zoom":2}', avatar_color: 'pink' }
+            const crop = '{"x":0,"y":1,"zoom":2,"aspect":1}'
+            const own = { avatar_crop: crop, avatar_color: 'pink' }
             await update(user, 'users', user.id, { ...own, avatar_emoji: '🦖' })
             expect(await userRow(user, user.id)).toMatchObject({ ...own, avatar_emoji: '🦖' })
         }

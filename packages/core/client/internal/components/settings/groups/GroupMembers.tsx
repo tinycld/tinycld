@@ -12,6 +12,7 @@ import {
     SearchField,
 } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { useMemberCount } from '@tinycld/core/client/internal/lib/groups/use-member-count'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { type Person, usePersons } from '@tinycld/core/client/lib/use-persons'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { X } from 'lucide-react-native'
@@ -124,10 +125,11 @@ function Candidates({ isVisible, query, members, onAdd }: CandidatesProps) {
 }
 
 function LoadFailure({ onRetry }: { onRetry: () => void }) {
+    const touchTarget = useTouchTarget()
     return (
         <View className="flex-row items-center justify-between gap-3">
             <Note text="The persons did not load." />
-            <Button size="sm" variant="outline" onPress={onRetry}>
+            <Button size="sm" variant="outline" className={touchTarget} onPress={onRetry}>
                 <ButtonText>Try again</ButtonText>
             </Button>
         </View>
@@ -135,12 +137,12 @@ function LoadFailure({ onRetry }: { onRetry: () => void }) {
 }
 
 function AddButton({ name, onPress }: { name: string; onPress: () => void }) {
-    const size = useBreakpoint() === 'mobile' ? 'min-h-11 min-w-11' : ''
+    const touchTarget = useTouchTarget()
     return (
         <ServerActionButton
             size="sm"
             variant="outline"
-            className={size}
+            className={touchTarget}
             accessibilityLabel={`Add ${name}`}
             onPress={onPress}
         >

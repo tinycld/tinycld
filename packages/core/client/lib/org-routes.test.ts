@@ -120,7 +120,8 @@ describe('isPublicPath', () => {
             '/a/reset-password',
             '/a/setup',
             '/a/connect',
-            '/a/unsupported-link',
+            '/a/verify-email',
+            '/a/confirm-email',
         ]) {
             expect(isPublicPath(path)).toBe(true)
         }

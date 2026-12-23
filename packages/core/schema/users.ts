@@ -8,6 +8,7 @@ import {
     user,
     userOrManager,
 } from '@ferrobase/client/schema'
+import { AVATAR_THUMBS } from '../shared/internal/lib/avatar-thumbs'
 import { notGuest } from './roles'
 
 type UserRow = Parameters<typeof userOrManager>[0]
@@ -25,8 +26,8 @@ const ownText = { read: ownRowOrNotGuest, write: isOwnRow }
  */
 export default extendUsers({
     fields: {
-        // The limit is the one of the old app. The thumbnail is for each size of `Avatar`.
-        avatar: file({ types: ['image/*'], maxBytes: 5 * 1024 * 1024, thumbs: ['256x256'] }),
+        // The limit is the one of the old app
+        avatar: file({ types: ['image/*'], maxBytes: 5 * 1024 * 1024, thumbs: AVATAR_THUMBS }),
         // `shared/lib/avatar` reads and checks the three texts: a text field has no maximum length
         avatar_crop: text(),
         avatar_color: text(),
