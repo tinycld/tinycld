@@ -1,10 +1,7 @@
 import { subscribeDb } from '@tinycld/core/client/lib/data'
 import type { TriggerConfig } from '@tinycld/core/client/lib/editor/rich/triggers'
-import type {
-    EditorCommands,
-    EditorHandle,
-    EditorResult,
-} from '@tinycld/core/client/lib/editor/types'
+import { focusEditor } from '@tinycld/core/client/lib/editor/rich/webview/host-commands'
+import type { EditorCommands } from '@tinycld/core/client/lib/editor/types'
 import { log } from '@tinycld/core/client/lib/logger'
 import { editorScaleVars } from '@tinycld/core/shared/lib/editor/rich/editor-scale'
 import type { EditorState } from '@tiptap/pm/state'
@@ -13,15 +10,18 @@ import { type Editor, EditorContent, ReactNodeViewRenderer, useEditor } from '@t
 import { useEffect, useInsertionEffect, useMemo } from 'react'
 import { View } from 'react-native'
 import { AuthedImageView } from './AuthedImageView'
+import { createDocumentSteps, type StartMemory } from './document-steps'
+import { EDITOR_COLORS } from './editor-colors'
+import { commandsOf } from './editor-commands'
 import {
     EDITOR_CONTENT_STYLES,
     EDITOR_SCOPE_CLASS,
     scopeEditorStyles,
 } from './editor-content-styles'
-import { getEditorMarkdown } from './editor-markdown'
 import { EscapeKey } from './escape-key'
 import { buildRichEditorExtensions } from './extensions'
 import { extractImageFilesFromDrop, extractImageFilesFromPaste } from './extract-image-files'
+import type { RichEditorHandle, RichEditorResult } from './handle'
 import { useLinkShortcutListeners } from './link-shortcut-listeners'
 import { mentionsAsText, resetMentionLabels, setMentionLabels } from './mention-node'
 import type { UseRichEditorOptions } from './options'
@@ -46,6 +46,8 @@ interface Live {
     isFocused: boolean
     /** The caret that the next editor takes over when it is on the page. */
     caret: { from: number; to: number; isFocused: boolean } | null
+    /** The start of the edit. The editors of one generation share it. */
+    memory: StartMemory
 }
 
 interface Build {
@@ -123,7 +125,7 @@ function pasteImages(live: Live, view: EditorView, event: ClipboardEvent): boole
  * The rich text editor. One schema and one set of commands serve the text in HTML, the text in Markdown and the shared
  * document.
  */
-export function useRichEditor(options: UseRichEditorOptions = {}): EditorResult {
+export function useRichEditor(options: UseRichEditorOptions = {}): RichEditorResult {
     const {
         contentFormat = 'html',
         placeholder,
@@ -137,7 +139,14 @@ export function useRichEditor(options: UseRichEditorOptions = {}): EditorResult 
     } = options
 
     const live = useMemo<Live>(
-        () => ({ generation, options: {}, state: null, isFocused: false, caret: null }),
+        () => ({
+            generation,
+            options: {},
+            state: null,
+            isFocused: false,
+            caret: null,
+            memory: { start: null },
+        }),
         [generation]
     )
     live.options = options
@@ -269,7 +278,11 @@ export function useRichEditor(options: UseRichEditorOptions = {}): EditorResult 
     }
 }
 
-function handleOf(tiptapEditor: Editor, isCollab: boolean): EditorHandle {
+/** On the web each step runs in the call, so no key press can come between two of them. */
+function handleOf(tiptapEditor: Editor, isCollab: boolean): RichEditorHandle {
+    const memory = liveOf(tiptapEditor)?.memory ?? { start: null }
+    memory.start ??= tiptapEditor.state.doc
+    const steps = createDocumentSteps(tiptapEditor, memory)
     // An empty text for an editor that is gone would be saved over the text of a record
     const readable = () => {
         if (tiptapEditor.isDestroyed) throw new Error('the editor is gone')
@@ -284,67 +297,44 @@ function handleOf(tiptapEditor: Editor, isCollab: boolean): EditorHandle {
     return {
         getHTML: async () => readable().getHTML(),
         getText: async () => readable().getText(),
-        getMarkdown: async () => getEditorMarkdown(readable()),
+        getMarkdown: async () => steps.write('markdown', readable().state.doc),
         setContent: html => {
-            writable('setContent')?.commands.setContent(html)
+            if (writable('setContent')?.commands.setContent(html)) steps.markStart()
         },
         setMarkdown: markdown => {
-            writable('setMarkdown')?.commands.setContent(markdown, { contentType: 'markdown' })
+            const editor = writable('setMarkdown')
+            if (editor?.commands.setContent(markdown, { contentType: 'markdown' })) {
+                steps.markStart()
+            }
         },
         clear: () => {
-            writable('clear')?.commands.clearContent()
+            if (writable('clear')?.commands.clearContent()) steps.markStart()
         },
         focus: position => {
-            if (!tiptapEditor.isDestroyed) focusAt(tiptapEditor, position)
+            if (!tiptapEditor.isDestroyed) focusEditor(tiptapEditor, position)
         },
         getSelection: async () => {
             if (tiptapEditor.isDestroyed) return null
             const { from, to } = tiptapEditor.state.selection
             return { from, to }
         },
-    }
-}
-
-function focusAt(editor: Editor, position: Parameters<EditorHandle['focus']>[0] = 'end') {
-    const { view } = editor
-    // The `focus` command of Tiptap comes a frame later, and it does nothing when the view is new on the page
-    view.dom.focus({ preventScroll: true })
-    if (typeof position === 'string') {
-        editor.chain().focus(position).run()
-        return
-    }
-    // A press beside the text has no position, and then the end is where the user expects the caret
-    const pressed = view.posAtCoords({ left: position.x, top: position.y })
-    if (pressed) editor.chain().focus().setTextSelection(pressed.pos).run()
-    else editor.chain().focus('end').run()
-}
-
-function commandsOf(editor: Editor): EditorCommands {
-    const chain = () => (editor.isDestroyed ? null : editor.chain().focus())
-    return {
-        toggleBold: () => chain()?.toggleBold().run(),
-        toggleItalic: () => chain()?.toggleItalic().run(),
-        toggleUnderline: () => chain()?.toggleUnderline().run(),
-        toggleBulletList: () => chain()?.toggleBulletList().run(),
-        toggleOrderedList: () => chain()?.toggleOrderedList().run(),
-        toggleBlockquote: () => chain()?.toggleBlockquote().run(),
-        toggleHeading: level =>
-            chain()
-                ?.toggleHeading({ level: level as 1 | 2 | 3 | 4 | 5 | 6 })
-                .run(),
-        toggleCode: () => chain()?.toggleCode().run(),
-        toggleCodeBlock: () => chain()?.toggleCodeBlock().run(),
-        // With the caret in a link and no selection, the mark alone would leave the link as it is
-        setLink: href => chain()?.extendMarkRange('link').setLink({ href }).run(),
-        removeLink: () => chain()?.unsetLink().run(),
-        insertImage: (src, alt) => chain()?.setImage({ src, alt }).run(),
-        insertImageAt: (src, pos, alt) => {
-            // The image was uploaded first, and the text can be shorter now
-            const at = Math.min(Math.max(pos, 0), editor.state.doc.content.size)
-            chain()?.insertContentAt(at, { type: 'image', attrs: { src, alt } }).run()
+        readStart: async format => {
+            readable()
+            return steps.write(format, steps.start())
         },
-        undo: () => chain()?.undo().run(),
-        redo: () => chain()?.redo().run(),
+        // `isLast` has no use here: the next surface has the editor in the same step
+        readToSave: format => {
+            // Each part can fail alone
+            const read = async (part: typeof format) => steps.write(part, readable().state.doc)
+            const texts = { text: read(format), html: read('html') }
+            if (!tiptapEditor.isDestroyed) steps.markStart()
+            return texts
+        },
+        replaceStart: async (html, format) => {
+            readable()
+            if (!writable('replaceStart')) return { text: null, hasTyped: false }
+            return steps.replaceStart(html, format)
+        },
     }
 }
 
@@ -360,14 +350,9 @@ function addContentStyles() {
 }
 
 // Tokens and not their values, so that they are right in light, in dark and in a part of the page with its own theme
-const COLOR_VARIABLES = {
-    '--editor-text-color': 'var(--color-foreground)',
-    '--editor-placeholder-color': 'var(--color-field-placeholder)',
-    '--editor-primary-color': 'var(--color-primary)',
-    '--editor-accent-color': 'var(--color-primary)',
-    // On the color of a person, as the initials of an avatar
-    '--editor-caret-label-color': 'var(--color-avatar-foreground)',
-}
+const COLOR_VARIABLES = Object.fromEntries(
+    Object.entries(EDITOR_COLORS).map(([name, token]) => [name, `var(${token})`])
+)
 
 /** Puts the caret back when this editor replaced one that the user was typing in. */
 function takeOverCaret(editor: Editor, live: Live) {

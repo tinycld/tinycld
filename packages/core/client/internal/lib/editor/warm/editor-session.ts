@@ -1,9 +1,12 @@
 import { isNoOpEdit } from '@tinycld/core/client/internal/lib/editor/commit-policy'
+import type {
+    Replaced,
+    RichEditorHandle,
+} from '@tinycld/core/client/internal/lib/editor/rich/handle'
 import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
 import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { isHandled } from '@tinycld/core/client/internal/lib/handled-errors'
 import { currentDb } from '@tinycld/core/client/lib/data'
-import type { EditorHandle } from '@tinycld/core/client/lib/editor/types'
 import { log } from '@tinycld/core/client/lib/logger'
 import {
     dropReplaced,
@@ -73,7 +76,7 @@ interface Session {
 interface Save {
     rules: SessionRules
     session: Session
-    editor: EditorHandle
+    editor: RichEditorHandle
     /** The text, and the text that is no change. */
     reads: Promise<[string, string | null]>
     kept: KeptText
@@ -87,13 +90,7 @@ const ownerNow = () => currentDb()?.key ?? null
 const isDraft = ({ onRelease, commitOnDisplace }: SessionRules) =>
     onRelease !== undefined && !commitOnDisplace
 
-async function readText(editor: EditorHandle, format: 'markdown' | 'html'): Promise<string> {
-    if (format === 'html') return editor.getHTML()
-    if (!editor.getMarkdown) throw new Error('the editor has no Markdown')
-    return editor.getMarkdown()
-}
-
-async function isEmpty(editor: EditorHandle): Promise<boolean> {
+async function isEmpty(editor: RichEditorHandle): Promise<boolean> {
     const [text, html] = await Promise.all([editor.getText(), editor.getHTML()])
     return text.trim() === '' && !html.includes('<img')
 }
@@ -119,7 +116,7 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
     let lease: WarmEditorLease
     let session: Session | null = null
     /** The editor, only while this surface has it. */
-    let editor: EditorHandle | null = null
+    let editor: RichEditorHandle | null = null
     let isFocused = false
     /** For which editor and record a surface with `startOpen` began its edit. */
     let startedWith: WarmEditorLease['acquire'] | null = null
@@ -157,37 +154,59 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
     }
 
     /** The editor is there for the first time in this edit. */
-    async function begin(own: Session, from: EditorHandle) {
-        own.saved = readText(from, rules.contentFormat).catch(() => own.value)
+    async function begin(own: Session, from: RichEditorHandle) {
+        // Not the text of now: on native the user can type before the answer comes
+        own.saved = from.readStart(rules.contentFormat).catch(() => own.value)
         from.focus(own.at ?? 'end')
         try {
             await from.getHTML()
         } catch {
-            // The editor library can replace the first editor that it made, and then this one is gone
+            // The editor library can replace the first editor that it made, and then this one is gone. On native the page
+            // can stop, and `sync` begins again when it is back.
             own.saved = null
             if (session === own && editor && editor !== from) void begin(own, editor)
             return
         }
         await Promise.all(own.waiting.map(({ isRead }) => isRead))
-        if (session !== own || !editor || !showKept(own, editor, own.waiting)) return
-        editor.focus(own.at ?? 'end')
+        if (session !== own || !editor) return
+        const shown = await showKept(own, editor, own.waiting)
+        // The caret is behind what the user typed in the meantime
+        if (shown?.hasTyped === false && session === own) editor?.focus(own.at ?? 'end')
     }
 
-    /** False when the texts are empty, or when the editor could not read them. */
-    function showKept(own: Session, from: EditorHandle, texts: KeptText[]): boolean {
+    /** Null when the texts are empty, or when the editor could not show them. */
+    async function showKept(
+        own: Session,
+        from: RichEditorHandle,
+        texts: KeptText[]
+    ): Promise<Replaced | null> {
         const html = texts.map(text => text.html ?? '').join('')
-        if (html === '') return false
-        from.setContent(html)
+        if (html === '') return null
+        const replaced = from.replaceStart(html, rules.contentFormat)
+        const before = own.start
         const isUnsaved = texts.some(({ state }) => state === 'unsaved')
+        // In this call: each read that begins after it has the texts
         own.start = isUnsaved
             ? { is: 'unsaved', texts }
             : {
                   is: 'running',
                   texts,
-                  written: readText(from, rules.contentFormat).catch(() => null),
+                  written: replaced.then(
+                      ({ text }) => text,
+                      () => null
+                  ),
               }
         takeTexts(texts)
-        return true
+        try {
+            return await replaced
+        } catch (error) {
+            log.warn('core.editor.lazy', 'the editor did not show a kept text', { error })
+            if (own.owner !== ownerNow()) return null
+            putBackTexts(texts)
+            // `sync` begins again with them when the page is back
+            if (session === own) Object.assign(own, { start: before, waiting: texts, saved: null })
+            return null
+        }
     }
 
     /**
@@ -206,7 +225,10 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
             return
         }
         if (session !== own || editor !== from || own.isSettled) return
-        if (showKept(own, from, refused) && (isPressed || isFocused)) from.focus('end')
+        const shown = await showKept(own, from, refused)
+        if (shown?.hasTyped === false && editor === from && (isPressed || isFocused)) {
+            from.focus('end')
+        }
     }
 
     function end() {
@@ -216,16 +238,20 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
         if (!rules.startOpen) onOpenChange(false)
     }
 
-    /** Reads the text in this call: the editor can be gone after it. */
-    function startSave(own: Session, from: EditorHandle, isSent: boolean): Save {
-        const text = readText(from, rules.contentFormat)
+    /** Begins the read in this call: the surface can lose the editor after it (`isLast`). */
+    function startSave(
+        own: Session,
+        from: RichEditorHandle,
+        { isSent, isLast }: { isSent: boolean; isLast: boolean }
+    ): Save {
+        const { text, html } = from.readToSave(rules.contentFormat, isLast)
         const saved = own.saved ?? Promise.resolve(own.value)
         const reads = Promise.all([text, own.start.is === 'running' ? own.start.written : saved])
         noFailure(reads)
         const kept = holdText({
             owner: own.owner,
             surfaceId: rules.surfaceId,
-            html: from.getHTML(),
+            html,
             isSent,
             value: rules.value,
         })
@@ -315,7 +341,8 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
         // Another surface took the editor in the meantime, or `onCommit` closed this one
         if (!isStillHere(save) || own.owner !== ownerNow()) return
         if (!isSkipped && of.stayOpenOnCommit) {
-            from.clear()
+            // What the user typed since the read is for the next message
+            noFailure(from.replaceStart('', of.contentFormat))
             Object.assign(own, { value: rules.value, waiting: [], isSettled: false })
             own.saved = Promise.resolve('')
             own.start = { is: 'value' }
@@ -355,13 +382,13 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
         }
     }
 
-    function leaveWith(own: Session, from: EditorHandle, reason: LeaveReason) {
+    function leaveWith(own: Session, from: RichEditorHandle, reason: LeaveReason) {
         const { surfaceId, commitOnDisplace, onRelease, editorOptions } = rules
         // `submit` took the text already
         if (own.isSettled || isOtherUser(own, surfaceId)) return
         // A shared document has each character already
         if (editorOptions.collab && !onRelease && !commitOnDisplace) return
-        void saveOnLeave(startSave(own, from, false), reason)
+        void saveOnLeave(startSave(own, from, { isSent: false, isLast: true }), reason)
     }
 
     return {
@@ -388,7 +415,7 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
                 return
             }
             const isSent = rules.stayOpenOnCommit || isDraft(rules)
-            void submitWith(startSave(session, editor, isSent))
+            void submitWith(startSave(session, editor, { isSent, isLast: false }))
         },
         cancel() {
             const { onCancel } = rules

@@ -265,7 +265,8 @@ function EditButton({ label, onEdit }: { label: string; onEdit: LazyEditorHandle
             pointerEvents="none"
             className="absolute right-0 top-0 rounded-md border border-transparent px-2 py-0.5 web:outline-none web:focus-visible:border-border web:focus-visible:bg-background web:focus-visible:ring-2 web:focus-visible:ring-ring group"
         >
-            <Text className="text-xs text-transparent web:group-focus-visible:text-foreground">
+            {/* Not a transparent color: Android draws that text in black */}
+            <Text className="text-xs text-foreground opacity-0 web:group-focus-visible:opacity-100">
                 Edit
             </Text>
         </Pressable>

@@ -1,0 +1,381 @@
+// @vitest-environment happy-dom
+import { type EditorMessage, makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
+import { decodeUpdate, encodeUpdate } from '@tinycld/core/client/lib/editor/rich/webview/protocol'
+import type { Editor } from '@tiptap/core'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import * as Y from 'yjs'
+import type { PageConfig, PageContent, ReadRequest } from './messages'
+import { startEditorPage } from './page'
+
+const CONFIG: PageConfig = {
+    placeholder: 'Write',
+    editable: true,
+    triggers: [],
+    hasSubmitShortcut: false,
+    hasLinkShortcut: false,
+    variables: {},
+    editorInstanceId: 'rich-1',
+}
+
+const markdown = (text: string): PageContent => ({ is: 'text', format: 'markdown', text })
+
+let page: ReturnType<typeof startEditorPage>
+let posted: EditorMessage[]
+let onError: ReturnType<typeof vi.fn<(message: string, error: unknown) => void>>
+
+beforeEach(() => {
+    vi.useFakeTimers()
+    const root = document.createElement('div')
+    document.body.replaceChildren(root)
+    posted = []
+    onError = vi.fn()
+    page = startEditorPage({
+        root,
+        post: message => posted.push(JSON.parse(JSON.stringify(message))),
+        onError,
+    })
+})
+
+afterEach(() => {
+    page.destroy()
+    vi.useRealTimers()
+})
+
+const send = (message: EditorMessage) => page.receive(JSON.stringify(message))
+const start = (generation: number, content: PageContent, config: Partial<PageConfig> = {}) =>
+    send(makeMessage('app', 'init', { generation, config: { ...CONFIG, ...config }, content }))
+const configure = (generation: number, config: Partial<PageConfig>) =>
+    send(makeMessage('app', 'configure', { generation, config: { ...CONFIG, ...config } }))
+
+const ofType = (type: string) => posted.filter(message => message.type === type)
+const lastOf = (type: string) => ofType(type).at(-1)?.payload
+
+function editorNow(): Editor {
+    const dom: (HTMLElement & { editor?: Editor }) | null = document.querySelector('.ProseMirror')
+    if (!dom?.editor) throw new Error('the page has no editor')
+    return dom.editor
+}
+const type = (text: string) => {
+    const editor = editorNow()
+    editor.commands.insertContentAt(editor.state.doc.content.size - 1, text)
+}
+
+function ask(type: string, payload: object): unknown {
+    const before = posted.length
+    send(makeMessage('document', type, payload, 'r1'))
+    const answers = posted.slice(before).filter(({ type }) => type === 'result')
+    expect(answers.length).toBeLessThanOrEqual(1)
+    if (answers[0]) expect(answers[0].requestId).toBe('r1')
+    return answers[0]?.payload
+}
+const read = (generation: number, wanted: ReadRequest['wanted'], save?: 'save' | 'last') =>
+    ask('read', { generation, wanted, isSave: save !== undefined, isLast: save === 'last' })
+
+describe('init', () => {
+    test('builds the editor, and tells the host', () => {
+        start(1, markdown('a **b**'))
+        expect(lastOf('editor-mounted')).toEqual({ generation: 1 })
+        expect(read(1, ['markdown', 'html', 'text'])).toEqual({
+            texts: ['a **b**', '<p>a <strong>b</strong></p>', 'a b'],
+        })
+        vi.runOnlyPendingTimers()
+        expect(lastOf('stateUpdate')).toMatchObject({ generation: 1, isEmpty: false })
+    })
+
+    test('nothing of the new editor comes before the message that it is there', () => {
+        start(1, markdown('a'))
+        vi.runOnlyPendingTimers()
+        posted = []
+        // The image asks for its address, and the text is measured, while the editor is built
+        start(2, markdown('![Cat](/api/files/f1)'))
+        expect(posted[0]?.type).toBe('editor-mounted')
+        expect(ofType('image-wanted')).toHaveLength(1)
+    })
+
+    test('the same and an older generation do nothing: the user typed in the meantime', () => {
+        start(2, markdown('a'))
+        type('b')
+        start(2, markdown('a'))
+        start(1, markdown('old'))
+        expect(read(2, ['markdown'])).toEqual({ texts: ['ab'] })
+        expect(ofType('editor-mounted')).toHaveLength(1)
+    })
+
+    test('a message with another shape does nothing', () => {
+        send(makeMessage('app', 'init', { generation: 1, content: 'a' }))
+        page.receive('no json')
+        page.receive({ type: 'init' })
+        expect(posted).toEqual([])
+        expect(onError).not.toHaveBeenCalled()
+    })
+})
+
+describe('the text', () => {
+    test('a read of another generation gets no answer', () => {
+        start(2, markdown('a'))
+        expect(read(1, ['markdown'])).toBeUndefined()
+    })
+
+    test('a set takes the place of the text', () => {
+        start(1, markdown('a'))
+        send(makeMessage('document', 'set', { generation: 1, format: 'html', text: '<p>x</p>' }))
+        expect(read(1, ['markdown', 'start-markdown'])).toEqual({ texts: ['x', 'x'] })
+    })
+
+    test('a key press between the first read and the replace is in the text', () => {
+        start(1, markdown('a'))
+        type('b')
+        expect(read(1, ['start-markdown'])).toEqual({ texts: ['a'] })
+        type('c')
+        const replace = { generation: 1, format: 'markdown', html: '<p>kept</p>' }
+        expect(ask('replace', replace)).toEqual({ text: 'kept', hasTyped: true })
+        expect(read(1, ['markdown'])).toEqual({ texts: ['keptbc'] })
+    })
+
+    test('a key press after a save stays when the box is made empty', () => {
+        start(1, markdown(''))
+        type('sent')
+        expect(read(1, ['markdown'], 'save')).toEqual({ texts: ['sent'] })
+        type('!')
+        const replace = { generation: 1, format: 'markdown', html: '' }
+        expect(ask('replace', replace)).toEqual({ text: '', hasTyped: true })
+        expect(read(1, ['markdown'])).toEqual({ texts: ['!'] })
+    })
+
+    test('a set-link with the caret in a link changes the whole link', () => {
+        start(1, markdown('[label](https://a.example)'))
+        editorNow().commands.setTextSelection(3)
+        send(makeMessage('format', 'set-link', 'https://b.example'))
+        expect(read(1, ['markdown'])).toEqual({ texts: ['[label](https://b.example)'] })
+    })
+})
+
+describe('the next surface', () => {
+    test('gets what the user types after the last read of the one before', () => {
+        start(1, markdown('a'))
+        type('b')
+        expect(read(1, ['markdown'], 'last')).toEqual({ texts: ['ab'] })
+        type('**c**')
+        type('d')
+        start(2, markdown('next'))
+        expect(read(2, ['text', 'start-markdown'])).toEqual({ texts: ['next**c**d', 'next'] })
+    })
+
+    test('gets nothing with no last read, or when nobody can type in it', () => {
+        start(1, markdown('a'))
+        type('b')
+        start(2, markdown('next'))
+        expect(read(2, ['markdown'], 'last')).toEqual({ texts: ['next'] })
+        type('c')
+        start(3, markdown('parked'), { editable: false })
+        expect(read(3, ['markdown'])).toEqual({ texts: ['parked'] })
+    })
+
+    test('has the focus at once', () => {
+        start(1, markdown('a'))
+        send(makeMessage('app', 'focus', 'end'))
+        expect(editorNow().isFocused).toBe(true)
+        start(2, markdown('b'))
+        expect(editorNow().isFocused).toBe(true)
+    })
+})
+
+describe('configure', () => {
+    test('changes the colors, the name and the right to write in the same editor', () => {
+        start(1, markdown('a'))
+        const before = editorNow()
+        const variables = { '--editor-text-color': 'red' }
+        configure(1, { variables, label: 'Notes', editable: false })
+        expect(editorNow()).toBe(before)
+        expect(before.isEditable).toBe(false)
+        expect(before.view.dom.getAttribute('aria-label')).toBe('Notes')
+        const { style } = document.documentElement
+        expect(style.getPropertyValue('--editor-text-color')).toBe('red')
+        start(2, markdown('b'))
+        expect(style.getPropertyValue('--editor-text-color')).toBe('')
+    })
+
+    test('another placeholder is another editor, with the text, the start and the caret', () => {
+        start(1, markdown('one'))
+        type(' two')
+        editorNow().commands.setTextSelection(3)
+        const before = editorNow()
+        configure(1, { placeholder: 'Other' })
+        expect(editorNow()).not.toBe(before)
+        expect(editorNow().state.selection.from).toBe(3)
+        expect(read(1, ['markdown', 'start-markdown'])).toEqual({ texts: ['one two', 'one'] })
+    })
+})
+
+describe('a page that starts again', () => {
+    test('goes on with the last text that the host got', () => {
+        start(1, markdown('one'))
+        type(' two')
+        vi.advanceTimersByTime(300)
+        const { document, start: startText } = Object(lastOf('last-text'))
+        page.destroy()
+        page = startEditorPage({
+            root: window.document.body,
+            post: message => posted.push(JSON.parse(JSON.stringify(message))),
+            onError,
+        })
+        start(1, { is: 'last', document, start: startText })
+        expect(read(1, ['markdown', 'start-markdown'])).toEqual({ texts: ['one two', 'one'] })
+    })
+
+    test('the host gets the text at once when the editor loses the focus', () => {
+        start(1, markdown('one'))
+        send(makeMessage('app', 'focus', 'end'))
+        type('x')
+        editorNow().view.dom.blur()
+        expect(ofType('last-text')).toHaveLength(1)
+    })
+})
+
+describe('an image', () => {
+    const picture = () => document.querySelector('.ProseMirror img')
+
+    test('of a stored file shows its text until the host sends the address', () => {
+        start(1, markdown('![Cat](/api/files/f1)'))
+        expect(ofType('image-wanted').map(({ payload }) => payload)).toEqual([
+            { id: 'f1', isRetry: false },
+        ])
+        expect(picture()).toBeNull()
+        expect(document.querySelector('.ProseMirror')?.textContent).toContain('Cat')
+        send(makeMessage('app', 'image-address', { id: 'f1', address: 'https://s.example/1' }))
+        expect(picture()?.getAttribute('src')).toBe('https://s.example/1')
+        expect(read(1, ['markdown'])).toEqual({ texts: ['![Cat](/api/files/f1)'] })
+    })
+
+    test('the host knows the text before the question', () => {
+        start(1, markdown('a'))
+        send(makeMessage('format', 'insert-image', { src: '/api/files/f2', alt: 'Dog' }))
+        const types = posted.map(({ type }) => type)
+        const asked = types.lastIndexOf('image-wanted')
+        expect(asked).toBeGreaterThan(-1)
+        expect(types.slice(0, asked)).toContain('last-text')
+        const { document } = Object(lastOf('last-text'))
+        expect(document).toContain('/api/files/f2')
+    })
+
+    test('that is broken asks for another address one time in a minute', () => {
+        start(1, markdown('![Cat](/api/files/f1)'))
+        send(makeMessage('app', 'image-address', { id: 'f1', address: 'https://s.example/1' }))
+        vi.advanceTimersByTime(61_000)
+        picture()?.dispatchEvent(new Event('error'))
+        picture()?.dispatchEvent(new Event('error'))
+        expect(ofType('image-wanted').map(({ payload }) => payload)).toEqual([
+            { id: 'f1', isRetry: false },
+            { id: 'f1', isRetry: true },
+        ])
+    })
+})
+
+test('the host gets the place of the caret only with the focus, and after the height', () => {
+    start(1, markdown('a'))
+    type('b')
+    vi.runOnlyPendingTimers()
+    expect(ofType('caret')).toEqual([])
+    send(makeMessage('app', 'focus', 'end'))
+    vi.runOnlyPendingTimers()
+    expect(lastOf('caret')).toEqual({ top: expect.any(Number), bottom: expect.any(Number) })
+    const before = ofType('caret').length
+    type('c')
+    type('d')
+    vi.runOnlyPendingTimers()
+    expect(ofType('caret')).toHaveLength(before + 1)
+})
+
+test('a focus blurs the text only after the web view lost the focus: it would stop the word that a keyboard writes', () => {
+    start(1, markdown('a'))
+    const blurs = vi.fn()
+    editorNow().view.dom.addEventListener('blur', blurs)
+    const focus = () => send(makeMessage('app', 'focus', 'end'))
+    focus()
+    blurs.mockClear()
+    focus()
+    expect(blurs).not.toHaveBeenCalled()
+    window.dispatchEvent(new Event('blur'))
+    focus()
+    expect(blurs).toHaveBeenCalledOnce()
+    focus()
+    expect(blurs).toHaveBeenCalledOnce()
+})
+
+describe('the keys that the host handles', () => {
+    const press = (key: string, more: object = {}) => {
+        const event = new KeyboardEvent('keydown', {
+            key,
+            bubbles: true,
+            cancelable: true,
+            ...more,
+        })
+        editorNow().view.dom.dispatchEvent(event)
+    }
+
+    test('Escape and the submit go to the host', () => {
+        start(3, markdown('a'), { hasSubmitShortcut: true })
+        press('Escape')
+        press('Enter', { ctrlKey: true, metaKey: true })
+        press('Enter', { ctrlKey: true })
+        expect(ofType('key').map(({ payload }) => payload)).toContainEqual({
+            generation: 3,
+            key: 'escape',
+        })
+        expect(ofType('key').map(({ payload }) => payload)).toContainEqual({
+            generation: 3,
+            key: 'submit',
+        })
+    })
+
+    test('the link key only when a toolbar listens', () => {
+        start(1, markdown('a'))
+        press('k', { ctrlKey: true })
+        expect(ofType('key')).toEqual([])
+        configure(1, { hasLinkShortcut: true })
+        press('k', { ctrlKey: true })
+        expect(lastOf('key')).toEqual({ generation: 1, key: 'link' })
+    })
+})
+
+describe('a shared document', () => {
+    function shared() {
+        const doc = new Y.Doc()
+        const text = new Y.XmlText('hello')
+        const paragraph = new Y.XmlElement('paragraph')
+        paragraph.insert(0, [text])
+        doc.getXmlFragment('note').insert(0, [paragraph])
+        const state = encodeUpdate(Y.encodeStateAsUpdate(doc))
+        return { doc, text, content: { is: 'shared', field: 'note', state } as const }
+    }
+
+    test('goes both ways, and comes back to nobody', () => {
+        const { doc, text, content } = shared()
+        start(1, content)
+        expect(read(1, ['text'])).toEqual({ texts: ['hello'] })
+        expect(ofType('update')).toEqual([])
+        doc.on('update', update =>
+            send(makeMessage('yjs', 'update', { update: encodeUpdate(update) }))
+        )
+        text.insert(5, ' you')
+        expect(read(1, ['text'])).toEqual({ texts: ['hello you'] })
+        expect(ofType('update')).toEqual([])
+
+        type('!')
+        const [update] = ofType('update')
+        const copy = new Y.Doc()
+        Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc))
+        Y.applyUpdate(copy, decodeUpdate(Object(update?.payload).update))
+        expect(copy.getXmlFragment('note').toString()).toContain('hello you!')
+    })
+
+    test('takes no text of the host, and the page sends no copy of it', () => {
+        start(1, shared().content)
+        send(makeMessage('document', 'set', { generation: 1, format: 'html', text: '<p>x</p>' }))
+        ask('replace', { generation: 1, format: 'html', html: '' })
+        expect(read(1, ['text'])).toEqual({ texts: ['hello'] })
+        type('!')
+        vi.advanceTimersByTime(300)
+        expect(ofType('last-text')).toEqual([])
+    })
+})

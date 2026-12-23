@@ -1884,6 +1884,7 @@ The app has one rich text editor, and each surface takes it when the user begins
 | Name | Import from |
 |---|---|
 | `LazyEditor`, `useLazyEditor`, `LazyEditorSlots`, `pressPoint` | `@tinycld/core/client/components/editor/LazyEditor` |
+| `EditorScrollView` | `@tinycld/core/client/components/editor/EditorScrollView` |
 | `RichTextToolbar` | `@tinycld/core/client/components/editor/RichTextToolbar` |
 | `useEditorNeeded`, `useDraft`, `useDraftStore`, `dropSurfaceDraft`, `SurfaceId` | `@tinycld/core/client/lib/editor/warm` |
 | `editorScaleFor` | `@tinycld/core/shared/lib/editor/rich/editor-scale` |
@@ -1953,7 +1954,13 @@ onCommit={text => {
 | `useWarmEditor`, `useEditorSingleton`, `EditorSingletonProvider` | `LazyEditor` or `useLazyEditor`. The root of the app has the provider |
 | The role `button` on the read view | The button `Edit: <name>` beside the text |
 
-**Not there yet:** on native, the editor does not start and the surface shows its read view. The native task of lane 1e adds it. On the web, a reload of the page drops an open edit.
+**On native**, the editor is a web view that moves from surface to surface. The code of a surface is the same.
+
+- **A screen with an editor** has `EditorScrollView` in place of `ScrollView`. Without it, the keyboard covers the line in which the user types.
+- **What ends an edit:** a save or a cancel button of the screen, a press on another surface, or a change to another page. A phone has no Escape key, so each surface shows its own buttons to save and to cancel. A press outside and the back button of Android only close the keyboard, or do nothing.
+- **Keys during a move** to another surface are lost for about 200 ms (G22 in `FERROBASE-GAPS.md`).
+
+**Not there yet:** on the web, a reload of the page drops an open edit.
 
 ## Date and number fields
 

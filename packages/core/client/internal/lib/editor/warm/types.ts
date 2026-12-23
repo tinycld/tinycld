@@ -1,5 +1,5 @@
+import type { RichEditorResult } from '@tinycld/core/client/internal/lib/editor/rich/handle'
 import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
-import type { EditorResult } from '@tinycld/core/client/lib/editor/types'
 import type { SurfaceId } from './warm-editor-store'
 
 /** `displaced`: another surface takes the editor. `unmounted`: the surface goes away, or shows another record. */
@@ -19,7 +19,7 @@ export interface WarmEditorLease {
     acquire(start?: EditorStart): void
     release(): void
     /** The editor, only while this surface has it and it is built for this surface. Without it, show the read view. */
-    result: EditorResult | null
+    result: RichEditorResult | null
     /** Another number for each surface that takes the editor or gives it back. */
     generation: number
 }

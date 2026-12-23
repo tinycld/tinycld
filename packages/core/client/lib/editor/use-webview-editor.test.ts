@@ -1,0 +1,223 @@
+// @vitest-environment happy-dom
+import { act, cleanup, render, renderHook } from '@testing-library/react'
+import { CaretScrollContext } from '@tinycld/core/client/internal/lib/editor/native-host/caret-scroll'
+import { editorPages } from '@tinycld/core/client/internal/lib/editor/native-host/page-pool'
+import {
+    isEditorFocused,
+    resetEditorFocusState,
+} from '@tinycld/core/client/internal/lib/shortcuts/editor-focus-state'
+import { createElement } from 'react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { EditorMessage } from './message-bus/types'
+import { useWebViewEditor } from './use-webview-editor'
+
+vi.mock('one', () => ({ One: { UI: { PortalHost: () => null } } }))
+
+const view = { postMessage: vi.fn<(data: string) => void>(), requestFocus: vi.fn() }
+
+beforeEach(() => {
+    vi.useFakeTimers()
+    view.postMessage.mockReset()
+    view.requestFocus.mockReset()
+    resetEditorFocusState()
+})
+afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+})
+
+const posted = (): EditorMessage[] => view.postMessage.mock.calls.map(([data]) => JSON.parse(data))
+const inits = () =>
+    posted()
+        .filter(({ type }) => type === 'init')
+        .map(({ payload }) => payload)
+
+const pageOf = (key: string) => {
+    const page = editorPages.get().find(({ source }) => source.key === key)
+    if (!page) throw new Error('no page')
+    return page
+}
+
+function mount(more: Partial<Parameters<typeof useWebViewEditor>[0]> = {}) {
+    const key = more.instanceKey ?? 'page-1'
+    const initialProps: { generation: number; editable?: boolean } = { generation: 1 }
+    const hook = renderHook(
+        (props: typeof initialProps) =>
+            useWebViewEditor({
+                editorHtml: '<html></html>',
+                initPayload: () => ({ text: props.generation }),
+                instanceKey: key,
+                ...more,
+                generation: props.generation,
+                editable: props.editable ?? true,
+            }),
+        { initialProps }
+    )
+    const says = (message: unknown) =>
+        act(() => {
+            const data = JSON.stringify(message)
+            editorPages.receive(key, pageOf(key).boot, 'about:blank', data)
+        })
+    const start = () => {
+        editorPages.attach(key, pageOf(key).boot, view)
+        says({ type: 'editor-ready' })
+    }
+    const show = () => render(createElement(hook.result.current.EditorComponent))
+    return { hook, says, start, show, key }
+}
+
+test('the page gets the init when it is ready, for each generation, and when it starts again', () => {
+    const onPageLost = vi.fn()
+    const { hook, says, start, key } = mount({ onPageLost })
+    expect(posted()).toEqual([])
+    start()
+    hook.rerender({ generation: 1 })
+    expect(inits()).toEqual([{ text: 1 }])
+    hook.rerender({ generation: 2 })
+    expect(inits()).toEqual([{ text: 1 }, { text: 2 }])
+    expect(onPageLost).not.toHaveBeenCalled()
+
+    act(() => editorPages.lose(key, 1))
+    expect(onPageLost).toHaveBeenCalledOnce()
+    start()
+    expect(inits()).toEqual([{ text: 1 }, { text: 2 }, { text: 2 }])
+    expect(hook.result.current.pageEpoch).toBe(2)
+
+    // It loaded again, and nobody said that it stopped
+    says({ type: 'editor-ready' })
+    expect(onPageLost).toHaveBeenCalledTimes(2)
+    expect(inits()).toHaveLength(4)
+})
+
+test('the state and the focus come from the page of this generation', () => {
+    const onFocusChange = vi.fn()
+    const { hook, says, start } = mount({ onFocusChange })
+    start()
+    const state = (generation: number, more: object) =>
+        says({ type: 'stateUpdate', payload: { isReady: true, generation, ...more } })
+    state(1, { isBoldActive: true, isFocused: true })
+    state(1, { isBoldActive: true, isFocused: true })
+    expect(hook.result.current.toolbarState.isBoldActive).toBe(true)
+    expect(hook.result.current.isReady).toBe(true)
+    expect(onFocusChange.mock.calls).toEqual([[true]])
+    expect(isEditorFocused()).toBe(true)
+
+    // The next surface must not hear about the focus of the last one
+    hook.rerender({ generation: 2 })
+    expect(hook.result.current.isReady).toBe(false)
+    expect(isEditorFocused()).toBe(false)
+    state(1, { isBoldActive: true, isFocused: false })
+    expect(hook.result.current.toolbarState.isBoldActive).toBe(false)
+    expect(onFocusChange).toHaveBeenCalledOnce()
+    state(2, { isFocused: true })
+    expect(onFocusChange).toHaveBeenCalledTimes(2)
+
+    hook.unmount()
+    expect(isEditorFocused()).toBe(false)
+})
+
+test('a page that stops has no focus any more', () => {
+    const onFocusChange = vi.fn()
+    const { says, start, key } = mount({ onFocusChange })
+    start()
+    says({ type: 'stateUpdate', payload: { isFocused: true } })
+    act(() => editorPages.lose(key, 1))
+    expect(onFocusChange.mock.calls).toEqual([[true], [false]])
+    expect(isEditorFocused()).toBe(false)
+})
+
+test('the focus goes to the web view and to the page, when the page has a place', () => {
+    const { hook, start, show } = mount()
+    start()
+    act(() => hook.result.current.editor.focus())
+    vi.advanceTimersByTime(1000)
+    expect(view.requestFocus).not.toHaveBeenCalled()
+    show()
+    vi.advanceTimersByTime(1000)
+    expect(view.requestFocus).toHaveBeenCalledOnce()
+    expect(posted().at(-1)).toEqual({ namespace: 'app', type: 'focus', payload: 'end' })
+})
+
+test('a value from a dialog gives the focus back to the text', () => {
+    const { hook, start, show } = mount()
+    start()
+    show()
+    vi.advanceTimersByTime(1000)
+    const { commands } = hook.result.current
+    act(() => commands.toggleBold())
+    expect(view.requestFocus).not.toHaveBeenCalled()
+    act(() => commands.setLink('https://example.com'))
+    expect(view.requestFocus).toHaveBeenCalledOnce()
+    expect(posted().slice(-2)).toEqual([
+        { namespace: 'format', type: 'set-link', payload: 'https://example.com' },
+        { namespace: 'app', type: 'focus', payload: 'keep' },
+    ])
+})
+
+test('the view around a growing editor scrolls to the caret, until the page loses the focus', () => {
+    const reveal = vi.fn(async () => {})
+    const { hook, says, start } = mount({ scrollEnabled: false })
+    start()
+    const editor = createElement(hook.result.current.EditorComponent)
+    const page = (scroll: { reveal: typeof reveal }) =>
+        createElement(CaretScrollContext.Provider, { value: scroll }, editor)
+    const place = render(page({ reveal }))
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: true } })
+    says({ namespace: 'ui', type: 'caret', payload: { top: 10, bottom: 30 } })
+    expect(reveal.mock.calls).toEqual([[{ top: 10, bottom: 30 }, expect.any(Function)]])
+    // The keyboard has another height
+    place.rerender(page({ reveal }))
+    expect(reveal).toHaveBeenCalledTimes(2)
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: false } })
+    place.rerender(page({ reveal }))
+    says({ namespace: 'ui', type: 'caret', payload: { top: 'high' } })
+    expect(reveal).toHaveBeenCalledTimes(2)
+})
+
+test('the page ends with the hook, and not with its place on the screen', () => {
+    const { hook, start, show, key } = mount()
+    start()
+    const place = show()
+    place.unmount()
+    show()
+    expect(pageOf(key).boot).toBe(1)
+    expect(inits()).toHaveLength(1)
+    hook.unmount()
+    expect(editorPages.get()).toEqual([])
+})
+
+test('the right to write goes to the page', () => {
+    const { hook, start } = mount()
+    start()
+    hook.rerender({ generation: 1, editable: false })
+    expect(posted().at(-1)).toEqual({
+        namespace: 'format',
+        type: 'set-editable',
+        payload: false,
+    })
+})
+
+test('each message goes to its function, and another shape goes nowhere', () => {
+    const calls = {
+        onScroll: vi.fn(),
+        onUiMessage: vi.fn(),
+        onCommentMessage: vi.fn(),
+        onFindReplaceMessage: vi.fn(),
+        onSuggestionMessage: vi.fn(),
+        onMessage: vi.fn(),
+    }
+    const { says, start } = mount(calls)
+    start()
+    says({ namespace: 'ui', type: 'document-scroll', payload: null })
+    says({ namespace: 'ui', type: 'content-height', payload: { height: 'high' } })
+    says({ namespace: 'ui', type: 'show-popover', payload: null })
+    says({ namespace: 'comment', type: 'tap', payload: null })
+    says({ namespace: 'find-replace', type: 'state-update', payload: null })
+    says({ kind: 'suggestion.changed', payload: 1 })
+    says({ kind: 'other', payload: 1 })
+    says({ namespace: 'app', type: 'key', payload: null })
+    says({ namespace: 'nobody', type: 'key', payload: null })
+    says('text')
+    for (const call of Object.values(calls)) expect(call).toHaveBeenCalledOnce()
+    expect(calls.onSuggestionMessage).toHaveBeenCalledWith('suggestion.changed', 1)
+})

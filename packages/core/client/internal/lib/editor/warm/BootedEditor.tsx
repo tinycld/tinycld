@@ -1,7 +1,7 @@
+import type { RichEditorResult } from '@tinycld/core/client/internal/lib/editor/rich/handle'
 import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
 // Not from `rich/index`: only this file, which loads later, may bring the editor library in
 import { useRichEditor } from '@tinycld/core/client/internal/lib/editor/rich/use-rich-editor'
-import type { EditorResult } from '@tinycld/core/client/lib/editor/types'
 import { type ReactNode, useEffect, useSyncExternalStore } from 'react'
 import { View } from 'react-native'
 import type { BuiltEditorStore } from './built-editor'
@@ -9,7 +9,7 @@ import type { SurfaceOptions } from './surface-options'
 import type { WarmEditorStore } from './warm-editor-store'
 
 export interface BuiltEditor {
-    result: EditorResult
+    result: RichEditorResult
     /** The generation that `result` is built for, or null while it is still the one before. */
     generation: number | null
 }

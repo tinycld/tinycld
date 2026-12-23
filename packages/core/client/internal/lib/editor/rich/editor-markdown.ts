@@ -245,12 +245,13 @@ function hideNode(node: JSONContent, place: Place): JSONContent {
 /**
  * Use this, not `editor.getMarkdown()`, to store or compare the content.
  *
+ * `source` is another document of the same schema, in place of the one of now.
+ *
  * It throws if the editor has no Markdown extension. It also throws if no placeholder is free, because the document
  * uses too many private use characters or has too many distinct parts to escape. A caller must then keep the text in
  * the editor and show a message: Markdown with a part missing must not replace the stored text.
  */
-export function getEditorMarkdown(editor: Editor): string {
-    const source = editor.getJSON()
+export function getEditorMarkdown(editor: Editor, source = editor.getJSON()): string {
     const manager = editor.markdown
     if (!manager) throw new Error('the editor has no Markdown extension')
     const placeholders = createPlaceholders(source)

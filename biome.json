@@ -83,6 +83,7 @@
             "!packages/**/test-results",
             "!webview-editor/build",
             "!packages/**/webview-editor/build",
+            "!**/*.generated.ts",
             "!scripts/__fixtures__",
             "!packages/**/scripts/__fixtures__"
         ]
@@ -313,8 +314,7 @@
             "includes": [
                 "**/core/client/lib/sentry.ts",
                 "**/core/client/lib/logger.ts",
-                "**/core/client/**/lib/debug-trace.ts",
-                "**/core/client/**/lib/editor/webview-bundler/build.ts"
+                "**/core/client/**/lib/debug-trace.ts"
             ],
             "linter": {
                 "rules": {
