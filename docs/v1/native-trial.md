@@ -643,3 +643,18 @@ The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with
 - The type of the server can be another one than the type of the picker: for one video the picker gave `video/mp4`, and the server found `video/quicktime`.
 - The simulator of Xcode 27.2 opens the screen of the camera, but its shutter did nothing. So a photo from the camera was not tested.
 - Not run: many documents in one choice, a real phone, a tablet, a release bundle.
+
+## The form builder
+
+The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with iOS 26.5. The debug binary used the bundle of `ferrobase dev`. Maestro pressed. **Android was not run.**
+
+| Step | iOS |
+|---|---|
+| New form | the name has the focus |
+| Add two fields, "Move up" in the field sheet, Save, close and open the form | the order is saved |
+| The back button of the header, or a swipe back, with changes that are not saved | asks "Discard changes?" |
+| More, then Settings, with changes that are not saved | no question. The editor stays below, and a swipe back shows the changes |
+| Back after Save | no question |
+
+- Not run: a drag of a field, a real phone, a tablet, a release bundle.
+- `idb` cannot press on the simulator of Xcode 27.2: it does not find `SimulatorKit`.

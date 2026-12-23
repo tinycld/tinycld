@@ -1,7 +1,6 @@
 # Lane 1g
 @tinycld/core/components/setup/wizard/SetupBackButton
 @tinycld/core/components/setup/wizard/SetupContinueButton
-@tinycld/core/components/setup/wizard/SetupTabs
 @tinycld/core/components/setup/wizard/SetupWizardShell
 @tinycld/core/components/setup/wizard/StepHeading
 @tinycld/core/lib/packages/derive-components  read the slot with `slot` of `ferrobase:packages`: see "Client slot" in `CONVERSION.md`
