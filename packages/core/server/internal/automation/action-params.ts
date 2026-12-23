@@ -15,6 +15,12 @@ export type FoundAction = NonNullable<ReturnType<typeof findAction>>
 export type Escapes = Readonly<Record<string, (value: string) => string>>
 type FieldValues = ReturnType<typeof fieldValues>
 
+/**
+ * A value as one part of the path, the query or the fragment of an address. It does not escape a dot, and a part that is
+ * `.` or `..` changes the path: the action must check that.
+ */
+export const escapedForUrl = (value: string) => encodeURIComponent(value.toWellFormed())
+
 async function rendered(
     text: string,
     param: ParamDef,

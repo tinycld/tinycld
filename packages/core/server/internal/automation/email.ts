@@ -2,23 +2,18 @@
 
 import { mail } from 'ferrobase:server'
 import { SkippedAction } from '@tinycld/core/server/internal/automation/action-params'
-import { type Budget, NotSent, sendOnce } from '@tinycld/core/server/internal/automation/budget'
+import { NotSent, sendOnce } from '@tinycld/core/server/internal/automation/budget'
 import { ownValue } from '@tinycld/core/server/internal/automation/checks'
 import { cutText } from '@tinycld/core/server/internal/automation/cut-text'
 import { allEntries } from '@tinycld/core/server/internal/automation/entries'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
+import { EMAILS } from '@tinycld/core/server/internal/automation/limits'
 import {
     type CoreSend,
     currentRecord,
     type PlannedStep,
 } from '@tinycld/core/server/internal/automation/run-action'
 import { emailAddress } from '@tinycld/core/shared/internal/lib/automation/outgoing'
-
-const BUDGET: Budget = {
-    name: 'email',
-    ofRule: { count: 20, reached: 'This rule reached its limit of 20 emails an hour.' },
-    ofPerson: { count: 60, reached: 'Your rules reached their limit of 60 emails an hour.' },
-}
 
 // The limits of `mail.send`
 const MAX_SUBJECT_BYTES = 512
@@ -99,6 +94,6 @@ export const sendEmail: CoreSend = {
         // Owed: here an email of a rule of the demo user is skipped, with `isDemoUser` of `server/demo` (G10). Before the
         // guards and the claim, so that it takes no place in the hour.
         await checkGuards(step)
-        await sendOnce(step, BUDGET, signal, () => send(message, step))
+        await sendOnce(step, EMAILS, signal, () => send(message, step))
     },
 }

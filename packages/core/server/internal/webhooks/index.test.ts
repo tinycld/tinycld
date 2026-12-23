@@ -25,8 +25,6 @@ const handledBy = source => kv.list({ prefix: 'handled:' + source + ':', limit: 
 function probe(name, { act = () => {}, ...parts } = {}) {
     provideWebhookSource(name, {
         secret: async () => 'the-secret-of-the-test',
-        eventHeader: 'X-Probe-Event',
-        deliveryId: headers => headers.get('X-Probe-Delivery'),
         async handle({ event, body, id }) {
             const runs = (await handledBy(name)).filter(row => row.value.id === id).length + 1
             const start = body.slice(0, 100)
@@ -42,8 +40,14 @@ const failWith = body => {
     throw Object.assign(new TypeError('cannot use ' + body), { code: 'bad_payload' })
 }
 
+const external = {
+    signatureHeader: 'X-Hub-Signature-256',
+    deliveryId: headers => headers.get('X-Hub-Delivery'),
+}
+
 probe('probe')
-probe('hub', { signatureHeader: 'X-Hub-Signature-256', eventHeader: undefined })
+probe('hub', { external: { ...external, eventHeader: 'X-Hub-Event' } })
+probe('no-events', { external })
 probe('no-secret', { secret: async () => null })
 probe('empty-secret', { secret: async () => '' })
 probe('broken-secret', { secret: async () => { throw new Error('no the-secret-of-the-test') } })
@@ -73,7 +77,6 @@ const WIDGETS_SERVER = `
 import { kv, routes, secrets } from 'ferrobase:server'
 globalThis.provideWebhookSource('widgets', {
     secret: () => secrets.get('hook'),
-    deliveryId: headers => headers.get('X-Probe-Delivery'),
     handle: ({ body }) => kv.set('got', body),
 })
 routes.get('/got', async () => Response.json(await kv.get('got')), { public: true })
@@ -120,30 +123,65 @@ beforeEach(async () => {
 
 type Body = string | Uint8Array<ArrayBuffer>
 
-const sign = (body: Body, secret = SECRET) =>
-    `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`
+/** What our own format signs with the body. The time is in seconds, as a text. */
+interface Stamp {
+    id: string
+    time: string
+    event: string
+}
 
-interface Sent {
-    id?: string
+const hmac = (secret: string, ...parts: Body[]) => {
+    const hash = createHmac('sha256', secret)
+    for (const part of parts) hash.update(part)
+    return `sha256=${hash.digest('hex')}`
+}
+const sign = (body: Body, { id, time, event }: Stamp, secret = SECRET) =>
+    hmac(secret, `v1\n${id}\n${time}\n${event}\n`, body)
+
+/** The time of the server, which the tests move. `later` is in ms. */
+const timeOf = async (to: TestServer, later = 0) =>
+    String(Math.floor(((await to.clock.advance(0)) + later) / 1000))
+
+const headersOf = ({ id, time, event }: Stamp, signature: string | null) => ({
+    ...(id && { 'X-TinyCld-Delivery': id }),
+    ...(time && { 'X-TinyCld-Timestamp': time }),
+    ...(event && { 'X-TinyCld-Event': event }),
+    ...(signature !== null && { 'X-TinyCld-Signature-256': signature }),
+})
+
+async function deliver(
+    source: string,
+    body: Body,
+    headers: Record<string, string>,
+    { url }: TestServer = server
+) {
+    const address = `${url}/api/core/webhooks/${source}`
+    const response = await fetch(address, { method: 'POST', body, headers })
+    return { status: response.status, json: await response.json() }
+}
+
+interface Sent extends Partial<Stamp> {
     signature?: string | null
+    secret?: string
     headers?: Record<string, string>
     to?: TestServer
 }
 
-/** Sends a delivery with a correct signature and a new id, unless the test gives others. */
+/** Sends a delivery in our own format, with a correct signature, a new id and the time of now, or with those given. */
 async function post(source: string, body: Body, sent: Sent = {}) {
-    const { id = newId(), signature = sign(body), headers = {}, to = server } = sent
-    const response = await fetch(`${to.url}/api/core/webhooks/${source}`, {
-        method: 'POST',
-        body,
-        headers: {
-            ...(id && { 'X-Probe-Delivery': id }),
-            ...(signature !== null && { 'X-TinyCld-Signature-256': signature }),
-            ...headers,
-        },
-    })
-    return { status: response.status, json: await response.json() }
+    const { id = newId(), event = '', secret, headers, to = server } = sent
+    const stamp = { id, event, time: sent.time ?? (await timeOf(to)) }
+    const { signature = sign(body, stamp, secret) } = sent
+    return deliver(source, body, { ...headersOf(stamp, signature), ...headers }, to)
 }
+
+/** Sends a delivery in the format of an outside sender. */
+const postToHub = (body: Body, headers: Record<string, string> = {}, source = 'hub') =>
+    deliver(source, body, {
+        'X-Hub-Delivery': newId(),
+        'X-Hub-Signature-256': hmac(SECRET, body),
+        ...headers,
+    })
 
 async function read(path: string) {
     const response = await fetch(`${server.url}/api/${path}`)
@@ -168,10 +206,12 @@ const REFUSED = {
 describe('a signed delivery', () => {
     test('is stored, answered, and given to its source one time', async () => {
         const id = newId()
-        const headers = { 'X-Probe-Event': 'mail.received' }
-        expect(await post('probe', '{"a":"ü"}', { id, headers })).toEqual(OK)
+        const event = 'mail.received'
+        expect(await post('probe', '{"a":"ü"}', { id, event })).toEqual(OK)
         await server.jobs.idle()
-        expect(await post('probe', '{"a":"ü"}', { id, headers })).toEqual(DUPLICATE)
+        // A sender that repeats it signs it again, with a new time
+        await server.clock.advance(HOUR)
+        expect(await post('probe', '{"a":"ü"}', { id, event })).toEqual(DUPLICATE)
         await server.jobs.idle()
         expect(await ofId(handled('probe'), 'id', id)).toEqual([
             { event: 'mail.received', id, start: '{"a":"ü"}', length: 9 },
@@ -193,17 +233,25 @@ describe('a signed delivery', () => {
 
     test('one id of two sources is two deliveries', async () => {
         const id = newId()
-        const signature = { 'X-Hub-Signature-256': sign('x') }
         expect(await post('probe', 'x', { id })).toEqual(OK)
-        expect(await post('hub', 'x', { id, signature: null, headers: signature })).toEqual(OK)
+        expect(await postToHub('x', { 'X-Hub-Delivery': id })).toEqual(OK)
         await server.jobs.idle()
-        // This source has no `eventHeader`
-        expect(await ofId(handled('hub'), 'id', id)).toMatchObject([{ event: '' }])
+        for (const source of ['probe', 'hub']) {
+            expect(await ofId(handled(source), 'id', id), source).toHaveLength(1)
+        }
     })
 
     test('can have its signature in upper case', async () => {
-        const signature = sign('x').replace(/[0-9a-f]{64}$/, hex => hex.toUpperCase())
-        expect(await post('probe', 'x', { signature })).toEqual(OK)
+        const stamp = { id: newId(), time: await timeOf(server), event: '' }
+        const signature = sign('x', stamp).replace(/[0-9a-f]{64}$/, hex => hex.toUpperCase())
+        expect(await post('probe', 'x', { ...stamp, signature })).toEqual(OK)
+    })
+
+    test('can be some minutes old, or from a clock that is some minutes fast', async () => {
+        for (const later of [-4 * MINUTE, 4 * MINUTE]) {
+            const time = await timeOf(server, later)
+            expect(await post('probe', 'x', { time }), `${later}`).toEqual(OK)
+        }
     })
 
     test('needs no session, and comes from each origin with each content type', async () => {
@@ -227,17 +275,51 @@ describe('a signed delivery', () => {
     })
 
     test('goes to a package with the secret and the objects of the package', async () => {
-        const signature = sign('for widgets', 'the-secret-of-widgets')
-        expect(await post('widgets', 'for widgets', { signature })).toEqual(OK)
+        const secret = 'the-secret-of-widgets'
+        expect(await post('widgets', 'for widgets', { secret })).toEqual(OK)
         await server.jobs.idle()
         expect(await read('widgets/got')).toBe('for widgets')
         expect(await post('widgets', 'for widgets')).toEqual(REFUSED)
     })
 })
 
+describe('a delivery in the format of an outside sender', () => {
+    test('needs a signature of the body only', async () => {
+        const id = newId()
+        const headers = { 'X-Hub-Delivery': id, 'X-Hub-Event': 'push' }
+        expect(await postToHub('{"a":1}', headers)).toEqual(OK)
+        expect(await postToHub('{"a":1}', headers)).toEqual(DUPLICATE)
+        await server.jobs.idle()
+        expect(await ofId(handled('hub'), 'id', id)).toEqual([
+            { event: 'push', id, start: '{"a":1}', length: 7 },
+        ])
+    })
+
+    test('has an empty event when the source names no header for it', async () => {
+        const headers = { 'X-Hub-Delivery': newId(), 'X-Hub-Event': 'push' }
+        expect(await postToHub('x', headers, 'no-events')).toEqual(OK)
+        await server.jobs.idle()
+        expect(await handled('no-events')).toMatchObject([{ event: '' }])
+    })
+
+    test('is refused with another body, with our own format, and with no id', async () => {
+        const wrong = { 'X-Hub-Signature-256': hmac(SECRET, 'another body') }
+        expect(await postToHub('x', wrong)).toEqual(REFUSED)
+        expect(await post('hub', 'x')).toEqual(REFUSED)
+        const noId = { status: 400, json: { error: { code: 'no_delivery_id' } } }
+        expect(await postToHub('x', { 'X-Hub-Delivery': '' })).toMatchObject(noId)
+        // A source of our own format takes no signature of the body only
+        const ofBody = { signature: hmac(SECRET, 'x') }
+        expect(await post('probe', 'x', ofBody)).toEqual(REFUSED)
+    })
+})
+
 /** The log has the values of a line as JSON in a text, so each quote has a backslash. */
 const refusalLines = (source: string, cause: string) =>
     linesOf(logs, 'webhooks.receive', cause, `source\\":\\"${source}\\"`)
+
+/** Not the rows: the job of an earlier test can still change one. */
+const storedIds = async () => (await stored('probe')).map(row => row.delivery_id)
 
 describe('a refusal', () => {
     test('of an unknown source is a 404', async () => {
@@ -251,39 +333,91 @@ describe('a refusal', () => {
 
     test('is the same for a bad signature and for a source with no secret', async () => {
         const body = 'refused'
+        const stamp = { id: newId(), time: await timeOf(server), event: '' }
+        const correct = sign(body, stamp)
         for (const signature of [
             null,
             '',
-            sign(body, 'wrong'),
-            sign('another body'),
-            sign(body).slice('sha256='.length),
-            sign(body).replace('sha256', 'sha1'),
+            sign(body, stamp, 'wrong'),
+            sign('another body', stamp),
+            correct.slice('sha256='.length),
+            correct.replace('sha256', 'sha1'),
             'sha256=',
-            sign(body).slice(0, -2),
-            `${sign(body)}00`,
+            correct.slice(0, -2),
+            `${correct}00`,
             `sha256=${'z'.repeat(64)}`,
         ]) {
-            expect(await post('probe', body, { signature }), `${signature}`).toEqual(REFUSED)
+            const sent = { ...stamp, signature }
+            expect(await post('probe', body, sent), `${signature}`).toEqual(REFUSED)
         }
-        // The header of another source
-        expect(await post('hub', body)).toEqual(REFUSED)
         for (const source of ['no-secret', 'empty-secret', 'broken-secret']) {
-            for (const signature of [sign(body), sign(body, ''), null]) {
-                expect(await post(source, body, { signature }), source).toEqual(REFUSED)
+            for (const signature of [correct, sign(body, stamp, ''), null]) {
+                const sent = { ...stamp, signature }
+                expect(await post(source, body, sent), source).toEqual(REFUSED)
             }
             expect(await stored(source)).toEqual([])
         }
-        const starts = (await handled('probe')).map(row => row.start)
-        expect(starts).not.toContain(body)
+        expect(await ofId(stored('probe'), 'delivery_id', stamp.id)).toEqual([])
+    })
+
+    // Else a person who saw one signed request could send it again with another id, and it would run again
+    test('comes for a correct signature with another id, event or time', async () => {
+        const stamp = { id: newId(), time: await timeOf(server), event: 'paid' }
+        const signature = sign('x', stamp)
+        const before = await storedIds()
+        for (const other of [
+            { id: newId() },
+            { id: '' },
+            { event: 'refunded' },
+            { event: '' },
+            { time: String(Number(stamp.time) + 1) },
+            { time: `0${stamp.time}` },
+            { time: '' },
+        ]) {
+            const sent = { ...stamp, ...other, signature }
+            expect(await post('probe', 'x', sent), JSON.stringify(other)).toEqual(REFUSED)
+        }
+        // The same bytes in all, with a part of the body in the event
+        const moved = { ...stamp, event: 'pai', signature }
+        expect(await post('probe', 'd\nx', moved)).toEqual(REFUSED)
+        expect(await storedIds()).toEqual(before)
+        expect(await post('probe', 'x', { ...stamp, signature })).toEqual(OK)
+    })
+
+    // The row of an id is deleted after 7 days, and the same request would be new again
+    test('comes for a signed time that is not of now, with a line in the log', async () => {
+        await server.clock.advance(HOUR)
+        const before = await storedIds()
+        const lines = () => refusalLines('probe', 'its time is not')
+        const count = lines().length
+        const now = Number(await timeOf(server))
+        for (const time of [
+            await timeOf(server, -6 * MINUTE),
+            await timeOf(server, 6 * MINUTE),
+            '',
+            'now',
+            '1e9',
+            `${now}.5`,
+            `+${now}`,
+            `-${now}`,
+            // In ms
+            `${now}000`,
+            '9'.repeat(400),
+        ]) {
+            expect(await post('probe', 'x', { time }), time).toEqual(REFUSED)
+        }
+        expect(await storedIds()).toEqual(before)
+        expect(lines()).toHaveLength(count + 1)
     })
 
     test('comes for two headers with a correct signature', async () => {
-        const signature = sign('x')
+        const stamp = { id: newId(), time: await timeOf(server), event: '' }
+        const signature = sign('x', stamp)
         const sender = request(`${server.url}/api/core/webhooks/probe`, {
             method: 'POST',
             // `fetch` would send them as one line
             headers: {
-                'X-Probe-Delivery': newId(),
+                ...headersOf(stamp, null),
                 'X-TinyCld-Signature-256': [signature, signature],
             },
         })
@@ -359,8 +493,7 @@ describe('a refusal', () => {
             })
         }
         expect(lines()).toHaveLength(1)
-        const headers = { 'X-Hub-Signature-256': sign('x') }
-        expect(await post('hub', 'x', { headers })).toEqual(OK)
+        expect(await postToHub('x')).toEqual(OK)
         await server.clock.advance(MINUTE)
         expect(await post('probe', 'x')).toEqual(OK)
     })

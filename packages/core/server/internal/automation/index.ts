@@ -4,6 +4,7 @@ import { catalog } from '@tinycld/core/server/internal/automation/catalog'
 import { CORE_SHAPE } from '@tinycld/core/server/internal/automation/core-shape'
 import { sendEmail } from '@tinycld/core/server/internal/automation/email'
 import { addEntries } from '@tinycld/core/server/internal/automation/entries'
+import { notifyOwner } from '@tinycld/core/server/internal/automation/notify-owner'
 import { postWebhook } from '@tinycld/core/server/internal/automation/webhook'
 import {
     CORE_AUTOMATION,
@@ -22,7 +23,6 @@ addEntries(
     {
         server: { hooks, db, rpc },
         schema: CORE_SHAPE,
-        // `notify` has no `run`, so it is not available: it waits for `notifyUsers` of lane 1e
         actions: {
             // The create rule of `core/label_assignments` asks it: a label of all, or an own label of the owner
             'apply-label': { mayUseRecord: { label: async () => true } },
@@ -30,7 +30,7 @@ addEntries(
     },
     {
         waiting: ['form-submitted'],
-        sends: { 'post-webhook': postWebhook, 'send-email': sendEmail },
+        sends: { notify: notifyOwner, 'post-webhook': postWebhook, 'send-email': sendEmail },
     }
 )
 

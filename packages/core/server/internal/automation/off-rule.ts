@@ -18,6 +18,8 @@ import {
 /**
  * Refuses a rule that is off when a save could not turn it on, with the same reasons. It also checks the parts, which
  * can be older than the packages: a save checks only the parts that change. `db` has full authority of core.
+ *
+ * The exception is the number of rules of a person (`RULES_OF_PERSON`): a run by hand starts no other rule.
  */
 export async function checkOffRule(rule: Rule, db: Tx): Promise<void> {
     const { trigger_ref, trigger_config, conditions, actions } = rule

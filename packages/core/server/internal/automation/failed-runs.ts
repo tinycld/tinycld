@@ -2,17 +2,42 @@
 
 import type { Tx } from 'ferrobase:server'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
+import { ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import type { ActionResult, Rule } from '@tinycld/core/server/internal/automation/runs'
+import { fitText } from '@tinycld/core/server/internal/notify/fit-text'
 
 const FAILED_RUNS_LIMIT = 20
 
+type FailureServer = Pick<EngineServer, 'log' | 'notify'>
+
 export const isFailed = ({ status }: ActionResult) => status === 'error'
 
-/** Tells the owner that the engine turned the rule off. `notifyUsers` of lane 1e replaces the body: it needs `tx`. */
-function tellRuleIsOff(_tx: Tx, rule: Rule, log: EngineServer['log']): void {
+// The name must not push the end of the text, which says what to do, over the limit of the delivery
+const NAME = { characters: 200, bytes: 800 }
+
+/**
+ * Tells the owner that the engine turned the rule off. `rule` is the row after that write. It is a part of `tx`, so
+ * nobody is told of a write that is undone.
+ */
+async function tellRuleIsOff(tx: Tx, rule: Rule, { log, notify }: FailureServer): Promise<void> {
     log.warn('automation.rule_off', 'a rule failed too many times and was turned off', {
         ruleId: rule.id,
     })
+    // No value of a record and no text of an error: core shows the text with no check of the access
+    const request = {
+        type: 'automation_disabled',
+        title: 'A rule was turned off',
+        body: `“${fitText(rule.name, NAME)}” failed ${FAILED_RUNS_LIMIT} times in a row and is now off. To turn it on again, go to Settings, Automation.`,
+        // Owed by Task 13: `path`, the page of the rules
+    }
+    // With the version, a rule that goes off again later tells again
+    const options = { key: `automation_disabled:${rule.id}:${rule._version}` }
+    // An owner who lost the role cannot turn a rule of the organization on
+    if (rule.scope === 'org' && 'refused' in (await ruleActor(tx, rule))) {
+        await notify.notifyAdministrators(request, options)
+    } else {
+        await notify.notifyUsers([rule.owner], request, options)
+    }
 }
 
 /**
@@ -23,25 +48,20 @@ export const countFailure = (
     tx: Tx,
     rule: Rule,
     results: readonly ActionResult[],
-    server: Pick<EngineServer, 'log'>
+    server: FailureServer
 ) => countEnd(tx, rule, results.every(isFailed), server)
 
 /** As `countFailure`, for a run that ended before its actions. */
-export async function countEnd(
-    tx: Tx,
-    rule: Rule,
-    isFailure: boolean,
-    { log }: Pick<EngineServer, 'log'>
-) {
+export async function countEnd(tx: Tx, rule: Rule, isFailure: boolean, server: FailureServer) {
     // A run by hand of a rule that is off, or one that ended after the rule was turned off
     if (!rule.enabled) return
     const failedRuns = isFailure ? (rule.failed_runs ?? 0) + 1 : 0
     // Each write of a rule goes to each client that shows it
     if (failedRuns === (rule.failed_runs ?? 0)) return
     const isOff = failedRuns >= FAILED_RUNS_LIMIT
-    await tx.update('core/rules', rule.id, {
+    const updated = await tx.update('core/rules', rule.id, {
         failed_runs: failedRuns,
         ...(isOff && { enabled: false }),
     })
-    if (isOff) tellRuleIsOff(tx, rule, log)
+    if (isOff) await tellRuleIsOff(tx, updated, server)
 }

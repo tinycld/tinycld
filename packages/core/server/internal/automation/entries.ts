@@ -31,7 +31,7 @@ export interface Entry {
     triggerParts: Map<string, CoreTriggerParts>
     /** The triggers that no rule can use before `provideTriggerParts` gives their parts. */
     waiting: ReadonlySet<string>
-    /** By action id: the actions of core that send a message out of the server. A package has none. */
+    /** By action id: the actions of core that send a message. A package has none. */
     sends: Readonly<Record<string, CoreSend>>
 }
 
@@ -214,7 +214,7 @@ export function findAction(ref: string) {
     return entry && action ? { entry, action } : undefined
 }
 
-/** The function of an action of core that sends a message out of the server. None for each other action. */
+/** The function of an action of core that sends a message. None for each other action. */
 export function sendOf(ref: string): CoreSend | undefined {
     const found = findAction(ref)
     return found && ownValue(found.entry.sends, found.action.id)
