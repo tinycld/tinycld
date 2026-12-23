@@ -1,5 +1,6 @@
 # What the configs and the specs of the features import from core. Only Node loads these files, and a build of the
 # app cannot hold them, so import-texts.txt does not have them. `pnpm run check` loads each one in its tool.
 @tinycld/core/e2e-helpers
+@tinycld/core/lib/load-env
 @tinycld/core/playwright-config
 @tinycld/core/vitest-config

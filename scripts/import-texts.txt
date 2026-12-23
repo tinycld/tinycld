@@ -1,5 +1,8 @@
 # What the features import from core. `pnpm run check` and the CI job `import-proof` build each text.
-# To make the list again, see "The list of import texts" in docs/v1/workspace.md.
+# To make the list again, see "The list of import texts" in docs/v1/workspace.md. `rewrite-core-imports.mjs` reads it too:
+# the old text of a line is its text without `client/`, `server/` or `shared/`. When more is different, write the old text
+# after the new one.
+@tinycld/core/components/AppErrorBoundary
 @tinycld/core/components/context-menu-press-guard
 @tinycld/core/components/ContextMenu
 @tinycld/core/components/DataTableHeader
@@ -8,6 +11,7 @@
 @tinycld/core/components/FAB
 @tinycld/core/components/focusable-row
 @tinycld/core/components/HoverAction
+@tinycld/core/components/Image
 @tinycld/core/components/LoadingState
 @tinycld/core/components/make-icon-from-path
 @tinycld/core/components/MiniCalendar
@@ -33,6 +37,8 @@
 @tinycld/core/lib/auth
 @tinycld/core/lib/color-utils
 @tinycld/core/lib/core-config
+@tinycld/core/lib/data
+@tinycld/core/lib/data-context
 @tinycld/core/lib/dates
 @tinycld/core/lib/detail-surface
 @tinycld/core/lib/emoji/normalize
@@ -55,6 +61,7 @@
 @tinycld/core/lib/sentry
 @tinycld/core/lib/server-address
 @tinycld/core/lib/server-fetch
+@tinycld/core/lib/session
 @tinycld/core/lib/short-code
 @tinycld/core/lib/shortcuts
 @tinycld/core/lib/shortcuts/help-list
@@ -65,15 +72,22 @@
 @tinycld/core/lib/shortcuts/types
 @tinycld/core/lib/shortcuts/use-register
 @tinycld/core/lib/store
+@tinycld/core/lib/store-reset
 @tinycld/core/lib/stores/connectivity-store
 @tinycld/core/lib/stores/toast-store
 @tinycld/core/lib/stores/window-size-store
 @tinycld/core/lib/stores/workspace-store
+@tinycld/core/lib/upload-file
+@tinycld/core/lib/upload-file-types
+@tinycld/core/lib/url-from-state
 @tinycld/core/lib/use-app-theme
+@tinycld/core/lib/use-current-role
 @tinycld/core/lib/use-debounced-value
 @tinycld/core/lib/use-detail-surface
+@tinycld/core/lib/use-files
 @tinycld/core/lib/use-my-live-query
 @tinycld/core/lib/use-navigate-back
+@tinycld/core/lib/use-org-info
 @tinycld/core/lib/use-record
 @tinycld/core/lib/use-safe-area
 @tinycld/core/lib/use-scroll-shadow
@@ -82,6 +96,7 @@
 @tinycld/core/lib/use-user-preference
 @tinycld/core/lib/use-web-styles
 @tinycld/core/lib/use-writes-available
+@tinycld/core/lib/user-error
 @tinycld/core/lib/util/color
 @tinycld/core/lib/writes-available
 @tinycld/core/ui/button
