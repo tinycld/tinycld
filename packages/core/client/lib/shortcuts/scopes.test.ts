@@ -103,6 +103,33 @@ test('goes below an entry that its new `activeUnder` names', () => {
     ])
 })
 
+test('leaves the stack while it is off, also when its screen gets the focus', () => {
+    const list = screen({ scope: 'list' })
+    const id = list.id()
+
+    list.set({ scope: 'list', options: { isOff: true } })
+    expect(stack()).toEqual([])
+
+    list.set({ scope: 'list', options: { isOff: true } }, false)
+    list.set({ scope: 'list', options: { isOff: true } }, true)
+    expect(stack()).toEqual([])
+
+    list.set({ scope: 'list' })
+    expect(stack()).toEqual([{ id, scope: 'list' }])
+})
+
+test('does not come back on a screen without the focus', () => {
+    const list = screen({ scope: 'list', options: { isOff: true } })
+    const id = list.id()
+
+    list.set({ scope: 'list', options: { isOff: true } }, false)
+    list.set({ scope: 'list' })
+    expect(stack()).toEqual([])
+
+    list.set({ scope: 'list' }, true)
+    expect(stack()).toEqual([{ id, scope: 'list' }])
+})
+
 test('uses the new value when a screen gets the focus again', () => {
     const list = screen({ scope: 'list' })
     const id = list.id()

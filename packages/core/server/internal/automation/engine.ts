@@ -1,13 +1,16 @@
 // The jobs of the engine, and its place in the hooks of the entries. All state is in rows and in `kv`.
 
-import { jobs, kv, log, type Tx } from 'ferrobase:server'
+import { cron, jobs, kv, log, type Tx } from 'ferrobase:server'
 import { dispatch } from '@tinycld/core/server/internal/automation/dispatch'
-import { provideEngine } from '@tinycld/core/server/internal/automation/entries'
+import { dryRun } from '@tinycld/core/server/internal/automation/dry-run'
+import { provideDryRun, provideEngine } from '@tinycld/core/server/internal/automation/entries'
+import { checkOffRule } from '@tinycld/core/server/internal/automation/off-rule'
 import {
     DISPATCH_JOB,
     type DispatchPayload,
     onChanges,
 } from '@tinycld/core/server/internal/automation/on-changes'
+import { PRUNE_JOB, type PrunePayload, prune } from '@tinycld/core/server/internal/automation/prune'
 import {
     type RunRequest,
     requestRun,
@@ -18,16 +21,24 @@ import {
 } from '@tinycld/core/server/internal/automation/request-run'
 import { runStep, STEP_ATTEMPTS } from '@tinycld/core/server/internal/automation/run-step'
 import { STEP_JOB, type StepPayload } from '@tinycld/core/server/internal/automation/runs'
+import {
+    runDueRules,
+    SCHEDULES_JOB,
+    type SchedulesPayload,
+} from '@tinycld/core/server/internal/automation/schedules'
 
 // The jobs and the marks belong to core, also when the hook of another package calls the engine
 const server = { jobs, kv, log }
 
 provideEngine((triggers, context) => onChanges(triggers, context, server))
+provideDryRun(dryRun)
 
-jobs.define<DispatchPayload>(DISPATCH_JOB, ({ payload, db }) => dispatch(payload, db, server))
+jobs.define<DispatchPayload>(DISPATCH_JOB, ({ payload, job, db }) =>
+    dispatch(payload, job.attempt, db, server)
+)
 jobs.define<StartPayload>(
     START_JOB,
-    ({ payload, job, db }) => startRequested(payload, job.attempt, db, server),
+    ({ payload, job, db }) => startRequested(payload, job.attempt, db, { ...server, checkOffRule }),
     { attempts: START_ATTEMPTS }
 )
 jobs.define<StepPayload>(
@@ -35,6 +46,12 @@ jobs.define<StepPayload>(
     ({ payload, job, db }) => runStep(payload, job.attempt, db, server),
     { attempts: STEP_ATTEMPTS }
 )
+
+jobs.define<SchedulesPayload>(SCHEDULES_JOB, ({ payload, db }) => runDueRules(payload, db, server))
+jobs.define<PrunePayload>(PRUNE_JOB, ({ payload, db }) => prune(payload, db, server))
+// In UTC. A time that a stop of the server missed runs one time
+cron.schedule(SCHEDULES_JOB, '* * * * *', SCHEDULES_JOB, { payload: {} })
+cron.schedule(PRUNE_JOB, '17 3 * * *', PRUNE_JOB, { payload: {} })
 
 /** Starts a run of one rule, by hand or by a schedule, and gives its id. `tx` needs full authority of core. */
 export const startRun = (tx: Tx, request: RunRequest): Promise<string> =>

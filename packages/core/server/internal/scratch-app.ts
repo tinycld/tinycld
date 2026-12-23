@@ -93,3 +93,12 @@ export function addPage(app: ScratchApp): void {
     mkdirSync(join(app.dir, 'app'))
     writeFileSync(join(app.dir, 'app/index.tsx'), 'export default () => null\n')
 }
+
+/** For a test that makes a state of core with raw SQL. The code of core has no raw SQL, so its manifest does not ask. */
+export function allowSql(app: ScratchApp): void {
+    const file = join(app.dir, 'packages/core/manifest.ts')
+    const manifest = readFileSync(file, 'utf8')
+    const start = 'capabilities: { '
+    if (!manifest.includes(start)) throw new Error(`${file} has no '${start}'`)
+    writeFileSync(file, manifest.replace(start, `${start}sql: true, `))
+}

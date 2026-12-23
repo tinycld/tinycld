@@ -45,14 +45,23 @@ const refusal = (reason: string, message: string, field: string) =>
 export function parsed<T>(schema: z.ZodType<T>, value: unknown, at: string): T {
     const result = schema.safeParse(value)
     if (result.success) return result.data
-    const path = [at, ...(result.error.issues[0]?.path ?? [])].join('.')
+    const [issue] = result.error.issues
+    const path = [at, ...(issue?.path ?? [])].join('.')
+    // A person can reach a limit in the builder, so its text says what to change. The other issues are for a developer.
+    if (issue?.code === 'too_big') throw refusal('too_large', issue.message, path)
     throw refusal('invalid_shape', 'A value of the rule is not correct.', path)
 }
 
-function knownTrigger(ref: string) {
+export const unknownTrigger = () =>
+    refusal('unknown_trigger', 'This trigger is not available.', 'trigger_ref')
+
+/** For a call that needs a record, on a trigger that has none. */
+export const noRecord = () => reject('no_record', 'This rule does not run for a record.')
+
+export function knownTrigger(ref: string) {
     const found = findTrigger(ref)
     if (found) return found
-    throw refusal('unknown_trigger', 'This trigger is not available.', 'trigger_ref')
+    throw unknownTrigger()
 }
 
 export function checkTrigger(ref: string, { cron = '' }: TriggerConfig): void {
@@ -159,8 +168,14 @@ export function checkAction(
         if (isRequired && String(value ?? '').trim() === '') {
             throw refusal('param_required', 'Enter a value.', field)
         }
-        // The value of a placeholder is known only at a run
         if (value === undefined || value === '') continue
+        const check = ownValue(ownValue(entry.sends, action.id)?.checks, param.key)
+        const checked = check?.safeParse(String(value))
+        if (checked?.success === false) {
+            const [issue] = checked.error.issues
+            throw refusal(`invalid_${param.key}`, issue?.message ?? 'Correct this value.', field)
+        }
+        // The value of a placeholder is known only at a run
         if (typeof value === 'string' && hasPlaceholder(value)) continue
         if (!isOfType(typeOfParam(entry.parts.schema, action, param), value)) {
             throw refusal('invalid_value', 'This value is not correct.', field)

@@ -64,7 +64,7 @@ export const CORE_AUTOMATION: AutomationDefinitions = {
             label: 'Post to a webhook',
             kind: 'native',
             params: [
-                { key: 'url', type: 'text', label: 'URL' },
+                { key: 'url', type: 'text', label: 'URL', required: true },
                 // It signs the body, so that the receiver knows who sent it. Each destination has its own, so it is
                 // a param and not a setting.
                 { key: 'secret', type: 'text', label: 'Signing secret (optional)', secret: true },
@@ -76,7 +76,7 @@ export const CORE_AUTOMATION: AutomationDefinitions = {
             label: 'Send an email',
             kind: 'native',
             params: [
-                { key: 'to', type: 'text', label: 'To', recipient: true },
+                { key: 'to', type: 'text', label: 'To', recipient: true, required: true },
                 { key: 'subject', type: 'text', label: 'Subject' },
                 { key: 'body', type: 'text', label: 'Body' },
             ],

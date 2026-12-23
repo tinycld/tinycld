@@ -10,10 +10,9 @@ function asAlign(v: unknown): EditorToolbarState['currentAlign'] {
 // posts. Lives as a pure helper so it can be unit-tested without the
 // native host the hook renders.
 //
-// `bridgeState` is the latest `stateUpdate` payload verbatim: the basic
-// marks plus whatever custom fields the in-WebView Editor.tsx adds. We read
-// the fields through a loose record view — the WebView contract is the
-// message, not a typed object.
+// `bridgeState` is the last state that the page sent: the basic marks, and
+// the fields that only some pages have. We read the fields through a loose
+// record view — the contract is the message, not a typed object.
 //
 // Narrowing is strict: each field requires the expected runtime type
 // (`=== true` for booleans, `typeof === 'number'` for numbers, etc.)

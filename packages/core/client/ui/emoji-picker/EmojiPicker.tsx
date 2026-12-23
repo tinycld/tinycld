@@ -20,6 +20,8 @@ export interface EmojiPickerProps {
     trigger: ReactElement
     onPick: (glyph: string) => void
     placement?: 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end'
+    /** What the emoji is for: the title of the sheet, and the name of the picker for a screen reader. */
+    title?: string
     testID?: string
 }
 
@@ -34,6 +36,7 @@ export function EmojiPicker({
     trigger,
     onPick,
     placement = 'bottom-start',
+    title = 'Add reaction',
     testID,
 }: EmojiPickerProps) {
     const [isOpen, setIsOpen] = useState(false)
@@ -45,7 +48,7 @@ export function EmojiPicker({
             trigger={trigger}
             placement={placement}
             width={PICKER_WIDTH}
-            title="Add reaction"
+            title={title}
             testID={testID}
         >
             <PickerBody

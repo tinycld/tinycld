@@ -6,7 +6,6 @@ import { useHelpSearchStore } from '@tinycld/core/client/lib/help/search-store'
 import type { HelpTopic } from '@tinycld/core/client/lib/help/types'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
-import { useCloseOnNavigate } from '@tinycld/core/client/ui/drawer/use-close-on-navigate'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import { Search, X } from 'lucide-react-native'
 import { useId } from 'react'
@@ -27,7 +26,6 @@ export function HelpSearchPalette() {
     useHelpSearchShortcut()
     const isOpen = useHelpSearchStore(state => state.isOpen)
     const close = useHelpSearchStore(state => state.close)
-    useCloseOnNavigate(isOpen, close)
     return (
         <Dialog
             isOpen={isOpen}

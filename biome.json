@@ -83,6 +83,7 @@
             "!packages/**/test-results",
             "!webview-editor/build",
             "!packages/**/webview-editor/build",
+            "!**/*.generated.ts",
             "!scripts/__fixtures__",
             "!packages/**/scripts/__fixtures__"
         ]
@@ -122,6 +123,10 @@
                                     "useRootNavigationState"
                                 ],
                                 "message": "Use useUrl from @tinycld/core/client/lib/use-url: the global params of One keep the params of a closed deep-linked route. For the params of the route a component is mounted in, use useParams."
+                            },
+                            "react-hook-form": {
+                                "importNames": ["useForm", "useController", "Controller"],
+                                "message": "Import it from @tinycld/core/client/ui/form: a form of the library does not know that the user left it, so a late refusal of the server is lost."
                             }
                         }
                     }
@@ -273,7 +278,9 @@
         {
             "includes": [
                 "**/core/client/lib/use-url.ts",
-                "**/core/client/internal/components/connect/LateLink.tsx"
+                "**/core/client/internal/components/connect/LateLink.tsx",
+                "**/core/client/ui/form/use-form.ts",
+                "**/core/client/ui/form/form-submittable.test.ts"
             ],
             "linter": {
                 "rules": {
@@ -313,8 +320,7 @@
             "includes": [
                 "**/core/client/lib/sentry.ts",
                 "**/core/client/lib/logger.ts",
-                "**/core/client/**/lib/debug-trace.ts",
-                "**/core/client/**/lib/editor/webview-bundler/build.ts"
+                "**/core/client/**/lib/debug-trace.ts"
             ],
             "linter": {
                 "rules": {

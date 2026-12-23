@@ -1,7 +1,14 @@
 import type { CoreSettingsLink } from '@tinycld/core/client/internal/components/settings/links/link'
-import { Building2, Tag, UsersRound } from 'lucide-react-native'
+import { Building2, CircleUserRound, Tag, UsersRound } from 'lucide-react-native'
 
 export const orgSettingsLinks: readonly CoreSettingsLink[] = [
+    {
+        id: 'account-profile',
+        path: 'profile',
+        label: 'Profile',
+        icon: CircleUserRound,
+        group: 'Account',
+    },
     { id: 'account-labels', path: 'labels', label: 'Labels', icon: Tag, group: 'Account' },
     {
         id: 'org-branding',

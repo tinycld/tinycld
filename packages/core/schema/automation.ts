@@ -222,6 +222,7 @@ const webhook_deliveries = collection({
         source: text({ required: true }),
         delivery_id: text({ required: true }),
         event: text(),
+        // Null after the end of the job: a body can be private
         body: text(),
         received_at: date({ required: true }),
     },

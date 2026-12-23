@@ -1,7 +1,7 @@
 import { UI_POPOVER_RESULT } from '@tinycld/core/client/lib/editor/message-bus/popover-protocol'
 import { makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
-import { useEffect, useReducer, useState } from 'react'
-import { Dimensions, Platform, StyleSheet, View } from 'react-native'
+import { useEffect, useReducer, useRef, useState } from 'react'
+import { Dimensions, Platform, StyleSheet, View, type ViewInstance } from 'react-native'
 import { FullWindowOverlay } from 'react-native-screens'
 import {
     type AnchoredOverlayResponseAction,
@@ -198,9 +198,28 @@ export function AnchoredOverlayController({
  */
 function ScreenOverlayLayer({ children }: { children: React.ReactNode }) {
     if (Platform.OS === 'ios') return <FullWindowOverlay>{children}</FullWindowOverlay>
-    return (
-        <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+    return <ParentLayer>{children}</ParentLayer>
+}
+
+/** A layer over the parent, in which a place has the coordinates of the window. The parent can start below a header. */
+function ParentLayer({ children }: { children: React.ReactNode }) {
+    const layer = useRef<ViewInstance | null>(null)
+    const [origin, setOrigin] = useState<{ left: number; top: number } | null>(null)
+    const measure = () =>
+        layer.current?.measureInWindow((x, y) => setOrigin({ left: 0 - x, top: 0 - y }))
+    const contents = origin ? (
+        <View style={[StyleSheet.absoluteFill, origin]} pointerEvents="box-none">
             {children}
+        </View>
+    ) : null
+    return (
+        <View
+            ref={layer}
+            onLayout={measure}
+            style={StyleSheet.absoluteFill}
+            pointerEvents="box-none"
+        >
+            {contents}
         </View>
     )
 }

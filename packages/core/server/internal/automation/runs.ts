@@ -45,6 +45,9 @@ export const STEP_JOB = 'automation-step'
 
 export const RULE_OFF = 'This rule was turned off before the run ended.'
 
+/** A job with many parts hands the rest to a new job after this time. The server stops a job at 10 s. */
+export const JOB_TIME = 5_000
+
 export type Run = Rec<'core/rule_runs'>
 export type Rule = Rec<'core/rules'>
 

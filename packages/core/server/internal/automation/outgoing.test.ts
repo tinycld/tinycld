@@ -1,0 +1,897 @@
+import { spawn, spawnSync } from 'node:child_process'
+import { createHmac } from 'node:crypto'
+import { once } from 'node:events'
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type IncomingHttpHeaders, type ServerResponse } from 'node:http'
+import {
+    type AddressInfo,
+    createServer as createTcpServer,
+    type Server,
+    type Socket,
+} from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { type Connection, newId, type Row } from '@ferrobase/client'
+import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
+import { type Client, insert, remove, rows } from '@tinycld/core/server/internal/schema-client'
+import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { connectAs, untilPasses } from '@tinycld/core/server/internal/test-server'
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+
+// `widgets` is a real package with a field that a member may not read. It gives its own objects through a global, because
+// a package cannot import core before G25 closes, and the packages of an app share the globals.
+const PROBE = `
+import { kv, rpc } from 'ferrobase:server'
+import { provideAutomation } from '@tinycld/core/server/automation/registry'
+
+globalThis.provideWidgets = server =>
+    provideAutomation(
+        'widgets',
+        {
+            triggers: [
+                { id: 'part-added', label: 'Added', collection: 'widgets/parts', on: 'create', fields: ['title', 'pin'] },
+                { id: 'part-gone', label: 'Gone', collection: 'widgets/parts', on: 'delete', fields: ['title'] },
+                { id: 'person-added', label: 'A person', collection: 'users', on: 'create', fields: ['name', 'username'] },
+            ],
+        },
+        {
+            server,
+            schema: {
+                'widgets/parts': {
+                    fields: { title: { type: 'text' }, pin: { type: 'text', hasReadRule: true }, owner: { type: 'relation', target: 'users' } },
+                },
+                users: { fields: { name: { type: 'text' }, username: { type: 'text', hasReadRule: true } } },
+            },
+            sendGuards: {
+                async 'widgets/parts'(record) {
+                    await kv.set('guarded', record)
+                    if (record.title === 'throws') throw new Error('the pin is ' + record.pin)
+                    return record.title === 'automatic' ? 'This part is automatic.' : null
+                },
+            },
+        }
+    )
+
+rpc.define('core.probeOutgoing', async ({ op, key, id, count }, ctx) => {
+    if (op === 'get') return kv.get(key)
+    if (op === 'fill') return kv.set(key, Array(count).fill(Date.now()))
+    if (op === 'forget') return ctx.admin.db.transaction(async tx => {
+        for (const row of await tx.find('core/rule_secrets', { where: { rule: { _eq: id } } })) await tx.delete('core/rule_secrets', row.id)
+    })
+})
+`
+const WIDGETS_SCHEMA = `
+import { and, collection, defineSchema, eq, inList, or, relation, text, user } from '@ferrobase/client/schema'
+const isBoss = () => inList(user.role, ['owner', 'admin'])
+export default defineSchema({
+    parts: collection({
+        fields: { title: text(), pin: text(), owner: relation('users') },
+        rules: { read: row => or(eq(row.owner, user.id), isBoss()), create: () => and(), delete: () => and() },
+        fieldRules: { pin: { read: isBoss, write: () => and() } },
+    }),
+})
+`
+const WIDGETS_SERVER = `
+import { db, hooks, rpc } from 'ferrobase:server'
+globalThis.provideWidgets({ db, hooks, rpc })
+`
+
+const LOOPBACK = { FERROBASE_FETCH_ALLOW_CIDR: '127.0.0.0/8' }
+
+let app: ScratchApp
+let prebuilt: string
+const endings: (() => unknown)[] = []
+
+beforeAll(async () => {
+    app = makeScratchApp({ 'schema.ts': WIDGETS_SCHEMA, 'server/index.ts': WIDGETS_SERVER })
+    endings.push(app.remove)
+    addPage(app)
+    for (const path of ['users.ts', 'migrations']) {
+        cpSync(join(import.meta.dirname, '../../../../..', path), join(app.dir, path), {
+            recursive: true,
+        })
+    }
+    const entry = join(app.dir, 'packages/core/server/index.ts')
+    writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
+    writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
+    app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
+    prebuilt = join(app.dir, '../build')
+    app.run(['build', '--out', prebuilt, '--no-minify'])
+})
+
+afterAll(async () => {
+    for (const end of endings.reverse()) await end()
+})
+
+/** Listens on a free port of this machine until the end of the file. */
+async function listen(server: Server) {
+    const sockets = new Set<Socket>()
+    server.on('connection', socket => {
+        sockets.add(socket)
+        // The server under test can drop a connection in the middle of an answer
+        socket.on('error', () => socket.destroy())
+        socket.on('close', () => sockets.delete(socket))
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    endings.push(() => {
+        for (const socket of sockets) socket.destroy()
+        server.close()
+    })
+    return (server.address() as AddressInfo).port
+}
+
+interface Received {
+    raw: string
+    body: unknown
+    method: string | undefined
+    path: string | undefined
+    headers: IncomingHttpHeaders
+}
+
+async function httpServer(answer: (response: ServerResponse) => void = response => response.end()) {
+    const requests: Received[] = []
+    const server = createServer(async (request, response) => {
+        const chunks: Buffer[] = []
+        for await (const chunk of request) chunks.push(chunk)
+        const raw = Buffer.concat(chunks).toString()
+        const { method, url: path, headers } = request
+        requests.push({ raw, body: raw && JSON.parse(raw), method, path, headers })
+        answer(response)
+    })
+    const port = await listen(server)
+    return { requests, port, url: `http://127.0.0.1:${port}` }
+}
+
+interface Mail {
+    to: string[]
+    data: string
+}
+
+/** It refuses the address `refused@x.test`. A silent one takes a connection and says nothing. */
+async function smtpServer({ isSilent = false } = {}) {
+    const smtp = { messages: [] as Mail[], connections: 0, port: 0 }
+    const server = createTcpServer(socket => {
+        smtp.connections += 1
+        if (isSilent) return
+        const say = (line: string) => socket.write(`${line}\r\n`)
+        let mail: Mail = { to: [], data: '' }
+        let isData = false
+        say('220 test')
+        createInterface({ input: socket }).on('line', line => {
+            if (isData) {
+                if (line !== '.') {
+                    mail.data += `${line}\n`
+                    return
+                }
+                isData = false
+                smtp.messages.push(mail)
+                mail = { to: [], data: '' }
+                say('250 ok')
+                return
+            }
+            const [command = ''] = line.toUpperCase().split(/[ :]/)
+            if (command === 'RCPT') {
+                const [, address = ''] = line.match(/<(.*)>/) ?? []
+                if (address === 'refused@x.test') return void say('550 no such person')
+                mail.to.push(address)
+            }
+            if (command === 'DATA') {
+                isData = true
+                return void say('354 go on')
+            }
+            if (command === 'QUIT') {
+                say('221 bye')
+                socket.end()
+                return
+            }
+            say('250 ok')
+        })
+    })
+    smtp.port = await listen(server)
+    return smtp
+}
+
+const mailTo = ({ port }: { port: number }, sendsPerMinute = 1000) => ({
+    FERROBASE_MAIL_TRANSPORT: 'smtp',
+    FERROBASE_MAIL_FROM: 'cloud@x.test',
+    FERROBASE_MAIL_SMTP_HOST: '127.0.0.1',
+    FERROBASE_MAIL_SMTP_PORT: String(port),
+    FERROBASE_MAIL_SMTP_SECURITY: 'none',
+    FERROBASE_MAIL_SENDS_PER_MINUTE: String(sendsPerMinute),
+})
+
+type Action = { uid: string; ref: string; params: Record<string, string> }
+const emailTo = (to: string, params: Record<string, string> = {}): Action => ({
+    uid: 'a',
+    ref: 'core:send-email',
+    params: { to, subject: 'About {{title}}', body: 'It is here.', ...params },
+})
+const webhookTo = (url: string, params: Record<string, string> = {}): Action => ({
+    uid: 'a',
+    ref: 'core:post-webhook',
+    params: { url, ...params },
+})
+
+type Run = Row & { id: string; results: ActionResult[]; finished_at: number | null }
+
+async function makeRule(client: Client, action: Action, values: Row = {}) {
+    const rule = {
+        id: newId(),
+        name: 'my rule',
+        scope: 'personal',
+        owner: client.id,
+        trigger_ref: 'widgets:part-added',
+        conditions: { match: 'all', groups: [] },
+        actions: [action],
+        ...values,
+    }
+    await insert(client, 'core/rules', rule)
+    return rule
+}
+
+const part = (client: Client, values: Row = {}) => ({
+    id: newId(),
+    title: 'a part',
+    owner: client.id,
+    ...values,
+})
+
+/** Makes the parts in one transaction. */
+const fire = ({ connection }: Client, parts: Row[]) =>
+    connection.write(parts.map(row => ({ op: 'insert', collection: 'widgets/parts', row })))
+
+async function runsOf(client: Client, ruleId: string) {
+    const all = (await rows(client, 'core/rule_runs')) as Run[]
+    return all.filter(({ rule }) => rule === ruleId).sort((a, b) => (a.id < b.id ? -1 : 1))
+}
+
+/** The results of the actions of the rule, when `count` runs have ended. */
+const resultsOf = (client: Client, ruleId: string, count = 1) =>
+    untilPasses(async () => {
+        const runs = await runsOf(client, ruleId)
+        expect(runs.filter(run => run.finished_at !== null)).toHaveLength(count)
+        return runs.flatMap(({ results }) => results)
+    })
+
+/** The result of the action for a new part. The rule is gone after it, so that the next part does not start it. */
+async function run(client: Client, action: Action, values: Row = {}, rule: Row = {}) {
+    const { id } = await makeRule(client, action, rule)
+    await fire(client, [part(client, values)])
+    const [result] = await resultsOf(client, id)
+    await remove(client, 'core/rules', id)
+    return result
+}
+
+const probe = ({ connection }: Client, args: Record<string, unknown>) =>
+    connection.call('core.probeOutgoing', args) as Promise<unknown>
+
+function dataDirectory() {
+    const data = mkdtempSync(join(tmpdir(), 'tinycld-outgoing-'))
+    endings.push(() => rmSync(data, { recursive: true, force: true }))
+    return data
+}
+
+/** A test server sends no mail and loses its data at its end, so these tests use the server of a real installation. */
+async function serve(
+    env: Record<string, string>,
+    { data = dataDirectory(), flags = [] }: { data?: string; flags?: string[] } = {}
+) {
+    const at = ['--data', data, '--port', '0', '--public-url', 'http://127.0.0.1']
+    const args = ['serve', '--app', app.dir, '--prebuilt', prebuilt, ...at, ...flags]
+    const child = spawn(app.binary, args, { env: { ...process.env, ...env } })
+    const closed = once(child, 'close')
+    const connections: Connection[] = []
+    const stop = async () => {
+        for (const connection of connections) connection.close()
+        child.kill('SIGTERM')
+        await closed
+    }
+    endings.push(stop)
+    const lines: string[] = []
+    createInterface({ input: child.stderr }).on('line', line => lines.push(line))
+    const url = await new Promise<string>((resolve, reject) => {
+        child.once('close', code => {
+            reject(new Error(`serve ended with ${code}\n${lines.slice(-50).join('\n')}`))
+        })
+        createInterface({ input: child.stdout }).on('line', line => {
+            const event = JSON.parse(line)
+            if (event.event === 'ready') resolve(event.url)
+        })
+    })
+
+    function auth(command: string[]) {
+        const { status, stdout, stderr } = spawnSync(
+            app.binary,
+            ['auth', ...command, '--data', data],
+            { encoding: 'utf8', input: 'correct horse battery staple' }
+        )
+        if (status !== 0) throw new Error(`${command.join(' ')}\n${stdout}\n${stderr}`)
+        return stdout.trim()
+    }
+
+    /** A client of a user that is there. */
+    async function connect(id: string): Promise<Client> {
+        const connection = await connectAs({ url }, { token: auth(['token', '--user', id]) })
+        connections.push(connection)
+        return { id, connection }
+    }
+
+    async function signIn(role = 'member', values: string[] = []) {
+        const id = newId()
+        const email = `${id.toLowerCase()}@example.test`
+        auth([
+            ...['create-user', '--id', id, '--email', email, '--role', role],
+            ...values,
+            '--password-stdin',
+        ])
+        return connect(id)
+    }
+
+    return { signIn, connect, stop, log: () => lines }
+}
+
+describe('on a server that reaches the test servers', () => {
+    let smtp: Awaited<ReturnType<typeof smtpServer>>
+    let hook: Awaited<ReturnType<typeof httpServer>>
+    let boss: Client
+    let member: Client
+    let signIn: Awaited<ReturnType<typeof serve>>['signIn']
+
+    beforeAll(async () => {
+        smtp = await smtpServer()
+        hook = await httpServer()
+        ;({ signIn } = await serve({ ...LOOPBACK, ...mailTo(smtp) }))
+        boss = await signIn('owner')
+    })
+
+    // The rules of one member do not run for the parts of the next one
+    beforeEach(async () => {
+        member = await signIn()
+    })
+
+    const lastMail = () => smtp.messages.at(-1)
+    const lastPost = () => hook.requests.at(-1)
+
+    describe('core:send-email', () => {
+        test('sends one plain text to one address, with the values of the record', async () => {
+            const action = emailTo('{{title}}@x.test', { body: 'Hello <b>{{title}}</b>' })
+            expect(await run(member, action, { title: 'ada' })).toEqual({
+                ref: 'core:send-email',
+                status: 'ok',
+            })
+            expect(lastMail()?.to).toEqual(['ada@x.test'])
+            expect(lastMail()?.data).toMatch(/^Subject: About ada$/m)
+            expect(lastMail()?.data).not.toContain('text/html')
+            expect(lastMail()?.data).toContain('Hello <b>ada</b>')
+        })
+
+        test('a value cannot add a header or a recipient', async () => {
+            const title = 'x\r\nBcc: eve@x.test\u2028y'
+            expect(await run(member, emailTo('ada@x.test'), { title })).toMatchObject({
+                status: 'ok',
+            })
+            expect(lastMail()?.to).toEqual(['ada@x.test'])
+            expect(lastMail()?.data).toMatch(/^Subject: About x Bcc: eve@x\.test y$/m)
+            expect(lastMail()?.data).not.toMatch(/^Bcc:/m)
+        })
+
+        test('a long subject loses its end, and an empty one gets a text', async () => {
+            await run(member, emailTo('ada@x.test', { subject: ' {{title}} ' }), { title: ' ' })
+            expect(lastMail()?.data).toMatch(/^Subject: \(no subject\)$/m)
+            const title = 'long '.repeat(200)
+            expect(await run(member, emailTo('ada@x.test'), { title })).toMatchObject({
+                status: 'ok',
+            })
+        })
+
+        test('goes to exactly one address', async () => {
+            const before = smtp.connections
+            const refused = {
+                ref: 'core:send-email',
+                status: 'error',
+                message: 'The recipient is not one email address.',
+            }
+            const none = ['a@x.test, b@x.test', 'a@x.test;b@x.test', 'Ada <a@x.test>', 'a', '']
+            for (const to of [...none, 'a@x.test\nb@x.test']) {
+                const result = await run(member, emailTo('{{title}}'), { title: to })
+                expect(result, to).toEqual(refused)
+            }
+            expect(smtp.connections).toBe(before)
+        })
+
+        test('says that the mail server refused it, and not why', async () => {
+            expect(await run(member, emailTo('refused@x.test'))).toEqual({
+                ref: 'core:send-email',
+                status: 'error',
+                message: 'The mail server refused this email.',
+            })
+        })
+
+        test('is not sent when it is too long', async () => {
+            const before = smtp.connections
+            const body = '{{title}}'.repeat(60)
+            const title = 'x'.repeat(20_000)
+            expect(await run(member, emailTo('ada@x.test', { body }), { title })).toMatchObject({
+                status: 'error',
+                message: 'The email is too long.',
+            })
+            expect(smtp.connections).toBe(before)
+        })
+
+        test('the package of the record can say no', async () => {
+            const before = smtp.connections
+            const action = emailTo('ada@x.test')
+            expect(await run(member, action, { title: 'automatic' })).toMatchObject({
+                status: 'skipped',
+                message: 'This part is automatic.',
+            })
+            // No text of the error: it can have a value that the author may not see
+            expect(await run(member, action, { title: 'throws', pin: '1234' })).toMatchObject({
+                status: 'error',
+                message: 'The check of this email failed, so it was not sent.',
+            })
+            expect(smtp.connections).toBe(before)
+        })
+
+        test('the check of the package gets the record as the rule may see it', async () => {
+            const guarded = () => probe(boss, { op: 'get', key: 'guarded' }) as Promise<Row>
+            await run(member, emailTo('ada@x.test'), { pin: '1234' })
+            expect(await guarded()).toMatchObject({ title: 'a part', owner: member.id })
+            expect(await guarded()).not.toHaveProperty('pin')
+            await run(boss, emailTo('ada@x.test'), { pin: '1234' }, { scope: 'org' })
+            expect(await guarded()).toMatchObject({ pin: '1234' })
+        })
+
+        test('is not sent when the check of the package has no record', async () => {
+            const before = smtp.connections
+            const row = part(member)
+            await fire(member, [row])
+            const { id } = await makeRule(member, emailTo('ada@x.test'), {
+                trigger_ref: 'widgets:part-gone',
+            })
+            await member.connection.write([
+                { op: 'delete', collection: 'widgets/parts', id: row.id },
+            ])
+            expect(await resultsOf(member, id)).toMatchObject([
+                { status: 'skipped', message: 'The record of this email is not there now.' },
+            ])
+            expect(smtp.connections).toBe(before)
+        })
+
+        test('a rule sends 20 in one hour, and a skipped one takes no place', async () => {
+            const rule = await makeRule(member, emailTo('limit@x.test'))
+            const mails = () => smtp.messages.filter(({ to }) => to[0] === 'limit@x.test').length
+            await fire(member, [part(member, { title: 'automatic' })])
+            await fire(
+                member,
+                Array.from({ length: 21 }, () => part(member))
+            )
+            const results = await resultsOf(member, rule.id, 22)
+            expect(results.map(({ status }) => status).sort()).toEqual([
+                ...Array(20).fill('ok'),
+                'skipped',
+                'skipped',
+            ])
+            // The events of one transaction can run in another order
+            expect(results).toContainEqual({
+                ref: 'core:send-email',
+                status: 'skipped',
+                message: 'This rule reached its limit of 20 emails an hour.',
+            })
+            expect(mails()).toBe(20)
+            // Each rule has its own limit
+            expect(await run(member, emailTo('other@x.test'))).toMatchObject({ status: 'ok' })
+        })
+
+        test('all the rules of a person send 60 in one hour, also when they are made again', async () => {
+            const overLimit = {
+                ref: 'core:send-email',
+                status: 'skipped',
+                message: 'Your rules reached their limit of 60 emails an hour.',
+            }
+            const rules: { id: string }[] = []
+            for (let count = 0; count < 4; count++) {
+                rules.push(await makeRule(member, emailTo('person@x.test')))
+            }
+            await fire(
+                member,
+                Array.from({ length: 16 }, () => part(member))
+            )
+            const results: ActionResult[] = []
+            for (const { id } of rules) results.push(...(await resultsOf(member, id, 16)))
+            expect(results.filter(({ status }) => status === 'ok')).toHaveLength(60)
+            expect(results.filter(({ status }) => status !== 'ok')).toEqual(
+                Array(4).fill(overLimit)
+            )
+            for (const { id } of rules) await remove(member, 'core/rules', id)
+            expect(await run(member, emailTo('person@x.test'))).toEqual(overLimit)
+
+            // The limit is of this person only, and a rule of the organization has only its own
+            const other = await signIn()
+            expect(await run(other, emailTo('ada@x.test'))).toMatchObject({ status: 'ok' })
+            await probe(boss, { op: 'fill', key: `budget:email:person:${boss.id}`, count: 60 })
+            expect(await run(boss, emailTo('ada@x.test'))).toEqual(overLimit)
+            expect(await run(boss, emailTo('ada@x.test'), {}, { scope: 'org' })).toMatchObject({
+                status: 'ok',
+            })
+            await probe(boss, { op: 'fill', key: `budget:email:person:${boss.id}`, count: 0 })
+        })
+
+        test('a rule with no recipient is not saved', async () => {
+            await expect(makeRule(member, emailTo(' '))).rejects.toMatchObject({
+                reason: 'param_required',
+                field: 'actions.0.params.to',
+            })
+        })
+    })
+
+    describe('core:post-webhook', () => {
+        const OK = { ref: 'core:post-webhook', status: 'ok' }
+
+        test('posts the visible values and the rule, with a signature of the bytes', async () => {
+            const action = webhookTo(`${hook.url}/in`, { secret: 'k1' })
+            const rule = await makeRule(boss, action, {
+                scope: 'org',
+                trigger_ref: 'widgets:person-added',
+                // The hook of a user from before can run after the save of the rule, and starts it too
+                conditions: {
+                    match: 'all',
+                    groups: [
+                        {
+                            match: 'all',
+                            conditions: [{ field: 'username', op: 'equals', value: 'ada' }],
+                        },
+                    ],
+                },
+            })
+            await signIn('member', ['--name', 'Ada', '--username', 'ada'])
+            await untilPasses(async () => {
+                const matched = (await runsOf(boss, rule.id)).filter(run => run.matched)
+                expect(matched).toMatchObject([{ results: [OK] }])
+            })
+            await remove(boss, 'core/rules', rule.id)
+            const post = lastPost()
+            expect(post).toMatchObject({ method: 'POST', path: '/in' })
+            expect(post?.body).toEqual({
+                collection: 'users',
+                record: { name: 'Ada', username: 'ada' },
+                rule: { id: rule.id, name: rule.name },
+            })
+            const signature = createHmac('sha256', 'k1')
+                .update(post?.raw ?? '')
+                .digest('hex')
+            expect(post?.headers).toMatchObject({
+                'content-type': 'application/json',
+                'user-agent': 'TinyCld/1.0',
+                'x-tinycld-signature-256': `sha256=${signature}`,
+            })
+        })
+
+        test('the secret is only in the signature, and there is none without a secret', async () => {
+            const secret = 'a-long-secret-ü'
+            expect(await run(member, webhookTo(hook.url, { secret }))).toEqual(OK)
+            const signed = lastPost()
+            expect(signed?.headers).toHaveProperty('x-tinycld-signature-256')
+            expect(JSON.stringify(signed)).not.toContain('a-long-secret')
+            expect(await run(member, webhookTo(hook.url))).toEqual(OK)
+            expect(lastPost()?.headers).not.toHaveProperty('x-tinycld-signature-256')
+        })
+
+        test('has no value that the author of the rule may not see', async () => {
+            await run(member, webhookTo(hook.url), { pin: '1234' })
+            expect(lastPost()?.body).toMatchObject({ record: { title: 'a part' } })
+            expect(lastPost()?.raw).not.toContain('1234')
+            await run(boss, webhookTo(hook.url), { pin: '1234' }, { scope: 'org' })
+            expect(lastPost()?.body).toMatchObject({ record: { title: 'a part', pin: '1234' } })
+        })
+
+        test('has only the rule when the run has no record', async () => {
+            const { id, name } = await makeRule(member, webhookTo(hook.url), {
+                trigger_ref: 'core:manual',
+            })
+            await member.connection.call('core.automationRun', { ruleId: id })
+            expect(await resultsOf(member, id)).toEqual([OK])
+            expect(lastPost()?.body).toEqual({ rule: { id, name } })
+        })
+
+        test('a value can be in the path, and it never changes the host', async () => {
+            const action = webhookTo(`${hook.url}/{{title}}`)
+            expect(await run(member, action, { title: '@evil.test/ü' })).toEqual(OK)
+            expect(lastPost()?.path).toBe('/%40evil.test%2F%C3%BC')
+        })
+
+        test('a value cannot add a part to the path or the query', async () => {
+            const action = webhookTo(`${hook.url}/a/{{title}}/b?name={{title}}&c=1#{{title}}`)
+            expect(await run(member, action, { title: '../x?y=1&z#q %2F' })).toEqual(OK)
+            const value = '..%2Fx%3Fy%3D1%26z%23q%20%252F'
+            expect(lastPost()?.path).toBe(`/a/${value}/b?name=${value}&c=1`)
+            // The body has the value as it is
+            expect(lastPost()?.body).toMatchObject({ record: { title: '../x?y=1&z#q %2F' } })
+        })
+
+        test.each([
+            ['/a/{{title}}/b', '..'],
+            ['/a/{{title}}/b', '.'],
+            ['/a/{{title}}', '..'],
+            ['/a/{{title}}', '.'],
+            ['/a/{{title}}?b=1', '..'],
+            ['/a/.{{title}}/b', '.'],
+            ['/a/%2e{{title}}/b', '.'],
+            ['/a/{{title}}{{title}}/b', '.'],
+            ['/a/%2E{{title}}/b', '.'],
+            ['/a/%2E/{{title}}/b', '..'],
+        ])('the path %s with the value %s is not sent', async (path, title) => {
+            const before = hook.requests.length
+            expect(await run(member, webhookTo(`${hook.url}${path}`), { title })).toEqual({
+                ref: 'core:post-webhook',
+                status: 'error',
+                message: 'A value of the record changes the path of the web address.',
+            })
+            expect(hook.requests).toHaveLength(before)
+        })
+
+        test.each([
+            ['/a/{{title}}/b', 'v1.2..3', '/a/v1.2..3/b'],
+            ['/a/{{title}}/b', '...', '/a/.../b'],
+            ['/a/x{{title}}/b', '..', '/a/x../b'],
+            ['/a/{{title}}/b', '%2E%2e', '/a/%252E%252e/b'],
+            ['/a?b=/{{title}}/c', '..', '/a?b=/../c'],
+            // The dots of the rule itself
+            ['/a/../{{title}}', 'b', '/b'],
+            ['/a/%2E/{{title}}', 'b.c', '/a/b.c'],
+            ['/a/%2e/{{title}}', 'b.c', '/a/b.c'],
+            ['/a/%2E%2e/{{title}}', 'b.c', '/b.c'],
+            ['/a/%25{{title}}', '.', '/a/%25.'],
+        ])('the path %s with the value %s is %s', async (path, title, sent) => {
+            expect(await run(member, webhookTo(`${hook.url}${path}`), { title })).toEqual(OK)
+            expect(lastPost()?.path).toBe(sent)
+        })
+
+        test('a rule with a bad address is not saved', async () => {
+            const refusal = {
+                reason: 'invalid_url',
+                message:
+                    'Enter a web address that starts with https:// or http://. A placeholder can only be after the host.',
+                field: 'actions.0.params.url',
+            }
+            for (const url of [
+                'https://{{title}}/x',
+                'https://x.test{{title}}',
+                'https://ada:pw@x.test/',
+                'ftp://x.test/',
+            ]) {
+                await expect(makeRule(member, webhookTo(url)), url).rejects.toMatchObject(refusal)
+            }
+        })
+
+        // With the value `2e`, the first one would be `/a/%2e%2e/b`, which is `/b`
+        test.each([
+            '/a/%{{title}}%{{title}}/b',
+            '/a/%2{{title}}%2{{title}}/b',
+        ])('a rule whose value could complete an escape is not saved: %s', async path => {
+            const saved = makeRule(member, webhookTo(`${hook.url}${path}`))
+            await expect(saved).rejects.toMatchObject({
+                reason: 'invalid_url',
+                message: 'In a web address, write the sign % as %25.',
+                field: 'actions.0.params.url',
+            })
+        })
+
+        test('a rule with no address is not saved', async () => {
+            await expect(makeRule(member, webhookTo(''))).rejects.toMatchObject({
+                reason: 'param_required',
+                field: 'actions.0.params.url',
+            })
+        })
+
+        test('a redirect is an error, and nothing follows it', async () => {
+            const target = await httpServer()
+            const redirecting = await httpServer(response =>
+                response.writeHead(307, { Location: target.url }).end()
+            )
+            expect(await run(member, webhookTo(redirecting.url))).toMatchObject({
+                status: 'error',
+                message: 'The address answered with status 307.',
+            })
+            expect(redirecting.requests).toHaveLength(1)
+            expect(target.requests).toEqual([])
+        })
+
+        test('shows the status of a refusal, and never its text', async () => {
+            const refusing = await httpServer(response =>
+                response.writeHead(404).end('a private text')
+            )
+            expect(await run(member, webhookTo(refusing.url))).toEqual({
+                ref: 'core:post-webhook',
+                status: 'error',
+                message: 'The address answered with status 404.',
+            })
+        })
+
+        test('no connection and no answer have one text', async () => {
+            const silent = await httpServer(() => {})
+            const closed = createTcpServer()
+            closed.listen(0, '127.0.0.1')
+            await once(closed, 'listening')
+            const { port } = closed.address() as AddressInfo
+            closed.close()
+            await once(closed, 'close')
+            const noAnswer = { status: 'error', message: 'The address did not answer.' }
+            for (const url of [
+                `http://127.0.0.1:${port}/`,
+                `https://127.0.0.1:${hook.port}/`,
+                'http://name.invalid/',
+                silent.url,
+            ]) {
+                expect(await run(member, webhookTo(url)), url).toMatchObject(noAnswer)
+            }
+            expect(silent.requests).toHaveLength(1)
+        })
+
+        test('does not post without the signature when the secret is lost', async () => {
+            const before = hook.requests.length
+            const { id } = await makeRule(member, webhookTo(hook.url, { secret: 'k1' }))
+            await probe(boss, { op: 'forget', id })
+            await fire(member, [part(member)])
+            expect(await resultsOf(member, id)).toMatchObject([
+                {
+                    status: 'error',
+                    message: 'The signing secret of this action is missing. Enter it again.',
+                },
+            ])
+            expect(hook.requests).toHaveLength(before)
+        })
+
+        test('a rule posts 60 in one hour', async () => {
+            const target = await httpServer()
+            const { id } = await makeRule(member, webhookTo(target.url))
+            await fire(
+                member,
+                Array.from({ length: 61 }, () => part(member))
+            )
+            const results = await resultsOf(member, id, 61)
+            expect(results.filter(({ status }) => status !== 'ok')).toEqual([
+                {
+                    ref: 'core:post-webhook',
+                    status: 'skipped',
+                    message: 'This rule reached its limit of 60 webhook posts an hour.',
+                },
+            ])
+            expect(target.requests).toHaveLength(60)
+        })
+
+        test('all the rules of a person post 300 in one hour', async () => {
+            await probe(boss, { op: 'fill', key: `budget:webhook:person:${member.id}`, count: 299 })
+            const before = hook.requests.length
+            expect(await run(member, webhookTo(hook.url))).toEqual(OK)
+            expect(await run(member, webhookTo(hook.url))).toEqual({
+                ref: 'core:post-webhook',
+                status: 'skipped',
+                message: 'Your rules reached their limit of 300 webhook posts an hour.',
+            })
+            expect(hook.requests).toHaveLength(before + 1)
+        })
+    })
+})
+
+describe('on a server with no open range and a small limit of mails', () => {
+    let signIn: Awaited<ReturnType<typeof serve>>['signIn']
+    let log: Awaited<ReturnType<typeof serve>>['log']
+    let smtp: Awaited<ReturnType<typeof smtpServer>>
+
+    beforeAll(async () => {
+        smtp = await smtpServer()
+        ;({ signIn, log } = await serve(mailTo(smtp, 1)))
+    })
+
+    test('a webhook does not reach a private address', async () => {
+        const hook = await httpServer()
+        const member = await signIn()
+        // A network failure has the same text, so only the log shows that the server did not try
+        const refusals = () =>
+            log().filter(
+                line => line.includes('automation.webhook') && line.includes('egress_refused')
+            )
+        let count = 0
+        for (const url of [
+            'http://169.254.169.254/latest',
+            hook.url,
+            `http://localhost:${hook.port}/`,
+            `http://2130706433:${hook.port}/`,
+            `http://[::ffff:127.0.0.1]:${hook.port}/`,
+            `http://[::1]:${hook.port}/`,
+            `http://[fe80::1]:${hook.port}/`,
+            `http://[fd00::1]:${hook.port}/`,
+            `http://10.0.0.1:${hook.port}/`,
+        ]) {
+            expect(await run(member, webhookTo(url)), url).toEqual({
+                ref: 'core:post-webhook',
+                status: 'error',
+                message: 'The address did not answer.',
+            })
+            count += 1
+            await untilPasses(() => expect(refusals(), url).toHaveLength(count))
+        }
+        expect(hook.requests).toEqual([])
+    })
+
+    test('a mail over the limit of the server is skipped, and takes no place of the rule', async () => {
+        const member = await signIn()
+        const { id } = await makeRule(member, emailTo('ada@x.test'))
+        await fire(member, [part(member), part(member)])
+        // The two events can run in each order
+        const results = await resultsOf(member, id, 2)
+        expect(results).toContainEqual({ ref: 'core:send-email', status: 'ok' })
+        expect(results).toContainEqual({
+            ref: 'core:send-email',
+            status: 'skipped',
+            message: 'The server sends too many emails now, so this one was not sent.',
+        })
+        expect(smtp.messages).toHaveLength(1)
+        for (const key of [`rule:${id}`, `person:${member.id}`]) {
+            const budget = await probe(member, { op: 'get', key: `budget:email:${key}` })
+            expect(budget, key).toHaveLength(1)
+        }
+    })
+})
+
+test('a server that stops during a send does not send again', async () => {
+    const smtp = await smtpServer({ isSilent: true })
+    const hook = await httpServer(() => {})
+    // The server ends the job at the limit. The next attempt is soon after it
+    const { signIn } = await serve(
+        { ...LOOPBACK, ...mailTo(smtp) },
+        { flags: ['--call-limit-ms', '1000', '--job-retry-base-ms', '10'] }
+    )
+    const member = await signIn()
+    const rules = [
+        await makeRule(member, emailTo('ada@x.test')),
+        await makeRule(member, webhookTo(hook.url)),
+    ]
+    await fire(member, [part(member)])
+    for (const { id } of rules) {
+        expect(await resultsOf(member, id)).toMatchObject([
+            {
+                status: 'error',
+                message: 'The server stopped during this action. It was not repeated.',
+            },
+        ])
+        // The result takes the place of the claim
+        const [{ id: runId } = { id: '' }] = await runsOf(member, id)
+        expect(await probe(member, { op: 'get', key: `sent:${runId}:0` })).toBeNull()
+    }
+    expect(smtp.connections).toBe(1)
+    expect(hook.requests).toHaveLength(1)
+})
+
+test('a server that starts again still counts the emails of the last hour', async () => {
+    const smtp = await smtpServer()
+    const data = dataDirectory()
+    const first = await serve(mailTo(smtp), { data })
+    const ada = await first.signIn()
+    const { id } = await makeRule(ada, emailTo('ada@x.test'))
+    const fireMany = (client: Client, count: number) =>
+        fire(
+            client,
+            Array.from({ length: count }, () => part(client))
+        )
+    await fireMany(ada, 12)
+    await resultsOf(ada, id, 12)
+    await first.stop()
+    expect(smtp.messages).toHaveLength(12)
+
+    const second = await serve(mailTo(smtp), { data })
+    const adaAgain = await second.connect(ada.id)
+    await fireMany(adaAgain, 9)
+    const results = await resultsOf(adaAgain, id, 21)
+    expect(smtp.messages).toHaveLength(20)
+    expect(results.filter(({ status }) => status !== 'ok')).toEqual([
+        {
+            ref: 'core:send-email',
+            status: 'skipped',
+            message: 'This rule reached its limit of 20 emails an hour.',
+        },
+    ])
+})

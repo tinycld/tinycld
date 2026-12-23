@@ -13,7 +13,7 @@ This document lists each part of the test harness of today and gives its replace
 | `ferrobase test-server` | Built. A free port, a temporary data directory, the seed snapshot, `--prebuilt` | `README.md:1556`; run in the proof of `workspace.md` |
 | Control routes: `settled`, `jobs-idle`, `clock` (forward only), `user`, `session` | Built | `crates/ferrobase/src/test_server.rs:356-367` |
 | `@ferrobase/client/testing` (`startServer`, `signIn`, `signInAs`) for tests in Node | Built | `client/src/testing.ts`; 6 tests of the example passed |
-| Captured mail and push | The server captures them. A test cannot read them: the ready line does not give the data directory | `README.md:3275`, `README.md:3413`; `test_server.rs:118` |
+| Captured mail and push | The server captures them. A test cannot read them: the ready line does not give the data directory. `test-server` ignores the settings `mail.*`, so a server test that needs a mail starts `ferrobase serve` with an SMTP server of the test: `packages/core/server/internal/automation/outgoing.test.ts` | `README.md:3275`, `README.md:3413`; `test_server.rs:118` |
 | Reset to the snapshot, and routes that read mail and push | Not built. Planned | Master spec, line 548 |
 | `ferrobase test e2e` and `@ferrobase/playwright` | Not built. Planned | Master spec, lines 552 and 553; `ferrobase --help` has no `test` command |
 | `ferrobase check` | Not built. Planned | Master spec, line 499; `ferrobase --help` has no `check` command |
@@ -135,7 +135,7 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 |---|---|---|
 | Base, Task 21 | `keyboard-shortcuts`, `shortcut-button`, `leave-guard-replay` | The fixture packages, so G25 and G33 |
 | Base | `password-reset`: the mail goes out, and its link works | G27. `invite-links.spec.ts` covers the link itself, a bad token, and that the form gives the same answer for each address |
-| 1a org | `avatar`, `change-password`, `demo-lead`, `invite-flow`, `member-lifecycle`, `admin-sign-in-help`, `security-mfa`, `signup-flow` | The screens of the lane. A case that reads a mail: G27 |
+| 1a org | `change-password`, `demo-lead`, `invite-flow`, `member-lifecycle`, `admin-sign-in-help`, `security-mfa`, `signup-flow` | The screens of the lane. A case that reads a mail: G27 |
 | 1a org | `password-reveal` (the form that changes the password), `login-return-to` (`/a/settings/profile`), `document-title` (the title of a settings screen), `admin-role-access` (what a member sees) | The settings screens |
 | 1b forms | `forms-builder`, `forms-table`, `web-forms`, `web-forms-phone-layout`, `web-forms-rules`, `web-forms-select`, `web-forms-widths` | The screens of the lane, and the fixture package of the forms |
 | 1c reports | Each `reports-…` spec, `sheet-swipe-refuse`, `sheet-in-drawer` | The screens of the lane, and the fixture package `salesstub`. The part of `sheet-in-drawer` with the drawer of a group is done: `tests/e2e/groups.spec.ts` |
