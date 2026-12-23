@@ -1,103 +1,107 @@
-import { decimalSign } from '@tinycld/core/client/ui/form/decimal-sign'
-import {
-    isTextOfValue,
-    type NumberTextRules,
-    parseNumberText,
-} from '@tinycld/core/client/ui/form/number-input-text'
-import { describe, expect, it } from 'vitest'
+import { numberSigns } from '@tinycld/core/client/ui/form/decimal-sign'
+import { parseNumberText } from '@tinycld/core/client/ui/form/number-input-text'
+import { describe, expect, it, test } from 'vitest'
 
+const US = numberSigns('en-US')
+const DE = numberSigns('de-DE')
 const decimal = { allowDecimal: true }
 
 describe('parseNumberText', () => {
-    const parse = (raw: string, rules: NumberTextRules) => parseNumberText(raw, rules, '.')
-
     it('reads U+2212 MINUS SIGN as a minus, decimal or integer', () => {
-        expect(parse('−5', {})).toEqual({ text: '-5', value: -5 })
-        expect(parse('−1.25', decimal)).toEqual({ text: '-1.25', value: -1.25 })
-        expect(parse('−', decimal)).toEqual({ text: '-', value: null })
+        expect(parseNumberText('−5', {}, US)).toEqual({ text: '-5', value: -5 })
+        expect(parseNumberText('−1.25', decimal, US)).toEqual({ text: '-1.25', value: -1.25 })
+        expect(parseNumberText('−,5', decimal, DE)).toEqual({ text: '-.5', value: -0.5 })
     })
 
-    it('keeps partial decimal text with no value yet', () => {
-        expect(parse('', decimal)).toEqual({ text: '', value: null })
-        expect(parse('-', decimal)).toEqual({ text: '-', value: null })
-        expect(parse('.', decimal)).toEqual({ text: '.', value: null })
-        expect(parse('1.', decimal)).toEqual({ text: '1.', value: 1 })
+    it('has no number yet for a part of one', () => {
+        for (const text of ['', '-', '.', '-.']) {
+            expect(parseNumberText(text, decimal, US)).toEqual({ text, value: null })
+        }
+        for (const text of ['', '-']) {
+            expect(parseNumberText(text, {}, US)).toEqual({ text, value: null })
+        }
+        expect(parseNumberText('1.', decimal, US)).toEqual({ text: '1.', value: 1 })
     })
 
     it('keeps every decimal the user typed, for the caller to judge', () => {
-        expect(parse('7.555', decimal)).toEqual({ text: '7.555', value: 7.555 })
+        expect(parseNumberText('7.555', decimal, US)).toEqual({ text: '7.555', value: 7.555 })
     })
 
-    it('refuses text that is not a number', () => {
-        expect(parse('1.2.3', decimal)).toBeNull()
-        expect(parse('abc', decimal)).toBeNull()
-        expect(parse('1.5', {})).toBeNull()
-        expect(parse('1−2', decimal)).toBeNull()
+    it('reads the decimal sign of the region, and the point in each region', () => {
+        expect(parseNumberText('1,', decimal, DE)).toEqual({ text: '1.', value: 1 })
+        expect(parseNumberText('1,5', decimal, DE)).toEqual({ text: '1.5', value: 1.5 })
+        expect(parseNumberText('1.5', decimal, DE)).toEqual({ text: '1.5', value: 1.5 })
     })
 
-    it('refuses a value outside min and max', () => {
-        expect(parse('11', { min: 0, max: 10 })).toBeNull()
-        expect(parse('-1', { min: 0, max: 10 })).toBeNull()
-        expect(parse('−1', { ...decimal, min: 0 })).toBeNull()
-        expect(parse('7', { min: 0, max: 10 })).toEqual({ text: '7', value: 7 })
+    // Without the text, the user would see and save another number
+    test.each([
+        ['1.2.3', US],
+        ['abc', US],
+        ['1−2', US],
+        ['12 kg', US],
+        ['1e5', US],
+        ['1,5', US],
+        ['1,', US],
+        ['1,23,456', US],
+        ['1234,567', US],
+        ['1.5,', US],
+        ['1,5,', DE],
+        ['1.23,5', DE],
+        ['1.234,5,6', DE],
+        ['1,234.5', DE],
+    ])('keeps the text %j, which is no clear number', (text, signs) => {
+        expect(parseNumberText(text, decimal, signs)).toEqual({ text, value: null })
     })
 
-    it('keeps an empty or a lone minus integer text with no value', () => {
-        expect(parse('', {})).toEqual({ text: '', value: null })
-        expect(parse('−', {})).toEqual({ text: '-', value: null })
+    test.each([
+        ['1,234', US, '1234', 1234],
+        ['-1,234,567.25', US, '-1234567.25', -1_234_567.25],
+        ['1.234,', DE, '1234.', 1234],
+        ['1.234,5', DE, '1234.5', 1234.5],
+        ['1.234.567', DE, '1234567', 1_234_567],
+        // The keyboard gives a usual space and a usual apostrophe
+        ['1 234,5', numberSigns('fr-FR'), '1234.5', 1234.5],
+        ["1'234.5", numberSigns('de-CH'), '1234.5', 1234.5],
+    ])('reads the clear groups of %j', (raw, signs, text, value) => {
+        expect(parseNumberText(raw, decimal, signs)).toEqual({ text, value })
+    })
+
+    it('makes no group of a fraction with a second decimal sign', () => {
+        for (const text of ['1,234,', '1,234,5']) {
+            expect(parseNumberText(text, decimal, DE)).toEqual({ text, value: null })
+        }
+    })
+
+    it('takes only a whole number without decimals', () => {
+        expect(parseNumberText('7', {}, US)).toEqual({ text: '7', value: 7 })
+        expect(parseNumberText('1.234', {}, DE)).toEqual({ text: '1234', value: 1234 })
+        for (const text of ['1.5', '1.', '1.234']) {
+            expect(parseNumberText(text, {}, US)).toEqual({ text, value: null })
+        }
+        for (const text of ['1,', '1,5', '1.234,5']) {
+            expect(parseNumberText(text, {}, DE)).toEqual({ text, value: null })
+        }
+    })
+
+    it('has no number for more digits than a number of JavaScript holds', () => {
+        const largest = '999999999999999'
+        expect(parseNumberText(largest, {}, US).value).toBe(999_999_999_999_999)
+        expect(parseNumberText(`${largest}9`, {}, US)).toEqual({ text: `${largest}9`, value: null })
+        expect(parseNumberText('0.1234567890123456', decimal, US).value).toBeNull()
+        expect(parseNumberText('0.0000000000000000001', decimal, US).value).toBe(1e-19)
+    })
+
+    it('leaves the limits to the schema', () => {
+        expect(parseNumberText('-1', { min: 0 }, US)).toEqual({ text: '-1', value: -1 })
+    })
+
+    it('drops the space around a pasted number', () => {
+        expect(parseNumberText(' 12.5\n', decimal, US)).toEqual({ text: '12.5', value: 12.5 })
     })
 })
 
-describe('parseNumberText with the decimal sign of the device', () => {
-    it('reads a decimal comma as the point, also while the number is not complete', () => {
-        expect(parseNumberText('1,', decimal, ',')).toEqual({ text: '1.', value: 1 })
-        expect(parseNumberText('1,5', decimal, ',')).toEqual({ text: '1.5', value: 1.5 })
-        expect(parseNumberText('−,5', decimal, ',')).toEqual({ text: '-.5', value: -0.5 })
-    })
-
-    it('reads the point in each region', () => {
-        expect(parseNumberText('1.5', decimal, ',')).toEqual({ text: '1.5', value: 1.5 })
-    })
-
-    it('refuses a second decimal sign, of the two kinds', () => {
-        expect(parseNumberText('1,5,', decimal, ',')).toBeNull()
-        expect(parseNumberText('1.5,', decimal, ',')).toBeNull()
-    })
-
-    it('refuses a comma where the point is the decimal sign: there it divides thousands', () => {
-        expect(parseNumberText('1,', decimal, '.')).toBeNull()
-        expect(parseNumberText('1,500', decimal, '.')).toBeNull()
-    })
-
-    it('refuses a decimal comma in a whole number', () => {
-        expect(parseNumberText('1,', {}, ',')).toBeNull()
-    })
-})
-
-describe('decimalSign', () => {
-    it('is the sign of the region', () => {
-        expect(decimalSign('en-US')).toBe('.')
-        expect(decimalSign('de-DE')).toBe(',')
-        expect(decimalSign('ar-EG')).toBe('٫')
-    })
-})
-
-describe('isTextOfValue', () => {
-    it('is true for each text of the number', () => {
-        expect(isTextOfValue('1.', 1)).toBe(true)
-        expect(isTextOfValue('0.50', 0.5)).toBe(true)
-        expect(isTextOfValue('0', 0)).toBe(true)
-        expect(isTextOfValue('1', 2)).toBe(false)
-    })
-
-    it('is false for an empty text and 0: the 0 came from outside', () => {
-        expect(isTextOfValue('', 0)).toBe(false)
-    })
-
-    it('compares the text itself while the field holds no number', () => {
-        expect(isTextOfValue('', '')).toBe(true)
-        expect(isTextOfValue('-', '-')).toBe(true)
-        expect(isTextOfValue('0', '')).toBe(false)
-        expect(isTextOfValue('', undefined)).toBe(false)
-    })
+test('numberSigns gives the signs of the region', () => {
+    expect(US).toEqual({ group: ',', decimal: '.' })
+    expect(DE).toEqual({ group: '.', decimal: ',' })
+    expect(numberSigns('ar-EG')).toEqual({ group: '٬', decimal: '٫' })
 })

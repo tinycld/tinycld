@@ -11,7 +11,8 @@ Only an owner or an admin can open the storage settings.
 
 1. Open **Settings → Storage**.
 2. Type the limit in GB in **Limit (GB)**. You can use two decimals, for example `1.5`.
-   When your region has a decimal comma, you can type it, and the field shows a point.
+   When your region has a decimal comma, you can type it. When you leave the field, it shows a point.
+   When the text is not a number, the field keeps it and shows an error.
 3. Choose **Save Limit**, or press ⌘S.
 
 The limit is the same for each user. It counts the files and other stored data

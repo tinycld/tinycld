@@ -13,19 +13,22 @@ export const gbToBytes = (gb: number): number => Math.round(gb * GB)
 /** With two decimals, for a person to read. At least 0.01: a limit that shows as 0 would look like no limit. */
 export const bytesToGb = (bytes: number): number => Math.max(0.01, roundTo2(bytes / GB))
 
+const NO_NUMBER = 'Enter a number, or leave the field empty'
+
 export const storageLimitSchema = z.object({
     // The name of the field in `core/settings`: the refusal of the server names it, and so finds the input
     value: z.union(
         [
-            z.literal(''),
+            // The resolver of the form shows the error of the first member, and not the one of the union
+            z.literal('', NO_NUMBER),
             z
                 .number()
                 .min(0, 'Enter 0 or more')
                 .lt(TOO_LARGE, `Enter less than ${TOO_LARGE.toLocaleString('en-US')}`)
                 .refine(gb => roundTo2(gb) === gb, 'Use at most 2 decimals'),
         ],
-        // An input with a part of a number, such as "-", holds the text
-        'Enter a number, or leave the field empty'
+        // An input holds a text that is no number, such as "-"
+        NO_NUMBER
     ),
 })
 

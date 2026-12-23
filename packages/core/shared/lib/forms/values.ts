@@ -81,13 +81,20 @@ function textSchema(input: KindSchemaInput): ZodTypeAny {
     return required ? t.trim().min(1, missing) : t.nullable()
 }
 
+/** The number input holds `''` while cleared: that is no value, not a wrong one. */
+const blankToNull = (value: unknown) => (value === '' ? null : value)
+
+/** The number input can also hold a typed text that is no number, or a number outside the limits. */
+function numberWithin(missing: string, { min, max }: { min?: number; max?: number }) {
+    let n = z.number({ error: ({ input }) => (input == null ? missing : 'Enter a number') })
+    if (min !== undefined) n = n.min(min, `Enter ${min} or more`)
+    if (max !== undefined) n = n.max(max, `Enter ${max} or less`)
+    return n
+}
+
 function numberSchema({ custom, required, missing }: KindSchemaInput): ZodTypeAny {
-    let n = z.number(absent(missing))
-    if (custom?.kind === 'number') {
-        if (custom.min !== undefined) n = n.min(custom.min)
-        if (custom.max !== undefined) n = n.max(custom.max)
-    }
-    return required ? n : n.nullable()
+    const n = numberWithin(missing, custom?.kind === 'number' ? custom : {})
+    return z.preprocess(blankToNull, required ? n : n.nullable())
 }
 
 function dateSchema({ custom, required, missing }: KindSchemaInput): ZodTypeAny {
@@ -126,9 +133,6 @@ function anySchema({ required, missing }: KindSchemaInput): ZodTypeAny {
     return z.unknown().refine(v => v !== null && v !== undefined && v !== '', missing)
 }
 
-/** The number input holds `''` while cleared: that is no value, not a wrong one. */
-const blankToNull = (value: unknown) => (value === '' ? null : value)
-
 /**
  * A needed cell that is empty or only spaces is missing, so it
  * gets `<Label> is required` before the select or date format check. The value is not trimmed.
@@ -148,9 +152,7 @@ function columnSchemaFor(c: TableColumn, requiredHere = false): ZodTypeAny {
             return needed ? t.trim().min(1, missing) : optional(t)
         }
         case 'number': {
-            let n = z.number(absent(missing))
-            if (c.min !== undefined) n = n.min(c.min)
-            if (c.max !== undefined) n = n.max(c.max)
+            const n = numberWithin(missing, c)
             return z.preprocess(blankToNull, needed ? n : optional(n))
         }
         case 'toggle':
@@ -389,7 +391,7 @@ export function computedKeysOf(def: FormDefinition, host: FormHostDef): string[]
     return def.fields.filter(f => resolveKind(host, f).kind === 'computed').map(f => f.key)
 }
 
-/** What a write sends: every table's rows completed (a cleared number is null), then the computed values. */
+/** What a write sends: every table's rows completed, a cleared number as null, then the computed values. */
 export function prepareValues(
     def: FormDefinition,
     host: FormHostDef,
@@ -401,6 +403,8 @@ export function prepareValues(
         const rows = out[f.key]
         if (columns && Array.isArray(rows))
             out[f.key] = completeTableRows(columns, rows as TableRow[])
+        if (resolveKind(host, f).kind === 'number' && f.key in out)
+            out[f.key] = blankToNull(out[f.key])
     }
     return applyComputed(def, host, out)
 }

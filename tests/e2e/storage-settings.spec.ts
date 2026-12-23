@@ -96,6 +96,8 @@ test('a region with a decimal comma: the comma and the point give the same numbe
     await limit(page).fill('')
     // Key by key: the field refuses a key, and not a text
     await limit(page).pressSequentially('1,5')
+    await expect(limit(page)).toHaveValue('1,5')
+    await limit(page).blur()
     await expect(limit(page)).toHaveValue('1.5')
     await limit(page).press('Enter')
     await expect(saveButton(page)).toBeDisabled()
@@ -104,6 +106,21 @@ test('a region with a decimal comma: the comma and the point give the same numbe
     await limit(page).fill('')
     await limit(page).pressSequentially('2.5')
     await expect(limit(page)).toHaveValue('2.5')
+
+    // Never another number than the typed one: it was 1.2345
+    await limit(page).fill('')
+    await limit(page).pressSequentially('1.234,5')
+    await expect(limit(page)).toHaveValue('1.234,5')
+    await limit(page).press('Enter')
+    await expect(saveButton(page)).toBeDisabled()
+    await page.reload()
+    await expect(limit(page)).toHaveValue('1234.5')
+    await limit(page).fill('1.2,5')
+    await expect(page.getByText('Enter a number, or leave the field empty')).toBeVisible()
+    await limit(page).press('Enter')
+    await expect(limit(page)).toHaveValue('1.2,5')
+    await page.reload()
+    await expect(limit(page)).toHaveValue('1234.5')
     await context.close()
 })
 

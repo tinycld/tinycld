@@ -4,7 +4,14 @@ import { z } from 'zod'
 import { definitionSchema } from './definition'
 import { defaultDefinitionFor, hostDefSchema } from './host'
 import { evaluate } from './logic'
-import { buildSchema, type HostSchemas, isSubmittedKind, mergeValues, splitValues } from './values'
+import {
+    buildSchema,
+    type HostSchemas,
+    isSubmittedKind,
+    mergeValues,
+    prepareValues,
+    splitValues,
+} from './values'
 
 const def = definitionSchema.parse({
     ...defaultDefinitionFor(widgetHost),
@@ -320,8 +327,20 @@ describe('buildSchema messages', () => {
         expect(messageFor({ name: '' }, 'name')).toBe('Name is required')
         expect(messageFor({ name: 'n', count: null }, 'count')).toBe('Count is required')
     })
-    it('keeps the type message for a value of the wrong kind', () => {
-        expect(messageFor({ name: 'n', count: 'many' }, 'count')).not.toBe('Count is required')
+    it.each([
+        ['', 'Count is required'],
+        ['1.2,5', 'Enter a number'],
+        [-1, 'Enter 0 or more'],
+        [11, 'Enter 10 or less'],
+        [10, undefined],
+    ])('says what is wrong with the number %j', (count, message) => {
+        expect(messageFor({ name: 'n', count }, 'count')).toBe(message)
+    })
+    it('takes a cleared number that is not required, and the write sends null', () => {
+        const values = { name: 'n', severity: 'low', count: '' }
+        expect(messageFor(values, 'count')).toBeUndefined()
+        expect(prepareValues(def, widgetHost, values).count).toBeNull()
+        expect(prepareValues(def, widgetHost, { name: 'n' })).not.toHaveProperty('count')
     })
 })
 

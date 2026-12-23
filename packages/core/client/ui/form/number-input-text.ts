@@ -1,69 +1,73 @@
+import type { NumberSigns } from '@tinycld/core/client/ui/form/decimal-sign'
 import type { KeyboardTypeOptions, PlatformOSType } from 'react-native'
 
 export interface NumberTextRules {
     /** Accepts fractions; otherwise only an integer text. */
     allowDecimal?: boolean
     min?: number
-    max?: number
 }
 
-/** The accepted text, and its number once the text is one (null for "", "-", "."). */
+/** A typed text, and its number when it is clearly one. */
 export interface ParsedNumberText {
     text: string
     value: number | null
 }
 
-const DECIMAL_TEXT = /^-?\d*\.?\d*$/
-
 // A keyboard or a paste from a document can give U+2212 MINUS SIGN for a minus.
 const MINUS_SIGN = /−/g
 
-function inRange(value: number, { min, max }: NumberTextRules): boolean {
-    if (min !== undefined && value < min) return false
-    return max === undefined || value <= max
+/** With more digits, a number of JavaScript can be another one than the text. */
+const EXACT_DIGITS = 15
+
+function numberOf(plain: string): number | null {
+    const digits = plain.replace(/\D/g, '').replace(/^0+/, '')
+    return /\d/.test(plain) && digits.length <= EXACT_DIGITS ? Number(plain) : null
 }
 
-function parseDecimal(text: string, rules: NumberTextRules): ParsedNumberText | null {
-    if (!DECIMAL_TEXT.test(text)) return null
-    const value = Number(text)
-    if (text === '' || !Number.isFinite(value)) return { text, value: null }
-    return inRange(value, rules) ? { text, value } : null
+// A region with a space can have two kinds of it, and one with an apostrophe too. A keyboard has only the first kind.
+const SAME_SIGNS = [/^\s$/, /^['’]$/]
+
+const oneGroupSign = (text: string, group: string): string => {
+    const kind = SAME_SIGNS.find(signs => signs.test(group))
+    return kind ? Array.from(text, sign => (kind.test(sign) ? group : sign)).join('') : text
 }
 
-function parseInteger(text: string, rules: NumberTextRules): ParsedNumberText | null {
-    if (text === '' || text === '-') return { text, value: null }
-    if (text.replace(/[^0-9-]/g, '') !== text) return null
-    const value = Number.parseInt(text, 10)
-    if (Number.isNaN(value)) return null
-    return inRange(value, rules) ? { text, value } : null
+/** "1.234,5" of a region with a decimal comma as "1234.5". Null when a group has not 3 digits: then nothing is clear. */
+function withoutGroups(text: string, { decimal, group }: NumberSigns): string | null {
+    const [whole, fraction, ...more] = oneGroupSign(text, group).split(decimal)
+    const [first, ...groups] = whole.split(group)
+    const isGrouped =
+        /^-?\d{1,3}$/.test(first) && groups.length > 0 && groups.every(part => /^\d{3}$/.test(part))
+    if (!isGrouped || more.length > 0) return null
+    const digits = [first, ...groups].join('')
+    if (fraction === undefined) return digits
+    return /^\d*$/.test(fraction) ? `${digits}.${fraction}` : null
 }
 
 /**
- * What a NumberInput keeps of a typed text: null refuses the keystroke (not a
- * number, or outside min and max). Decimals are kept as typed, so a caller
- * that limits them can say so with its own message.
+ * The number of a typed text, and its text in the form that `Number` reads. A text that is no clear number stays as it
+ * is, with no value: the field shows it, and the schema of the form refuses it. To drop only the wrong key gave the user
+ * another number: "1.234,5" became 1.2345. The schema also checks min and max.
  *
- * `decimalSign` is the sign of the region of the device. It becomes a point, and
- * a point counts in each region. Without it, "1,5" typed key by key gave 15.
+ * `signs` are those of the region of the device. A point is a decimal sign in each region, because the field shows its
+ * number with a point. So "1.234" is 1.234 with a decimal comma too, but "1.234,5" has clear groups and is 1234.5.
+ *
+ * The input must show the raw text during the typing, and not `text`: with a decimal comma, "1,234" would show as
+ * "1.234", and one more "," would make a group of it.
  */
 export function parseNumberText(
     raw: string,
-    rules: NumberTextRules,
-    decimalSign: string
-): ParsedNumberText | null {
-    const text = raw.replace(MINUS_SIGN, '-').replaceAll(decimalSign, '.')
-    return rules.allowDecimal ? parseDecimal(text, rules) : parseInteger(text, rules)
-}
-
-/**
- * True while `text`, which the user typed, still belongs to the value of the
- * field. The field holds the text itself while it is no number. Another value
- * came from outside, such as a reset.
- */
-export function isTextOfValue(text: string, value: unknown): boolean {
-    if (typeof value !== 'number') return text === value
-    // `Number('')` is 0, but an empty field holds no number
-    return text !== '' && Number(text) === value
+    { allowDecimal = false }: NumberTextRules,
+    signs: NumberSigns
+): ParsedNumberText {
+    const noNumber = { text: raw.trim(), value: null }
+    const text = noNumber.text.replace(MINUS_SIGN, '-')
+    const decimalText = allowDecimal ? text.replaceAll(signs.decimal, '.') : text
+    const isPlain = (allowDecimal ? /^-?\d*\.?\d*$/ : /^-?\d*$/).test(decimalText)
+    const plain = isPlain ? decimalText : withoutGroups(text, signs)
+    if (plain === null || (!allowDecimal && plain.includes('.'))) return noNumber
+    const value = numberOf(plain)
+    return value === null ? noNumber : { text: plain, value }
 }
 
 /**
@@ -79,7 +83,7 @@ export function isTextOfValue(text: string, value: unknown): boolean {
  *   as a text input with no inputmode (the full keyboard has "-" and ".").
  */
 export function numberKeyboardType(
-    rules: Pick<NumberTextRules, 'allowDecimal' | 'min'>,
+    rules: NumberTextRules,
     os: PlatformOSType
 ): KeyboardTypeOptions {
     const allowsNegative = rules.min === undefined || rules.min < 0

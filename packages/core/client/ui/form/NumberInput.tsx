@@ -14,9 +14,9 @@ import {
     View,
     type ViewProps,
 } from 'react-native'
-import { decimalSign } from './decimal-sign'
+import { numberSigns } from './decimal-sign'
 import { iosInputCenteringStyle } from './ios-input-style'
-import { isTextOfValue, numberKeyboardType, parseNumberText } from './number-input-text'
+import { numberKeyboardType, parseNumberText } from './number-input-text'
 
 type NumberInputCommonProps = {
     label?: string
@@ -24,6 +24,7 @@ type NumberInputCommonProps = {
     /** The caller renders the error itself (a form cell does), so the input only colours its border. */
     hideError?: boolean
     increment?: number
+    /** The limits of the steppers. The schema of the form must have them too: a typed number can be outside them. */
     min?: number
     max?: number
     disabled?: boolean
@@ -60,7 +61,7 @@ type NumberInputCommonProps = {
     onBlur?: () => void
 }
 
-/** Bound to a react-hook-form field: the field holds the number (or the partial text). */
+/** Bound to a react-hook-form field: the field holds the number, or the typed text while that is no number. */
 type NumberInputFieldProps<T extends FieldValues> = {
     name: Path<T>
     control: Control<T>
@@ -71,8 +72,10 @@ type NumberInputFieldProps<T extends FieldValues> = {
 
 /**
  * Text mode, for a caller that keeps the text itself (a table cell whose text
- * drives other cells): no form field. `onChangeText` gets each accepted text,
- * with U+2212 read as a minus and a decimal comma as a point; `error` colours the border and shows under the
+ * drives other cells): no form field. `onChangeText` gets a number in the form
+ * that `Number` reads ("1.234,5" of a region with a decimal comma as "1234.5").
+ * A text that is no number, such as "12 kg", comes as typed: the caller must
+ * refuse it, and give the `error`. That colours the border and shows under the
  * input unless `hideError`.
  */
 type NumberInputTextProps = {
@@ -141,6 +144,16 @@ function stepped(current: number, delta: number, allowDecimal: boolean): number 
     return allowDecimal ? addPrecisely(current, delta) : current + delta
 }
 
+/** What the user types, and the value that it gave. The input shows it until the blur ("1.", "0.50", "1.234,5"). */
+interface TypedText {
+    raw: string
+    value: number | string
+}
+
+/** Another value came from outside, such as a reset, and the typed text does not belong to it. */
+const shownText = (typed: TypedText | null, value: unknown): string =>
+    typed !== null && typed.value === value ? typed.raw : String(value ?? '')
+
 function FieldNumberInput<T extends FieldValues>(
     props: NumberInputCommonProps & NumberInputFieldProps<T>
 ) {
@@ -151,14 +164,12 @@ function FieldNumberInput<T extends FieldValues>(
         fieldState: { error },
     } = useController({ name, control })
 
-    // What the user is typing, kept while it is not yet the canonical text of a number ("1.", "0.50").
-    const [typed, setTyped] = useState<string | null>(null)
+    const [typed, setTyped] = useState<TypedText | null>(null)
 
     const handleTextChange = (raw: string) => {
-        const parsed = parseNumberText(raw, { allowDecimal, min, max }, decimalSign())
-        if (!parsed) return
-        if (allowDecimal) setTyped(parsed.text)
-        field.onChange(parsed.value ?? parsed.text)
+        const { text, value } = parseNumberText(raw, { allowDecimal }, numberSigns())
+        setTyped({ raw, value: value ?? text })
+        field.onChange(value ?? text)
     }
 
     const handleStep = (delta: number) => {
@@ -176,14 +187,11 @@ function FieldNumberInput<T extends FieldValues>(
         props.onBlur?.()
     }
 
-    const isTypedCurrent = typed !== null && isTextOfValue(typed, field.value)
-    const displayValue = isTypedCurrent
-        ? typed
-        : field.value === '' || field.value === '-'
-          ? field.value
-          : String(field.value ?? '')
-    const canDecrement = !disabled && (min === undefined || field.value > min)
-    const canIncrement = !disabled && (max === undefined || field.value < max)
+    const displayValue = shownText(typed, field.value)
+    // A step from a text that is no number would replace it with a number that nobody typed
+    const canStep = !disabled && (typeof field.value !== 'string' || field.value === '')
+    const canDecrement = canStep && (min === undefined || field.value > min)
+    const canIncrement = canStep && (max === undefined || field.value < max)
     const stepName = props.accessibilityLabel ?? props.label ?? name
     const inputTestID = props.testID ?? name
 
@@ -207,31 +215,39 @@ function FieldNumberInput<T extends FieldValues>(
 function TextNumberInput(props: NumberInputCommonProps & NumberInputTextProps) {
     const { value, onChangeText, min, max, disabled = false } = props
     const allowDecimal = props.allowDecimal ?? false
-    const current = Number(value)
-    const currentNumber = Number.isFinite(current) ? current : 0
+    const current = parseNumberText(value, { allowDecimal }, numberSigns()).value
+    const currentNumber = current ?? 0
+    const canStep = !disabled && (current !== null || value === '')
+
+    const [typed, setTyped] = useState<TypedText | null>(null)
 
     const handleTextChange = (raw: string) => {
-        const parsed = parseNumberText(raw, { allowDecimal, min, max }, decimalSign())
-        if (parsed) onChangeText(parsed.text)
+        const { text } = parseNumberText(raw, { allowDecimal }, numberSigns())
+        setTyped({ raw, value: text })
+        onChangeText(text)
     }
 
     const handleStep = (delta: number) => {
         const next = stepped(currentNumber, delta, allowDecimal)
         if (delta > 0 && max !== undefined && next > max) return
         if (delta < 0 && min !== undefined && next < min) return
+        setTyped(null)
         onChangeText(String(next))
     }
 
-    const handleBlur = () => props.onBlur?.()
-    const canDecrement = !disabled && (min === undefined || currentNumber > min)
-    const canIncrement = !disabled && (max === undefined || currentNumber < max)
+    const handleBlur = () => {
+        setTyped(null)
+        props.onBlur?.()
+    }
+    const canDecrement = canStep && (min === undefined || currentNumber > min)
+    const canIncrement = canStep && (max === undefined || currentNumber < max)
     const stepName = props.accessibilityLabel ?? props.label ?? 'value'
     const hasError = !!props.error
 
     return (
         <NumberInputView
             {...props}
-            displayValue={value}
+            displayValue={shownText(typed, value)}
             onTextChange={handleTextChange}
             onStep={handleStep}
             onInputBlur={handleBlur}
