@@ -1,7 +1,10 @@
 {
     "compilerOptions": {
         "moduleSuffixes": [".web", ".native", ""],
-        "paths": { "~/*": ["./*"], "@tanstack/db": ["./node_modules/@tanstack/db"] },
+        "paths": {
+            "~/*": ["./*"],
+            "@tinycld/core/*": ["./packages/core/*"]
+        },
         "allowImportingTsExtensions": true,
         "noEmit": true,
         "strict": true,

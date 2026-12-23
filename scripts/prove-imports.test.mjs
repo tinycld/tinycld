@@ -1,0 +1,270 @@
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, matchesGlob } from 'node:path'
+import { test } from 'node:test'
+import {
+    buildErrors,
+    parseArguments,
+    proveApp,
+    provenTexts,
+    routeSource,
+    testingProof,
+    textsOf,
+    tscErrors,
+    withTemporaryFiles,
+} from './prove-imports.mjs'
+
+const ROUTE = 'app/import-proof.tsx'
+
+function scratchApp(t) {
+    const dir = mkdtempSync(join(tmpdir(), 'tinycld-prove-test-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    mkdirSync(join(dir, 'app'))
+    return dir
+}
+
+test('the arguments are one file, and one mode', () => {
+    assert.deepEqual(parseArguments(['a.txt']), { file: 'a.txt', mode: 'all' })
+    assert.deepEqual(parseArguments(['--testing', 'a.txt']), { file: 'a.txt', mode: 'testing' })
+    assert.deepEqual(parseArguments(['a.txt', '--testing']), { file: 'a.txt', mode: 'testing' })
+    assert.deepEqual(parseArguments(['--web', 'a.txt']), { file: 'a.txt', mode: 'web' })
+    const wrong = [
+        [],
+        ['--testing'],
+        ['--web'],
+        ['a.txt', 'b.txt'],
+        ['--test', 'a.txt'],
+        ['--web', '--testing', 'a.txt'],
+        ['--help'],
+    ]
+    for (const args of wrong) assert.throws(() => parseArguments(args), /^Error: Usage/)
+})
+
+const CLIENT = '@tinycld/core/client/lib/a'
+const SHARED = '@tinycld/core/shared/lib/b'
+const SERVER = '@tinycld/core/server/fruit/c'
+
+/** Each command of a proof, with the texts of the file that it builds. */
+async function buildsOf(texts, mode) {
+    const files = new Map()
+    const builds = []
+    const isPlatform = arg => arg === 'ios' || arg === 'android'
+    const write = (file, source) => files.set(file, source)
+    const run = async (command, args) => {
+        const app = args.includes('--app') ? args[args.indexOf('--app') + 1] : '.'
+        const file = app === '.' ? ROUTE : join(app, 'packages/core/server/import-proof.ts')
+        const built = [...files.get(file).matchAll(/ from '([^']+)'/g)].map(([, text]) => text)
+        const name = [command.split('/').at(-1), args[0], ...args.filter(isPlatform)].join(' ')
+        builds.push([app === '.' ? name : `${name}, server code`, built])
+        return { ok: true }
+    }
+    const dirs = { outDir: 'out', serverApp: '/copy' }
+    assert.equal(await proveApp(texts, dirs, { write, run }, mode), true)
+    return builds
+}
+
+test('--web makes no native build', async () => {
+    const commandsOf = async mode => (await buildsOf([CLIENT, SHARED], mode)).map(([name]) => name)
+    const web = ['tsc --noEmit', 'ferrobase build', 'ferrobase build, server code']
+    assert.deepEqual(await commandsOf('web'), web)
+    assert.deepEqual(await commandsOf('all'), [
+        ...web,
+        'ferrobase build-native ios',
+        'ferrobase build-native android',
+    ])
+})
+
+test('each text is built on the side that imports it', async () => {
+    assert.deepEqual(await buildsOf([CLIENT, SERVER, SHARED], 'all'), [
+        ['tsc --noEmit', [CLIENT, SERVER, SHARED]],
+        ['ferrobase build', [CLIENT, SHARED]],
+        ['ferrobase build, server code', [SERVER, SHARED]],
+        ['ferrobase build-native ios', [CLIENT, SHARED]],
+        ['ferrobase build-native android', [CLIENT, SHARED]],
+    ])
+})
+
+test('an error in the server file names its text', async () => {
+    const reports = []
+    const build = async texts =>
+        texts.includes('bad')
+            ? [
+                  {
+                      file: 'packages/core/server/import-proof.ts',
+                      line: texts.indexOf('bad') + 1,
+                      message: 'bad is missing',
+                  },
+              ]
+            : []
+    assert.deepEqual(await provenTexts(['a', 'bad'], build, text => reports.push(text)), ['a'])
+    assert.deepEqual(reports, ['bad is missing'])
+})
+
+test('each line of the file is one text, one time, or a comment', () => {
+    assert.deepEqual(textsOf('# x\n@x/a\n\n  @x/b/c-d \n@x/a\n'), ['@x/a', '@x/b/c-d'])
+    assert.deepEqual(textsOf('@x/a  @x/old-a\n'), ['@x/a'])
+    assert.throws(() => textsOf('# x\n'), /no import text/)
+    assert.throws(() => textsOf("@x/a'\n@x/b"), /Not an import text: @x\/a'/)
+})
+
+test('an internal path is refused, because the route of the proof is in the shell', () => {
+    const texts = '@x/core/client/lib/a\n@x/core/client/internal/lib/b\n'
+    assert.throws(() => textsOf(texts), /Internal, .*: @x\/core\/client\/internal\/lib\/b$/)
+})
+
+test('the line of an import in the route is the number of its text', () => {
+    const lines = routeSource(['@x/a', '@x/b']).split('\n')
+    assert.equal(lines[0], "import * as m0 from '@x/a'")
+    assert.equal(lines[1], "import * as m1 from '@x/b'")
+    assert.match(lines[3], /\[m0, m1\]/)
+})
+
+test('a config loads in its own tool, and each other text of the area testing in a spec', () => {
+    const commandOf = text => testingProof(text, 0).command.join(' ')
+    assert.equal(
+        commandOf('@x/vitest-config'),
+        'vitest list --config import-proof-0.vitest.config.ts'
+    )
+    assert.equal(
+        commandOf('@x/playwright-config'),
+        'playwright test --list --config import-proof-0.playwright.config.ts'
+    )
+    assert.equal(commandOf('@x/helpers'), 'playwright test --list tests/e2e/import-proof-0.spec.ts')
+})
+
+test('the errors of tsc have a file and a line', () => {
+    const output = `${ROUTE}(2,21): error TS2307: Cannot find module\n  more text\n`
+    assert.deepEqual(tscErrors(output), [
+        { file: ROUTE, line: 2, message: `${ROUTE}(2,21): error TS2307: Cannot find module` },
+    ])
+})
+
+test('a failed build gives each error of its JSON, or its text when there is no JSON', () => {
+    const first = { code: 'x', message: 'no file', file: ROUTE, line: 3 }
+    const second = { code: 'x', message: 'no name' }
+    const stdout = JSON.stringify({ error: first, errors: [first, second] })
+    assert.deepEqual(buildErrors({ stdout, stderr: '', end: 'exit code 1' }), [
+        { file: ROUTE, line: 3, message: `${ROUTE}:3: no file` },
+        { file: undefined, line: undefined, message: 'no name' },
+    ])
+    const only = JSON.stringify({ error: second })
+    assert.equal(buildErrors({ stdout: only, stderr: '', end: '' })[0].message, 'no name')
+    const crash = buildErrors({ stdout: '', stderr: 'panic', end: 'stopped by signal SIGABRT' })
+    assert.deepEqual(crash, [{ message: 'panic\nstopped by signal SIGABRT' }])
+})
+
+test('a text that an error names is not proven, and the build runs again without it', async () => {
+    const reports = []
+    const build = async texts => {
+        const index = texts.indexOf('bad')
+        return index === -1 ? [] : [{ file: ROUTE, line: index + 1, message: 'bad is missing' }]
+    }
+    const proven = await provenTexts(['a', 'bad', 'c'], build, text => reports.push(text))
+    assert.deepEqual(proven, ['a', 'c'])
+    assert.deepEqual(reports, ['bad is missing'])
+})
+
+test('an error inside a file is of the texts that reach it', async () => {
+    const reports = []
+    const build = async texts =>
+        texts.some(text => text.startsWith('bad'))
+            ? [{ file: 'deep.ts', line: 1, message: 'e' }]
+            : []
+    const texts = ['a', 'bad1', 'c', 'd', 'bad2']
+    const proven = await provenTexts(texts, build, text => reports.push(text))
+    assert.deepEqual(proven, ['a', 'c', 'd'])
+    assert.deepEqual(reports, ['bad1: e', 'bad2: e'])
+})
+
+test('the temporary files go away after a success and after a failure', async t => {
+    const dir = scratchApp(t)
+    const seen = await withTemporaryFiles(dir, async ({ write }) => {
+        write(ROUTE, 'text')
+        return readFileSync(join(dir, ROUTE), 'utf8')
+    })
+    assert.equal(seen, 'text')
+    assert.equal(existsSync(join(dir, ROUTE)), false)
+
+    const failure = withTemporaryFiles(dir, async ({ write }) => {
+        write(ROUTE, 'text')
+        throw new Error('no build')
+    })
+    await assert.rejects(failure, /no build/)
+    assert.deepEqual(readdirSync(join(dir, 'app')), [])
+})
+
+test('the files that a killed run left go away at the start', async t => {
+    const dir = scratchApp(t)
+    mkdirSync(join(dir, 'tests/e2e'), { recursive: true })
+    const old = [
+        ROUTE,
+        'import-proof-0.vitest.config.ts',
+        'import-proof-12.playwright.config.ts',
+        'tests/e2e/import-proof-3.spec.ts',
+    ]
+    const others = [
+        'app/index.tsx',
+        'tests/e2e/help.spec.ts',
+        'vitest.config.ts',
+        'import-proof-notes.md',
+        'tests/e2e/import-proof-helper.ts',
+    ]
+    for (const file of [...old, ...others]) writeFileSync(join(dir, file), 'text')
+    await withTemporaryFiles(dir, async () => {
+        for (const file of old) assert.equal(existsSync(join(dir, file)), false, file)
+        for (const file of others) assert.equal(existsSync(join(dir, file)), true, file)
+    })
+})
+
+test('git and Biome ignore each temporary file', () => {
+    const texts = ['@x/vitest-config', '@x/playwright-config', '@x/helpers']
+    const files = [ROUTE, ...texts.map(text => testingProof(text, 0).file)]
+    const others = ['import-proof-notes.md', 'scripts/import-proof-0.mjs']
+    const args = ['check-ignore', ...files, ...others]
+    const ignored = spawnSync('git', args, { encoding: 'utf8' }).stdout
+    assert.deepEqual(ignored.trim().split('\n'), files)
+    const { includes } = JSON.parse(readFileSync('biome.json', 'utf8')).files
+    const excluded = includes.filter(entry => entry.startsWith('!')).map(entry => entry.slice(1))
+    const isExcluded = file => excluded.some(pattern => matchesGlob(file, pattern))
+    assert.deepEqual([...files, ...others].filter(isExcluded), files)
+})
+
+test('a signal ends the command that runs and removes the temporary files', async t => {
+    const dir = scratchApp(t)
+    const script = `
+        import { withTemporaryFiles } from ${JSON.stringify(import.meta.resolve('./prove-imports.mjs'))}
+        try {
+            await withTemporaryFiles(${JSON.stringify(dir)}, async ({ write, run }) => {
+                write(${JSON.stringify(ROUTE)}, 'text')
+                const command = run(process.execPath, ['-e', 'setInterval(() => {}, 1000)'])
+                console.log('runs')
+                await command
+            })
+        } catch (error) {
+            console.log(error.message)
+        }
+    `
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script])
+    let output = ''
+    child.stdout.setEncoding('utf8').on('data', text => {
+        output += text
+        if (text.includes('runs')) {
+            assert.equal(existsSync(join(dir, ROUTE)), true)
+            child.kill('SIGTERM')
+        }
+    })
+    const status = await new Promise(done => child.on('close', done))
+    assert.equal(status, 0)
+    assert.match(output, /stopped by SIGTERM/)
+    assert.equal(existsSync(join(dir, ROUTE)), false)
+})

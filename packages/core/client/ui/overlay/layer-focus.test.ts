@@ -1,0 +1,210 @@
+// @vitest-environment happy-dom
+import { cleanup, renderHook } from '@testing-library/react'
+import { log } from '@tinycld/core/client/lib/logger'
+import { useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
+import { Platform } from 'react-native'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+type Options = Parameters<typeof useLayerFocus>[0]
+
+const originalOS = Platform.OS
+const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+const byId = (id: string) => document.getElementById(id) as HTMLElement
+
+beforeEach(() => {
+    document.body.innerHTML = '<button id="opener">Opener</button><input id="elsewhere" />'
+    byId('opener').focus()
+})
+
+afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+    Platform.OS = originalOS
+    document.body.innerHTML = ''
+})
+
+/** The node of a layer with one button, as the host of a layer puts it on the page. */
+function mountSurface(style = ''): HTMLElement {
+    const surface = document.createElement('div')
+    surface.setAttribute('style', style)
+    surface.innerHTML = '<button id="row">Row</button>'
+    document.body.append(surface)
+    return surface
+}
+
+/** A layer on the page. `close` takes the surface away before the effects run, as React does. */
+function openLayer(options: Partial<Options> = {}, style = '') {
+    const container = mountSurface(style)
+    const open: Options = { isActive: true, container, ...options }
+    const { rerender, unmount } = renderHook((props: Options) => useLayerFocus(props), {
+        initialProps: open,
+    })
+    const close = (changed: Partial<Options> = {}) => {
+        container.remove()
+        rerender({ ...open, ...changed, isActive: false })
+    }
+    const change = (changed: Partial<Options>) => rerender({ ...open, ...changed })
+    return { container, close, change, unmount }
+}
+
+describe('the focus on open', () => {
+    it('moves at once into a surface that shows', () => {
+        openLayer()
+        expect(document.activeElement).toBe(byId('row'))
+    })
+
+    // Reanimated keeps a surface hidden until its enter animation starts, and the browser gives a hidden element no focus
+    it('waits for the enter animation of a hidden surface', () => {
+        const { container } = openLayer({}, 'visibility: hidden')
+        expect(document.activeElement).toBe(byId('opener'))
+
+        container.dispatchEvent(new Event('animationstart'))
+        expect(document.activeElement).toBe(byId('row'))
+    })
+
+    it('does not take the animation of a child for its own', () => {
+        const { container } = openLayer({}, 'visibility: hidden')
+        byId('row').dispatchEvent(new Event('animationstart', { bubbles: true }))
+        expect(document.activeElement).toBe(byId('opener'))
+
+        container.dispatchEvent(new Event('animationstart'))
+        expect(document.activeElement).toBe(byId('row'))
+    })
+
+    it('moves only one time, so a later animation takes no focus', () => {
+        const { container } = openLayer({}, 'visibility: hidden')
+        container.dispatchEvent(new Event('animationstart'))
+        byId('elsewhere').focus()
+        container.dispatchEvent(new Event('animationstart'))
+        expect(document.activeElement).toBe(byId('elsewhere'))
+    })
+
+    it('does not move when the layer closes before the animation starts', () => {
+        const { container, unmount } = openLayer({}, 'visibility: hidden')
+        unmount()
+        container.dispatchEvent(new Event('animationstart'))
+        expect(document.activeElement).toBe(byId('opener'))
+    })
+})
+
+describe('the focus on close', () => {
+    it('goes back to the opener one frame later', async () => {
+        const { close } = openLayer()
+        close()
+        await nextFrame()
+        expect(document.activeElement).toBe(byId('opener'))
+    })
+
+    // A modal layer holds the rest of the page inert, and the attribute goes in a commit after the close
+    it('goes back after the page is no longer inert', async () => {
+        const { close } = openLayer()
+        byId('opener').setAttribute('inert', '')
+        const focus = vi.spyOn(byId('opener'), 'focus')
+        close()
+        expect(focus).not.toHaveBeenCalled()
+        byId('opener').removeAttribute('inert')
+        await nextFrame()
+        expect(document.activeElement).toBe(byId('opener'))
+    })
+
+    it('stays where the closing action put it', async () => {
+        const { close } = openLayer()
+        byId('elsewhere').focus()
+        close()
+        await nextFrame()
+        expect(document.activeElement).toBe(byId('elsewhere'))
+    })
+})
+
+describe('onRestoreFocus', () => {
+    const toElsewhere = () => vi.fn(() => byId('elsewhere').focus())
+
+    it('takes the place of the default one frame after the close', async () => {
+        const onRestoreFocus = toElsewhere()
+        const { close } = openLayer({ onRestoreFocus })
+        close()
+        expect(onRestoreFocus).not.toHaveBeenCalled()
+        await nextFrame()
+        expect(onRestoreFocus).toHaveBeenCalledTimes(1)
+        expect(document.activeElement).toBe(byId('elsewhere'))
+    })
+
+    it('runs when the opener is gone', async () => {
+        const onRestoreFocus = toElsewhere()
+        const { close } = openLayer({ onRestoreFocus })
+        byId('opener').remove()
+        close()
+        await nextFrame()
+        expect(document.activeElement).toBe(byId('elsewhere'))
+    })
+
+    it('does not run when the closing action moved the focus', async () => {
+        const onRestoreFocus = vi.fn()
+        const { close } = openLayer({ onRestoreFocus })
+        byId('elsewhere').focus()
+        close()
+        await nextFrame()
+        expect(onRestoreFocus).not.toHaveBeenCalled()
+    })
+
+    it('runs on native, which has no default', async () => {
+        Platform.OS = 'ios'
+        const onRestoreFocus = vi.fn()
+        const { close } = openLayer({ onRestoreFocus })
+        expect(onRestoreFocus).not.toHaveBeenCalled()
+        close()
+        await nextFrame()
+        expect(onRestoreFocus).toHaveBeenCalledTimes(1)
+    })
+
+    it('goes to the log when it throws', async () => {
+        const logError = vi.spyOn(log, 'error').mockImplementation(() => {})
+        const boom = new Error('boom')
+        const onRestoreFocus = () => {
+            throw boom
+        }
+        const { close } = openLayer({ onRestoreFocus })
+        close()
+        await nextFrame()
+        expect(logError).toHaveBeenCalledWith('core.overlay.focus', boom)
+    })
+})
+
+// A caller can change `trap`, and a portal can mount the surface again: the layer did not close then
+describe('a change of an option while the layer is open', () => {
+    it('gives no focus back', async () => {
+        const { change, close } = openLayer()
+        change({ trap: false })
+        await nextFrame()
+        expect(document.activeElement).toBe(byId('row'))
+
+        close({ trap: false })
+        await nextFrame()
+        expect(document.activeElement).toBe(byId('opener'))
+    })
+
+    it('does not call onRestoreFocus', async () => {
+        const onRestoreFocus = vi.fn()
+        const { change, close } = openLayer({ onRestoreFocus })
+        change({ trap: false })
+        await nextFrame()
+        expect(onRestoreFocus).not.toHaveBeenCalled()
+
+        close({ trap: false })
+        await nextFrame()
+        expect(onRestoreFocus).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not call onRestoreFocus on native', async () => {
+        Platform.OS = 'ios'
+        const onRestoreFocus = vi.fn()
+        const { change, close } = openLayer({ onRestoreFocus })
+        change({ restore: false })
+        await nextFrame()
+        expect(onRestoreFocus).not.toHaveBeenCalled()
+
+        close()
+        await nextFrame()
+        expect(onRestoreFocus).toHaveBeenCalledTimes(1)
+    })
+})

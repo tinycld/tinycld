@@ -22,14 +22,3 @@ test('signing in from a deep link lands on the attempted route', async ({ page }
     await expect(page).toHaveTitle(/Settings — Profile$/, { timeout: 20_000 })
     await expect(page).toHaveURL(/\/a\/settings\/profile(?:[/?]|$)/)
 })
-
-// The no-pending-route fallback. '/' is filtered out when the gate records it,
-// so signing in at the root must still take the landing redirect to the first
-// nav package — behavior unchanged by this feature.
-test('signing in at the root still lands on the default package', async ({ page }) => {
-    await login(page)
-
-    await expect(appShell(page)).toBeVisible()
-    // Landed somewhere real, not stranded on the bare root or app prefix.
-    await expect(page).not.toHaveURL(/\/a\/?$/)
-})

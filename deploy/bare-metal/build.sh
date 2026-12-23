@@ -36,7 +36,7 @@
 #   BAKED_DIR          where the pristine workspace is baked (default: /opt/tinycld-baked)
 #   STATE_DIR          runtime state root (pb_data/builds/...)    (default: /workspace)
 #   BUILD_DIR          scratch assembly dir            (default: /opt/tinycld-build)
-#   PNPM_VERSION       pnpm to activate via corepack             (default: 12.9.1)
+#   PNPM_VERSION       pnpm to activate via corepack             (default: 12.10.1)
 #   EXPO_PUBLIC_SENTRY_DSN   optional; inlined into the web bundle at export time
 #
 set -euo pipefail
@@ -48,7 +48,7 @@ RUN_USER="${RUN_USER:-tinycld}"
 BAKED_DIR="${BAKED_DIR:-/opt/tinycld-baked}"
 STATE_DIR="${STATE_DIR:-/workspace}"
 BUILD_DIR="${BUILD_DIR:-/opt/tinycld-build}"
-PNPM_VERSION="${PNPM_VERSION:-12.9.1}"
+PNPM_VERSION="${PNPM_VERSION:-12.10.1}"
 EXPO_PUBLIC_SENTRY_DSN="${EXPO_PUBLIC_SENTRY_DSN:-}"
 
 log() { echo "[tinycld-build] $*"; }
@@ -85,8 +85,10 @@ echo "[build] bootstrap --assemble-only --with tinycld@${VERSION} ${WITH_ARGS}"
 npx -y @tinycld/bootstrap@latest --assemble-only --with tinycld@"${VERSION}" ${WITH_ARGS}
 
 echo "[build] activating pnpm@${PNPM_VERSION}"
-# Node 25 and later do not bundle corepack.
-command -v corepack >/dev/null 2>&1 || npm install -g corepack@latest
+# Node 25 and later do not bundle corepack, and one before 0.34.5 cannot start pnpm 12.
+printf '%s\n' 0.34.5 "$(corepack --version 2>/dev/null)" | sort -VC ||
+    npm install -g corepack@latest ||
+    { echo "[build] run install.sh as root to update corepack" >&2; exit 1; }
 corepack enable
 corepack prepare "pnpm@${PNPM_VERSION}" --activate
 

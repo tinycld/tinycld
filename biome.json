@@ -31,6 +31,10 @@
             "!tmp",
             "!packages/**/tmp",
             "!**/*.tmp.js",
+            "!app/import-proof.tsx",
+            "!import-proof-*.vitest.config.ts",
+            "!import-proof-*.playwright.config.ts",
+            "!tests/e2e/import-proof-*.spec.ts",
             "!playwright-report",
             "!packages/**/playwright-report",
             "!playwright/.cache",
@@ -49,9 +53,9 @@
             "!ideas",
             "!**/core/types/pbSchema.ts",
             "!**/core/types/pbZodSchema.ts",
-            "!**/core/lib/emoji/canonical-forms.ts",
-            "!packages/core/lib/emoji/__fixtures__",
-            "!**/core/ui/emoji-picker/emoji-data.ts",
+            "!**/lib/emoji/canonical-forms.ts",
+            "!lib/emoji/__fixtures__",
+            "!**/core/client/ui/emoji-picker/emoji-data.ts",
             "!third_party",
             "!third_party/**/*",
             "!cli",
@@ -104,17 +108,17 @@
                     "level": "error",
                     "options": {
                         "paths": {
-                            "expo-router": {
+                            "one": {
                                 "importNames": [
                                     "usePathname",
+                                    "useActiveParams",
                                     "useGlobalSearchParams",
                                     "useSearchParams",
                                     "useSegments",
                                     "useUnstableGlobalHref",
-                                    "useRootNavigationState",
-                                    "useCurrentRouteInfo"
+                                    "useRootNavigationState"
                                 ],
-                                "message": "Use useUrl from @tinycld/core/lib/use-url: expo-router's global params keep the params of a closed deep-linked route (expo/expo#32241). For the params of the route a component is mounted in, use useLocalSearchParams."
+                                "message": "Use useUrl from @tinycld/core/client/lib/use-url: the global params of One keep the params of a closed deep-linked route. For the params of the route a component is mounted in, use useParams."
                             }
                         }
                     }
@@ -123,7 +127,7 @@
                     "level": "error",
                     "options": {
                         "deniedGlobals": {
-                            "fetch": "Use serverFetch from @tinycld/core/lib/server-fetch instead of the fetch global, so a call to our server retries a read-only pause like every other request."
+                            "fetch": "Use useServerFetch from @tinycld/core/client/lib/data-context instead of the fetch global, so a call to our server never goes out as another user."
                         }
                     }
                 }
@@ -171,6 +175,10 @@
             "plugins": ["./biome-plugins/a11y-state-on-web.grit"]
         },
         {
+            "includes": ["**/*.ts", "**/*.tsx", "!**/*.native.ts", "!**/*.native.tsx"],
+            "plugins": ["./biome-plugins/animated-hook-dependencies.grit"]
+        },
+        {
             "includes": [
                 "**/*.ts",
                 "**/*.tsx",
@@ -204,12 +212,37 @@
                 "!packages/**/__tests__/**",
                 "!scripts/**",
                 "!packages/**/scripts/**",
-                "!**/core/lib/editor/rich/webview/**",
+                "!**/core/client/**/lib/editor/rich/webview/**",
                 "!webview-editor/**",
                 "!packages/**/webview-editor/**",
                 "!**/lib/polyfill-dom-shim.ts"
             ],
             "plugins": ["./biome-plugins/no-typeof-dom-global.grit"]
+        },
+        {
+            "includes": ["packages/core/shared/**"],
+            "linter": {
+                "rules": {
+                    "style": {
+                        "noRestrictedGlobals": {
+                            "level": "error",
+                            "options": {
+                                "deniedGlobals": {
+                                    "window": "The server also runs the code of shared/, and it has no browser.",
+                                    "document": "The server also runs the code of shared/, and it has no browser.",
+                                    "navigator": "The server also runs the code of shared/, and it has no browser.",
+                                    "location": "The server also runs the code of shared/, and it has no browser.",
+                                    "localStorage": "The server also runs the code of shared/, and it has no browser.",
+                                    "sessionStorage": "The server also runs the code of shared/, and it has no browser.",
+                                    "process": "The code of shared/ runs in the app and in the server, and neither is Node.",
+                                    "Buffer": "The code of shared/ runs in the app and in the server, and neither is Node.",
+                                    "fetch": "The code of shared/ is pure. A request is in client/ or in server/."
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         },
         {
             "includes": [
@@ -235,7 +268,10 @@
             }
         },
         {
-            "includes": ["**/core/lib/use-url.ts"],
+            "includes": [
+                "**/core/client/lib/use-url.ts",
+                "**/core/client/internal/components/connect/LateLink.tsx"
+            ],
             "linter": {
                 "rules": {
                     "style": {
@@ -246,9 +282,11 @@
         },
         {
             "includes": [
-                "**/core/lib/server-fetch.ts",
-                "**/core/lib/upload-file.ts",
-                "**/core/lib/upload-file.native.ts"
+                "**/core/client/lib/server-fetch.ts",
+                "**/core/client/lib/server-address.ts",
+                "**/core/client/internal/lib/progress-fetch.ts",
+                "**/core/client/internal/lib/progress-fetch.native.ts",
+                "**/core/client/internal/lib/public-config.ts"
             ],
             "linter": {
                 "rules": {
@@ -270,11 +308,10 @@
         },
         {
             "includes": [
-                "**/core/lib/sentry.ts",
-                "**/core/lib/logger.ts",
-                "**/core/lib/debug-trace.ts",
-                "**/core/lib/editor/webview-bundler/build.ts",
-                "**/core/components/AppErrorBoundary.tsx"
+                "**/core/client/lib/sentry.ts",
+                "**/core/client/lib/logger.ts",
+                "**/core/client/**/lib/debug-trace.ts",
+                "**/core/client/**/lib/editor/webview-bundler/build.ts"
             ],
             "linter": {
                 "rules": {
@@ -286,7 +323,7 @@
         },
         {
             "includes": [
-                "**/core/components/help/MarkdownRenderer.tsx",
+                "**/core/client/components/help/MarkdownRenderer.tsx",
                 "**/calc/components/CsvImportDialog.tsx",
                 "**/calc/components/grid/FilterColumnDialog.tsx",
                 "**/calc/components/pivot/FieldList.tsx",

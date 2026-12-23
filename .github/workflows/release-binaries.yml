@@ -67,7 +67,8 @@ jobs:
 
       - name: Install dependencies
         working-directory: ws
-        run: corepack enable && pnpm install --frozen-lockfile
+        # Node 26 does not bundle corepack
+        run: npm install -g corepack@latest && corepack enable && pnpm install --frozen-lockfile
 
       - name: Generate package wiring
         working-directory: ws/tinycld

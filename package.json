@@ -3,7 +3,7 @@
     "version": "0.13.6",
     "private": true,
     "type": "module",
-    "packageManager": "pnpm@12.9.1+sha512.06b055fff5cd20dc12781de173ced3310ce0951bf2ec620211a16045d5444d5c93a663210764ef29a653a610459ba0368f0e74f84d80c54723cf95aae7bc0d6d",
+    "packageManager": "pnpm@12.10.1+sha512.ba40a37eb1a370d60fea8c4cf1d364c13bcccef518e98ad2bcee954f539d38da37458e58261a3fa55e06523450ea0ffff9f497b135be41f2c15c1642bacace6c",
     "engines": {
         "node": ">=26"
     },
@@ -13,6 +13,9 @@
     },
     "ferrobase": {
         "nativeAppName": "TinyCld",
+        "seed": {
+            "clock": "today"
+        },
         "auth": {
             "roles": [
                 "owner",
@@ -25,7 +28,11 @@
                 "admin"
             ],
             "firstRole": "owner",
-            "apiTokenPrefix": "tc_pat"
+            "apiTokenPrefix": "tc_pat",
+            "app": {
+                "scheme": "tinycld",
+                "link": "tinycld://a/{page}?server={server}"
+            }
         }
     },
     "dependencies": {
@@ -33,7 +40,6 @@
         "@gluestack-ui/core": "5.0.15",
         "@gluestack-ui/utils": "5.0.6",
         "@hookform/resolvers": "5.9.1",
-        "@jridgewell/trace-mapping": "0.3.31",
         "@op-engineering/op-sqlite": "18.2.5",
         "@react-aria/checkbox": "3.17.1",
         "@react-aria/dialog": "3.6.1",
@@ -64,6 +70,7 @@
         "@tanstack/db": "1.0.0-rc.1.6",
         "@tanstack/react-db": "1.0.0-rc.1.6",
         "@tanstack/react-query": "5.104.1",
+        "@tinycld/core": "workspace:*",
         "@tiptap/core": "3.30.5",
         "@tiptap/extension-blockquote": "3.30.5",
         "@tiptap/extension-bubble-menu": "3.30.5",
@@ -140,7 +147,6 @@
         "react-native-worklets": "0.14.1",
         "react-pdf": "10.5.0",
         "react-stately": "3.51.0",
-        "stacktrace-parser": "0.1.11",
         "tailwind-merge": "3.7.0",
         "tailwind-variants": "0.1.20",
         "tinykeys": "3.1.0",

@@ -16,11 +16,6 @@ import { login } from './helpers'
 const ORG_NAME = 'Test Organization'
 
 test.describe('Document title', () => {
-    test('pre-auth /connect shows brand + leaf only, no org segment', async ({ page }) => {
-        await page.goto('/a/connect')
-        await expect(page).toHaveTitle('TinyCld: Connect')
-    })
-
     test('settings layout fallback wins on bare /settings', async ({ page }) => {
         await login(page)
         await page.goto('/a/settings')

@@ -3,7 +3,7 @@
 This document gives one outcome to each native module that TinyCld uses. The `v1` app has no Expo runtime.
 
 - **tinycld commit:** `d17441cf` (branch `v1`)
-- **Ferrobase commit:** `9d72e487` (`origin/main`). Each Ferrobase path and line number is at this commit.
+- **Ferrobase commit of this document:** `9d72e487`, the first pin. Each Ferrobase path and line number is at this commit. The pin of today is in `ferrobase-version.json`.
 - **One version:** 2.24.0, the version that Ferrobase pins (`example/package.json`).
 - **Feature repos (local checkouts, `main`):** mail `e6d0063`, drive `0410f6e`, calendar `92d4692`, contacts `84b73d8`, boards `b1ac4f8`, books `1def4cb2`, text `38ec152`, calc `4c0f5c1`, google-takeout-import `45d638a`
 
@@ -111,7 +111,7 @@ source1 | wc -l; source2 | wc -l; source3 | wc -l
 | `react-native-marked` | Markdown in help | 1: `core/components/help/MarkdownRenderer.tsx` | Bundles as JS | `match` | JS only. npm: no native directory, no podspec, no `codegenConfig`. Its peer `react-native-svg` stays. |
 | `react-native-pdf` | The PDF viewer on native | 1: `core/file-viewer/previews/PdfCanvasViewer.native.tsx` | None | `replace` | Keep `react-native-pdf`. npm: it uses PDFKit on iOS and AndroidPdfViewer on Android; the peers have no Expo. One has no PDF view for Android. Not verified in a Ferrobase bundle. |
 | `react-native-reanimated` | Animation | 11: core 8, boards 3 | `react-native-reanimated` ~4.8.1 | `match` | Ferrobase: `e2e-native/fixture/package.json`. An app with updates needs 4.8 or later (`README.md:932`). TinyCld pins 4.7.1, so the version goes up. |
-| `react-native-safe-area-context` | The safe area of the screen | 4: `core/lib/use-safe-area.ts`, `Providers.tsx`, `MinimalProviders.tsx`, `app/a/connect.tsx` | `useSafeAreaInsets` and `One.UI.SafeArea` | `match` | One: `src/index.ts:153`, `src/safe-area-context/`. One gives its own copy to an app that does not list the package (`src/utils/absorbedPackages.ts`). The Ferrobase build has no such alias: a search for `absorb` and `safe-area` in `crates/ferrobase-build/src` finds nothing. Import from `one`. |
+| `react-native-safe-area-context` | The safe area of the screen | 4: `core/lib/use-safe-area.ts`, `Providers.tsx`, `MinimalProviders.tsx`, `app/a/connect.tsx` | `useSafeAreaInsets` and `One.UI.SafeArea` | `match` | One: `src/index.ts:153`, `src/safe-area-context/`. One gives its own copy to an app that does not list the package (`src/utils/absorbedPackages.ts`). The Ferrobase build does the same since `9ac16922` (G42). Import from `one`. |
 | `react-native-screens` | An overlay above all windows; native navigation | 1: `core/lib/editor/overlay/anchored-overlay-controller.tsx` | `react-native-screens` ~4.30.0 | `match` | Ferrobase: `e2e-native/fixture/package.json` and the screen `app/native-views.tsx`. TinyCld pins 4.30.1. |
 | `react-native-svg` | Icons, charts, QR code | 7: core 4, boards 3 | None | `replace` | Keep `react-native-svg`. npm: the peers are `react` and `react-native`. Spike: 15.16.2 bundles (`Q2-one-node-modules-patches.md:50`), and its view config is checked (`Q1-view-config-codegen.md:62`). `lucide-react-native` also needs it. |
 | `react-native-web` | React Native components on web | 0 (the build uses it) | `react-native-web` ^0.21.2 | `match` | JS only. Ferrobase: `example/package.json`. It is a web package with no native code, and `v1` needs it on web. |
@@ -125,7 +125,7 @@ The name patterns of the sources do not find these two modules. A check of each 
 
 | Module | Used for | Files | Ferrobase or One match | Outcome | Evidence |
 |---|---|---|---|---|---|
-| `@react-native-async-storage/async-storage` | Saved servers, sign-in data, UI state | 9: `core/lib/store.ts`, `core/lib/auth-storage.ts` and 7 more in `core/` | `One.Storage` for settings and UI state; `secureStorage()` of `@ferrobase/client/auth/native` for the sign-in token | `match` | One: `src/platform/storage/index.native.ts:59` has `getItem`, `setItem`, `removeItem` and `getAllKeys` (synchronous). Ferrobase: `README.md:42`. `secureStorage()` needs the peer `react-native-keychain` 11.0.0 (`client/package.json`), **a new native dependency of the app**. `One.SecureStore` (`src/platform/secure-store/index.native.ts:77`) also keeps secrets, but the Ferrobase helper does not use it. |
+| `@react-native-async-storage/async-storage` | Saved servers, sign-in data, UI state | 9: `core/lib/store.ts`, `core/lib/auth-storage.ts` and 7 more in `core/` | `One.Storage` for settings and UI state; `secureStorage({ platform: Platform.OS })` of `@ferrobase/client/auth/native` for the sign-in token | `match` | One: `src/platform/storage/index.native.ts:59` has `getItem`, `setItem`, `removeItem` and `getAllKeys` (synchronous). Ferrobase: `README.md:42`. `secureStorage({ platform: Platform.OS })` needs the peer `react-native-keychain` 11.0.0 (`client/package.json`), **a new native dependency of the app**. `One.SecureStore` (`src/platform/secure-store/index.native.ts:77`) also keeps secrets, but the Ferrobase helper does not use it. |
 | `@react-native-community/netinfo` | The offline notice | 1: `core/lib/use-connectivity-detector.native.ts` | `One.Network` | `match` | One: `src/platform/network/index.native.ts:47` has `getState` and `addStateListener`. The state has `isConnected` and `isInternetReachable`. |
 
 ## Native config

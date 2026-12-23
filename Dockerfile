@@ -452,7 +452,7 @@ ENV NODE_OPTIONS="--max-old-space-size=4096"
 # `pnpm install` at the workspace root (step 7 of the install pipeline). npm
 # installed corepack above; `corepack enable` only creates a SHIM that lazily downloads
 # pnpm on first use AND prompts for confirmation — which fails non-interactively
-# inside the installer ("! Corepack is about to download …pnpm-12.9.1.tgz",
+# inside the installer ("! Corepack is about to download …pnpm-12.10.1.tgz",
 # exit 1). So we `corepack prepare … --activate` here to actually fetch + cache
 # the pinned pnpm into the image at build time.
 #
@@ -473,7 +473,7 @@ ENV NODE_OPTIONS="--max-old-space-size=4096"
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 ENV COREPACK_HOME=/opt/corepack
 RUN corepack enable \
-    && corepack prepare pnpm@12.9.1 --activate \
+    && corepack prepare pnpm@12.10.1 --activate \
     && pnpm --version \
     && chmod -R a+rX /opt/corepack
 

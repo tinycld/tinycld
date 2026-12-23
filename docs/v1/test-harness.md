@@ -2,7 +2,7 @@
 
 This document lists each part of the test harness of today and gives its replacement on `v1`.
 
-- **Ferrobase commit:** `9d72e487` (`origin/main`). `README.md:<line>` is the Ferrobase README at that commit. "Master spec" is `docs/specs/2026-11-30-ferrobase-design.md` at that commit.
+- **Ferrobase commit of this document:** `9d72e487`, the first pin. The pin of today is in `ferrobase-version.json`. `README.md:<line>` is the Ferrobase README at that commit. "Master spec" is `docs/specs/2026-11-30-ferrobase-design.md` at that commit.
 - **tinycld:** branch `v1` at `7691cfb9`.
 - **Feature repos (local checkouts, `main`):** mail `e6d0063`, drive `0410f6e`, calendar `92d4692`, contacts `84b73d8`, boards `b1ac4f8`, books `1def4cb2`, text `38ec152`, calc `4c0f5c1`, google-takeout-import `45d638a`.
 
@@ -24,8 +24,8 @@ This document lists each part of the test harness of today and gives its replace
 2. **Specs in one worker still share a database.** A spec that changes shared state gets a server of its own, or a reset to the snapshot (G27).
 3. **Fixtures come from seeds.** A row that the UI cannot make goes in the `seed.ts` of the package that owns it, for the environment `test` or for a named environment. This replaces the superuser writes.
 4. **Until G26 closes,** the base lane writes a small Playwright fixture on `startServer` of `@ferrobase/client/testing`. It stays in core, and G26 replaces it.
-5. **The helpers stay in `@tinycld/core/e2e-helpers`,** with the same names. So a ported spec keeps its imports of the helpers. One import changes in each spec: `test` and `expect` come from the harness (`@tinycld/core/e2e-helpers`; in core, `tests/e2e/harness/test.ts`), not from `@playwright/test`, because only a fixture can give the address of the server of a worker (Plan 1, Task 5). Playwright reads them through Node, not through the Ferrobase build, so G25 does not apply.
-6. **A spec moves time with `server.clock.advance(ms)`,** not with a sleep. The clock never goes back, so a spec that moves it uses a second server.
+5. **The helpers are in `@tinycld/core/e2e-helpers`,** with the same names. The recipe "e2e helper" in `CONVERSION.md` shows how to use them. So a ported spec keeps its imports of the helpers. One import changes in each spec: `test` and `expect` come from the harness (`@tinycld/core/e2e-helpers`; in core, `tests/e2e/harness/test.ts`), not from `@playwright/test`, because only a fixture can give the address of the server of a worker (Plan 1, Task 5). Playwright reads them through Node, not through the Ferrobase build, so G25 does not apply.
+6. **A spec moves time with `server.clock.advance(ms)`,** not with a sleep. The clock never goes back, so a spec that moves it uses a second server. It moves the jobs and the timers, and not the time of sessions, tokens and invites (G75).
 7. **A link in a mail has no port,** because the port of a server is not known before its start (`tests/e2e/harness/global-setup.ts`). A spec takes only the part after `#` from it.
 
 ## How the uses were counted
@@ -57,7 +57,7 @@ rg -oP "(?<!function )(?<![\w.])<name>\(" <dirs> --glob '*.spec.ts' --no-filenam
 | `openMembers` | `tests/e2e/helpers.ts` | 1 file, 2 calls | Keep. It drives the UI | - |
 | `sendInvite` | `tests/e2e/helpers.ts` | 0; helpers only | Keep. The form and the pattern of the link change with the v1 invite screen | - |
 | `acceptInvite` | `tests/e2e/helpers.ts` | 0; helpers only | Keep. The accept page moves to the v1 route. The call of `trackRealtimeClients` goes away | - |
-| `createInvitedUser` | `tests/e2e/helpers.ts` | 16 files, 20 calls | Keep for the specs of the invite flow. Another spec that needs its own user gets one from the control route `/_test/user`, as a browser session | G26 |
+| `createInvitedUser` | `tests/e2e/helpers.ts` | 16 files, 20 calls | Keep for the specs of the invite flow. Another spec that needs its own user gets one from the fixture `newMember`. The control route `/_test/user` gives only a token, and a browser needs a cookie | G26 |
 | `clearSession` | `tests/e2e/helpers.ts` | 5 files, 8 calls | `context.clearCookies()` and a clear of the browser storage. The refresh token is in an HttpOnly cookie (`README.md:44`), so a clear of the storage alone does not sign out | - |
 | `loginAs` | `tests/e2e/helpers.ts` | 20 files, 36 calls | Keep. It signs in through the UI with a password | - |
 | `navigateToPackage` | `tests/e2e/helpers.ts` | 280 files, 624 calls | Keep. The code that waits for Metro and for the redirect of `expo-router` is checked again on One | - |
@@ -99,14 +99,54 @@ rg -oP "(?<!function )(?<![\w.])<name>\(" <dirs> --glob '*.spec.ts' --no-filenam
 |---|---|---|---|---|
 | `authStorageKey`, `authKeyInitScript` | `tests/e2e/auth-key-helpers.ts` | Not counted | Remove. The web session is a cookie, not a storage key | - |
 | `readEmailLog`, `waitForEmailTo`, `extractFirstLink` | `tests/e2e/email-log-helpers.ts` | 9 files (4 in core, 5 in books) | The server captures each mail. The test server gives them to a spec | G27 |
-| `test` with `p` and `freshMember`, `shareMember` | `tests/e2e/member-fixtures.ts` | Not counted | A user from the control route `/_test/user`, as a browser session | G26 |
+| `test` with `p` and `freshMember`, `shareMember` | `tests/e2e/member-fixtures.ts` | Not counted | The fixture `newMember`, then `loginAs` | - |
 | Report and web form helpers | `tests/e2e/report-view-helpers.ts`, `web-forms-helpers.ts` | Not counted | Keep. They drive the UI | - |
 | The second deployment (`E2E_PORT_2`) | `playwright.config.ts` | 3 files | A second `startServer` in the spec that needs it | - |
 | Short time windows by env (`TINYCLD_EDIT_EVENT_WINDOW_MS`, `TINYCLD_VERSION_IDLE_MS`) | `playwright.config.ts` | Each run | `server.clock.advance(ms)` | - |
 | `webServer`, `e2e-serve.ts`, the seed before each run | `playwright.config.ts` | Each run | `ferrobase build` one time, then `test-server --prebuilt` for each worker | G26 |
 | `tinycld-pkg test:e2e <files>` over more than one member | `package-scripts/` | Each run | One Playwright config in the app. Its `testMatch` has `tests/e2e/` and `packages/*/tests/` | G26 |
 | `superuserClient` | `tests/e2e/reports-helpers.ts` | 3 files | Seeds for a write. For a read, assert on the UI, or read as a signed-in user | - |
-| `createSecondUser` (superuser writes) | `text/tests/helpers/seed-multi-user.ts` | 11 files | The second seeded user, or a user from `/_test/user` | G26 |
+| `createSecondUser` (superuser writes) | `text/tests/helpers/seed-multi-user.ts` | 11 files | The second seeded user (`signInAsCollaborator`), or `newMember` | - |
+
+## Where the helpers are now
+
+State after Task 19 of Plan 1. `legacy/tests/e2e/` has the old files. A lane that moves a helper or a spec changes these two sections in the same PR.
+
+| Old helper | State |
+|---|---|
+| `isPackageLinked`, `appShell`, `packageScreen`, `login`, `signInAsCollaborator`, `clearSession`, `loginAs`, `navigateToPackage`, `openSettingsItem`, `clickSidebarItem`, and the `TEST_…` accounts | In `@tinycld/core/e2e-helpers` |
+| `createInvitedUser` as a set-up, `createSecondUser`, `freshMember`, `shareMember` | Replaced by `newMember` |
+| `totp-helpers.ts` | Replaced by `totpCode` and `userWithTotp` |
+| `trackRealtimeClients`, `settleRealtimeReleases`, `realtime-release.ts` and its spec, `auth-key-helpers.ts` | Deleted |
+| `newInvitedUser`, `openMembers`, `sendInvite`, `createInvitedUser` for the invite flow, `openAccountSecurity` | Lane 1a |
+| `email-log-helpers.ts` | Lane 1a, after G27 |
+| `shownReport`, `inStatement`, `waitForTableFit`, `report-view-helpers.ts`, `reports-helpers.ts` | Lane 1c |
+| `web-forms-helpers.ts` | Lane 1b |
+| `e2e-setup-helpers.ts` of core (read it with `git show origin/main:core/e2e-setup-helpers.ts`), `package-terms-helpers.ts` | Lane 1g |
+| `first-frame-helpers.ts`, `slow-frames.ts` | The first of the lanes 1e, 1f and 1g that moves a spec with them |
+| `realtimeOutage` | With the live documents |
+| `shortcutStubInstalled`, `skipWithoutShortcutStub`, `skipWithoutFormsStub`, `skipWithoutReportsStub`, `LANDED_URL` | Not moved. No spec needs them |
+
+## Specs that are still in `legacy/`
+
+The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold only the cases that are left.
+
+| Lane | Specs | They wait for |
+|---|---|---|
+| Base, Task 21 | `keyboard-shortcuts`, `shortcut-button`, `leave-guard-replay` | The fixture packages, so G25 and G33 |
+| Base | `password-reset`: the mail goes out, and its link works | G27. `invite-links.spec.ts` covers the link itself, a bad token, and that the form gives the same answer for each address |
+| 1a org | `avatar`, `change-password`, `demo-lead`, `invite-flow`, `member-lifecycle`, `admin-sign-in-help`, `security-mfa`, `signup-flow` | The screens of the lane. A case that reads a mail: G27 |
+| 1a org | `password-reveal` (the form that changes the password), `login-return-to` (`/a/settings/profile`), `document-title` (the title of a settings screen), `admin-role-access` (what a member sees) | The settings screens |
+| 1b forms | `forms-builder`, `forms-table`, `web-forms`, `web-forms-phone-layout`, `web-forms-rules`, `web-forms-select`, `web-forms-widths` | The screens of the lane, and the fixture package of the forms |
+| 1c reports | Each `reports-…` spec, `sheet-swipe-refuse`, `sheet-in-drawer` | The screens of the lane, and the fixture package `salesstub`. The part of `sheet-in-drawer` with the drawer of a group needs the groups of 1a |
+| 1d automation | `rules`, `menu-pointer-focus`, `ai-classification-admin` | The screens of the lane |
+| 1e notify and editor | `notify-registry` | The registry (G5) |
+| 1f search and sharing | `search-palette` | The search, and its fixture packages |
+| 1g settings and help | `help`, `org-brand-color`, `package-terms-owner`, `package-terms-blocked`, `admin`, `document-title` (the name of the organization, the help hub), `admin-role-access` (the other cases) | The screens of the lane, and the fixture package `termsstub` |
+| 1g settings and help | `server-switcher`: "Desktop: Settings → Servers → Add server". The other cases are ported, and the file is gone from `legacy/`: read it with `git show 9840b0c6:legacy/tests/e2e/server-switcher.spec.ts` | The screen "Servers" in the settings |
+| 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
+
+No plan of a lane named `sheet-swipe-refuse` and `sheet-in-drawer` before. They are in 1c because both use the screens or the stub of the reports.
 
 ## Superuser writes
 
@@ -166,6 +206,13 @@ A linked fixture package is outside `packages/`, but it is inside the app, so it
 - The command removes only links that go to `tests/fixtures/packages/`. It never removes a clone.
 - The command refuses to start while a `dev` server runs on the same app directory. To do both at one time, use a second lane directory for the e2e run.
 - Only the specs of core need the fixtures. The e2e run of a feature makes no link.
+- An option of `scripts/e2e.mjs` makes the links before the one build. There is no second build.
+
+These cases wait for the fixture packages, because core has no package with a page:
+
+- A spec for each of `navigateToPackage`, `packageScreen`, `clickSidebarItem` and `openSettingsItem`.
+- A real settings screen of a package in `PackageSettingsScreen`.
+- "Back" from `/a/connect` to a private page that is not the landing target. In `public-page-back.spec.ts` the page before is `/a/settings`, which is also the landing target, so that spec looks at each address.
 
 ## CI jobs
 

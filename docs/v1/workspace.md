@@ -2,7 +2,7 @@
 
 This document decides how a developer, a lane and a CI job put core and a set of feature repos into one Ferrobase app on disk.
 
-- **Ferrobase commit:** `9d72e487` (`origin/main`). `README.md:<line>` below is the Ferrobase README at that commit.
+- **Ferrobase commit of the proof:** `9d72e487`, the first pin. `README.md:<line>` below is the Ferrobase README at that commit. The pin of today is in `ferrobase-version.json`.
 - **Binary of the proof:** a debug binary of version `0.0.1` that another lane built, so its commit can differ from `9d72e487`. The scripts of this repo now use the build of the pin (see "The version pin").
 - **Date of the proof:** 2026-12-21, macOS, pnpm 12.9.1. The first runs used Node 24.11.1. The lane sequence (row 8 of "Evidence") then ran again with Node 26.14.0.
 - **Node for a lane:** 26 or later. `@ferrobase/client` and the `package.json` of `tinycld` both have `"node": ">=26"`. `.node-version` and `.nvmrc` of `tinycld` have 26.14.0. The scripts stop on an older Node.
@@ -11,7 +11,7 @@ This document decides how a developer, a lane and a CI job put core and a set of
 
 1. **The app is the workspace.** The `tinycld` repo is the Ferrobase app and the pnpm workspace root. There is no generated root above it.
 2. **A feature repo is a git clone in `packages/<name>/` of the app.** Core is `packages/core/`, in the `tinycld` repo itself. The set of packages is the set of directories in `packages/`. No file lists the features.
-3. **Git ignores the feature clones.** `.gitignore` of the `tinycld` repo has `/packages/*` and `!/packages/core/`. Each clone keeps its own `.git`, branch and remote.
+3. **Git ignores the feature clones.** `.gitignore` of the `tinycld` repo has `/packages/*` and `!/packages/core/`. Each clone keeps its own `.git`, branch and remote. The class scan of the builds also skips what git ignores, so `.ignore` has `!/packages/*`: the scan reads that file, and git does not. Without it, the classes of a feature are absent on web and on native. The scan then also reads `tests/` and `help/` of each feature clone, which can add classes that no screen uses. Try `@source not "./packages/*/tests"` in `global.css` in the first lane with a clone. It is not tested.
 4. **One install.** `pnpm-workspace.yaml` of the app has `packages: ["packages/*"]` and `nodeLinker: hoisted`. A feature declares its own pure JS libraries in its `package.json`. Native modules and the shared stack are in the `package.json` of the app. `pnpm-lock.yaml` is local state and git ignores it, because it changes with the set of clones. The `tinycld` repo commits `pnpm-lock.core.yaml`, the lockfile of the install with no feature clone. Each install starts from a copy of it: core CI then runs `pnpm install --frozen-lockfile`, and a lane or the CI of a feature runs a normal install, which keeps the locked versions and adds those of the feature. A lane keeps a `pnpm-lock.yaml` that it has. Reason: with no lockfile, two runs of one commit can install different trees. This gave two copies of `@react-navigation/core` in the base lane.
 5. **The generated type files are not committed.** `server/ferrobase-env.d.ts` and `server/ferrobase-fields.ts` hold the fields of the peers. After a change of a core schema, the build refuses the old text. Each assembly and each CI job runs `ferrobase types --app .` after the install.
 6. **The Ferrobase version pin is one file: `ferrobase-version.json`, in the root of the `tinycld` repo.** It holds one full commit id. No feature repo has a pin. A feature gives only a range, in `peerVersions.ferrobase` of its manifest.
@@ -39,6 +39,14 @@ This document decides how a developer, a lane and a CI job put core and a set of
 ```
 
 ### Make a lane
+
+**pnpm and corepack.** `packageManager` in `package.json` names the version of pnpm, and corepack gets it. This needs corepack 0.34.5 or later. Node 24 can have an older one, and Node 26 has none. Install the current one:
+
+```sh
+npm install -g corepack@latest && corepack enable
+```
+
+An older one stops with `Cannot find module '…/corepack/v1/pnpm/12.10.1/bin/pnpm.cjs'`, and leaves a cache that also stops the new one. Then delete the directory `12.10.1` that the message names. (Date of the check: 2026-12-22, macOS, Node 26.14.0, each version with an empty cache: 0.34.0, 0.34.2, 0.34.3 and 0.34.4 failed; 0.34.5, 0.34.6, 0.34.7, 0.35.0, 0.36.0 and 0.37.0 worked.)
 
 Run these commands in the `tinycld` clone of a lane, or in another clone of `tinycld` on `v1`:
 
@@ -179,11 +187,15 @@ xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhos
 `ferrobase-version.json`:
 
 ```json
-{ "commit": "9d72e48711481fa3b2cba81066c5c309e1dacc07" }
+{ "commit": "27adc964a28e0fc9bdf57f19eafb205eba8521bf" }
 ```
 
 - A lane that needs a newer Ferrobase changes this file in a PR of the `tinycld` repo.
 - After a change of the pin, run `node scripts/get-ferrobase.mjs`, then `../ferrobase/ferrobase ota patch --app .`, then `pnpm install`. The second command writes the patch of One in `patches/`. After a new version of One, run the last two. `pnpm run check` fails when the installed One does not have the patch.
+- Ferrobase has no upgrade path for its data directory. After a change of the pin, a start can stop with the text `this data directory was made by an older Ferrobase`. Then delete `$L/data` and start again. The change from `9d72e487` to `4f345674` does this: the built-in schema got the name `ferrobase`. The changes from `4f345674` to `9ac16922` and from `9ac16922` to `27adc964` do not: the new binary opened the old directory of a test server.
+- After a change of the pin, look at `tests/e2e/harness/seed-anchor.ts`. It imports `src/connection.ts` of the client, which is not a public path, because Node has no public way to read a row. When `@ferrobase/client/testing` or the test server gives one, use it and remove the import. An error in `pnpm run check` or `pnpm run e2e` that names `connection` can come from this import.
+- After a change of the pin that brings React Native 0.89, check an underline on Android. Make a temporary route with an underlined text and a state that changes after the first render. The line must stay after the change. Then correct "Underlined text on Android" in `native-trial.md` and delete the route.
+- `ferrobase seed` needs the public URL. Set `FERROBASE_HTTP_PUBLIC_URL=http://127.0.0.1:<port>` for the command: it has no flag for it.
 - `scripts/get-ferrobase.mjs` reads the pin and fills `<lane>/ferrobase/` from a cache of the user, `~/.cache/tinycld-ferrobase/<commit>/`. When the cache does not have the commit, the script fills the cache first. CI uses the same script.
 - `check`, `e2e` and `native-debug.mjs` stop when `<lane>/ferrobase/` does not hold the build of the pin, for example after a pull that changed the pin.
 - `FERROBASE_REPO` gives the script another source to clone, for example a local clone of the Ferrobase repository: `FERROBASE_REPO=<path> node scripts/get-ferrobase.mjs`. It saves the download. The source must have the commit of the pin.
@@ -237,6 +249,17 @@ done
 
 A feature with a required peer finds that peer in the same way. The workflow must also start on `v1`: the `mail` workflow of today starts only for `main`. `feature-ci.yml` in this directory is the workflow that a feature repo copies. It was not run.
 
+### The isolation check in the CI of core
+
+A clone of core alone has no feature name to search for. So the job `isolation` of `ci.yml` runs `node scripts/clone-features.mjs`, then `node scripts/core-isolation.mjs`.
+
+- The script asks GitHub for each public repo of the organization that has a `manifest.ts` on `v1`, and clones it. No file lists the features.
+- The job sees only public feature repos. A private one is not checked.
+- A feature with a `schema.ts` stays as it is, and the check searches for its name and its collections. If its manifest is still the old one, Ferrobase refuses it and the job fails.
+- For a feature with no `schema.ts`, the script keeps only the name, because Ferrobase refuses the old manifest. It writes a manifest with the version `1.0.0`, so that a ported feature can have it as a peer with the range `^1.0.0`. The check then searches only for the name.
+- The script fails when GitHub refuses a read, and when it finds no feature.
+- Do not run the script in a lane. It stops when the directory of a feature is already there.
+
 ### The role of `@tinycld/bootstrap`
 
 - **Until the switch:** no change. The CI of `main` runs `npx @tinycld/bootstrap@latest`, so a new major version for `v1` under `latest` would break production CI.
@@ -249,12 +272,12 @@ A feature with a required peer finds that peer in the same way. The workflow mus
 A package name matches `^[a-z][a-z0-9]{0,31}$` and must equal its directory name (`README.md:1155`).
 
 - `google-takeout-import` cannot be a package name. Decided by the owner (2026-12-21): the package name is `gtakeout`, cloned into `packages/gtakeout`. The repo name and the npm name do not change.
-- `core` is a reserved name until G1 closes, and `mail` until G2 closes.
+- `core` is a free name since `4f345674` (G1). `ferrobase` is reserved: it is the name of the built-in schema. `mail` waits for G2.
 - The stub packages of the tests lose their hyphens (`test-harness.md`).
 
 ## Shared client code of core
 
-The design keeps the import paths `@tinycld/core/ui/...`. The feature packages use 169 such paths (`core-import-map.md`). Ferrobase refuses them: a client file of a package can import its own files, npm modules and the schema of a required peer (`README.md:2084`).
+The design kept the import paths `@tinycld/core/ui/...`. The texts have a side now (`core-layout.md`), and the facts below stay. The feature packages use 169 such paths (`core-import-map.md`). Ferrobase refuses them: a client file of a package can import its own files, npm modules and the schema of a required peer (`README.md:2084`).
 
 A page of the package `notes` imported a file of a shared library. The library was in five places:
 
@@ -277,11 +300,59 @@ More facts from the same proof:
 - The shell can import client files of a package: `app/index.tsx` with `@tinycld/base/ui/label` gave exit 0.
 - The copy in `node_modules` can import the schema of the package `base`: exit 0.
 
-**Decision: G25 is a Ferrobase addition. Task 21 of Plan 1 and all package lanes need it.** A package publishes client modules, and a package that has it as a peer imports them by the npm name (`@tinycld/core/...`). The import of an optional peer has the marker `?optional`, and it is safe when that package is not present (decided by the owner, 2026-12-21). Then the UI of core stays in `packages/core/` and the import paths stay.
+**Decision: G25 is a Ferrobase addition. Task 21 of Plan 1 and all package lanes need it.** A package publishes client modules, and a package that has it as a peer imports them by the npm name (`@tinycld/core/...`). The import of an optional peer has the marker `?optional`, and it is safe when that package is not present (decided by the owner, 2026-12-21). Then the UI of core stays in `packages/core/`.
 
 **The copy is the fallback, not the plan.** `dev` watches nothing under `node_modules` (`README.md:2170`), so a change of a core component would not show in the running app. The lane that edits core has the largest cost.
 
 **Server code** has the same rule (`server_cross_package_import`, `README.md:4140`), but a file of the app outside `packages/` that does not import `ferrobase:server` can be shared. `core-go-triage.md` puts shared server code in an npm module of core. That works for server code. For client code it works only as a real copy.
+
+## Imports of core
+
+A file of the app or of core imports core by name, and the text names the side: `@tinycld/core/client/<path>`, `@tinycld/core/server/<path>` or `@tinycld/core/shared/<path>`. `core-layout.md` says what each folder holds and what a feature may import. The name finds `<path>.ts`, `<path>.tsx`, `<path>/index.ts` and `<path>/index.tsx`, and the `.web` or `.native` file of the platform.
+
+**Decision: `packages/core/package.json` has no `exports` map, and `tsconfig.json` has `"@tinycld/core/*": ["./packages/core/*"]` in `paths`.**
+
+- **A list of targets works and was refused** (decided by the owner, 2026-12-22). With `["./packages/core/client/*", "./packages/core/shared/*", …]`, the old texts without a side stay valid. A trial at `27adc964` worked in `tsc`, the web, iOS and Android builds, `dev` on web and on an iOS simulator, Playwright, and Vitest with `resolve.tsconfigPaths`. `dev` on Android was not tried. The reason of the refusal: a text must show which file it imports.
+- There is no `exports` map, because with one the resolver of Ferrobase takes the first target and does not check that the file exists. A target with an extension also hides the `.web` and `.native` files. The map comes with G25: see "Next pin raise" in `FERROBASE-GAPS.md`.
+- Without the `paths` entry, Playwright and a config file fail: the module search of Node adds no extension.
+
+The proof (2026-12-22, Ferrobase `4f345674`) used one probe file for each form: a `.ts` file, a `.tsx` file, a directory with `index.tsx`, a file with `.web` and `.native` versions, and a pair with no plain file. The probe is not in the repo.
+
+| Tool | Result |
+|---|---|
+| Web build, in Chromium | Each form works. The web file is used |
+| Native build, iOS and Android | Each form works. The bundle has the native files and not the web files |
+| `tsc --noEmit` | Each form works |
+| Vitest | Each form works. The web file is used, because of `resolve.extensions` in `vitest.config.ts` |
+| Playwright, in a spec | Each form works but the pair with no plain file, which was not tried. The plain file is used, not the web file |
+| A config file of Vitest or Playwright | An import by name works, with no extension in the text |
+| `ferrobase dev`, in Chromium and on an iOS simulator | Each form works. A change of the component with the relative import was a hot update on both, and it still read the same instance: the same id, and count 4. Android was not run |
+
+**One instance.** The probe module had a random id and a counter. Three importers read them: a route, a component of core that imports the module by name, and one that imports it by a relative path. All three got the same id, and the counts were 1, 2 and 3. So `preserveSymlinks` in `tsconfig.json` does not load a module of core two times.
+
+**A scratch copy of a lane.** Put it in a new directory with no `node_modules` in any directory above it, for example one from `mktemp -d`. Copy `node_modules` and `../ferrobase` with `cp -cR`, and do not link them. On 2026-12-22, a copy was below a directory with a link `node_modules` to the lane. `ferrobase dev --native ios` then had `@react-navigation/native` two times, and the app stopped with `Tried to register two views with the same name ReactNavigationCornerInsetView`. The same copy in a directory from `mktemp -d` had it one time. In the bundle of `dev`, a module from outside the app has a name such as `@m/403`: the bad copy had 1275 of them, the good one 46. `build-native` had one copy in both cases, so it does not show the error. `scripts/one-core.mjs` also looks for two copies of `@react-navigation`, but only in the web build.
+
+**Limit.** Vitest and Playwright run in Node, which cannot load `react-native` or `one`. A spec and an e2e helper import only files of core that do not reach these modules. For a unit test, `vitest.config.ts` puts React Native Web in place of `react-native`, and `tests/unit-setup.ts` has a stub of `one`. `client/lib/store` uses `localStorage` on web and in tests, and `One.Storage` only in the native file.
+
+### The list of import texts
+
+The lists in `packages/core/exports/` have the texts of the public modules of core, one file for each area. `base.txt` has the areas `ui`, `shell`, `lib` and `data`. Its texts are what the features import, and the modules that the documents tell them to use. `scripts/prove-imports.mjs` builds a temporary route with them, because the build of the app reads only what a route imports. The app refuses a text of `server/`, so those texts, and those of `shared/`, are built in the server code of core, in a temporary copy of the app. `pnpm run check` runs `tsc`, the web build and the server build, and the CI job `import-proof` also makes the iOS and the Android bundles.
+
+`scripts/import-texts-testing.txt` has the texts of the area `testing` (`e2e-helpers`, `playwright-config` and `vitest-config`) and `server/lib/load-env`, which a script of `contacts` uses. Only Node loads these files. `pnpm run check` loads each one in its tool, with `prove-imports.mjs --testing`.
+
+**The proof checks that each path loads. It does not check the names that a feature imports from it.** On 2026-12-22, a script outside the repo compared the names in the feature repos with the files here. These were missing: `SidebarSlot` (G32), `serverFetch` and `setResolvedAddress` (replaced, see `CONVERSION.md`), `useSafeAreaInsets` of `lib/use-safe-area` (use `useDeviceInsets` of the same file), `urlFromState` of `lib/use-url` (it is in `lib/url-from-state`), `ORG_INFO_QUERY_KEY` of `lib/use-org-info` (`books` uses it; lane 1g adds it), and helpers of e2e specs: `publishForm` and `visitAnonymously` (lane 1b), `downloadReport`, `cellOf` and `hubRow` (lane 1c), and others of the reports and the forms. The type check of a feature in `packages/` finds each one.
+
+A lane that moves an area adds the texts of that area: see "Add a file" in `core-layout.md`. To prove that each old text of the features has a new one, or a reason with a lane, set `REPOS` to the directory that holds the clones of the feature repos:
+
+```bash
+REPOS=<directory> SCRATCH=$(mktemp -d)
+for r in mail drive calendar contacts boards books text calc google-takeout-import; do
+    git -C "$REPOS/$r" grep -hoE "@tinycld/core/[A-Za-z0-9/_.-]+['\"]" origin/main -- '*.ts' '*.tsx'
+done | tr -d "'\"" | sort -u | sed "s/.*/import '&'/" > "$SCRATCH/texts.ts"
+node scripts/rewrite-core-imports.mjs "$SCRATCH"
+```
+
+The output has one line for each text with no new one: its lane and its note from `scripts/import-texts-missing/`, or "no file of core has this text", which is an error in the lists. On 2026-12-22, the 281 old texts gave 115 new ones and 166 reasons. A feature that is ported has its code on `v1`: use `origin/v1` for it.
 
 ## Evidence
 
@@ -318,7 +389,6 @@ So a local package outside the app directory is accepted. It needs no gap row. I
 
 - A real feature repo in this layout. The real `tinycld` repo with no feature works in it.
 - The native build with a feature clone, and the refused imports in a native build. The app with no feature runs on both platforms (`native-trial.md`).
-- Tailwind classes in the files of a feature clone that git ignores. The base lane must check that the CSS scan finds them.
 - Biome in a clone that the parent repo ignores.
 - `feature-ci.yml` in a feature repo. The CI of `tinycld`, `scripts/get-ferrobase.mjs` and the build of Ferrobase from source are proven: they passed on the pull request of the base lane (2026-12-22).
 - Rows 1 to 7 of "Evidence" on Node 26. They ran on Node 24.11.1, which is older than the `>=26` that the client and `tinycld` need. Only row 8 ran on both.

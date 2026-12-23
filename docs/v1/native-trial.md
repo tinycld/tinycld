@@ -2,7 +2,7 @@
 
 One native debug binary for each platform, with the libraries that `native-modules.md` keeps. A temporary screen used each library. The screen is not in the repo.
 
-- **Date:** 2026-12-21. **Ferrobase commit:** `9d72e487`. **One:** 2.24.0. **React Native:** 0.88.0.
+- **Date:** 2026-12-21. **Ferrobase commit:** `9d72e487`, the first pin, but for a cell that names another one. **One:** 2.24.0. **React Native:** 0.88.0.
 - **iOS:** simulator iPhone 17 Pro Max, iOS 26.5. **Android:** emulator with API 37, arm64, 16 KB pages.
 - **Bundle columns:** `ferrobase build` and `ferrobase build-native` with one import of the full library (`import * as`), one library at a time.
 - **Run columns:** the bundle of `ferrobase dev`. A row says so when a release bundle gave another result.
@@ -12,8 +12,10 @@ One native debug binary for each platform, with the libraries that `native-modul
 
 `node scripts/native-debug.mjs <ios|android>` built, installed and started the app on both platforms. The shell shows, and a change of its text shows with no new build.
 
-- **Not run:** the last step of the script for Android in its present form, `adb -s <device> shell am start`. The emulator had too little storage for `adb install`, so the script stopped there, and the APK was installed by hand. `--device` has unit tests only.
-- **Order of the commands:** stop `ferrobase dev` before a native build, and start it again after the build. The native build writes files into the app directory, and `ferrobase dev` shows an error screen that cannot be closed (G40).
+- 2026-12-22: the script ran to its end with `--device` on both platforms: build, install and start.
+- **The Android emulator reaches a server of this computer through `adb reverse tcp:<port> tcp:<port>`**, at `http://127.0.0.1:<port>`. The app refuses `http://10.0.2.2`, because it is not a loopback address.
+- **The debug binary asks for its bundle on port 8081.** For another port on Android, use the same port number on the device and on the computer: `ferrobase dev` answers 403 to a request with another port in `Host`, and the app shows `Unable to load script`.
+- **Order of the commands:** stop `ferrobase dev` before a native build, and start it again after the build. The native build writes files into the app directory, and `ferrobase dev` shows an error screen that cannot be closed (G40). An edit of another file in the app directory that the app does not use, such as a `.md` file, does the same. The native bundle stays broken until `ferrobase dev` starts again.
 - **The shell needs its own background and safe area.** The start route draws no background, so on Android the launch image stays visible behind the text. On both platforms, the status bar covers the text. The shell of core must draw both.
 - One shows a warning in development: `The ONE_SERVER_URL environment variable is not set`. One uses the address of the development server in its place.
 - Android 17 asks for access to nearby devices at the first start. The debug binary works without it on the emulator.
@@ -28,27 +30,200 @@ One native debug binary for each platform, with the libraries that `native-modul
 | `react-native-webview` 14.0.1 | works | works | works | works: shows HTML, and a message from the page arrives | works: the same |
 | `react-native-screens` 4.30.1 | works | works | works | works: `Screen` and `FullWindowOverlay` | works: `Screen`. `FullWindowOverlay` is for iOS only: Android shows a warning and a usual view |
 | `@react-navigation/native` 8.0.0-alpha.51 | works | works | works | works: `useIsFocused()` in a route reads the state of One, so that part is one copy. Nothing else was run | works: the same |
-| `Stack` of One (`@react-navigation/native-stack` and `elements`) | works | works | works | **fails:** `native component 'RNCSafeAreaProvider' is not registered` (G42). Works with the interim of "Safe area": header, push, second screen | **fails:** `Can't find ViewManager 'RNCSafeAreaProvider'` (G42). Works with the interim, the same |
-| `Tabs` of One (`@react-navigation/bottom-tabs`) | works | works | works | **fails:** the same error. Works with the interim: tab bar and change of tab | **fails:** the same error. Works with the interim, the same |
+| `Stack` of One (`@react-navigation/native-stack` and `elements`) | works | works | works | works since `9ac16922` (G42): header, push, second screen, back with a swipe | works since `9ac16922` (G42): header, push, second screen, back |
+| `Tabs` of One (`@react-navigation/bottom-tabs`) | works | works | works | failed at `9d72e487` by G42, which is merged. Not run since | the same |
 | `react-native-web` 0.21.4 | works | works | works | not run: for web only | not run: for web only |
 | `@shopify/flash-list` (fork) | works | works | works | works: rows and scroll | works: rows and scroll |
 | `@op-engineering/op-sqlite` 18.2.5 | works | works | works | works: SQLite 3.53.4 | works: SQLite 3.53.4 |
-| `react-native-keychain` 11.0.0 | works | works | works | works: write, read, delete | works: write, read, delete |
-| `@ferrobase/client/auth/native` | not run: for native only | works | works | not run: no sign-in yet | not run: no sign-in yet |
+| `react-native-keychain` 11.0.0 | works | works | works | works: write, read, delete. `getSecurityLevel` **ends the app**: do not call it on iOS | works: write, read, delete |
+| `@ferrobase/client/auth/native` | not run: for native only | works | works | works since `9ac16922` (G46), with `secureStorage({ platform: Platform.OS })` | works, the same |
+| `@tanstack/db`, `@tanstack/react-db` 1.0.0-rc.1.6 | works | works | works | works | works |
 | `react-native-nitro-image`, `react-native-nitro-web-image` 0.15.2 | fails: `Could not resolve 'react-native/Libraries/NativeComponent/NativeComponentRegistry'`. For native only: web uses `<img>` | works | works | works: see "Images" | works, but `loadImage` refuses an animated image: see "Images" |
 | `react-native-external-keyboard` 2.0.2 | works | works | works | not run: needs a hand. The view shows. No tool here sends a hardware key to the simulator | works: key down, key up and Ctrl |
 | `react-native-worklets` 0.14.1, `react-native-reanimated` 4.8.1 | works | works | works | works: a worklet of the app gives its value, a view turns, and `withTiming` moves a view to its end value | works: `withTiming` moves a view to its end value |
-| `react-native-gesture-handler` 3.5.0 | works | works | works | works with `runOnJS(true)`: see "Gestures". **fails** with a callback on the UI thread: `[Worklets] Tried to synchronously call a Remote Function` (G43) | the same. The release bundle gives the same error |
-| `react-native-drax` (fork) | works | works | works | **fails:** `[Reanimated] Passed handlers that are not worklets` (G43) | **fails:** the same |
+| `react-native-gesture-handler` 3.5.0 | works | works | works | works since `9ac16922` (G43): the callbacks run on the UI thread. See "Gestures" | works, the same |
+| `react-native-drax` (fork) | works since `27adc964` (G52): see "Drag and drop on the web" | works | works | works since `9ac16922` (G43): a drag sorts the rows of `SortableList` | works, the same |
 | `react-native-marked` 8.3.2 | works | works | works | **fails:** `property is not configurable` (G41) | **fails:** the same |
 | `FlatList` of `react-native` 0.88.0 | works | works | works | **fails:** `property is not configurable` (G41), also in a release bundle | **fails:** the same, also in a release bundle |
-| `react-native-safe-area-context`, not listed in `package.json` | works | works | works | **fails:** `native component 'RNCSafeAreaProvider' is not registered` (G42). The hook of `one` works | **fails:** `Can't find ViewManager 'RNCSafeAreaProvider'` (G42). The hook of `one` works |
-| `@gluestack-ui/core` 5.0.15, `@gluestack-ui/utils` 5.0.6 | **fails:** `Could not resolve './withStyleContext'` (G37) | works | works | works: button. Others: not run | works: button. Others: not run |
-| `@sentry/react-native` 8.34.0 | works | **fails** with the full library: `async generators are unsupported` (G39). Works with `init` and `addBreadcrumb` only | the same | **fails** in development: `async generators are unsupported`, and the app does not start. Works in a release bundle: native device data and a breadcrumb in the event | the same |
+| `react-native-safe-area-context`, not listed in `package.json` | works | works | works | works since `9ac16922` (G42), inside `Stack`: the build takes the copy of One. In your code, import from `one` | the same |
+| `@gluestack-ui/core` 5.0.15, `@gluestack-ui/utils` 5.0.6 | works since `4f345674` (G37): the button builds and shows. Others: not run | works | works | works: button. Others: not run | works: button. Others: not run |
+| `@sentry/react-native` 8.34.0 | works | works since `27adc964` (G39) | the same | works since `27adc964` (G39), in development and in a plain bundle: see "Error reports" | the same |
 | `react-native-blob-util` 0.25.1 | works | **fails:** ``fs.js:59:22: Expected `,` or `)` but found `:` `` (G38) | **fails:** the same | not run: no bundle | not run: no bundle |
 | `react-native-pdf` 7.0.5 | fails: `Flow is not supported`. For native only | **fails:** by `react-native-blob-util` (G38) | **fails:** the same | not run: no bundle | not run: no bundle |
 
 The run in a release bundle used the debug binary with the output of `build-native --plain-js` from a local file server.
+
+## Sign-in
+
+- **Date:** 2026-12-22. **Ferrobase commit:** `4f345674`.
+- **iOS:** simulator iPhone 17. **Android:** emulator with API 37, arm64, 16 KB pages.
+- A script pressed and typed in the debug binary. Two `ferrobase serve` processes on two ports were the servers.
+- **Bundle column:** "dev" is the bundle of `ferrobase dev`. "plain" is the bundle of `build-native --plain-js` from a local file server.
+
+| Step | Bundle | iOS | Android |
+|---|---|---|---|
+| Connect to a server | dev, plain | works | works |
+| Wrong password | dev | works: one message, the form stays | works: the same |
+| Sign in | dev, plain | works | works |
+| Stop and start: still signed in | dev, plain | works | works |
+| Sign out, stop and start: signed out | plain | works | works |
+| Two servers, a user on each, six changes, about 1 s apart on iOS and 2 s on Android: both stay signed in, also after a start | dev | works | works |
+| Remove a server, the current one or another, and add it again: the password is necessary | dev | works | works |
+| Remove the current server while another one is saved: the list of servers shows, and no server opens by itself. The other server is still signed in after a press on it | plain | works. The press on the other server: not run | works |
+| Start while the server does not answer: the user can change the server, and the app goes on when the server is back | iOS plain, Android dev | works | works |
+| Address of another kind of server, of a server with no answer, of one that sends on to another address, and `http` on another computer: refused, each with its own message | dev | works | works |
+| Link with `?from-server=`: changes nothing | plain | works | works |
+| Delete the app, install it again, choose the same server: the password is necessary | plain | works | not run |
+| Invite link, app stopped: opens the server of the link, sets the password, signs in | plain | works | works, also with no saved server |
+| Reset link, app running: sets the new password, and the sign-in with it works | plain | works | works |
+| Link to another server than the current one, or with no server saved: a card asks first. Before "Open", the log of that server has no request. "Cancel" changes nothing. "Open" goes on with the invite | plain | works | works |
+| Link in the first second after the start of the app | plain | can be lost, see below | can be lost, see below |
+| Link that starts a new activity while the process of the app still runs: the page of that link opens, also for the same link a second time | plain | - | works |
+| Link that names `http://192.168.1.5`: a message with the reason, and no form | plain | works | works |
+| Soft keyboard open on the sign-in form: the field and the button are visible | plain | not run | works |
+| Soft keyboard open on the invite form: the field and the button are visible | plain | works | works. With the notice about another signed-in user, the lower edge of the button is below the keyboard |
+
+- `response.url` is the final address after a redirect, on both platforms.
+- The server accepts the sign-in and the refresh of the app, which have no `Origin`. The answer has `refreshToken` in its body and sets no cookie.
+- **iOS keeps the Keychain items when the user deletes the app.** So the first run of an installation on iOS deletes the refresh tokens of an earlier one, before the app reads a token (`packages/core/client/internal/lib/token-storage.native.ts`).
+- **Links to the app:** `tinycld://a/accept-invite?server=<origin, URL-encoded>#token=<token>`, and the same for `reset-password` and `setup`. The app takes the token out of the link before One reads the link. The token was not in the log of the device, and not in the files of the app. With no `server`, the link opens on the current server.
+- **Each web page and each app can open such a link.** So a link to another server than the current one shows a card first. Before the user presses "Open", the app sends nothing to that server and saves nothing. A link that names a server that the app refuses opens no form.
+- **A link that comes before the root layout is loaded is lost (G49).** The app then shows its start page, and the user must open the link again. From the moment that the root layout is loaded, the app keeps each link. There are two causes:
+  - Before React Native has a context, the native code drops the link. `MainActivity` does not keep the new intent, and `SceneDelegate` does not keep the URL. The prebuild of One generates both files (`vxrn` 2.24.0, `src/exports/prebuildWithoutExpo.ts:3602` and `:204-235`), not Ferrobase.
+  - After that, on Android at 1 s, the `url` event reaches the JavaScript before code of the app listens. The native entry (`entry_module` in `crates/ferrobase-build/src/native/entry.rs` at `4f345674`) loads the root layout only at the first render.
+- The table shows how many of ten links opened, by the time after the start of the app. The debug binary loads its bundle from a server, so a release binary has other times: not run.
+
+  | Time | iOS | Android | Android before the repair |
+  |---|---|---|---|
+  | 0.3 s | 0 | 0 | 0 |
+  | 0.6 s | 0 | 0 | 0 |
+  | 1 s | 8 | 3 | 0 |
+  | 2 s | 10 | 10 | 6, with other work on the computer |
+
+- **Known limit on Android: an old link can take the place of a newer one.** Android can make the activity again with its first intent: when the system reclaims it, or when the font size, the display density or the language changes. A link L from that intent then replaces a later link M that is not finished, and the text that the user typed for M is lost. The JavaScript cannot tell this from a second tap on L. A new tap on M repairs it. The app sends nothing without the consent of the user. This comes from the code: not run on a device.
+- **The log names the page of each link that the app takes** (`core.link-token`), and not the token or the server. A lost link with no such line did not reach our listener.
+- **Another app can claim the scheme `tinycld`.** It then gets the link, with the one-time token and the name of the server. The system gives no protection against this: only an `https` link with a checked domain does.
+- **A mail link opens the app for each server since `27adc964` (G48).** The link in the mail goes to a page of the server, and "Open in the app" on that page is a `tinycld:` link. See "Links in a mail" in `CONVERSION.md`.
+- **The domain in `vite.config.ts` serves one server only.** An `https` link of a mail opens the app for `demo.tinycld.org`. For each other server it opens the browser. **Not run:** an `https` link on a device.
+- **The keyboard covered the button on both platforms.** `KeyboardAvoidingView` in `PreAuthScreen` repairs it. `automaticallyAdjustKeyboardInsets` of iOS moves only the field into view, not the button.
+- **The pages before the sign-in have `<Slot>` only,** so there is no back gesture on iOS. The list of servers has its own "Back" control. The pages of the signed-in app have a stack: see "The shell".
+- iOS asks to save the password after a sign-in.
+- The Android emulator has no secure hardware, so the log has one warning: `The key store of this device has no SECURE_HARDWARE level`. Before the first unlock after a start of the device, Android does not start the app. After it, the user is still signed in.
+- **Not run:** a real phone, a device with no network at all (the server was stopped), HTTPS.
+
+Three repairs were necessary, two for native and one for web:
+
+- **iOS ended the app at the first write of the refresh token.** `@ferrobase/client/auth/native` calls `getSecurityLevel` of `react-native-keychain`. The spec of the package names it for both platforms, but its iOS module does not have it. A patch of the package repaired it. Since `9ac16922` (G46), `secureStorage` takes the platform and does not make the call on iOS, so the patch is gone.
+- **Each live query failed on native**, with `The value provided for alias "user" is not a Collection`. The alias of `@tanstack/db` in `tsconfig.json` named the directory of the package, and native then takes its CommonJS file. `@tanstack/react-db` takes the ES module. Since `27adc964` (G47), the build gives one file for both. The app no longer has the alias, and a live query works on both platforms without it.
+- **`useThemeColor` gave no color on web.** `uniwind` reads a color from a hidden element, and that element was not in the document. `patches/uniwind@1.14.0.patch` puts it back into the document before each read. Native does not use this code.
+
+### Run at `9ac16922`
+
+- **Date:** 2026-12-22. **iOS:** simulator iPhone 17. **Android:** emulator with API 37, arm64.
+- New debug binaries, made by `scripts/native-debug.mjs` with the package `react-native-keychain` as it is published. The bundle was "plain". Two `ferrobase serve` processes of the new binary were the servers.
+
+| Point | iOS | Android |
+|---|---|---|
+| Sign in, stop and start: still signed in | works | works |
+| Sign out, stop and start: signed out | works | works |
+| The server gives `refreshToken` in the body and no cookie, and the app renews its session with it after a start | works | works |
+| Delete the app, install it again, choose the same server: the password is necessary | works | not run. After the data of the app was cleared, the password is necessary |
+| `tinycld://a/reset-password?server=<other origin>#token=x` shows the card, and the other server gets 0 requests before "Open" | works | works |
+| Soft keyboard open on the sign-in form: the field and the button are visible | not run | works |
+| `<Stack>` of One in a temporary route: header, push, back | works | works |
+| Pan gesture on the UI thread in a temporary route | works, see "Gestures" | works |
+
+- After "Open", the first request to the other server is `GET /api/core/public-config`.
+- **Not run on a device:** the recovery codes when the device cannot keep the sign-in. `tests/e2e/invite-links.spec.ts` runs it on web.
+
+### Run at `27adc964`
+
+- **Date:** 2026-12-22. **iOS:** simulator iPhone 17. **Android:** emulator with API 37, arm64. The debug binaries of the run before: their fingerprints did not change. The servers were `ferrobase serve`.
+- A script took each link from "Open in the app" on the page of the server, and gave it to the device. It did not tap the link in the browser of the device.
+
+| Point | iOS | Android |
+|---|---|---|
+| The invite link shows the card of the other server. After "Open", the new user is signed in | works | works |
+| The reset link of another server shows the card, and the new password is set | works, with a link of the current server and a signed-in user | works |
+| The setup link of a server with no owner opens the setup form. The form was not sent | works | works |
+| The setup link of a server that has an owner opens the start page | works | works |
+| The links `verify` and `email-change` show "The app cannot open this link" | works, with `verify` | works, with `email-change` |
+| A live query (the theme of the user) with no alias of `@tanstack/db`: it reads, writes and survives a start | works | works |
+
+- **In `ferrobase dev`, the setup line and each mail link give 404, and an admin can make no reset link and change no user (G74).** Until G74 merges, open `/a/setup#token=…`, `/a/accept-invite#token=…` or `/a/reset-password#token=…` with the token of the link, or use `ferrobase serve`.
+
+## Error reports
+
+- **Date:** 2026-12-22. **Ferrobase commit:** `27adc964`. The debug binaries with a plain bundle, because a development bundle sends nothing. A program on the computer took the reports in place of Sentry. Each error had an address with a token in its query and in its hash.
+
+| Point | iOS | Android |
+|---|---|---|
+| `log.error` with the address in the message and in `extra` | arrives, with `[Filtered]` in place of the token | the same |
+| A record from before the server answered | arrives after the server is back | the same |
+| A crash of the native code, after a request with the token and touches on labelled buttons | arrives after the next start. No address, no token, no label | the same |
+
+- `Sentry.nativeCrash()` does not end a debug binary on Android: React Native catches the exception and shows it. The crash of the table is the signal `SIGSEGV`.
+- **Breadcrumbs in the report of a native crash,** in the release binaries with an update of the later options in `lib/sentry.ts`. Before the crash: the app went to the background and came back, one request, and touches on labelled buttons. iOS: none. Android: one, a line of our own log (`core.token-storage`), which is scrubbed. No breadcrumb of the activity, the network or a touch.
+- The library has no option in JavaScript for the breadcrumbs of touches on Android. No crash run had one.
+- No session goes out. The first iOS crash with these options still sent the session that the version before had started.
+- **The library is in the native bundle now, so the iOS link set has the group `widgets`.** The analysis finds the text `"widget"` in the library. The fingerprint of a release binary changed from `d1008653872566717b6c` to `e732812d45b769d9451f`: an older release binary of iOS cannot run a new bundle.
+
+## A bad update
+
+- **Date:** 2026-12-22. **Ferrobase commit:** `27adc964`. Release binaries for the simulator and the emulator, with the bundle of `build-native`, and updates from `ferrobase ota publish`. A temporary page called `connectUpdates`, because the app does not do it yet.
+
+| Update | iOS | Android |
+|---|---|---|
+| A good one | runs after one reload | the same |
+| One whose root layout throws in its first render | the app goes back to the update before, and shows no error screen | the same |
+| One that throws in the frame after the first render | our error screen shows, and the report arrives. "Try again" opens the page when the cause is gone | the same |
+
+- **After the app goes back, it has no connection to the server.** The bad update is still the current one, so the server refuses the older build as stale (4005). The app shows the records as empty, with no message. It connects again only after `ferrobase ota rollback` or a new release, and the next request for an update. After 24 h the device tries the bad release again.
+- An error of a route with no `ErrorBoundary` export shows the view of One, and gives no report. Each route file must export it.
+- **`ota embed` needs a clean `node_modules`.** `one prebuild` changes files that the fingerprint reads, and `ota embed` then refuses the bundle. Run it before the prebuild, or after a new install. On iOS it reads the compiled pods, so there only the second way works.
+
+## The shell
+
+- **Date:** 2026-12-22. **Ferrobase commit:** `9ac16922`. **iOS:** simulator iPhone 17, iOS 26.5. **Android:** emulator with API 37. Debug binaries, with the bundle of `ferrobase dev`. A script pressed and typed.
+- A temporary package with a rail entry, two pages and one settings screen gave the shell something to show. A temporary page of the app had a sidebar, a stack, a menu and a sheet with an input. Neither is in the repo.
+
+| Step | iOS | Android |
+|---|---|---|
+| Sign in: the start page of the first package opens, with the tab bar | works | works |
+| More drawer: the settings, the servers, the sign-out | works | works |
+| Settings, a settings screen of a package, back with its control | works | works |
+| Back with the swipe (iOS) or the system back (Android) in the settings and in a stack beside a sidebar | works, after a repair | works |
+| Sidebar drawer: opens from a button, closes with a press beside it (iOS) or the system back (Android) | works | works, after a repair |
+| Sidebar drawer: opens with a swipe from the left edge | works | not possible: the system takes the swipe as "back" |
+| Theme light and dark, from the settings. A choice on one device shows on the other at once | works, after a repair | works, after a repair |
+| Menu with the keyboard open: hangs from the top edge, no row is covered | works | works |
+| Sheet with an input and the keyboard open: moves above the keyboard | works | works |
+| `tinycld://a/settings` with the app closed, three times | 3 of 3 | 2 of 3 showed the page after 12 s. The other one still showed the loading frame when the picture was taken |
+| The server stops: the notice names the server, also above an open sheet | not run | works |
+| Sign out: the form shows, in the theme of the device | works | works |
+
+Three repairs were necessary:
+
+- **The text of the status bar was dark on a dark page** when the user chose another theme than the device has. `ThemedStatusBar` sets it on Android, and the `statusBarStyle` of `PageStack` on iOS.
+- **On iOS, the swipe from the left edge opened the sidebar in place of going back.** The edge area of the drawer now takes no touch when the stack has a page behind the one on the screen (`use-has-page-behind.ts`).
+- **The system back of Android left the page below an open sidebar drawer.** The drawer is now a layer, so back and Escape close it.
+
+**Icons with `css-select` 7.** `pnpm-workspace.yaml` puts version 7.0.0 below `react-native-svg`. After that change, on 2026-12-22, the same debug binaries ran with a new bundle of `ferrobase dev`. The icons of the sign-in form, the More drawer, the settings and the page of the servers show on both platforms, and the picture on the page of the servers also. The screenshots are `ios-20` to `ios-25` and `android-20` to `android-25` in `native-trial-shots/task17/` of the lane, not in this repo.
+
+**Back from the page of the servers** (`/a/settings`, More, "Add server", `/a/connect`), on 2026-12-22:
+
+| Way back | iOS | Android |
+|---|---|---|
+| The "Back" control of the page | goes to the landing page, no error on the screen | goes to the landing page, no error on the screen |
+| The system back | the swipe from the left edge does nothing: the page stays | goes to the landing page, no error on the screen |
+
+"Goes to the landing page" in the table comes from the code and the web run. The screen of the device did not show it. The device did show the other results: no error, and a swipe that does nothing.
+
+- **The user does not return to the page before.** The state of a private page goes away when a public page opens, so `router.back()` starts at `/a`, and that page sends the user to the landing target. In this run the target was also `/a/settings`, so the screen did not show the difference. An e2e test showed the address `/a` for the same call on web, which now uses the history of the browser.
+- The swipe needs a stack, and the root of the app is a `Slot`. The swipe works inside the settings, which have a stack.
+- The root stack that corrects both waits for G33: see "Next pin raise" in `FERROBASE-GAPS.md`.
+
+**Not run:** a real phone, a release binary, a tablet or a phone in landscape, a change of the theme of the device while the app runs, the notice on iOS, and the return of the connection on a device: `ferrobase dev` loads the app again when it starts. The e2e specs test the last one on web.
 
 ## Crypto on a device
 
@@ -59,6 +234,19 @@ The run in a release bundle used the debug binary with the output of `build-nati
 - With the same `cacheKey` and another URL, both platforms show the cached image. On iOS the image also stays after a new start.
 - iOS: an animated GIF and WebP load with `loadImage` and with the image loader form.
 - Android: `loadImage` refuses both, with `Requested Image is not a Bitmap!`. The image loader form shows both, and they move. The image component must use the image loader form for them.
+
+## Drag and drop on the web
+
+- **Drag and drop works on the web since `27adc964` (G52).** The web build runs the worklets transform, as the native build does. An app with Reanimated must have `react-native-worklets` in `package.json`, or the build stops with `web_transform`.
+- **Date:** 2026-12-22. The screen: a `SortableList` with four rows and `SortableDragHandle`, below `GestureHandlerRootView` and `DraxProvider`, in Chromium at 1280 and at 390 px. The mouse took row one by its handle and moved it 135 px down.
+- The result is the same in `ferrobase dev` and in `ferrobase build`, at both widths. The copy of the row follows the pointer, and rows two and three move up. After the release, the order is two, three, one, four, and each row is at its place.
+- There is no e2e test, because no screen of the app has a `SortableList` now.
+
+## Underlined text on Android
+
+- With React Native 0.88.0, `underline` and `line-through` can go away when the screen renders again after its first render. The theme and the color of the line have no effect. Selectable text keeps its line.
+- **Cause:** a defect of React Native, which 0.89.0 corrects (commit `7b6e7909b1`, "Draw text decorations after a text update that did not change the view's frame"). There is no workaround in our code.
+- Until the pin has React Native 0.89, do not make an underline the only sign of a link.
 
 ## The web view that moves (G22)
 
@@ -76,34 +264,32 @@ G22 stays open. A possible interim: 50 ms after the move, call `requestFocus()` 
 
 ## Safe area
 
-`node_modules` has one copy of `react-native-safe-area-context`, and One has its own copy inside. They are two contexts. One removes the native code of the npm copy from the binary. `useSafeAreaInsets` of the npm package throws `No safe area value available`. In your code, import from `one`.
+`node_modules` has one copy of `react-native-safe-area-context`, and One has its own copy inside. One removes the native code of the npm copy from the binary. In your code, import from `one`.
 
-These packages import the npm copy: `@react-navigation/elements`, `@react-navigation/native-stack`, `@react-navigation/bottom-tabs`, `react-native-screens/reanimated` and the toast of `@gluestack-ui/core`. So `Stack` and `Tabs` of One fail (G42).
+These packages import the npm name: `@react-navigation/elements`, `@react-navigation/native-stack`, `@react-navigation/bottom-tabs`, `react-native-screens/reanimated` and the toast of `@gluestack-ui/core`. Since `9ac16922` (G42), the native build and the web build give them the copy of One.
 
-**Interim, proved with `Stack` and `Tabs` on iOS and Android in development bundles.** Put the insets of One in the context of the npm package, above the navigator:
-
-```tsx
-import { Stack, useSafeAreaInsets } from 'one'
-import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
-
-export default function Layout() {
-    const insets = useSafeAreaInsets()
-    return (
-        <SafeAreaInsetsContext.Provider value={insets}>
-            <Stack />
-        </SafeAreaInsetsContext.Provider>
-    )
-}
-```
-
-- `SafeAreaProviderCompat` of `@react-navigation/elements` finds the insets, so it draws a usual `View` and not the native provider. The interim uses only the JS of the npm package.
-- Do not add `react-native-safe-area-context` to `package.json`: One then links its native code, and the binary changes. That way was not tried.
-- The app does not use the interim now, because its shell has no `Stack` or `Tabs`. Remove it when G42 closes.
-- The web build accepts this layout. It was not run on web. The toast was not run.
+- **`<Stack>` of One needs no other code.** The interim that this section had, a second provider for the insets, is not necessary. The app never used it.
+- **Do not add `react-native-safe-area-context` to `dependencies` or `devDependencies`.** The build then takes the npm copy again, and One links its native code.
+- `useSafeAreaInsets` of `one` gives the insets below a `Stack`.
+- Not run: `Tabs`, the toast.
 
 ## Gestures
 
-A pan gesture with `runOnJS(true)` that sets a shared value from JS, as a sheet or a drawer needs. A script made the swipes. A frame callback counted the frames on the UI thread and the frames in which the view moved. This is a development bundle on a simulator and an emulator.
+**Since `9ac16922` (G43), the callbacks of a gesture run on the UI thread.** The date of this run is 2026-12-22. A pan gesture with no `runOnJS(true)` sets a shared value in `onUpdate`. Its `onEnd` reads `_WORKLET`, which was true on both platforms, and gives the numbers to JS with `runOnJS(fn)()`. A script made each swipe, of 1.5 s, in a plain bundle.
+
+| JS thread | iOS: moved in | Android: moved in | Longest stop, iOS / Android |
+|---|---|---|---|
+| free, first run | 90 of 90 frames | 43 of 87 frames | 0 / 2 frames |
+| free, second run | 67 of 89 frames | 87 of 88 frames | 1 / 1 frame |
+| busy: 60 ms of each 100 ms | 81 of 90 frames | 51 of 88 frames | 1 / 1 frame |
+
+- The saved output of each run is a screenshot of its numbers, `<platform>-trial-pan-run1.png`, `<platform>-trial-pan.png` (second run) and `<platform>-trial-pan-busy.png`. They are in `native-trial-shots/pin-9ac16922/` of the lane, not in this repo. There is no log of each frame.
+- A busy JS thread does not stop the view: the longest stop is 1 frame. With `runOnJS(true)` it was 3 frames for the same swipe.
+- No frame took more than 25 ms.
+- The view moved at almost each update of the gesture. So the frames with no movement come from the number of updates, and the swipe tool can be the cause.
+- Use this form for a new gesture. No person looked at the movement, and no real phone was used.
+
+**The earlier run, at `9d72e487`.** A pan gesture with `runOnJS(true)` that sets a shared value from JS, as a sheet or a drawer needs. A script made the swipes. A frame callback counted the frames on the UI thread and the frames in which the view moved. This is a development bundle on a simulator and an emulator.
 
 | JS thread | Swipe | iOS: moved in | Android: moved in | Longest stop, iOS / Android |
 |---|---|---|---|---|
@@ -115,3 +301,32 @@ A pan gesture with `runOnJS(true)` that sets a shared value from JS, as a sheet 
 - The view follows the finger to the end on both platforms, and no error shows. The UI thread kept 16.7 ms for each frame, but for one run on Android (busy, 0.6 s) with a frame of 50 ms.
 - On Android with a free JS thread, the gesture gave only 17 and 44 updates. An earlier swipe of 0.6 s gave 36 updates and moved the view in 34 of 36 frames. So the swipe tool can be a part of the difference.
 - It is not known if this is sufficient for a sheet or a drawer. No person looked at the movement, and no real phone was used.
+
+## Upload of a file
+
+The date of this run is 2026-12-22, at `9ac16922`, on the simulator and the emulator, in a plain bundle. A temporary screen took a file from `One.ImagePicker`, sent it with `uploadFile`, and showed it from `fileUrl`. The server had a limit of 300 MB. For the video and the cancel, the network was slowed to 8 MB/s.
+
+| | iOS | Android (heap of 192 MB) |
+|---|---|---|
+| A photo | stored, and shown from its URL | stored, and shown from its URL |
+| A video of 201 MB | stored in 25 s. The app stays alive. Its memory went from 340 MB to 987 MB | refused at once: `This file is too large for this device. The limit is 50 MB.` The app stays alive |
+| Cancel of a 50 MB upload | the connection closed after 10 MB | the connection closed after 32 MB |
+| Second run: three uploads of 50 MB started at once | stored after 6.3 s, 12.7 s and 18.9 s, so one after the other | stored after 6.4 s, 12.7 s and 19.0 s, so one after the other |
+| Second run: cancel of an upload that waits | ended at once | ended at once |
+| Second run: a file of exactly the limit | 200 MB stored in 25 s | 50 MB stored in 6.3 s |
+| Second run: a file 1 MB over the limit | refused after 29 ms: `This file is too large for this device. The limit is 200 MB.` | refused after 55 ms, with 50 MB in the text |
+
+- **The first form of the code ended the app on Android.** `File.bytes()` of One keeps two copies in the Java heap, and `fetch` makes one more. The video, a file of 80 MB, and a second upload of 50 MB each ended the app with an `OutOfMemoryError` on a thread of One or OkHttp. No `catch` in JS sees that error.
+- `uploadFile` now reads the file in parts of 1 MB, so only the copy of `fetch` is in the Java heap. Three uploads of 50 MB went out, two of them at the same time. Two of 80 MB at the same time still ended the app, and one of 80 MB alone was not measured. So Android refuses a file over 50 MB until G20.
+- In the first run iOS had no limit. It now refuses a file over 200 MB until G20: no larger file was measured. A real phone can end an app that uses almost 1 GB. That was not tested.
+- On native, `uploadFile` sends one file at a time, and the others wait. The queue is one for the app, because the memory is the one of the device. A change of the user ends the uploads of the old user, and frees their place.
+- On native, one upload that gets no answer would stop all others, and the network client of Android has no time limit of its own. So the app ends a try after 2 minutes and 32 s for each MB (29 minutes for 50 MB), and the next upload goes out. The user can cancel before that. The unit tests prove it with a false clock, and no device run has tested it.
+- On web the app ends an upload that made no progress for 2 minutes, also when the screen does not show the progress. After the last byte the server has 5 minutes and 1 s for each MB to store the file and to answer (28 hours for 100 GB). There is no limit on the full time. The rate of 1 MB in a second is an assumption, and nobody measured it. The file storage lane must measure how long the store of a large file takes, and also test a store that takes more than 5 minutes in each browser, because a browser can have its own limit for the answer.
+- The user then sees "The upload took too long and was stopped. Try again on a faster network."
+- During the upload, the user sees no progress, only the end (G20). The screen stays usable: the longest stop of the JS thread was 30 ms on iOS.
+- The picker of Android gives a name such as `23.jpg`, and not the name of the file.
+
+What is not tested yet:
+
+- **A file over about 200 MB, on each platform.** Production will permit uploads of many GB (`files.maxUploadMb` goes up to 102,400). On web the app has no size limit of its own: the browser sends the file from the disk, at most 4 at a time. The file storage lane must test a file of more than 4 GB on web: the progress, a cancel, a loss of the network near the end, and a renewal of the token during the upload. After G20 it must do the same on native.
+- **The progress on web has no automatic test in a browser.** The unit tests make the progress events by hand, because `happy-dom` has none. One run by hand in Chromium gave 26 steps in order for 50 MB. The lane 1b adds an e2e test, with its file field.

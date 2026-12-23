@@ -7,9 +7,9 @@ surface's content and the engine owns everything the content used to get wrong.
 
 | Surface | Import | Use it for |
 |---|---|---|
-| `Dialog` | `@tinycld/core/ui/dialog` | Forms, confirms, prompts, managers, pickers with a footer, lightboxes |
-| `Popover` | `@tinycld/core/ui/popover` | Anything anchored to a trigger or a point that is not a list of commands: a date grid, a color grid, a comment thread |
-| `Menu` | `@tinycld/core/ui/menu` | A list of commands: dropdowns, context menus, pickers whose rows are choices |
+| `Dialog` | `@tinycld/core/client/ui/dialog` | Forms, confirms, prompts, managers, pickers with a footer, lightboxes |
+| `Popover` | `@tinycld/core/client/ui/popover` | Anything anchored to a trigger or a point that is not a list of commands: a date grid, a color grid, a comment thread |
+| `Menu` | `@tinycld/core/client/ui/menu` | A list of commands: dropdowns, context menus, pickers whose rows are choices |
 
 There is no exported `Modal`, `ModalContent`, `Menu.Portal`, `Menu.Overlay` or
 `Menu.Content`. If a layout cannot be expressed with the surfaces below, the
@@ -27,7 +27,7 @@ ScrollView that clipped submenus, the overlay that stole their clicks, the
 slot at the wrong origin, the keyboard-opened menu with no measured trigger,
 the custom keyframe that froze dialog size on web.
 
-The engine (`core/ui/overlay/`, internal) owns:
+The engine (`core/client/ui/overlay/`, not for a package) owns:
 
 - **The layer host.** One RN `Modal` per layer on native (full-screen, status
   bar translucent, so `measureInWindow` and the layer share a coordinate
@@ -36,9 +36,10 @@ The engine (`core/ui/overlay/`, internal) owns:
 - **Contexts on native.** A Dialog, a Sheet and a phone Popover render in a host
   at the app root, so the declaring screen's React contexts do not reach them
   there. A package whose layer content reads its own context registers it once
-  with `carryIntoOverlays(MyContext)` from `@tinycld/core/ui/overlay/carried-contexts`;
+  with `carryIntoOverlays(MyContext)` from `@tinycld/core/client/ui/overlay/carried-contexts`;
   the portal reads the value where the layer is declared and provides it again
-  inside. Web portals keep every context and need nothing. An overlay `Drawer`
+  inside. A provider that sets more contexts from the same value gives its own
+  component as the second argument. Web portals keep every context and need nothing. An overlay `Drawer`
   (gluestack's own portal) carries the same registered contexts, on every
   platform.
 - **Dismissal.** Outside `pointerdown` in the capture phase, scoped to the
@@ -50,20 +51,24 @@ The engine (`core/ui/overlay/`, internal) owns:
   topmost.
 - **The keyboard.** A Dialog or Sheet pushes the `modal` shortcut scope, so
   the screen's own shortcuts (a list's j/k) are muted while it is up. A
-  Popover or Menu does NOT: a picker open on a board still yields to `j`,
+  Popover or Menu does NOT: a picker open over a list still yields to `j`,
   which moves the focus ring and closes it. A menu's own keys (arrows,
   Home/End, typeahead) are handled on its surface and stop there.
 - **Focus.** Trap inside a dialog, restore to the trigger on close, and the
-  initial focus of a surface that has an input, without the `requestAnimationFrame`
-  workaround `PromptDialog` used to need.
+  initial focus of a surface that has an input: give the input `autoFocus`, and
+  no timer. On the web, Reanimated hides a surface until its enter animation
+  starts, and the browser gives no focus to a hidden element, so the engine
+  waits for that start.
 - **Animation.** Only predefined Reanimated animations. A custom keyframe
   makes Reanimated pin the element's width and height on web after it runs,
-  which is why dialogs could not grow with their content.
+  which is why dialogs could not grow with their content. An animated style of
+  your own needs a dependency array for the unit tests
+  (`CONTRIBUTING.md`, the plugin table).
 
 ## Dialog
 
 ```tsx
-<Dialog isOpen={isOpen} onClose={close} title="Board settings" size="sm">
+<Dialog isOpen={isOpen} onClose={close} title="Project settings" size="sm">
     <Dialog.Body>…fields…</Dialog.Body>
     <Dialog.Footer>
         <Dialog.CancelButton onPress={close} />
@@ -117,7 +122,8 @@ The engine (`core/ui/overlay/`, internal) owns:
 
 - `trigger` is cloned with `onPress` and a ref; it must be a Pressable-like
   element. Controlled use: `isOpen`, `onOpenChange`, and `anchor` — a trigger
-  ref, or `{ x, y }` for a point (context menus, the calc grid).
+  ref, or `{ x, y }` for a point (a context menu, a cell of a
+  grid).
 - `placement`: `top|bottom|left|right` × `start|center|end`. The engine flips
   to the side with more room and caps height to what that side has; the
   content scrolls internally.
@@ -130,11 +136,10 @@ The engine (`core/ui/overlay/`, internal) owns:
 - `width` is **popover-only**. A sheet is as wide as the screen, and
   `Sheet.Body` stretches its content to fill it, so a body fills by default. A
   body that wants a fixed width in a popover and a fluid one in a sheet reads
-  `usePopoverContext().isSheet` and drops its own width — boards' `FilterPanel`
-  and the emoji grid are the two worked examples. Do not size sheet content
-  with `width`.
+  `usePopoverContext().isSheet` and drops its own width — the emoji grid is the
+  worked example. Do not size sheet content with `width`.
 
-Placement is a pure function, `placePopover()` in `core/ui/popover/place.ts`,
+Placement is a pure function, `placePopover()` in `core/client/ui/popover/place.ts`,
 with unit tests. Do not put positioning arithmetic anywhere else.
 
 ## Menu
@@ -173,7 +178,7 @@ the whole chain when chosen.
   surface is a row.
 - Controlled use and `anchor` work as on Popover. `ContextMenu` wraps a Menu
   in the right-click (web) and long-press (native) gestures; the menubar and
-  the calc grid menus are controlled Menus in the single-open registry.
+  the menus of a grid are controlled Menus in the single-open registry.
 - On the mobile breakpoint a Menu renders its items as a sheet hanging from
   the edge nearest its trigger, derived from the measured anchor exactly as a
   Popover's is. Pin `presentation="popover"` for a menu of two or three items
@@ -195,16 +200,16 @@ edge.
 
 ## Drawer (the right-edge panel)
 
-`Drawer` (`core/ui/drawer`) predates this engine and is not built on it — it is
+`Drawer` (`core/client/ui/drawer`) predates this engine and is not built on it — it is
 gluestack's modal creator with an `anchor` prop. It is listed here because it is
 the one edge a `Sheet` cannot cover: `Sheet` is `top | bottom` only, and every
-`Drawer` in the ecosystem is `anchor="right"` (help, comments, members, mail's
-mailbox, drive's detail panel, calc's pivot and conditional-format). If you need
-a right-edge panel, use `Drawer` — do not hand-roll a third one.
+`Drawer` in the ecosystem is `anchor="right"` (help, comments, members, the
+detail panel of a file). If you need a right-edge panel, use `Drawer` — do not
+hand-roll a third one.
 
 On native it can be swiped toward its own edge to dismiss, via
-`useSwipeToDismiss` (`core/ui/swipe-dismiss`), the same hook the boards card
-peek uses. The hook is anchor-aware, so a drawer on any edge gets the gesture
+`useSwipeToDismiss` (`core/client/ui/swipe-dismiss`), which a panel of a feature can
+use too. The hook is anchor-aware, so a drawer on any edge gets the gesture
 from the anchor it already declares. Its thresholds and spring match `Sheet`'s
 so every edge surface settles identically, and `should-dismiss.ts` holds the
 threshold as a pure function because the gesture's `onEnd` is a UI-thread
@@ -215,11 +220,11 @@ its own Escape handling and its own hard unmount on close.
 
 ## Testing
 
-- `place.test.ts` pins the placement function: flip, clamp, cap, alignment,
-  submenu offset.
-- `overlay-dismiss.test.ts` pins the dismissal predicate: inside the surface,
-  inside a nested surface, on the trigger, outside.
-- `menu.test.tsx` and `dialog.test.tsx` render real surfaces under the
-  react-native stub and drive them by keyboard and click.
-- Every package's e2e suite is the acceptance test; the migration plan
+- `packages/core/client/ui/popover/place-popover.test.ts` pins the placement
+  function: flip, clamp, cap, alignment, submenu offset.
+- `packages/core/client/ui/overlay/overlay-dismiss.test.ts` pins the dismissal
+  predicate: inside the surface, inside a nested surface, on the trigger,
+  outside.
+- No unit test renders a surface. Every package's e2e suite is the acceptance
+  test; the migration plan
   (`docs/plans/overlay-engine.md`) lists the specs that pin each surface.

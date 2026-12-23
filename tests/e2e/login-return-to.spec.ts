@@ -1,0 +1,28 @@
+import { expect, test } from './harness/test'
+import { appShell, login } from './helpers'
+
+test('signing in from a deep link lands on the attempted route', async ({ page }) => {
+    await login(page, { startAt: '/a/settings' })
+
+    await expect(appShell(page)).toBeVisible()
+    // The title comes from the page itself. The address is there before the page is.
+    await expect(page).toHaveTitle(/Settings$/, { timeout: 20_000 })
+    await expect(page).toHaveURL(/\/a\/settings(?:[/?]|$)/)
+})
+
+// The page shows the parts of its address, and it opens only after the sign-in
+test('a deep link keeps its parameters through the sign-in', async ({ page }) => {
+    await login(page, { startAt: '/a/settings/gizmos/colors' })
+    await expect(page.getByText('There is no settings screen "gizmos/colors".')).toBeVisible()
+    await page.getByTestId('settings-back').click()
+    await expect(page.getByTestId('settings-index')).toBeVisible()
+})
+
+// With no package in the navigation, the default page is the settings
+test('signing in at the root still lands on the default package', async ({ page }) => {
+    await login(page)
+
+    await expect(appShell(page)).toBeVisible()
+    await expect(page).toHaveURL(/\/a\/.+/)
+    await expect(page).not.toHaveURL(/\/a\/?$/)
+})

@@ -1,4 +1,10 @@
 {
-  "groups": [],
-  "frameworks": []
+  "groups": [
+    "widgets"
+  ],
+  "frameworks": [
+    "CoreGraphics",
+    "Foundation",
+    "UIKit"
+  ]
 }

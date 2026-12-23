@@ -6,7 +6,8 @@ Phase 0 documents. Paths are from the root of this repo.
 
 - `FERROBASE-GAPS.md`: the gap list, with the gap rows and their briefs.
 - `docs/v1/core-go-triage.md`: the triage of the Go code in core.
-- `docs/v1/core-import-map.md`: the import map of core.
+- `docs/v1/core-import-map.md`: the import map of core, with the old import texts.
+- `docs/v1/core-layout.md`: the folders of `packages/core/`, what a feature may import, how a lane adds a file, and the new path of each old file.
 - `docs/v1/native-modules.md`: the native modules.
 - `docs/v1/native-trial.md`: the result of each native library on web, iOS and Android.
 - `docs/v1/schema-inventory.md`: the schema inventory.
@@ -15,7 +16,7 @@ Phase 0 documents. Paths are from the root of this repo.
 - `docs/v1/test-harness.md`: the test harness.
 - `docs/v1/feature-ci.yml`: the CI workflow that a feature repo copies.
 
-The conversion guide is `CONVERSION.md`.
+The conversion guide is `CONVERSION.md`. Its section "Open items" lists work that is decided but not done. The section "Next pin raise" of `FERROBASE-GAPS.md` lists the work for the next version of Ferrobase.
 
 ## Lanes of phase 1
 
@@ -24,11 +25,11 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 - Each Go module with the outcome `ts` (`core-go-triage.md`) and each core collection that does not go away (`schema-inventory.md`, "no" and "open") is in exactly one lane.
 - **Files of `coreserver`** are the files that become TS. They are not modules, so they are not in the count.
 - **Areas** are the target areas of `core-import-map.md`.
-- **Gaps** are rows of `FERROBASE-GAPS.md`. A lane starts before its gaps close, and leaves the part that waits to the end. All the lanes need G1. The specs of 1b, 1c, 1f and 1g that use a stub package also need G25, and G33 when the stub has a screen. "Interim in Plan 1" means that the base lane does not wait: it has an interim, and changes it when the gap closes. G2 and G12 wait only for package lanes. No lane waits for G4 and G24 (not needed) and for G29 (a script replaces it).
+- **Gaps** are rows of `FERROBASE-GAPS.md`. A lane starts before its gaps close, and leaves the part that waits to the end. All the lanes needed G1, which is merged. G3 is also merged, at `5307f550`, and the pin has it: a lane that names it does not wait. The specs of 1b, 1c, 1f and 1g that use a stub package also need G25, and G33 when the stub has a screen. "Interim in Plan 1" means that the base lane does not wait: it has an interim, and changes it when the gap closes. G2 and G12 wait only for package lanes. No lane waits for G4 and G24 (not needed) and for G29 (a script replaces it).
 
 | Lane | Modules | Collections | Areas | Files of `coreserver` | Gaps |
 |---|---|---|---|---|---|
-| Base | `approutes`, `emoji`, `pb_migrations` | `settings`, `user_preferences`, `users` | `ui`, `data`, `shell` (the frame, sign-in, navigation), `lib`, `testing`, the upload part of `files`, and from `org` only `components/Avatar`, `components/AvatarStack`, `lib/avatar` and `lib/use-avatar-url` (Plan 1, Task 20) | `static.go` (public config) | G1, G3, G9, G25, G33. Interim in Plan 1: G20, G22, G23, G26, G27, G28, G36 |
+| Base | `approutes`, `emoji`, `pb_migrations` | `settings`, `user_preferences`, `users` | `ui`, `data`, `shell` (the frame, sign-in, navigation), `lib`, `testing`, the upload part of `files`, and from `org` only `components/Avatar`, `components/AvatarStack`, `lib/avatar` and `lib/use-avatar-url` (Plan 1, Task 20) | `static.go` (public config) | G3, G9, G25, G33. Interim in Plan 1: G20, G22, G23, G26, G27, G28 |
 | 1a org | `audit`, `offboard`, `pkgaccess`, `usernames` | `audit_logs`, `demo_leads`, `label_assignments`, `labels`, `oauth_clients`, `oauth_grants`, `org_pkg_access`, `passkeys` | `org` (without the logo and the name of the organization, and without the four avatar paths of the base lane) | `account_delete.go`, `admin_offboard.go`, `audit.go`, `demo.go`, `demo_lead.go`, `demo_start.go`, `users_guard.go` | G3, G5, G6, G7, G10, G17, G18, G19, G26, G27, G35 |
 | 1b forms | `forms`, `webforms` | `form_publications`, `form_submission_files`, `form_submissions`, `forms` | `forms` | - | G5, G11, G19, G20, G25, G32, G33 |
 | 1c reports | `reports` | `report_shares`, `reports` | `reports` | - | G5, G13, G14, G25, G27, G32, G33, G35 |
@@ -36,6 +37,32 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 | 1e notify and editor | `blankfile`, `html`, `htmldiff`, `markdown`, `notify`, `versionhooks` | `comment_mentions`, `notifications`, `push_subscriptions` | `notify`, `editor`, `comments` | - | G5, G8, G22, G32 |
 | 1f search and sharing | `addressbook`, `quota`, `search`, `sharelink`, `sharequota` | - | `search`, `sharing`, `files` (the viewer, download and print) | `seats_endpoint.go`, `storage_usage.go` | G5, G10, G19, G21, G25, G31 (the limit part of `sharequota`), G32, G33, G35 |
 | 1g settings and help | `branding`, `pkgterms` | `autoupgrade_state`, `org_branding`, `pkg_terms`, `pkg_terms_decisions` | `help`, `shell` (the settings and setup screens), the logo and the name of the organization, and the commands of core for the command line | `cli_downloads.go`, `org_info.go`, `org_name.go`, `setup_wizard_state.go` | G15, G16, G25, G27, G30, G32, G33, G34 |
+
+**Merged for native and the client,** all in the pin `27adc964` (device runs: `native-trial.md`):
+
+| Gap | Merged at | What the app does now |
+|---|---|---|
+| G42: `Stack` and `Tabs` find the safe area | `daba6a7f` | `PageStack` of core uses `<Stack>` on native: the pages of `/a/` have it, and a package puts it in its own layout |
+| G43: a gesture callback runs on the UI thread | `6ae6d93b` | New gestures need no `runOnJS(true)` |
+| G44: a sign-out during a save gives no unhandled rejection | `579572dd` | `packages/core/client/lib/data.test.ts` has a test for it |
+| G45: `auth.fetch` does not send with the token of another user | `5769e7bb` | `packages/core/client/lib/server-fetch.ts` keeps its guard: it also ends a request on the wire, and it gives one code, `other_user` |
+| G46: `secureStorage` takes the platform | `9b9b8aae` | `token-storage.native.ts` gives `Platform.OS`, and the patch of `react-native-keychain` is gone |
+| G39: async generators on native | `7bbb5c6f` | The native app sends its error reports |
+| G47: one build of a package | `056b4ad4` | The alias of `@tanstack/db` is gone |
+| G48: a mail link opens the app | `9bc76e8a` | `auth.app` in `package.json`, and `linkInUrl` maps the names of Ferrobase to our pages |
+| G52: worklets on the web | `27adc964` | Drag and drop works on the web |
+| G53: the answer of a refused upload | `19d354b2` | `uploadFile` reads the limit of the server and refuses a larger file before it sends it |
+| G54: server code runs on UTC | `edffd40e` | The day of a seed is the UTC day |
+| G55: the setup lock is for each client address | `d3df5485` | Nothing changed |
+
+`confirmMfaEnrol` also gives the recovery codes when the device cannot save the sign-in (`08e87114`). The app shows them, and asks the user to sign in again.
+
+**The next raise of the pin** does the work in "Next pin raise" of `FERROBASE-GAPS.md`.
+
+**Open until G9 merges:** the sign-in form accepts an email only. The PR that raises the pin to the commit with G9 closes this item:
+
+- Change the label of the field `identifier` from "Email" to "Email or username", and its message in `packages/core/shared/internal/lib/sign-in-schemas.ts` (`loginSchema`).
+- In `tests/e2e/sign-in.spec.ts`, in the test with the text `G9`, expect the app shell in place of the status 401 and the error text. The check of the 401 goes red when a username works, so nobody can forget it.
 
 Each gap has one owner lane, which adds it to Ferrobase when the lane ports: see "Owners" in `FERROBASE-GAPS.md`. The Gaps column above lists what a lane waits for, not what it owns.
 
@@ -51,7 +78,7 @@ Plan decisions. The design names seven lanes, and these parts had no lane:
 - **Plan decision:** `webhookin` goes to 1d. Reason: an inbound event is a source of automation, and the base lane has no user of it.
 - **Plan decision:** `addressbook` goes to 1f. Reason: it is a lookup over packages with the same registry (G5) as `search`.
 - **Plan decision:** `passkeys` go to 1a, not to the base lane. Reason: they wait for an open gap with no brief (G6), and sign-in works without them. The sign-in with a username or an email (G9) is in the base lane.
-- **Plan decision:** `labels` go to 1a. Reason: the import map puts their components in `org`. This lane also moves `ui/hooks` to `lib/labels/`.
+- **Plan decision:** `labels` go to 1a. Reason: the import map puts their components in `org`. This lane also moves `ui/hooks` to `client/lib/labels/`.
 - **Plan decision:** no lane converts the Go CLI (`cli/`). Reason: its generic half moves to Ferrobase (G34, decided by the owner, 2026-12-21). After G34, a small task of 1g writes the feature commands of core in TypeScript and deletes `cli/`, because 1g has the CLI downloads. Each package lane writes its own commands. The Go CLI does not build on `v1`.
 - **Plan decision:** the four avatar paths of `org` go to the base lane. Reason: they read the extra fields of `users` (G3), which the base lane declares (Plan 1, Task 20).
 
@@ -62,6 +89,48 @@ lane() { awk -F'|' -v c="$1" '/^## Lanes/{on=1} on && /^\| (Base|1[a-g]) /{print
 diff <(lane 3) <(awk -F'|' '/^## Modules/{on=1} /^## Files of/{on=0} on && $5==" ts "{print $2}' docs/v1/core-go-triage.md | tr -d ' `' | sort)
 diff <(lane 4) <(awk -F'|' '/^## Core collections by area/{on=1} on && ($5==" no "||$5==" open "){print $3}' docs/v1/schema-inventory.md | tr -d ' `' | sort)
 ```
+
+## Error reports of the app
+
+The app sends its errors to the Sentry service of the operator, and to no other place. With no DSN it sends nothing, and the browser does not load the library. The operator sets three values:
+
+| Setting | Value |
+|---|---|
+| `FERROBASE_PKG_CORE_SENTRY_DSN` | The DSN of the project. Each visitor can read it |
+| `FERROBASE_PKG_CORE_ENVIRONMENT` | The name of the environment in the reports. The default is `production` |
+| `FERROBASE_HTTP_CSP` | `{"connect-src":["https://<host of the DSN>"]}`. Without it, the policy of the page refuses each report |
+
+- The app reads the first two from `GET /api/core/public-config` after the first paint. It keeps at most 100 log records until then.
+- The native app sends its reports in the same way. Its native library sends the report of a native crash itself, and `sentry-scrub.ts` does not see that one. So the native library makes no breadcrumb and no session: `packages/core/client/lib/sentry.ts` turns them off. The library has no option for the breadcrumbs of touches on Android, and no test run had one.
+- These stay in the native app, with no scrub of ours: the reports of a native crash, of a hang or an end for too much memory (iOS), and of an app that does not answer (Android). Each native report has a random id of the installation. It is not the id of an account.
+- A development build sends nothing.
+- `packages/core/client/internal/lib/sentry-scrub.ts` removes tokens, cookies, `Authorization` headers, signatures of file addresses, email addresses and private fields before a report goes out.
+- By default Ferrobase serves no source maps (`serve --source-maps` does), so the stack of a web report has the names of the build.
+- An error of `Providers` (`packages/core/client/internal/components/Providers.tsx`) is outside our boundaries, because their views need its theme. It shows the view of One and gets no report. That view has no button on native, so the user must start the app again.
+- The stack on the error screen ends at 10,000 characters. A report has its stack as frames, and nothing cuts it as a whole.
+- If a hook of `OverlayErrorNotice` throws, the app goes to the view of One.
+- A native update that throws in its first render shows no screen of ours and gets no report from it: the app goes back to the version before.
+- The errors of the server go to Sentry through Ferrobase, with settings of its own.
+
+**Check it after each change of these values.** A mistake in `FERROBASE_HTTP_CSP` gives no sign on the server: the browser of the visitor refuses each report, and only its console says so (G73 in `FERROBASE-GAPS.md`).
+
+1. Open the app in a browser.
+2. Write this in the console of the page: `setTimeout(() => { throw new Error('report check') })`.
+3. Look for "report check" in the error-report service. If it is not there, look for a line about `Content Security Policy` in the console, and correct `connect-src`.
+
+The app does not tell the server about a refused report. No route takes a log line from a page, and one that works before the sign-in would let each visitor write in the log of the server.
+
+## Links in a mail
+
+The setup line and each mail link go to a page of the server that offers "Open in the app". The operator sets three values, so that the page also offers "Continue in the browser":
+
+| Setting | Value |
+|---|---|
+| `FERROBASE_AUTH_URLS_SETUP` | `https://<server>/a/setup#token={token}` |
+| `FERROBASE_AUTH_URLS_INVITE` | `https://<server>/a/accept-invite#token={token}` |
+| `FERROBASE_AUTH_URLS_RESET` | `https://<server>/a/reset-password#token={token}` |
+
+Without a value, the page of that link offers only the app. A user with only a browser then cannot set up the server, accept the invite or set a new password from the link.
 
 ## Open before the switch: security checks
 

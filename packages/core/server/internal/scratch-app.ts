@@ -1,0 +1,85 @@
+import { spawnSync } from 'node:child_process'
+import {
+    cpSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+
+const root = resolve(import.meta.dirname, '../../../..')
+const binary = process.env.FERROBASE_BIN ?? resolve(root, '../ferrobase/ferrobase')
+
+const MANIFEST = `
+import { defineManifest } from '@ferrobase/client/manifest'
+export default defineManifest({
+    name: 'widgets',
+    version: '1.0.0',
+    description: 'Widgets',
+    peerVersions: { ferrobase: '>=0.0.1 <1', core: '>=1.0.0 <2' },
+})
+`
+
+export interface ScratchApp {
+    /** The root of the copy, for `startServer`. */
+    dir: string
+    /** The server binary, for `startServer`. */
+    binary: string
+    /** Runs a command of the server binary on the app. It throws with the output when the command fails. */
+    run: (command: string[], env?: Record<string, string>) => string
+    /** Seeds a new data directory with the environment `test`, and gives the log. */
+    seed: (name: string, env?: Record<string, string>) => string
+    remove: () => void
+}
+
+/**
+ * A copy of the app with only core and one feature package, `widgets`. `files` has the text of each file of `widgets`,
+ * by its path in the package. For a test of code that must run in the engine of the server.
+ */
+export function makeScratchApp(files: Record<string, string>): ScratchApp {
+    const scratch = mkdtempSync(join(tmpdir(), 'tinycld-scratch-app-'))
+    const app = join(scratch, 'app')
+    for (const path of ['package.json', 'lib', 'packages/core']) {
+        cpSync(join(root, path), join(app, path), { recursive: true })
+    }
+    symlinkSync(join(root, 'node_modules'), join(app, 'node_modules'))
+    // `@ferrobase/client` is `link:../ferrobase/client`
+    symlinkSync(resolve(root, '../ferrobase'), join(scratch, 'ferrobase'))
+    for (const [path, text] of Object.entries({ 'manifest.ts': MANIFEST, ...files })) {
+        const file = join(app, 'packages/widgets', path)
+        mkdirSync(dirname(file), { recursive: true })
+        writeFileSync(file, text)
+    }
+
+    function run(command: string[], env: Record<string, string> = {}) {
+        const { status, stdout, stderr } = spawnSync(binary, [...command, '--app', app], {
+            encoding: 'utf8',
+            env: { ...process.env, FERROBASE_HTTP_PUBLIC_URL: 'http://127.0.0.1', ...env },
+        })
+        if (status !== 0) throw new Error(`ferrobase ${command.join(' ')}\n${stdout}\n${stderr}`)
+        return stderr
+    }
+
+    function seed(name: string, env?: Record<string, string>) {
+        const data = join(scratch, 'data', name)
+        mkdirSync(dirname(data), { recursive: true })
+        return run(['seed', '--env', 'test', '--data', data], env)
+    }
+
+    const remove = () => rmSync(scratch, { recursive: true, force: true })
+    return { dir: app, binary, run, seed, remove }
+}
+
+/** A build and a server also build the web part of the app. The copy has none, and `uniwind` asks for a style sheet. */
+export function addPage(app: ScratchApp): void {
+    const packageFile = join(app.dir, 'package.json')
+    const { dependencies, ...rest } = JSON.parse(readFileSync(packageFile, 'utf8'))
+    delete dependencies.uniwind
+    writeFileSync(packageFile, JSON.stringify({ ...rest, dependencies }))
+    mkdirSync(join(app.dir, 'app'))
+    writeFileSync(join(app.dir, 'app/index.tsx'), 'export default () => null\n')
+}

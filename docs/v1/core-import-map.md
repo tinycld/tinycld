@@ -22,7 +22,9 @@ Differences from `core-go-triage.md`:
 - `editor` there holds document maps and versions. Here it also holds the rich editor, the Yjs rooms (`lib/realtime`) and presence.
 - `settings` is in a lane of the design, but no document gives it a directory. Here the settings and setup screens are in `shell`.
 
-A target area is a proposal. The planners can move a path between areas. An import path does not show its area: for example, `lib/forms` goes to `forms`. The client files keep their present paths, with a few exceptions (decided by the owner, 2026-12-21): see "Client files that move" in Plan 1.
+A target area is a proposal. The planners can move a path between areas. An import path does not show its area: for example, `lib/forms` goes to `forms`. A few client files move to another path: see "Client files that move" in Plan 1.
+
+**The paths in this document are the old import texts.** On `v1`, `client/`, `server/` or `shared/` comes after `@tinycld/core/` (`core-layout.md`). The table there gives the new path of each file. For the new text of each import of a feature, run `node scripts/rewrite-core-imports.mjs`: see "Imports of core" in `CONVERSION.md`.
 
 ## Import map
 
@@ -205,6 +207,42 @@ The table does not include these references, which are not TypeScript imports:
 - Each package `manifest.ts` has a `peerVersions` entry for `@tinycld/core`.
 - Package `tsconfig.json` files refer to `tsconfig.package-base.json` of core.
 - Comments in Go and migration files name core paths.
+
+## The areas of the base lane on v1
+
+State after Task 19 of Plan 1 (2026-12-22). An import text is the full path that a file of a feature repo (`origin/main`) imports, so an area has more texts than import paths. "The list of import texts" in `workspace.md` shows how to make the lists.
+
+| Area | Texts | On `v1` | Missing |
+|---|---|---|---|
+| `ui` | 60 | 60 | 0 |
+| `data` | 16 | 8 | 8 |
+| `lib` | 13 | 11 | 2 |
+| `shell` | 52 | 29 | 23 |
+| `testing` | 3 | 3 | 0 |
+
+`packages/core/exports/base.txt` has 128 texts, each with its new path: 107 of the 111 texts that are on `v1`, four files that are new on `v1` (`components/PageStack`, `components/PressableLink`, `components/workspace/PackageSidebar` and `lib/packages`), and 17 files that the documents, the form kit or the code of the features need, which the table in `core-layout.md` gives with a reason. The other four, `lib/load-env` and the three of `testing`, are in `scripts/import-texts-testing.txt`, because only Node loads them.
+
+These paths of `packages/core/` are missing. "Package lanes" means that no file comes back: the lane of each package that imports it changes the import.
+
+| Missing path | Area | Lane, and what replaces it |
+|---|---|---|
+| `lib/pocketbase`, `types/pbSchema`, `types/pbZodSchema` | `data` | Package lanes: the `schema.ts` of the package and `@ferrobase/client/react`. See "Schema" and "pbtsdb query to the Ferrobase adapter" in `CONVERSION.md` |
+| `lib/change-signal`, `lib/read-collection-cached`, `lib/realtime-enabled`, `lib/recover-live-queries`, `lib/server-rows` | `data` | Package lanes. The client of Ferrobase does this work |
+| `lib/contacts/use-contact-suggestions` | `lib` | `contacts`, after G5, G25, G32 and G35 |
+| `lib/proxy-image-urls` | `lib` | `mail` |
+| `components/settings/SectionCard` | `shell` | 1a |
+| `components/setup/wizard/` (`SetupBackButton`, `SetupContinueButton`, `SetupTabs`, `SetupWizardShell`, `StepHeading`), `lib/setup/types`, `lib/setup/wizard-logic` | `shell` | 1g |
+| `components/sidebar-primitives/SidebarSlot`, `lib/packages/derive-components` | `shell` | 1g, with the setup steps of a package, after G32 (the gap is of lane 1b): `ferrobase:packages` has no list of entries for a slot. The sidebars of `mail` (`sidebar.after-labels`), `drive` (`sidebar.after-tree`), `calendar` (`sidebar.after-calendars`) and `books` (`sidebar.after-navigation`, `sidebar.after-new`, `sidebar.after-reports`) use `SidebarSlot`. The setup step of `mail` uses `derive-components`. Until then a sidebar leaves the slot out |
+| `lib/use-mail-host`, `lib/use-managed-settings` | `shell` | `mail`: no replacement in core |
+| `lib/event-sources/` (`registry`, `types`, `use-event-source-module`) | `shell` | 1e |
+| `lib/stores/comments-drawer-store` | `shell` | 1e, with the area `comments` |
+| `lib/packages/server-notification-types` | `shell` | 1e. It goes away |
+| `lib/packages/derive-form-hosts` | `shell` | 1b, as `lib/forms/form-hosts` |
+| `lib/stores/takeout-import-store` | `shell` | `gtakeout`, which gets the store |
+| `lib/stores/auth-store` | `shell` | Package lanes: `useAuth`, or `currentSession()` of `lib/session` |
+| `lib/packages/use-packages` | `shell` | Package lanes: `lib/packages` |
+| `components/workspace/FrozenStack` | `shell` | Package lanes: `components/PageStack` |
+| `components/workspace/PackageProviderWrapper` | `shell` | `drive`, for its page of a shared link, after G32 |
 
 ## Gate areas
 

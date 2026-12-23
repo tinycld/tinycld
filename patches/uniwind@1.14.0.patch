@@ -1,0 +1,43 @@
+diff --git a/dist/common/core/web/getWebStyles.js b/dist/common/core/web/getWebStyles.js
+index 9094c23..62e1622 100644
+--- a/dist/common/core/web/getWebStyles.js
++++ b/dist/common/core/web/getWebStyles.js
+@@ -19,6 +19,9 @@ const applyScopedVariables = uniwindContext => {
+   if (!dummyParent) {
+     return;
+   }
++  if (!dummyParent.isConnected) {
++    document.body.appendChild(dummyParent);
++  }
+   const variables = uniwindContext.variables ?? {};
+   const style = dummyParent.style;
+   Array.from(style).forEach(name => {
+diff --git a/dist/module/core/web/getWebStyles.js b/dist/module/core/web/getWebStyles.js
+index fe8792f..25c9137 100644
+--- a/dist/module/core/web/getWebStyles.js
++++ b/dist/module/core/web/getWebStyles.js
+@@ -13,6 +13,9 @@ const applyScopedVariables = (uniwindContext) => {
+   if (!dummyParent) {
+     return;
+   }
++  if (!dummyParent.isConnected) {
++    document.body.appendChild(dummyParent);
++  }
+   const variables = uniwindContext.variables ?? {};
+   const style = dummyParent.style;
+   Array.from(style).forEach((name) => {
+diff --git a/src/core/web/getWebStyles.ts b/src/core/web/getWebStyles.ts
+index 47edd3a..6b7137f 100644
+--- a/src/core/web/getWebStyles.ts
++++ b/src/core/web/getWebStyles.ts
+@@ -23,6 +23,10 @@ const applyScopedVariables = (uniwindContext: UniwindContextType) => {
+         return
+     }
+
++    if (!dummyParent.isConnected) {
++        document.body.appendChild(dummyParent)
++    }
++
+     const variables: CSSVariables = uniwindContext.variables ?? {}
+     const style = dummyParent.style
+

@@ -17,10 +17,11 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { buildApp } from './build-warnings.mjs'
+import { buildApp, MAPS_DIR } from './build-warnings.mjs'
 import { featureNames } from './core-isolation.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 import { checkLockfile } from './lockfile.mjs'
+import { coreOutcome, sourcesOf } from './one-core.mjs'
 import { strayTests } from './stray-tests.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -116,6 +117,12 @@ function lockfile() {
     }
 }
 
+// The build of the app reads only what a route imports, so a file of core that no route uses yet can be broken there.
+// The CI job `import-proof` also makes the native builds.
+function proveImports(mode, file) {
+    return run(process.execPath, ['scripts/prove-imports.mjs', mode, file])
+}
+
 function isolation() {
     if (featureNames().length === 0) return skipped('no feature package in packages/')
     return run(process.execPath, ['scripts/core-isolation.mjs'])
@@ -130,7 +137,7 @@ function biome() {
 async function strays() {
     const { default: vitestConfig } = await import('../vitest.config.ts')
     const { include } = vitestConfig.test
-    const root = only === undefined ? 'packages' : `packages/${only}`
+    const root = only === undefined ? undefined : `packages/${only}`
     const files = strayTests({ appDir: APP_DIR, include, root })
     if (files.length === 0) return { status: 'ok' }
     const rule = `Vitest does not run these files. It runs only ${include.join(' and ')}:`
@@ -156,7 +163,14 @@ const steps = [
     ['vitest run', () => bin('vitest', ['run', ...scope], { env: { FERROBASE_BIN: FERROBASE } })],
     ['unit tests outside the Vitest directories', strays],
     ['ferrobase build', () => buildApp(APP_DIR)],
+    ['one copy of core', () => coreOutcome(sourcesOf(resolve(APP_DIR, MAPS_DIR)))],
+    ['imports of the features', () => proveImports('--web', 'packages/core/exports')],
+    [
+        'imports of configs and specs',
+        () => proveImports('--testing', 'scripts/import-texts-testing.txt'),
+    ],
     ['playwright test --list', listSpecs],
+    ['layout of core', () => run(process.execPath, ['scripts/core-layout.mjs'])],
     ['core isolation', isolation],
     ['lockfile', lockfile],
 ]

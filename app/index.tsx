@@ -1,9 +1,7 @@
-import { Text } from 'react-native'
+import { Landing } from '@tinycld/core/client/internal/components/workspace/Landing'
+
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
 
 export default function Start() {
-    return (
-        <Text testID="shell-start" className="text-foreground">
-            TinyCld
-        </Text>
-    )
+    return <Landing from="/" />
 }

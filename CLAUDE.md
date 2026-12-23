@@ -2,7 +2,7 @@
 
 TinyCld is an app of the Ferrobase server framework, with core and a set of feature packages. It runs on web, iOS and Android. This file is for all work on the branch `v1`, in this repo and in each feature clone below `packages/`. Start each session in the root of this repo.
 
-**Not built yet (2026-12-21):** `packages/core/` with the sign-in, the data layer, the UI kit, the seeds and the e2e helpers; the routes in `app/a/` and `app/p/`; `lib/`; registries between packages (G5, G32, G35); imports of core and of peers from a feature (G25); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
+**Not built yet (2026-12-22):** the public pages (`app/p/`); the help viewer (`openHelp`, `HelpIcon`); the settings screens of core; `file-viewer/` and `reports/` of core; registries between packages (G5, G32, G35); imports of core and of peers from a feature (G25); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
 
 A lane that changes a rule, a command or a path changes this file in the same PR. A lane that finds a new kind of change writes the recipe in `CONVERSION.md`.
 
@@ -17,7 +17,7 @@ A lane that changes a rule, a command or a path changes this file in the same PR
 | Forms, the UI kit, users and roles, lint, dependency scans | `CONTRIBUTING.md` |
 | Ferrobase | The README of `github.com/nathanstitt/ferrobase` at the commit in `ferrobase-version.json`, not at its newest commit. In the lane: `../ferrobase/client/README.md`, the types in `../ferrobase/client/src/`, and `../ferrobase/ferrobase <command> --help` |
 
-`README.md` and the files directly in `docs/` describe the old stack. Do not follow them. The exception is `docs/overlays.md`.
+`README.md` and the files directly in `docs/` describe the old stack. Do not follow them. The exceptions are `docs/overlays.md` and `docs/keyboard-shortcuts.md`.
 
 ## Layout
 
@@ -28,12 +28,16 @@ A lane that changes a rule, a command or a path changes this file in the same PR
     tinycld/                 # this repo: the Ferrobase app and the pnpm workspace root
         ferrobase-version.json   package.json   global.css
         app/                 # shell routes: a/ (the app), a/(app)/ (the signed-in frame), p/ (public pages)
-        lib/                 # shell only: boot order, theme entry
+        lib/                 # modules for the server code and the specs of all packages: seed/, emoji/
         packages/core/       # @tinycld/core, a part of this repo
             manifest.ts  schema.ts  seed.ts  migrations/
             schema/<area>.ts         # the collections of one area; schema.ts joins them
-            server/<area>/           # the server code of one area; server/index.ts imports each one
-            components/ lib/ ui/ file-viewer/ reports/ help/    # client code
+            server/internal/<area>/  # hooks, routes, jobs: server/index.ts imports each area. server/<area>/ has only public pure functions, with no `ferrobase:server`
+            client/                  # client code: components/ lib/ ui/ file-viewer/ reports/
+            shared/                  # pure code for both sides
+            */internal/              # in each of the three: only for core and the shell
+            exports/<area>.txt       # the public modules of one area
+            help/
         packages/<name>/     # one feature: a git clone of its own repo, ignored by git here
             manifest.ts  schema.ts  seed.ts  migrations/  server/
             routes/  settings/  help/  tests/    # routes/ was tinycld/<name>/screens/
@@ -46,14 +50,14 @@ A lane that changes a rule, a command or a path changes this file in the same PR
 - Commit a feature with `git -C packages/<name> …`. `git status` of this repo does not show its changes.
 - **Danger:** `git clean -ffdx` in this repo deletes the feature clones.
 - A package name starts with a letter, has only lower-case letters and digits (at most 32 characters), and equals its directory name. The repo `google-takeout-import` is the package `gtakeout`.
-- To move old code, use `git mv` from `legacy/core/<path>` to `packages/core/<path>`. Most paths stay the same, so most imports in the features stay valid. These go away: the old database client, its generated types and `lib/server-rows` (use `@ferrobase/client/react` and the `schema.ts` of the package), `lib/stores/auth-store` (use `useAuth`) and `lib/packages/*` (use `lib/packages`). These move: `lib/notifications` to `lib/notify/`, `ui/hooks` to `lib/labels/`, `lib/editor/editor-focus-state` to `lib/shortcuts/`, `file-viewer/upload-file` and `file-viewer/send-form-data` to `lib/upload-file`, and the takeout store and its two components to `gtakeout`. Never import from `legacy/`.
+- To move old code, use `git mv` from `legacy/core/<path>` to `packages/core/client/<path>`, `server/<path>` or `shared/<path>`, below `internal/` when only core and the shell use it. See [The layout of core](docs/v1/core-layout.md). The rest of a path stays the same in most cases, and `scripts/rewrite-core-imports.mjs` corrects the imports of a feature. These go away: the old database client, its generated types and `lib/server-rows` (use `@ferrobase/client/react` and the `schema.ts` of the package), `lib/stores/auth-store` (use `useAuth`, or `currentSession()` of `client/lib/session` outside a component) and `lib/packages/*` (use `client/lib/packages`). These move: `lib/notifications` to `client/lib/notify/`, `ui/hooks` to `client/lib/labels/`, `lib/editor/editor-focus-state` to `client/lib/shortcuts/`, `file-viewer/upload-file` and `file-viewer/send-form-data` to `client/lib/upload-file`, and the takeout store and its two components to `gtakeout`. Never import from `legacy/`.
 - The old server code and migrations are not in `legacy/`. Read them with `git show origin/main:<path>`.
 
 ### Imports
 
-- Import core by name, `@tinycld/core/...`, also from a file of core. Import the files of your own feature by a relative path.
+- Import core by name, `@tinycld/core/client/...`, `@tinycld/core/server/...` or `@tinycld/core/shared/...`, also from a file of core, with no extension. See [Imports of core](docs/v1/workspace.md#imports-of-core). A spec and an e2e helper cannot import a file that reaches `react-native` or `one`. A unit test can: Vitest gives it React Native Web and the stub of `one` in `tests/unit-setup.ts`. Import the files of your own feature by a relative path. A schema file imports the other schema files of its package by a relative path, also in core: Ferrobase refuses a package name there. To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell, so it does not show what a feature may import before G25.
 - A client file of a package can import its own files, npm modules and the `schema.ts` of a required peer. After G25 it can also import what core and its other peers export. The build refuses each other file of a package or of the app.
-- Server code cannot import a file of another package. Client code can never import a file of `server/`. Packages meet through collections and registries.
+- Server code cannot import a file of another package. It can import `lib/seed/` and `lib/emoji/` of the app root by a relative path. A module there imports no file of `packages/` and no `ferrobase:server`. Client code can never import a file of `server/`. Packages meet through collections and registries.
 
 ### Generated files
 
@@ -68,15 +72,15 @@ A lane is one directory for one piece of work: `tinycld-v1-<lane>/`. Each lane h
 3. **Develop,** with a test before the code. Run only the checks and specs of your change while you work.
 4. **Try it** in the running app, on web and on native:
    `../ferrobase/ferrobase dev --app . --data ../data --port 0 --seed`
-   Port 0 is a free port. Read `url` in the `ready` line. For native, boot a simulator or an emulator of your own and run `node scripts/native-debug.mjs ios --device <udid>` (or `android --device <serial>`). It builds the debug binary, installs it and starts it. Do not run `dev` during that build (G40): start it after the build, then start the app again. A save of a script or a `.md` file while `dev` runs can also show a build error (G40): start `dev` again. The binary asks for port 8081, so one lane at a time uses `--port 8081 --native ios` (or `android`). Build it again only when a native dependency or the native config changes. On iOS, another lane can use its own port: run `xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhost:<port>`, then start the app again. Do not use `ferrobase dev device` for this: it changes **each** booted simulator, also those of other lanes. See [Native in parallel lanes](docs/v1/workspace.md#native-in-parallel-lanes). To start again with new data, stop the server and delete `../data`.
+   Port 0 is a free port. Read `url` in the `ready` line. For native, boot a simulator or an emulator of your own and run `node scripts/native-debug.mjs ios --device <udid>` (or `android --device <serial>`). It builds the debug binary, installs it and starts it. Do not run `dev` during that build (G40): start it after the build, then start the app again. A save of a script or a `.md` file while `dev` runs can also show a build error (G40): start `dev` again. The binary asks for port 8081, so one lane at a time uses `--port 8081 --native ios` (or `android`). Build it again only when a native dependency or the native config changes. On iOS, another lane can use its own port: run `xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhost:<port>`, then start the app again. Do not use `ferrobase dev device` for this: it changes **each** booted simulator, also those of other lanes. See [Native in parallel lanes](docs/v1/workspace.md#native-in-parallel-lanes). To start again with new data, stop the server and delete `../data`. In `dev`, the setup line and each mail link give 404 until G74 merges: open `/a/setup#token=…`, `/a/accept-invite#token=…` or `/a/reset-password#token=…` with the token of the link, or use `serve`.
 5. **Check it:** `pnpm run check`, then the e2e specs of the change.
 6. **Open a PR to `v1`.** Never commit to `main` or `v1`. Keep the description short. Commits and PRs credit no tool. When the change is in core and in a feature, open and merge the core PR first.
 7. **Remove it.** Stop your servers by process id, then run `node scripts/lane.mjs remove <lane>` from a clone outside the lane. It refuses when work can be lost. Read what it names before you use `--discard-ignored`.
 
 ### Ferrobase
 
-- `ferrobase-version.json` is the only version pin. To change it, edit the commit, then run `node scripts/get-ferrobase.mjs`, `../ferrobase/ferrobase ota patch --app .` and `pnpm install`, in this order. After a pull that changed the pin, run the first and the last. The first build of a commit from source can take more than 30 minutes.
-- Change Ferrobase only for a bug, or for a function that is useful to other apps too. All TinyCld code is TypeScript in a package. When you need a Ferrobase change, add a row to `FERROBASE-GAPS.md`. Do not build a workaround that nobody can find again.
+- `ferrobase-version.json` is the only version pin. To change it, edit the commit, then run `node scripts/get-ferrobase.mjs`, `../ferrobase/ferrobase ota patch --app .` and `pnpm install`, in this order. After a pull that changed the pin, run the first and the last. When the new Ferrobase refuses `../data` because an older one made it, delete that directory. Read "Next pin raise" in `FERROBASE-GAPS.md` before you raise the pin. The first build of a commit from source can take more than 30 minutes.
+- Change Ferrobase only for a bug, or for a function that is useful to other apps too. All TinyCld code is TypeScript in a package. Server code is TypeScript. When a measured hot path is too slow, the fix is first a generic feature of Ferrobase. Rust beside core (a second package, `core-native`) is the last choice: only for a measured hot path, only for code that is not generic, and only with the owner's approval for each use. `CONVERSION.md`, "Language of the server code", has the reason. When you need a Ferrobase change, add a row to `FERROBASE-GAPS.md`. Do not build a workaround that nobody can find again.
 
 ### Dependencies
 
@@ -94,17 +98,17 @@ This repo names no code outside it that serves more than one organization. This 
 
 ## Coupling between packages
 
-- **A feature uses another feature only as a declared peer.** Name it in `peerVersions` of the manifest, and also in `optionalPeers` when the feature must work without it. Import by the npm name (`@tinycld/drive/...`), with `?optional` for an optional peer. For an optional peer, also give its npm name in `peerSources`. This works only after G25 closes. Until then, import only the `schema.ts` of a required peer, and do not copy its code. With no declared peer, a feature must build, typecheck and run alone. To know if another package is present, read the list at run time with `usePackages()` from `@tinycld/core/lib/packages`, which reads `ferrobase:packages`. Never write a list of packages.
+- **A feature uses another feature only as a declared peer.** Name it in `peerVersions` of the manifest, and also in `optionalPeers` when the feature must work without it. Import by the npm name (`@tinycld/drive/...`), with `?optional` for an optional peer. For an optional peer, also give its npm name in `peerSources`. This works only after G25 closes. Until then, import only the `schema.ts` of a required peer, and do not copy its code. With no declared peer, a feature must build, typecheck and run alone. To know if another package is present, read the list at run time with `usePackages()` from `@tinycld/core/client/lib/packages`, which reads `ferrobase:packages`. Never write a list of packages.
 - **Core names no package:** no name, npm name, collection or `/api/<name>/` route of a feature in `app/`, `lib/`, `packages/core/`, `tests/` or a config file of the root. A table in core with one row for each package makes a core PR necessary for each package change, and it is wrong on a server without that package. Core declares a registry, each package gives its entries, and core reads them at run time. When no registry fits, add one, and test it with a package that does not exist. Registries wait for gaps: G5 (server), G32 (client) and G35 (access to the collections that an entry names). Until then, leave that part to the end of the lane. Do not name the package in core.
-- `pnpm run check` tests the second rule only when `packages/` has a feature clone. Without one it prints `skipped`, which proves nothing.
-- Never write the address of a package as text. Use `packageHref(name)`, or `useOrgHref()` inside a package. Both arrive with the package `core`. The mount of the packages can change.
+- `pnpm run check` tests the second rule only when `packages/` has a feature clone. Without one it prints `skipped`, which proves nothing. The CI job `isolation` tests it with the names of all features.
+- Never write the address of a package as text. Use `packageHref(name)` for a page of a package, and `useOrgHref()` for a page of the app itself, both from `@tinycld/core/client/lib/org-routes`. The mount of the packages can change. See "Route and link" in `CONVERSION.md`.
 
 ## Data in the client
 
 All data of a collection goes through live queries and collection writes. Never add a route or a server function to read or write rows that a rule can protect.
 
-- **Get a collection** with `usePackage('<package>').collection(schema.<name>)` from `@ferrobase/client/react`. The schema is the `schema.ts` of the package. For a built-in collection such as `users`, use `useFerrobaseCollection({ collection: core.users })` with no package. `core` is from `@ferrobase/client/schema`.
-- **Read** with `useLiveQuery` from `@tanstack/react-db`. For rows of the signed-in user, use `useMyLiveQuery` from `@tinycld/core/lib/use-my-live-query`, which gives `userId`. A page outside the sign-in gate (`/p/...`) has no user, so it cannot use these hooks.
+- **Get a collection** with `usePackage('<package>').collection(schema.<name>)` from `@ferrobase/client/react`. The schema is the `schema.ts` of the package. For a built-in collection such as `users`, use `useFerrobaseCollection({ collection: ferrobaseSchema.users })` with no package. In a rule (`exists`), use `ferrobaseTables.users`. Both names are from `@ferrobase/client/schema`.
+- **Read** with `useLiveQuery` from `@tanstack/react-db`. For rows of the signed-in user, use `useMyLiveQuery` from `@tinycld/core/client/lib/use-my-live-query`, which gives `userId`. A page outside the sign-in gate (`/p/...`) has no user, so it cannot use these hooks.
 - **Write the query in the screen.** Make a shared hook only when three or more screens need the same query.
 - **One query for related data.** Never join the results of two `useLiveQuery` calls with a `Map`. Use `materialize()` of `@tanstack/react-db` in the `select`:
   ```ts
@@ -121,9 +125,9 @@ All data of a collection goes through live queries and collection writes. Never 
 - **Use a `left` join only to filter or sort by the related row. Never use an `inner` join.** The smaller store loads first and with no filter, and a row that a new membership makes readable can stay missing until a reload.
 - **Limit each query on a table that grows:** `where`, or `orderBy` with `limit`. The server refuses a subscription of more than 10,000 rows, so an open query works in a test and fails for a customer.
 - Return `null` from the query function when an id or an `inArray` list is empty.
-- **Render one row by its id** with `useRecord(collection, id)` from `@tinycld/core/lib/use-record`. A row stays in the store only while a live query holds it. Use `collection.get(id)` only in an event handler or a mutation, never in a render. An update of a row that no live query holds finds no row.
+- **Render one row by its id** with `useRecord(collection, id)` from `@tinycld/core/client/lib/use-record`. A row stays in the store only while a live query holds it. Use `collection.get(id)` only in an event handler or a mutation, never in a render. An update of a row that no live query holds finds no row.
 - **Derive row types from the query** (`type Row = NonNullable<typeof data>[number]`). A type that you write by hand still compiles when the row changes, and the screen then shows a fallback with no error.
-- **Write** with `useMutation` from `@tinycld/core/lib/mutations`, not from `@tanstack/react-query`. The client makes each id, with `newId()` from `@ferrobase/client`:
+- **Write** with `useMutation` from `@tinycld/core/client/lib/mutations`, not from `@tanstack/react-query`. The client makes each id, with `newId()` from `@ferrobase/client`:
   ```ts
   const create = useMutation({
       mutationFn: function* (values: Values) {
@@ -134,16 +138,18 @@ All data of a collection goes through live queries and collection writes. Never 
   })
   ```
   Each `yield` is one request, and an array sends its requests in parallel. When a later one fails, the earlier ones stay saved.
-- When a partial result is a defect (a document and its lines), put the writes in `atomic(() => { … })` from the same module: all are saved, or none. The function is synchronous.
+- When a partial result is a defect (a document and its lines), put the writes in `atomic(() => { … })` from the same module: all are saved, or none. The function is synchronous. Give the result back from `mutationFn`, or wait with `await atomic(…).when('settled')`.
 - A failed mutation with no `onError` shows a toast and goes to the log. Write an empty `onError` only with a comment that says why the failure does not matter.
-- Call a function of `rpc.define` with `useFerrobase().connection.call('<package>.<name>', args)`. It is never sent again: after `unknown_outcome`, you do not know if it ran. To call a route of a package, use `serverFetch` from `@tinycld/core/lib/server-fetch`. Lint refuses the global `fetch` in client code.
+- Call a function of `rpc.define` with `useFerrobase().connection.call('<package>.<name>', args)`. It is never sent again: after `unknown_outcome`, you do not know if it ran. To call a route of a package, use `useServerFetch()` from `@tinycld/core/client/lib/data-context`, or `currentDb()?.fetch` of `@tinycld/core/client/lib/data` outside a component. An error status does not reject: read `response.ok`. For a file, use `useFiles()` from `@tinycld/core/client/lib/use-files`. Lint refuses the global `fetch` in client code.
 
 ## Schema and rules
 
 - **The rules in `schema.ts` are the access control.** A missing rule denies. An update or a delete also needs a `read` rule that lets the user read the row.
 - A comparison with a null field is unknown, and unknown denies. Test for null with `isNull(x)`.
 - Write the roles that a rule allows, `inList(user.role, ['owner', 'admin', 'member'])`, not the roles that it refuses.
-- `fieldRules` protects one field. When its `read` rule uses another field, that field needs its own `write` rule: without one, a user sets `owner` to their own id and reads the secret. Each field that we add to `users` has an explicit `read` rule.
+- `settings` of core holds the values of the organization. Each role but `guest` reads them, only an owner or an admin writes them, and no client deletes one. A value that a member saves goes in `user_preferences` (`useUserPreference`). Do not put a secret in `settings`: each member reads it. Declare it in `secrets` of `manifest.ts`, and read it with `secrets` from `ferrobase:server`.
+- A name of a collection or a field cannot be a SQLite keyword, such as `key`, `order` or `end`. The names to use are in `CONVERSION.md`.
+- `fieldRules` protects one field. When its `read` rule uses another field, that field needs its own `write` rule: without one, a user sets `owner` to their own id and reads the secret. Add a field to `users` with `extendUsers` in a file `users` (TypeScript) in the root of this repo, which does not exist yet. Each such field has a `read` rule, and no client can write it without a `write` rule.
 - A relation field that a back-relation or an include reads by must be the first field of an index. Ferrobase makes no index for a relation.
 - After a change of a field or a collection, generate the migration, read its SQL, and write the types:
   ```sh
@@ -173,7 +179,7 @@ Server code is TypeScript in `packages/<package>/server/`. It uses `ferrobase:se
 ## Checks and tests
 
 ```sh
-pnpm run check                      # all steps: types, manifests, migrations, tsc, Biome, unit tests, build, spec list
+pnpm run check                      # all steps: types, manifests, migrations, tsc, Biome, unit tests, build, imports of the features, spec list
 pnpm run check --package mail       # Biome, unit tests and the spec list only for packages/mail
 FERROBASE_BIN="$PWD/../ferrobase/ferrobase" pnpm exec vitest run <file>    # one unit test
 pnpm run e2e tests/e2e/smoke.spec.ts packages/mail/tests/inbox.spec.ts
@@ -185,16 +191,17 @@ pnpm run e2e --skip-build <files…>  # only when no source file changed since t
 - Give all spec files to one `e2e` command, because each command makes a build.
 - **When a check or a test fails, find the root cause and correct it there.** Do not ask if it is your fault, if it failed before, or if `v1` fails too: the answer does not change the work. Never get to green with a second run, a longer timeout, a serial run, a skip, a revert or a merge around it. A warning is a failure. When the correction is out of scope, stop and say so.
 - **Test UI behavior with e2e, not with unit tests.** Unit tests are for server code, for scripts, and for logic whose cases e2e cannot reach cheaply (order, merge, time). Do not mock our own components or functions.
-- Vitest runs only `packages/*/server/**/*.test.ts` and `packages/*/lib/**/*.test.ts`. A `.test.ts` or `.test.tsx` file in another place does not run, and `pnpm run check` fails and names it. Tests of `scripts/` are `*.test.mjs`. A server test starts a real server with `startServer` of `@ferrobase/client/testing`.
+- Vitest runs only `lib/**/*.test.ts`, `packages/*/server/**/*.test.ts`, `packages/*/lib/**/*.test.ts`, and in core all of `client/` and `shared/`: a test is beside its module. A `.test.ts` or `.test.tsx` file in another place does not run, and `pnpm run check` fails and names it. Tests of `scripts/` are `*.test.mjs`. A server test starts a real server with `startServer` of `@ferrobase/client/testing`.
 
 ### e2e
 
-- Import `test` and `expect` from `tests/e2e/harness/test.ts`, never from `@playwright/test`: only the harness knows the address of the server. A feature imports them from `@tinycld/core/e2e-helpers`, which arrives with the package `core`.
+- Read "e2e helper" in `CONVERSION.md` before you write a spec. It has each helper with an example.
+- Import `test`, `expect` and the helpers from `@tinycld/core/e2e-helpers` in a feature, and from `tests/e2e/harness/test.ts` and `tests/e2e/helpers.ts` in core. Never import `test` from `@playwright/test`: only the harness knows the address of the server. A test that needs a user of its own calls the fixture `newMember`. Do not make a worker fixture of your own: Ferrobase will supply it (G26).
 - **Each worker has one server and one database.** The specs of a worker share them. A spec that changes shared state starts its own server with `startSecondServer()`.
-- **Fixtures come from seeds.** A row that the UI cannot make goes in the `seed.ts` of its package, in the environment `test`. For rows that other specs must not see, use a named environment, with `test.use({ seedEnv: '<name>' })` at the top of the file. A spec writes no rows around the UI.
+- **Fixtures come from seeds.** A row that the UI cannot make goes in the `seed.ts` of its package, in the environment `test`. For rows that other specs must not see, use an environment `test-<word>`, with `test.use({ seedEnv: 'test-<word>' })` at the top of the file: the seed of core refuses other names. Most seeded dates are relative to the anchor. See "Seed dates" in `CONVERSION.md`. A spec writes no rows around the UI.
 - **No `page.goto()` for navigation in the app.** It loads the app again and stops the requests that run. Use it for the first load, or when the reload is the subject. Then use the helpers (`login`, `navigateToPackage`, `clickSidebarItem`).
 - **Wait for what the screen shows, never for the URL.** The URL changes before the screen is there.
-- **Test the phone layout.** Below the mobile breakpoint the app renders other components (`MobileLayout`, `MobileTabBar`, cards, sheets). When a flow uses them, run it also at `{ width: 390, height: 844 }`. `navigateToPackage` needs the desktop rail, so navigate first and then call `page.setViewportSize`. A phone run of the same code is a duplicate.
+- **Test the phone layout.** Below the mobile breakpoint the app renders other components (`MobileTabBar`, `MobileDrawer`, cards, sheets). When a flow uses them, run it also at `PHONE` of `tests/e2e/helpers.ts` (390 × 844). The helpers work at both sizes. A phone run of the same code is a duplicate.
 
 ## Code style
 
@@ -207,7 +214,7 @@ pnpm run e2e --skip-build <files…>  # only when no source file changed since t
 - File names: components `CustomerList.tsx`, hooks `useThing`, other modules in kebab-case.
 - **Light and dark mode:** no raw hex colors. Use tokens (`className="text-foreground bg-background"`), or `useThemeColor('foreground')` where a prop needs a color value.
 - **A table never scrolls sideways,** at any width. Lower the minimum widths of the columns, or change to cards when the table does not fit.
-- Three lint plugins protect native and accessibility. See [Lint and format](CONTRIBUTING.md#lint-and-format).
+- Four lint plugins protect native, accessibility and motion on the web. See [Lint and format](CONTRIBUTING.md#lint-and-format).
 
 ### State
 
@@ -217,7 +224,7 @@ Avoid `useState` and `useEffect`. There is nearly always a better tool:
 |---|---|
 | Form fields | `useForm` with zod |
 | Server data | `useLiveQuery`, `useMyLiveQuery` |
-| Writes | `useMutation` from `@tinycld/core/lib/mutations` |
+| Writes | `useMutation` from `@tinycld/core/client/lib/mutations` |
 | Derived values | `select` in the live query, or a calculation in the render |
 | A reaction to a prop or a state | A calculation in the render, not `useEffect` with `setState` |
 | Shared UI state (sidebar, dialog target, popover) | A Zustand store |
@@ -225,17 +232,19 @@ Avoid `useState` and `useEffect`. There is nearly always a better tool:
 
 `useState` is for local UI state that no other component needs, such as an open accordion.
 
-**Zustand:** import `create`, `persist` and `asyncStorage` from `@tinycld/core/lib/store`. Stores are in `packages/core/lib/stores/` or in `stores/` of the feature. Read one field with a selector: `useMyStore(s => s.field)`. Save only some fields with `partialize`. Keep server data and mutations out of a store. Do not use React Context for new shared UI state.
+**Zustand:** import `create`, `persist` and `asyncStorage` from `@tinycld/core/client/lib/store`. Stores are in `packages/core/client/lib/stores/`, in `packages/core/client/internal/lib/stores/` when only core and the shell use them, or in `stores/` of the feature. Read one field with a selector: `useMyStore(s => s.field)`. Save only some fields with `partialize`. Keep server data and mutations out of a store. A store that holds the content of a record (a draft, a dialog target, a search text) calls `resetOnUserChange` of `@tinycld/core/client/lib/store-reset`, so that the next user does not see it. Do not use React Context for new shared UI state.
 
 ### Forms
 
-**Validate each form with a zod schema**, given to `useForm` with `zodResolver`, both from `@tinycld/core/ui/form`. This applies to each input that takes user data, also a dialog with one field. These are banned: an error text in `useState`, a check in a submit handler or `onChangeText`, a `canSubmit` made from field values, `rules` on a `Controller`, and `setError` for a client rule. Rules over two fields use `.refine()`. Server errors go through `handleMutationErrorsWithForm`. Exception: a quick-add or rename input where an empty value cancels. See [Forms](CONTRIBUTING.md#forms).
+**Validate each form with a zod schema**, given to `useForm` with `zodResolver`, both from `@tinycld/core/client/ui/form`. This applies to each input that takes user data, also a dialog with one field. These are banned: an error text in `useState`, a check in a submit handler or `onChangeText`, a `canSubmit` made from field values, `rules` on a `Controller`, and `setError` for a client rule. Rules over two fields use `.refine()`. Server errors go through `handleMutationErrorsWithForm`. Exception: a quick-add or rename input where an empty value cancels. See [Forms](CONTRIBUTING.md#forms).
 
 Before you make a component, look in the kit. See [UI kit](CONTRIBUTING.md#ui-kit). A component that other packages can use goes in core.
 
 ### Client log
 
-Use `log` from `@tinycld/core/lib/logger`, never `console`. The first argument is a short fixed name with dots, because the error reports group on it: `log.error('mail.send', err, { messageId })`. `log.error` takes the error itself, so the report has the stack.
+Use `log` from `@tinycld/core/client/lib/logger`, never `console`. The first argument is a short fixed name with dots, because the error reports group on it: `log.error('mail.send', err, { messageId })`. `log.error` takes the error itself, so the report has the stack. Each call is a breadcrumb of the later reports, and `log.warn` and `log.error` are also reports. The scrub (`packages/core/client/internal/lib/sentry-scrub.ts`) removes tokens and private fields, but do not rely on it: give ids, not contents.
+
+Each route file exports the error boundary, and `pnpm run check` fails without it: `export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'`. Only `app/_layout.tsx` has none: One ignores it there, and `RootErrorBoundary` does its work.
 
 ## In-app help
 

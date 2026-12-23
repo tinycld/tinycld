@@ -22,6 +22,11 @@ docs/superpowers/
 # Build artifacts
 *.tsbuildinfo
 *.tmp.js
+# The temporary files of scripts/prove-imports.mjs
+/app/import-proof.tsx
+/import-proof-*.vitest.config.ts
+/import-proof-*.playwright.config.ts
+/tests/e2e/import-proof-*.spec.ts
 
 # Local Claude Code / superpowers state
 .claude/settings.local.json

@@ -1,0 +1,350 @@
+import { FerrobaseError } from '@ferrobase/client'
+import {
+    type Auth,
+    createAuth,
+    memoryStorage,
+    type SignedIn,
+    type TokenStorage,
+} from '@ferrobase/client/auth'
+import { getKeyValueStorage } from '@tinycld/core/client/internal/lib/key-value-storage'
+import { type LatestWrites, latestWrites } from '@tinycld/core/client/internal/lib/latest-writes'
+import { onOtherTabChange } from '@tinycld/core/client/internal/lib/other-tabs'
+import { pageOrigin } from '@tinycld/core/client/internal/lib/page-origin'
+import { progressFetch } from '@tinycld/core/client/internal/lib/progress-fetch'
+import { normalizeAddress, requireAddress } from '@tinycld/core/client/internal/lib/server-origin'
+import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
+import { log } from '@tinycld/core/client/lib/logger'
+import {
+    getResolvedAddress,
+    subscribeResolvedAddress,
+} from '@tinycld/core/client/lib/server-address'
+import { removeServer, type SavedServer, useServersStore } from '@tinycld/core/client/lib/servers'
+
+/**
+ * Why the user is not known yet: the server gave no usable answer, or a store of this device failed. The session tries
+ * again by itself in both cases.
+ */
+export type SessionProblem = 'unreachable' | 'storage'
+
+/** The user of one server on this device. */
+export interface Session {
+    /** The origin of the server. */
+    readonly url: string
+    /**
+     * Not always the same object: after a failure of a store it is a new one. Read it again in each call of a
+     * `subscribeSession` listener.
+     */
+    readonly auth: Auth
+    /** Null while the first attempt runs, and when the server told who the user is (also: nobody). */
+    readonly problem: SessionProblem | null
+    /**
+     * Runs a step that can end in a sign-in: a password, a second factor, a provider, an invite, the first setup. Each
+     * one needs it: `auth` stays the same object until `work` ends, so the answer is not lost. A sign-in or a sign-out in
+     * another tab takes effect after it.
+     */
+    runSignIn<T>(work: (auth: Auth) => Promise<T>): Promise<T>
+    /** `auth.signIn` in `runSignIn`. */
+    signIn(name: string, password: string): Promise<SignedIn>
+    /** Stops the attempts to start. It is no sign-out: the user of the server stays signed in. */
+    close(): Promise<void>
+}
+
+// The waits before the start asks again, while the user is not known. The last one repeats.
+const RETRY_MS = [1_000, 2_000, 4_000, 8_000, 15_000]
+
+/**
+ * Ferrobase takes each error that is no `FerrobaseError` for a failure of the network, and the errors of a key store
+ * are none. The value can be a token, so it is taken out of the text of the error before the log gets it. A store that
+ * stays locked gives one line in the log, not one for each attempt.
+ */
+function checkedStorage(store: TokenStorage): TokenStorage {
+    let isFailing = false
+
+    async function checked<T>(work: () => Promise<T>, value: string | null): Promise<T> {
+        try {
+            const result = await work()
+            isFailing = false
+            return result
+        } catch (error) {
+            const text = error instanceof Error ? error.message : String(error)
+            const failure = new FerrobaseError(
+                'storage',
+                value ? text.replaceAll(value, '[value]') : text
+            )
+            if (!isFailing) log.error('core.session.storage', failure)
+            isFailing = true
+            throw failure
+        }
+    }
+    return {
+        get: key => checked(() => store.get(key), null),
+        set: (key, value) => checked(() => store.set(key, value), value),
+    }
+}
+
+// The id of the last user and the mark of a sign-out, which are no secrets. Ferrobase takes `localStorage` by itself,
+// but it has none on native, and it throws in a browser that blocks site data.
+function plainStorage(): TokenStorage {
+    try {
+        const store = getKeyValueStorage()
+        return {
+            get: async key => store.getItem(key),
+            set: async (key, value) =>
+                value === null ? store.removeItem(key) : store.setItem(key, value),
+        }
+    } catch {
+        return memoryStorage()
+    }
+}
+
+const sharedPlainStorage = checkedStorage(plainStorage())
+const sharedTokenStorage = latestWrites(checkedStorage(tokenStorage))
+
+interface OpenAuth {
+    auth: Auth
+    /** Another `Auth` takes its place: from now on it writes no token. */
+    retire: () => void
+}
+
+function authOf(url: string, writes: LatestWrites): OpenAuth {
+    const { storage, retire } = writes.open()
+    const plainStorage = sharedPlainStorage
+    return { auth: createAuth({ url, storage, plainStorage, fetch: progressFetch }), retire }
+}
+
+// While a sign-in runs, no new `Auth` takes the place of the one that gets the answer
+let runningSignIns = 0
+// The server hash in the keys that another tab changed meanwhile. The last sign-in that ends looks at them.
+let missedHash: string | null = null
+
+async function runSignIn<T>(work: () => Promise<T>): Promise<T> {
+    runningSignIns += 1
+    try {
+        return await work()
+    } finally {
+        runningSignIns -= 1
+        if (runningSignIns === 0) followMissedChange()
+    }
+}
+
+function followMissedChange(): void {
+    if (missedHash === null) return
+    const hash = missedHash
+    missedHash = null
+    try {
+        followStoredUser(storedUser(hash))
+    } catch (error) {
+        // A browser can refuse its store. The result of the sign-in that ends here must reach its caller all the same.
+        log.error('core.session.other-tab', error)
+    }
+}
+
+function startSession(
+    url: string,
+    writes: LatestWrites,
+    first: OpenAuth,
+    onChange: (opened: OpenAuth) => void
+): Session {
+    let { auth, retire } = first
+    let problem: SessionProblem | null = null
+    let loggedCode: string | null = null
+    let isClosed = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    /** One attempt. The answer tells why the user is not known, when that is so after it. */
+    async function attempt(): Promise<SessionProblem> {
+        try {
+            await auth.start()
+        } catch (error) {
+            // Not a failure of the network, which `start` does not throw. One line, not one for each attempt.
+            const code = error instanceof FerrobaseError ? error.code : 'unknown'
+            if (code !== loggedCode) log.error('core.session.start', error)
+            loggedCode = code
+            if (code === 'storage') return 'storage'
+        }
+        return 'unreachable'
+    }
+
+    async function start(count: number): Promise<void> {
+        const found = await attempt()
+        if (isClosed || auth.state !== 'unknown') return
+        const isNew = found !== problem
+        problem = found
+        retryLater(count)
+        if (isNew) onChange({ auth, retire })
+    }
+
+    function retryLater(count: number): void {
+        const delay = RETRY_MS[Math.min(count, RETRY_MS.length - 1)]
+        timer = setTimeout(() => retry(count), delay)
+    }
+
+    function retry(count: number): void {
+        if (auth.state !== 'unknown') return
+        if (runningSignIns > 0) {
+            retryLater(count)
+            return
+        }
+        if (problem === 'storage') {
+            // An `Auth` keeps the failure of its first read, and gives it again at each start
+            retire()
+            const next = authOf(url, writes)
+            auth = next.auth
+            retire = next.retire
+            onChange(next)
+        }
+        running = start(count + 1)
+    }
+
+    let running = start(0)
+
+    return {
+        url,
+        get auth() {
+            return auth
+        },
+        get problem() {
+            return auth.state === 'unknown' ? problem : null
+        },
+        runSignIn: work => runSignIn(() => work(auth)),
+        signIn: (name, password) => runSignIn(() => auth.signIn(name, password)),
+        close() {
+            isClosed = true
+            clearTimeout(timer)
+            return running
+        },
+    }
+}
+
+/**
+ * Opens a session with an `Auth` of its own and asks the server for the user of the last one. `auth.state` is `unknown`
+ * until the server answers. The app itself uses `currentSession()`: two sessions of one server that share a store must
+ * not live at the same time. It throws a text for the user when the app refuses the address.
+ */
+export function openSession(options: { url: string; storage: TokenStorage }): Session {
+    const url = requireAddress(options.url)
+    const writes = latestWrites(checkedStorage(options.storage))
+    return startSession(url, writes, authOf(url, writes), () => {})
+}
+
+// One for each server, for the life of the process. Two could refresh with the same token at the same time, and the
+// server ends a session whose old token comes back too often.
+const auths = new Map<string, OpenAuth>()
+
+function sharedAuth(url: string): OpenAuth {
+    const opened = auths.get(url) ?? authOf(url, sharedTokenStorage)
+    auths.set(url, opened)
+    return opened
+}
+
+let current: Session | null = null
+const listeners = new Set<() => void>()
+
+function notify(): void {
+    for (const listener of [...listeners]) listener()
+}
+
+const openShared = (url: string) =>
+    startSession(url, sharedTokenStorage, sharedAuth(url), opened => {
+        auths.set(url, opened)
+        notify()
+    })
+
+function followAddress(): void {
+    const url = getResolvedAddress()
+    if (url === (current?.url ?? null)) return
+    void current?.close()
+    current = url === null ? null : openShared(url)
+    notify()
+}
+
+/** The session of the server that this app talks to. Null on native before the user chose a server. */
+export const currentSession = (): Session | null => current
+
+/**
+ * Calls `listener` when `currentSession()`, its `auth` or its `problem` changes. A sign-in or a sign-out in this tab is
+ * no such change: `session.auth` has its own `subscribe`.
+ */
+export function subscribeSession(listener: () => void): () => void {
+    listeners.add(listener)
+    return () => {
+        listeners.delete(listener)
+    }
+}
+
+/** Ends the session of `auth` on this device and on the server. It never waits for the network and never rejects. */
+export async function signOutOf(auth: Auth): Promise<void> {
+    const { server, storage } = await auth.signOut()
+    void server.then(({ error }) => {
+        if (error === null) return
+        const { code } = error
+        log.warn('core.session.sign-out', 'the server did not end the session', { code })
+    })
+    const { error } = await storage
+    if (error) log.error('core.session.sign-out', error)
+}
+
+/**
+ * Signs the user out of a saved server and takes the server from the list. When it was the active server of the native
+ * app, the app has no server until the user chooses one. A web page can sign out only of its own server.
+ */
+export async function forgetServer(address: string): Promise<void> {
+    const url = normalizeAddress(address)
+    if (url === null) return
+    if (pageOrigin() === null || current?.url === url) await signOutOf(sharedAuth(url).auth)
+    removeServer(url)
+}
+
+// A full list drops its oldest server. Without this, the token of that server would stay on the device, and no list of
+// the app would show it. A web page has no token of another server.
+function signOutOfDropped(servers: SavedServer[], before: SavedServer[]): void {
+    if (pageOrigin() !== null) return
+    const kept = new Set(servers.map(({ origin }) => origin))
+    for (const { origin } of before) {
+        if (kept.has(origin)) continue
+        const { auth } = sharedAuth(origin)
+        if (auth.state !== 'signedOut') void signOutOf(auth)
+    }
+}
+
+const USER_KEY = 'ferrobase.user.'
+const SIGNED_OUT_KEY = 'ferrobase.signedOut.'
+
+/** The id of the user that the tabs of this browser are signed in as, or null after a sign-out. */
+function storedUser(hash: string): string | null {
+    const store = getKeyValueStorage()
+    return store.getItem(`${SIGNED_OUT_KEY}${hash}`) === null
+        ? store.getItem(`${USER_KEY}${hash}`)
+        : null
+}
+
+function followOtherTab(key: string, value: string | null): void {
+    const isUserKey = key.startsWith(USER_KEY)
+    if (!isUserKey && !key.startsWith(SIGNED_OUT_KEY)) return
+    if (runningSignIns > 0) missedHash = key.slice(key.lastIndexOf('.') + 1)
+    else if (isUserKey) followStoredUser(value)
+    // The mark goes at a sign-in, and the user comes directly after it
+    else if (value !== null) followStoredUser(null)
+}
+
+// Another tab signed the user out, or signed a user in. The new `Auth` reads that in the store: after a sign-out it is
+// signed out with no request. Not `signOut()`: it would end a session that the other tab has started since then.
+function followStoredUser(id: string | null): void {
+    if (current === null) return
+    const { state, user } = current.auth
+    const signsOut = id === null && (state === 'signedIn' || state === 'unknown')
+    const signsIn = id !== null && id !== user?.id
+    if (!signsIn && !signsOut) return
+
+    const { url } = current
+    void current.close()
+    auths.get(url)?.retire()
+    auths.delete(url)
+    current = openShared(url)
+    notify()
+}
+
+followAddress()
+subscribeResolvedAddress(followAddress)
+useServersStore.subscribe((state, before) => signOutOfDropped(state.servers, before.servers))
+onOtherTabChange(followOtherTab)
