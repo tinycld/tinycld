@@ -306,6 +306,19 @@ This section describes the server on Ferrobase.
 - A step that runs again sends no second notification. So this action has no
   limit for an hour.
 
+## A rule that goes off
+
+This section describes the server on Ferrobase.
+
+A rule that fails 20 times in a row goes off. The server then writes a line in
+the log and sends a notification of the type `automation_disabled` to the owner
+of the rule. The text has the name of the rule and says where to turn it on
+again. It has no value of a record and no text of an error: those are in the
+history of the rule. When a rule of the organization goes off, and its owner is
+disabled or is no owner or admin of the organization any more, each
+administrator gets the notification. A rule that goes off again later tells
+again.
+
 ## Record-level authorization
 
 The engine runs actions with system authority: record-ops write with a

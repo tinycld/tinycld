@@ -274,7 +274,7 @@ export async function countSlowRun(
     tx: Tx,
     ruleId: string,
     { isTooSlow }: Evaluated,
-    server: Pick<EngineServer, 'log'>
+    server: Pick<EngineServer, 'log' | 'notify'>
 ): Promise<void> {
     if (!isTooSlow) return
     // The count of now: one job can have many events of the rule

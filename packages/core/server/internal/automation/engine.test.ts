@@ -1419,6 +1419,44 @@ describe('a rule that fails', () => {
         expect(await ruleOf(member, id)).toMatchObject({ enabled: true, failed_runs: 0 })
     })
 
+    test('tells its owner each time that it goes off', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, { name: 'Sorter', actions: [stub('fail')] })
+        await addLabels(member, Array(20).fill('only in the record'))
+        const told = {
+            type: 'automation_disabled',
+            title: 'A rule was turned off',
+            body: '“Sorter” failed 20 times in a row and is now off. To turn it on again, go to Settings, Automation.',
+            path: null,
+        }
+        expect(await notificationsOf(member)).toMatchObject([told])
+        await update(member, 'core/rules', id, { enabled: true })
+        await addLabels(member, Array(20).fill('a'))
+        expect(await notificationsOf(member)).toMatchObject([told, told])
+        // No text of an error, and no value of a record
+        expect(JSON.stringify(await notificationsOf(member))).not.toMatch(/It failed|only in the/)
+    })
+
+    test('tells the administrators when the owner of a rule of the organization lost the role', async () => {
+        const [admin, other] = [await clients.signIn('admin'), await clients.signIn('admin')]
+        const id = await makeRule(admin, { scope: 'org', actions: [stub('fail')] })
+        await addLabels(admin, Array(19).fill('a'))
+        await settle()
+        const holds = { uid: 'a', ref: 'gadgets:stub', params: { do: 'hold', text: 'then fail' } }
+        await update(admin, 'core/rules', id, { actions: [holds] })
+        await whileHeld(admin, () => changeUser(admin.id, { role: 'member' }))
+        const told = { type: 'automation_disabled' }
+        expect(await notificationsOf(other)).toMatchObject([told])
+        expect(
+            await probe({
+                op: 'find',
+                collection: 'core/notifications',
+                where: { user: { _eq: admin.id } },
+            })
+        ).toEqual([])
+        await remove(boss, 'core/rules', id)
+    })
+
     test('a run with only skipped actions is no failure', async () => {
         const member = await clients.signIn('member')
         const id = await makeRule(member, { actions: [stub('fail')] })
