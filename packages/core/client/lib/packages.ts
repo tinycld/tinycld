@@ -1,6 +1,8 @@
 import { type ClientPackageEntry, packages } from 'ferrobase:packages'
 import { navigation } from '@ferrobase/client/packages'
-import type { ComponentType } from 'react'
+import { orderPackages } from '@tinycld/core/client/internal/lib/package-order'
+import { useSavedPackageOrder } from '@tinycld/core/client/internal/lib/use-saved-package-order'
+import { type ComponentType, useMemo } from 'react'
 
 declare module 'ferrobase:packages' {
     interface ClientTypes {
@@ -27,5 +29,11 @@ const sorted: readonly NavPackage[] = navigation(packages).flatMap(entry =>
 /** Each installed package. Read it to know if a peer is there; never name a package in the code of core. */
 export const usePackages = (): readonly InstalledPackage[] => packages
 
-/** The packages of the rail and the tab bar, in their order. */
-export const useSortedPackages = (): readonly NavPackage[] => sorted
+/**
+ * The packages of the rail and the tab bar, in the order of the signed-in user. Until that order is there, the default
+ * one. It works only below `DataProvider`.
+ */
+export function useSortedPackages(): readonly NavPackage[] {
+    const { names } = useSavedPackageOrder()
+    return useMemo(() => orderPackages(sorted, names), [names])
+}

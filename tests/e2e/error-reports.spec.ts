@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
+import { withSettings } from './harness/operator-settings'
 import { expect, type TestServer, test } from './harness/test'
 import {
     login,
@@ -33,23 +34,6 @@ async function startReportService(): Promise<ReportService> {
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
     const { port } = server.address() as AddressInfo
     return { origin: `http://127.0.0.1:${port}`, bodies, server }
-}
-
-/** The settings as an operator gives them. A test server takes them from the environment of this process. */
-async function withSettings<T>(
-    settings: Record<string, string>,
-    run: () => Promise<T>
-): Promise<T> {
-    const before = Object.keys(settings).map(name => [name, process.env[name]] as const)
-    Object.assign(process.env, settings)
-    try {
-        return await run()
-    } finally {
-        for (const [name, value] of before) {
-            if (value === undefined) delete process.env[name]
-            else process.env[name] = value
-        }
-    }
 }
 
 const settingsFor = ({ origin }: ReportService) => ({
@@ -169,7 +153,7 @@ test.describe('a frame that throws', () => {
 
     test('gives the page of a browser "back" after a retry', async ({ page }) => {
         await breakFrame(page)
-        // Only the More drawer has a link to the page of the servers, and the phone does not draw the rail
+        // The More drawer opens the page of the servers in one step, and the phone does not draw the rail
         await page.setViewportSize(PHONE)
         await login(page, { startAt: DEEP })
         await expectDeepPage(page)
@@ -276,6 +260,9 @@ test('with no service, the app loads no library and sends nothing', async ({ pag
         product: 'tinycld',
         sentryDsn: null,
         environment: 'production',
+        privacyUrl: null,
+        sourceUrl: null,
+        org: { name: 'Test Organization', logoUrl: null, logoCrop: null },
     })
     await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
     await openSettings(page)

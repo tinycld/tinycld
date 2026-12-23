@@ -124,6 +124,19 @@ The app sends its errors to the Sentry service of the operator, and to no other 
 
 The app does not tell the server about a refused report. No route takes a log line from a page, and one that works before the sign-in would let each visitor write in the log of the server.
 
+## Links of the About screen
+
+An operator who has a privacy policy of their own, or who runs changed code, sets these values. Each visitor can read them in `GET /api/core/public-config`.
+
+| Setting | Value |
+|---|---|
+| `FERROBASE_PKG_CORE_PRIVACY_URL` | The address of the privacy policy. The default is `https://tinycld.org/privacy` |
+| `FERROBASE_PKG_CORE_SOURCE_URL` | The address of the source code. The default is `https://github.com/tinycld/tinycld` |
+
+- Each address must start with `https://`. The server also refuses an address with a user name (`https://name@host`), and a host that is an IPv6 address or has letters that are not ASCII. For such a name, give its ASCII form (`xn--…`).
+- A refused value has no effect: the app uses the default, and the log of the server names the setting, and not the value, in one line (`core.public-config`). The line does not come again for the same value, also after a new start.
+- The defaults are only in `packages/core/client/internal/lib/use-public-links.ts`.
+
 ## Links in a mail
 
 The setup line and each mail link go to a page of the server that offers "Open in the app". The operator sets three values, so that the page also offers "Continue in the browser":

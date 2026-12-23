@@ -9,7 +9,6 @@ import {
     type SettingsSection,
     settingsSections,
 } from '@tinycld/core/client/internal/components/settings/settings-sections'
-import { ThemeChoice } from '@tinycld/core/client/internal/components/settings/ThemeChoice'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { usePackages } from '@tinycld/core/client/lib/packages'
@@ -27,9 +26,6 @@ export function SettingsIndex() {
             <ScrollView contentContainerClassName="p-4">
                 <View testID="settings-index" className="w-full max-w-[640px] gap-6 self-center">
                     <AccountGroup rows={account?.rows ?? []} />
-                    <SettingsGroup title="Theme">
-                        <ThemeChoice />
-                    </SettingsGroup>
                     <SectionGroups sections={others} />
                 </View>
             </ScrollView>

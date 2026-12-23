@@ -18,7 +18,9 @@ export default defineManifest({
     description: 'Accounts, settings, the UI kit and the shared parts of TinyCld',
     peerVersions: { ferrobase: '>=0.0.1 <1' },
     server: 'server/index.ts',
-    client: { slotTypes: sidebarSlots },
+    client: {
+        slotTypes: { ...sidebarSlots, issueAddress: 'client/lib/help/types#IssueAddress' },
+    },
     config: {
         sentryDsn: {
             type: 'string',
@@ -29,6 +31,16 @@ export default defineManifest({
             type: 'string',
             default: 'production',
             description: 'The environment that the error reports of the app name',
+        },
+        privacyUrl: {
+            type: 'string',
+            description:
+                'The https address of the privacy policy on the About screen. Each visitor can read it. Default: the policy of TinyCld',
+        },
+        sourceUrl: {
+            type: 'string',
+            description:
+                'The https address of the source code on the About screen. Set it when this server runs changed code. Each visitor can read it. Default: the code of TinyCld',
         },
     },
 })

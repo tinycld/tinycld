@@ -1,8 +1,17 @@
 import { defineSchema } from '@ferrobase/client/schema'
 // A relative path: Ferrobase refuses an import by a package name in a schema
 import { automation } from './schema/automation'
+import { branding } from './schema/branding'
 import { forms } from './schema/forms'
 import { org } from './schema/org'
+import { packageState } from './schema/package-state'
 import { shell } from './schema/shell'
 
-export default defineSchema({ ...shell, ...org, ...forms, ...automation })
+export default defineSchema({
+    ...shell,
+    ...org,
+    ...forms,
+    ...branding,
+    ...packageState,
+    ...automation,
+})

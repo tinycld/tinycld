@@ -9,7 +9,7 @@ The app can keep more than one server, for example one for work and one for your
 
 ## To add a server
 
-1. On a phone, open **More** and select **Add server**. In a wide window, sign out and select **Change server** on the sign-in page.
+1. Open **Settings**, select **Servers**, then select **Add server**. On a phone, you can also open **More** and select **Add server**.
 2. Type the address of the server. The host name is sufficient, for example `{{server-host}}`.
 3. Select **Connect**, then sign in to the new server.
 
@@ -17,15 +17,19 @@ You stay signed in to the server that you used before.
 
 ## To change to another server
 
-On a phone, open **More** and select the server under **Servers**. In a wide window, open the user menu at the bottom of the rail: the servers show there when you have two or more.
+On a phone, open **More** and select the server under **Servers**. In a wide window, open the user menu at the bottom of the rail: the servers show there when you have two or more. **Settings**, **Servers** also has the list.
 
 In the mobile app, you do not sign in again. In a browser, the other server opens in the same tab, and you sign in there one time.
 
 ## To remove a server
 
-Open the user menu, select **Remove server**, then the server. On a phone, open **More**, select **Add server**, and remove the server from the list under **Your servers**.
+Open **Settings**, select **Servers**, then select the cross beside the server and confirm. In a wide window, you can also open the user menu and select **Remove server**.
 
 In the mobile app, this signs you out of that server on this device. In a browser, it only removes the server from the list. Your account on the server does not change.
+
+## To disconnect from the current server
+
+Open **Settings**, select **Servers**, then select **Disconnect**. You sign out, and the page where you select a server opens. In the mobile app, the server also goes out of the list.
 
 ## If a link opens another server
 
