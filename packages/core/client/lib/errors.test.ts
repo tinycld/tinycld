@@ -85,7 +85,7 @@ function goneForm(options: Partial<FormErrorHandler> = {}) {
 }
 
 test('a form that is gone gives each refusal as a message', () => {
-    const title = 'The form you left was not saved'
+    const title = 'Something went wrong in the form you left'
     const cases: [unknown, string][] = [
         [
             rejected('title_required', 'A note needs a title', 'title'),
@@ -96,9 +96,11 @@ test('a form that is gone gives each refusal as a message', () => {
             errorsOfFields({ title: 'Too long', due_date: 'Too early', owner: 'Nobody' }),
             'Title: Too long\nDue date: Too early\nNobody',
         ],
-        [new FerrobaseError('offline', 'No connection'), SERVER_UNREACHED_MESSAGE],
+        [rejected('wrong_code', 'Not right', 'recoveryCode'), 'Recovery code: Not right'],
+        // A sign-in form changes nothing, so the text does not say that a change was not saved
+        [new FerrobaseError('offline', 'No connection'), 'The server could not be reached.'],
     ]
-    const getValues = () => ({ title: '', due_date: '' })
+    const getValues = () => ({ title: '', due_date: '', recoveryCode: '' })
     for (const rootMessage of [true, false]) {
         const { setError, notices, handle } = goneForm({ rootMessage, getValues })
         for (const [error] of cases) handle(error)

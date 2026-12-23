@@ -151,13 +151,19 @@ function placeFieldErrors<T extends FieldValues>(
     return unplaced
 }
 
-/** `due_date` as "Due date". */
+/** `due_date` and `dueDate` as "Due date". */
 function fieldLabel(field: string): string {
-    const words = field.replaceAll('_', ' ')
+    const words = field
+        .replaceAll('_', ' ')
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .toLowerCase()
     return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
-/** A text such as "Too long" tells nothing without its field, so each field of the form gives its name. */
+/**
+ * A text such as "Too long" tells nothing without its field, so each field of the form gives its name. The other texts
+ * are also true for a form that saves nothing, such as the sign-in.
+ */
 function showLostRefusal<T extends FieldValues>(
     form: FormErrorHandler<T>,
     error: unknown,
@@ -167,11 +173,9 @@ function showLostRefusal<T extends FieldValues>(
     const texts = Object.entries(fieldErrors ?? {}).map(([field, message]) =>
         fields.has(field) ? `${fieldLabel(field)}: ${message}` : message
     )
-    const body = isUnreached(error)
-        ? SERVER_UNREACHED_MESSAGE
-        : texts.join('\n') || errorToString(error)
+    const body = texts.join('\n') || errorToString(error)
     const operation = form.operation ?? 'unknown'
-    showErrorNotice({ title: 'The form you left was not saved', body, operation })
+    showErrorNotice({ title: 'Something went wrong in the form you left', body, operation })
 }
 
 function setRootError<T extends FieldValues>(
