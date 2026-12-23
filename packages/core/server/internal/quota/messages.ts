@@ -8,5 +8,7 @@ export function limitExceeded(
     { used, limit, requested }: { used: number; limit: number; requested: number }
 ): string {
     const available = Math.max(0, limit - used)
-    return `${scope} storage limit exceeded: ${sizeText(used)} used of ${sizeText(limit)} limit, ${sizeText(available)} available but ${sizeText(requested)} requested`
+    const text = `${scope} storage limit exceeded: ${sizeText(used)} used of ${sizeText(limit)} limit, ${sizeText(available)} available`
+    // 0 is a write to a full counter: the counter does not change, so there is no size to tell
+    return requested === 0 ? text : `${text} but ${sizeText(requested)} requested`
 }

@@ -1253,6 +1253,7 @@ files: collection({
 - **What is refused.** Only a write that makes a counter larger, also one of a job. A delete and an update to a smaller size always pass, so a user over a new, lower limit can make space. A change of the owner counts for the new owner. The changes of one collection in one transaction count together. Those of two collections do not: when one transaction deletes from one and adds to the other, the limit can refuse it.
 - **A changed client can lie about the size** until G60 closes. The size is what the client sends, and a size below 0 counts as 0. A size that is too small passes the limit. A size that is too large, with no file, fills the organization, and then nobody can add a file. A limit for each user makes this effect smaller.
 - **A counter stops at `Number.MAX_SAFE_INTEGER`** and logs the warning `quota.count`. With no limit, one user can reach it, and the writes of the others continue. With a limit, a full counter counts as over the limit.
+- **A full counter is not exact.** When the very large file is deleted, the counter is too low until the next recount, and a limit that is set in this time passes too much. To repair it at once, enqueue the recount: `jobs.enqueue('storage-recount', {})`.
 - **Many new owners in one transaction take time.** The hooks of one transaction have 100 ms for each collection. A write of files for 120 owners with no counter took 22 ms. Divide an import for many hundreds of new owners into more transactions.
 - **Raw SQL runs no hook,** and the counter does not change. The same is true for the rows that go with a user whom a seed removes. The job `storage-recount` of the package runs each day at 04:10 UTC, corrects the counters, and logs a warning (`quota.recount`) with the difference. After an import with raw SQL, enqueue it: `jobs.enqueue('storage-recount', {})`.
 - **The recount holds the only writer** while it sums, and a transaction ends after 1 s. So it has one transaction for each 99 users, and a last one for the total. When one fails, the parts before it stay corrected, and the job runs again from there. Times with the index on a development machine under heavy load, with 10 and with 1,000 owners:
@@ -1262,6 +1263,8 @@ files: collection({
 | 100,000 | 13 to 22 ms | 13 to 67 ms | 0.1 to 0.5 s |
 | 500,000 | 60 to 182 ms | 92 to 501 ms | 0.2 to 3.0 s |
 | 1,000,000 | 115 to 575 ms | 188 to 331 ms | 0.3 to 1.9 s |
+
+The total was not measured above 1,000,000 rows. When one part is too slow, its run fails and the job runs again. The log gets `job_attempt_failed` for each run, and after the last run the job is `failed`, with the error `job_failed` (`ferrobase logs --data <dir> --level warn --grep job_`). The total then stays as the writes made it, with no correction.
 
 ## Seed
 

@@ -425,12 +425,20 @@ describe('the recount', () => {
         setCounters(1000)
         const sizes = Array.from({ length: 15 }, (_, index) => index + 1)
         // On a busy server a write can be refused, so the rows that are stored are the measure
-        await Promise.allSettled([
-            owner.connection.call('widgets.recount', { times: 2 }),
-            ...sizes.flatMap(size => [addFile(a, size), addFile(b, size)]),
+        const writesOf = (user: SignedInClient) =>
+            Promise.allSettled(sizes.map(size => addFile(user, size)))
+        const [[call], ofA, ofB] = await Promise.all([
+            Promise.allSettled([owner.connection.call('widgets.recount', { times: 2 })]),
+            writesOf(a),
+            writesOf(b),
         ])
         await server.jobs.idle()
         await runFailedJobs()
+        expect(call.status).toBe('fulfilled')
+        // With no write that passed, nothing raced the recount
+        for (const writes of [ofA, ofB]) {
+            expect(writes.map(({ status }) => status)).toContain('fulfilled')
+        }
         expect(await counters()).toEqual(stored())
     })
 
@@ -539,7 +547,9 @@ describe('with a number of bytes that is not exact', () => {
     test('a new limit refuses the next file of a user at the largest number', async () => {
         const { id } = await addFile(a, MAX)
         await setUserLimit(100)
-        await expect(addFile(a, 5)).rejects.toMatchObject(full('size', /^User storage limit/))
+        // A full counter does not change, so no size is requested
+        const text = /^User storage limit exceeded: 8\.0 PB used of 100 B limit, 0 B available$/
+        await expect(addFile(a, 5)).rejects.toMatchObject(full('size', text))
         await remove(a, FILES, id)
         await addFile(a, 5)
     })
