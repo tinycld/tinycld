@@ -1,4 +1,8 @@
 import './default-form-rpc'
 import './definition-hooks'
 import './hosts-route'
+import './web/public-routes'
 import './web/publications'
+import './web/retention'
+import './web/submit-route'
+import './web/upload-route'

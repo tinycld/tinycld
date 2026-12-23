@@ -36,6 +36,8 @@ export interface CheckInput {
     /**
      * For the write of a client: `oldForm` is the form of `old`, and null for a create. Null says that server code
      * writes, which may set each value. It is required so that no caller gets that trust by an omission.
+     * A computed built-in column over rows stays as the caller gives it, also for a client: a caller that stores with
+     * full authority must not copy such a column from the input of a visitor.
      */
     client: { oldForm: FormDefinition | null } | null
 }
@@ -208,7 +210,9 @@ const withFields = (host: FormHostDef, record: Row, before: Row, fields: Row) =>
 
 /**
  * The record with its computed values, and the values that the rules read. A computed value that reads the rows of a
- * table of the host is of the code of the package, because the write of a client does not have the rows.
+ * table of the host is of the code of the package, because the write of a client does not have the rows. For a column,
+ * a field write rule of the package refuses a client, so the value of the write stays: a hook can write it in the write
+ * of a user. A field rule cannot name a key of the JSON column, so a custom key keeps its stored value here.
  */
 function computeRecord(input: CheckInput, record: Row, custom: Custom) {
     const { host, definition, old, client } = input
@@ -217,7 +221,7 @@ function computeRecord(input: CheckInput, record: Row, custom: Custom) {
         host,
         recordValues(host, definition, record)
     )
-    if (client === null || skipped.size === 0) {
+    if (skipped.size === 0) {
         return { record: withComputed(host, definition, record, values), values }
     }
     const out = { ...record }
@@ -225,12 +229,13 @@ function computeRecord(input: CheckInput, record: Row, custom: Custom) {
     for (const f of definition.fields) {
         if (!skipped.has(f.key)) continue
         if (f.kind !== 'builtin') keys.push(f.key)
-        else {
+        else if (old === null) {
             // A computed value is a number, so a new record starts at 0
-            out[f.key] = old === null ? 0 : old[f.key]
+            out[f.key] ??= 0
             values[f.key] = out[f.key]
         }
     }
+    if (client === null) return { record: withComputed(host, definition, out, values), values }
     const fields = fieldsOf(host, out) ?? {}
     const kept = keepStored(fields, custom.stored, keys, custom.changed)
     for (const key of keys) values[key] = own(kept, key) ?? null
