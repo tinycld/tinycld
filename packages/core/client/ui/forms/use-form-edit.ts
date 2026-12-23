@@ -28,6 +28,7 @@ import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
 import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
+import { useTableErrors } from './use-table-errors'
 
 /**
  * Edit mode: values come from the record; each `patch()` returns the keys
@@ -161,6 +162,7 @@ export function useEditFromChoices(
         resetOptions: { keepDirtyValues: true },
         mode: 'onBlur',
     })
+    useTableErrors(form, definition, host)
 
     const markSaved = (written: FormValues) => {
         for (const [key, value] of Object.entries(written)) {

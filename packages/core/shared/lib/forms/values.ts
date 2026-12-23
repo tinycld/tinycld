@@ -277,8 +277,9 @@ function hiddenTableSchema(label: string, columns: readonly TableColumn[]): ZodT
 
 /**
  * The submit schema for the fields visible in this state, and for the number cells of a hidden
- * table. Rows, sections and collaborative text are excluded. A custom built-in whose component is a key of `schemas` takes that schema.
- * `recordSchema` is the host's whole-record check, run after the field schemas.
+ * table. Rows, sections and collaborative text are excluded. A custom built-in whose component is
+ * a key of `schemas` takes that schema. `recordSchema` is the host's whole-record check, run after
+ * the field schemas.
  */
 export function buildSchema(
     def: FormDefinition,

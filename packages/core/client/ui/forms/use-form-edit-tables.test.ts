@@ -214,7 +214,7 @@ describe('useFormEdit with a table that a rule hides', () => {
         })
     })
 
-    it('a wrong number stops the save with an error, and a later save does not touch the rows of another client', async () => {
+    it('each save is refused while a hidden cell is wrong', async () => {
         const { type, save, errorOf, remote } = edit([{ ...a, qty: '12 kg' }, b])
         expect(await save()).toBeNull()
         expect(errorOf('lines')).toBe('Lines: Qty must be a number')
@@ -226,6 +226,43 @@ describe('useFormEdit with a table that a rule hides', () => {
         type('name', 'Show')
         expect(await save()).toBeNull()
         expect(errorOf('lines.0.qty')).toBe('Enter a number')
+    })
+
+    it('the error goes away when the user types the stored number back', async () => {
+        const { type, save, errorOf } = edit([a, b])
+        type(qtyOf(0), 'x')
+        expect(await save()).toBeNull()
+        expect(errorOf('lines')).toBe('Lines: Qty must be a number')
+        type('name', 'Show')
+        await act(async () => type(qtyOf(0), 2))
+        expect(errorOf('lines')).toBeUndefined()
+        expect((await save())?.columns).toEqual({ name: 'Show' })
+        expect(errorOf('lines')).toBeUndefined()
+    })
+
+    it('the error goes away when the user removes the wrong row', async () => {
+        const { type, save, errorOf } = edit([a, b, { ...c, qty: 'x' }])
+        expect(await save()).toBeNull()
+        expect(errorOf('lines')).toBe('Lines: Qty must be a number')
+        type('name', 'Show')
+        await act(async () => type('lines', [a, b]))
+        expect(errorOf('lines')).toBeUndefined()
+    })
+
+    it('a change that leaves the table wrong keeps its error', async () => {
+        const { type, save, errorOf } = edit([
+            { ...a, qty: 'x' },
+            { ...b, qty: 'y' },
+        ])
+        expect(await save()).toBeNull()
+        await act(async () => type(qtyOf(0), 2))
+        expect(errorOf('lines')).toBe('Lines: Qty must be a number')
+
+        // The table is visible, so its wrong cell has the error
+        type('name', 'Show')
+        expect(await save()).toBeNull()
+        await act(async () => type(qtyOf(0), 3))
+        expect(errorOf(qtyOf(1))).toBe('Enter a number')
     })
 
     it('two saves before the new rows arrive insert a row one time', async () => {

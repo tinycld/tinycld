@@ -1,4 +1,5 @@
 import type { FieldErrors } from 'react-hook-form'
+import { ownErrorOf } from './own-error'
 
 export type SubmitSummaryKind = 'all' | 'root'
 
@@ -35,9 +36,9 @@ export function submitSummary(
     if (state.errors.root?.message) unseen.root = state.errors.root
     // The schema checks no other hidden field, so an older error of it on one blocks no save and is not listed
     for (const key of state.hiddenKeys) {
-        const type = state.errors[key]?.type
-        const isOfTable = type === 'custom' && state.hiddenTables.includes(key)
-        if (type === 'server' || isOfTable) unseen[key] = state.errors[key]
+        const error = ownErrorOf(state.errors[key])
+        const isOfTable = error?.type === 'custom' && state.hiddenTables.includes(key)
+        if (error?.type === 'server' || isOfTable) unseen[key] = error
     }
     return { errors: unseen, isEnabled: Object.keys(unseen).length > 0 }
 }

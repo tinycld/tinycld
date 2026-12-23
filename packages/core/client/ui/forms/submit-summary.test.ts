@@ -98,6 +98,16 @@ describe("submitSummary with 'root'", () => {
         expect(submitSummary({ ...untouched, errors }, 'root').isEnabled).toBe(false)
     })
 
+    it('shows the error of a hidden table that the resolver put at its root', () => {
+        const errors = errorsAfter(form =>
+            form.setError('name.root', { type: 'custom', message: 'Lines: Qty must be a number' })
+        )
+        const hidden = { hiddenKeys: ['name'], hiddenTables: ['name'] }
+        const shown = submitSummary({ ...untouched, ...hidden, errors }, 'root')
+        expect(shown.isEnabled).toBe(true)
+        expect(shown.errors.name?.message).toBe('Lines: Qty must be a number')
+    })
+
     it('shows the error of the schema on a hidden table, and not an older one on a hidden field', () => {
         const errors = errorsAfter(form => {
             form.setError('name', { type: 'custom', message: 'Lines: Qty must be a number' })

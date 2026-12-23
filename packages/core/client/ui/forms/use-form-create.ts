@@ -27,6 +27,7 @@ import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
 import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
+import { useTableErrors } from './use-table-errors'
 
 /** A new record's starting values: no rows in each table, then the defaults, then the caller's. */
 function startingValues(
@@ -92,6 +93,7 @@ export function useCreateFromChoices(
         defaultValues: definition ? startingValues(definition, host, context, initial.current) : {},
         mode: 'onSubmit',
     })
+    useTableErrors(form, definition, host)
 
     // The one effect here: the live query can resolve after first render, when
     // defaultValues were already taken, so seed once per form id as it arrives.

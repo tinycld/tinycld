@@ -13,11 +13,12 @@ import {
     useRef,
     useState,
 } from 'react'
-import type { FieldErrors, UseFormReturn } from 'react-hook-form'
+import type { UseFormReturn } from 'react-hook-form'
 import { type LayoutChangeEvent, ScrollView, Text, View } from 'react-native'
 import { FieldCell } from './FieldCell'
 import { FieldInput, hasPinnedRow, PinnedHostRow, rendersBare, rendersOwnLabel } from './FieldInput'
 import { FormLayout } from './FormLayout'
+import { ownErrorOf } from './own-error'
 import { type SubmitSummaryKind, submitSummary } from './submit-summary'
 import { useContainerWidth } from './use-container-width'
 import { useFormState } from './use-form-state'
@@ -93,7 +94,8 @@ export interface FormRendererProps {
      * `root`: it lists only what no cell shows (the no-field error, and an
      * error of a hidden field that blocks the save), whenever one exists, for a
      * host that shows field errors inline only and saves edits without a
-     * submit. See submitSummary.
+     * submit. A host that edits must use it: a hidden table with a wrong cell
+     * stops the save, and on an edit only `root` shows that. See submitSummary.
      */
     summary?: SubmitSummaryKind
     /** Create mode with no session (a public form): file fields hold picked files until submit. */
@@ -136,25 +138,14 @@ function visibleFieldsOf(
     )
 }
 
-/**
- * A field's own error. A table field's error is filed at `errors[key].root`
- * when the resolve covered a mounted row-cell name (a submit; the resolver
- * nests it under the array), else at `errors[key]`; row-cell errors stay in
- * their cells.
- */
-function fieldErrorText(errors: FieldErrors<FormValues>, key: string): string | undefined {
-    const entry = errors[key]
-    const message = entry?.message ?? entry?.root?.message
-    return typeof message === 'string' ? message : undefined
-}
-
 function Cell(props: CellProps) {
     const { field, state, containerWidth, host, ui, form, mode, recordId, collab, design } = props
     const hideLabel = rendersOwnLabel(host, field, ui, mode)
     const isBare = rendersBare(host, field, ui, mode)
     const onCellMeasure = design?.onCellMeasure
     const fieldState = state.fields[field.key]
-    const error = design?.errors?.[field.key] ?? fieldErrorText(form.formState.errors, field.key)
+    const ownError = ownErrorOf(form.formState.errors[field.key])
+    const error = design?.errors?.[field.key] ?? ownError?.message
     // An id is for the whole page, and two forms on it can have a field with the same key
     const errorId = `${useId()}-error`
     return (
@@ -566,7 +557,8 @@ export function FormRenderer(props: FormRendererProps) {
         context,
         isEditable ? form.setValue : undefined,
         props.ui?.schemas ?? NO_SCHEMAS,
-        props.ui?.recordSchema
+        props.ui?.recordSchema,
+        Boolean(recordId)
     )
     // The resolver reads this ref, so required-if rules validate against the live state.
     if (schemaRef) schemaRef.current = schema
