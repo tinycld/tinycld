@@ -1,0 +1,138 @@
+import { newId } from '@ferrobase/client'
+import { useFerrobaseCollection } from '@ferrobase/client/react'
+import { ferrobaseSchema } from '@ferrobase/client/schema'
+import { eq } from '@tanstack/db'
+import { materialize, useLiveQuery } from '@tanstack/react-db'
+import type { GroupValues } from '@tinycld/core/client/internal/components/settings/groups/group-schema'
+import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import {
+    explained,
+    hasCode,
+    isGone,
+    saved,
+    showRefusal,
+    textOfUse,
+} from '@tinycld/core/client/internal/lib/refusals'
+import {
+    type FormErrorHandler,
+    handleMutationErrorsWithForm,
+} from '@tinycld/core/client/lib/errors'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { useUsers } from '@tinycld/core/client/lib/use-users'
+
+const useUserGroups = () => useFerrobaseCollection({ collection: ferrobaseSchema.user_groups })
+const useMemberships = () => useFerrobaseCollection({ collection: ferrobaseSchema.group_members })
+
+/** Each group with its members, by name. The person of a member comes from `users`, which also has who is disabled. */
+export function useGroups() {
+    const groups = useUserGroups()
+    const memberships = useMemberships()
+    const users = useUsers()
+    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery({
+        queryKey: ['groups-with-members'],
+        query: q =>
+            q
+                .from({ group: groups })
+                .orderBy(({ group }) => group.name)
+                .select(({ group }) => ({
+                    id: group.id,
+                    name: group.name,
+                    description: group.description,
+                    members: materialize(
+                        q
+                            .from({ membership: memberships })
+                            .where(({ membership }) => eq(membership.group_id, group.id))
+                            .select(({ membership }) => ({
+                                id: membership.id,
+                                userId: membership.user,
+                                user: materialize(
+                                    q
+                                        .from({ user: users })
+                                        .where(({ user }) => eq(user.id, membership.user))
+                                        .findOne()
+                                ),
+                            }))
+                    ),
+                })),
+    })
+    return { groups: data ?? [], isReady, isError: isLoadingError || isCrashed }
+}
+
+export type Group = ReturnType<typeof useGroups>['groups'][number]
+export type GroupMember = Group['members'][number]
+
+// The name is the only unique field, and the error names it
+const NAME_IN_USE = 'Another group has this name'
+
+const CREATE_TEXTS = { rule_denied: 'You cannot make a group.', conflict: NAME_IN_USE }
+const UPDATE_TEXTS = { rule_denied: 'You cannot change this group.', conflict: NAME_IN_USE }
+const GONE_TEXTS = { not_found: 'This group does not exist now.' }
+
+/** Makes a group, or changes the group `groupId`. It gives the id. `form` gets the errors. */
+export function useSaveGroup(groupId: string | undefined, form: FormErrorHandler<GroupValues>) {
+    const groups = useUserGroups()
+    const operation = groupId === undefined ? 'groups.create' : 'groups.update'
+    const texts = groupId === undefined ? CREATE_TEXTS : UPDATE_TEXTS
+    return useMutation({
+        mutationFn: function* ({ name, description }: GroupValues) {
+            const values = { name, description: description || null }
+            const id = groupId ?? newId()
+            yield groupId === undefined
+                ? groups.insert({ id, ...values })
+                : groups.update(id, draft => {
+                      Object.assign(draft, values)
+                  })
+            return id
+        },
+        onError: error => {
+            // The form goes away with the group, so the message must be outside it
+            if (isGone(error)) showRefusal(operation, GONE_TEXTS)(error)
+            else handleMutationErrorsWithForm({ ...form, operation })(explained(error, texts))
+        },
+    })
+}
+
+const MEMBER_DENIED = 'You cannot change the members of a group.'
+
+/** Each failure shows a message, so a caller needs no `onError`. */
+export function useGroupMutations() {
+    const groups = useUserGroups()
+    const memberships = useMemberships()
+
+    const addMember = useMutation({
+        mutationFn: ({ groupId, userId }: { groupId: string; userId: string }) =>
+            saved(
+                memberships.insert({ id: newId(), group_id: groupId, user: userId }),
+                // Another manager put the person in the group
+                hasCode('conflict')
+            ),
+        onError: showRefusal('groups.member.add', {
+            rule_denied: MEMBER_DENIED,
+            invalid_row: 'The group or the person does not exist now.',
+        }),
+    })
+
+    const removeMember = useMutation({
+        mutationFn: async (membershipId: string) => {
+            if (memberships.has(membershipId)) await saved(memberships.delete(membershipId), isGone)
+        },
+        onError: showRefusal('groups.member.remove', { rule_denied: MEMBER_DENIED }),
+    })
+
+    const deleteGroup = useMutation({
+        mutationFn: async (groupId: string) => {
+            if (groups.has(groupId)) await saved(groups.delete(groupId), isGone)
+        },
+        onError: error => {
+            const operation = 'groups.delete'
+            const inUse = textOfUse(error)
+            if (inUse === null) {
+                showRefusal(operation, { rule_denied: 'You cannot delete this group.' })(error)
+            } else {
+                showErrorNotice({ title: 'This group is in use', body: inUse, operation })
+            }
+        },
+    })
+
+    return { addMember, removeMember, deleteGroup }
+}

@@ -15,7 +15,7 @@
  *
  * Colors arrive as CSS custom properties rather than interpolated values, so
  * the string is a constant both platforms can share. Each host sets them:
- * `--editor-placeholder-color`, `--editor-primary-color`,
+ * `--editor-text-color`, `--editor-placeholder-color`, `--editor-primary-color`,
  * `--editor-accent-color` and `--editor-caret-label-color`.
  */
 export const EDITOR_SCOPE_CLASS = 'tinycld-rich-editor'
@@ -54,6 +54,7 @@ const RN_WEB_FONT_STACK =
 export const EDITOR_CONTENT_STYLES = `
 .ProseMirror {
     padding: 0;
+    color: var(--editor-text-color, inherit);
     caret-color: var(--editor-accent-color, currentColor);
     /* The type scale the whole surface is built on.
      *

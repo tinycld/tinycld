@@ -59,9 +59,9 @@ const ERROR_NOTICE_MS = 8000
 // The browser has no such driver, and React Native writes a warning for the request
 const HAS_NATIVE_DRIVER = Platform.OS !== 'web'
 
-function showNotice({ title, body }: ErrorNotice) {
+function showNotice({ title, body, action }: ErrorNotice) {
     const { addToast } = useToastStore.getState()
-    addToast({ title, body, variant: 'error', duration: ERROR_NOTICE_MS })
+    addToast({ title, body, action, variant: 'error', duration: ERROR_NOTICE_MS })
 }
 
 /** The messages of the app, and each failure that no form shows. The root layout has the one instance. */

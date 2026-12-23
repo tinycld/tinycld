@@ -151,6 +151,11 @@ export async function usernameOf(server: TestServer, email: string): Promise<str
     return user.username
 }
 
+/** Disables a user, who then cannot sign in. The user stays in the lists of a manager. */
+export async function disableUser(server: TestServer, userId: string): Promise<void> {
+    await (await ownerOf(server)).admin.update(userId, { disabled: true })
+}
+
 /** The seeded owner invites, and a manager gives only a role below its own. A second owner is `admin@tinycld.org`. */
 export type NewMemberRole = 'admin' | 'member' | 'guest'
 

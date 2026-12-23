@@ -9,11 +9,8 @@ import { LayerScope } from '@tinycld/core/client/ui/overlay/escape'
 import { createElement, type ReactNode, useMemo } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-// A dialog opens inside a route that has the focus, where `useFocusEffect` runs on mount
-vi.mock('one', async () => {
-    const { useEffect } = await import('react')
-    return { useFocusEffect: (effect: () => void) => useEffect(effect, [effect]) }
-})
+// A dialog opens inside a route that has the focus
+vi.mock('one', () => import('../../../../../tests/focus-effect'))
 
 function SubmitShortcut({ id, run }: { id: string; run: () => void }) {
     const shortcut = useMemo<Shortcut>(
