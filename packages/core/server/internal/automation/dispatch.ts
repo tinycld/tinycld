@@ -1,0 +1,124 @@
+// The job that starts the rules of a trigger for the changes of a hook.
+
+import type { Db, Tx } from 'ferrobase:server'
+import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
+import {
+    type Evaluated,
+    evaluate,
+    evaluatedValues,
+    ownersOf,
+    type Subject,
+    storedRow,
+    tellRunEnded,
+} from '@tinycld/core/server/internal/automation/evaluate-rule'
+import type {
+    DispatchPayload,
+    EngineServer,
+    EventChange,
+} from '@tinycld/core/server/internal/automation/on-changes'
+import type { Row } from '@tinycld/core/server/internal/automation/parts'
+import {
+    type Rule,
+    STEP_JOB,
+    type StepPayload,
+} from '@tinycld/core/server/internal/automation/runs'
+
+const TIERS = { org: 0, personal: 1 } as const
+
+/** The rules of the organization come first, so that their stop can hold back those of the users. */
+const inOrder = (a: Rule, b: Rule) =>
+    TIERS[a.scope] - TIERS[b.scope] ||
+    (a.position ?? 0) - (b.position ?? 0) ||
+    (a.id < b.id ? -1 : 1)
+
+async function dispatchChange(
+    { id, collection, operation, snapshot }: EventChange,
+    index: number,
+    trigger: Subject['trigger'],
+    rules: readonly Rule[],
+    depth: number,
+    db: Db,
+    server: EngineServer
+) {
+    const isDeleted = operation === 'delete'
+    const stored = isDeleted ? null : await storedRow(trigger.entry, collection, id)
+    if (stored === null && snapshot === null) return
+    // The rules see the values at the event, also when another write changed the row since then
+    const record: Row = { ...stored, ...snapshot, id }
+
+    const context = { db: trigger.entry.parts.server.db }
+    const accepts = trigger.entry.triggerParts.get(trigger.trigger.id)?.accepts
+    if (accepts !== undefined && !(await accepts(record, context))) return
+    const owners = await ownersOf(trigger, record)
+    const subject: Subject = { trigger, record, isDeleted, owners, depth, evenIfOff: false }
+
+    const runs: { rule: Rule; run: Evaluated }[] = []
+    const stoppedOwners = new Set<string>()
+    for (const rule of rules) {
+        if (rule.scope === 'personal' && stoppedOwners.has(rule.owner)) continue
+        const run = await evaluate(rule, subject, db, server)
+        if (run === null) continue
+        runs.push({ rule, run })
+        if (run.plan === null || !rule.stop_processing) continue
+        if (rule.scope === 'org') break
+        // One event can belong to many users, and nobody stops the rules of another one
+        stoppedOwners.add(rule.owner)
+    }
+    if (runs.length === 0) return
+
+    let isWritten = false
+    // The key is of this job: when it runs again, the transaction does not run a second time
+    const write = async (tx: Tx) => {
+        const runIds: string[] = []
+        for (const { rule, run } of runs) {
+            const row = await tx.create('core/rule_runs', {
+                rule: rule.id,
+                fired_at: Date.now(),
+                results: [],
+                collection,
+                record_id: id,
+                ...evaluatedValues(run),
+            })
+            if (run.plan !== null) runIds.push(row.id)
+        }
+        const step: StepPayload = { runIds, action: 0 }
+        if (runIds.length > 0) await server.jobs.enqueue(STEP_JOB, step)
+        isWritten = true
+    }
+    await db.transaction(write, { key: `runs-of-change-${index}` })
+    if (!isWritten) return
+    for (const { rule, run } of runs) {
+        if (run.plan !== null) continue
+        const { matched, error } = run
+        await tellRunEnded(
+            trigger,
+            rule,
+            { matched, error, failed: error !== null, record },
+            server
+        )
+    }
+}
+
+/** The job that starts the rules of a trigger for some changes. It is safe to run again. */
+export async function dispatch(payload: DispatchPayload, db: Db, server: EngineServer) {
+    const { triggerRef, changes, depth, sourceRule } = payload
+    const trigger = findTrigger(triggerRef)
+    if (trigger === undefined) return
+    const found = await db.find('core/rules', {
+        where: { _and: [{ trigger_ref: { _eq: triggerRef } }, { enabled: { _eq: true } }] },
+    })
+    // A rule does not start itself
+    const rules = found.filter(({ id }) => id !== sourceRule).sort(inOrder)
+    if (rules.length === 0) return
+
+    let failure: { error: unknown } | undefined
+    for (const [index, change] of changes.entries()) {
+        try {
+            await dispatchChange(change, index, trigger, rules, depth, db, server)
+        } catch (error) {
+            // The other changes have their runs now. The job then runs again for this one.
+            failure ??= { error }
+        }
+    }
+    if (failure) throw failure.error
+}

@@ -64,6 +64,20 @@ export function exposedFields(
     })
 }
 
+const OWNER_FIELDS = ['user', 'owner', 'author']
+
+/** The field that names the owner of the record: the one of the trigger, else the first usual one. */
+export function ownerFieldOf(
+    schema: SchemaShape,
+    { collection, ownerField }: RecordTriggerDef
+): string | undefined {
+    const names = ownerField === undefined ? OWNER_FIELDS : [ownerField]
+    return names.find(name => {
+        const shape = fieldOf(schema, collection, name)
+        return shape?.type === 'relation' && shape.target === 'users'
+    })
+}
+
 /** The address that a param picks a record of, or undefined for a param that is no relation. */
 export function targetOf(schema: SchemaShape, action: ActionDef, param: ParamDef) {
     if (!('field' in param)) return param.relationTarget
@@ -195,9 +209,16 @@ function actionProblems({ schema, actions }: Given, action: ActionDef, mayWaitFo
     for (const key of Object.keys(given?.mayUseRecord ?? {})) {
         if (!relations.has(key)) problems.push(`has no relation param '${key}'`)
     }
+    const secrets = params.filter(
+        (param): param is TypedParamDef => 'secret' in param && param.secret === true
+    )
     // `core/rule_secrets` has one row for each action
-    if (params.filter(param => 'secret' in param && param.secret).length > 1) {
-        problems.push('has more than one secret param')
+    if (secrets.length > 1) problems.push('has more than one secret param')
+    for (const { key, type } of secrets) {
+        // The rule holds a mark in its place, which is a text
+        if (type !== 'text') {
+            problems.push(`param '${key}' is a secret, and its type is no text`)
+        }
     }
     return problems
 }

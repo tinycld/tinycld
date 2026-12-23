@@ -3,7 +3,7 @@
 import { reject, type Tx } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { ownValue } from '@tinycld/core/server/internal/automation/checks'
-import { secretParamOf } from '@tinycld/core/server/internal/automation/rule-checks'
+import { secretParamOf } from '@tinycld/core/server/internal/automation/entries'
 import { type RuleActionItem, SAVED_SECRET } from '@tinycld/core/shared/internal/lib/automation/api'
 
 const ofRule = (ruleId: string) => ({ rule: { _eq: ruleId } })

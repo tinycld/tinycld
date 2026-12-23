@@ -8,7 +8,7 @@ import {
     readableFieldOf,
     targetOf,
 } from '@tinycld/core/server/internal/automation/checks'
-import { allEntries } from '@tinycld/core/server/internal/automation/entries'
+import { findAction, findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import type { SchemaShape } from '@tinycld/core/server/internal/automation/parts'
 import type {
     ConditionsAst,
@@ -16,10 +16,7 @@ import type {
 } from '@tinycld/core/shared/internal/lib/automation/api'
 import { parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
 import { dateOf, numberOf } from '@tinycld/core/shared/internal/lib/automation/evaluate'
-import {
-    OPERATORS_BY_TYPE,
-    parseRefSafe,
-} from '@tinycld/core/shared/internal/lib/automation/helpers'
+import { OPERATORS_BY_TYPE } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import { hasPlaceholder } from '@tinycld/core/shared/internal/lib/automation/template'
 import type { z } from '@tinycld/core/shared/internal/lib/zod-config'
 import type {
@@ -50,13 +47,6 @@ export function parsed<T>(schema: z.ZodType<T>, value: unknown, at: string): T {
     if (result.success) return result.data
     const path = [at, ...(result.error.issues[0]?.path ?? [])].join('.')
     throw refusal('invalid_shape', 'A value of the rule is not correct.', path)
-}
-
-function findTrigger(ref: string) {
-    const { pkg, id } = parseRefSafe(ref)
-    const entry = allEntries().find(found => found.pkg === pkg)
-    const trigger = entry?.definitions.triggers?.find(found => found.id === id)
-    return entry && trigger ? { entry, trigger } : undefined
 }
 
 function knownTrigger(ref: string) {
@@ -107,19 +97,6 @@ export function checkConditions(ref: string, { groups }: ConditionsAst): void {
             }
         }
     }
-}
-
-function findAction(ref: string) {
-    const { pkg, id } = parseRefSafe(ref)
-    const entry = allEntries().find(found => found.pkg === pkg)
-    const action = entry?.definitions.actions?.find(found => found.id === id)
-    return entry && action ? { entry, action } : undefined
-}
-
-/** The key of the param of the action that is a secret. An action has one at most. */
-export function secretParamOf(ref: string): string | undefined {
-    const params = findAction(ref)?.action.params ?? []
-    return params.find(param => 'secret' in param && param.secret)?.key
 }
 
 /** The type of a param, and the options of a `select`. A param of a field has those of the field. */

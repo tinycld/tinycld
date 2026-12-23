@@ -193,6 +193,18 @@ describe('an entry that stops the load', () => {
         )
     })
 
+    // The secret is stored as a text, and a mark takes its place in the rule
+    test('a secret param that is no text', () => {
+        const given = { ...parts, actions: { sign: { run } } }
+        for (const type of ['number', 'select'] as const) {
+            const params: TypedParamDef[] = [{ key: 'token', type, secret: true }]
+            const action: ActionDef = { id: 'sign', label: 'Sign', kind: 'native', params }
+            expect(() => provide({ actions: [action] }, given), type).toThrow(
+                /action 'sign' param 'token' is a secret, and its type is no text/
+            )
+        }
+    })
+
     test('a relation param with no mayUseRecord, of a field and of its own', () => {
         const message = /param 'board' has no mayUseRecord/
         expect(() => provide({ actions: [move] })).toThrow(message)
@@ -325,6 +337,55 @@ describe('the hooks', () => {
         expect(hooks.after.mock.calls.map(([...args]) => args.slice(0, 2))).toEqual([
             ['users', 'create'],
             ['users', 'update'],
+        ])
+    })
+
+    test('one for the triggers of two packages on one collection', async () => {
+        const [first, second] = [fakeServer(), fakeServer()]
+        const start = vi.fn(async () => {})
+        registry.provideEngine(start)
+        provide(triggers({}), { ...parts, server: first.server })
+        const given = { ...parts, server: second.server }
+        registry.provideAutomation('other', triggers({ id: 'card-came' }), given)
+        expect(second.hooks.beforeCommit).not.toHaveBeenCalled()
+
+        const context = { changes: [], user: null, db: {} }
+        await first.hooks.beforeCommit.mock.calls[0]?.[1](context)
+        expect(start).toHaveBeenCalledTimes(1)
+        expect(start).toHaveBeenCalledWith(
+            [
+                expect.objectContaining({ ref: 'stub:card-added' }),
+                expect.objectContaining({ ref: 'other:card-came' }),
+            ],
+            context
+        )
+    })
+
+    test('the engine gets a change of users in the same form', async () => {
+        const { hooks, server } = fakeServer()
+        const start = vi.fn(async (_triggers: unknown, _context: unknown) => {})
+        registry.provideEngine(start)
+        const user = { collection: 'users', fields: ['name'] }
+        provide(
+            triggers(
+                { id: 'came', ...user },
+                { id: 'changed', on: 'update', ...user },
+                { id: 'went', on: 'delete', ...user }
+            ),
+            { ...parts, server }
+        )
+        const [record, old] = [
+            { id: 'u', name: 'b' },
+            { id: 'u', name: 'a' },
+        ]
+        const runs = hooks.after.mock.calls.map(([, , run]) => run)
+        await runs[0]({ record, user: null, db: {} })
+        await runs[1]({ record, old, user: null, db: {} })
+        await runs[2]({ record, user: null, db: {} })
+        expect(start.mock.calls.map(([, context]) => context)).toMatchObject([
+            { changes: [{ operation: 'create', id: 'u', record, old: null }] },
+            { changes: [{ operation: 'update', id: 'u', record, old }] },
+            { changes: [{ operation: 'delete', id: 'u', record: null, old: record }] },
         ])
     })
 })

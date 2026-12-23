@@ -5,13 +5,14 @@ import {
     NO_FIELDS_FUNCTION,
     type OfCore,
 } from '@tinycld/core/server/internal/automation/checks'
+import type { ChangeContext } from '@tinycld/core/server/internal/automation/on-changes'
 import type {
     AutomationParts,
     CoreTriggerParts,
     Row,
 } from '@tinycld/core/server/internal/automation/parts'
 import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core-defs'
-import { parseRefSafe } from '@tinycld/core/shared/internal/lib/automation/helpers'
+import { parseRefSafe, qualifyRef } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import type {
     AutomationDefinitions,
     RecordTriggerDef,
@@ -40,22 +41,67 @@ function checkLoading(what: string) {
 // stops between the commit and the `after` hook, so each other collection has the sure one.
 const COLLECTION_OF_SIGN_IN = 'users'
 
-// The engine starts the rules here
-const onChange = () => {}
+/** A trigger of a changed record, with the entry that defines it. */
+export interface BoundTrigger {
+    ref: string
+    entry: Entry
+    trigger: RecordTriggerDef
+}
+
+type StartRules = (triggers: readonly BoundTrigger[], context: ChangeContext) => Promise<void>
+
+let startRules: StartRules | undefined
+
+/** Core gives its engine while it loads. The public registry imports this file, so it cannot import the engine. */
+export function provideEngine(start: StartRules): void {
+    checkLoading('the engine')
+    startRules = start
+}
+
+const recordTriggers = ({ triggers = [] }: AutomationDefinitions) =>
+    triggers.filter((trigger): trigger is RecordTriggerDef => !('synthetic' in trigger))
+
+/** The function runs with the access of the package that bound the hook. The engine has the jobs of core. */
+async function onChange(collection: string, context: ChangeContext) {
+    if (startRules === undefined) throw new Error('automation: core gave no engine')
+    const triggers = allEntries().flatMap(entry =>
+        recordTriggers(entry.definitions)
+            .filter(trigger => trigger.collection === collection)
+            .map(trigger => ({ ref: qualifyRef(entry.pkg, trigger.id), entry, trigger }))
+    )
+    await startRules(triggers, context)
+}
+
+// One hook for a collection, also when two packages have a trigger on it: the hook takes the mark of a write of a rule,
+// so a second hook would see a write of a person
+const bound = new Set<string>()
 
 function bindHooks({ hooks }: AutomationParts['server'], definitions: AutomationDefinitions) {
-    const triggers = (definitions.triggers ?? []).filter(
-        (trigger): trigger is RecordTriggerDef => !('synthetic' in trigger)
-    )
-    const ofUsers = triggers.filter(({ collection }) => collection === COLLECTION_OF_SIGN_IN)
-    for (const on of new Set(ofUsers.map(trigger => trigger.on))) {
-        // The function is the same for the three operations, and the types have one signature for each
-        hooks.after(COLLECTION_OF_SIGN_IN, on as 'create', onChange)
-    }
-    const others = triggers.filter(trigger => !ofUsers.includes(trigger))
-    for (const collection of new Set(others.map(trigger => trigger.collection))) {
-        // Ferrobase refuses an address that the package cannot use
-        hooks.beforeCommit(collection as Address, onChange)
+    for (const { collection, on } of recordTriggers(definitions)) {
+        const isOfSignIn = collection === COLLECTION_OF_SIGN_IN
+        const key = isOfSignIn ? `${collection} ${on}` : collection
+        if (bound.has(key)) continue
+        bound.add(key)
+        if (!isOfSignIn) {
+            // Ferrobase refuses an address that the package cannot use
+            hooks.beforeCommit(collection as Address, context => onChange(collection, context))
+            continue
+        }
+        // The types have one signature for each operation, and only an update has `old`
+        hooks.after(COLLECTION_OF_SIGN_IN, on as 'update', ({ record, old, user, db }) =>
+            onChange(collection, {
+                changes: [
+                    {
+                        operation: on,
+                        id: record.id,
+                        record: on === 'delete' ? null : record,
+                        old: on === 'delete' ? record : (old ?? null),
+                    },
+                ],
+                user,
+                db,
+            })
+        )
     }
 }
 
@@ -116,6 +162,26 @@ export function allEntries(): readonly Entry[] {
     return [...entries.values()]
 }
 
+export function findTrigger(ref: string) {
+    const { pkg, id } = parseRefSafe(ref)
+    const entry = allEntries().find(found => found.pkg === pkg)
+    const trigger = entry?.definitions.triggers?.find(found => found.id === id)
+    return entry && trigger ? { ref, entry, trigger } : undefined
+}
+
+export function findAction(ref: string) {
+    const { pkg, id } = parseRefSafe(ref)
+    const entry = allEntries().find(found => found.pkg === pkg)
+    const action = entry?.definitions.actions?.find(found => found.id === id)
+    return entry && action ? { entry, action } : undefined
+}
+
+/** The key of the param of the action that is a secret. An action has one at most. */
+export function secretParamOf(ref: string): string | undefined {
+    const params = findAction(ref)?.action.params ?? []
+    return params.find(param => 'secret' in param && param.secret)?.key
+}
+
 /**
  * The keys of the params that say who gets the message of an action. None for an unknown action.
  *
@@ -123,10 +189,7 @@ export function allEntries(): readonly Entry[] {
  * `provideAutomation` of the next package fail.
  */
 export function recipientParams(ref: string): string[] {
-    const { pkg, id } = parseRefSafe(ref)
-    const entry = allEntries().find(found => found.pkg === pkg)
-    const action = entry?.definitions.actions?.find(found => found.id === id)
-    return (action?.params ?? [])
+    return (findAction(ref)?.action.params ?? [])
         .filter(param => 'recipient' in param && param.recipient)
         .map(({ key }) => key)
 }

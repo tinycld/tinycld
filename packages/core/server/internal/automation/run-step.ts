@@ -1,0 +1,189 @@
+// The job that runs one action of a run. The result, the end of the run and the next step are one transaction, so the
+// runs of one event keep their order and a job that runs again repeats no step.
+
+import type { Db, Tx } from 'ferrobase:server'
+import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
+import { recordOfRun, tellRunEnded } from '@tinycld/core/server/internal/automation/evaluate-rule'
+import { countFailure, isFailed } from '@tinycld/core/server/internal/automation/failed-runs'
+import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
+import { type Actor, ruleActor } from '@tinycld/core/server/internal/automation/owner'
+import { type PlannedStep, runAction } from '@tinycld/core/server/internal/automation/run-action'
+import {
+    type ActionResult,
+    planOf,
+    RULE_OFF,
+    type Rule,
+    type Run,
+    type RunPlan,
+    resultsOf,
+    STEP_JOB,
+    type StepPayload,
+    visibleRecord,
+} from '@tinycld/core/server/internal/automation/runs'
+import type { RuleActionItem } from '@tinycld/core/shared/internal/lib/automation/api'
+
+export const STEP_ATTEMPTS = 5
+
+/** The owner at the event, when the rule may still run. */
+async function actorOf(rule: Rule, { owner, evenIfOff }: RunPlan, db: Db) {
+    if (!rule.enabled && !evenIfOff) return { refused: RULE_OFF }
+    return ruleActor(db, { scope: rule.scope, owner })
+}
+
+async function startNextRun([, ...runIds]: readonly string[], { jobs }: EngineServer) {
+    const step: StepPayload = { runIds, action: 0 }
+    if (runIds.length > 0) await jobs.enqueue(STEP_JOB, step)
+}
+
+interface End {
+    results: ActionResult[]
+    error: string | null
+}
+
+async function endRun(
+    tx: Tx,
+    { runIds }: StepPayload,
+    run: Run,
+    { results, error }: End,
+    server: EngineServer
+) {
+    await tx.update('core/rule_runs', run.id, {
+        results,
+        error,
+        run_plan: null,
+        finished_at: Date.now(),
+    })
+    await startNextRun(runIds, server)
+}
+
+/** The run in the transaction, when this step has no result yet. */
+async function openRun(tx: Tx, runId: string, action: number) {
+    const run = await tx.get('core/rule_runs', runId)
+    // The rule was deleted since the step started. The job runs again, and starts the next run of the event.
+    if (run === null) throw new Error('the run does not exist any more')
+    const plan = planOf(run)
+    return plan && resultsOf(run).length === action ? { run, plan } : null
+}
+
+/** Writes the result of a step. It gives the end of the run, or null when the run goes on or has this result. */
+async function finishStep(
+    tx: Tx,
+    payload: StepPayload,
+    runId: string,
+    result: ActionResult,
+    server: EngineServer
+): Promise<End | null> {
+    const { runIds, action } = payload
+    const open = await openRun(tx, runId, action)
+    if (open === null) return null
+    const { run, plan } = open
+    const results = [...resultsOf(run), result]
+    if (results.length < plan.actions.length) {
+        await tx.update('core/rule_runs', runId, { results })
+        const next: StepPayload = { runIds, action: action + 1 }
+        await server.jobs.enqueue(STEP_JOB, next)
+        return null
+    }
+    const end = { results, error: null }
+    await endRun(tx, payload, run, end, server)
+    const rule = await tx.get('core/rules', run.rule)
+    if (rule !== null) await countFailure(tx, rule, results, server)
+    return end
+}
+
+/** Ends a run that must not go on. */
+async function refuseStep(
+    tx: Tx,
+    payload: StepPayload,
+    runId: string,
+    error: string,
+    server: EngineServer
+): Promise<End | null> {
+    const open = await openRun(tx, runId, payload.action)
+    if (open === null) return null
+    const end = { results: resultsOf(open.run), error }
+    await endRun(tx, payload, open.run, end, server)
+    return end
+}
+
+function plannedStep(
+    { rule, run, plan, action }: { rule: Rule; run: Run; plan: RunPlan; action: RuleActionItem },
+    owner: Actor,
+    server: EngineServer,
+    finish: PlannedStep['finish']
+): PlannedStep {
+    const trigger = findTrigger(plan.trigger)?.trigger
+    const collection = trigger && 'collection' in trigger ? trigger.collection : null
+    return {
+        runId: run.id,
+        index: resultsOf(run).length,
+        action,
+        rule: { id: rule.id, name: rule.name, scope: rule.scope },
+        owner,
+        trigger: { ref: plan.trigger, collection },
+        record: visibleRecord(run, plan),
+        fields: plan.fields,
+        depth: plan.depth,
+        server,
+        finish,
+    }
+}
+
+async function tellEnd({ results, error }: End, run: Run, rule: Rule, server: EngineServer) {
+    const plan = planOf(run)
+    const trigger = plan && findTrigger(plan.trigger)
+    if (!plan || !trigger) return
+    const record = await recordOfRun(trigger, run, visibleRecord(run, plan))
+    const failed = error !== null || results.some(isFailed)
+    await tellRunEnded(trigger, rule, { matched: true, error, failed, record }, server)
+}
+
+/** `attempt` is 1 for the first time that the job runs. */
+export async function runStep(
+    payload: StepPayload,
+    attempt: number,
+    db: Db,
+    server: EngineServer
+): Promise<void> {
+    const { runIds, action: index } = payload
+    const [runId] = runIds
+    if (runId === undefined) return
+    const run = await db.get('core/rule_runs', runId)
+    const rule = run && (await db.get('core/rules', run.rule))
+    if (!run || !rule) {
+        // The rule was deleted, and its runs with it. The other rules of the event go on.
+        const key = `after-deleted-${runId}`
+        await db.transaction(() => startNextRun(runIds, server), { key })
+        return
+    }
+    const plan = planOf(run)
+    const action = plan?.actions[index]
+    // The step has its result: the job runs again
+    if (!plan || !action || resultsOf(run).length !== index) return
+
+    const ends: End[] = []
+    const keep = (end: End | null) => {
+        if (end !== null) ends.push(end)
+    }
+    const key = `step-${runId}-${index}`
+    const actor = await actorOf(rule, plan, db)
+    if ('refused' in actor) {
+        await db.transaction(
+            async tx => keep(await refuseStep(tx, payload, runId, actor.refused, server)),
+            { key }
+        )
+    } else {
+        const step = plannedStep({ rule, run, plan, action }, actor, server, async (tx, result) =>
+            keep(await finishStep(tx, payload, runId, result, server))
+        )
+        // An action that ends its job each time would keep its values in the row, and hold back the next rules
+        const result: ActionResult =
+            attempt < STEP_ATTEMPTS
+                ? await runAction(step)
+                : { ref: action.ref, status: 'error', message: 'The action did not end.' }
+        await db.transaction(tx => step.finish(tx, result), { key })
+    }
+    // The last one: a transaction that called `finish` can roll back, and then `finish` runs again
+    const end = ends.at(-1)
+    if (end !== undefined) await tellEnd(end, run, rule, server)
+}
