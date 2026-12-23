@@ -8,6 +8,7 @@ import { MAX_VISIBLE_TABS } from '@tinycld/core/client/internal/components/works
 import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
 import { ServersDrawerSection } from '@tinycld/core/client/internal/components/workspace/ServersDrawerSection'
 import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-package'
+import { useShownUser } from '@tinycld/core/client/internal/lib/use-shown-user'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { appHref, packageReturnHref } from '@tinycld/core/client/lib/org-routes'
 import { type NavPackage, useSortedPackages } from '@tinycld/core/client/lib/packages'
@@ -61,7 +62,7 @@ export function MoreDrawer() {
 }
 
 function DrawerHeader({ onClose }: { onClose: () => void }) {
-    const { user } = useAuth()
+    const user = useShownUser()
     const textColor = useThemeColor('rail-text')
     return (
         <View className="flex-row items-center gap-3 px-5 pb-3">

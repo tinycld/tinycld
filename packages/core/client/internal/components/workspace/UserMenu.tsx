@@ -5,6 +5,7 @@ import {
 import { CurrentUserAvatar } from '@tinycld/core/client/internal/components/workspace/CurrentUserAvatar'
 import { canSwitchInPlace, switchUrlFor } from '@tinycld/core/client/internal/lib/server-handoff'
 import { useSavedServers } from '@tinycld/core/client/internal/lib/use-saved-servers'
+import { useShownUser } from '@tinycld/core/client/internal/lib/use-shown-user'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import type { SavedServer } from '@tinycld/core/client/lib/servers'
@@ -15,7 +16,8 @@ import { Pressable, Text } from 'react-native'
 
 /** The menu at the bottom of the rail. A tablet has the rail, so there it is the only way to another server. */
 export function UserMenu() {
-    const { user, logout } = useAuth()
+    const { logout } = useAuth()
+    const user = useShownUser()
     // Above the menu: a chosen row closes the menu, and the question about the removal comes after that
     const removal = useServerRemoval()
 
