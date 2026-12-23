@@ -11,7 +11,7 @@ test('the theme follows the device until the user chooses one', async ({
     // A server of its own: the test needs a user with no choice
     const { url } = await startSecondServer()
     await page.emulateMedia({ colorScheme: 'dark' })
-    await login(page, { startAt: `${url}/a/settings` })
+    await login(page, { startAt: `${url}/a/settings/appearance` })
     await expect(root(page)).toHaveClass(/\bdark\b/)
     await page.emulateMedia({ colorScheme: 'light' })
     await expect(root(page)).not.toHaveClass(/\bdark\b/)

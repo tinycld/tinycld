@@ -1,0 +1,63 @@
+import { SortableDragHandle, SortableList } from '@tinycld/core/client/components/SortableList'
+import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
+import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
+import { mergeOrder } from '@tinycld/core/client/internal/lib/package-order'
+import { useSavedPackageOrder } from '@tinycld/core/client/internal/lib/use-saved-package-order'
+import { type NavPackage, useSortedPackages } from '@tinycld/core/client/lib/packages'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
+import { RotateCcw } from 'lucide-react-native'
+import { useMemo } from 'react'
+import { Text, View } from 'react-native'
+
+const keyOf = (entry: NavPackage) => entry.package
+
+/** The order of the apps in the rail and the tab bar. With fewer than two apps there is nothing to put in order. */
+export function AppOrder() {
+    const packages = useSortedPackages()
+    const { names, setNames, isReady } = useSavedPackageOrder()
+    const data = useMemo(() => [...packages], [packages])
+    if (packages.length < 2) return null
+    return (
+        <SettingsGroup title="Order of the apps">
+            <Text className="px-4 pt-3.5 text-sm text-muted-foreground">
+                Drag an app to change its place in the sidebar and in the tab bar of a phone.
+            </Text>
+            <SortableList
+                data={data}
+                keyExtractor={keyOf}
+                onReorder={order => setNames(mergeOrder(names, order.map(keyOf)))}
+                renderItem={({ item }) => <AppRow entry={item} isDisabled={!isReady} />}
+            />
+            <ResetButton isVisible={names.length > 0} onPress={() => setNames([])} />
+        </SettingsGroup>
+    )
+}
+
+function AppRow({ entry, isDisabled }: { entry: NavPackage; isDisabled: boolean }) {
+    const color = useThemeColor('foreground')
+    const Icon = getIcon(entry.icon)
+    return (
+        <View className="flex-row items-center gap-3 bg-surface px-4 py-3.5">
+            <SortableDragHandle testID={`app-order-${entry.package}`} disabled={isDisabled} />
+            <Icon size={20} color={color} />
+            <Text className="flex-1 text-base text-foreground">{entry.label}</Text>
+        </View>
+    )
+}
+
+function ResetButton({ isVisible, onPress }: { isVisible: boolean; onPress: () => void }) {
+    if (!isVisible) return null
+    return (
+        <Button
+            testID="app-order-reset"
+            variant="outline"
+            size="sm"
+            onPress={onPress}
+            className="m-4 self-start"
+        >
+            <ButtonIcon as={RotateCcw} />
+            <ButtonText>Reset to Default</ButtonText>
+        </Button>
+    )
+}

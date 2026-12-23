@@ -1,0 +1,160 @@
+// The settings screens Appearance and Servers, and the links of About. The order of the apps has no case here: it needs
+// two packages with a place in the rail (G25). `package-order.test.ts` and `packages.test.ts` cover the order itself.
+import type { Page } from '@playwright/test'
+import { withSettings } from './harness/operator-settings'
+import { expect, test } from './harness/test'
+import {
+    login,
+    loginAs,
+    openSettingsItem,
+    PHONE,
+    shellUser,
+    signInWith,
+    TEST_COLLABORATOR_EMAIL,
+    TEST_COLLABORATOR_PASSWORD,
+    TEST_USER_EMAIL,
+} from './helpers'
+
+const LAYOUTS = [
+    { layout: 'in a wide window', options: {} },
+    { layout: 'on a phone', options: { viewport: PHONE } },
+]
+
+const hostOf = (url: string) => new URL(url).host
+
+const servers = (page: Page) => page.getByTestId('saved-servers')
+const serverRow = (page: Page, url: string) =>
+    servers(page).getByRole('button', { name: hostOf(url), exact: true })
+const removeButton = (page: Page, url: string) =>
+    servers(page).getByRole('button', { name: `Remove ${hostOf(url)}`, exact: true })
+
+for (const { layout, options } of LAYOUTS) {
+    test.describe(layout, () => {
+        test.use(options)
+
+        test('the theme and the color stay after a reload', async ({
+            page,
+            context,
+            newMember,
+        }) => {
+            const { email, password } = await newMember()
+            await loginAs(page, email, password)
+            await openSettingsItem(page, 'Appearance')
+            await expect(page.getByTestId('theme-system')).toBeChecked()
+            await expect(page.getByTestId('color-theme-ocean-teal')).toBeChecked()
+            const other = await context.newPage()
+            await other.goto('/a/settings/appearance')
+            await expect(other.getByTestId('theme-system')).toBeChecked()
+
+            await page.getByTestId('theme-dark').click()
+            await page.getByTestId('color-theme-forest').click()
+            await expect(page.getByTestId('theme-dark')).toBeChecked()
+            await expect(page.getByTestId('color-theme-forest')).toBeChecked()
+            await expect(page.locator('html')).toHaveClass(/\bdark\b/)
+            await expect(page.locator('html')).toHaveClass(/\btheme-forest\b/)
+            // The other tab gets them from the server, so they are saved before the reload
+            await expect(other.getByTestId('theme-dark')).toBeChecked()
+            await expect(other.getByTestId('color-theme-forest')).toBeChecked()
+
+            await page.reload()
+            await expect(page.getByTestId('theme-dark')).toBeChecked()
+            await expect(page.getByTestId('color-theme-forest')).toBeChecked()
+            await expect(page.locator('html')).toHaveClass(/\bdark\b/)
+            await expect(page.locator('html')).toHaveClass(/\btheme-forest\b/)
+        })
+
+        test('a user adds a server in the settings, and removes only that one', async ({
+            page,
+            server,
+            startSecondServer,
+        }) => {
+            // Another host name: a cookie does not separate two ports of one host
+            const second = (await startSecondServer()).url.replace('127.0.0.1', 'localhost')
+            await login(page)
+            await openSettingsItem(page, 'Servers')
+            await expect(serverRow(page, server.url)).toBeVisible()
+            await expect(serverRow(page, server.url)).toBeDisabled()
+            // A web page is always on its own server
+            await expect(removeButton(page, server.url)).toHaveCount(0)
+            // What a browser does, and not the promise of the native app
+            await expect(page.getByTestId('servers-intro')).toContainText('you sign in there')
+
+            await page.getByTestId('settings-add-server').click()
+            await page.getByTestId('server-address').fill(second)
+            await page.getByTestId('connect-submit').click()
+            await expect(page).toHaveURL(`${second}/`)
+            await signInWith(page, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD)
+            await expect(shellUser(page)).toHaveText(TEST_COLLABORATOR_EMAIL)
+
+            // The new server lists the one that the user came from
+            await openSettingsItem(page, 'Servers')
+            await expect(serverRow(page, second)).toBeDisabled()
+            await serverRow(page, server.url).click()
+            await expect(shellUser(page)).toHaveText(TEST_USER_EMAIL)
+            expect(new URL(page.url()).host).toBe(hostOf(server.url))
+
+            await openSettingsItem(page, 'Servers')
+            await expect(serverRow(page, second)).toBeEnabled()
+            await removeButton(page, second).click()
+            await expect(serverRow(page, second)).toHaveCount(0)
+            await expect(serverRow(page, server.url)).toBeVisible()
+        })
+
+        test('Disconnect signs the user out and shows the page of the servers', async ({
+            page,
+        }) => {
+            await login(page)
+            await openSettingsItem(page, 'Servers')
+            await page.getByTestId('disconnect-server').click()
+            await expect(page.getByTestId('server-address')).toBeVisible()
+            await page.getByTestId('connect-back').click()
+            await expect(page.getByTestId('identifier')).toBeVisible()
+        })
+    })
+}
+
+declare global {
+    interface Window {
+        __opened?: string
+    }
+}
+
+/**
+ * The address that a link of About opens. The page gets another `window.open`: a new tab with `noopener` does not go
+ * through `route`, so its request would leave the machine.
+ */
+async function openedBy(page: Page, link: string): Promise<string | undefined> {
+    await page.evaluate(() => {
+        window.open = address => {
+            window.__opened = String(address)
+            return null
+        }
+    })
+    await page.getByRole('link', { name: link }).click()
+    return page.evaluate(() => window.__opened)
+}
+
+test('About opens the addresses of TinyCld', async ({ page }) => {
+    await login(page)
+    await openSettingsItem(page, 'About')
+    expect(await openedBy(page, 'Privacy policy')).toBe('https://tinycld.org/privacy')
+    expect(await openedBy(page, 'Source code')).toBe('https://github.com/tinycld/tinycld')
+    // They are of the native app
+    await expect(page.getByTestId('about-bundle')).toHaveCount(0)
+    await expect(page.getByTestId('about-build')).toHaveCount(0)
+})
+
+test('About opens the addresses of the operator', async ({ page, startSecondServer }) => {
+    const settings = {
+        FERROBASE_PKG_CORE_PRIVACY_URL: 'https://legal.example.com/privacy',
+        FERROBASE_PKG_CORE_SOURCE_URL: 'https://code.example.com/tinycld',
+    }
+    const { url } = await withSettings(settings, () => startSecondServer())
+    await login(page, { startAt: url })
+    await openSettingsItem(page, 'About')
+    // Until the server answers, the link opens the address of TinyCld
+    await expect
+        .poll(() => openedBy(page, 'Privacy policy'))
+        .toBe('https://legal.example.com/privacy')
+    expect(await openedBy(page, 'Source code')).toBe('https://code.example.com/tinycld')
+})

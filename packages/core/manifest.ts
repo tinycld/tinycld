@@ -32,5 +32,15 @@ export default defineManifest({
             default: 'production',
             description: 'The environment that the error reports of the app name',
         },
+        privacyUrl: {
+            type: 'string',
+            description:
+                'The https address of the privacy policy on the About screen. Each visitor can read it. Default: the policy of TinyCld',
+        },
+        sourceUrl: {
+            type: 'string',
+            description:
+                'The https address of the source code on the About screen. Set it when this server runs changed code. Each visitor can read it. Default: the code of TinyCld',
+        },
     },
 })

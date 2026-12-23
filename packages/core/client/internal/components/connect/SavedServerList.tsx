@@ -34,11 +34,18 @@ function useServerRows() {
     })
 }
 
+interface SavedServerListProps {
+    /** False inside the app, where the user is already on the current server. */
+    canOpenCurrent?: boolean
+}
+
 /** The servers of this device. A press opens one. Each keeps its own sign-in. */
-export function SavedServerList() {
+export function SavedServerList({ canOpenCurrent = true }: SavedServerListProps) {
     const rows = useServerRows()
     if (rows.length === 0) return null
-    const items = rows.map(row => <ServerRow key={row.server.origin} {...row} />)
+    const items = rows.map(row => (
+        <ServerRow key={row.server.origin} canOpen={canOpenCurrent || !row.isActive} {...row} />
+    ))
     return (
         <View testID="saved-servers">
             <Text className="mb-1.5 text-sm font-semibold text-foreground">Your servers</Text>
@@ -50,18 +57,20 @@ export function SavedServerList() {
 interface ServerRowProps {
     server: SavedServer
     isActive: boolean
+    canOpen: boolean
     canRemove: boolean
     onOpen: () => void
     onRemove: () => void
 }
 
-function ServerRow({ server, isActive, canRemove, onOpen, onRemove }: ServerRowProps) {
+function ServerRow({ server, isActive, canOpen, canRemove, onOpen, onRemove }: ServerRowProps) {
     const color = useThemeColor('muted-foreground')
     return (
         <View className="flex-row items-center rounded-xl border border-border bg-surface">
             <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={server.label}
+                disabled={!canOpen}
                 onPress={onOpen}
                 className="min-w-0 flex-1 flex-row items-center gap-3 px-4 py-3.5"
             >
