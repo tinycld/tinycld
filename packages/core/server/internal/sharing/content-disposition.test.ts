@@ -1,5 +1,5 @@
 import { contentDisposition } from '@tinycld/core/server/internal/sharing/content-disposition'
-import { expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 
 /** One quoted text with no character that ends it, and one encoded text of `attr-char`: no name can add a parameter. */
 const SAFE =
@@ -33,4 +33,29 @@ test.each([
     const header = contentDisposition('attachment', name)
     expect(header).toMatch(SAFE)
     expect(nameIn(header)).toBe(expected)
+})
+
+describe('a long name', () => {
+    const nameOf = (name: string) => nameIn(contentDisposition('attachment', name))
+
+    test('of 255 bytes stays', () => {
+        const name = `${'a'.repeat(251)}.pdf`
+        expect(nameOf(name)).toBe(name)
+    })
+
+    test('is cut to 255 bytes, and keeps its extension', () => {
+        expect(nameOf(`${'a'.repeat(252)}.pdf`)).toBe(`${'a'.repeat(251)}.pdf`)
+        expect(nameOf('a'.repeat(5000))).toBe('a'.repeat(255))
+    })
+
+    test('is cut between two characters', () => {
+        // 2, 3 and 4 bytes for each character: 251 bytes are free before `.pdf`
+        expect(nameOf(`${'é'.repeat(200)}.pdf`)).toBe(`${'é'.repeat(125)}.pdf`)
+        expect(nameOf(`${'漢'.repeat(200)}.pdf`)).toBe(`${'漢'.repeat(83)}.pdf`)
+        expect(nameOf(`${'😀'.repeat(200)}.pdf`)).toBe(`${'😀'.repeat(62)}.pdf`)
+    })
+
+    test('has no extension when the text after its last dot is long', () => {
+        expect(nameOf(`a.${'b'.repeat(400)}`)).toBe(`a.${'b'.repeat(253)}`)
+    })
 })

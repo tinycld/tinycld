@@ -1,15 +1,11 @@
 import type * as ferrobase from 'ferrobase:server'
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { newId } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
-import {
-    addPage,
-    loggedBinary,
-    makeScratchApp,
-    type ScratchApp,
-} from '@tinycld/core/server/internal/scratch-app'
+import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import type { sharedFileResponse } from '@tinycld/core/server/sharing/shared-file'
 import { afterAll, beforeAll, describe, expect, expectTypeOf, test } from 'vitest'
 
@@ -25,9 +21,11 @@ routes.post('/probe/files', async request => {
     return Response.json(await files.put(text, { name, type }))
 }, { public: true })
 routes.get('/probe/files/:id', async (request, ctx) => {
-    const inline = new URL(request.url).searchParams.get('inline') === 'yes'
+    const query = new URL(request.url).searchParams
+    const inline = query.get('inline') === 'yes'
+    const name = query.get('name') ?? undefined
     try {
-        return await sharedFileResponse({ files }, ctx.params.id, { inline, request })
+        return await sharedFileResponse({ files }, ctx.params.id, { inline, name, request })
     } catch (error) {
         const refusal = shareRefusal(error)
         if (refusal === null) throw error
@@ -40,20 +38,15 @@ let app: ScratchApp
 let server: TestServer
 let directory: string
 
-const serverLog = () => readFileSync(join(directory, 'server.log'), 'utf8')
-
 beforeAll(async () => {
     directory = mkdtempSync(join(tmpdir(), 'tinycld-shared-file-'))
     app = makeScratchApp({})
     addPage(app)
     writeFileSync(join(app.dir, 'packages/core/server/file-probe.ts'), ROUTES)
     appendFileSync(join(app.dir, 'packages/core/server/index.ts'), "\nimport './file-probe'\n")
-    try {
-        const binary = loggedBinary(app, directory)
-        server = await startServer({ app: app.dir, env: 'test', binary })
-    } catch (error) {
-        throw new Error(`the server did not start:\n${serverLog()}`, { cause: error })
-    }
+    server = await startWithLog(directory, binary =>
+        startServer({ app: app.dir, env: 'test', binary })
+    )
 })
 
 afterAll(async () => {
@@ -65,10 +58,13 @@ afterAll(async () => {
     }
 })
 
-async function store(type: string, { name = 'a.bin', text = 'the bytes' } = {}): Promise<string> {
+async function store(
+    type: string,
+    { name = 'a.bin', text = 'the bytes', claim = type } = {}
+): Promise<string> {
     const response = await fetch(`${server.url}/api/core/probe/files`, {
         method: 'POST',
-        body: JSON.stringify({ text, name, type }),
+        body: JSON.stringify({ text, name, type: claim }),
     })
     expect(response.status, await response.clone().text()).toBe(200)
     const file = await response.json()
@@ -147,6 +143,13 @@ describe('the disposition', () => {
         expect(await kindOf(await store(type))).toBe('attachment')
     })
 
+    test('the case and the parameters of a claimed type change nothing', async () => {
+        const image = await store('image/png', { claim: 'IMAGE/PNG; charset=utf-8' })
+        expect(await kindOf(image)).toBe('inline')
+        const page = await store('text/html', { claim: 'Text/HTML; type=image/png' })
+        expect(await kindOf(page)).toBe('attachment')
+    })
+
     test('an SVG with a false claim is an attachment', async () => {
         const text = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
         const response = await get(await store('image/svg+xml', { text, name: 'a.png' }))
@@ -164,6 +167,20 @@ describe('the disposition', () => {
     })
 })
 
+test('the name of the record goes before the name of the stored file', async () => {
+    const id = await store('text/plain', { name: 'old.txt' })
+    const path = `${server.url}/api/core/probe/files/${id}`
+    const dispositionOf = async (name: string) => {
+        const response = await fetch(`${path}?name=${encodeURIComponent(name)}`)
+        expect(await response.text()).toBe('the bytes')
+        return response.headers.get('content-disposition')
+    }
+    expect(await dispositionOf('new\r\n"é.txt')).toBe(
+        'attachment; filename="new__.txt"; filename*=UTF-8\'\'new%22%C3%A9.txt'
+    )
+    expect(await dispositionOf('')).toContain('filename="old.txt"')
+})
+
 test('HEAD has the headers and no body', async () => {
     const response = await get(await store('image/png'), { method: 'HEAD' })
     expect(response.status).toBe(200)
@@ -178,11 +195,12 @@ test('a file that is not there has the answer of a link that is not there', asyn
     expect(await response.json()).toMatchObject({ error: { code: 'link_not_found' } })
 })
 
-test('no answer above left an error in the log', async () => {
-    await get(await store('image/png'), { method: 'HEAD' })
+test('no answer to HEAD leaves an error in the log', async () => {
+    const id = await store('image/png')
+    for (let count = 0; count < 5; count++) await get(id, { method: 'HEAD' })
     await server.stop()
-    const log = serverLog()
     // The control: this is the log of the server
-    expect(log).toContain('mail is captured')
-    expect(log).not.toContain('route_failed')
+    expect(linesOf(directory, 'mail is captured')).not.toEqual([])
+    // Not each `route_failed`: the stop can meet a call that gave its answer and did not end yet
+    expect(linesOf(directory, 'the body was cut')).toEqual([])
 })

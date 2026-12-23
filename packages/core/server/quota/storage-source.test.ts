@@ -13,12 +13,8 @@ import {
     testClients,
     update,
 } from '@tinycld/core/server/internal/schema-client'
-import {
-    addPage,
-    loggedBinary,
-    makeScratchApp,
-    type ScratchApp,
-} from '@tinycld/core/server/internal/scratch-app'
+import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import type { TestServer } from '@tinycld/core/server/internal/test-server'
 import { STORAGE_LIMIT } from '@tinycld/core/shared/internal/lib/quota/storage-limit'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -153,16 +149,13 @@ function withDatabase<T>(run: (database: DatabaseSync) => T): T {
     }
 }
 
-const serverLog = () => readFileSync(join(directory, 'server.log'), 'utf8')
-
 async function start(orgLimit: number) {
     vi.stubEnv('TMPDIR', directory)
     vi.stubEnv('FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES', String(orgLimit))
     try {
-        const binary = loggedBinary(app, directory)
-        server = await startServer({ app: app.dir, env: 'test', binary })
-    } catch (error) {
-        throw new Error(`the server did not start:\n${serverLog()}`, { cause: error })
+        server = await startWithLog(directory, binary =>
+            startServer({ app: app.dir, env: 'test', binary })
+        )
     } finally {
         vi.unstubAllEnvs()
     }
@@ -177,7 +170,7 @@ async function stop() {
     try {
         await server?.stop()
     } catch (error) {
-        throw new Error(`the server did not stop in order:\n${serverLog()}`, { cause: error })
+        throw new Error(`the server did not stop in order:\n${logOf(directory)}`, { cause: error })
     }
 }
 
@@ -205,7 +198,7 @@ afterAll(async () => {
 // write that lands later adds its file to the next test.
 let logStart = 0
 beforeEach(() => {
-    logStart = serverLog().length
+    logStart = logOf(directory).length
     withDatabase(database =>
         database.exec(`
             BEGIN IMMEDIATE;
@@ -268,7 +261,7 @@ const openRecounts = () =>
     )
 
 /** The log lines of the server since the start of this test. */
-const testLog = () => serverLog().slice(logStart).split('\n')
+const testLog = () => logOf(directory).slice(logStart).split('\n')
 
 /** The log line of each run of a recount that failed in this test, also of a job that ran again and passed. */
 const failedRuns = () =>

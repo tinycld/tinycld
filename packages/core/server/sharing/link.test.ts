@@ -105,6 +105,12 @@ describe('`resolveShareLink`', () => {
         await expect(resolveShareLink(token, find({ isActive: false }))).rejects.toMatchObject(gone)
     })
 
+    // Such as the text or the number of a column that the package did not convert
+    test.each(['false', 1, {}])('a link whose `isActive` is %j is gone', async isActive => {
+        const wrong = find({ isActive: isActive as boolean })
+        await expect(resolveShareLink(token, wrong)).rejects.toMatchObject(gone)
+    })
+
     test('a token with no link is not found', async () => {
         await expect(resolveShareLink(token, findNothing)).rejects.toMatchObject(notFound)
     })

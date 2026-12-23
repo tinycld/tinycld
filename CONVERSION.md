@@ -1297,6 +1297,143 @@ The total was not measured above 1,000,000 rows. When a run fails, the job runs 
 
 - `useApiSearch` shows the `message` of the error that the route gives, so write it for the user. For another failure it shows a general text.
 
+## Share links
+
+A person with no account opens a record with a link. Each package has its own collection of links and its own public routes. Core has the checks. The tests are in `packages/core/server/sharing/`. The import of core works after G25.
+
+Add the collection to the schema of the example:
+
+```ts
+const share_links = collection({
+    fields: {
+        token: text({ required: true }),
+        role: enumOf(['viewer', 'commentor', 'editor'], { required: true }),
+        is_active: bool({ required: true }),
+        expires_at: date(),
+        photo: relation('photos', { required: true, onDelete: 'cascade' }),
+    },
+    indexes: [{ fields: ['token'], unique: true }, { fields: ['photo'] }],
+    // A person who reads the row has the link. No client writes one: it could choose a token that others know
+    rules: { read: notGuest },
+})
+```
+
+`packages/widgets/server/share.ts`, which `server/index.ts` imports:
+
+```ts
+import { files, type ReadDb, routes, tokens } from 'ferrobase:server'
+import { eq } from '@ferrobase/client/filter'
+import { canEdit, type FindShareLink, resolveShareLink } from '@tinycld/core/server/sharing/link'
+import { shareRefusal } from '@tinycld/core/server/sharing/refusal'
+import {
+    checkShareSession,
+    openShareSession,
+    shareTokenOf,
+} from '@tinycld/core/server/sharing/session'
+import { sharedFileResponse } from '@tinycld/core/server/sharing/shared-file'
+import { z } from 'zod'
+import { fields } from './ferrobase-fields'
+
+const SCOPE = 'widgets'
+const links = fields['widgets/share_links']
+const notFound = () => new Response('Not found', { status: 404 })
+
+// A visitor has no user, so each read and write here has full authority. The token of the link protects the data
+const findIn =
+    (db: ReadDb): FindShareLink =>
+    async token => {
+        const where = eq(links.token, token)
+        const [row] = await db.find('widgets/share_links', { where, limit: 1 })
+        if (!row) return null
+        return {
+            token: row.token,
+            role: row.role,
+            isActive: row.is_active,
+            expiresAt: row.expires_at,
+            target: row.photo,
+        }
+    }
+
+const sessionOf = (request: Request, db: ReadDb) =>
+    checkShareSession({ tokens }, SCOPE, shareTokenOf(request) ?? '', findIn(db))
+
+async function withRefusals(run: () => Promise<Response>): Promise<Response> {
+    try {
+        return await run()
+    } catch (error) {
+        const refusal = shareRefusal(error)
+        if (refusal === null) throw error
+        return refusal
+    }
+}
+
+const openArgs = z.object({ token: z.string(), visitorId: z.string().optional() })
+
+// POST, because the token of the link must not be in the URL
+routes.post(
+    '/share/open',
+    (request, ctx) =>
+        withRefusals(async () => {
+            const { data } = openArgs.safeParse(await request.json())
+            const link = await resolveShareLink(data?.token ?? '', findIn(ctx.admin.db))
+            const photo = await ctx.admin.db.get('widgets/photos', link.target)
+            if (photo === null) return notFound()
+            const session = await openShareSession({ tokens }, SCOPE, link, data?.visitorId)
+            return Response.json({ ...session, name: photo.title })
+        }),
+    { public: true }
+)
+
+const titleArgs = z.object({ title: z.string().trim().min(1) })
+
+routes.post(
+    '/share/title',
+    (request, ctx) =>
+        withRefusals(async () => {
+            const { role, link } = await sessionOf(request, ctx.admin.db)
+            if (!canEdit(role)) return new Response('Forbidden', { status: 403 })
+            const { data } = titleArgs.safeParse(await request.json())
+            if (!data) return new Response('Bad request', { status: 400 })
+            await ctx.admin.db.update('widgets/photos', link.target, { title: data.title })
+            return new Response(null, { status: 204 })
+        }),
+    { public: true }
+)
+
+routes.get(
+    '/share/file',
+    (request, ctx) =>
+        withRefusals(async () => {
+            const { link } = await sessionOf(request, ctx.admin.db)
+            const photo = await ctx.admin.db.get('widgets/photos', link.target)
+            if (photo === null) return notFound()
+            return sharedFileResponse({ files }, photo.image, { inline: true, request })
+        }),
+    // Without `stream`, a download that takes more than 10 s is cut
+    { public: true, stream: true }
+)
+```
+
+| Old | New |
+|---|---|
+| `sharelink.ResolveLink` | `resolveShareLink`, with a function of the package that finds the row |
+| `sharelink.MintSession` | `openShareSession` |
+| `sharelink.VerifyAndResolve` | `checkShareSession` |
+| `sharelink.HTTPStatus` | `shareRefusal`: 401 `invalid_token`, 404 `link_not_found`, 410 `link_gone` |
+| `X-Share-Token` with the token of the link | `X-Share-Token` with the `sessionToken` of the session |
+
+- **Check the session in each request,** before each read and each write. The check reads the link again, so a session ends when the link is revoked, ends, gets another target or permits less.
+- **Use `session.role`, not `session.link.role`.** The first is the role that the visitor got. The second is the role of the link now, which can be higher.
+- **The package that opens a session checks it.** Ferrobase signs a token for one package, so another package cannot check it.
+- **No token of a link in a URL of the API or in a log.** The address of the share page has it, and nothing else. The session token contains the token of the link, so the same rule applies to it.
+- **Make the token with `newShareToken()` in a function or a route.** A seed gets the same random values at each run, so each person knows the token that a seed makes. Never use such a link on a real server.
+- **A new token replaces the old one in the same row.** The old token must then find nothing: test it.
+- When a package keeps a deleted record (a trash), `findIn` gives null for it. In the example, the link goes with the photo.
+- For a link to a folder, the request can name a file in it. Prove that this record is below `link.target` before you use it.
+- `sharedFileResponse` takes the `name` of the record. Give it when a user can rename the record, with the extension.
+- An editor (`ShareMountSession`) also needs `mimeType` in the answer of `/share/open`.
+- `<img src>` and `<video src>` send no header, so they cannot use `/share/file`. How the share page shows such a file is open.
+
 ## Seed
 
 Example: `packages/core/seed.ts`, with its test `packages/core/server/seed.test.ts`. For dates, read "Seed dates" below.

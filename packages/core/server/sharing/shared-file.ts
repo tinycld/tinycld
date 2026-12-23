@@ -32,12 +32,18 @@ const INLINE_TYPES = new Set([
 interface SharedFileOptions {
     /** Shows the file in the browser, when its type is one that is safe to show. Each other file is a download. */
     inline: boolean
+    /** The name of the shared record. Without it, the download has the name that the file had at its upload. */
+    name?: string
     request: Request
 }
 
 /**
- * Answers a public route with a stored file. It checks no access: call `checkShareSession` first, and take the id from the
- * shared record and never from the request.
+ * Answers a public route with a stored file. It checks no access: call `resolveShareLink` or `checkShareSession` first,
+ * and take the id of the file from the shared record. With a link to a folder, the id of a record can come from the
+ * request. Then the package must prove that this record is below `target`.
+ *
+ * An element such as `<video src>` or `<img>` cannot send the header of the session. How a page shows such a file is
+ * open. A token in the URL is not the answer: a URL gets into logs and into the history of the browser.
  *
  * Register the route with `{ public: true, stream: true }`. The time limit of a call goes on until the last byte is out:
  * 10 s for a normal route, and 10 min for a route with `stream`. A longer download is cut. The answer has no length,
@@ -46,7 +52,7 @@ interface SharedFileOptions {
 export async function sharedFileResponse(
     own: { files: typeof files },
     fileId: string,
-    { inline, request }: SharedFileOptions
+    { inline, name, request }: SharedFileOptions
 ): Promise<Response> {
     const { file, body } = await own.files.get(fileId).catch((error: unknown) => {
         const isMissing = error instanceof Error && 'code' in error && error.code === 'not_found'
@@ -56,7 +62,7 @@ export async function sharedFileResponse(
     return new Response(request.method === 'HEAD' ? await withoutBytes(body) : body, {
         headers: {
             'Content-Type': file.type,
-            'Content-Disposition': contentDisposition(kind, file.name),
+            'Content-Disposition': contentDisposition(kind, name || file.name),
             // The link can end at each moment, so no cache keeps the file
             'Cache-Control': 'private, no-store',
             'X-Content-Type-Options': 'nosniff',

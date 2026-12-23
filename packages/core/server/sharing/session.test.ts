@@ -1,14 +1,10 @@
 import type * as ferrobase from 'ferrobase:server'
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
-import {
-    addPage,
-    loggedBinary,
-    makeScratchApp,
-    type ScratchApp,
-} from '@tinycld/core/server/internal/scratch-app'
+import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import type { ShareLink } from '@tinycld/core/server/sharing/link'
 import {
     type openShareSession,
@@ -68,20 +64,15 @@ let app: ScratchApp
 let server: TestServer
 let directory: string
 
-const serverLog = () => readFileSync(join(directory, 'server.log'), 'utf8')
-
 beforeAll(async () => {
     directory = mkdtempSync(join(tmpdir(), 'tinycld-sharing-'))
     app = makeScratchApp({})
     addPage(app)
     writeFileSync(join(app.dir, 'packages/core/server/share-probe.ts'), ROUTES)
     appendFileSync(join(app.dir, 'packages/core/server/index.ts'), "\nimport './share-probe'\n")
-    try {
-        const binary = loggedBinary(app, directory)
-        server = await startServer({ app: app.dir, env: 'test', binary })
-    } catch (error) {
-        throw new Error(`the server did not start:\n${serverLog()}`, { cause: error })
-    }
+    server = await startWithLog(directory, binary =>
+        startServer({ app: app.dir, env: 'test', binary })
+    )
 })
 
 afterAll(async () => {
@@ -292,7 +283,7 @@ test('no token is in the log', async () => {
     const { sessionToken } = await open()
     expect((await check({ sessionToken, link: 'fails' })).status).toBe(500)
     await server.stop()
-    const log = serverLog()
+    const log = logOf(directory)
     // The control: the log has the error of the route
     expect(log).toContain('the lookup ran')
     expect(log).not.toContain(token)

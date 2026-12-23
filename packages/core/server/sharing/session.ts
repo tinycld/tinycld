@@ -49,12 +49,14 @@ const claimsSchema = z.object({
     target: z.string().min(1),
 })
 
-// `tokens` signs for the server and not for one package, so the purpose has the package
+// Ferrobase signs a token for the package that calls, so no other package can verify it. The scope is a second border: in
+// one package, a session of one scope is not valid in another scope.
 const purposeOf = (scope: string) => `share-session:${scope}`
 
 /**
- * Starts a session on a link that `resolveShareLink` gave. `scope` is the name of the package: its sessions are not valid
- * in another one. `visitorId` is the id that the app kept from the last visit.
+ * Starts a session on a link that `resolveShareLink` gave. The package that opens a session must also check it: another
+ * package cannot, because Ferrobase signs a token for one package. `scope` is the name of the package. `visitorId` is the
+ * id that the app kept from the last visit.
  */
 export async function openShareSession(
     { tokens }: TokenServer,
@@ -111,8 +113,9 @@ const isTokenRefusal = (error: unknown): boolean =>
     (error.code === 'invalid_token' || error.code === 'token_expired')
 
 /**
- * The session token of a request, from the header `X-Share-Token`. Null when the request has none: `checkShareSession`
- * refuses the empty text as it refuses each other wrong one.
+ * The header `X-Share-Token` of a request. It has the token of the SESSION, the `sessionToken` of `openShareSession`, and
+ * not the token of the link, which the old app sent in the same header. Null when the request has none: give
+ * `checkShareSession` the empty text, which it refuses as each other wrong one.
  */
 export const shareTokenOf = (request: Request): string | null =>
     request.headers.get('X-Share-Token') || null
