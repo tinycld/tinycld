@@ -60,7 +60,7 @@ describe('useFormCreate with tables', () => {
         )
     })
 
-    it('sends each row of a hidden table, and takes only the wrong number out', async () => {
+    it('refuses a wrong number in a hidden table with its error, and loses no row', async () => {
         const definition = definitionSchema.parse({
             ...orderDefinition,
             rules: [
@@ -84,12 +84,20 @@ describe('useFormCreate with tables', () => {
             ])
         })
         let split: Awaited<ReturnType<typeof result.current.submit>> | undefined
-        await act(async () => {
-            split = await result.current.submit()
-        })
+        const submit = () =>
+            act(async () => {
+                split = await result.current.submit()
+            })
+        await submit()
+        expect(split).toBeNull()
+        expect(result.current.form.getFieldState('lines').error?.message).toBe(
+            'Lines: Qty must be a number'
+        )
+        act(() => result.current.form.setValue('lines.1.qty' as string, 1))
+        await submit()
         expect(split?.tables.lines).toEqual([
             { id: 'r1', item: 'gear', qty: 2, rate: 3, amount: 6 },
-            { id: 'r2', item: 'cog', qty: null, rate: 3, amount: 0 },
+            { id: 'r2', item: 'cog', qty: 1, rate: 3, amount: 3 },
         ])
     })
 })

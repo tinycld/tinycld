@@ -259,8 +259,25 @@ function hostValueSchema(own: ZodTypeAny, required: boolean, missing: string): Z
 }
 
 /**
- * The submit schema for the fields visible in this state. Rows, sections and collaborative
- * text are excluded. A custom built-in whose component is a key of `schemas` takes that schema.
+ * A hidden table is sent with its rows, so a text in a number cell must not be sent: the server refuses the whole write.
+ * No cell shows the error, so its text names the table and the column. The limits are for the server, which knows if
+ * the number is a stored one.
+ */
+function hiddenTableSchema(label: string, columns: readonly TableColumn[]): ZodTypeAny {
+    const numbers = columns.filter(c => c.kind === 'number')
+    const isText = (cell: unknown) => typeof cell === 'string' && cell !== ''
+    const rowsSchema = z.unknown().superRefine((rows, ctx) => {
+        if (!Array.isArray(rows)) return
+        const wrong = numbers.find(c => rows.some(row => isText(row[c.key])))
+        if (wrong)
+            ctx.addIssue({ code: 'custom', message: `${label}: ${wrong.label} must be a number` })
+    })
+    return rowsSchema.optional()
+}
+
+/**
+ * The submit schema for the fields visible in this state, and for the number cells of a hidden
+ * table. Rows, sections and collaborative text are excluded. A custom built-in whose component is a key of `schemas` takes that schema.
  * `recordSchema` is the host's whole-record check, run after the field schemas.
  */
 export function buildSchema(
@@ -277,7 +294,11 @@ export function buildSchema(
         const { kind, builtin } = resolveKind(host, f)
         if (kind === 'computed') continue
         const st = state.fields[f.key]
-        if (!st?.visible) continue
+        if (!st?.visible) {
+            const columns = tableColumnsOf(host, f)
+            if (columns) shape[f.key] = hiddenTableSchema(f.label, columns)
+            continue
+        }
         // A host component knows its value's shape and its own messages; core cannot
         // read them from the definition.
         const own = kind === 'custom' && builtin?.component ? schemas[builtin.component] : undefined
@@ -392,43 +413,10 @@ export function computedKeysOf(def: FormDefinition, host: FormHostDef): string[]
 }
 
 /**
- * True for a text that is no number, or a number outside the limits. The server does not check a value that stays as it
- * was, so a stored one is not wrong, also when the limits changed later.
- */
-function isWrongNumber(schema: ZodTypeAny, value: unknown, stored: unknown): boolean {
-    return value !== stored && !schema.safeParse(value).success
-}
-
-/** `rows` with the stored cell, or null, in place of each wrong number. The same array when no number is wrong. */
-function withoutWrongCells(
-    columns: readonly TableColumn[],
-    rows: TableRow[],
-    stored: unknown
-): TableRow[] {
-    const numbers = columns
-        .filter(column => column.kind === 'number')
-        .map(column => ({
-            key: column.key,
-            schema: columnSchemaFor({ ...column, required: false }),
-        }))
-    const storedRows = new Map(
-        (Array.isArray(stored) ? (stored as TableRow[]) : []).map(row => [row.id, row] as const)
-    )
-    const cleaned = rows.map(row => {
-        const old = storedRows.get(row.id)
-        const wrong = numbers.filter(({ key, schema }) =>
-            isWrongNumber(schema, row[key], old?.[key])
-        )
-        if (wrong.length === 0) return row
-        return { ...row, ...Object.fromEntries(wrong.map(({ key }) => [key, old?.[key] ?? null])) }
-    })
-    return cleaned.some((row, index) => row !== rows[index]) ? cleaned : rows
-}
-
-/**
- * The values without the wrong numbers of the hidden fields. The schema does not check a hidden field, but the server
- * does: it would refuse the whole record for a number that the user cannot see. A number field is left out, so on an
- * update its stored value stays. In a table only the wrong cell goes: each other cell and each row is still sent.
+ * The values without each hidden number field that has a text or a number outside its limits. The schema does not check
+ * a hidden field, but the server does: it would refuse the whole record for a number that the user cannot see. On an
+ * update, the stored value stays. The server takes a stored number that did not change, so it is not wrong, also when
+ * the limits changed later. A hidden table is sent as it is: its schema refuses a wrong cell.
  */
 export function withoutHiddenWrongNumbers(
     def: FormDefinition,
@@ -440,17 +428,10 @@ export function withoutHiddenWrongNumbers(
 ): FormValues {
     const out: FormValues = { ...values }
     for (const f of def.fields) {
-        if (state.fields[f.key]?.visible) continue
+        if (state.fields[f.key]?.visible || resolveKind(host, f).kind !== 'number') continue
         const value = values[f.key]
-        const columns = tableColumnsOf(host, f)
-        if (columns && Array.isArray(value)) {
-            out[f.key] = withoutWrongCells(columns, value as TableRow[], stored[f.key])
-        } else if (
-            resolveKind(host, f).kind === 'number' &&
-            isWrongNumber(schemaFor(host, f, false), value, stored[f.key])
-        ) {
+        if (value !== stored[f.key] && !schemaFor(host, f, false).safeParse(value).success)
             delete out[f.key]
-        }
     }
     return out
 }

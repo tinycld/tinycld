@@ -368,39 +368,23 @@ describe('withoutHiddenWrongNumbers', () => {
         expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values)).toEqual({ name: 'n' })
         expect(withoutHiddenWrongNumbers(form, widgetHost, shown, values)).toEqual(values)
     })
-    it.each(['12 kg', 11])('takes only the cell with %j out of a hidden table', qty => {
-        const good = { id: 'r2', qty: 4 }
-        const values = { lines: [{ id: 'r1', qty, note: 'x' }, good] }
-        const clean = (stored?: FormValues) =>
-            withoutHiddenWrongNumbers(form, widgetHost, hidden, values, stored).lines
-        expect(clean()).toEqual([{ id: 'r1', qty: null, note: 'x' }, good])
-        expect(clean({ lines: [{ id: 'r1', qty: 3 }] })).toEqual([
-            { id: 'r1', qty: 3, note: 'x' },
-            good,
-        ])
-        // The stored cell of another row is not the one of this row
-        expect(clean({ lines: [{ id: 'r9', qty: 3 }] })).toEqual([
-            { id: 'r1', qty: null, note: 'x' },
-            good,
-        ])
-        expect(withoutHiddenWrongNumbers(form, widgetHost, shown, values)).toEqual(values)
-    })
     it('keeps a stored number that is above a limit that an admin made lower', () => {
-        const values = {
-            count: 40,
-            lines: [
-                { id: 'r1', qty: 40 },
-                { id: 'r2', qty: 41 },
-            ],
-        }
-        const stored = { count: 40, lines: [{ id: 'r1', qty: 40 }] }
-        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values, stored)).toEqual({
-            count: 40,
-            lines: [
-                { id: 'r1', qty: 40 },
-                { id: 'r2', qty: null },
-            ],
-        })
+        const values = { count: 40 }
+        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values, values)).toEqual(values)
+        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values, { count: 3 })).toEqual(
+            {}
+        )
+    })
+    it('refuses a text in a number cell of a hidden table, and names the table and the column', () => {
+        const messagesFor = (values: FormValues) =>
+            buildSchema(form, widgetHost, hidden)
+                .safeParse(values)
+                .error?.issues.map(({ path, message }) => [path, message])
+        expect(messagesFor(row('12 kg'))).toEqual([[['lines'], 'Lines: Qty must be a number']])
+        // The server knows if a number above the limit is a stored one
+        for (const qty of [5, 11, '', null, undefined])
+            expect(messagesFor(row(qty))).toBeUndefined()
+        for (const values of [{}, { lines: null }]) expect(messagesFor(values)).toBeUndefined()
     })
     it.each([
         { count: 5 },
@@ -409,6 +393,7 @@ describe('withoutHiddenWrongNumbers', () => {
         {},
         row(5),
         row(''),
+        row('12 kg'),
         { lines: null },
     ])('keeps %j', values => {
         expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values)).toEqual(values)

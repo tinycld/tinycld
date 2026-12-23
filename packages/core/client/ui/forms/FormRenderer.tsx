@@ -4,7 +4,7 @@ import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { FormErrorSummary } from '@tinycld/core/client/ui/form'
 import type { FormDefinition, FormField, FormPage } from '@tinycld/core/shared/lib/forms/definition'
 import type { EvalContext, FormState, FormValues } from '@tinycld/core/shared/lib/forms/logic'
-import type { HostSchemas } from '@tinycld/core/shared/lib/forms/values'
+import { type HostSchemas, tableColumnsOf } from '@tinycld/core/shared/lib/forms/values'
 import {
     type MutableRefObject,
     type ReactElement,
@@ -90,10 +90,10 @@ export interface FormRendererProps {
     schemaRef?: MutableRefObject<FormSchema>
     /**
      * `all` (default): the error summary lists every error after a submit.
-     * `root`: it lists only what no cell shows (the no-field error, and the
-     * server's error of a hidden field), whenever one exists, for a host that
-     * shows field errors inline only and saves edits without a submit. See
-     * submitSummary.
+     * `root`: it lists only what no cell shows (the no-field error, and an
+     * error of a hidden field that blocks the save), whenever one exists, for a
+     * host that shows field errors inline only and saves edits without a
+     * submit. See submitSummary.
      */
     summary?: SubmitSummaryKind
     /** Create mode with no session (a public form): file fields hold picked files until submit. */
@@ -193,7 +193,7 @@ function Cell(props: CellProps) {
                 containerWidth={containerWidth}
                 computed={props.computed}
                 pendingFiles={props.pendingFiles}
-                errorId={isBare ? undefined : errorId}
+                errorId={isBare || !error ? undefined : errorId}
             />
         </FieldCell>
     )
@@ -275,6 +275,7 @@ function DesignPage({ page, isTitleVisible, ...props }: PageProps & { isTitleVis
 }
 
 function SubmitErrors({
+    host,
     form,
     definition,
     state,
@@ -285,8 +286,13 @@ function SubmitErrors({
     attempted?: boolean
 }) {
     const { errors, isSubmitted } = form.formState
-    const hiddenKeys = definition.fields.map(f => f.key).filter(key => !state.fields[key]?.visible)
-    const shown = submitSummary({ errors, isSubmitted, attempted, hiddenKeys }, summary)
+    const hidden = definition.fields.filter(f => !state.fields[f.key]?.visible)
+    const hiddenKeys = hidden.map(f => f.key)
+    const hiddenTables = hidden.filter(f => tableColumnsOf(host, f)).map(f => f.key)
+    const shown = submitSummary(
+        { errors, isSubmitted, attempted, hiddenKeys, hiddenTables },
+        summary
+    )
     // The messages name the field by its label already ("Name is required"), so the key is noise.
     return (
         <FormErrorSummary

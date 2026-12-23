@@ -9,16 +9,19 @@ interface SubmitSummaryState {
     attempted: boolean
     /** The fields that a rule hides, so no cell shows their errors. */
     hiddenKeys: readonly string[]
+    /** The tables of `hiddenKeys`: the schema checks a table also while it is hidden. */
+    hiddenTables: readonly string[]
 }
 
 /**
  * What the renderer's error summary lists and when it shows. `all` lists every
  * error once the form was submitted or a step attempted. `root` lists only what
- * no cell shows, whenever it exists: the no-field (server) error, and the
- * server's error of a hidden field. An edit save patches without a submit, so
- * `isSubmitted` would hide its refusal, and the other field errors already
- * render inline in their cells. `root` reads only `errors.root.message`: a
- * nested root key (`errors.root.server`) is not summarized.
+ * no cell shows, whenever it exists: the no-field (server) error, and an error
+ * of a hidden field that blocks the save. An edit save patches without a
+ * submit, so `isSubmitted` would hide its refusal, and the other field errors
+ * already render inline in their cells. `root` reads only
+ * `errors.root.message`: a nested root key (`errors.root.server`) is not
+ * summarized.
  */
 export function submitSummary(
     state: SubmitSummaryState,
@@ -30,8 +33,11 @@ export function submitSummary(
     // clashes with its own `root` type, so the key is set on a typed object.
     const unseen: FieldErrors = {}
     if (state.errors.root?.message) unseen.root = state.errors.root
-    // An older error of the schema on a field that is hidden now blocks no save, so it is not listed
-    for (const key of state.hiddenKeys)
-        if (state.errors[key]?.type === 'server') unseen[key] = state.errors[key]
+    // The schema checks no other hidden field, so an older error of it on one blocks no save and is not listed
+    for (const key of state.hiddenKeys) {
+        const type = state.errors[key]?.type
+        const isOfTable = type === 'custom' && state.hiddenTables.includes(key)
+        if (type === 'server' || isOfTable) unseen[key] = state.errors[key]
+    }
     return { errors: unseen, isEnabled: Object.keys(unseen).length > 0 }
 }

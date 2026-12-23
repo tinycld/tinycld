@@ -176,63 +176,71 @@ describe('useFormEdit with a host table', () => {
 describe('useFormEdit with a table that a rule hides', () => {
     const hideRule = {
         key: 'r',
-        when: [{ field: 'name', op: 'eq', value: 'Hide' }],
+        when: [{ field: 'name', op: 'neq', value: 'Show' }],
         actions: [{ action: 'hide', field: 'lines' }],
     }
     const definition = definitionSchema.parse({ ...orderDefinition, rules: [hideRule] })
     const form = { id: 'o1', definition }
     const choices = { forms: [form], defaultForm: form, isReady: true }
-    const hidden = { ...record, name: 'Hide' }
     const c = { id: 'c', item: 'nut', qty: 5, rate: 1, amount: 5 }
 
-    async function patchOf(lines: TableRow[]) {
-        const { result } = renderHook(() =>
-            useEditFromChoices(choices, orderFormHost, hidden, ctx, {}, tables)
+    /** The hook with `lines` typed, a save as a host does it, and the rows that another client changes. */
+    function edit(lines: TableRow[]) {
+        const initialProps: { lines: TableRow[] } = tables
+        const { result, rerender } = renderHook(
+            live => useEditFromChoices(choices, orderFormHost, record, ctx, {}, live),
+            { initialProps }
         )
-        act(() => result.current.form.setValue('lines', lines, { shouldDirty: true }))
-        const patch = async () => {
-            let sent: Awaited<ReturnType<typeof result.current.patch>> = null
-            await act(async () => {
-                sent = await result.current.patch()
+        const type = (key: string, value: unknown) =>
+            act(() => result.current.form.setValue(key, value, { shouldDirty: true }))
+        type('lines', lines)
+        const save = async () => {
+            const sent = await act(() => result.current.patch())
+            act(() => {
+                if (sent) result.current.markSaved(sent.written)
             })
-            return sent as Awaited<ReturnType<typeof result.current.patch>>
+            return sent
         }
-        return { result, patch }
+        const errorOf = (key: string) => result.current.form.getFieldState(key).error?.message
+        return { type, save, errorOf, remote: (rows: TableRow[]) => rerender({ lines: rows }) }
     }
 
-    it('a wrong number keeps its stored cell, and the other edits of the table are sent', async () => {
-        const typed = { ...a, qty: '12 kg' }
-        const { result, patch } = await patchOf([typed, { ...b, qty: 2 }])
-        const sent = await patch()
-        expect(sent?.tableWrites.lines).toEqual({
-            insert: [],
-            update: [{ row: { ...b, qty: 2, amount: 12 }, position: 1 }],
-            remove: [],
-        })
-        // The rule shows the table again, so the user gets the error of the cell
-        act(() => {
-            if (sent) result.current.markSaved(sent.written)
-        })
-        act(() => result.current.form.setValue('name', 'Show', { shouldDirty: true }))
-        expect(await patch()).toBeNull()
-        expect(result.current.form.getFieldState('lines.0.qty').error?.message).toBe(
-            'Enter a number'
-        )
-    })
-
-    it('a removed and a new row beside a wrong number are sent', async () => {
-        const { patch } = await patchOf([{ ...a, qty: '12 kg' }, c])
-        expect((await patch())?.tableWrites.lines).toEqual({
+    it('its rows are sent as typed', async () => {
+        const { save } = edit([{ ...a, qty: 3 }, c])
+        expect((await save())?.tableWrites.lines).toEqual({
             insert: [{ row: c, position: 1 }],
-            update: [],
+            update: [{ row: { ...a, qty: 3, amount: 9 }, position: 0 }],
             remove: ['b'],
         })
     })
 
-    it('a table with nothing but a wrong number is not sent', async () => {
-        const { result, patch } = await patchOf([{ ...a, qty: '12 kg' }, b])
-        const sent = await patch()
-        expect([sent?.tables, sent?.tableWrites, sent?.written]).toEqual([{}, {}, {}])
-        expect(result.current.form.getFieldState('lines').isDirty).toBe(true)
+    it('a wrong number stops the save with an error, and a later save does not touch the rows of another client', async () => {
+        const { type, save, errorOf, remote } = edit([{ ...a, qty: '12 kg' }, b])
+        expect(await save()).toBeNull()
+        expect(errorOf('lines')).toBe('Lines: Qty must be a number')
+        remote([a, { ...b, qty: 7, amount: 42 }, c])
+        type('name', 'M')
+        expect(await save()).toBeNull()
+
+        // The rule shows the table again, so its cell has the error
+        type('name', 'Show')
+        expect(await save()).toBeNull()
+        expect(errorOf('lines.0.qty')).toBe('Enter a number')
+    })
+
+    it('two saves before the new rows arrive insert a row one time', async () => {
+        const { type, save } = edit([a, b, c])
+        expect((await save())?.tableWrites.lines.insert).toEqual([{ row: c, position: 2 }])
+        type('name', 'M')
+        const second = await save()
+        expect(second?.columns).toEqual({ name: 'M' })
+        expect(second?.tableWrites).toEqual({})
+    })
+
+    it('two saves with a wrong number beside a new row insert nothing', async () => {
+        const { type, save } = edit([{ ...a, qty: '12 kg' }, b, c])
+        expect(await save()).toBeNull()
+        type('name', 'M')
+        expect(await save()).toBeNull()
     })
 })

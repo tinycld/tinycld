@@ -180,15 +180,11 @@ export function useEditFromChoices(
         const sent = withoutHiddenWrongNumbers(definition, host, state, typed, values)
         // The stored value stands in for a field that is not sent, so a total over it stays right
         const current = prepareValues(definition, host, { ...values, ...sent })
-        const saved = prepareValues(definition, host, values)
         schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema)
-        // A field that is not sent stays dirty: when the rule shows it again, the user gets its error. So does a table
-        // with a wrong cell, and it is sent only while its other cells or rows changed: else each save would send it.
-        const hasChange = (key: string) =>
-            sent[key] === typed[key] || !sameValue(current[key], saved[key])
+        // A field that is not sent stays dirty: when the rule shows it again, the user gets its error
         const dirtyKeys = definition.fields
             .map(f => f.key)
-            .filter(key => key in sent && form.getFieldState(key).isDirty && hasChange(key))
+            .filter(key => key in sent && form.getFieldState(key).isDirty)
         // Only the dirty keys are validated: a field an admin tightened later must not
         // block an unrelated edit.
         const ok = await form.trigger(dirtyKeys)
