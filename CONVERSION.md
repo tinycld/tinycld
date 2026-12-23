@@ -636,6 +636,7 @@ export function useCreateOrder(close: () => void) {
 ```
 
 - "File field" has a full form with its inputs.
+- Import `useForm` from `@tinycld/core/client/ui/form`, and give `handleMutationErrorsWithForm` its own `setError`, not a wrapper of it. Then a refusal that comes after the form left the screen shows as a message. Put this handler in the options of `useMutation`: an `onError` of `mutate(values, { onError })` does not run after the form is gone.
 - When the second `yield` fails, the order stays saved. When that is a defect, use `atomic`.
 
 | Old | New |

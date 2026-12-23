@@ -213,6 +213,27 @@ test('a save on its way keeps its dialog open, and a refusal shows there', async
     await expect(row(page, 'Refused')).toHaveCount(0)
 })
 
+// The open dialog keeps the links of the page out of reach, so a user leaves with the Back button
+test('a save that is refused after the user left the screen gives a message there', async ({
+    page,
+}) => {
+    const writes = await holdWrites(page)
+    await login(page)
+    await openGroups(page)
+    writes.start()
+    await button(page, 'New group').click()
+    await field(page, 'Name').fill('Lost')
+    await button(page, 'Save').click()
+    await expect(button(page, 'Cancel')).toBeDisabled()
+    await page.goBack()
+    await expect(page.getByTestId('settings-index')).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await writes.refuse('conflict', 'name')
+    const toast = page.getByTestId('toast-card')
+    await expect(toast).toContainText('The form you left was not saved')
+    await expect(toast).toContainText('Name: Another group has this name')
+})
+
 test('a refused change of a member or a delete gives the row back, with a message', async ({
     page,
 }) => {
