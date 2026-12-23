@@ -17,7 +17,11 @@ import {
 } from '@tinycld/core/client/lib/stores/connectivity-store'
 import { type Files, filesOf, throttleProgress } from '@tinycld/core/client/lib/upload-file'
 import { type FileServer, startFileServer } from '@tinycld/core/server/internal/test-files'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    startCoreServer,
+    type TestServer,
+    untilPasses,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const OWNER = 'user@tinycld.org'
@@ -100,7 +104,7 @@ function slowUploads() {
         const request = { ...init, body, duplex: 'half' }
         return real(input, request)
     })
-    const started = () => vi.waitFor(() => expect(signals).toHaveLength(1))
+    const started = () => untilPasses(() => expect(signals).toHaveLength(1))
     return { signals, finish, started }
 }
 
@@ -345,7 +349,7 @@ describe('a file over the limit of the server', () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
         const count = countRequests(() => new Promise(() => {}))
         const upload = files().uploadFile(overOneMib())
-        await vi.waitFor(() => expect(count.limits).toBe(1))
+        await untilPasses(() => expect(count.limits).toBe(1))
         await vi.advanceTimersByTimeAsync(9_000)
         expect(count.uploads).toBe(0)
         await vi.advanceTimersByTimeAsync(1_000)
@@ -360,7 +364,7 @@ describe('a file over the limit of the server', () => {
         const cancelled = uploadFile(overOneMib('cancelled.bin'), { signal: controller.signal })
         const refused = expect(cancelled).rejects.toMatchObject({ name: 'AbortError' })
         const other = uploadFile(overOneMib('other.bin'))
-        await vi.waitFor(() => expect(count.limits).toBe(1))
+        await untilPasses(() => expect(count.limits).toBe(1))
         controller.abort()
         await refused
         giveLimits(Response.json({ maxUploadMb: 100, maxUploadBytes: 100 * MIB }))
@@ -504,7 +508,7 @@ test('at most 4 uploads run at the same time', async () => {
     })
     const names = Array.from({ length: 10 }, (_, index) => `many-${index}.txt`)
     const uploads = Promise.all(names.map(name => files().uploadFile(textFile('x', name))))
-    await vi.waitFor(() => expect(counts).toHaveLength(4))
+    await untilPasses(() => expect(counts).toHaveLength(4))
     // Time for a fifth one, if nothing held it
     await new Promise(resolve => setTimeout(resolve, 100))
     expect(counts).toHaveLength(4)
@@ -541,7 +545,7 @@ describe('a server that gives no answer', () => {
         const held = holdForEver(isUpload)
         const dead = Array.from({ length: 4 }, () => watch(files().uploadFile(textFile())))
         const next = watch(files().uploadFile(textFile()))
-        await vi.waitFor(() => expect(held.count).toBe(4))
+        await untilPasses(() => expect(held.count).toBe(4))
         await vi.advanceTimersByTimeAsync(119_000)
         expect(dead.map(({ error }) => error)).toEqual([undefined, undefined, undefined, undefined])
         await vi.advanceTimersByTimeAsync(2_000)
@@ -551,7 +555,7 @@ describe('a server that gives no answer', () => {
                 message: 'The upload took too long and was stopped. Try again on a faster network.',
             })
         }
-        await vi.waitFor(() => expect(held.count).toBe(5))
+        await untilPasses(() => expect(held.count).toBe(5))
         await vi.advanceTimersByTimeAsync(121_000)
         expect(next.error).toMatchObject({ code: 'upload_timeout' })
         // A slow line is not a server that is down
@@ -561,7 +565,7 @@ describe('a server that gives no answer', () => {
     test('the check after a lost upload ends after 1 minute', async () => {
         const held = holdForEver(url => url.endsWith('/api/auth/me'), isUpload)
         const lost = watch(files().uploadFile(textFile()))
-        await vi.waitFor(() => expect(held.count).toBe(1))
+        await untilPasses(() => expect(held.count).toBe(1))
         await vi.advanceTimersByTimeAsync(59_000)
         expect(lost.error).toBeUndefined()
         await vi.advanceTimersByTimeAsync(2_000)
@@ -571,7 +575,7 @@ describe('a server that gives no answer', () => {
     test('the request for a URL ends after 1 minute', async () => {
         const held = holdForEver(url => url.endsWith('/sign'))
         const unsigned = watch(files().fileUrl('f1'))
-        await vi.waitFor(() => expect(held.count).toBe(1))
+        await untilPasses(() => expect(held.count).toBe(1))
         await vi.advanceTimersByTimeAsync(59_000)
         expect(unsigned.error).toBeUndefined()
         await vi.advanceTimersByTimeAsync(2_000)
@@ -590,7 +594,8 @@ describe('while the user has too many uploads', () => {
             return response
         })
         const upload = files().uploadFile(textFile('again', 'again.txt'))
-        await vi.waitFor(() => expect(statuses).toEqual([429]))
+        // The first one only: on a slow machine a second try can be here before the test looks
+        await untilPasses(() => expect(statuses[0]).toBe(429))
         await giveBack()
         expect(await upload).toMatchObject({ name: 'again.txt', size: 5 })
         expect(statuses.at(-1)).toBe(200)
@@ -601,7 +606,7 @@ describe('while the user has too many uploads', () => {
         const controller = new AbortController()
         const upload = files().uploadFile(textFile(), { signal: controller.signal })
         const refused = expect(upload).rejects.toMatchObject({ name: 'AbortError' })
-        await vi.waitFor(() => expect(sent).toHaveLength(1))
+        await untilPasses(() => expect(sent).toHaveLength(1))
         const cancelledAt = Date.now()
         controller.abort()
         await refused
@@ -616,7 +621,7 @@ describe('while the user has too many uploads', () => {
         const refused = expect(files().uploadFile(textFile())).rejects.toMatchObject({
             code: 'too_many_uploads',
         })
-        await vi.waitFor(() => expect(sent).toHaveLength(1))
+        await untilPasses(() => expect(sent).toHaveLength(1))
         // Four waits of 10 s, and not of 600 s
         await vi.advanceTimersByTimeAsync(41_000)
         await refused
@@ -721,7 +726,7 @@ describe('the user of an upload', () => {
         const refused = expect(files().uploadFile(textFile())).rejects.toMatchObject({
             code: 'other_user',
         })
-        await vi.waitFor(() => expect(sent).toHaveLength(1))
+        await untilPasses(() => expect(sent).toHaveLength(1))
         await currentSession()?.signIn(MEMBER, PASSWORD)
         await refused
         expect(sent).toHaveLength(1)

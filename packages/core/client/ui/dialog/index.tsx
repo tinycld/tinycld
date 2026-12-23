@@ -281,7 +281,7 @@ function DialogHeader({
 
 function DialogDescription({ text }: { text?: string }) {
     if (!text) return null
-    return <Text className="text-[13px] text-muted">{text}</Text>
+    return <Text className="text-[13px] text-muted-foreground">{text}</Text>
 }
 
 function DialogCloseButton({ isVisible, onPress }: { isVisible: boolean; onPress: () => void }) {

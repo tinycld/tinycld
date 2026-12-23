@@ -20,6 +20,4 @@
 @tinycld/core/lib/print
 @tinycld/core/lib/print/render-print-envelope
 @tinycld/core/lib/save-file
-@tinycld/core/lib/search/types
 @tinycld/core/lib/share-token
-@tinycld/core/lib/use-api-search

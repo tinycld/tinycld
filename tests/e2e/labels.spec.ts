@@ -1,5 +1,5 @@
 // The labels of the settings. The hooks that put a label on a record have no screen in core: `use-labels.test.ts` has them.
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { holdWrites } from './held-writes'
 import { login, loginAs, openSettingsItem, PHONE, signInAsCollaborator } from './helpers'
@@ -8,6 +8,21 @@ const row = (page: Page, name: string) => page.getByTestId(`label-row-${name}`)
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const nameInput = (page: Page) => page.getByRole('textbox', { name: 'Name' })
 const forEverybody = (page: Page) => page.getByRole('switch', { name: 'For everybody' })
+
+async function boxOf(locator: Locator) {
+    await expect(locator).toBeVisible()
+    const box = await locator.boundingBox()
+    if (box === null) throw new Error('not on the screen')
+    return box
+}
+
+/** Large enough for a finger, and not outside the screen of a phone. */
+async function expectForFinger(target: Locator) {
+    const { x, width, height } = await boxOf(target)
+    expect(Math.min(width, height)).toBeGreaterThanOrEqual(44)
+    expect(x).toBeGreaterThanOrEqual(0)
+    expect(x + width).toBeLessThanOrEqual(PHONE.width)
+}
 
 async function openLabels(page: Page) {
     await openSettingsItem(page, 'Labels')
@@ -40,6 +55,9 @@ test('a shared label reaches each member, and a personal label stays with its us
     // A label stays shared or personal
     await expect(forEverybody(page)).toHaveCount(0)
     await nameInput(page).fill('Very urgent')
+    // The ten grays are one row
+    const black = await boxOf(button(page, 'Black'))
+    expect((await boxOf(button(page, 'White'))).y).toBe(black.y)
     await button(page, 'Dark green 2').click()
     await button(page, 'Save').click()
     await expect(row(other, 'Very urgent')).toBeVisible()
@@ -179,7 +197,7 @@ test('a guest gets a sentence, and no label', async ({ page, newMember }) => {
 
 // The dialogs are sheets there
 test.describe('on a phone', () => {
-    test.use({ viewport: PHONE })
+    test.use({ viewport: PHONE, hasTouch: true })
 
     test('a member makes, renames and deletes a label', async ({ page, newMember }) => {
         const { email, password } = await newMember()
@@ -190,8 +208,15 @@ test.describe('on a phone', () => {
         await button(page, 'Save').click()
         await expect(row(page, 'Trip')).toBeVisible()
 
+        await expectForFinger(button(page, 'Edit label Trip'))
         await button(page, 'Edit label Trip').click()
         await nameInput(page).fill('Journey')
+        // The first and the last color
+        await expectForFinger(button(page, 'Black'))
+        await expectForFinger(button(page, 'Dark magenta 3'))
+        // Beside the circle, and still on the target
+        await button(page, 'Dark green 2').click({ position: { x: 3, y: 22 } })
+        await expect(page.getByText('Dark green 2', { exact: true })).toBeVisible()
         await button(page, 'Save').click()
         await expect(row(page, 'Journey')).toBeVisible()
 

@@ -19,7 +19,7 @@ interface EmptyStateProps {
 export function EmptyState({ message, action }: EmptyStateProps) {
     return (
         <View className="flex-1 items-center justify-center p-5 gap-3">
-            <Text className="text-lg text-muted">{message}</Text>
+            <Text className="text-lg text-muted-foreground">{message}</Text>
             {action ? <EmptyStateAction action={action} /> : null}
         </View>
     )
@@ -29,14 +29,14 @@ function EmptyStateAction({ action }: { action: EmptyStateActionPress | EmptySta
     if ('href' in action) {
         return (
             <Link href={action.href}>
-                <Text className="text-lg font-semibold text-primary">{action.label}</Text>
+                <Text className="text-lg font-semibold text-link">{action.label}</Text>
             </Link>
         )
     }
 
     return (
         <Pressable onPress={action.onPress}>
-            <Text className="text-lg font-semibold text-primary">{action.label}</Text>
+            <Text className="text-lg font-semibold text-link">{action.label}</Text>
         </Pressable>
     )
 }
