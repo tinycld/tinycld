@@ -705,7 +705,6 @@ resetOnUserChange(useDraftStore)
 - On web, a page saves the server that the user came from with no question. The owner decided this (2026-12-22) and accepts the risk: see `acceptServerHandoff` in `packages/core/client/internal/lib/server-handoff.ts`. Do not add a question.
 - A web page cannot send a request to another server: the page policy refuses it. So `probeServer` is only for native.
 - The app refuses plain `http` to another machine. An Android emulator reaches a local server at `http://127.0.0.1:<port>`, after `adb reverse tcp:<port> tcp:<port>`.
-- On Android, a reload from `dev` during the start of the app gives a red screen (`Failed to install Nitro`): close the app and start it again (G81).
 - **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password` and `/a/setup`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
 - **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET` and `FERROBASE_AUTH_URLS_SETUP`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `packages/core/client/internal/lib/link-token.ts` has the list. A new page for a link needs a row there.
 
@@ -783,11 +782,11 @@ Server code is TypeScript. When a measured hot path is too slow, the fix is firs
 Examples: `packages/core/server/internal/org/labels.ts` (a check of the old and the new record) and `packages/core/server/audit/index.ts` (the audit log), with their test `packages/core/server/org-audit.test.ts`. `packages/core/server/internal/branding/index.ts` corrects and checks the values of a record: the work is in a pure function in `shared/`, with a unit test of its own, and the hook only calls `reject` with the code, the message and the field of its error. `packages/core/server/internal/forms/definition-hooks.ts` has a check over many rows in `beforeCommit` (one default form for each host), and gives the first of many errors in one `reject`. `packages/core/server/internal/automation/on-changes.ts` starts work that must not be lost: a `beforeCommit` hook puts a job in the transaction, and a short mark in `kv` tells it which rule made the write.
 
 - A rule about several rows goes in `beforeCommit`. A `before` hook that refuses "no default" also refuses the write that moves the flag to another row.
-- A write has no context value (`context.WithValue` in Go), so a hook cannot tell the write of another hook from a write of a client. An exception for such a write must be safe for both: see `isOnlyDefaultCleared` there.
+- A write has no context value (`context.WithValue` in Go). A `before` hook knows only that another hook made the write (`origin` is `hook`), and not which one. An exception for such a write must be safe for each: see `isOnlyDefaultCleared` there.
 
 **Do you need one?** A rule in the schema comes first. A hook is for what a rule cannot do: compare the old record with the new one, change a value, write another record, start work.
 
-`packages/widgets/server/index.ts`. The import of core works after G25:
+`packages/widgets/server/index.ts`:
 
 ```ts
 import { hooks, jobs, log, reject } from 'ferrobase:server'
@@ -800,9 +799,9 @@ hooks.before('widgets/orders', 'create', ({ record }) => {
     }
 })
 
-// A job and an `after` hook have no user, and they may change a closed order
-hooks.before('widgets/orders', 'update', ({ old, user }) => {
-    if (user !== null && old.status === 'closed') {
+// Server code with full authority may change a closed order
+hooks.before('widgets/orders', 'update', ({ old, authority }) => {
+    if (authority === 'user' && old.status === 'closed') {
         throw reject('order_closed', 'A closed order cannot change.', { field: 'status' })
     }
 })
@@ -836,7 +835,7 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 | Old | New |
 |---|---|
 | `OnRecordCreate`, `OnRecordUpdate`, `OnRecordDelete` | `hooks.before(address, 'create' \| 'update' \| 'delete', …)` |
-| `OnRecordCreateRequest` and the other `…Request` hooks | `hooks.before` that tests `user !== null`. `hooks.guard` only for a check of the values that the client sent |
+| `OnRecordCreateRequest` and the other `…Request` hooks | `hooks.before` that tests `authority === 'user'`. `hooks.guard` only for a check of the values that the client sent |
 | `OnRecordAfterCreateSuccess` and the other `…Success` hooks, when the work can be lost | `hooks.after` |
 | The same, when the work must not be lost | `hooks.beforeCommit` with `jobs.enqueue`. The job exists only when the write commits |
 | `e.Record`, `e.Record.Original()` | `record`, `old`. A `before` hook of a delete has only `record`, the row that goes. In `beforeCommit`, `record` is null for a delete and `old` is null for a create |
@@ -847,21 +846,24 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 
 **Check stored data in `before`, not in `guard`.** A `guard` runs before the transaction, so another write can change the row after the check. Its `old` is null when the user cannot read the row. It does not run for a write with full authority.
 
-**Who is `user`?** It is the person who caused the write, not the authority of the write:
+**Who is `user`?** It is the person who caused the write. `authority` says if the rules of a user ran for it, and `origin` says which code made it:
 
-| Write | `user` in a `before` and a `beforeCommit` hook |
-|---|---|
-| Of a client | The user |
-| Of a function or a route that a user calls, through `ctx.db` | The user |
-| The same, through `ctx.admin.db` | The user. The comment in `server.d.ts` of the pin `b2088dee` says `null`: it is wrong. After that pin, the context also gets `authority: 'user' \| 'full'` (G82) and `origin: 'client' \| 'server' \| 'hook'` (G86) |
-| Of a `before` or `beforeCommit` hook, in the write of a user | The user |
-| That a job or an `after` hook makes itself, also through `db.as(user)` | `null` |
-| Of the command line or a seed | `null` |
-| Of a migration | No hook runs: a migration writes by SQL |
-| Of `/api/auth`, such as an admin who changes the role of a user | Neither hook runs, only `after` on `users` |
+| Write | `user` | `authority` | `origin` |
+|---|---|---|---|
+| Of a client | The user | `user` | `client` |
+| Of a function or a route that a user calls, through `ctx.db` | The user | `user` | `server` |
+| The same, through `ctx.admin.db` | The user | `full` | `server` |
+| Of a `before` or `beforeCommit` hook, in the write of a user | The user | `full` | `hook` |
+| That a job or an `after` hook makes itself | `null` | `full` | `server` |
+| The same, through `db.as(user)` | `null` | `user` | `server` |
+| Of a seed | `null` | `full` | `server` |
+| Of a migration | No hook runs: a migration writes by SQL | | |
+| Of `/api/auth`, such as an admin who changes the role of a user | Only `after` on `users` runs | | |
 
-- **In an `after` hook**, `user` is the user whose write started it, also for a write through `ctx.admin.db` in a function or a route. But for a write of `/api/auth`, it is `null` at `b2088dee`, also when a manager made the call (G82).
-- So `user !== null` also stops a write of your own function through `ctx.admin.db`. Only a `guard` does not run for such a write. For a column that no client writes, use a field write rule, not a hook: see "Computed field".
+- **For "a user may not do this, and server code may", test `authority === 'user'`,** and not `user !== null`: that also stops your own function that writes through `ctx.admin.db`. Use `user` for who answers for the change, such as the actor of a log. `user` can be null when `authority` is `user`.
+- For a column that no client writes, use a field write rule, not a hook: see "Computed field".
+- **In a `beforeCommit` and an `after` hook**, `authority` and `origin` are those of the write that started the transaction, so `origin` is never `hook` there.
+- **In an `after` hook**, `user` is the user whose write started it. But for a write of `/api/auth`, it is `null`, also when a manager made the call (G82).
 - **One change for each record.** In `beforeCommit`, several changes of one record in a transaction are one change, from the first `old` to the last `record`. A create and a delete of the same record give none.
 - **A cascade.** A row that goes with its parent (`onDelete: 'cascade'`) is in `beforeCommit` and `after`, but no `before` hook runs for it. The same is true for a row that loses its relation (`onDelete: 'setNull'`): it is an update. Put a cascade that you write yourself in `beforeCommit` too.
 - **Raw SQL** runs no hook. The rows that go with a user whom a seed removes run none either. When a hook keeps a number that comes from other records, such as a sum, also define a job that computes it again. Do the read and the write in one `db.transaction`, so that no write comes between. Example: `packages/core/server/internal/quota/recount.ts`.
@@ -876,11 +878,13 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 | The `before` hooks of one record | 100 ms |
 | All `beforeCommit` hooks of one collection, together | 100 ms |
 | All hooks of one transaction | 5 s |
+| The same, as time of the clock | 5 s |
+| One `db.transaction`, as time of the clock | 1 s |
 | One run of an `after` hook or of a job | 10 s |
 | A write of a hook that starts hooks again | 8 levels |
 | `fetch`, timers, `mail`, `push`, `convert` in the first three kinds | Refused: `unavailable_here` |
 
-The time is wall time, so a busy machine reaches a limit with less work. Above a hook limit, the write gets `hook_timeout`: nothing is saved, and the client sends the write again at most 5 times, after 1, 2, 4, 8 and 16 s. Then the write fails in the app with `hook_timeout`. So the user of a write that is always too slow waits about 31 s for the error, and the later writes wait too.
+The first four are CPU time: the time in which the hook and its calls of the database use the processor. So other work on the machine does not use them up. The two limits of the clock end a hook or a transaction that waits, and a busy machine reaches them with less work. The field `limit` of the line in the server log names the limit: `record`, `commit`, `guard`, `transaction`, `hook_wall` or `db_transaction`. Above a hook limit, the write gets `hook_timeout`: nothing is saved, and the client sends the write again at most 5 times, after 1, 2, 4, 8 and 16 s. Then the write fails in the app with `hook_timeout`. So the user of a write that is always too slow waits about 31 s for the error, and the later writes wait too.
 
 **Jobs.** A job can run more than one time, so it must be safe to repeat. A run again does not repeat a write that committed, but only while it makes the same writes in the same order. From the first write that differs, it makes that write and each later one again. Put the writes that belong together in one `db.transaction` with a key of its own, ``db.transaction(async tx => { … }, { key: `close-order-${order.id}` })``: a run again always skips it when it committed. A key has 16 to 64 characters of `[A-Za-z0-9_-]`, and each write of one job needs a different one. So put the id of the record in the key: with a constant key, a job that closes several orders skips each one after the first. Keys of two jobs do not meet. Only a job can give a key.
 
@@ -924,7 +928,7 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
   ```
 
 - When the `actor` of an `auditEvent` does not exist, the entry has no actor.
-- **A write of many records.** Write at most 200 records of a collection with a log in one write. All `beforeCommit` hooks of the collection share the 100 ms, also those of your package. On a development machine (Apple Silicon, 14 cores, under load) the log alone took about 40 ms for 500 inserts and 55 ms for 500 updates. It is not measured on a slow server. See "Limits" for what happens above the limit.
+- **A write of many records.** Write at most 200 records of a collection with a log in one write. All `beforeCommit` hooks of the collection share the 100 ms, also those of your package. On a development machine (Apple Silicon, 14 cores, under load) the log alone took about 40 ms of the clock for 500 inserts and 55 ms for 500 updates. The limit is CPU time now, and this is not measured again, and not on a slow server. See "Limits" for what happens above the limit.
 - Rows that a cascade deletes count too. For a parent that can have more than 200, delete the children first, in parts.
 - `audit.RegisterCollections` with many names is one call for each collection.
 
@@ -959,7 +963,7 @@ hooks.beforeCommit('widgets/orders', async ({ changes }) => {
 
 ## Notification of the server
 
-Core writes the row of the notification and sends the push to the devices. It does both in jobs of your package. The import of core works after G25. Test: `packages/core/server/internal/notify/deliver.test.ts`.
+Core writes the row of the notification and sends the push to the devices. It does both in jobs of your package. Test: `packages/core/server/internal/notify/deliver.test.ts`.
 
 ```ts
 import { can, hooks, jobs, log, newId, push } from 'ferrobase:server'
@@ -1120,13 +1124,13 @@ hooks.beforeCommit('widgets/order_lines', async ({ changes, db }) => {
 - The column is in each row that the user reads. Leave it out of an insert: a field with a default, or one that can be null, can be left out.
 - The rule refuses a change of the value only. A write that sends the present value passes, and so does a create that sends the default. But a client that sends back an old value after the server changed it gets `rule_denied`. So send only the fields that the user changed, never the computed column.
 
-**A form host MUST have this rule** for each computed built-in column over rows, and for each computed column that reads one (a balance from the total): `formHostHooks` does not protect or compute such a column. With no rule, each client can set the total, and nothing tells you. Core cannot see the rule until G84 closes, so write a test for each such column: a client write with a value that is not the default gets `rule_denied`. `formHostHooks` does keep a computed key of the JSON column, which a field rule cannot name, so in the work of a user a job or an `after` hook writes that key, or a `before` hook that is registered after `formHostHooks`: it changes `record`, and nothing checks the value (G86).
+**A form host MUST have this rule** for each computed built-in column over rows, and for each computed column that reads one (a balance from the total): `formHostHooks` does not protect or compute such a column. With no rule, each client can set the total, and nothing tells you. Core cannot see the rule until G84 closes, so write a test for each such column: a client write with a value that is not the default gets `rule_denied`. `formHostHooks` does keep a computed key of the JSON column, which a field rule cannot name. Such a key has the same table as above: a write with the rights of a user does not change it, and one with full authority does. The refusal has no error: the write passes and the key keeps its value.
 
 ## Package access
 
 An owner or an admin sets the level of a user in a package: `full`, `readonly` or `none`. An owner and an admin always have `full`. A member has `full`, and a row of `core/org_pkg_access` can lower it. A guest has `none`, and a row can raise it. Test: `packages/core/server/org-pkgaccess.test.ts`.
 
-**Which package needs it:** each one with collections that a user writes. The old server found the collections by the prefix of their names. Now the package names them. The import of core works after G25:
+**Which package needs it:** each one with collections that a user writes. The old server found the collections by the prefix of their names. Now the package names them:
 
 ```ts
 import { hooks, reject } from 'ferrobase:server'
@@ -1267,7 +1271,7 @@ export function useCloseOrder() {
 - **The address of the server.** The public routes of web forms take a request only from a page of this server. Its `Origin` is that of the public URL, or its host is the `Host` of the request. So a second public address works when the proxy keeps `Host`. Behind a proxy that rewrites `Host`, only the public URL works, and the second address is refused with 403. The operator sets the public URL with `http.publicUrl`: `--public-url`, or `FERROBASE_HTTP_PUBLIC_URL`. No header such as `X-Forwarded-Host` is read.
 - The server part of this example ran on a test server, and all of it compiles.
 
-**Limit the requests of a public route.** Call `allowRequest` before the work that the limit protects. When it gives false, answer with `tooManyRequests`. A refused request does not count. This is the public route of the example, with a limit. It reads the order before the limit, so the limit counts only requests for an order that exists. Without that read, each unknown id that a client guesses starts a new count. The import of core works after G25 and G50. Until then, the build of a feature refuses it (`server_cross_package_import`):
+**Limit the requests of a public route.** Call `allowRequest` before the work that the limit protects. When it gives false, answer with `tooManyRequests`. A refused request does not count. This is the public route of the example, with a limit. It reads the order before the limit, so the limit counts only requests for an order that exists. Without that read, each unknown id that a client guesses starts a new count:
 
 ```ts
 import { kv, routes } from 'ferrobase:server'
@@ -1291,9 +1295,12 @@ routes.get(
 )
 ```
 
-- A route cannot read the address of the client (G19). Thus the key is a value of the request, and all clients that send it share the count. Thus one client can use up the count, and then the route is closed to all clients until the window ends.
+- All clients that send the same value of the request share this count. So one client can use it up, and then the route is closed to all clients until the window ends. A second limit, for each client, comes before it: its key is `ctx.client.network`, the network of the client (one IPv4 address, or a /64 of IPv6). `ctx.client` is null when the server does not know the address: then use one fixed key. Not `ctx.client.address`: one client has many IPv6 addresses.
 - Do not use a key that a client can change at will. Each new key starts a new count.
-- Ferrobase builds `kv.limit({ key, max, windowMs })`, atomic. When it is in the pin (planned for the third pin raise), the body of `allowRequest` becomes a call of it, outside `db.transaction`. A limit for each network has `ctx.client.network` in its key.
+- The window starts with the first request that counts. `limit` is a whole number from 1 to 1,000,000, and a window has at most 30 days.
+- A request can take more than 1 of the limit, such as its bytes: `{ ...UPLOAD_BYTES, cost: bytes }`. Give a `cost` with each request of a rule or with none. The windows of a rule with a cost start at fixed times and not with the first request.
+- Call it outside `db.transaction`: a transaction that fails takes the count back.
+- To test a limit for each client, start the server with `startServer({ …, trustProxy: true })` and send with `server.fetchFrom('203.0.113.7', path, init)`.
 
 ## Cron to job
 
@@ -1591,7 +1598,7 @@ files: collection({
 The total was not measured above 1,000,000 rows. When a run fails, the job runs again, five runs in all:
 
 - **The limits.** One part has 1 s, from the time when its transaction has the writer. The server checks this limit between the requests of the transaction and before each write of a batch. It does not stop a sum that runs, so a slow sum can hold the writer for longer than 1 s, and the part fails after it. The full run has 10 s, and this time includes each wait for the writer and for a runtime.
-- **A part that fails** logs the error `quota.recount` with the part, the attempt and the cause. The `reason` of the cause names the limit: `db_transaction` is the 1 s, and `record` is the 100 ms of the hook of core on `core/storage_usage`. At `b2088dee` this hook limit is wall time, and it can include the rest of a new load of the server code after the time-out of another write. So a busy server can fail a quick recount.
+- **A part that fails** logs the error `quota.recount` with the part, the attempt and the cause. The `reason` of the cause names the limit: `db_transaction` is the 1 s, and `record` is the 100 ms of the hook of core on `core/storage_usage`. The 1 s is time of the clock, so a busy server can fail a quick recount. The 100 ms is CPU time.
 - **A run that the server cuts** (the 10 s, the memory limit, the end of a runtime) cannot log its cause. The cause is in `job_attempt_failed`, a warning. The next run starts with the error `quota.recount`, which says that the run before it did not end well.
 - **After the fifth failure** the job is `failed`, and the log has the error `job_failed`. When the server stops during the fifth run, the job is also `failed`, but the log has only an `info` line. The counters that no part corrected stay as the writes made them, until the recount of the next day.
 - **To see each failure**, use the level `warn`: `ferrobase logs --data <dir> --level warn --grep recount`. It finds the lines of the job and those of the server.
@@ -1844,7 +1851,7 @@ Each sign-in helper waits for the frame of the shell, but `signInWith` does not 
 - **The user stays in the database of the worker.** So a spec must not count the users of a shared server. Look for the row of your user by its email, or count on a server of your own.
 - **The helpers keep one session of the owner of the seed on each server.** So a spec must not count the sessions of that owner. Look for the session of this browser, or sign in as a `newMember` and count its sessions.
 - **One server takes 30 requests that can send a mail in 15 minutes from one client address, and 3 in an hour for one email address** (G26). These count: an invite, a new invite link, a reset link of an admin, a reset request on the sign-in form, an email verification, an email change and a sign-in code. The specs of a worker share the number.
-  - `newMember`, `inviteAsOwner` and `resetLinkAsOwner` send a new client address at each request, so the 30 do not stop them. This is an interim of the test run only.
+  - `newMember`, `inviteAsOwner` and `resetLinkAsOwner` send each request from a new client address (`server.fetchFrom`), so the 30 do not stop them. A page keeps its own address.
   - The requests of a page all have one address, so they count together. Past a limit, the sign-in form shows the usual answer and the server sends no mail.
   - Ways out: an account of the seed, users in a seed environment, or a server of your own.
 
@@ -1895,7 +1902,7 @@ test('a setting of the server', async ({ page, startSecondServer }) => {
 - Give `startAt: second.url` at the sign-in. A path without it goes to the server of the worker.
 - A cookie does not separate two ports of one host. When one browser is signed in to both servers, open the second one as `second.url.replace('127.0.0.1', 'localhost')`. `server-switcher.spec.ts` is an example.
 
-**The clock.** `await second.clock.advance(ms)` moves the clock of a server for its jobs and timers. It never goes back, so use it only on a second server. After it, wait with `await second.jobs.idle()` or `await second.hooks.settled()`, or for what the screen shows. It does not move the time of sessions, tokens and invites (G75), nor the clock of the browser. `page.clock` sets the clock of the browser.
+**The clock.** `await second.clock.advance(ms)` moves the clock of a server for its jobs and timers. It never goes back, so use it only on a second server. After it, wait with `await second.jobs.idle()` or `await second.hooks.settled()`, or for what the screen shows. `idle` does not wait for a job that is due later, such as the next run of a job that failed. A server test of core that starts jobs uses `startSettling` of `packages/core/server/internal/test-settle.ts`, which passes that wait. It does not move the time of sessions, tokens and invites (G75), nor the clock of the browser. `page.clock` sets the clock of the browser.
 
 **Links of a mail.** A test cannot read a captured mail at this pin (G27). `inviteAsOwner(server, role)` and `resetLinkAsOwner(server)` give the same links from the admin API: open `path` with `page.goto(path)`. A spec whose subject is the mail itself (that it goes out, its text) stays in `legacy/`, with a row in `docs/v1/test-harness.md`.
 
@@ -2196,6 +2203,100 @@ return <Image url={url} cacheKey={photo.image} onError={renew} className="size-2
 - After G20: the same on native.
 
 **Owner of an old section:** `legacy/core/components/settings/OrgBrandingSection.tsx` is of lane 1g. For the crop of a photo or a logo, see "Avatar".
+
+## Available at this pin
+
+The pin `2e5c2431` has these, and no code of core uses them yet. The lane that needs one uses it, and moves the text to a recipe. The full text is in the `README.md` of Ferrobase, in the section that each part names.
+
+### Seats
+
+For lane 1a. "The seat rule" in the README. The app decides if a user may take a seat, in one hook. The numbers and the write are in one transaction, so two invites at the same time cannot take the last seat together:
+
+```ts
+import { config, hooks, reject } from 'ferrobase:server'
+
+hooks.beforeSeat(({ kind, user, seats }) => {
+    if (user.role === 'guest') return
+    const cap = config.get('cap')
+    if (typeof cap !== 'number') throw new Error('the setting cap is not a number')
+    const taken = seats.live - (seats.byRole.guest ?? 0)
+    if (taken >= cap) throw reject('seat_cap', `There is no free seat for this ${kind}.`)
+})
+```
+
+- `kind` is `invite`, `create`, `setup`, `seed`, `enable`, `role` or `superuser`. `seats` is `{ live, superusers, byRole }`, without the row of this user. The context has no `db`: the hook can read only `config`, and write to `log`.
+- The accept of an invite, a new name, a disable and a delete do not call it.
+- The client gets `seat_refused` (402) with your message. Test it with `isSeatRefused(error)` of `@ferrobase/client/auth`. Each other `throw` gives `seat_check_failed` (503).
+- Raw SQL, a migration and a command on a server that is off are not checked.
+
+### The native audit of records
+
+For lane 1a, which decides if it replaces `auditCollection` of core. "The audit log" in the README. A package names its collections, and Ferrobase writes one row of the core collection `audit` for each changed record, in the transaction of the change and with the actor. It uses no time of a hook:
+
+```ts
+import { registries } from 'ferrobase:server'
+
+registries.provide('ferrobase.audit', { collection: 'orders', fields: ['title', 'status'] })
+```
+
+- `collection` is the short name of a collection of your own package. A collection of core, such as `users`, cannot be there. A field with a read rule cannot be in `fields`.
+- A row has `at`, `op`, `collection`, `record`, `parent`, `actor_kind`, `actor` and `changes`: `{ "<field>": [old, new] }`. A value of more than 1 KiB is cut.
+- Raw SQL and the rows that go with a parent give rows too, and `auditCollection` does not see the raw SQL.
+- `db.withActor(userId)` gives a write of a job or of an `after` hook the name of a user.
+- **It does not fit our audit screen yet.** A query names one `collection`. A user reads the rows of a record only while the user can read the record. After a delete, only a superuser reads them, or the readers of the record that `parent` names. There are no events of our own (`auditEvent`), and no redacted value.
+- The server deletes a row after 180 days (`audit.keepDays`), and keeps 1,000 rows for each record (`audit.maxPerRecord`).
+
+### Sign-in events
+
+For lane 1a. "Auth" in the README. The log of the sign-ins, the resets and the changes of an account, in a function or in a route with a user:
+
+```ts
+import { rpc } from 'ferrobase:server'
+
+export const signIns = rpc.define('widgets.signIns', async (args: { user: string }, ctx) => {
+    const { events, next } = await ctx.auth.events({ user: args.user, event: 'sign_in', limit: 20 })
+    return { events, next }
+})
+```
+
+- The filter is `{ user?, event?, since?, until?, before?, limit? }`. For the next page, give `next` as `before`.
+- The server decides what the caller sees: a superuser reads each event, a manager reads the view of a manager, and each other user gets `forbidden`. `ctx.admin` has no such read. A job, a hook and a seed cannot read the log.
+- The app can also read it with no server code: `auth.admin.events`. The types are in `@ferrobase/client/auth/events`.
+- One user can read it 600 times in 5 minutes.
+
+### A SQL read as a user
+
+For lane 1c. "Read SQL as a user" in the README. A SQL read of server code that sees only the rows and the fields that the user may read:
+
+```ts
+import { routes } from 'ferrobase:server'
+
+routes.get('/orders/report', async (request, ctx) => {
+    const rows = await ctx.db.read(async read => {
+        const [o, a] = [read.alias('o'), read.alias('a')]
+        const title = read.field('widgets/orders', 'title')
+        const query = read.sql`SELECT ${o}.${title} AS title, ${a}.name AS author
+            FROM ${read.table('widgets/orders')} AS ${o}
+            LEFT JOIN ${read.table('users')} AS ${a} ON ${a}.id = ${o}.author
+            WHERE ${o}.status = ${'open'}
+            ORDER BY natural(${o}.${title})`
+        return read.all<{ title: string; author: string | null }>(query, {
+            timeoutMs: 5_000,
+            signal: request.signal,
+        })
+    })
+    return Response.json(rows)
+})
+```
+
+- Each `${value}` that is no part of `read` is a bound value. A name of a table or a field in the text comes only from `read.table`, `read.field` and `read.alias`. Join parts with `read.join(parts, separator)`.
+- In a job or an `after` hook: `db.as(user).read(…)`. There is no `read` with full authority (use `db.sql`), in a `guard`, a `before` or a `beforeCommit` hook, and in a `db.transaction`.
+- One `read` is one view of the data: each statement in it sees the same state.
+- `read.all` holds all rows in memory: too many give `too_many_rows`. For a long result, `read.stream(query, { batch })` gives at most 1,000 rows at a time. One stream can be open at a time.
+- A statement has at most 30 s (`timeoutMs`). A call can have 4 open reads.
+- For a long list of ids, write `IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`.
+- `read.explain(query)` gives the plan of the query.
+- A field that the user may not read is null. The columns are `id` and the fields: there is no `_version`.
 
 ## Imports of core
 

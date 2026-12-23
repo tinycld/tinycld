@@ -229,7 +229,7 @@ export default defineSchema({
         fields: { name: text(), title: text(), address: text(), label_name: text(), restock: text(), actor: relation('users') },
         rules: { read: () => and(), create: () => and(), update: () => and() },
     }),
-    visits: collection({ fields: { note: text() }, rules: { create: () => and() } }),
+    visits: collection({ fields: { note: text() }, rules: { read: () => and(), create: () => and() } }),
 })
 `
 
@@ -243,7 +243,11 @@ hooks.beforeCommit('widgets/tools', async ({ changes, db }) => {
         if (record?.label_name === 'label') {
             await db.create('core/labels', { name: 'x', color: 'red', scope: 'shared' })
         }
+        if (record?.label_name === 'visit') await db.create('widgets/visits', { id: record.title })
     }
+})
+hooks.before('widgets/visits', 'create', ({ record, user, authority, origin }) => {
+    record.note = [origin, authority, user?.id].join(' ')
 })
 auditCollection({ hooks }, 'widgets/parts', { label: 'title', redact: ['token'] })
 auditCollection({ hooks }, 'widgets/tools', { redact: ['name'] })
@@ -524,6 +528,18 @@ describe('the collections of a feature package', () => {
         const answer = await member.fetch(`/api/widgets/visits/${byRoute}`, { method: 'POST' })
         expect(answer.status).toBe(204)
         expect(await callersOf(byRoute)).toEqual([{ caller: member.id }])
+    })
+
+    test('a before hook tells a write of a client, of server code and of a hook apart', async () => {
+        const [byClient, byServer, byHook] = [newId(), newId(), newId()]
+        await insert(member, 'widgets/visits', { id: byClient })
+        await member.connection.call('widgets.visit', { id: byServer })
+        await insert(member, 'widgets/tools', tool({ label_name: 'visit', title: byHook }))
+        const visits = await rows(member, 'widgets/visits')
+        const noteOf = (id: string) => visits.find(row => row.id === id)?.note
+        expect(noteOf(byClient)).toBe(`client user ${member.id}`)
+        expect(noteOf(byServer)).toBe(`server full ${member.id}`)
+        expect(noteOf(byHook)).toBe(`hook full ${member.id}`)
     })
 
     // G82: the hook cannot tell which manager made the change

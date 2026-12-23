@@ -23,29 +23,20 @@ export function newUserId(): string {
 let addresses = 0
 
 /**
- * The next address of 198.18.0.0/15, the range for tests of networks.
- *
- * Interim: the server counts invites and reset links for each client address, and the specs of a worker need more than
- * its limit. `global-setup.ts` lets the test server read this header. Both go away when `test-server` has no limits
- * (`FERROBASE-GAPS.md`, "Next pin raise").
+ * The next address of 198.18.0.0/15, the range for tests of networks. The server counts invites and reset links for each
+ * client address, and the specs of a worker need more than its limit.
  */
 function nextAddress(): string {
     addresses = (addresses + 1) % 2 ** 17
     return `198.${18 + (addresses >> 16)}.${(addresses >> 8) & 255}.${addresses & 255}`
 }
 
-const fromNewAddress: typeof fetch = (input, init) => {
-    const headers = new Headers(init?.headers)
-    headers.set('x-forwarded-for', nextAddress())
-    return fetch(input, { ...init, headers })
-}
-
-const authOf = ({ url }: TestServer): Auth =>
+const authOf = (server: TestServer): Auth =>
     createAuth({
-        url,
+        url: server.url,
         storage: memoryStorage(),
         plainStorage: memoryStorage(),
-        fetch: fromNewAddress,
+        fetch: (input, init) => server.fetchFrom(nextAddress(), input, init),
     })
 
 const MAIL_LIMIT_TEXT = [

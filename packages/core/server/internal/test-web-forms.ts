@@ -106,18 +106,22 @@ routes.post('/probe/prune', async (request, ctx) => {
     return Response.json(await prune(ctx.admin.db, now, null, () => false))
 }, { public: true })
 
-const RULES = { submits: SUBMITS, uploads: UPLOADS, bytes: UPLOAD_BYTES }
+const RULES = { submits: SUBMITS, uploads: UPLOADS }
 
 routes.post('/probe/fill', async (request, ctx) => {
-    const { limit, publication, cost } = await request.json()
-    const rule = { ...RULES[limit], cost }
-    return Response.json({ passed: await allowRequest({ db: ctx.admin.db, kv }, rule, publication) })
-}, { public: true })
-
-routes.post('/probe/counted', async request => {
-    const { publication } = await request.json()
-    const hour = Math.floor(Date.now() / 3600000)
-    return Response.json((await kv.get('limit:forms.upload:' + publication + ':' + hour)) ?? 0)
+    const { limit, publication, count } = await request.json()
+    const { db } = ctx.admin
+    const allow = rule => allowRequest({ db, kv }, rule, publication)
+    // As the routes do: the bytes are a cost, and each submit and each upload is a request
+    if (limit === 'bytes') return Response.json({ passed: await allow({ ...UPLOAD_BYTES, cost: count }) })
+    let passed = true
+    // Many in one transaction: with a commit for each, a busy machine can pass the 10 s of the call
+    for (let left = count; passed && left > 0; left -= 50) {
+        await db.transaction(async () => {
+            for (let i = 0; passed && i < Math.min(50, left); i++) passed = await allow(RULES[limit])
+        })
+    }
+    return Response.json({ passed })
 }, { public: true })
 
 routes.post('/probe/places', async request => {
@@ -153,14 +157,12 @@ export interface FormsServer {
     server: TestServer
     /** The directory of the database, for `query`. */
     directory: string
-    /** Counts `cost` requests of one limit of a form. */
-    fill: (limit: Limit, form: Form, cost: number) => Promise<void>
-    /** Like `fill`, but false when the limit refuses `cost`, which then does not count. */
-    fits: (limit: Limit, form: Form, cost: number) => Promise<boolean>
+    /** Counts `count` submits, uploads or bytes in one limit of a form. */
+    fill: (limit: Limit, form: Form, count: number) => Promise<void>
+    /** Like `fill`, but false when they are too many. The submits or uploads before the refused one then count. */
+    fits: (limit: Limit, form: Form, count: number) => Promise<boolean>
     /** Stores `count` files for a field, and gives their tickets. */
     tickets: (form: Form, client: string, field: string, count: number) => Promise<string[]>
-    /** The uploads that the limit of the form has counted in this hour. */
-    counted: (form: Form) => Promise<number>
     /** The uploads of the form that are open. */
     places: (form: Form) => Promise<number>
     /** Holds the one writer of the database for `ms`. The promise ends with the hold. */
@@ -223,17 +225,16 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
         return JSON.parse(answer)
     }
 
-    async function fits(limit: Limit, { publication }: Form, cost: number): Promise<boolean> {
-        return (await probe('fill', { limit, publication, cost })).passed
+    async function fits(limit: Limit, { publication }: Form, count: number): Promise<boolean> {
+        return (await probe('fill', { limit, publication, count })).passed
     }
 
-    async function fill(limit: Limit, form: Form, cost: number) {
-        if (!(await fits(limit, form, cost))) throw new Error(`fill ${limit}: ${cost} is refused`)
+    async function fill(limit: Limit, form: Form, count: number) {
+        if (!(await fits(limit, form, count))) throw new Error(`fill ${limit}: ${count} is refused`)
     }
 
     const places = ({ publication }: Form): Promise<number> => probe('places', { publication })
     const hold = (ms: number) => probe('hold', { ms })
-    const counted = ({ publication }: Form): Promise<number> => probe('counted', { publication })
 
     async function submissions({ id, publication }: Form, { count, ...made }: Submissions) {
         // In parts: one call of a route has 10 s
@@ -271,7 +272,6 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
         fill,
         fits,
         tickets,
-        counted,
         places,
         hold,
         submissions,

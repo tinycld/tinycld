@@ -119,7 +119,9 @@ hooks.beforeCommit('core/formsstub_lines', async ({ changes, db }) => {
     }
 })
 
-// A write with no user. A write of a function has its caller as \`user\`, also through \`ctx.admin.db\`
+rpc.define('core.probeWrite', async ({ id, set, asUser }, ctx) => {
+    await (asUser ? ctx.db : ctx.admin.db).update('core/formsstub_widgets', id, set)
+})
 jobs.define('probe-update', async ({ payload, db }) => {
     await db.update('core/formsstub_widgets', payload.id, payload.set)
 })
@@ -464,6 +466,14 @@ describe('a computed value over the rows of the host', () => {
         await serverChange(id, { fields: { twice: 1600 } })
         await change(id, { name: 'renamed', fields: { twice: 3 } })
         expect(await widgetOf(id)).toMatchObject({ name: 'renamed', fields: { twice: 1600 } })
+    })
+
+    test('of a custom field: a function of a user sets it only with full authority', async () => {
+        const id = await create({ form })
+        await call('core.probeWrite', { id, set: { fields: { twice: 1600 } }, asUser: false })
+        expect((await widgetOf(id))?.fields).toEqual({ twice: 1600 })
+        await call('core.probeWrite', { id, set: { fields: { twice: 3 } }, asUser: true })
+        expect((await widgetOf(id))?.fields).toEqual({ twice: 1600 })
     })
 
     test('of a custom field: a later before hook writes it in the write of a user', async () => {

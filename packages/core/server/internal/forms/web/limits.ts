@@ -1,5 +1,4 @@
-// The limits of one form. A route has no address of its client at the pin (G19), so the limits for one address come with
-// Task 16.
+// The limits of one form. The limits for one address come with Task 16: `ctx.client.network` has the address.
 import type { RateRule } from '@tinycld/core/server/rate-limit'
 import { MB } from '@tinycld/core/shared/internal/lib/web-forms/file-limits'
 

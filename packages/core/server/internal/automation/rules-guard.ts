@@ -1,7 +1,7 @@
 // What the server does when a rule is saved. The rules of the schema and `required` run before these hooks, and never
 // after them, so what a hook sets here is not checked again.
 
-import { type Caller, hooks, reject, type Tx } from 'ferrobase:server'
+import { type Caller, type HookAuthority, hooks, reject, type Tx } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { ruleChecks } from '@tinycld/core/server/internal/automation/entries'
 import { ruleActor } from '@tinycld/core/server/internal/automation/owner'
@@ -149,26 +149,36 @@ function setState(record: Rule, old: Rule | null, isOfUser: boolean) {
     }
 }
 
-async function save(record: Rule, old: Rule | null, user: Caller | null, db: Tx) {
+interface Save {
+    record: Rule
+    old: Rule | null
+    /** Who caused the write, also one with full authority. */
+    user: Caller | null
+    authority: HookAuthority
+    db: Tx
+}
+
+async function save({ record, old, user, authority, db }: Save) {
     checkParts(record, old)
-    // Before the secrets are taken out: a new secret is a change of what the rule does
+    // Before the secrets are taken out: a new secret is a change of what the rule does. The owner answers for the rule,
+    // so the person counts here and not the authority
     if (user !== null && old !== null) {
         // A rule acts with the rights of its owner, so nobody gives one away
         const isOfOrg = old.scope === 'org'
         record.owner = isOfOrg ? await ownerOfOrgRule(record, old, user, db) : old.owner
     }
-    setState(record, old, user !== null)
+    setState(record, old, authority === 'user')
     if (old && isSame(record.actions, old.actions)) return
     // `checkParts` gave the actions their stored form
     const actions = record.actions as RuleActionItem[]
     await takeSecrets(db, record.id, actions, actionsWithKeptSecret(old))
 }
 
-hooks.before('core/rules', 'create', async ({ record, user, db }) => {
-    await save(record, null, user, db)
+hooks.before('core/rules', 'create', async ({ record, user, authority, db }) => {
+    await save({ record, old: null, user, authority, db })
 })
 
-hooks.before('core/rules', 'update', async ({ record, old, user, db }) => {
+hooks.before('core/rules', 'update', async ({ record, old, user, authority, db }) => {
     // The read rule of a run looks at the scope that its rule has now, so a change of the scope would give the old
     // runs to other readers
     if (record.scope !== old.scope) {
@@ -176,7 +186,7 @@ hooks.before('core/rules', 'update', async ({ record, old, user, db }) => {
             field: 'scope',
         })
     }
-    await save(record, old, user, db)
+    await save({ record, old, user, authority, db })
 })
 
 // `beforeCommit` has no change for a rule that one transaction creates and deletes
