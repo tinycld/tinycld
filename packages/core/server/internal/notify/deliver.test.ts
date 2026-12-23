@@ -9,7 +9,12 @@ import { notificationId } from '@tinycld/core/server/internal/notify/request'
 import { denied, insert } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
-import { connectAs } from '@tinycld/core/server/internal/test-server'
+import {
+    connectAs,
+    isLimitOfTime,
+    settleJobs,
+    startWithJobs,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, aroundEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // The delivery in a real server, for a package that has its own jobs. A package cannot import core before G25 closes, so
@@ -264,7 +269,7 @@ async function ask<Result>(request: () => Promise<Result>): Promise<Result> {
 /** The database file. A write there passes no rule and no hook. */
 function withDatabase<Result>(run: (database: DatabaseSync) => Result): Result {
     checkTime()
-    const [path = ''] = globSync(join(directory, '*/db/data.sqlite'))
+    const [path = ''] = globSync(join(directory, '*/*/db/data.sqlite'))
     const database = new DatabaseSync(path)
     try {
         database.exec('PRAGMA busy_timeout = 5000')
@@ -362,27 +367,27 @@ const failedRuns = () =>
         .filter(line => line.includes('job_attempt_failed'))
 
 const advance = (ms: number) => ask(() => server.clock.advance(ms))
+/** Each job that is due ran one time. For the state between two tries of a job, and before the clean-up. */
 async function idle() {
     await ask(() => server.hooks.settled())
     await ask(() => server.jobs.idle())
 }
 
-/**
- * Each job that is due ran one time. One that waits for a later time does not run. With no limits of time, a run that
- * fails is a defect that a later run would hide. `expected` is a text of the failures that a test makes on purpose.
- */
-async function dueJobsDone(expected?: string) {
-    await idle()
-    const defect = failedRuns().find(line => expected === undefined || !line.includes(expected))
+/** The jobs with no `delay` are done. `expected` is a text of the errors that a test makes on purpose. */
+async function settle(expected?: string) {
+    await ask(() => settleJobs(server, { expected }))
+    if (hasLimit) return
+    // `settleJobs` permits the errors of a busy machine. Here each limit is off, so one of them is a missing `await`
+    const defect = failedRuns().find(isLimitOfTime)
     if (defect !== undefined) throw new Error(defect)
 }
 
-/** No job waits. It moves the clock to the time of each one that waits, also of a push and of a later attempt. */
+/** No job waits, also no push with a `delay`, for which `settleJobs` does not wait. */
 async function jobsDone(expected?: string) {
-    await dueJobsDone(expected)
+    await settle(expected)
     for (let next = nextRun(); next !== undefined; next = nextRun()) {
         await advance(Math.max(0, next - (await advance(0))))
-        await dueJobsDone(expected)
+        await settle(expected)
     }
 }
 
@@ -416,7 +421,7 @@ const titled = (title: string, user: User) =>
 
 function pushes(): Push[] {
     checkTime()
-    const files = globSync(join(directory, '*/captured-push.jsonl'))
+    const files = globSync(join(directory, '*/*/captured-push.jsonl'))
     const lines = files.flatMap(file => readFileSync(file, 'utf8').split('\n').filter(Boolean))
     return lines.map(line => JSON.parse(line) as Push)
 }
@@ -442,8 +447,11 @@ const send = (users: string[], request: object, options?: object) =>
 const enqueue = (name: string, payload: object) => post('widgets/enqueue', { name, payload })
 const setMode = (mode: string | null) => post('widgets/mode', { mode })
 
+/** Whether the server has a limit of time that a test can reach. */
+let hasLimit = false
 async function start(limits: Partial<typeof NO_LIMITS> = {}) {
-    // The server makes its data directory here: the files of the push and the jobs are in it
+    hasLimit = Object.keys(limits).length > 0
+    // `startWithJobs` makes the directory of the server here: the files of the push and the jobs are in it
     vi.stubEnv('TMPDIR', directory)
     // Without it, a test server writes only the warnings
     vi.stubEnv('RUST_LOG', 'info')
@@ -451,8 +459,8 @@ async function start(limits: Partial<typeof NO_LIMITS> = {}) {
         vi.stubEnv(`FERROBASE_SERVER_CODE_${name}`, String(value))
     }
     try {
-        server = await startWithLog(directory, binary =>
-            startServer({ app: app.dir, binary, env: 'test' })
+        server = await startWithJobs(() =>
+            startWithLog(directory, binary => startServer({ app: app.dir, binary, env: 'test' }))
         )
     } finally {
         vi.unstubAllEnvs()
@@ -487,7 +495,7 @@ afterAll(async () => {
 aroundEach((runTest, { signal }) => timeOf.run(signal, runTest))
 
 // Nothing of an earlier test runs in the next one, also when the earlier one failed or passed its time: the jobs that are
-// due end here, and those that wait for a later time go away.
+// due end here, and those that wait for a later time or have no more tries go away.
 beforeEach(async () => {
     await Promise.allSettled(openRequests)
     await setMode(null)
@@ -495,7 +503,7 @@ beforeEach(async () => {
     do {
         await idle()
         removed = withDatabase(
-            database => database.prepare("DELETE FROM _jobs WHERE state = 'waiting'").run().changes
+            database => database.prepare("DELETE FROM _jobs WHERE state <> 'running'").run().changes
         )
     } while (removed > 0)
     logStart = logOf(directory).length
@@ -894,7 +902,7 @@ test('each user of a crowd gets one row and one push', async () => {
     copyDevices([...first, ...last], 1)
     const ids = guests.map(({ id }) => id)
     await send(ids, ready('For all'))
-    await dueJobsDone()
+    await settle()
     const rows = await post<Notification[]>('widgets/rows', {
         where: { title: { _eq: 'For all' } },
     })
@@ -921,7 +929,8 @@ describe('a push that fails', () => {
     ])('tries again after: %s', async (mode, failure) => {
         await setMode(mode)
         await send([reader.id], ready(`Service ${mode}`))
-        await dueJobsDone(failure)
+        // Between two tries: the push waits for the second one
+        await idle()
         const rows = await titled(`Service ${mode}`, reader)
         expect(rows).toHaveLength(1)
         expect(rows.flatMap(pushesOf)).toEqual([])
@@ -935,7 +944,7 @@ describe('a push that fails', () => {
     test('the push of one user fails, and the others get theirs one time', async () => {
         await setMode(`down:${stranger.id}`)
         await send([reader.id, stranger.id], ready('One is down'))
-        await dueJobsDone(NO_DEVICE)
+        await settle(NO_DEVICE)
         const [good] = await titled('One is down', reader)
         const [bad] = await titled('One is down', stranger)
         expect([pushesOf(good).length, pushesOf(bad).length]).toEqual([1, 0])
@@ -948,7 +957,8 @@ describe('a push that fails', () => {
     test('no answer about the access of one user, and the others get a row', async () => {
         const record = { collection: 'widgets/notes', id: stranger.id }
         await send([reader.id, stranger.id], { type: 'widgets_breaks', title: 'Breaks', record })
-        await dueJobsDone('no answer')
+        // Between two tries: the first one is of the group, and it failed
+        await idle()
         expect(await titled('Breaks', reader)).toEqual([])
         // Also through the later runs of the one that has no answer, until its last one
         await jobsDone('no answer')
@@ -961,7 +971,7 @@ describe('a push that fails', () => {
     test.each(['half', 'invalid'])('does not try again after: %s', async mode => {
         await setMode(mode)
         await send([reader.id], ready(`Service ${mode}`))
-        await dueJobsDone()
+        await settle()
         const rows = await titled(`Service ${mode}`, reader)
         expect(rows).toHaveLength(1)
         expect(waitingPushes(rows)).toEqual([])
@@ -975,7 +985,7 @@ describe('a push that fails', () => {
         // The minute of the earlier tests ends
         await advance(2 * MINUTE)
         await send([busy.id], ready('Many'))
-        await dueJobsDone()
+        await settle()
         const [row] = await titled('Many', busy)
         copyNotification(row, 30)
         const rows = await titled('Many', busy)
@@ -985,7 +995,7 @@ describe('a push that fails', () => {
         for (let start = 0; start < copies.length; start += 8) {
             await enqueue(PUSH, { ids: copies.slice(start, start + 8), until })
         }
-        await dueJobsDone()
+        await settle()
         const pushed = () => rows.filter(one => pushesOf(one).length === MOST_DEVICES).length
         expect(pushed()).toBe(30)
         expect(waitingPushes(rows)).toHaveLength(1)
@@ -996,16 +1006,16 @@ describe('a push that fails', () => {
     test('stops to wait after one hour', async () => {
         await setMode('limited')
         await send([reader.id], ready('Old news'))
-        await dueJobsDone()
+        await settle()
         const rows = await titled('Old news', reader)
         const [first] = waitingPushes(rows)
         await advance(2 * MINUTE)
-        await dueJobsDone()
+        await settle()
         const [second] = waitingPushes(rows)
         expect(second.run_at).toBeGreaterThan(first.run_at)
         expect(second.payload).toBe(first.payload)
         await advance(60 * MINUTE)
-        await dueJobsDone()
+        await settle()
         expect(waitingPushes(rows)).toEqual([])
         expect(testLog()).toContain('this push is too old')
         expect(testLog()).not.toContain('Old news')
@@ -1046,13 +1056,14 @@ describe('with a limit for a transaction', () => {
         const note = await makeNote('Group that waits', reader)
         await setMode('endless-access')
         await send([reader.id, stranger.id], about(note))
+        // Between two tries
         await idle()
         // The second text is of a read that runs at the end of the limit
         const atLimit = /the transaction has ended|could not do this write in time/
         expect(failedRuns()).toEqual([expect.stringMatching(atLimit)])
         expect(await titled('Group that waits', reader)).toEqual([])
         await setMode(null)
-        await jobsDone('widgets.notify.deliver')
+        await jobsDone()
         const rows = await titled('Group that waits', reader)
         expect(rows).toHaveLength(1)
         expect(rows.flatMap(pushesOf)).toHaveLength(1)
