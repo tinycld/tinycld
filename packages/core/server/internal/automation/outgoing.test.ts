@@ -290,10 +290,12 @@ function dataDirectory() {
 /** A test server sends no mail and loses its data at its end, so these tests use the server of a real installation. */
 async function serve(
     env: Record<string, string>,
-    { data = dataDirectory(), flags = [] }: { data?: string; flags?: string[] } = {}
+    { data = dataDirectory() }: { data?: string } = {}
 ) {
     const at = ['--data', data, '--port', '0', '--public-url', 'http://127.0.0.1']
-    const args = ['serve', '--app', app.dir, '--prebuilt', prebuilt, ...at, ...flags]
+    // Nothing moves the clock of this server, and a job that fails its first try on a busy machine would wait for 10 s
+    const retry = ['--job-retry-base-ms', '500']
+    const args = ['serve', '--app', app.dir, '--prebuilt', prebuilt, ...at, ...retry]
     const child = spawn(app.binary, args, { env: { ...process.env, ...env } })
     const closed = once(child, 'close')
     const connections: Connection[] = []
@@ -926,17 +928,22 @@ describe('on a server with no open range and a small limit of mails', () => {
 test('a server that stops during a send does not send again', async () => {
     const smtp = await smtpServer({ isSilent: true })
     const hook = await httpServer(() => {})
-    // The server ends the job at the limit. The next attempt is soon after it
-    const { signIn } = await serve(
-        { ...LOOPBACK, ...mailTo(smtp) },
-        { flags: ['--call-limit-ms', '1000', '--job-retry-base-ms', '10'] }
-    )
-    const member = await signIn()
+    const data = dataDirectory()
+    const start = () => serve({ ...LOOPBACK, ...mailTo(smtp) }, { data })
+    let server = await start()
+    let member = await server.signIn()
     const rules = [
         await makeRule(member, emailTo('ada@x.test')),
         await makeRule(member, webhookTo(hook.url)),
     ]
     await fire(member, [part(member)])
+    // One rule runs after the other. Each action waits for an answer that never comes when its server stops
+    for (const isSending of [() => smtp.connections, () => hook.requests.length]) {
+        await untilPasses(() => expect(isSending()).toBe(1))
+        await server.stop()
+        server = await start()
+        member = await server.connect(member.id)
+    }
     for (const { id } of rules) {
         expect(await resultsOf(member, id)).toMatchObject([
             {
