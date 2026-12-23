@@ -699,7 +699,8 @@ resetOnUserChange(useDraftStore)
     - The author of an old record shows by the kept name. Do not add `deleted` to that query.
     - A rule permits roles by name (`owner`, `admin`, `member`). Never write "not `guest`": `''` is not `guest` either.
     - Server code cannot delete a row of `users` (`user_delete_refused`). Use the admin API.
-    - The rows of your package that have a relation to the user stay, also with `onDelete: 'cascade'`, and no hook runs (G78).
+    - The rows of your package that have a relation to the user stay, also with `onDelete: 'cascade'`. No hook runs in the transaction of the delete (G78). Keep the rows that say who did something, such as an author or a mention.
+    - Core sends the user no more notifications, and deletes the unread ones.
 - Do your clean-up for a user when the id of the user changes, not only at a press of "Sign out". Another tab can sign the user out, and another user can sign in with no sign-out before.
 - **Other servers.** The user switches with `useSavedServers()`: `servers`, `activeOrigin`, `switchTo(origin)`, `remove(address)`. `connectToServer(address)` saves a typed address and goes to it.
 - On web, a page saves the server that the user came from with no question. The owner decided this (2026-12-22) and accepts the risk: see `acceptServerHandoff` in `packages/core/client/internal/lib/server-handoff.ts`. Do not add a question.

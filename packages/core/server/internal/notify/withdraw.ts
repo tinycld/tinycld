@@ -1,6 +1,6 @@
 // The job that deletes the notifications about a record.
 
-import type { Db } from 'ferrobase:server'
+import type { Db, Where } from 'ferrobase:server'
 import type { NotifyServer } from '@tinycld/core/server/internal/notify/bind'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
 
@@ -35,25 +35,31 @@ export async function enqueueWithdraw(
     }
 }
 
-/**
- * Each page is a transaction of its own, so another write waits for one page at most. The read is in it: the delete of a
- * row that another write removed in the meantime would make the job fail. A clock that goes back leaves a row here.
- */
+/** A clock that goes back leaves a row here. */
 export async function withdraw(
     { record, userIds, until }: WithdrawPayload,
     db: Pick<Db, 'transaction'>
 ): Promise<void> {
+    const where = {
+        record_collection: { _eq: record.collection },
+        record_id: { _eq: record.id },
+        created_at: { _lte: until },
+        ...(userIds !== null && { user: { _in: userIds } }),
+    }
+    await deleteNotifications(where, db)
+}
+
+/**
+ * Each page is a transaction of its own, so another write waits for one page at most. The read is in it: the delete of a
+ * row that another write removed in the meantime would make the job fail.
+ */
+export async function deleteNotifications(
+    where: Where<'core/notifications'>,
+    db: Pick<Db, 'transaction'>
+): Promise<void> {
     const deletePage = () =>
         db.transaction(async tx => {
-            const rows = await tx.find('core/notifications', {
-                where: {
-                    record_collection: { _eq: record.collection },
-                    record_id: { _eq: record.id },
-                    created_at: { _lte: until },
-                    ...(userIds !== null && { user: { _in: userIds } }),
-                },
-                limit: PAGE,
-            })
+            const rows = await tx.find('core/notifications', { where, limit: PAGE })
             if (rows.length === 0) return 0
             await tx.batch(rows.map(({ id }) => ({ delete: 'core/notifications', id })))
             return rows.length

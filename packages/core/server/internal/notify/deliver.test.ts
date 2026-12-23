@@ -161,7 +161,8 @@ post('/create', ({ address, record }, db) => db.create(address, record))
 post('/update', ({ address, id, set }, db) => db.update(address, id, set))
 post('/delete', ({ address, id }, db) => db.delete(address, id))
 post('/rows', ({ where }, db) => db.find('core/notifications', { where }))
-post('/muted', async ({ user, type }, db) => ({ isMuted: await isMuted(db, user, type) }))
+post('/find', ({ address, where }, db) => db.find(address, { where }))
+post('/muted',async ({ user, type }, db) => ({ isMuted: await isMuted(db, user, type) }))
 post('/mode', async ({ mode }) => void (mode === null ? await kv.delete('mode') : await kv.set('mode', mode)))
 post('/sends', async () => (await kv.list({ prefix: 'sends:' })).length)
 post('/many', async ({ user, note, count }, db) => {
@@ -256,6 +257,7 @@ const TIME_LIMITS = [
     'the call ended before its transaction began',
     'the server is busy',
 ]
+// "the transaction has ended" also comes from a missing `await`. That defect is red here only when each run fails.
 let checkedLines = 0
 /** Only a limit of time is a good reason for a second run. Any other failure is a defect that a later run would hide. */
 function checkFailedRuns(expected?: string) {
@@ -314,9 +316,12 @@ function waitingJobs(name: string): { payload: string; run_at: number }[] {
 }
 
 /** The jobs that write or delete rows. The pushes fail and wait on purpose in some tests. */
-const ROW_JOBS = ['core', 'widgets'].flatMap(pkg =>
-    ['administrators', 'deliver', 'withdraw'].map(name => `${pkg}.notify.${name}`)
-)
+const ROW_JOBS = [
+    'core.notify.deleted_user',
+    ...['core', 'widgets'].flatMap(pkg =>
+        ['administrators', 'deliver', 'withdraw'].map(name => `${pkg}.notify.${name}`)
+    ),
+]
 const isRowJob = (line: string) => ROW_JOBS.some(name => line.includes(` name="${name}"`))
 /** The time of the first one that waits. */
 function nextRowJob(): number | undefined {
@@ -499,6 +504,56 @@ describe('the access', () => {
         await send([disabledAdmin.id, newId()], ready('For nobody'))
         await jobsDone()
         expect(await rowsOf(disabledAdmin)).toEqual([])
+    })
+
+    test('a deleted user gets nothing more, and a mention keeps the person', async () => {
+        const manager = await server.signIn({ role: 'owner' })
+        const leaver = await server.signIn({ role: 'member' })
+        const change = async (request: { method: string; body?: string }) => {
+            const answer = await manager.fetch(`/api/auth/admin/users/${leaver.id}`, {
+                ...request,
+                headers: { 'Content-Type': 'application/json' },
+            })
+            expect(answer.ok, await answer.text()).toBe(true)
+        }
+        const find = (address: string, where: object) =>
+            post<object[]>('widgets/find', { address, where })
+        await change({ method: 'PATCH', body: JSON.stringify({ name: 'Ann Leaver' }) })
+        await addDevices(leaver, 1)
+        await send([leaver.id], ready('Not read'))
+        await send([leaver.id], ready('Read'))
+        await jobsDone()
+        const [read] = (await rowsOf(leaver)).filter(({ title }) => title === 'Read')
+        await post('widgets/update', {
+            address: 'core/notifications',
+            id: read.id,
+            set: { is_read: true },
+        })
+        await post('widgets/create', {
+            address: 'core/comment_mentions',
+            record: {
+                comment_collection: 'widgets/comments',
+                comment_id: 'c1',
+                target_collection: 'widgets/notes',
+                target_id: 'n1',
+                mentioned_user: leaver.id,
+                created_at: Date.now(),
+            },
+        })
+        const pushes = pushesTo(leaver).length
+        expect(pushes).toBe(2)
+
+        await change({ method: 'DELETE' })
+        await send([leaver.id], ready('Too late'))
+        await jobsDone()
+        expect(await titlesOf(leaver)).toEqual(['Read'])
+        expect(pushesTo(leaver)).toHaveLength(pushes)
+        expect(await find('core/comment_mentions', { mentioned_user: { _eq: leaver.id } })).toEqual(
+            [expect.objectContaining({ comment_id: 'c1' })]
+        )
+        expect(await find('users', { id: { _eq: leaver.id } })).toEqual([
+            expect.objectContaining({ name: 'Ann Leaver', deleted: true }),
+        ])
     })
 
     test('the push asks for the access again', async () => {
