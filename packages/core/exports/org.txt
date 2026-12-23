@@ -1,2 +1,4 @@
+@tinycld/core/client/lib/use-persons
 @tinycld/core/server/audit
 @tinycld/core/server/pkgaccess
+@tinycld/core/shared/lib/usernames  @tinycld/core/lib/derive-username

@@ -567,7 +567,7 @@ resetOnUserChange(useDraftStore)
 - For the role on a screen, use `useCurrentRole()`. It is live. Wait for its `isReady` before a redirect.
 - The sign-in takes an email only, until G9.
 - **A deleted user keeps the row in `users`.** Each signed-in user reads its `id`, `name` and `deleted`. The email and the username are null, and the role is `''`.
-    - Each list that offers persons (members, a person to assign, a mention, a share) leaves them out: `.where(({ user }) => eq(user.deleted, false))`.
+    - A list that offers persons (a person to assign, a mention, a share) uses `usePersons()`: see "Persons in a picker" below. The members screen of a manager reads `users` and leaves them out: `.where(({ user }) => eq(user.deleted, false))`.
     - The author of an old record shows by the kept name. Do not add `deleted` to that query.
     - A rule permits roles by name (`owner`, `admin`, `member`). Never write "not `guest`": `''` is not `guest` either.
     - Server code cannot delete a row of `users` (`user_delete_refused`). Use the admin API.
@@ -580,6 +580,20 @@ resetOnUserChange(useDraftStore)
 - On Android, a reload from `dev` during the start of the app gives a red screen (`Failed to install Nitro`): close the app and start it again (G81).
 - **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password` and `/a/setup`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
 - **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET` and `FERROBASE_AUTH_URLS_SETUP`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `packages/core/client/internal/lib/link-token.ts` has the list. A new page for a link needs a row there.
+
+**Persons in a picker.** Do not read `users` for a list that offers persons: a member cannot see there the email of another user, or that the user is disabled. The function `core.persons` gives them:
+
+```ts
+import { usePersons } from '@tinycld/core/client/lib/use-persons'
+
+const { persons, isReady, isError, retry } = usePersons()
+```
+
+- A person has `id`, `name`, `email` and `isGuest`. The list has each user who is not disabled or deleted, also guests and the signed-in user. The picker leaves out the ones that do not fit, for example a guest who cannot take over work.
+- A guest gets the names, and `null` for each email. `email` is also null for a user with no email, so the search must take null.
+- Show `isError` with `retry`. An empty list does not mean that there are no persons.
+- To show the name of one person (an author, an assignee), read `users` with `useRecord` or `materialize()`. A person who left is not in `persons`.
+
 ## Language of the server code
 
 Server code is TypeScript. When a measured hot path is too slow, the fix is first a generic feature of Ferrobase. Rust beside core (a second package, `core-native`) is the last choice: only for a measured hot path, only for code that is not generic, and only with the owner's approval for each use. Reason: a Rust package is compiled into the server binary, so a change needs a new binary and a restart. While core has no Rust, app updates stay fast.
