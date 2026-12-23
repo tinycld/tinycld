@@ -315,6 +315,8 @@ test('a file that is not a picture gives a message', async ({ page, newMember })
     await expect(page.getByText('We could not read this picture')).toBeVisible()
     await expect(save(page)).toHaveCount(0)
     await expect(preview(page)).toHaveText('NU')
+    await expect(uploadButton(page)).toBeEnabled()
+    await expect(uploadButton(page)).toBeFocused()
 })
 
 for (const [shape, width, height] of [
@@ -432,7 +434,7 @@ test('a refused upload and a refused save tell the user, and the old picture sta
 })
 
 // Each settings screen reads the row of the user, so the row stays in the store here. For the screens that do not, see
-// packages/core/client/internal/lib/hold-user.test.ts
+// use-avatar-editor.test.ts of the profile screen
 test('a user can leave the screen while the photo uploads', async ({ page, newMember }) => {
     const writes = watchWrites(page)
     await page.setViewportSize(PHONE)
@@ -532,4 +534,129 @@ test('on a phone, a drag moves the picture and not the sheet', async ({ page, ne
     for (const target of [...targets, button(page, 'Reposition'), button(page, 'Remove')]) {
         expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44)
     }
+})
+
+for (const viewport of [
+    { width: 667, height: 375 },
+    { width: 568, height: 320 },
+    { width: 320, height: 568 },
+    { width: 780, height: 360 },
+]) {
+    test(`the whole dialog is on a screen of ${viewport.width}x${viewport.height}`, async ({
+        page,
+        newMember,
+    }) => {
+        await page.setViewportSize(viewport)
+        await openProfile(page, newMember)
+        await pickFile(uploadButton(page), await drawPicture(page, { width: 400, height: 400 }))
+        const parts = [
+            frame(page),
+            zoom(page),
+            save(page),
+            cropper(page),
+            cropper(page).getByText('Frame your photo'),
+            page.getByTestId('avatar-cropper-cancel'),
+        ]
+        for (const part of parts) await expect(part).toBeInViewport({ ratio: 1 })
+        const [frameBox, zoomBox, saveBox, dialogBox] = await Promise.all(
+            parts.map(async part => {
+                const box = await part.boundingBox()
+                if (box === null) throw new Error('not on the screen')
+                return { ...box, bottom: box.y + box.height, right: box.x + box.width }
+            })
+        )
+        // No part covers another one, and the frame is not too small to use
+        expect(frameBox.width).toBeGreaterThanOrEqual(64)
+        expect(frameBox.bottom).toBeLessThanOrEqual(saveBox.y)
+        expect(zoomBox.bottom).toBeLessThanOrEqual(saveBox.y)
+        expect(zoomBox.y >= frameBox.bottom || zoomBox.x >= frameBox.right).toBe(true)
+        // The content is not larger than its sheet, which ends above the tab bar
+        expect(saveBox.bottom).toBeLessThanOrEqual(dialogBox.bottom)
+        await save(page).click()
+        await expect(cropper(page)).toHaveCount(0)
+        await expect(storedPicture(page)).toBeVisible()
+    })
+}
+
+test.describe('with a finger', () => {
+    test.use({ viewport: PHONE, hasTouch: true })
+
+    test('a drift down on the zoom does not move the sheet', async ({ page, newMember }) => {
+        await openProfile(page, newMember)
+        // The sheet is at rest at once, with no slide
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await page.reload()
+        await expect(preview(page)).toBeVisible()
+        await pickFile(uploadButton(page), await drawPicture(page, { width: 400, height: 400 }))
+        await expect(save(page)).toBeInViewport({ ratio: 1 })
+        const box = await zoom(page).boundingBox()
+        if (box === null) throw new Error('no slider')
+        const sheetTop = async () => (await cropper(page).boundingBox())?.y
+        const atRest = await sheetTop()
+
+        const finger = await page.context().newCDPSession(page)
+        const touch = (type: 'touchStart' | 'touchMove', x: number, y: number) =>
+            finger.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x, y }] })
+        const [x, y] = [box.x + 10, box.y + box.height / 2]
+        await touch('touchStart', x, y)
+        for (let step = 1; step <= 10; step++) {
+            await touch('touchMove', x + 12 * step, y + 15 * step)
+        }
+        await expect(zoom(page)).not.toHaveValue('1')
+        expect(await sheetTop()).toBe(atRest)
+        await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        await expect(cropper(page)).toBeVisible()
+        await save(page).click()
+        await expect(storedPicture(page)).toBeVisible()
+    })
+})
+
+test('while the browser reads a photo, the screen says so', async ({ page, newMember }) => {
+    await page.addInitScript(() => {
+        const { decode } = HTMLImageElement.prototype
+        const gate = Promise.withResolvers<void>()
+        Object.assign(window, { endReading: gate.resolve })
+        HTMLImageElement.prototype.decode = async function () {
+            await gate.promise
+            return decode.call(this)
+        }
+    })
+    await openProfile(page, newMember)
+    await pickFile(uploadButton(page), await drawPicture(page, { width: 40, height: 40 }))
+    await expect(page.getByText('Reading your photo…')).toBeVisible()
+    await expect(uploadButton(page)).toBeDisabled()
+    await page.evaluate(() => (window as unknown as { endReading: () => void }).endReading())
+    await expect(cropper(page)).toBeVisible()
+    await save(page).click()
+    await expect(cropper(page)).toHaveCount(0)
+    await expect(uploadButton(page)).toBeFocused()
+    await expect(page.getByText('Reading your photo…')).toHaveCount(0)
+})
+
+test('a new frame of a photo that another page replaced is not saved', async ({
+    page,
+    newMember,
+}) => {
+    const writes = watchWrites(page)
+    await openProfile(page, newMember)
+    await uploadPhoto(page, await drawPicture(page, { width: 40, height: 40, fill: '#0000ff' }))
+    const inRailNow = () => inRail(page).locator('img').getAttribute('src')
+    const oldPhoto = (await inRailNow())?.split('?')[0] ?? 'none'
+    await button(page, 'Reposition').click()
+    await expect(pictureInFrame(page)).toBeVisible()
+    await zoom(page).fill('3')
+
+    const other = await page.context().newPage()
+    await other.goto(page.url())
+    await uploadPhoto(other, await drawPicture(other, { width: 40, height: 40, fill: '#ff0000' }))
+    await expectColors(preview(other), Array(5).fill([255, 0, 0]))
+    // The rail shows the new photo when this page has it
+    await expect.poll(inRailNow).toContain('/thumb/')
+    await expect.poll(inRailNow).not.toContain(oldPhoto)
+
+    await save(page).click()
+    await expect(cropper(page)).toHaveCount(0)
+    await expect(toast(page)).toContainText('The new frame was not saved')
+    expect(writes).toHaveLength(1)
+    await expect(page.getByTestId('avatar-preview-image')).toHaveCSS('width', '96px')
 })

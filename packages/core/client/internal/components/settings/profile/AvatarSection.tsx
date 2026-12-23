@@ -13,8 +13,8 @@ import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { EmojiPicker } from '@tinycld/core/client/ui/emoji-picker'
-import { type Ref, useRef } from 'react'
-import { Text, View, type ViewInstance } from 'react-native'
+import { type Ref, type RefObject, useEffect, useRef } from 'react'
+import { Platform, Text, View, type ViewInstance } from 'react-native'
 
 /** The picture, the emoji and the color of the signed-in user. */
 export function AvatarSection() {
@@ -28,37 +28,59 @@ type Editor = ReturnType<typeof useAvatarEditor>
 
 function AvatarEditor({ profile }: { profile: Profile }) {
     const editor = useAvatarEditor(profile)
+    const uploadButton = useUploadButton(editor)
     return (
         <SettingsGroup title="Avatar">
             <View className="gap-5 p-4">
                 <View className="flex-row flex-wrap items-center gap-3">
                     <Avatar user={profile} size={96} testID="avatar-preview" />
                     <View className="min-w-[200px] flex-1 gap-2">
-                        <AvatarButtons editor={editor} />
+                        <AvatarButtons editor={editor} uploadButton={uploadButton} />
                         <Text
                             accessibilityLiveRegion="polite"
                             className="text-sm text-muted-foreground"
                         >
-                            {statusText(profile, editor.isUploading)}
+                            {statusText(profile, editor)}
                         </Text>
                     </View>
                 </View>
                 <ColorChoice selected={profile.avatar_color} onSelect={editor.pickColor} />
             </View>
-            <CropDialog editor={editor} />
+            <CropDialog editor={editor} uploadButton={uploadButton} />
         </SettingsGroup>
     )
 }
 
-function statusText({ avatar, avatar_emoji }: Profile, isUploading: boolean): string {
+type UploadButton = RefObject<ViewInstance | null>
+
+/** A browser takes the focus from a button that becomes disabled. After a file that is no picture, this gives it back. */
+function useUploadButton({ isReading }: Editor): UploadButton {
+    const button = useRef<ViewInstance>(null)
+    useEffect(() => {
+        if (!isReading || Platform.OS !== 'web') return
+        return () => {
+            // Not when the user went to another control, or the dialog has the focus
+            const hasNoFocus = document.activeElement === document.body
+            if (hasNoFocus && button.current) moveFocus(button.current)
+        }
+    }, [isReading])
+    return button
+}
+
+function statusText({ avatar, avatar_emoji }: Profile, { isReading, isUploading }: Editor): string {
+    if (isReading) return 'Reading your photo…'
     if (isUploading) return 'Uploading your photo…'
     if (avatar) return 'Your photo covers the emoji and the color.'
     if (avatar_emoji) return 'Your emoji shows on the color below.'
     return 'Your initials show until you add a photo or an emoji.'
 }
 
-function AvatarButtons({ editor }: { editor: Editor }) {
-    const uploadButton = useRef<ViewInstance>(null)
+interface EditorPartProps {
+    editor: Editor
+    uploadButton: UploadButton
+}
+
+function AvatarButtons({ editor, uploadButton }: EditorPartProps) {
     // 44 px for a finger
     const className = useBreakpoint() === 'mobile' ? 'min-h-11' : undefined
     const remove = () => {
@@ -75,6 +97,7 @@ function AvatarButtons({ editor }: { editor: Editor }) {
                 variant="outline"
                 size="sm"
                 className={className}
+                isDisabled={editor.isReading}
                 onPress={editor.pickPhoto}
             >
                 <ButtonText>Upload photo</ButtonText>
@@ -95,6 +118,8 @@ function AvatarButtons({ editor }: { editor: Editor }) {
             />
             <RepositionButton
                 isVisible={editor.canReposition}
+                // The dialog of the new photo would take the place of this one
+                isDisabled={editor.isReading}
                 className={className}
                 onPress={editor.reposition}
             />
@@ -105,6 +130,7 @@ function AvatarButtons({ editor }: { editor: Editor }) {
 
 interface PictureButtonProps {
     isVisible: boolean
+    isDisabled?: boolean
     className: string | undefined
     onPress: () => void
 }
@@ -127,11 +153,21 @@ function RemoveButton({ isVisible, ...props }: PictureButtonProps) {
     )
 }
 
-function CropDialog({ editor }: { editor: Editor }) {
-    const { id, isOpen, row: picture } = editor.dialog
+function CropDialog({ editor, uploadButton }: EditorPartProps) {
+    const { id, kind, isOpen, row: picture } = editor.dialog
     if (picture === undefined) return null
+    const focusUpload = () => {
+        if (uploadButton.current) moveFocus(uploadButton.current)
+    }
     return (
-        <Dialog key={id} isOpen={isOpen} onClose={editor.closeDialog} title="Frame your photo">
+        <Dialog
+            key={id}
+            isOpen={isOpen}
+            onClose={editor.closeDialog}
+            title="Frame your photo"
+            // The button was disabled when the dialog of a new photo opened, so the dialog does not know it
+            onRestoreFocus={kind === 'new' ? focusUpload : undefined}
+        >
             <AvatarCropper
                 imageUri={picture.uri}
                 initialCrop={picture.crop}

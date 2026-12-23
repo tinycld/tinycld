@@ -17,6 +17,8 @@ To change it, open **Settings**, then **Profile**.
 
 With the keyboard, press Tab to go to the frame or to the zoom. The arrow keys then move the picture or change the zoom.
 
+A large photo needs some seconds before the frame opens. You see **Reading your photo…** during that time.
+
 You see **Uploading your photo…** until the photo is saved. You can leave the screen before that.
 
 The app cannot read each type of picture. When you see **We could not read this picture**, save the picture as a JPEG or PNG file and upload that file.
@@ -24,6 +26,8 @@ The app cannot read each type of picture. When you see **We could not read this 
 ## To change the part of the photo that shows
 
 Select **Reposition**. You do not upload the photo again. The frame opens as you left it.
+
+If you change the photo on another page at the same time, the app tells you and does not save the new frame.
 
 The frame shows the center square of the photo at first, and you can zoom in on a part of it. To show the top of a tall photo or the side of a wide one, cut the photo first, then upload it.
 

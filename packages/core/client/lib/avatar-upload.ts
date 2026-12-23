@@ -19,22 +19,25 @@ export type PreparedAvatarImage = ReencodedPicture
  * Gives `pickAvatarImage`, for the photo of a person and for a logo. It resolves with null when the user cancels, and
  * rejects with a text for the user when the file is no picture. Call it from the press, with no wait before it.
  *
+ * `onPicked` runs when the user chose a file. A large photo then needs some seconds, so tell the user. `usePhotoPick` of
+ * the profile is the example: it also releases a picture that comes too late.
+ *
  *     const pickAvatarImage = usePickAvatarImage()
- *     const open = useMutation({
- *         mutationFn: (picking: ReturnType<typeof pickAvatarImage>) => picking,
- *         onSuccess: setPicture,
- *     })
- *     return <Button onPress={() => open.mutate(pickAvatarImage())} />
+ *     const picking = pickAvatarImage(() => setIsReading(true))
  */
-export function usePickAvatarImage(): () => Promise<PreparedAvatarImage | null> {
+export function usePickAvatarImage(): (
+    onPicked?: () => void
+) => Promise<PreparedAvatarImage | null> {
     const { pickFiles } = usePickFiles()
-    return async () => {
+    return async onPicked => {
         const [picked] = await pickFiles({
             sources: ['photoLibrary', 'camera'],
             mimeTypes: ['image/*'],
             multiple: false,
         })
-        return picked ? prepareAvatarImage(picked) : null
+        if (picked === undefined) return null
+        onPicked?.()
+        return prepareAvatarImage(picked)
     }
 }
 
