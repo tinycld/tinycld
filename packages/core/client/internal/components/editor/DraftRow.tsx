@@ -10,17 +10,24 @@ export interface DraftRowAction {
 export interface DraftRowProps {
     /** What the text is, such as "Description". */
     name?: string
-    /** The saved text is another one than when the user began to write. */
-    hasChanged: boolean
+    state: keyof typeof TEXTS
     actions: DraftRowAction[]
 }
 
-const UNSAVED = 'You have text that is not saved.'
-const CHANGED =
-    'This text changed after you wrote yours. If you save yours, it replaces the new text.'
+const TEXTS = {
+    unsaved: 'You have text that is not saved.',
+    /** The saved text is another one than when the user began to write. */
+    changed:
+        'This text changed after you wrote yours. If you save yours, it replaces the new text.',
+    /** The page stopped before the answer to a message came, so the server can have it. */
+    message: 'You have a message that was perhaps not sent.',
+    /** The same, while the box has a newer text. */
+    hiddenMessage:
+        'You have a message that was perhaps not sent. It comes back here after you send your new text.',
+}
 
 /** Tells of a text that waits on this device. It never has the text itself: the edit shows it. */
-export function DraftRow({ name, hasChanged, actions }: DraftRowProps) {
+export function DraftRow({ name, state, actions }: DraftRowProps) {
     const buttons = actions.map(action => (
         <ActionButton key={action.testID} name={name} {...action} />
     ))
@@ -30,7 +37,7 @@ export function DraftRow({ name, hasChanged, actions }: DraftRowProps) {
             className="mt-2 flex-row flex-wrap items-center gap-x-4 rounded-md border border-border bg-surface-secondary px-3 py-1"
         >
             <Text role="status" className="shrink py-1 text-sm text-foreground">
-                {hasChanged ? CHANGED : UNSAVED}
+                {TEXTS[state]}
             </Text>
             <View className="flex-row flex-wrap gap-x-4">{buttons}</View>
         </View>

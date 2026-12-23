@@ -432,6 +432,11 @@ G22 stays open. The interim of the app: 50 ms after the move, call `requestFocus
 | A sheet opens over the edit and closes again | the editor does not move, the keyboard stays, and the text arrives |
 | The phone turns to the wide layout and back | the editor does not move, and the text arrives |
 | The page of a feature with an image node in the line | the image is in the line, the text arrives, and the Markdown is `one ![Cat](…) two` |
+| A restart of the JavaScript (`DevSettings.reload()`) while the script types without a pause | the device has the text of about 0.1 s after the call, with and without `tellRestart()` before it. The old page still ends its edits in that time |
+| A message is on its way, the process stops, and the app starts again | the closed box has the row "You have a message that was perhaps not sent.", and "Continue" gives the message back |
+| `dropSurfaceDraft` of an open edit, and then another text takes the editor | no text and no row, also after a new start |
+
+A real update did not run with an open edit: the debug binary has no updates. A release binary calls the same restart of React Native.
 
 **`One.Storage` removes a value later from its file.** `removeItem` adds a line to `storage.log`, and the old bytes stay in the file of the app until the storage writes the file again, when it is full. After the sign-out, no function of the app gave the texts back, but their bytes were still in the file. Other apps cannot read it.
 

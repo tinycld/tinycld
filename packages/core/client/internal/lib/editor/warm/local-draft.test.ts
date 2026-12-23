@@ -2,6 +2,7 @@
 // The page of the test has another origin than the test server:
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { tellRestart } from '@tinycld/core/client/internal/lib/app-restart'
 import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
 import { log } from '@tinycld/core/client/lib/logger'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
@@ -31,6 +32,7 @@ import {
     type SurfaceProps,
     surface,
     typeAtEnd,
+    UNWRITABLE,
 } from '../editor-test-surface'
 
 // The copy of an open edit on the device: when it is written, when it goes away, and what the next start shows.
@@ -308,6 +310,66 @@ describe('a reply box', () => {
         render(reply())
         await editorOf('reply:a', 'second')
     })
+
+    /** A closed box after a reload in the middle of a send. `draft`: what the user typed after that message. */
+    async function lostMessage(draft = '') {
+        const never = () => new Promise(() => {})
+        render(reply({ onCommit: never }))
+        typeAtEnd(await editorOf('reply:a', ''), 'first')
+        await act(async () => probe.handle?.submit())
+        const empty = await editorOf('reply:a', '')
+        if (draft !== '') typeAtEnd(empty, draft)
+        await reload()
+    }
+    const closed = { startOpen: false, stayOpenOnCommit: false, onCommit: async () => {} }
+
+    test('that is closed tells of a message that perhaps did not go out', async () => {
+        await lostMessage()
+        render(reply(closed))
+        expect(row()?.textContent).toContain('perhaps not sent')
+        await press('editor-draft-continue')
+        await editorOf('reply:a', 'first')
+        expect(row()).toBeNull()
+        await act(async () => probe.handle?.submit())
+        await waitFor(() => expect(stored()).toHaveLength(0))
+        expect(row()).toBeNull()
+    })
+
+    test('drops such a message with Discard', async () => {
+        await lostMessage()
+        render(reply(closed))
+        await press('editor-draft-discard')
+        expect(row()).toBeNull()
+        expect(stored()).toHaveLength(0)
+    })
+
+    test('with a newer text keeps that one, and gives the message back after its send', async () => {
+        await lostMessage('second')
+        const send = vi.fn(async () => {})
+        render(reply({ onCommit: send }))
+        await editorOf('reply:a', 'second')
+        expect(row()?.textContent).toContain('comes back here after you send')
+        expect(screen.queryByTestId('editor-draft-continue')).toBeNull()
+        await act(async () => probe.handle?.submit())
+        expect(send).toHaveBeenLastCalledWith('second')
+        await editorOf('reply:a', 'first')
+        expect(row()).toBeNull()
+    })
+
+    test('keeps a text that Markdown cannot hold, and no older one', async () => {
+        render(reply())
+        const editor = await editorOf('reply:a', '')
+        typeAtEnd(editor, 'half')
+        hidePage()
+        expect(storedTexts()).toEqual(['half'])
+        act(() => void editor.commands.insertContentAt(5, UNWRITABLE))
+        await reload()
+        expect(storedTexts()).toEqual([null])
+        render(reply(closed))
+        expect(row()?.textContent).toContain('You have text that is not saved.')
+        await press('editor-draft-continue')
+        await editorOf('reply:a', `half${UNWRITABLE}`)
+    })
 })
 
 describe('the user', () => {
@@ -368,6 +430,57 @@ describe('two tabs', () => {
         expect(row()).not.toBeNull()
     })
 
+    test('a message that the other tab sends now is not in the box here', async () => {
+        render(reply({ onCommit: () => new Promise(() => {}) }))
+        typeAtEnd(await editorOf('reply:a', ''), 'hello')
+        await act(async () => probe.handle?.submit())
+        const [{ key }] = stored()
+        const value = localStorage.getItem(key)
+        act(() => dropSurfaceDraft('reply:a'))
+        cleanup()
+        probe = newProbe()
+
+        render(reply())
+        await editorOf('reply:a', '')
+        otherTab(key, value)
+        await act(async () => probe.handle?.edit())
+        await editorOf('reply:a', '')
+        expect(row()).toBeNull()
+        expect(stored().map(entry => entry.key)).toEqual([key])
+        otherTab(key, null)
+        await editorOf('reply:a', '')
+    })
+
+    test('a message of the start goes away when the other tab hears that it went out', async () => {
+        render(reply({ onCommit: () => new Promise(() => {}) }))
+        typeAtEnd(await editorOf('reply:a', ''), 'hello')
+        await act(async () => probe.handle?.submit())
+        const [{ key }] = stored()
+        await reload()
+        render(reply({ startOpen: false }))
+        expect(row()).not.toBeNull()
+        otherTab(key, null)
+        expect(row()).toBeNull()
+    })
+
+    test('an event that changes no text here renders nothing', async () => {
+        await editNote()
+        await reload()
+        const [{ key }] = stored()
+        const value = localStorage.getItem(key)
+        const renderHeader = vi.fn(() => null)
+        render(note({ renderHeader }))
+        renderHeader.mockClear()
+        otherTab(key, value)
+        // A message of the other tab, which only that tab sends
+        const sent = key.replace(' text - ', ' sent m1 ')
+        otherTab(sent, value)
+        otherTab(sent, null)
+        expect(renderHeader).not.toHaveBeenCalled()
+        otherTab(key, null)
+        expect(renderHeader).toHaveBeenCalled()
+    })
+
     test('an open edit keeps its text and stores it again at the next change', async () => {
         const { editor } = await editNote()
         hidePage()
@@ -411,4 +524,33 @@ test('a device that takes no text gives one line in the log, without the text', 
     const lines = warned.mock.calls.filter(call => JSON.stringify(call).includes('editor.draft'))
     expect(lines).toHaveLength(1)
     expect(JSON.stringify(lines)).not.toContain('one more')
+    // There is room again: the same text goes to the device with no new change
+    vi.unstubAllGlobals()
+    hidePage()
+    expect(storedTexts()).toEqual(['one more!'])
+})
+
+test('a restart of the app for an update has the last key', async () => {
+    await editNote()
+    act(tellRestart)
+    expect(storedTexts()).toEqual(['one more'])
+})
+
+test('Discard and "Use the saved text" give the focus to the edit button of the surface', async () => {
+    const editButton = () => screen.getByRole('button', { name: 'Edit: Description' })
+    await editNote()
+    await reload()
+    const { unmount } = render(note({ accessibilityLabel: 'Description' }))
+    await press('editor-draft-discard')
+    await waitFor(() => expect(document.activeElement).toBe(editButton()))
+    unmount()
+
+    await editNote()
+    await reload()
+    render(note({ value: 'two', accessibilityLabel: 'Description' }))
+    await press('editor-draft-continue')
+    await editorOf('note:a', 'one more')
+    await waitFor(() => expect(row()).not.toBeNull())
+    await press('editor-draft-use-saved')
+    await waitFor(() => expect(document.activeElement).toBe(editButton()))
 })

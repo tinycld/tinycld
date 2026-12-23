@@ -162,7 +162,7 @@ post('/update', ({ address, id, set }, db) => db.update(address, id, set))
 post('/delete', ({ address, id }, db) => db.delete(address, id))
 post('/rows', ({ where }, db) => db.find('core/notifications', { where }))
 post('/find', ({ address, where }, db) => db.find(address, { where }))
-post('/muted',async ({ user, type }, db) => ({ isMuted: await isMuted(db, user, type) }))
+post('/muted', async ({ user, type }, db) => ({ isMuted: await isMuted(db, user, type) }))
 post('/mode', async ({ mode }) => void (mode === null ? await kv.delete('mode') : await kv.set('mode', mode)))
 post('/sends', async () => (await kv.list({ prefix: 'sends:' })).length)
 post('/many', async ({ user, note, count }, db) => {
@@ -554,6 +554,30 @@ describe('the access', () => {
         expect(await find('users', { id: { _eq: leaver.id } })).toEqual([
             expect.objectContaining({ name: 'Ann Leaver', deleted: true }),
         ])
+        const before = await rowsOf(leaver)
+
+        // The hook runs again for the same row. The late row shows that it did
+        await post('widgets/create', {
+            address: 'core/notifications',
+            record: {
+                user: leaver.id,
+                package: 'widgets',
+                type: 'widgets_ready',
+                title: 'Late',
+                is_read: false,
+                is_dismissed: false,
+                created_at: Date.now(),
+            },
+        })
+        for (const avatar_emoji of ['a', 'b']) {
+            await post('widgets/update', { address: 'users', id: leaver.id, set: { avatar_emoji } })
+        }
+        await jobsDone()
+        expect(await rowsOf(leaver)).toEqual(before)
+        expect(pushesTo(leaver)).toHaveLength(pushes)
+        expect(
+            await find('core/comment_mentions', { mentioned_user: { _eq: leaver.id } })
+        ).toHaveLength(1)
     })
 
     test('the push asks for the access again', async () => {

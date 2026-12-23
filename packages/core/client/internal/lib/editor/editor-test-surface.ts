@@ -50,6 +50,15 @@ export const page = (...surfaces: ReactNode[]) =>
 export const surface = (props: SurfaceProps) =>
     createElement(TestSurface, { key: props.surfaceId, ...props })
 
+const PRIVATE_USE_COUNT = 0x1900
+/**
+ * A text with no Markdown: the writer needs characters of the private use area that the text does not use, and it throws
+ * without them.
+ */
+export const UNWRITABLE = Array.from({ length: PRIVATE_USE_COUNT }, (_, i) =>
+    String.fromCharCode(0xe000 + i)
+).join('')
+
 /** A reply box: it keeps its text as a draft, and it never sends by itself. */
 export function ReplyBox(props: SurfaceProps) {
     const drafts = useDraftStore()

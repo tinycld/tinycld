@@ -31,11 +31,12 @@ Select a part of the text, then select a button of the toolbar. With a keyboard,
 The app keeps a copy of your text on this device while you type. When the page loads again or the app closes before you save, your text is not lost:
 
 - **In a reply or a comment**, your text is in the box again.
+- **For a reply or a comment that you were sending**, you see **You have a message that was perhaps not sent.** First look if the message is there already. If it is, select **Discard**. If it is not, select **Continue** and send it again.
 - **In the text of an item**, you see the saved text, with the message **You have text that is not saved.** below it. Select **Continue** to go on with your text, or **Discard** to drop it.
 
 Another person can change the text of the item in the meantime. The message then tells you. If you save your text, it replaces the new one. To keep the new text, select **Discard**. If you already selected **Continue**, select **Use the saved text**.
 
-The copy is only on this device and only for you. The app removes it when you save, cancel or sign out, and after 30 days. So save your text before you sign out. A text that is very long has no copy, and neither has a text in a browser that blocks the storage of websites.
+The copy is only on this device and only for you. The app removes it when you save, cancel or sign out, and after 30 days. So save your text before you sign out. A text that is very long has no copy, also not of its shorter version of before. A browser that blocks the storage of websites, or that has no room for more, keeps no copy.
 
 ## Images
 

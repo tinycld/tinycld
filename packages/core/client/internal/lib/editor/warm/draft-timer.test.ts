@@ -42,6 +42,16 @@ test('writes at once only what waits', () => {
     expect(write).toHaveBeenCalledOnce()
 })
 
+test('a write that failed still waits', () => {
+    const write = vi.fn(() => true).mockReturnValueOnce(false)
+    const timer = createDraftTimer(write)
+    timer.change()
+    timer.flush()
+    timer.flush()
+    timer.flush()
+    expect(write).toHaveBeenCalledTimes(2)
+})
+
 test('writes nothing after a stop', () => {
     const write = vi.fn()
     const timer = createDraftTimer(write)

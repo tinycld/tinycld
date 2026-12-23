@@ -289,8 +289,8 @@ export function createEditorSession(
     async function fillEmptyBox(isPressed: boolean) {
         const own = session
         const from = editor
-        const refused = refusedTextsOf(rules.surfaceId)
-        if (!own || !from || own.isSettled || refused.length === 0) return
+        if (!own || !from || own.isSettled) return
+        if (refusedTextsOf(rules.surfaceId).length === 0) return
         try {
             if (!(await isEmpty(from))) return
         } catch {
@@ -298,6 +298,9 @@ export function createEditorSession(
             return
         }
         if (session !== own || editor !== from || own.isSettled) return
+        // Again: another call can have shown them in the meantime
+        const refused = refusedTextsOf(rules.surfaceId)
+        if (refused.length === 0) return
         const shown = await showKept(own, from, refused)
         if (shown?.hasTyped === false && editor === from && (isPressed || isFocused)) {
             from.focus('end')
@@ -451,8 +454,12 @@ export function createEditorSession(
             own.draft?.startNext(rules.value)
             onContinue(null)
             // Not before the box is empty: the message would be a draft again
-            const next = () => void startDraft(own, null)
-            emptied.then(next, next)
+            const next = async () => {
+                await startDraft(own, null)
+                // A message of before, whose place this text had
+                await fillEmptyBox(false)
+            }
+            void emptied.then(next, next)
             return
         }
         end()

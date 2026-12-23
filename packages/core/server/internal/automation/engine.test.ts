@@ -1468,6 +1468,8 @@ describe('the hook of `users` that runs again', () => {
         await setEmoji(member.id, 'b')
         await settle()
         expect(await runsOf(member, id)).toMatchObject([{ results: [OK] }])
+        // The hook of the write of the rule can still run when no job runs
+        await server.hooks.settled()
         expect(await probe({ op: 'get', key: 'held event' })).toMatchObject({
             record: { avatar_emoji: 'by a rule' },
         })

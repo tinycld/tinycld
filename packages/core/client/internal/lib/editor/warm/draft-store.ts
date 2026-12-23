@@ -40,9 +40,8 @@ function setDraft(surfaceId: SurfaceId, content: string | null): void {
 export function loadDraft(surfaceId: SurfaceId): void {
     const owner = draftOwnerNow()
     if (!owner) return
-    const stored = deviceDrafts
-        .list(owner)
-        .find(draft => draft.kind === 'reply' && draft.surfaceId === surfaceId)
+    // The id is not known here, and a box has one draft
+    const stored = deviceDrafts.read(owner, { kind: 'reply', surfaceId, id: '' })
     setDraft(surfaceId, stored?.text ?? null)
 }
 

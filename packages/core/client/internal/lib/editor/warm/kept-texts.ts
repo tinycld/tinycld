@@ -97,11 +97,35 @@ export function loadKeptTexts(surfaceId?: SurfaceId): void {
     useKeptTexts.setState({ texts: [...loaded.filter(isNew), ...own] })
 }
 
+/**
+ * Another tab wrote or removed one draft. It writes each few seconds while the user types there, so this reads only that
+ * draft, and changes the state only for another text.
+ */
+function followOtherTab(place: DraftPlace): void {
+    const owner = draftOwnerNow()
+    if (!owner || place.kind === 'reply') return
+    const isSent = place.kind === 'sent'
+    const stored = deviceDrafts.read(owner, place)
+    // The other tab sends this message now. Here it would look like one that did not go out
+    if (isSent && stored) return
+    const texts = textsNow()
+    const isReplaced = (text: KeptText) =>
+        text.isFromDevice &&
+        text.surfaceId === place.surfaceId &&
+        text.isSent === isSent &&
+        (!isSent || text.id === place.id)
+    const before = texts.filter(isReplaced)
+    const isSame = before.some(({ id, html }) => id === stored?.id && html === stored.html)
+    if (isSame) return
+    const others = texts.filter(text => !isReplaced(text))
+    const isNew = stored && !openEdits.has(stored.id) && others.every(({ id }) => id !== stored.id)
+    if (!isNew && before.length === 0) return
+    useKeptTexts.setState({ texts: isNew ? [fromDevice(stored), ...others] : others })
+}
+
 subscribeDb(() => loadKeptTexts())
 loadKeptTexts()
-onDraftOfOtherTab(({ kind, surfaceId }) => {
-    if (kind !== 'reply') loadKeptTexts(surfaceId)
-})
+onDraftOfOtherTab(followOtherTab)
 
 /** An edit of this page wrote its text over the one that another tab stored for the same record. */
 export function forgetOverwritten(surfaceId: SurfaceId): void {
@@ -133,7 +157,7 @@ export function restoreStored(surfaceId: SurfaceId): void {
     const last = texts.findLast(({ isSent }) => !isSent)
     for (const text of texts) {
         if (!text.isSent && text !== last) continue
-        const storedId = deviceDrafts.idAt(owner, placeOf(text))
+        const storedId = deviceDrafts.read(owner, placeOf(text))?.id ?? null
         const isOlder = storedId === text.id && !text.isFromDevice
         if (storedId === null || isOlder) storeKeptText(text)
     }
@@ -253,10 +277,15 @@ const isSaved = (value: string, { isSent, text }: KeptText) =>
     !isSent && text !== null && isNoOpEdit(text, value)
 
 /** The texts for the row "You have text that is not saved". None while a save of the surface runs. */
-export function useUnsavedTexts(surfaceId: SurfaceId, value: string): KeptText[] {
+export function useUnsavedTexts(surfaceId: SurfaceId, value: string, hasDraft: boolean) {
     const texts = useKeptTexts(state => state.texts)
     if (texts.some(text => text.surfaceId === surfaceId && text.state === 'busy')) return []
-    return textsToShow(surfaceId, value, false, texts).filter(text => !isSaved(value, text))
+    return textsToShow(surfaceId, value, hasDraft, texts).filter(text => !isSaved(value, text))
+}
+
+/** A box has a message that did not go out, and a newer text takes its place in the box for now. */
+export function useHasHiddenMessage(surfaceId: SurfaceId, hasDraft: boolean): boolean {
+    return useKeptTexts(({ texts }) => hasDraft && refusedIn(texts, surfaceId).length > 0)
 }
 
 /**

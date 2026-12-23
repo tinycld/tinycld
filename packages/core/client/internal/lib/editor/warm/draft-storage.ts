@@ -51,6 +51,8 @@ const USER_PREFIX = 'tinycld_draft_user '
 const LONGEST_LIFE_MS = 30 * 24 * 60 * 60 * 1000
 
 // In characters. A browser gives about 5 million of them to all parts of the app together.
+// The first one counts only the HTML of the text. The entry has the text in the format of the surface and the saved
+// text too, so it can be some times longer. The second one counts all of each entry.
 export const MAX_DRAFT_LENGTH = 200 * 1024
 export const MAX_TOTAL_LENGTH = 2 * 1024 * 1024
 
@@ -160,29 +162,37 @@ export function createDraftStorage(open: () => KeyValues, onFailure: (name: stri
         setUser(url: string, userId: string | null): void {
             guarded(store => {
                 const userKey = `${USER_PREFIX}${url}`
-                // First the name of the user, so that no other tab writes between the two steps
-                if (userId === null) store.removeItem(userKey)
+                const isSame = userId !== null && store.getItem(userKey) === userId
+                // First the name of the user, so that no other tab writes between the steps
+                if (!isSame) store.removeItem(userKey)
                 const kept = userId === null ? null : ownerPrefix({ url, userId })
                 for (const key of keysOf(store, `${PREFIX}${url} `)) {
                     if (kept === null || !key.startsWith(kept)) store.removeItem(key)
                 }
-                if (userId !== null && store.getItem(userKey) !== userId) {
-                    store.setItem(userKey, userId)
-                }
+                if (userId !== null && !isSame) store.setItem(userKey, userId)
             }, undefined)
         },
-        /** False when the device did not take the draft. The draft before it stays then. */
+        /**
+         * False when the device did not take the draft. The one before it goes away then: the user would take it for the
+         * last text.
+         */
         write(owner: DraftOwner, draft: DeviceDraft): boolean {
             return guarded(store => {
                 if (!isUser(store, owner)) return false
+                const key = keyOf(owner, draft)
                 const raw = write(draft)
                 if (draft.html.length > MAX_DRAFT_LENGTH || raw.length > MAX_TOTAL_LENGTH) {
+                    store.removeItem(key)
                     fail('too long')
                     return false
                 }
-                const key = keyOf(owner, draft)
                 makeRoom(store, owner, key, raw.length)
-                store.setItem(key, raw)
+                try {
+                    store.setItem(key, raw)
+                } catch (error) {
+                    store.removeItem(key)
+                    throw error
+                }
                 isFailing = false
                 return true
             }, false)
@@ -196,9 +206,12 @@ export function createDraftStorage(open: () => KeyValues, onFailure: (name: stri
                     .sort((a, b) => a.at - b.at)
             }, [])
         },
-        /** The id of the edit whose text is there, or null. */
-        idAt(owner: DraftOwner, place: DraftPlace): string | null {
-            return guarded(store => readKey(store, owner, keyOf(owner, place))?.id ?? null, null)
+        /** The draft at a place. It can be of another edit, except for a message. */
+        read(owner: DraftOwner, place: DraftPlace): DeviceDraft | null {
+            return guarded<DeviceDraft | null>(
+                store => (isUser(store, owner) ? readKey(store, owner, keyOf(owner, place)) : null),
+                null
+            )
         },
         /** Removes the text of this edit. The text of another edit of the same surface stays. */
         remove(owner: DraftOwner, place: DraftPlace): void {

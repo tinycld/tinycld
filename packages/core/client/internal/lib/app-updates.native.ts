@@ -10,6 +10,7 @@ import {
     updateState,
     watchForeground,
 } from '@ferrobase/client/updates'
+import { tellRestart } from '@tinycld/core/client/internal/lib/app-restart'
 import { hostOf } from '@tinycld/core/client/internal/lib/server-origin'
 import { startStaleRecovery } from '@tinycld/core/client/internal/lib/stale-recovery'
 import { useUpdateStateStore } from '@tinycld/core/client/internal/lib/stores/update-state-store'
@@ -35,7 +36,11 @@ function withoutAddress(line: string): string {
 }
 
 // The lines are for a developer. `debug` makes no report of them, but a later report has them, so they name no server.
-setUpdatesLog(line => log.debug(CONTEXT, withoutAddress(line)))
+setUpdatesLog(line => {
+    log.debug(CONTEXT, withoutAddress(line))
+    // The only sign of a restart that comes after a download: the user can type until this moment
+    if (line === 'reload') tellRestart()
+})
 
 /** The message of the error can name the server, so a report has only its code. */
 function logFailure(error: unknown): void {
@@ -44,7 +49,10 @@ function logFailure(error: unknown): void {
 }
 
 /** Starts the update that is ready. The app begins again, so what a form has and did not save is lost. */
-export const restartIntoUpdate = applyUpdate
+export function restartIntoUpdate(): Promise<void> {
+    tellRestart()
+    return applyUpdate()
+}
 
 let recovery: ReturnType<typeof startStaleRecovery> | null = null
 

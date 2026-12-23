@@ -1,9 +1,10 @@
 import { newId } from '@ferrobase/client'
+import { onAppRestart } from '@tinycld/core/client/internal/lib/app-restart'
 import { isNoOpEdit } from '@tinycld/core/client/internal/lib/editor/commit-policy'
 import type { RichEditorHandle } from '@tinycld/core/client/internal/lib/editor/rich/handle'
 import { onAppHide } from '@tinycld/core/client/internal/lib/on-app-hide'
 import { deviceDrafts, draftOwnerNow, onSurfaceDrop, openEdits } from './device-drafts'
-import type { Began, DraftKind } from './draft-storage'
+import type { Began } from './draft-storage'
 import { createDraftTimer } from './draft-timer'
 import { forgetOverwritten } from './kept-texts'
 import type { SurfaceId } from './warm-editor-store'
@@ -37,7 +38,6 @@ export type EditDraft = ReturnType<typeof createEditDraft>
  */
 export function createEditDraft({ surfaceId, format, isReply, value: firstValue }: EditOf) {
     const owner = draftOwnerNow()
-    const kind: DraftKind = isReply ? 'reply' : 'text'
     let id: string = newId()
     let value = firstValue
     let began: Began = { value, written: null }
@@ -50,11 +50,9 @@ export function createEditDraft({ surfaceId, format, isReply, value: firstValue 
     let stopFollowing = () => {}
 
     openEdits.add(id)
-    const place = () => ({ kind, surfaceId, id })
-    const timer = createDraftTimer(() => {
-        write()
-    })
+    const timer = createDraftTimer(write)
     const stopHide = onAppHide(timer.flush)
+    const stopRestart = onAppRestart(timer.flush)
     const stopDrop = onSurfaceDrop(dropped => {
         if (dropped !== surfaceId) return
         isDropped = true
@@ -75,23 +73,32 @@ export function createEditDraft({ surfaceId, format, isReply, value: firstValue 
         const { html, text } = now
         if (text !== null && text === known) return true
         const isNothing = isReply ? hasNoText(html) : text !== null && isNoOpEdit(text, saved)
-        // A box shows its draft as a text of its format, and that format cannot hold this one
-        if (isReply && !isNothing && text === null) return false
-        known = text
         if (isNothing) {
+            known = text
             remove()
             return true
         }
+        // A box shows its draft as a text of its format. A text that the format cannot hold comes back as an edit
+        const kind = isReply && text !== null ? 'reply' : 'text'
         const at = Date.now()
-        const isStored = deviceDrafts.write(owner, { ...place(), html, text, began, at })
-        if (isStored && !isReply) forgetOverwritten(surfaceId)
+        const isStored = deviceDrafts.write(owner, { kind, surfaceId, id, html, text, began, at })
+        if (kind === 'reply') removeKind('text')
+        else if (isReply) removeKind('reply')
+        // Only a stored text needs no other write
+        known = isStored ? text : null
+        if (isStored && kind === 'text') forgetOverwritten(surfaceId)
         return isStored
     }
 
-    function remove() {
+    function removeKind(kind: 'text' | 'reply') {
         if (owner === null) return
-        if (isReply) deviceDrafts.removeSurface(owner, surfaceId, 'reply')
-        else deviceDrafts.remove(owner, place())
+        if (kind === 'reply') deviceDrafts.removeSurface(owner, surfaceId, 'reply')
+        else deviceDrafts.remove(owner, { kind, surfaceId, id })
+    }
+
+    function remove() {
+        if (isReply) removeKind('reply')
+        removeKind('text')
     }
 
     function pause() {
@@ -104,6 +111,7 @@ export function createEditDraft({ surfaceId, format, isReply, value: firstValue 
         openEdits.delete(id)
         stopFollowing()
         stopHide()
+        stopRestart()
     }
 
     return {
@@ -144,10 +152,7 @@ export function createEditDraft({ surfaceId, format, isReply, value: firstValue 
             began = { value, written: null }
         },
         /** False when the device does not have the text of now. */
-        writeNow(): boolean {
-            timer.stop()
-            return write()
-        },
+        writeNow: timer.run,
         /** A save has the text now. `start` ends it. */
         pause,
         remove,

@@ -160,15 +160,42 @@ test('the start removes what is older than 30 days, and what has another form', 
     expect(onFailure).not.toHaveBeenCalled()
 })
 
-test('a text that is too long is not stored, and the last one that fits stays', () => {
+test('a text that is too long is not stored, and no older text stands for it', () => {
     const tab = openTab()
     tab.setUser(ada.url, ada.userId)
     tab.write(ada, draft('a'))
+    tab.write(ada, draft('b'))
     const html = 'x'.repeat(MAX_DRAFT_LENGTH + 1)
     expect(tab.write(ada, draft('a', { html }))).toBe(false)
     expect(tab.write(ada, draft('a', { html }))).toBe(false)
-    expect(tab.list(ada)[0].html).toBe('<p>typed</p>')
+    expect(tab.list(ada).map(({ surfaceId }) => surfaceId)).toEqual(['b'])
     expect(onFailure.mock.calls).toEqual([['too long']])
+})
+
+test('a write that fails leaves no older text of the same edit', () => {
+    const tab = openTab()
+    tab.setUser(ada.url, ada.userId)
+    tab.write(ada, draft('a', { text: 'older' }))
+    vi.mocked(device.store.setItem).mockImplementationOnce(() => {
+        throw new DOMException('full', 'QuotaExceededError')
+    })
+    expect(tab.write(ada, draft('a'))).toBe(false)
+    expect(tab.list(ada)).toEqual([])
+})
+
+test('a tab that is late writes nothing while another user takes the place', () => {
+    const [one, late] = [openTab(), openTab()]
+    one.setUser(ada.url, ada.userId)
+    one.write(ada, draft('a'))
+    const { removeItem } = device.store
+    const wrote: boolean[] = []
+    device.store.removeItem = key => {
+        removeItem(key)
+        if (key.endsWith(' a')) wrote.push(late.write(ada, draft('late')))
+    }
+    one.setUser(bob.url, bob.userId)
+    expect(wrote).toEqual([false])
+    expect([...device.values.keys()].join()).not.toContain('ada')
 })
 
 test('all drafts of a user have a limit, and the oldest goes first', () => {
