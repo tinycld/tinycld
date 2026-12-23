@@ -273,6 +273,48 @@ describe('useMutation', () => {
         expect(notices).toEqual([])
     })
 
+    test('a save that waits for its turn, or for its next try, does not start after the close', async () => {
+        const started: string[] = []
+        let end = () => {}
+        const held = new Promise<void>(resolve => {
+            end = resolve
+        })
+        const { result } = render(() => ({
+            queued: useMutation({
+                scope: { id: 'queue' },
+                mutationFn: async (text: string) => {
+                    started.push(text)
+                    await held
+                },
+            }),
+            again: useMutation({
+                retry: 1,
+                retryDelay: () => 1,
+                mutationFn: async () => {
+                    started.push('try')
+                    await held
+                    throw new UserError('Try again.')
+                },
+            }),
+        }))
+        let calls: Promise<unknown>[] = []
+        act(() => {
+            const { queued, again } = result.current
+            calls = [
+                queued.mutateAsync('first'),
+                queued.mutateAsync('second'),
+                again.mutateAsync(),
+            ].map(call => call.catch((error: unknown) => error))
+        })
+        await eventually(() => expect(started).toEqual(['first', 'try']))
+        db.close()
+        end()
+        const errors = await act(() => Promise.all(calls))
+        for (const error of errors) expect(error).toMatchObject({ code: 'other_user' })
+        expect(started).toEqual(['first', 'try'])
+        expect(notices).toEqual([])
+    })
+
     test('a finished mutation leaves nothing of its values in memory', async () => {
         const { result, unmount } = render(() =>
             useMutation({ mutationFn: async (_password: string) => {} })

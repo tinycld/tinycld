@@ -418,7 +418,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 - A delete asks with `ConfirmDialog`. The button that opened it goes away with the row, so give `onRestoreFocus`. It moves the focus to the delete button of the row when a refusal gave the row back, else to the add button.
 - Keep the row of the last dialog in the state after the close. On a phone the dialog is a sheet, which still shows the row and reads `onRestoreFocus` while it slides out.
 - A refusal that says that the server has the result already is a success: `not_found` for a delete, `conflict` for a row that must be there one time. `useStagedMutation` has `isDoneBy` for it.
-- An icon button is 44 px on a phone. `hitSlop` has no effect in a browser.
+- A small button is 44 px for a finger, at each width, and stays small for a mouse. Give a `size="sm"` button the classes of `useTouchTarget` (`client/internal/lib/use-touch-target.ts`). `RowAction` and the buttons of `Dialog.Footer` do it already. Do not use the width of the window for this: a phone on its side and a tablet are wide. `hitSlop` has no effect in a browser.
 - The message of `rule_denied` and `conflict` is a text for a developer. Give the error your own text before you show it (`explained` in `client/internal/lib/refusals.ts`).
 - For a role that can open the screen but may not read the rows, show one sentence in place of the list.
 - When a row has a list of its own, such as the members of a group, a press on the row opens a `Drawer` (`GroupDrawer.tsx` in `packages/core/client/internal/components/settings/groups/`, with the spec `tests/e2e/groups.spec.ts`). Take the row of the drawer from the live query, so that the drawer closes when another user deletes the row. Put the dialogs of the drawer inside its `DrawerContent`: on a phone, the drawer covers a sheet that is outside it. Give `onRestoreFocus` also to the drawer.
@@ -659,7 +659,8 @@ export function useCreateOrder(close: () => void) {
 - Only `onError` in the options of `useMutation` replaces the message. With `mutate(values, { onError })`, or a `catch` of `mutateAsync`, the user sees two messages.
 - Throw a `UserError` (`@tinycld/core/client/lib/user-error`) when your own code has a text for the user. The text of a plain `Error` goes only to the log.
 - After a change of the user, `onSuccess` does not run. Your own `onError` and `onSettled` still run, with the code `other_user`. When they do more than `handleMutationErrorsWithForm`, return first when `isSessionEnd(error)` is true (`@tinycld/core/client/lib/errors`).
-- An `AbortError` counts as a cancel and shows nothing. A direct call of `auth.*` of Ferrobase also ends with an `AbortError` at its limit of 30 s, so the user sees nothing. Call it through `signInStep` of `@tinycld/core/client/lib/auth`, which gives that error a text.
+- An `AbortError` counts as a cancel and shows nothing. A direct call of `auth.*` of Ferrobase also ends with an `AbortError` at its limit of 30 s, so the user sees nothing. For a change of the own account, call it through `useAccountStep()` of `@tinycld/core/client/lib/auth`, which gives that error a text. It also binds the call to the user of the screen. `signInStep` has only the calls that need no signed-in user.
+- A mutation that waits (`scope`, `retry`) never starts after a change of the user. Work that you queue in another way does not have this: keep the `Db` of `useDb()` from the moment of the action, and stop when `db.isClosed` is true, or listen to `db.closed`.
 
 ## Zustand store
 
@@ -700,14 +701,45 @@ resetOnUserChange(useDraftStore)
     - A rule permits roles by name (`owner`, `admin`, `member`). Never write "not `guest`": `''` is not `guest` either.
     - Server code cannot delete a row of `users` (`user_delete_refused`). Use the admin API.
     - The rows of your package that have a relation to the user stay, also with `onDelete: 'cascade'`, and no hook runs (G78).
+- **What offboard may delete.** The owner decided this (2026-12-23): the row of a deleted user stays, so that all work keeps the name of its person.
+    - Never delete or change a row that says who did something: an author, a creator, an actor of the audit log, a mention, the creator of a label, a past membership in a history. It keeps the id, and the UI reads the name from `users`. So never give such a field to a new owner.
+    - What the user owns (a mailbox, a project, a calendar) goes to a new owner, or stays as it is. Offboard does not delete it. When a row has an owner and an author, give them two fields.
+    - Remove access: sessions, tokens, app passwords, invites, access to a package, and a membership that gives access.
+    - Remove secrets and registered devices.
 - Do your clean-up for a user when the id of the user changes, not only at a press of "Sign out". Another tab can sign the user out, and another user can sign in with no sign-out before.
 - **Other servers.** The user switches with `useSavedServers()`: `servers`, `activeOrigin`, `switchTo(origin)`, `remove(address)`. `connectToServer(address)` saves a typed address and goes to it.
 - On web, a page saves the server that the user came from with no question. The owner decided this (2026-12-22) and accepts the risk: see `acceptServerHandoff` in `packages/core/client/internal/lib/server-handoff.ts`. Do not add a question.
 - A web page cannot send a request to another server: the page policy refuses it. So `probeServer` is only for native.
 - The app refuses plain `http` to another machine. An Android emulator reaches a local server at `http://127.0.0.1:<port>`, after `adb reverse tcp:<port> tcp:<port>`.
 - On Android, a reload from `dev` during the start of the app gives a red screen (`Failed to install Nitro`): close the app and start it again (G81).
-- **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password` and `/a/setup`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
-- **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET` and `FERROBASE_AUTH_URLS_SETUP`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `packages/core/client/internal/lib/link-token.ts` has the list. A new page for a link needs a row there.
+- **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password`, `/a/setup`, `/a/verify-email` and `/a/confirm-email`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
+- **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET`, `FERROBASE_AUTH_URLS_SETUP`, `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `packages/core/client/internal/lib/link-token.ts` has the list. A new page for a link needs a row there.
+
+**A route that needs a proof.** Some routes of the server refuse a request with `reauth_required` when the last proof of the user (a sign-in, or the password again) is more than some minutes old: a new password, a new email, the second factor, the password link of another user. `useReauth` asks for the password in a dialog, and sends the request one time more:
+
+```tsx
+import { useAccountStep } from '@tinycld/core/client/lib/auth'
+import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { useReauth } from '@tinycld/core/client/lib/use-reauth'
+
+const accountStep = useAccountStep()
+const { withProof, dialog } = useReauth()
+const changePassword = useMutation({
+    mutationFn: ({ password }: PasswordValues) =>
+        withProof(() => accountStep(auth => auth.changePassword(password))),
+    onError: handleMutationErrorsWithForm({ setError, getValues }),
+})
+```
+
+- Render `dialog`, else the call waits for ever. When the call comes from a dialog or a drawer, render it inside the content of that one: on native, a dialog that is not inside stays below it.
+- `run` can run two times. Put only the request in it.
+- With `useServerFetch`, `run` returns the `Response`: `withProof(() => serverFetch(path, init))`. `withProof` sees a refusal with the status 403 in it too. Read `response.ok` of the result, after `withProof`.
+- After a change of the user, `run` does not run, and the call rejects with the code `other_user`.
+- When the user closes the dialog, the call rejects with the code `reauth_cancelled`. `handleMutationErrorsWithForm` and the default `onError` show nothing for it. Your own `onError` returns first when `isCancelled(error)` is true.
+- A button that is disabled while the request runs cannot get the focus back. Then give `useReauth({ onRestoreFocus })`.
+- A user who has no password cannot give a proof in the dialog, which says what to do: sign in again.
+- Only the routes of `/api/auth` ask for a proof. A route of a package cannot do it in this pin.
 
 **Persons in a picker.** Do not read `users` for a list that offers persons: a member cannot see there the email of another user, or that the user is disabled. The function `core.persons` gives them:
 
@@ -769,6 +801,8 @@ return author ? <Avatar user={author} size={24} /> : null
 - For a new crop of a stored file, keep the id of the file from the opening of the dialog. When the row has another id at the save, write nothing and tell the user.
 - `prepareAvatarImage(picked)` deletes the file of the picker on a device: it is a copy of the full photo in the cache. Do not use `picked` after it.
 - Keep the crop above the `Dialog`, with `onCropChange`, and give it back as `initialCrop`. When a turn of the phone changes the sheet to a centered dialog, the content of the dialog starts again.
+- A crop has `aspect`, the width of the picture for a height of 1. `AvatarCropper` takes it from the picture, so the frame reaches each part of a tall or a wide photo with no zoom. The limit is 1:10 and 10:1. A text with no `aspect`, such as one of the old app, is no crop: the center shows. Do not write the text by hand, use `serializeCrop`.
+- `thumbOf(url, crop)` gives the thumbnail for the crop: the center square of 256 px for a square, else the whole picture with a short side of 256 px at most. A field for such a picture needs the three sizes of `AVATAR_THUMBS`. A photo of 4:1 gave 388 KB, and a square one 103 KB: the server writes a WebP with no loss.
 - Do not set the height of the content of the dialog: `AvatarCropper` measures the room, and puts the controls beside the frame on a low screen.
 - **Write the id of a new file with `{ optimistic: false }`** when the row then shows a thumbnail. The server gives a thumbnail only when the record has the file. An optimistic row asks for it too early, gets a 404, and shows the initials.
 - An update after an upload needs the row in the store, and the user can leave the screen before that. Hold the row with a live query from the press until the write ends, as `holdUser` of `packages/core/client/internal/lib/hold-user.ts` does.
@@ -845,6 +879,11 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 | `return e.Next()` | Nothing. A `guard` or a `before` hook that returns a value fails the write with `server_error`: give an arrow function a body in `{ }` |
 | A map or a mutex in the package | A row, or `kv`. No state in a variable of the module: the next call can run in another runtime |
 
+**An `after` hook must be safe to run again.** At the pin it runs one time, and a run of more than 10 s is lost with a line in the log. A later Ferrobase runs it again until it succeeds. So a second run for the same commit must not make a second entry, notification, message or counter step. Do not move the work to a job for this reason. There are two ways:
+
+- **A key:** give `auditEvent` the `key` `${record.id}:${seq}`, with the `seq` of the context. It is the same in each run for a commit, and no client can choose it. Two events of one hook with the same verb and record need different keys.
+- **A unique index** on a column with such a key. The insert decides, not a read before it, because two runs can be at the same time. Catch only the error with the code `conflict` and the `field` of that column. When the hook also writes other rows, such as a counter, put the insert and those writes in one `db.transaction`, and catch the conflict outside it: a catch inside lets the other writes run again. `auditEvent` protects only its own entry.
+
 **Check stored data in `before`, not in `guard`.** A `guard` runs before the transaction, so another write can change the row after the check. Its `old` is null when the user cannot read the row. It does not run for a write with full authority.
 
 **Who is `user`?** It is the person who caused the write, not the authority of the write:
@@ -892,10 +931,11 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
 - A name in `redact` or `label` that is no field of the collection fails each write of a user with `server_error`. A wrong name from `redactRecord` fails only the writes of the records for which it returns that name. The server log has the name. So test one write of each collection in the log, and one of a record for each name that `redactRecord` can return.
 - When only some records have a secret, use `redactRecord: record => ['value']`. An update hides the fields that it gives for the old or the new record.
 - `label` is the field that names the record, or a list of fields, joined with `:`. Without it, the first of `name`, `title`, `label` and `address` that has a value is used. Give `[]` when that field is a relation: the entry would show an id. The label never shows a redacted field.
-- A write with no user (see the table above) gives no entry. When a person must see it in the log, call `auditEvent` with a `db` of full authority. Use it also for an event that is no change of a record, with a verb of your own:
+- A write with no user (see the table above) gives no entry. When a person must see it in the log, call `auditEvent` with a `db` of full authority. Use it also for an event that is no change of a record, with a verb of your own. `key` is required: a second call with the same key, verb and record writes nothing. In an `after` hook it is `${record.id}:${seq}`, and in a job `job.id`. Never use a value that a client can choose, such as a date field: a client could then stop an entry. Put no secret in it. `null` says that your code does not run again, as in a route or a function:
 
   ```ts
   await auditEvent(db, {
+      key: `${order.id}:${seq}`,
       verb: 'exported',
       resourceType: 'widgets/orders',
       resourceId: order.id,
@@ -905,13 +945,14 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
   })
   ```
 
-- **`auditEvent` in a job** can give two entries when the job runs again. Put it in one `db.transaction` with the change that it tells of, give it the `tx`, and give the transaction a key of its own (see "Jobs" above). Then there is one entry:
+- **`auditEvent` in a job** that also makes the change: put both in one `db.transaction`, give `auditEvent` the `tx`, and give the transaction a key of its own (see "Jobs" above). Then there is no change without its entry, and a run again skips both:
 
   ```ts
   await db.transaction(
       async tx => {
           await tx.update('widgets/orders', order.id, { status: 'closed' })
           await auditEvent(tx, {
+              key: job.id,
               verb: 'closed',
               resourceType: 'widgets/orders',
               resourceId: order.id,
@@ -1470,6 +1511,7 @@ provideAutomation('widgets', definitions, {
 - **A check of each rule that a user saves** is `provideRuleCheck((rule, db) => …)` of the same module. An example is a rule that needs proof of work. It runs in the transaction of the write, on the row as it is stored, and it refuses with `reject`. It runs for each write of a user that leaves the rule on, also the one that turns it on. It does not run for a write that leaves the rule off (`enabled` false). It also runs when a user starts a rule that is off with "Run now": one time in the call and one time in the job. Then it gets the rule with `enabled` true. It does not run for a write of a job or of an `after` hook. `db` is the one of core, with full authority. All the checks share the 100 ms of the `beforeCommit` hooks of `core/rules`.
 - **The test of conditions in the rule builder** is the function `<package>.automationDryRun`. `provideAutomation` defines it for each package with a trigger, so do not define it. It reads the newest 50 records with the rules of the caller, then asks `accepts`, `owners`, `wantsRule` and `fields`. There, `db` of the context has the rules of the caller, and the record has no key for a field that the caller may not read. The `db` of `ferrobase:server` throws `unavailable_here` in it, so these four functions read only through the `db` that they get. `dryRunWhere` gives the filter for the config of the rule, as filter JSON: `({ form }) => (form ? { form: { _eq: form } } : null)`. Null reads no record. Without `owners`, the test reads only the records whose owner field is the caller. With `owners`, the newest 50 can all be of other users, and then the test finds none.
 - **What a save refuses** is in `server/internal/automation/rule-checks.ts`. A save checks only the parts that changed, so a rule of a package that is not installed any more can still be renamed or turned off. The conditions have a limit: 20 groups, 100 conditions in all the groups together, and 200 characters in a value. More gives the reason `too_large`, with a text for the user. The conditions of a rule also have 500 ms for one record. All the personal rules of one user have 1 s together for one event. A rule that uses its 500 ms ends with an error, which counts as a failure of the rule. When the 1 s of the user is used, no other personal rule of this user starts for the event. Each of these rules gets a run with the error "Your other rules used the time for this event.", which counts as no failure. The rules of the organization and of other users go on.
+- **The order of the rules of one event:** the rules of the organization by `position`, then the rules of each user, one user after the other. When the rules need more than one job (5 s, or 100 runs), a next job goes on after the last rule of the organization or the last user. The rules of one user are always in one job, so a save refuses too many of them that are on for one trigger (`too_many_rules`, with the number in `server/internal/automation/limits.ts`). That job does not wait for the actions of the part before it. It asks `accepts` and `owners` of the trigger again, so these two give the same answer for the same event.
 - **Each action of a rule has a `uid`.** It names the secret of the action, so a new action never takes the `uid` of another one.
 - **An area of core** that has the collection of a trigger in the definitions of core gives its parts with `provideTriggerParts('core:<id>', parts)`, imported from `@tinycld/core/server/internal/automation`. Until then, a trigger in `waiting` is not in the catalog.
 
@@ -1492,30 +1534,56 @@ import { db, secrets } from 'ferrobase:server'
 import { provideWebhookSource } from '@tinycld/core/server/webhooks/registry'
 import { z } from 'zod'
 
-const closedOrder = z.object({ order: z.string() })
+const acmeOrder = z.object({ order: z.string(), status: z.enum(['open', 'closed']) })
 
 provideWebhookSource('acme-orders', {
     secret: () => secrets.get('acmeWebhook'),
-    signatureHeader: 'X-Acme-Signature-256',
-    eventHeader: 'X-Acme-Event',
-    deliveryId: headers => headers.get('X-Acme-Delivery'),
-    // Safe to repeat without the `id`: a second run writes the same value
-    async handle({ event, body }) {
-        if (event !== 'order.closed') return
-        const { order } = closedOrder.parse(JSON.parse(body))
-        await db.update('widgets/orders', order, { status: 'closed' })
+    // Acme fixes this format. Without `external`, the source takes our own format
+    external: {
+        signatureHeader: 'X-Acme-Signature-256',
+        eventHeader: 'X-Acme-Event',
+        deliveryId: headers => headers.get('X-Acme-Delivery'),
+    },
+    // Safe to repeat, also with another `id`: a second run writes the same value. The status is from the body, because
+    // the signature does not cover the event
+    async handle({ body }) {
+        const { order, status } = acmeOrder.parse(JSON.parse(body))
+        await db.update('widgets/orders', order, { status })
     },
 })
 ```
 
-- **The signature** is `sha256=<hex>`, the HMAC-SHA-256 of the bytes of the body. A sender that signs in another way, or not at all, cannot use this registry: give it a public route of the package.
+- **A source has one of two forms.** Use our own format when you can choose what the sender does: give only `secret` and `handle`. The signature then covers the id, the time, the event and the body, and a delivery whose time is more than 5 minutes from the clock of the server is refused. `docs/automation.md`, "Receiving webhooks", has the headers and an example of a sender. The action `core:post-webhook` sends this format.
+- **`external` is for a sender that fixes its own format.** The signature is `sha256=<hex>`, the HMAC-SHA-256 of the bytes of the body only. This does not protect the id, the event and the time: a person who has one full signed request can send it again with another id or event, at any time. So `handle` must be safe to repeat for the same body too, also when it comes days later. When an old body can do harm, compare a time or a version that is in the body.
+- **Which sources use `external`:** the old code has one source, for the pull requests of GitHub: `X-Hub-Signature-256`, `X-GitHub-Event` and `X-GitHub-Delivery`. It becomes an `external` source in the lane of its package.
+- **A sender that signs in another way, or not at all,** cannot use this registry: give it a public route of the package.
+- **The mail lane gets its own public route for inbound mail, and does not use a webhook source,** for two reasons: Postmark does not sign its payload, and a mail with attachments can be larger than 1 MiB.
 - **Each delivery needs an id.** The old code took a delivery with none and never knew a repeat. Now the answer is 400.
 - **The sender gets its answer before `handle` runs.** The old code gave a 500 when `Handle` failed, and then took the repeat of the sender as a duplicate, so the delivery was lost. Now the job runs `handle` again, at most 12 times in 3.4 hours. Then core writes one error to the log and deletes the body.
 - **`handle` can run two times for one delivery,** so it must be safe to repeat, with `id` as the key. One run has 8 s. As in each job, give a `db.transaction` that only some runs make a `key` of its own.
 - **An error of `handle`** goes to the log with its name and its `code` only, because its text can have a part of the body.
-- **The answers:** 404 for an unknown source, 413 for a body over 1 MiB, 403 for a bad signature and also for a source with no secret, 429 after 300 signed deliveries of the source in a minute, 400 for no id and for a body that is not UTF-8 text. A repeat gets 200 with `duplicate: true`.
-- **The log has a line for a source with no secret, for a bad signature and for a 429,** each at most one time in an hour for each source.
-- **These stop the load:** a second source with the same name (the old code took the last one), a name with other characters than letters, digits and `-`, a header with a wrong name, `Authorization` or `Cookie` as a header (no route sees them), and a call after the load.
+- **The answers:** 404 for an unknown source, 413 for a body over 1 MiB, 403 for a bad signature, for a wrong time and for a source with no secret, 429 after 300 signed deliveries of the source in a minute, 400 for no id and for a body that is not UTF-8 text. A repeat gets 200 with `duplicate: true`.
+- **The log has a line for a source with no secret, for a bad signature, for a wrong time and for a 429,** each at most one time in an hour for each source.
+- **These stop the load:** a second source with the same name (the old code took the last one), a name with other characters than letters, digits and `-`, a part of `external` that is missing or not in it, a header with a wrong name, `Authorization` or `Cookie` as a header (no route sees them), and a call after the load.
+
+**The classifier.** A package that classified with `classifier.Classify` calls `@tinycld/core/server/classifier` in a job. `docs/classifier.md` has an example of the job, the codes and the limits. This is not a registry: core gives its engine to the module at the load, and the package calls the functions of the module.
+
+| Old | New |
+|---|---|
+| `classifier.Available(app)` | `await classifierAvailable()` |
+| `classifier.Classify(ctx, app, req)` | `startClassify(request)` one time, then `classifyStep(state)` in each run of the job |
+| `Request.FullEvidence`, a function | `body`, a text. Read it before `startClassify` |
+| `Request.NeedsFull`, a function | `needsFull: true`. Core then does what the function of mail did: it compares the confidence of a label with `autoAction` with the threshold |
+| `classifier.ErrorCode(err)` | `error` of the result |
+| `classifier.SaveRow(app, row)` | `saveClassification(tx, input)`, which gets the full result |
+| `LoadConfig(app).AutoActionThreshold` | `await autoActionThreshold(db)` |
+| `POST /api/classifier/verify`, `GET /api/classifier/status` | The functions `core.classifierVerify` and `core.classifierStatus` |
+| `classifier.api_key` of the settings | The secret `classifierApiKey` of core. Only the operator sets it, so the form for the key goes away |
+| `classifier.status` of the settings | `state` of `core.classifierStatus`. No client writes it |
+
+- **The manifest of the package needs `capabilities: { fetch: ['openrouter.ai'] }`.** The server checks a `fetch` for the package of the job, also when code of core makes it. Without the capability, each result is `unavailable`, and the log has `capability_missing`. A server with another `classifierEndpoint` needs the host of that address in the list.
+- **One step is one request at most.** The old call made up to four requests in one run, and a job has only 10 s.
+- **A setting is a JSON number.** The old code also took a number in a text. Now a text gives the default.
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
@@ -2442,10 +2510,11 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
 | Clean-up of the push registration at a sign-out | Lane 1e |
 | A demo user gets the notification in the app, but no push. Today a demo user gets the push too, because core has no function that knows a demo user. The place is `sendOne` in `packages/core/server/internal/notify/push.ts` | Lane 1e, after `isDemoUser` of lane 1a |
+| An invite of a demo user sends no mail. Today it does. The places are the two calls with `sendMail: true`, in `packages/core/client/lib/members/use-invite-member.ts` and `packages/core/client/internal/components/members/use-invite-link.ts` | Lane 1a, after `isDemoUser` |
 | The updates of the native app on Android: the trial of a good update, a bad update and `ferrobase ota rollback`, and the hand checks of the settings. The steps are in "The updates of the app" in `docs/v1/native-trial.md`. On iOS they ran | The next native run on Android |
-| **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once | Open: the owner decides |
+| **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Also a change of only the connection does this: `reopenStaleDb` closes the `Db` of the same user, so each screen starts again, and a name in Settings, then Profile, that is typed or waits for its save is lost with no message. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once | Open: the owner decides |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
-| The pages for the links "verify an email" and "change an email". Today the native app shows `/a/unsupported-link` for them, and does not use the token. With the two pages: change their rows in `PAGES_OF_THE_SERVER` and add them to `LINK_PAGES` (`packages/core/client/internal/lib/link-token.ts`), and remove `app/a/unsupported-link.tsx`. Then the operator sets `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE` too | Lane 1a |
+| A proof for a user who has no password: `useReauth` asks them to sign in again. A new sign-in with the other service in the dialog needs the screens of the sign-in methods | Later, with the list of sign-in methods |
 | The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It shows only to an owner or an admin (`isAdmin`): `CoreSettingsScreen id="storage"` does this check, so the content needs none. Use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |
 | The total storage limit (old `core` / `org_storage_limit_bytes`) is a server setting that the operator sets, not a row of `settings` (owner decision). A `settings` row has no delete (owner decision). | Lane 1f, with `quota` |
 | The public key for Web Push. The old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more. Lane 1e gives it to the client | Lane 1e |

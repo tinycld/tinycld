@@ -21,5 +21,10 @@ export function useDialogs<Kind extends string, Row>(first: Kind) {
     // The answer to a slow delete can come when the user closed its dialog and opened another one
     const close = () =>
         setDialog(current => (current.id === dialog.id ? { ...current, isOpen: false } : current))
-    return { dialog, open, close }
+    /** For a row with a secret: call it when the content of the closed dialog is gone. */
+    const dropRow = () =>
+        setDialog(current =>
+            current.id === dialog.id && !current.isOpen ? { ...current, row: undefined } : current
+        )
+    return { dialog, open, close, dropRow }
 }

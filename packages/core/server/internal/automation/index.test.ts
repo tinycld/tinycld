@@ -95,8 +95,6 @@ describe('core.automationCatalog', () => {
             {
                 ...native,
                 ref: 'core:notify',
-                // It has no function yet
-                available: false,
                 label: 'Send me a notification',
                 params: [
                     param('title', 'Title', { required: true }),

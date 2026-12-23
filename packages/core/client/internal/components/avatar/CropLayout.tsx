@@ -23,7 +23,7 @@ export function CropLayout({ isLow, onFrameAreaLayout, frame, controls }: CropLa
             <View className={`items-center ${isLow ? 'flex-1 gap-1' : 'gap-3'}`}>
                 {controls}
                 <Text className="text-center text-sm text-muted-foreground">
-                    Zoom in, then drag the picture to move it.
+                    Drag or zoom to choose the part that shows.
                 </Text>
             </View>
         </View>

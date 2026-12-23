@@ -9,7 +9,10 @@ import { type Ref, useRef, useState } from 'react'
 import { type LayoutChangeEvent, Text, View } from 'react-native'
 
 export interface AvatarCropperProps {
-    /** `uri` of a `PreparedAvatarImage`, or `sourceUrl` of `useAvatarUrl`. Not a thumbnail: the server cut it already. */
+    /**
+     * `uri` of a `PreparedAvatarImage`, or `sourceUrl` of `useAvatarUrl`. Not a thumbnail: it is small, and the server can
+     * have cut it. The crop gets its `aspect` from this picture.
+     */
     imageUri: string
     /** Read one time. Give the cropper a new `key` for another picture. */
     initialCrop?: CropRect

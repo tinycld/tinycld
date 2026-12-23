@@ -59,8 +59,10 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
     comes in this time shows as a message, not in the hidden form.
   - A refusal must change nothing. `if (isPending) return` is correct; a refusal
     that sets state renders the owner, which gives the next question. After 20
-    questions in 200 ms the surface logs an error (`core.overlay.navigate`) and
-    does not ask again.
+    questions the surface asks only when the owner did not render for 500 ms,
+    and at the second of these it logs a warning (`core.overlay.navigate`). So an
+    owner that shows the progress of a long save still closes after it. When such
+    a save is slow, the warning comes too, and is no defect.
   - `onClose` must be safe to call again before `isOpen` is false: an owner that
     closes later (after an animation or a request) gets more than one call.
   - A surface opened from the content of a hidden one stays hidden with it.
@@ -68,8 +70,19 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
     answer of a save opens the next drawer) does not show. Its owner is asked to
     close at once, so it does not open when the user comes back. A surface
     outside of all pages, as in the root layout, opens always.
+  - The page must have the focus when it opens the surface. `router.back()` and
+    `setIsOpen(true)` for the page before, in one event handler, do not show it:
+    the focus comes in a later render. The page opens it itself when it has the
+    focus (`useFocusEffect`), for example from a parameter of its path.
+  - The same is true for a page that mounts below another one with `isOpen` true:
+    its surface does not show, also not later. A surface whose open state is in
+    the path of the page passes `closesOnNavigate={false}`.
+  - `PromptDialog` shows an `errorMessage` that comes after the user left as a
+    message.
   - A Popover or a Menu does not keep its content while it is hidden. Put a form
-    that saves in a Dialog.
+    that saves in a Dialog. When the form is declared above a Popover, a late
+    error of the save shows nowhere: the fields are gone, and a form with no
+    fields on the screen can also be one that the user still sees.
   - When the path itself closes the surface (its `isOpen` is read from the
     path), `onClose` does not run.
   - `closesOnNavigate={false}` is for a surface that its route owns: it goes with

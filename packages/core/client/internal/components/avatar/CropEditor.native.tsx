@@ -4,11 +4,22 @@ import type {
     CropEditorHandle,
     CropEditorProps,
 } from '@tinycld/core/client/internal/components/avatar/crop-editor-props'
-import { cropText, panned, zoomedTo } from '@tinycld/core/client/internal/lib/crop-moves'
+import {
+    cropText,
+    panned,
+    withAspect,
+    zoomedTo,
+} from '@tinycld/core/client/internal/lib/crop-moves'
+import type { PictureSize } from '@tinycld/core/client/internal/lib/picture-size'
 import { Button, ButtonIcon } from '@tinycld/core/client/ui/button'
-import { type CropRect, clampCrop, cropToTransform } from '@tinycld/core/shared/lib/avatar'
+import {
+    type CropRect,
+    clampCrop,
+    cropToTransform,
+    DEFAULT_CROP,
+} from '@tinycld/core/shared/lib/avatar'
 import { type LucideIcon, Minus, Plus } from 'lucide-react-native'
-import { type Ref, useImperativeHandle } from 'react'
+import { type Ref, useImperativeHandle, useState } from 'react'
 import { AccessibilityInfo, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
@@ -46,10 +57,19 @@ export function CropEditor({
         up: () => change(panned(crop.value, 0, -step, size)),
         down: () => change(panned(crop.value, 0, step, size)),
     }
-    // The size of the view stays, and only its transform changes: a new size would need a layout for each frame
+    const [aspect, setAspect] = useState(clampCrop(initialCrop).aspect)
+    const takeAspect = (picture: PictureSize) => {
+        const next = withAspect(crop.value, picture)
+        crop.value = next
+        setAspect(next.aspect)
+        reportCrop(next)
+    }
+    // The view has the size of zoom 1, and a gesture changes only its transform: a new size would need a layout for each
+    // frame
+    const { width, height } = cropToTransform({ ...DEFAULT_CROP, aspect }, size)
     const pictureStyle = useAnimatedStyle(() => {
-        const { width, translateX, translateY } = cropToTransform(crop.value, size)
-        return { transform: [{ translateX }, { translateY }, { scale: width / size }] }
+        const { translateX, translateY } = cropToTransform(crop.value, size)
+        return { transform: [{ translateX }, { translateY }, { scale: crop.value.zoom }] }
     })
     const frame = (
         <GestureDetector gesture={useCropGesture(size, crop, reportCrop)}>
@@ -63,14 +83,13 @@ export function CropEditor({
                 className="overflow-hidden bg-surface-secondary"
                 style={{ width: size, height: size, borderRadius: radius }}
             >
-                <Animated.View
-                    style={[{ width: size, height: size, transformOrigin: '0 0' }, pictureStyle]}
-                >
+                <Animated.View style={[{ width, height, transformOrigin: '0 0' }, pictureStyle]}>
                     <Image
                         testID="avatar-cropper-image"
                         url={imageUri}
                         onError={onLoadError}
-                        style={{ width: size, height: size }}
+                        onLoad={takeAspect}
+                        style={{ width, height }}
                     />
                 </Animated.View>
             </View>

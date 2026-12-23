@@ -1,18 +1,16 @@
 // The action `core:post-webhook`.
 
-import { type Budget, sendOnce } from '@tinycld/core/server/internal/automation/budget'
+import { escapedForUrl } from '@tinycld/core/server/internal/automation/action-params'
+import { sendOnce } from '@tinycld/core/server/internal/automation/budget'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
+import { POSTS } from '@tinycld/core/server/internal/automation/limits'
 import type { CoreSend, PlannedStep } from '@tinycld/core/server/internal/automation/run-action'
+import {
+    OWN_HEADERS,
+    signatureOf,
+    signedBytes,
+} from '@tinycld/core/server/internal/webhooks/signature'
 import { webhookAddress } from '@tinycld/core/shared/internal/lib/automation/outgoing'
-
-const BUDGET: Budget = {
-    name: 'webhook',
-    ofRule: { count: 60, reached: 'This rule reached its limit of 60 webhook posts an hour.' },
-    ofPerson: {
-        count: 300,
-        reached: 'Your rules reached their limit of 300 webhook posts an hour.',
-    },
-}
 
 // One text for each failure of the network. Another one for a refused private address would show a person which addresses
 // the network of the server has.
@@ -53,13 +51,20 @@ function bodyOf({ rule: { id, name }, trigger, fields }: PlannedStep) {
     return { collection: trigger.collection, record, rule }
 }
 
-async function signatureOf(secret: string, bytes: Uint8Array<ArrayBuffer>) {
-    const algorithm = { name: 'HMAC', hash: 'SHA-256' }
-    const raw = new TextEncoder().encode(secret)
-    const key = await crypto.subtle.importKey('raw', raw, algorithm, false, ['sign'])
-    const signature = new Uint8Array(await crypto.subtle.sign(algorithm, key, bytes))
-    const hex = Array.from(signature, byte => byte.toString(16).padStart(2, '0'))
-    return `sha256=${hex.join('')}`
+/** The headers of our own format, which `provideWebhookSource` takes. Without a secret there is no signature. */
+async function signedHeaders(
+    { runId, index }: PlannedStep,
+    body: Uint8Array<ArrayBuffer>,
+    secret: string | undefined
+) {
+    // The id is the same when the step runs again, so the receiver knows a repeat
+    const id = `${runId}-${index}`
+    const time = String(Math.floor(Date.now() / 1000))
+    const headers = { [OWN_HEADERS.id]: id, [OWN_HEADERS.time]: time }
+    // A mark with no stored secret stopped the action before this, so an empty one is an action with no secret
+    if (!secret) return headers
+    const bytes = signedBytes({ id, time, event: '' }, body)
+    return { ...headers, [OWN_HEADERS.signature]: await signatureOf(secret, bytes) }
 }
 
 async function post(url: string, init: RequestInit, { rule, server }: PlannedStep) {
@@ -82,23 +87,18 @@ export const postWebhook: CoreSend = {
     tooLate: NO_ANSWER,
     checks: { url: webhookAddress },
     // A value is data of another person. It stays one part of the path, the query or the fragment
-    escapes: {
-        url: value => encodeURIComponent(value.toWellFormed()).replaceAll('.', VALUE_DOT),
-    },
+    escapes: { url: value => escapedForUrl(value).replaceAll('.', VALUE_DOT) },
     async run(step, { params, signal }) {
         const url = addressOf(step.action.params.url, params.url ?? '')
         // Owed: here a webhook of a rule of the demo user is skipped, with `isDemoUser` of `server/demo` (G10). Before
         // the claim, so that it takes no place in the hour.
         const body = new TextEncoder().encode(JSON.stringify(bodyOf(step)))
-        const headers: Record<string, string> = {
+        const headers = {
             'Content-Type': 'application/json',
             'User-Agent': 'TinyCld/1.0',
-        }
-        // A mark with no stored secret stopped the action before this, so an empty one is an action with no secret
-        if (params.secret) {
-            headers['X-TinyCld-Signature-256'] = await signatureOf(params.secret, body)
+            ...(await signedHeaders(step, body, params.secret)),
         }
         const init = { method: 'POST', headers, body, redirect: 'manual', signal } as const
-        await sendOnce(step, BUDGET, signal, () => post(url, init, step))
+        await sendOnce(step, POSTS, signal, () => post(url, init, step))
     },
 }

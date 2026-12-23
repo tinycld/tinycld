@@ -8,6 +8,8 @@ export type RadioOption = {
     value: string
     /** One line under the label saying what choosing it means. */
     description?: string
+    /** The person cannot choose this one now. Let the description say why. */
+    isDisabled?: boolean
 }
 
 export type RadioInputProps<T extends FieldValues = Record<string, unknown>> = {
@@ -89,6 +91,7 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
     const choose = (choice: string) => field.onChange(choice === clearValue ? undefined : choice)
     const rows = options.map(option => {
         const isSelected = value === option.value
+        const isDisabled = disabled || option.isDisabled === true
         const onPress = () => choose(option.value)
         if (isSegmented) {
             const state = isSelected ? 'selected' : 'idle'
@@ -97,8 +100,8 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
                 <Pressable
                     key={option.value}
                     testID={`${name}-${option.value}`}
-                    {...choiceA11y('radio', isSelected, disabled)}
-                    disabled={disabled}
+                    {...choiceA11y('radio', isSelected, isDisabled)}
+                    disabled={isDisabled}
                     accessibilityLabel={option.label}
                     onPress={onPress}
                     className={SEGMENT_CLASS[state]}
@@ -113,11 +116,11 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
             <Pressable
                 key={option.value}
                 testID={`${name}-${option.value}`}
-                {...choiceA11y('radio', isSelected, disabled)}
-                disabled={disabled}
+                {...choiceA11y('radio', isSelected, isDisabled)}
+                disabled={isDisabled}
                 accessibilityLabel={option.label}
                 onPress={onPress}
-                className="flex-row items-start gap-3 py-1.5"
+                className={`flex-row items-start gap-3 py-1.5 ${option.isDisabled ? 'opacity-60' : ''}`}
             >
                 <View className="pt-0.5">
                     <RadioDot isSelected={isSelected} />

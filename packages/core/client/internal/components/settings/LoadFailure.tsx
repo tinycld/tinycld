@@ -1,3 +1,4 @@
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Text, View } from 'react-native'
 
@@ -12,6 +13,7 @@ interface LoadFailureProps {
 
 /** Tells why the choices of a setting are disabled, or why a page is empty: the app could not read a value. */
 export function LoadFailure({ testID, what = 'setting', isVisible, onRetry }: LoadFailureProps) {
+    const touchTarget = useTouchTarget()
     if (!isVisible) return null
     return (
         <View
@@ -21,7 +23,7 @@ export function LoadFailure({ testID, what = 'setting', isVisible, onRetry }: Lo
             <Text accessibilityRole="alert" className="flex-1 text-sm text-foreground">
                 {`This ${what} did not load.`}
             </Text>
-            <Button variant="outline" size="sm" onPress={onRetry}>
+            <Button variant="outline" size="sm" className={touchTarget} onPress={onRetry}>
                 <ButtonText>Try again</ButtonText>
             </Button>
         </View>
