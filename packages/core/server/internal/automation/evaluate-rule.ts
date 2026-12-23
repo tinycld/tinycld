@@ -69,6 +69,7 @@ export interface Evaluated {
 const NO_CONDITIONS = { match: 'all', groups: [] }
 const BAD_CONDITIONS = 'The conditions of this rule are not correct.'
 const TOO_LONG = 'The conditions of this rule take too long.'
+const NO_TIME_LEFT = 'Your other rules used the time for this event.'
 const BAD_ACTIONS = 'The actions of this rule are not correct.'
 export const BAD_VALUES = 'The values of this event are not available.'
 
@@ -207,19 +208,19 @@ export async function evaluate(
     const conditions = conditionsAstSchema.safeParse(rule.conditions ?? NO_CONDITIONS)
     if (!conditions.success) return ended({ error: BAD_CONDITIONS, summary })
     const values = record && new Map(fields.map(field => [field.key, field]))
-    const isMatch = (isSharedLate = () => false) =>
-        conditionTime(RULE_TIME)(isLate =>
-            evaluateConditions(
-                conditions.data,
-                values,
-                Date.now(),
-                () => isLate() || isSharedLate()
-            )
+    let isStarted = false
+    const isMatch = () => {
+        isStarted = true
+        return conditionTime(RULE_TIME)(isLate =>
+            evaluateConditions(conditions.data, values, Date.now(), isLate)
         )
+    }
     try {
         if (!(sharedTime ? sharedTime(isMatch) : isMatch())) return ended({ summary })
     } catch (error) {
         if (!(error instanceof TooSlowError)) throw error
+        // No failure of this rule: else the slow rules of a person turn off the other ones too
+        if (!isStarted) return ended({ error: NO_TIME_LEFT, summary })
         return ended({ error: TOO_LONG, summary, isTooSlow: true })
     }
 

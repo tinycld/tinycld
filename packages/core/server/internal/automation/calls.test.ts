@@ -566,9 +566,16 @@ describe('conditions that take too long', () => {
         expect(await runsOf(keeper, ofKeeper)).toMatchObject([works])
         const all = (await rows(member, 'core/rule_runs')) as Run[]
         const rules = await rows(member, 'core/rules')
-        for (const id of [...slow, ownNormal]) {
+        // Each of the first two used its own 500 ms, and then the time of the person was used
+        for (const id of slow.slice(0, 2)) {
             expect(all.filter(({ rule }) => rule === id)).toMatchObject([TOO_LONG])
             expect(rules.find(rule => rule.id === id)).toMatchObject({ failed_runs: 1 })
+        }
+        // These did not run, so they did not fail
+        const noTime = { ...TOO_LONG, error: 'Your other rules used the time for this event.' }
+        for (const id of [...slow.slice(2), ownNormal]) {
+            expect(all.filter(({ rule }) => rule === id)).toMatchObject([noTime])
+            expect(rules.find(rule => rule.id === id)).toMatchObject({ failed_runs: 0 })
         }
     })
 

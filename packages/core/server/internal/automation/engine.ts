@@ -33,7 +33,9 @@ const server = { jobs, kv, log }
 provideEngine((triggers, context) => onChanges(triggers, context, server))
 provideDryRun(dryRun)
 
-jobs.define<DispatchPayload>(DISPATCH_JOB, ({ payload, db }) => dispatch(payload, db, server))
+jobs.define<DispatchPayload>(DISPATCH_JOB, ({ payload, job, db }) =>
+    dispatch(payload, job.attempt, db, server)
+)
 jobs.define<StartPayload>(
     START_JOB,
     ({ payload, job, db }) => startRequested(payload, job.attempt, db, { ...server, checkOffRule }),

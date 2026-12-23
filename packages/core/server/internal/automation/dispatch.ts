@@ -42,6 +42,24 @@ const inOrder = (a: Rule, b: Rule) =>
     (a.position ?? 0) - (b.position ?? 0) ||
     (a.id < b.id ? -1 : 1)
 
+const runsKey = (index: number) => `runs-of-change-${index}`
+
+/** Whether an attempt before this one wrote the runs of the change. */
+async function hasRuns(index: number, db: Db) {
+    let isFree = false
+    // With a stored answer, the function does not run. Its error undoes the transaction, so the key stays free.
+    const look = () => {
+        isFree = true
+        throw new Error('the change has no runs yet')
+    }
+    try {
+        await db.transaction(look, { key: runsKey(index) })
+    } catch (error) {
+        if (!isFree) throw error
+    }
+    return !isFree
+}
+
 async function dispatchChange(
     { id, collection, operation, snapshot, changed }: EventChange,
     index: number,
@@ -108,7 +126,7 @@ async function dispatchChange(
         if (runIds.length > 0) await server.jobs.enqueue(STEP_JOB, step)
         isWritten = true
     }
-    await db.transaction(write, { key: `runs-of-change-${index}` })
+    await db.transaction(write, { key: runsKey(index) })
     if (!isWritten) return
     for (const { rule, run } of runs) {
         if (run.plan !== null) continue
@@ -158,7 +176,12 @@ function handOver(
 }
 
 /** The job that starts the rules of a trigger for some changes. It is safe to run again. */
-export async function dispatch(payload: DispatchPayload, db: Db, server: EngineServer) {
+export async function dispatch(
+    payload: DispatchPayload,
+    attempt: number,
+    db: Db,
+    server: EngineServer
+) {
     const end = Date.now() + JOB_TIME
     const { triggerRef, depth, sourceRule } = payload
     const trigger = findTrigger(triggerRef)
@@ -181,6 +204,8 @@ export async function dispatch(payload: DispatchPayload, db: Db, server: EngineS
         const isLate = Date.now() >= end
         if (index > 0 && (await handOver(payload, changes, index, isLate, db, server))) break
         try {
+            // Else a slow change takes the time of the others again in each attempt, and they never get their runs
+            if (attempt > 1 && (await hasRuns(index, db))) continue
             await dispatchChange(change, index, trigger, rules, depth, db, server)
         } catch (error) {
             // The other changes have their runs now. The job then runs again for this one.

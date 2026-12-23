@@ -13,7 +13,8 @@ import { TooSlowError } from '@tinycld/core/shared/internal/lib/automation/evalu
 export const RULE_TIME = 500
 /**
  * For the conditions of all the personal rules of one person on one event. The job of the event has a limit too, and
- * the rules of one person must not use the time of all the others.
+ * the rules of one person must not use the time of all the others. No rule starts after it, but the last one that
+ * started has its full `RULE_TIME`: only then its failure is its own.
  */
 export const OWNER_TIME = 1_000
 /** For the conditions of one dry run, on all its records. */
