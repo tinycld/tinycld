@@ -1,0 +1,151 @@
+import type { conditionsAstSchema } from '@tinycld/core/shared/internal/lib/automation/schemas'
+import type { z } from '@tinycld/core/shared/internal/lib/zod-config'
+import type { FieldType } from '@tinycld/core/shared/lib/automation/types'
+
+export type ConditionsAst = z.infer<typeof conditionsAstSchema>
+type Condition = ConditionsAst['groups'][number]['conditions'][number]
+
+/**
+ * The fields that a rule can read, with the values of one record. A date is in
+ * milliseconds since 1970 UTC, and an empty field is null.
+ */
+export type ExposedFields = ReadonlyMap<string, { type: FieldType; value: unknown }>
+
+const DAY_MS = 86_400_000
+
+/**
+ * Whether the record matches. `fields` is null when the run has no record
+ * (a schedule, "Run now"): then only a rule with no groups matches.
+ */
+export function evaluateConditions(
+    ast: ConditionsAst,
+    fields: ExposedFields | null,
+    now: number
+): boolean {
+    if (ast.groups.length === 0) return true
+    if (!fields) return false
+    return combine(
+        ast.match,
+        ast.groups,
+        group =>
+            group.conditions.length === 0 ||
+            combine(group.match, group.conditions, condition => holds(condition, fields, now))
+    )
+}
+
+function combine<T>(match: 'all' | 'any', items: T[], test: (item: T) => boolean): boolean {
+    return match === 'any' ? items.some(test) : items.every(test)
+}
+
+function holds(condition: Condition, fields: ExposedFields, now: number): boolean {
+    const field = fields.get(condition.field)
+    // Also for is_empty and the negative operators: a match or no match on a
+    // field that the rule cannot read would tell its value
+    if (!field) return false
+    const have = field.value ?? null
+    const { op, value: want } = condition
+    if (op === 'is_true') return have === true
+    if (op === 'is_false') return have === false || have === null
+    if (op === 'is_empty') return valuesOf(have).length === 0
+    // A stored condition that has lost its value must not match each record
+    if (want === undefined) return false
+    switch (op) {
+        case 'contains':
+            return fold(have).includes(fold(want))
+        case 'not_contains':
+            return !fold(have).includes(fold(want))
+        case 'equals':
+            return fold(have) === fold(want)
+        case 'starts_with':
+            return fold(have).startsWith(fold(want))
+        case 'is':
+            return valuesOf(have).includes(textOf(want))
+        case 'is_not':
+            return !valuesOf(have).includes(textOf(want))
+        case 'eq':
+        case 'neq':
+        case 'gt':
+        case 'lt':
+            return compareNumber(op, have, numberOf(want))
+        case 'before':
+        case 'after': {
+            const at = dateOf(want)
+            if (typeof have !== 'number' || at === null) return false
+            return op === 'before' ? have < at : have > at
+        }
+        case 'within_last_days': {
+            const days = numberOf(want)
+            if (typeof have !== 'number' || days === null) return false
+            // A time in the future is not in the last days
+            return have <= now && have > now - days * DAY_MS
+        }
+        default:
+            // A rule can be newer than this code
+            return false
+    }
+}
+
+function textOf(value: unknown): string {
+    if (value === null) return ''
+    return Array.isArray(value) ? value.join(',') : String(value)
+}
+
+function fold(value: unknown): string {
+    return textOf(value).toLowerCase()
+}
+
+function valuesOf(value: unknown): string[] {
+    const list = Array.isArray(value) ? value : [value]
+    return list.map(textOf).filter(text => text !== '')
+}
+
+// `Number` alone also reads '', ' 5' and '0x5', which no person means as a number
+const DECIMAL = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/
+
+function numberOf(value: unknown): number | null {
+    const isNumber = typeof value === 'number' || (typeof value === 'string' && DECIMAL.test(value))
+    const number = isNumber ? Number(value) : Number.NaN
+    return Number.isFinite(number) ? number : null
+}
+
+function compareNumber(
+    op: 'eq' | 'neq' | 'gt' | 'lt',
+    have: unknown,
+    want: number | null
+): boolean {
+    if (want === null) return false
+    // An empty field is not zero: it is only different from each number
+    if (have === null) return op === 'neq'
+    if (typeof have !== 'number') return false
+    if (op === 'eq') return have === want
+    if (op === 'neq') return have !== want
+    return op === 'gt' ? have > want : have < want
+}
+
+// A date of the rule builder (2026-08-11, the start of that day in UTC), or a
+// time with its zone, which a rule made by a program can have
+const DATE =
+    /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d):(\d\d)(?:\.(\d+))?(?:Z|([+-])(\d\d):(\d\d)))?$/
+
+function dateOf(value: unknown): number | null {
+    const found = typeof value === 'string' ? DATE.exec(value) : null
+    if (!found) return null
+    const [, year, month, day, hour = '0', minute = '0', second = '0'] = found
+    const [fraction = '', sign, zoneHours = '0', zoneMinutes = '0'] = found.slice(7)
+    const parts = [year, month, day, hour, minute, second].map(Number)
+    const [y = 0, m = 0, d = 0, h = 0, min = 0, s = 0] = parts
+    const time = new Date(Date.UTC(y, m - 1, d, h, min, s))
+    const read = [
+        time.getUTCFullYear(),
+        time.getUTCMonth() + 1,
+        time.getUTCDate(),
+        time.getUTCHours(),
+        time.getUTCMinutes(),
+        time.getUTCSeconds(),
+    ]
+    // `Date.UTC` moves the 30th of February to March
+    if (read.some((part, index) => part !== parts[index])) return null
+    const zone = (Number(zoneHours) * 60 + Number(zoneMinutes)) * 60_000
+    const millis = Number(fraction.slice(0, 3).padEnd(3, '0'))
+    return time.getTime() + millis + (sign === '-' ? zone : -zone)
+}
