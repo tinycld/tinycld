@@ -1,5 +1,6 @@
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { useForm } from '@tinycld/core/client/ui/form'
 import { type DesignOptions, FormRenderer, useHostUi } from '@tinycld/core/client/ui/forms'
 import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
 import {
@@ -20,7 +21,7 @@ import type {
 import type { EvalContext, FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import { GripVertical } from 'lucide-react-native'
 import { useMemo, useRef, useState } from 'react'
-import { type Control, type FieldErrors, useForm, useWatch } from 'react-hook-form'
+import { type Control, type FieldErrors, useWatch } from 'react-hook-form'
 import { Platform, View } from 'react-native'
 import { ZodError } from 'zod'
 import { firstMessage } from './editor-errors'

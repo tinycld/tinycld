@@ -1,5 +1,6 @@
 // The groups of the settings. The parts of a share dialog have no screen in core: `use-group-grants.test.ts` has their data.
 import type { Locator, Page } from '@playwright/test'
+import { changeAnswers } from './changed-answers'
 import { disableUser } from './harness/accounts'
 import { expect, test } from './harness/test'
 import { holdWrites } from './held-writes'
@@ -211,6 +212,71 @@ test('a save on its way keeps its dialog open, and a refusal shows there', async
     await field(page, 'Name').press('Escape')
     await expect(form).toHaveCount(0)
     await expect(row(page, 'Refused')).toHaveCount(0)
+})
+
+// The open dialog keeps the links of the page out of reach, so a user leaves with the Back button
+test('a save that is refused after the user left the screen gives a message there', async ({
+    page,
+}) => {
+    const writes = await holdWrites(page)
+    await login(page)
+    await openGroups(page)
+    writes.start()
+    await button(page, 'New group').click()
+    await field(page, 'Name').fill('Lost')
+    await button(page, 'Save').click()
+    await expect(button(page, 'Cancel')).toBeDisabled()
+    await page.goBack()
+    await expect(page.getByTestId('settings-index')).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await writes.refuse('conflict', 'name')
+    const toast = page.getByTestId('toast-card')
+    await expect(toast).toContainText('Something went wrong in the form you left')
+    await expect(toast).toContainText('Name: Another group has this name')
+})
+
+const isOfMembers = (request: Record<string, unknown>) => request.collection === 'group_members'
+
+test('a group with too many members tells it, and offers no search', async ({ page }) => {
+    await login(page)
+    await openGroups(page)
+    await makeGroup(page, 'Everybody')
+    await addPerson(page, TEST_COLLABORATOR_EMAIL)
+
+    const withMany = (groups: unknown) =>
+        (groups as { key: string[] }[]).map(({ key }) => ({ key, values: { members: 10_001 } }))
+    await changeAnswers(page, {
+        refuse: request =>
+            isOfMembers(request) && request.t !== 'agg' ? 'too_many_rows' : undefined,
+        change: answer => {
+            if (answer.t === 'aggSnapshot') return { ...answer, groups: withMany(answer.groups) }
+            if (answer.t === 'aggChange') return { ...answer, upserts: withMany(answer.upserts) }
+            return answer
+        },
+    })
+    // The socket of the page is open, and only a new one goes through the change
+    await page.reload()
+    await expect(row(page, 'Everybody')).toContainText('10001 members')
+    await row(page, 'Everybody').click()
+    await expect(dialog(page, 'Everybody')).toContainText(
+        'This group has more than 10,000 members. That is too many to show or change them here.'
+    )
+    await expect(search(page)).toHaveCount(0)
+    await deleteOpenGroup(page, 'Everybody')
+})
+
+test('the list tells why the groups have no number of members', async ({ page }) => {
+    await changeAnswers(page, {
+        refuse: request =>
+            isOfMembers(request) && request.t === 'agg' ? 'too_many_groups' : undefined,
+    })
+    await login(page)
+    await openGroups(page)
+    await makeGroup(page, 'Uncounted')
+    await expect(page.getByTestId('group-counts-failure')).toHaveText(
+        'The numbers of members did not load. This occurs when more than 1,000 groups have members.'
+    )
+    await deleteOpenGroup(page, 'Uncounted')
 })
 
 test('a refused change of a member or a delete gives the row back, with a message', async ({

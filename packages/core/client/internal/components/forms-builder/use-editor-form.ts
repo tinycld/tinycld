@@ -6,6 +6,7 @@ import {
 import type { FormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import type { FormRow } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { log } from '@tinycld/core/client/lib/logger'
+import { useForm } from '@tinycld/core/client/ui/form'
 import {
     coerceLiteral,
     type DraftDefinition,
@@ -28,7 +29,6 @@ import {
     type Resolver,
     type UseFormReturn,
     useFieldArray,
-    useForm,
 } from 'react-hook-form'
 import { errorLeaves } from './editor-errors'
 

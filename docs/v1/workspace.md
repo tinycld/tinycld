@@ -340,7 +340,7 @@ The lists in `packages/core/exports/` have the texts of the public modules of co
 
 `scripts/import-texts-testing.txt` has the texts of the area `testing` (`e2e-helpers`, `playwright-config` and `vitest-config`) and `server/lib/load-env`, which a script of `contacts` uses. Only Node loads these files. `pnpm run check` loads each one in its tool, with `prove-imports.mjs --testing`.
 
-**The proof checks that each path loads. It does not check the names that a feature imports from it.** On 2026-12-22, a script outside the repo compared the names in the feature repos with the files here. These were missing: `serverFetch` and `setResolvedAddress` (replaced, see `CONVERSION.md`), `useSafeAreaInsets` of `lib/use-safe-area` (use `useDeviceInsets` of the same file), `urlFromState` of `lib/use-url` (it is in `lib/url-from-state`), `ORG_INFO_QUERY_KEY` of `lib/use-org-info` (`books` uses it; lane 1g adds it), and helpers of e2e specs: `publishForm` and `visitAnonymously` (lane 1b), `downloadReport`, `cellOf` and `hubRow` (lane 1c), and others of the reports and the forms. The type check of a feature in `packages/` finds each one.
+**The proof checks that each path loads. It does not check the names that a feature imports from it.** On 2026-12-22, a script outside the repo compared the names in the feature repos with the files here. These were missing: `serverFetch` and `setResolvedAddress` (replaced, see `CONVERSION.md`), `useSafeAreaInsets` of `lib/use-safe-area` (use `useDeviceInsets` of the same file), `urlFromState` of `lib/use-url` (it is in `lib/url-from-state`), `ORG_INFO_QUERY_KEY` of `lib/use-org-info` (gone: a unit test of `books` uses it, and must answer the request for `/api/core/public-config` in its place), and helpers of e2e specs: `publishForm` and `visitAnonymously` (lane 1b), `downloadReport`, `cellOf` and `hubRow` (lane 1c), and others of the reports and the forms. The type check of a feature in `packages/` finds each one.
 
 A lane that moves an area adds the texts of that area: see "Add a file" in `core-layout.md`. To prove that each old text of the features has a new one, or a reason with a lane, set `REPOS` to the directory that holds the clones of the feature repos:
 
@@ -353,6 +353,14 @@ node scripts/rewrite-core-imports.mjs "$SCRATCH"
 ```
 
 The output has one line for each text with no new one: its lane and its note from `scripts/import-texts-missing/`, or "no file of core has this text", which is an error in the lists. On 2026-12-22, the 281 old texts gave 115 new ones and 166 reasons. A feature that is ported has its code on `v1`: use `origin/v1` for it.
+
+## The page of the native editor
+
+On iOS and Android, the rich text editor is a page in a web view. The page is one HTML text with its script inside: `packages/core/client/internal/lib/editor/rich/webview/page.generated.ts`. Git keeps this file, because the bundler of the app cannot make it.
+
+- After a change of the code of the page, or of code that it imports, run `node scripts/build-editor-page.mjs` and commit the file. Do the same after a new version of a library in it, such as Tiptap or Yjs.
+- `scripts/build-editor-page.test.mjs` builds the page in memory, and fails when the file is old. `pnpm run check` runs this test.
+- A feature with a page of its own calls `buildEditorPage({ entryHtml, entryScript, outFile })` of `scripts/build-editor-page.mjs` from a script, and shows the page with `useWebViewEditor`. Give the file a name that ends with `.generated.ts`: then Biome does not read it.
 
 ## Evidence
 

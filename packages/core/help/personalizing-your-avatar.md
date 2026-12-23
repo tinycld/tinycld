@@ -1,0 +1,50 @@
+---
+title: Personalizing your avatar
+summary: Upload a photo, choose an emoji, or change the color of the circle that stands for you
+tags: [avatar, profile, photo, picture, emoji, color]
+order: 20
+---
+
+Your avatar is the circle that stands for you in the app, for example in a list of people. At first it shows your initials on a color.
+
+To change it, open **Settings**, then **Profile**.
+
+## To upload a photo
+
+1. Select **Upload photo** and choose a picture.
+2. Zoom in, then drag the picture to move it in the frame. On a phone or a tablet you can also pinch.
+3. Select **Save**, or press ⌘Enter.
+
+With the keyboard, press Tab to go to the frame or to the zoom. The arrow keys then move the picture or change the zoom.
+
+A large photo needs some seconds before the frame opens. You see **Reading your photo…** during that time.
+
+You see **Uploading your photo…** until the photo is saved. You can leave the screen before that.
+
+The app cannot read each type of picture. When you see **We could not read this picture**, save the picture as a JPEG or PNG file and upload that file.
+
+## To change the part of the photo that shows
+
+Select **Reposition**. You do not upload the photo again. The frame opens as you left it.
+
+If you change the photo on another page at the same time, the app tells you and does not save the new frame.
+
+The frame shows the center square of the photo at first, and you can zoom in on a part of it. To show the top of a tall photo or the side of a wide one, cut the photo first, then upload it.
+
+## To use an emoji
+
+Select **Choose emoji** and choose one. It shows on your color.
+
+A photo covers the emoji. If you have a photo, select **Remove** first.
+
+## To change the color
+
+Select a color. It is behind your initials or your emoji. A photo covers it.
+
+## To go back to your initials
+
+Select **Remove**. It takes away the photo and the emoji. The color stays.
+
+## Who sees it
+
+Each member sees your avatar. A guest sees the initials of other people, and no photo or emoji.

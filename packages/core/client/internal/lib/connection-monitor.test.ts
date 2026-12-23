@@ -1,8 +1,8 @@
 import {
     MONITOR_TICK_MS,
-    PROBE_INTERVAL_MS,
     startConnectionMonitor,
 } from '@tinycld/core/client/internal/lib/connection-monitor'
+import { FIRST_PAUSE_MS } from '@tinycld/core/client/internal/lib/growing-pause'
 import { useConnectionStateStore } from '@tinycld/core/client/internal/lib/stores/connection-state-store'
 import {
     resetServerReachable,
@@ -69,7 +69,7 @@ it.each([
     const { become, probe } = monitor()
     probe.mockRejectedValue(new Error('no answer'))
     become(lost)
-    await vi.advanceTimersByTimeAsync(PROBE_INTERVAL_MS + 2 * MONITOR_TICK_MS)
+    await vi.advanceTimersByTimeAsync(FIRST_PAUSE_MS + 2 * MONITOR_TICK_MS)
     expect(isReachable()).toBe(false)
     await vi.advanceTimersByTimeAsync(MONITOR_TICK_MS)
     expect(shown()).toBe('unreachable')
@@ -79,7 +79,7 @@ it('does not call the server down for one check that fails', async () => {
     const { become, probe } = monitor()
     probe.mockRejectedValueOnce(new Error('no answer'))
     become('connecting')
-    await vi.advanceTimersByTimeAsync(3 * PROBE_INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(3 * FIRST_PAUSE_MS)
     expect(isReachable()).toBe(true)
     expect(shown()).toBe('reconnecting')
 })
@@ -142,7 +142,7 @@ it.each([
     await vi.advanceTimersByTimeAsync(MONITOR_TICK_MS)
     useConnectivityStore.getState().setOnline(true)
     become(status)
-    await vi.advanceTimersByTimeAsync(PROBE_INTERVAL_MS + MONITOR_TICK_MS)
+    await vi.advanceTimersByTimeAsync(FIRST_PAUSE_MS + MONITOR_TICK_MS)
     expect(isReachable()).toBe(true)
 })
 
@@ -153,6 +153,19 @@ it('shows the end of an offline time at once', async () => {
     expect(shown()).toBe('offline')
     useConnectivityStore.getState().setOnline(true)
     expect(shown()).toBe('hidden')
+})
+
+it('tells that the server refused the version of the app, until it stops', async () => {
+    const isStale = () => useConnectionStateStore.getState().isStale
+    const { become, stop } = monitor()
+    await vi.advanceTimersByTimeAsync(MONITOR_TICK_MS)
+    expect(isStale()).toBe(false)
+    become('stale')
+    await vi.advanceTimersByTimeAsync(MONITOR_TICK_MS)
+    expect(isStale()).toBe(true)
+    expect(shown()).toBe('hidden')
+    stop()
+    expect(isStale()).toBe(false)
 })
 
 it('hides the notice when it stops, and a late answer changes nothing', async () => {

@@ -1,9 +1,9 @@
-import type { Address, Tx } from 'ferrobase:server'
+import type { Address, RpcContext, Tx } from 'ferrobase:server'
 import {
     entryProblems,
-    lacksFieldsFunction,
-    NO_FIELDS_FUNCTION,
     type OfCore,
+    ownValue,
+    partsProblems,
 } from '@tinycld/core/server/internal/automation/checks'
 import type { ChangeContext } from '@tinycld/core/server/internal/automation/on-changes'
 import type {
@@ -11,6 +11,11 @@ import type {
     CoreTriggerParts,
     Row,
 } from '@tinycld/core/server/internal/automation/parts'
+import type { CoreSend } from '@tinycld/core/server/internal/automation/run-action'
+import type {
+    DryRunRequest,
+    DryRunResponse,
+} from '@tinycld/core/shared/internal/lib/automation/api'
 import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core-defs'
 import { parseRefSafe, qualifyRef } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import type {
@@ -26,6 +31,8 @@ export interface Entry {
     triggerParts: Map<string, CoreTriggerParts>
     /** The triggers that no rule can use before `provideTriggerParts` gives their parts. */
     waiting: ReadonlySet<string>
+    /** By action id: the actions of core that send a message out of the server. A package has none. */
+    sends: Readonly<Record<string, CoreSend>>
 }
 
 // Each start of the server code makes the same list, so it is no state that one call leaves for the next
@@ -39,7 +46,7 @@ function checkLoading(what: string) {
 
 // The sign-in system makes a user with no `before` and no `beforeCommit` hook. An event can be lost when the server
 // stops between the commit and the `after` hook, so each other collection has the sure one.
-const COLLECTION_OF_SIGN_IN = 'users'
+export const COLLECTION_OF_SIGN_IN = 'users'
 
 /** A trigger of a changed record, with the entry that defines it. */
 export interface BoundTrigger {
@@ -58,6 +65,33 @@ export function provideEngine(start: StartRules): void {
     startRules = start
 }
 
+/** `pkg` is the package whose function the client called: `db` has the access of this package and the rules of the user. */
+export type TestConditions = (
+    pkg: string,
+    request: DryRunRequest,
+    context: Pick<RpcContext, 'user' | 'db'>
+) => Promise<DryRunResponse>
+
+let testConditions: TestConditions | undefined
+
+/** As `provideEngine`, for the function that tests the conditions of a rule. */
+export function provideDryRun(test: TestConditions): void {
+    checkLoading('the dry run')
+    testConditions = test
+}
+
+/** Core cannot read the collection of another package as the caller, so each package has the function. */
+function defineDryRun(pkg: string, { rpc }: AutomationParts['server']) {
+    rpc.define(
+        `${pkg}.automationDryRun`,
+        async (request: DryRunRequest, context) => {
+            if (testConditions === undefined) throw new Error('automation: core gave no dry run')
+            return testConditions(pkg, request, context)
+        },
+        { scope: 'read' }
+    )
+}
+
 const recordTriggers = ({ triggers = [] }: AutomationDefinitions) =>
     triggers.filter((trigger): trigger is RecordTriggerDef => !('synthetic' in trigger))
 
@@ -72,8 +106,8 @@ async function onChange(collection: string, context: ChangeContext) {
     await startRules(triggers, context)
 }
 
-// One hook for a collection, also when two packages have a trigger on it: the hook takes the mark of a write of a rule,
-// so a second hook would see a write of a person
+// One hook for a collection, also when two packages have a trigger on it: the hook starts the rules of all of them, so a
+// second hook would start each rule two times
 const bound = new Set<string>()
 
 function bindHooks({ hooks }: AutomationParts['server'], definitions: AutomationDefinitions) {
@@ -88,7 +122,7 @@ function bindHooks({ hooks }: AutomationParts['server'], definitions: Automation
             continue
         }
         // The types have one signature for each operation, and only an update has `old`
-        hooks.after(COLLECTION_OF_SIGN_IN, on as 'update', ({ record, old, user, db }) =>
+        hooks.after(COLLECTION_OF_SIGN_IN, on as 'update', ({ record, old, user, seq, db }) =>
             onChange(collection, {
                 changes: [
                     {
@@ -100,6 +134,7 @@ function bindHooks({ hooks }: AutomationParts['server'], definitions: Automation
                 ],
                 user,
                 db,
+                commit: { seq, db },
             })
         )
     }
@@ -117,12 +152,14 @@ export function addEntries(
     const problems = entryProblems(pkg, definitions, parts, ofCore)
     if (problems.length > 0) throw new Error(problems.join('\n'))
     bindHooks(parts.server, definitions)
+    if (recordTriggers(definitions).length > 0) defineDryRun(pkg, parts.server)
     entries.set(pkg, {
         pkg,
         definitions,
         parts,
         triggerParts: new Map(Object.entries(parts.triggers ?? {})),
         waiting: new Set(ofCore?.waiting),
+        sends: ofCore?.sends ?? {},
     })
 }
 
@@ -136,7 +173,8 @@ export function provideTriggerParts(ref: string, parts: CoreTriggerParts): void 
         throw new Error(`core has no trigger '${ref}'`)
     }
     if (core.triggerParts.has(id)) throw new Error(`the trigger '${ref}' has its parts`)
-    if (lacksFieldsFunction(trigger, parts)) throw new Error(`'${ref}': ${NO_FIELDS_FUNCTION}`)
+    const problems = partsProblems(core.parts.schema, trigger, parts)
+    if (problems.length > 0) throw new Error(`'${ref}': ${problems.join('\n')}`)
     core.triggerParts.set(id, parts)
 }
 
@@ -175,6 +213,16 @@ export function findAction(ref: string) {
     const action = entry?.definitions.actions?.find(found => found.id === id)
     return entry && action ? { entry, action } : undefined
 }
+
+/** The function of an action of core that sends a message out of the server. None for each other action. */
+export function sendOf(ref: string): CoreSend | undefined {
+    const found = findAction(ref)
+    return found && ownValue(found.entry.sends, found.action.id)
+}
+
+/** Whether this server has the function of a native action. */
+export const canRun = ({ parts, sends }: Entry, actionId: string) =>
+    (ownValue(sends, actionId) ?? ownValue(parts.actions, actionId))?.run !== undefined
 
 /** The key of the param of the action that is a secret. An action has one at most. */
 export function secretParamOf(ref: string): string | undefined {

@@ -1,7 +1,7 @@
 import { useFileUrl } from '@tinycld/core/client/lib/use-file-url'
 import { type CropRect, parseCrop } from '@tinycld/core/shared/lib/avatar'
 
-/** The one size that `users.avatar` has. It is enough for each circle, on a dense screen too. */
+/** The one size that `users.avatar` and the logo of the organization have. It is enough for each circle, on a dense screen too. */
 const THUMB = '256x256'
 
 export interface AvatarFile {
@@ -38,9 +38,11 @@ export function useAvatarUrl(user: AvatarFile | null | undefined): ResolvedAvata
     }
 }
 
-/** The signature of a file is also good for its thumbnails, whose address is below that of the file. */
-function thumbOf(signedUrl: string): string {
+/**
+ * The address of the small picture of a stored file, from the address of the file. The signature of a file is also good
+ * for its thumbnails. A public file has none.
+ */
+export function thumbOf(url: string): string {
     // Not `URL`: the one of React Native cannot change a path
-    const [address, signature] = signedUrl.split('?')
-    return `${address}/thumb/${THUMB}?${signature}`
+    return url.replace(/(?=\?|$)/, `/thumb/${THUMB}`)
 }

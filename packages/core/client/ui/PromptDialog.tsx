@@ -7,6 +7,8 @@ import { Text, View } from 'react-native'
 export type PromptDialogProps = {
     isOpen: boolean
     onClose: () => void
+    /** See `Dialog`. */
+    closesOnNavigate?: boolean
     onSubmit: (value: string) => void
     title: string
     description?: string
@@ -39,18 +41,27 @@ function promptSchema(required: boolean, maxLength: number | undefined) {
 export function PromptDialog({
     isOpen,
     onClose,
+    closesOnNavigate,
     title,
     description,
     ...formProps
 }: PromptDialogProps) {
     return (
-        <Dialog isOpen={isOpen} onClose={onClose} title={title} description={description}>
+        <Dialog
+            isOpen={isOpen}
+            onClose={onClose}
+            closesOnNavigate={closesOnNavigate}
+            title={title}
+            description={description}
+        >
             <PromptForm isVisible={isOpen} onClose={onClose} title={title} {...formProps} />
         </Dialog>
     )
 }
 
-type PromptFormProps = Omit<PromptDialogProps, 'isOpen' | 'description'> & { isVisible: boolean }
+type PromptFormProps = Omit<PromptDialogProps, 'isOpen' | 'closesOnNavigate' | 'description'> & {
+    isVisible: boolean
+}
 
 // Mounted only while the dialog is open, so each open starts from defaultValue
 // rather than whatever was typed before the last cancel.

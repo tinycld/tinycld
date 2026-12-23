@@ -92,7 +92,7 @@ describe('decodeUiMessage', () => {
 
     it('ignores other namespaces', () => {
         expect(
-            decodeUiMessage({ namespace: 'markdown', type: 'show-popover', payload: null })
+            decodeUiMessage({ namespace: 'document', type: 'show-popover', payload: null })
         ).toBeNull()
     })
 })

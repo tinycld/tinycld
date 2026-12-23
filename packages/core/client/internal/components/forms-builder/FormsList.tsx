@@ -44,7 +44,7 @@ function Row({ form, deleteBlockedBy, onOpen, onAction }: RowProps) {
             className="flex-row items-center py-2 border-b border-border"
             testID={`forms-row-${form.id}`}
         >
-            <SortableDragHandle testID={`forms-drag-${form.id}`} label={form.name} />
+            <SortableDragHandle testID={`forms-drag-${form.id}`} />
             <Pressable
                 onPress={onOpen}
                 className={`flex-1 flex-row items-center px-2 ${open}`}

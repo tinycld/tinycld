@@ -65,6 +65,34 @@ describe('conditionsAstSchema', () => {
         const bad = { match: 'all', groups: [{ match: 'any', conditions: [] }] }
         expect(conditionsAstSchema.safeParse(bad).success).toBe(false)
     })
+
+    const ast = (groups: number, conditions: number, length: number) => {
+        const condition = { field: 'x', op: 'contains', value: 'v'.repeat(length) }
+        const group = { match: 'any', conditions: Array(conditions).fill(condition) }
+        return { match: 'any', groups: Array(groups).fill(group) }
+    }
+
+    it('accepts the largest conditions', () => {
+        for (const largest of [ast(20, 5, 200), ast(1, 100, 200)]) {
+            expect(conditionsAstSchema.safeParse(largest).success).toBe(true)
+        }
+    })
+
+    it.each([
+        ['groups', ast(21, 1, 1), 'groups', 'Use 20 groups or fewer.'],
+        ['conditions in a group', ast(1, 101, 1), 'groups', 'Use 100 conditions or fewer.'],
+        ['conditions in all groups', ast(17, 6, 1), 'groups', 'Use 100 conditions or fewer.'],
+        [
+            'characters',
+            ast(1, 1, 201),
+            'groups.0.conditions.0.value',
+            'Use 200 characters or fewer.',
+        ],
+    ])('rejects too many %s', (_name, bad, path, message) => {
+        const [issue] = conditionsAstSchema.safeParse(bad).error?.issues ?? []
+        expect(issue).toMatchObject({ code: 'too_big', message })
+        expect(issue?.path.join('.')).toBe(path)
+    })
 })
 
 describe('ruleActionsSchema', () => {

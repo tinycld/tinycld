@@ -1,5 +1,6 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
 import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
+import { useForm } from '@tinycld/core/client/ui/form'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
 import { type EvalContext, evaluate, type FormValues } from '@tinycld/core/shared/lib/forms/logic'
@@ -20,7 +21,6 @@ import {
     type TableRow,
     tableColumnsOf,
 } from '@tinycld/core/shared/lib/forms/values'
-import { useForm } from 'react-hook-form'
 import type { ZodTypeAny } from 'zod'
 import { withoutComputedColumns } from './client-columns'
 import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'

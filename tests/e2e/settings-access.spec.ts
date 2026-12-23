@@ -1,4 +1,5 @@
-// The settings page of each role, at both sizes. The refusal of a screen is in `groups.spec.ts`.
+// The settings page of each role, at both sizes, and the refusal of a screen for an owner or an admin. No screen of core
+// is for the owner only yet, so the group System has no case with a link.
 import { expect, test } from './harness/test'
 import { login, loginAs, openSettings, openSettingsItem, PHONE } from './helpers'
 
@@ -22,10 +23,10 @@ for (const { layout, viewport } of SIZES) {
             // By role: the group About has a link with the same text
             const heading = (name: string) => index.getByRole('heading', { name, exact: true })
             await expect(heading('About')).toBeVisible()
-            if (role !== 'owner') {
-                await expect(heading('Organization')).toHaveCount(0)
-                await expect(heading('System')).toHaveCount(0)
-            }
+            // Until the role is known, the page has only the groups for each role
+            await expect(page.getByTestId('settings-role-loading')).toHaveCount(0)
+            await expect(heading('Organization')).toHaveCount(role === 'owner' ? 1 : 0)
+            if (role !== 'owner') await expect(heading('System')).toHaveCount(0)
 
             await page.getByTestId('settings-link-account-about').click()
             await expect(page.getByRole('heading', { name: 'About' })).toBeVisible()
@@ -42,4 +43,64 @@ for (const { layout, viewport } of SIZES) {
             await expect(page.getByTestId('about-version')).toBeVisible()
         })
     }
+}
+
+test('the settings page stops its wait for a role that does not load', async ({ page }) => {
+    const held = Promise.withResolvers<void>()
+    await page.routeWebSocket('**/ws', socket => {
+        const server = socket.connectToServer()
+        socket.onMessage(async message => {
+            const { t, id, collection } = JSON.parse(String(message))
+            if (t !== 'sub' || collection !== 'users') {
+                server.send(message)
+                return
+            }
+            await held.promise
+            // In place of the server: no rule of it refuses this read
+            socket.send(JSON.stringify({ t: 'error', id, code: 'forbidden', message: 'no' }))
+        })
+    })
+    await login(page)
+    await openSettings(page)
+    const loading = page.getByTestId('settings-role-loading')
+    await expect(loading).toHaveAttribute('aria-busy', 'true')
+    held.resolve()
+    await expect(loading).toHaveCount(0)
+    await expect(page.getByTestId('settings-link-account-about')).toBeVisible()
+    await expect(page.getByTestId('settings-link-org-branding')).toHaveCount(0)
+})
+
+test('a screen whose role does not load says so, and loads after another try', async ({ page }) => {
+    let isRefused = true
+    await page.routeWebSocket('**/ws', socket => {
+        const server = socket.connectToServer()
+        socket.onMessage(message => {
+            const { t, id, collection } = JSON.parse(String(message))
+            if (!isRefused || t !== 'sub' || collection !== 'users') {
+                server.send(message)
+                return
+            }
+            // In place of the server: no rule of it refuses this read
+            socket.send(JSON.stringify({ t: 'error', id, code: 'forbidden', message: 'no' }))
+        })
+    })
+    await login(page, { startAt: '/a/settings/organization' })
+    const failure = page.getByTestId('settings-role-failure')
+    await expect(failure.getByRole('alert')).toHaveText('This page did not load.')
+    await expect(page.getByTestId('org-name-input')).toHaveCount(0)
+
+    isRefused = false
+    await failure.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByTestId('org-name-input')).toHaveValue('Test Organization')
+    await expect(failure).toHaveCount(0)
+})
+
+for (const role of ['member', 'guest'] as const) {
+    test(`a ${role} does not open the branding at its address`, async ({ page, newMember }) => {
+        const { email, password } = await newMember(role)
+        await loginAs(page, email, password, { startAt: '/a/settings/organization' })
+        await expect(page.getByText('Only an owner or admin can change this.')).toBeVisible()
+        await expect(page.getByTestId('org-name-input')).toHaveCount(0)
+        await expect(page.getByTestId('brand-color-input')).toHaveCount(0)
+    })
 }

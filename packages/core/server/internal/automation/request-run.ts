@@ -1,18 +1,22 @@
 // A run of one rule that no event starts: by hand, by a schedule, or again for a record.
 
-import type { Db, Tx } from 'ferrobase:server'
+import type { Address, Db, Tx } from 'ferrobase:server'
 import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import {
+    countSlowRun,
     type Evaluated,
     ended,
     evaluate,
     evaluatedValues,
+    isEvent,
     ownersOf,
     recordOfRun,
+    type Subject,
     storedRow,
     tellRunEnded,
 } from '@tinycld/core/server/internal/automation/evaluate-rule'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
+import { ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import {
     RULE_OFF,
     type Rule,
@@ -21,8 +25,9 @@ import {
     type StepPayload,
 } from '@tinycld/core/server/internal/automation/runs'
 
-const NOT_FOR_RECORD = 'This rule does not run for this record.'
-const NO_RECORD = 'The record does not exist any more.'
+// One text for each cause: another one would tell the owner of a personal rule that a record of another person exists
+const NOT_FOR_RECORD = 'The record is gone, or this rule does not run for it.'
+const NEEDS_RECORD = 'This rule does not run by hand or on a schedule any more.'
 const NO_TRIGGER = 'The trigger of this rule is not available.'
 const NOT_STARTED = 'The run could not start.'
 
@@ -65,70 +70,103 @@ export async function requestRun(
     return id
 }
 
+/** `checkOffRule` refuses with `reject`. It is given, because it needs `ferrobase:server` and this file does not. */
+interface StartServer extends EngineServer {
+    checkOffRule(rule: Rule, db: Tx): Promise<void>
+}
+
+/** Why a rule that is off may not run, as a text for its owner. */
+async function refusalOf(rule: Rule, db: Db, { checkOffRule }: StartServer) {
+    try {
+        await checkOffRule(rule, db)
+        return null
+    } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'rejected') {
+            return error.message
+        }
+        throw error
+    }
+}
+
+interface Requested extends Evaluated {
+    /** The rule does not run for this request at all: then `onRun` hears nothing, as for an event of no rule. */
+    isRefused?: true
+}
+
+const refusedRun = (error: string): Requested => ({ ...ended({ error }), isRefused: true })
+
+/** Why the owner of a personal rule gets no run for the record, or null. */
+async function refusalOfOwner(
+    rule: Rule,
+    { entry }: Subject['trigger'],
+    { collection, id }: { collection: string; id: string },
+    db: Db
+): Promise<Requested | null> {
+    if (rule.scope !== 'personal') return null
+    const actor = await ruleActor(db, rule)
+    if ('refused' in actor) return ended({ error: actor.refused })
+    const seen = await entry.parts.server.db.as(actor).get(collection as Address, id)
+    return seen === null ? refusedRun(NOT_FOR_RECORD) : null
+}
+
 async function evaluateRequest(
     { collection, record_id }: Run,
     rule: Rule,
     { depth, evenIfOff }: StartPayload,
     db: Db,
-    server: EngineServer
-): Promise<Evaluated> {
-    if (!rule.enabled && !evenIfOff) return ended({ error: RULE_OFF })
+    server: StartServer
+): Promise<Requested> {
+    if (!rule.enabled) {
+        if (!evenIfOff) return ended({ error: RULE_OFF })
+        // The call checked it too, but a user can change a rule that is off after the call, and no save checks it then
+        const refused = await refusalOf(rule, db, server)
+        if (refused !== null) return ended({ error: refused })
+    }
     const trigger = findTrigger(rule.trigger_ref)
     if (trigger === undefined) return ended({ error: NO_TRIGGER })
     const subject = { trigger, isDeleted: false, changed: [], depth, evenIfOff }
+    // In both cases, the rule can have another trigger since the call
     if (!collection || !record_id) {
-        const run = await evaluate(
-            rule,
-            { ...subject, record: null, owners: new Set() },
-            db,
-            server
-        )
-        return run ?? ended({ error: NOT_FOR_RECORD })
+        if (!('synthetic' in trigger.trigger)) return refusedRun(NEEDS_RECORD)
+        const withNone = { ...subject, record: null, owners: new Set<string>() }
+        return (await evaluate(rule, withNone, db, server)) ?? refusedRun(NOT_FOR_RECORD)
     }
-    // The rule can have another trigger since the person saw it
     if (!('collection' in trigger.trigger) || trigger.trigger.collection !== collection) {
-        return ended({ error: NOT_FOR_RECORD })
+        return refusedRun(NOT_FOR_RECORD)
     }
+    // Before the functions of the package: an error in one would tell the owner that the record exists
+    const refused = await refusalOfOwner(rule, trigger, { collection, id: record_id }, db)
+    if (refused !== null) return refused
+    const { db: ofPackage } = trigger.entry.parts.server
     const record = await storedRow(trigger.entry, collection, record_id)
-    if (record === null) return ended({ error: NO_RECORD })
-    const owners = await ownersOf(trigger, record)
-    const run = await evaluate(rule, { ...subject, record, owners }, db, server)
-    return run ?? ended({ error: NOT_FOR_RECORD })
-}
-
-/** An error starts the job again. At the last attempt it ends the run, which else has no end. */
-async function evaluateAttempt(
-    run: Run,
-    rule: Rule,
-    payload: StartPayload,
-    attempt: number,
-    db: Db,
-    server: EngineServer
-) {
-    try {
-        return await evaluateRequest(run, rule, payload, db, server)
-    } catch (error) {
-        if (attempt < START_ATTEMPTS) throw error
-        server.log.error('automation.start', 'a run could not start', {
-            ruleId: rule.id,
-            error: String(error),
-        })
-        return ended({ error: NOT_STARTED })
+    if (record === null || !(await isEvent(trigger, record, ofPackage))) {
+        return refusedRun(NOT_FOR_RECORD)
     }
+    const owners = await ownersOf(trigger, record, ofPackage)
+    const run = await evaluate(rule, { ...subject, record, owners }, db, server)
+    return run ?? refusedRun(NOT_FOR_RECORD)
 }
 
-/** The job of `requestRun`. It is safe to run again. `attempt` is 1 for the first time that it runs. */
+/**
+ * The job of `requestRun`. It is safe to run again. `attempt` is 1 for the first time that it runs.
+ *
+ * An error starts the job again. The last attempt only ends the run, which else has no end. It calls no function of a
+ * package: one that does not end would also stop this attempt.
+ */
 export async function startRequested(
     payload: StartPayload,
     attempt: number,
     db: Db,
-    server: EngineServer
+    server: StartServer
 ) {
     const { runId } = payload
     const run = await db.get('core/rule_runs', runId)
     const rule = run && (await db.get('core/rules', run.rule))
     if (!run || !rule) return
-    const evaluated = await evaluateAttempt(run, rule, payload, attempt, db, server)
+    const isLast = attempt >= START_ATTEMPTS
+    const evaluated: Requested = isLast
+        ? ended({ error: NOT_STARTED })
+        : await evaluateRequest(run, rule, payload, db, server)
     let isWritten = false
     await db.transaction(
         async tx => {
@@ -136,14 +174,19 @@ export async function startRequested(
             const now = await tx.get('core/rule_runs', runId)
             if (!now || now.finished_at !== null || now.run_plan !== null) return
             await tx.update('core/rule_runs', runId, evaluatedValues(evaluated))
+            await countSlowRun(tx, rule.id, evaluated, server)
             const step: StepPayload = { runIds: [runId], action: 0 }
             if (evaluated.plan !== null) await server.jobs.enqueue(STEP_JOB, step)
             isWritten = true
         },
         { key: `start-run-${runId}` }
     )
+    if (isLast && isWritten) {
+        server.log.error('automation.start', 'a run could not start', { ruleId: rule.id, runId })
+    }
     const trigger = findTrigger(rule.trigger_ref)
-    if (!isWritten || evaluated.plan !== null || trigger === undefined) return
+    if (isLast || !isWritten || evaluated.plan !== null || trigger === undefined) return
+    if (evaluated.isRefused) return
     const { matched, error } = evaluated
     const record = await recordOfRun(trigger, run, null)
     await tellRunEnded(trigger, rule, { matched, error, failed: error !== null, record }, server)

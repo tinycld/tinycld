@@ -4,7 +4,9 @@ import {
     collection,
     date,
     eq,
+    type FieldRef,
     json,
+    lt,
     ne,
     type RowProxy,
     relation,
@@ -33,6 +35,12 @@ const isOwn = (row: RowProxy<typeof notificationFields>) => eq(row.user, user.id
 const maySave = (row: RowProxy<typeof notificationFields>) =>
     and(isOwn(row), ne(row.type, ''), ne(row.package, ''), ne(row.title, ''))
 
+/**
+ * The server makes an id that starts with 7 from a key that others can know (`notificationId`). A client must not take
+ * that id before the server. An id of `newId()` starts with the time, and gets a 7 only after the year 9,000.
+ */
+const hasIdOfClient = (row: { readonly id: FieldRef<'ordered', string> }) => lt(row.id, '7')
+
 export const notify = {
     notifications: collection({
         fields: notificationFields,
@@ -40,7 +48,12 @@ export const notify = {
             { fields: ['user', 'is_dismissed', 'created_at'] },
             { fields: ['record_collection', 'record_id'] },
         ],
-        rules: { read: isOwn, create: maySave, update: maySave, delete: isOwn },
+        rules: {
+            read: isOwn,
+            create: row => and(maySave(row), hasIdOfClient(row)),
+            update: maySave,
+            delete: isOwn,
+        },
     }),
     // Only server code reads and writes a mention: a client must not learn who else a comment names
     comment_mentions: collection({

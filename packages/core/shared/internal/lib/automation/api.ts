@@ -76,23 +76,29 @@ export interface CatalogResponse {
     actions: CatalogAction[]
 }
 
+/** What `<package>.automationDryRun` takes, of the package that has the trigger. */
 export interface DryRunRequest {
     trigger: string
     /** The trigger config of the rule: a web form rule tests only the submissions of its form. */
     triggerConfig?: TriggerConfig
     conditions: ConditionsAst
+    /** Without it `personal`: only the events of the caller. An owner or an admin can test a rule of the organization. */
+    scope?: 'personal' | 'org'
 }
 
 export interface DryRunMatch {
     id: string
+    /** The fields of the trigger that the caller may read. A long text is cut. */
     summary: Record<string, unknown>
 }
 
 export interface DryRunResponse {
+    /** The records that the test looked at: of the newest 50, those for which the rule runs. */
     total: number
     matches: DryRunMatch[]
 }
 
+/** The run starts later, in a job. Its end is in the history, also when the conditions do not match. */
 export interface RunResponse {
-    queued: boolean
+    queued: true
 }

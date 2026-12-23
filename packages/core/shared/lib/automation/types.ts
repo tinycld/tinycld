@@ -136,7 +136,12 @@ export interface TypedParamDef {
      * run fails.
      */
     required?: boolean
-    /** The value is a secret, such as a signing key. A client does not show it again. */
+    /**
+     * The value is a secret, such as a signing key. A client does not show it again.
+     *
+     * An action must not send the secret itself. A person who edits the rule keeps the stored secret and does not see it,
+     * and can enter a new address: that address would then get the secret. Use it to sign, as `core:post-webhook` does.
+     */
     secret?: true
     /**
      * The param names who a message is sent to (an email address). Web forms

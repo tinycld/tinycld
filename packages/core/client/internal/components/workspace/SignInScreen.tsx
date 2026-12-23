@@ -1,4 +1,5 @@
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
+import { OrgLogo } from '@tinycld/core/client/components/OrgLogo'
 import { ChangeServerLink } from '@tinycld/core/client/internal/components/ChangeServerLink'
 import { FormMessage } from '@tinycld/core/client/internal/components/connect/FormMessage'
 import { PreAuthCard } from '@tinycld/core/client/internal/components/connect/PreAuthCard'
@@ -12,11 +13,12 @@ import {
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { useServerHost } from '@tinycld/core/client/internal/lib/use-server-address'
 import { signInStep, useAuth } from '@tinycld/core/client/lib/auth'
+import { type OrgBranding, useOrgInfo } from '@tinycld/core/client/lib/use-org-info'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import { TextInput } from '@tinycld/core/client/ui/form'
 import { loginSchema, resetRequestSchema } from '@tinycld/core/shared/internal/lib/sign-in-schemas'
 import { useState } from 'react'
-import { View } from 'react-native'
+import { Text, View } from 'react-native'
 
 export function SignInScreen() {
     const [isReset, setIsReset] = useState(false)
@@ -51,8 +53,9 @@ function SignInCard({ onForgotPassword }: { onForgotPassword: () => void }) {
     const notice = useSignInNotice()
     const host = useServerHost()
     return (
-        <PreAuthCard title="Sign in" description={`Sign in to ${host}`}>
+        <PreAuthCard title="Sign in" host={host}>
             <DocumentTitle title="Sign in" />
+            <SignInOrg />
             <FormMessage testID="sign-in-notice" tone="info" text={notice} />
             <FormMessage testID="sign-in-error" text={error} />
             <TextInput
@@ -91,6 +94,35 @@ function SignInCard({ onForgotPassword }: { onForgotPassword: () => void }) {
                 <ChangeServerLink />
             </View>
         </PreAuthCard>
+    )
+}
+
+const NO_ORG = 'Use your account on this server.'
+
+/**
+ * The line before the form. Its height is the same before the answer, after it and with no answer, because the form must
+ * not move under the finger of the user. The name is a text of the server, so it looks less important than the host.
+ */
+function SignInOrg() {
+    const { org, isPending } = useOrgInfo()
+    const text = org === null && !isPending ? NO_ORG : org?.name
+    return (
+        <View testID="sign-in-org" className="mb-5 h-11 flex-row items-center gap-3">
+            <SignInLogo org={org} />
+            <Text numberOfLines={2} className="flex-1 text-sm text-muted-foreground">
+                {text}
+            </Text>
+        </View>
+    )
+}
+
+function SignInLogo({ org }: { org: OrgBranding | null }) {
+    if (org === null) return null
+    return (
+        // The text beside the logo is its name
+        <View aria-hidden={org.name !== ''}>
+            <OrgLogo org={org} size={44} />
+        </View>
     )
 }
 
