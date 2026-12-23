@@ -239,10 +239,12 @@ test('a type error in a dependency that only one import reaches is of that impor
     const log = t.mock.method(console, 'log', () => {})
     const bad = `${CLIENT}-bad`
     const message = 'node_modules/x/src/y.ts(3,7): error TS2322: Not assignable'
-    const { result } = await typeCheck([`${CLIENT}-good`, bad, `${CLIENT}-other`], built =>
+    const { result, checks } = await typeCheck([`${CLIENT}-good`, bad, `${CLIENT}-other`], built =>
         built.includes(bad) ? `${message}\n` : ''
     )
     assert.equal(result, false)
+    // One for each list of the search (all, two, one, one, one), and only one with no import
+    assert.equal(checks, 6)
     const lines = log.mock.calls.map(({ arguments: [line] }) => line)
     assert.deepEqual(lines.slice(0, 2), [`${bad}: ${message}`, 'tsc --noEmit: 2 of 3'])
 })

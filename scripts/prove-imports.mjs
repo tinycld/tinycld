@@ -251,7 +251,7 @@ export async function proveApp(texts, { outDir, serverApp }, { write, run }, mod
     const ofClient = texts.filter(text => !SERVER_TEXT.test(text))
     const ofServer = texts.filter(text => SERVER_TEXT.test(text) || SHARED_TEXT.test(text))
     const web = [
-        ['tsc --noEmit', texts, inRoute, () => importErrors(run, inRoute)],
+        ['tsc --noEmit', texts, inRoute, importCheck(run, inRoute)],
         ['ferrobase build', ofClient, inRoute, ferrobase(build('.', 'web'))],
         ['ferrobase build, server code', ofServer, inServer, ferrobase(build(serverApp, 'server'))],
     ]
@@ -275,20 +275,26 @@ export async function proveApp(texts, { outDir, serverApp }, { write, run }, mod
 }
 
 /**
- * The type errors of the imports in the route. An error in another file can be of an import too: the import can be the
+ * Gives the check of one proof: the type errors of the imports in the route. An error in another file can be of an import too: the import can be the
  * only one that reaches a source file of a dependency. But the type check reads each file of the app also with no import,
  * so an error of the app is there with each list of texts, and a search for its text would run the check again for each
- * half. A check of a route with no import shows the difference.
+ * half. A check of a route with no import shows the difference, and one is sufficient for all lists of texts.
  */
-async function importErrors(run, inRoute) {
-    const { errors } = await checkTypes(run)
-    if (errors.every(({ file }) => file === ROUTE)) return errors
-    inRoute([])
-    const ofApp = await checkTypes(run)
-    if (ofApp.errors.length === 0) return errors
-    throw new Error(
-        `tsc has an error that is not an error of an import. Correct it first:\n${ofApp.output}`
-    )
+function importCheck(run, inRoute) {
+    let isAppCorrect = false
+    return async () => {
+        const { errors } = await checkTypes(run)
+        if (isAppCorrect || errors.every(({ file }) => file === ROUTE)) return errors
+        inRoute([])
+        const ofApp = await checkTypes(run)
+        if (ofApp.errors.length > 0) {
+            throw new Error(
+                `tsc has an error that is not an error of an import. Correct it first:\n${ofApp.output}`
+            )
+        }
+        isAppCorrect = true
+        return errors
+    }
 }
 
 async function checkTypes(run) {
