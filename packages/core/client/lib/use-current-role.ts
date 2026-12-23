@@ -1,14 +1,13 @@
-import { useFerrobaseCollection } from '@ferrobase/client/react'
-import { ferrobaseSchema } from '@ferrobase/client/schema'
 import { eq } from '@tanstack/db'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
+import { useUsers } from '@tinycld/core/client/lib/use-users'
 
 /**
  * The role of the signed-in user, live. It works only below `DataProvider`; a screen above the sign-in has nobody with a
  * role.
  */
 export function useCurrentRole() {
-    const users = useFerrobaseCollection({ collection: ferrobaseSchema.users })
+    const users = useUsers()
     const { data, isReady } = useMyLiveQuery(
         (q, { userId }) => q.from({ user: users }).where(({ user }) => eq(user.id, userId)),
         { queryKey: ['current-role'] }

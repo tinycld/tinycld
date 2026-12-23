@@ -11,6 +11,7 @@ export function Image({
     style,
     accessibilityLabel = '',
     testID,
+    onError,
 }: ImageProps) {
     // The address and not a flag, so a new address gets its own try
     const [failedUrl, setFailedUrl] = useState<string | null>(null)
@@ -28,7 +29,10 @@ export function Image({
             <img
                 src={url}
                 alt={accessibilityLabel}
-                onError={() => setFailedUrl(url)}
+                onError={() => {
+                    setFailedUrl(url)
+                    onError?.()
+                }}
                 // A drag of the browser would take the place of the app's own drag
                 draggable={false}
                 style={{ width: '100%', height: '100%', objectFit: fit }}

@@ -1,0 +1,51 @@
+name: Install the Chromium of Playwright
+description: >-
+  For a job that runs e2e specs, after the install of the npm packages. It downloads no system package: the runner
+  image has the libraries of Chromium, and one apt download took 18 minutes.
+
+inputs:
+  app:
+    description: The directory of the app, from the workspace of the job
+    default: ws/tinycld
+
+runs:
+  using: composite
+  steps:
+    - name: Read the Playwright version
+      id: playwright
+      shell: bash
+      working-directory: ${{ inputs.app }}
+      run: |
+        version=$(pnpm exec playwright --version | awk '{print $NF}')
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+
+    - name: Install Chromium
+      shell: bash
+      working-directory: ${{ inputs.app }}
+      run: pnpm exec playwright install chromium
+
+    # A later image can lose a library. This names it, where the specs would show only a browser that does not start.
+    # `ldd` does not see a library that Chromium loads only at run time.
+    - name: Check the libraries of Chromium
+      shell: bash
+      run: |
+        binaries=()
+        for name in chrome chrome-headless-shell; do
+          mapfile -t found < <(find ~/.cache/ms-playwright -type f -name "$name")
+          if [ "${#found[@]}" -eq 0 ]; then
+            echo "::error::Playwright did not install the binary $name of Chromium"
+            exit 1
+          fi
+          binaries+=("${found[@]}")
+        done
+        libraries=$(ldd "${binaries[@]}")
+        echo "$libraries"
+        if grep 'not found' <<< "$libraries"; then
+          echo "::error::The runner image does not have the libraries above. Install them by name in .github/actions/chromium"
+          exit 1
+        fi
