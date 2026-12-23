@@ -18,6 +18,7 @@ vi.mock('one', () => ({ One: { Storage: localStorage } }))
 vi.mock('react-native', () => ({
     Platform: { OS: 'ios' },
     AppState: {
+        currentState: 'active',
         addEventListener: (_event: string, listener: (state: string) => void) => {
             appState.change = listener
             return { remove: () => {} }
@@ -46,6 +47,9 @@ const answerOf = async (url: string) =>
     } satisfies PublicConfig)
 
 const fetched = vi.fn(answerOf)
+
+/** React Query sends the request of a new focus a moment after the event. */
+const turn = () => new Promise<void>(resolve => setTimeout(resolve))
 
 beforeEach(() => {
     fetched.mockClear()
@@ -160,6 +164,7 @@ test('after a first request that failed, the app asks again when it comes to the
     // A look at the notifications of iOS is no way to the back
     act(() => appState.change('inactive'))
     act(() => appState.change('active'))
+    await act(turn)
     expect(fetched).toHaveBeenCalledTimes(1)
     act(() => appState.change('background'))
     act(() => appState.change('active'))
@@ -167,5 +172,16 @@ test('after a first request that failed, the app asks again when it comes to the
 
     act(() => appState.change('background'))
     act(() => appState.change('active'))
+    await act(turn)
     expect(fetched).toHaveBeenCalledTimes(2)
+})
+
+test('the state of the app counts from the start, also after an end in the background', () => {
+    onTestFinished(() => focusManager.setFocused(undefined))
+    const stop = followForeground()
+    appState.change('background')
+    expect(focusManager.isFocused()).toBe(false)
+    stop()
+    onTestFinished(followForeground())
+    expect(focusManager.isFocused()).toBe(true)
 })

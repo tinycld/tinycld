@@ -7,8 +7,10 @@ import { AppState } from 'react-native'
  */
 export function followForeground(): () => void {
     // `inactive` of iOS is a short time with the app on the screen
-    const listener = AppState.addEventListener('change', state =>
+    const follow = (state: typeof AppState.currentState) =>
         focusManager.setFocused(state !== 'background')
-    )
+    // With no first value, the first event of any state is a change for React Query, and it asks again
+    follow(AppState.currentState)
+    const listener = AppState.addEventListener('change', follow)
     return () => listener.remove()
 }
