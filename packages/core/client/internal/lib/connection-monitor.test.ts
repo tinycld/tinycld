@@ -155,6 +155,19 @@ it('shows the end of an offline time at once', async () => {
     expect(shown()).toBe('hidden')
 })
 
+it('tells that the server refused the version of the app, until it stops', async () => {
+    const isStale = () => useConnectionStateStore.getState().isStale
+    const { become, stop } = monitor()
+    await vi.advanceTimersByTimeAsync(MONITOR_TICK_MS)
+    expect(isStale()).toBe(false)
+    become('stale')
+    await vi.advanceTimersByTimeAsync(MONITOR_TICK_MS)
+    expect(isStale()).toBe(true)
+    expect(shown()).toBe('hidden')
+    stop()
+    expect(isStale()).toBe(false)
+})
+
 it('hides the notice when it stops, and a late answer changes nothing', async () => {
     const { become, probe, stop } = monitor()
     let fail = () => {}

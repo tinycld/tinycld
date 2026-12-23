@@ -86,8 +86,10 @@ export function startConnectionMonitor({ status, probe, isActive }: MonitorOptio
         const isConnected = connection === 'open' || connection === 'stale'
         const now = Date.now()
         const state = tracker.update({ isOnline, isServerReachable, isConnected }, now)
-        if (state !== useConnectionStateStore.getState().state) {
-            useConnectionStateStore.setState({ state })
+        const isStale = connection === 'stale'
+        const shown = useConnectionStateStore.getState()
+        if (state !== shown.state || isStale !== shown.isStale) {
+            useConnectionStateStore.setState({ state, isStale })
         }
 
         const canAsk = isOnline && isActive()
@@ -106,6 +108,6 @@ export function startConnectionMonitor({ status, probe, isActive }: MonitorOptio
         isStopped = true
         clearInterval(timer)
         stopFollowing()
-        useConnectionStateStore.setState({ state: 'hidden', isOptionsOpen: false })
+        useConnectionStateStore.setState({ state: 'hidden', isStale: false, isOptionsOpen: false })
     }
 }

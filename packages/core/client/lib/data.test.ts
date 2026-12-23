@@ -5,7 +5,13 @@ import { ferrobaseSchema } from '@ferrobase/client/schema'
 import { createLiveQueryCollection, eq } from '@tanstack/db'
 import { onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
-import { currentDb, type Db, openDb, subscribeDb } from '@tinycld/core/client/lib/data'
+import {
+    currentDb,
+    type Db,
+    openDb,
+    reopenStaleDb,
+    subscribeDb,
+} from '@tinycld/core/client/lib/data'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { atomic, performMutations } from '@tinycld/core/client/lib/mutations'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
@@ -323,6 +329,29 @@ describe('the Db of the app', () => {
         expect(member.connection.status()).toBe('closed')
         expect(currentDb()).toBeNull()
         expect(seen).toEqual([null])
+    })
+
+    test('opens again after the server refused the version, and only then', async () => {
+        setActiveServer(server.url)
+        await currentSession()?.auth.start()
+        const refused = await signIn(OWNER)
+        await settled(refused)
+        reopenStaleDb()
+        expect(currentDb()).toBe(refused)
+
+        vi.spyOn(refused.connection, 'status').mockReturnValue('stale')
+        const seen: (Db | null)[] = []
+        onTestFinished(subscribeDb(() => seen.push(currentDb())))
+        reopenStaleDb()
+        const opened = currentDb()
+        if (opened === null) throw new Error('the user has no Db')
+        expect(refused.isClosed).toBe(true)
+        expect(opened.userId).toBe(refused.userId)
+        expect(seen).toEqual([opened])
+        await settled(opened)
+        await currentSession()?.auth.signOut()
+        reopenStaleDb()
+        expect(currentDb()).toBeNull()
     })
 
     // The change of the row can arrive before the answer of its write. The database then holds the row back until the

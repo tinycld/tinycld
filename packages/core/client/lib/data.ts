@@ -230,6 +230,16 @@ function followSession(): void {
     if (hadDb && db === null) notify()
 }
 
+/**
+ * Opens a new `Db` for the same user after the server refused the version of the app (close 4005) and then named it
+ * again: a refused connection never opens again. The screens start again too. In each other case it does nothing.
+ */
+export function reopenStaleDb(): void {
+    if (db?.connection.status() !== 'stale') return
+    closeDb()
+    followUser()
+}
+
 /** The `Db` of the signed-in user of the current server, or null. Another user, or another server, gives another one. */
 export const currentDb = (): Db | null => db
 

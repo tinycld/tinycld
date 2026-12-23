@@ -1,3 +1,4 @@
+import { startAppUpdates } from '@tinycld/core/client/internal/lib/app-updates'
 import { startConnectionMonitor } from '@tinycld/core/client/internal/lib/connection-monitor'
 import { followForeground } from '@tinycld/core/client/internal/lib/follow-foreground'
 import { watchNetwork } from '@tinycld/core/client/internal/lib/network-status'
@@ -9,12 +10,16 @@ import { AppState } from 'react-native'
 
 const PROBE_TIMEOUT_MS = 3_000
 
-/** Watches the network, and the connection of the signed-in user. The root layout uses it one time. */
+/**
+ * Watches the network, the connection of the signed-in user, and the updates of the native app. The root layout uses it
+ * one time.
+ */
 export function useConnectionMonitor(): void {
     const db = useSyncExternalStore(subscribeDb, currentDb, currentDb)
 
     useEffect(() => watchNetwork(useConnectivityStore.getState().setOnline), [])
     useEffect(followForeground, [])
+    useEffect(startAppUpdates, [])
 
     useEffect(() => {
         if (db === null) return
