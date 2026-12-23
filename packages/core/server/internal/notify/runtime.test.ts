@@ -1,12 +1,13 @@
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, globSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { newId } from '@ferrobase/client'
 import { type SignedIn, startServer, type TestServer } from '@ferrobase/client/testing'
 import { FIT_TEXT_CASES } from '@tinycld/core/server/internal/notify/fit-text-cases'
 import type { Reader } from '@tinycld/core/server/internal/notify/kinds'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { failedHooksOf, startWithLog } from '@tinycld/core/server/internal/server-log'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // These modules in the engine of the server, in routes of core. The engine has its own regular expressions, and only the
 // database of a server has the limits of a read.
@@ -32,6 +33,12 @@ routes.post('/probe-paths', async request => Response.json(
 routes.post('/probe-users', async (request, ctx) => Response.json(
     await activeUsers(ctx.admin.db, await request.json(), ${PAGE_SIZE})
 ), { public: true })
+routes.post('/probe-crowd', async (_request, ctx) => {
+    let reads = 0
+    const db = { find: (...query) => { reads += 1; return ctx.admin.db.find(...query) } }
+    const users = await activeUsers(db, { roles: ['guest'] })
+    return Response.json({ reads, ids: users.map(({ id }) => id) })
+}, { public: true })
 `
 
 let app: ScratchApp
@@ -51,6 +58,29 @@ async function changeUser({ id }: SignedIn, method: string, body?: object) {
     expect(answer.ok, await answer.text()).toBe(true)
 }
 
+/** Past the server: 500 sign-ins take more than 30 s on a busy machine. Only the rows are there, not the accounts. */
+function copyGuest(count: number) {
+    const [path = ''] = globSync(join(dirname(app.dir), 'logs/*/db/data.sqlite'))
+    const database = new DatabaseSync(path)
+    // A trigger of `users` asks the server with it if its sign-in system writes the row
+    database.function('ferrobase_auth_scope', () => 1)
+    try {
+        database.exec(`
+            PRAGMA busy_timeout = 5000;
+            CREATE TEMP TABLE one AS SELECT * FROM users WHERE role = 'guest' LIMIT 1;
+            BEGIN IMMEDIATE;
+        `)
+        const copy = database.prepare('INSERT INTO users SELECT * FROM one')
+        for (let made = 0; made < count; made += 1) {
+            database.prepare('UPDATE one SET id = ?').run(newId())
+            copy.run()
+        }
+        database.exec('COMMIT')
+    } finally {
+        database.close()
+    }
+}
+
 beforeAll(async () => {
     app = makeScratchApp({})
     addPage(app)
@@ -63,7 +93,10 @@ beforeAll(async () => {
     const logs = join(dirname(app.dir), 'logs')
     mkdirSync(logs)
     const { dir } = app
+    // The server makes its data directory there
+    vi.stubEnv('TMPDIR', logs)
     server = await startWithLog(logs, binary => startServer({ app: dir, binary, env: 'test' }))
+    vi.unstubAllEnvs()
     owner = await server.signIn({ role: 'owner' })
     admin = await server.signIn({ role: 'admin' })
     member = await server.signIn({ role: 'member' })
@@ -146,5 +179,14 @@ describe('activeUsers', () => {
         const unknown = Array.from({ length: 100 }, () => newId())
         const found = await activeUsers({ ids: [owner.id, ...unknown, member.id] })
         expect(idsOf(found)).toEqual(idsOf([owner, member]))
+    })
+
+    // The last test of the file: the others count the guests
+    test('reads more users than its own page', async () => {
+        const crowd = 501
+        copyGuest(crowd - GUESTS)
+        const { reads, ids } = await post<{ reads: number; ids: string[] }>('probe-crowd', {})
+        expect(reads).toBe(2)
+        expect(new Set(ids).size).toBe(crowd)
     })
 })

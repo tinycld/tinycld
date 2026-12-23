@@ -1,0 +1,332 @@
+// @vitest-environment happy-dom
+import { act, cleanup, render } from '@testing-library/react'
+import {
+    liveEditor,
+    loadEditor,
+    newProbe,
+    page,
+    ReplyBox,
+    surface,
+} from '@tinycld/core/client/internal/lib/editor/editor-test-surface'
+import { editorPages } from '@tinycld/core/client/internal/lib/editor/native-host/page-pool'
+import { startEditorPage } from '@tinycld/core/client/internal/lib/editor/rich/webview/page'
+import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { h } from '../../../../../../../tests/element'
+
+// The rules of an edit with the editor of the native app. Its page answers later, and the user types in the meantime:
+// no key press may be lost, or go to another record.
+
+vi.mock('one', () => ({
+    One: { Storage: globalThis.localStorage, UI: { PortalHost: () => null } },
+    router: { push: () => {}, replace: () => {} },
+}))
+vi.mock('@tinycld/core/client/internal/lib/editor/rich/use-rich-editor', async () => {
+    const { useNativeRichEditor } = await import(
+        '@tinycld/core/client/internal/lib/editor/rich/use-native-rich-editor'
+    )
+    return { useRichEditor: useNativeRichEditor }
+})
+
+const DELAY = 10
+let running: ReturnType<typeof startEditorPage> | null = null
+let logged = vi.spyOn(console, 'error')
+let stopBoots = () => {}
+
+/** What `EditorPages.native.tsx` does: each new page of the pool starts. */
+function bootNewPages() {
+    let last = ''
+    return editorPages.subscribe(() => {
+        const pooled = editorPages.get().at(-1)
+        const name = pooled ? `${pooled.source.key} ${pooled.boot}` : ''
+        if (name === last) return
+        last = name
+        running?.destroy()
+        running = null
+        if (!pooled) return
+        const { source, boot } = pooled
+        const root = document.createElement('div')
+        document.body.append(root)
+        const says = (message: object) => {
+            const data = JSON.stringify(message)
+            setTimeout(() => {
+                act(() => editorPages.receive(source.key, boot, 'about:blank', data))
+            }, DELAY)
+        }
+        const own = startEditorPage({ root, post: says, onError: vi.fn() })
+        running = own
+        editorPages.attach(source.key, boot, {
+            postMessage: data => setTimeout(() => own.receive(data), DELAY),
+            requestFocus: () => {},
+        })
+        says({ type: 'editor-ready' })
+    })
+}
+
+beforeAll(loadEditor)
+beforeEach(() => {
+    vi.useFakeTimers()
+    logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    stopBoots = bootNewPages()
+})
+afterEach(async () => {
+    cleanup()
+    await pass(200)
+    stopBoots()
+    running?.destroy()
+    running = null
+    document.body.replaceChildren()
+    vi.useRealTimers()
+    logged.mockRestore()
+    for (const id of ['note:a', 'note:b', 'reply:a']) dropSurfaceDraft(id)
+})
+
+/** React renders at the end of each `act`, and the page answers to what an effect sent. */
+async function pass(ms: number) {
+    for (let time = 0; time < ms; time++) await act(() => vi.advanceTimersByTimeAsync(1))
+}
+
+function type(text: string) {
+    const editor = liveEditor()
+    if (!editor) throw new Error('the page has no editor')
+    editor.commands.insertContentAt(editor.state.doc.content.size - 1, text)
+}
+const textNow = () => liveEditor()?.getText()
+
+function crash() {
+    const pooled = editorPages.get().at(-1)
+    if (pooled) act(() => editorPages.lose(pooled.source.key, pooled.boot))
+}
+
+/** Two records of one list, each with its own saves. */
+async function notes() {
+    const a = { probe: newProbe(), onCommit: vi.fn() }
+    const b = { probe: newProbe(), onCommit: vi.fn() }
+    const common = { commitOnDisplace: true, onCancel: () => {} }
+    const second = surface({ surfaceId: 'note:b', value: 'two', ...b, ...common })
+    const { rerender } = render(
+        page(surface({ surfaceId: 'note:a', value: 'one', ...a, ...common }), second)
+    )
+    await pass(100)
+    act(() => a.probe.handle?.edit())
+    await pass(200)
+    expect(textNow()).toBe('one')
+    return { a, b, removeFirst: () => rerender(page(second)) }
+}
+
+describe('a change of the surface', () => {
+    test('saves what the user typed until the last moment', async () => {
+        const { a, b } = await notes()
+        type(' more')
+        act(() => b.probe.handle?.edit())
+        await pass(200)
+        expect(a.onCommit.mock.calls).toEqual([['one more']])
+        expect(textNow()).toBe('two')
+        type('!')
+        act(() => b.probe.handle?.submit())
+        await pass(200)
+        expect(b.onCommit.mock.calls).toEqual([['two!']])
+    })
+
+    test.each([0, 5, 15, 25, 40])('and back after %i ms loses no key press', async wait => {
+        const { a, b } = await notes()
+        // The save runs until the end of the test, so the record still has the old value
+        a.onCommit.mockReturnValue(new Promise(() => {}))
+        type(' x')
+        act(() => b.probe.handle?.edit())
+        await pass(wait)
+        act(() => a.probe.handle?.edit())
+        await pass(300)
+        expect(textNow()).toBe('one x')
+        type('y')
+        act(() => a.probe.handle?.submit())
+        await pass(200)
+        expect(a.onCommit.mock.calls).toEqual([['one x'], ['one xy']])
+        expect(b.onCommit).not.toHaveBeenCalled()
+    })
+
+    // Each key is in the text of one of the two records, also a key that the page gets while the editor changes
+    const waits = [0, 5, 9, 10, 11, 15, 19, 20, 21, 25, 40]
+    test.each(waits)('and back after %i ms keeps each key of the change', async wait => {
+        const { a, b } = await notes()
+        a.onCommit.mockReturnValue(new Promise(() => {}))
+        type(' x')
+        act(() => b.probe.handle?.edit())
+        for (let time = 0; time <= wait; time++) {
+            type(`there${time}.`)
+            await pass(1)
+        }
+        act(() => a.probe.handle?.edit())
+        type('last.')
+        for (let time = 0; time < 40; time++) {
+            type(`back${time}.`)
+            await pass(1)
+        }
+        await pass(300)
+        act(() => a.probe.handle?.submit())
+        await pass(200)
+        const texts = [...a.onCommit.mock.calls, ...b.onCommit.mock.calls].flat().join('\n')
+        for (let time = 0; time <= wait; time++) expect(texts).toContain(`there${time}.`)
+        expect(texts).toContain('last.')
+        for (let time = 0; time < 40; time++) expect(texts).toContain(`back${time}.`)
+        expect(b.onCommit.mock.calls.length).toBeLessThanOrEqual(1)
+    })
+
+    test('a key in the next surface before the app knows that its editor is there', async () => {
+        const { a, b } = await notes()
+        act(() => b.probe.handle?.edit())
+        while (textNow() !== 'two') await pass(1)
+        type('!')
+        expect(b.probe.handle?.isEditing()).toBe(false)
+        act(() => a.probe.handle?.edit())
+        await pass(300)
+        expect(b.onCommit.mock.calls).toEqual([['two!']])
+        expect(textNow()).toBe('one')
+    })
+
+    test('with no change writes nothing', async () => {
+        const { a, b } = await notes()
+        act(() => b.probe.handle?.edit())
+        await pass(200)
+        expect(a.onCommit).not.toHaveBeenCalled()
+    })
+})
+
+test('a key press before the kept text comes back is behind it', async () => {
+    const a = newProbe()
+    const failed = vi.fn(async () => {
+        throw new Error('refused')
+    })
+    render(page(surface({ surfaceId: 'note:a', value: 'one', probe: a, onCommit: failed })))
+    await pass(100)
+    act(() => a.handle?.edit())
+    await pass(200)
+    type(' kept')
+    act(() => a.handle?.submit())
+    await pass(200)
+    expect(failed).toHaveBeenCalledWith('one kept')
+
+    act(() => a.handle?.edit())
+    // The editor is there with the value, and the kept text is on its way
+    while (textNow() !== 'one') await pass(1)
+    type(' typed')
+    await pass(200)
+    expect(textNow()).toBe('one kept typed')
+})
+
+test('a key press after a message was sent is in the next message', async () => {
+    const reply = newProbe()
+    const onCommit = vi.fn()
+    render(page(h(ReplyBox, { surfaceId: 'reply:a', probe: reply, onCommit })))
+    await pass(300)
+    type('first')
+    act(() => reply.handle?.submit())
+    await pass(DELAY + 1)
+    type('second')
+    await pass(200)
+    expect(onCommit.mock.calls).toEqual([['first']])
+    expect(textNow()).toBe('second')
+    act(() => reply.handle?.submit())
+    await pass(200)
+    expect(onCommit.mock.calls).toEqual([['first'], ['second']])
+})
+
+describe('a page that stops', () => {
+    test('comes back with the text, and the edit goes on', async () => {
+        const { a } = await notes()
+        type(' more')
+        await pass(300)
+        crash()
+        expect(a.probe.handle?.isEditing()).toBe(false)
+        await pass(300)
+        expect(a.probe.handle?.isEditing()).toBe(true)
+        expect(textNow()).toBe('one more')
+        act(() => a.probe.handle?.submit())
+        await pass(200)
+        expect(a.onCommit.mock.calls).toEqual([['one more']])
+    })
+
+    test('during a save: the app saves the last text that it got', async () => {
+        const { a } = await notes()
+        type(' more')
+        await pass(300)
+        act(() => a.probe.handle?.submit())
+        crash()
+        await pass(300)
+        expect(a.onCommit.mock.calls).toEqual([['one more']])
+        expect(textNow()).toBe('')
+    })
+
+    test('and then a submit: the text is saved, and the edit ends', async () => {
+        const { a } = await notes()
+        type(' more')
+        await pass(300)
+        crash()
+        act(() => a.probe.handle?.submit())
+        await pass(300)
+        expect(a.onCommit.mock.calls).toEqual([['one more']])
+        expect(a.probe.handle?.isEditing()).toBe(false)
+    })
+
+    test('and then another surface: the text is saved', async () => {
+        const { a, b } = await notes()
+        type(' more')
+        await pass(300)
+        crash()
+        act(() => b.probe.handle?.edit())
+        await pass(300)
+        expect(a.onCommit.mock.calls).toEqual([['one more']])
+        expect(textNow()).toBe('two')
+        expect(logged).not.toHaveBeenCalled()
+    })
+
+    test('and then the surface goes away: the text is saved', async () => {
+        const { a, removeFirst } = await notes()
+        type(' more')
+        await pass(300)
+        crash()
+        removeFirst()
+        await pass(300)
+        expect(a.onCommit.mock.calls).toEqual([['one more']])
+    })
+
+    test('and the app hears of it only after the surface left', async () => {
+        const { a, b } = await notes()
+        type(' more')
+        await pass(300)
+        running?.destroy()
+        running = null
+        act(() => b.probe.handle?.edit())
+        crash()
+        await pass(300)
+        expect(a.onCommit.mock.calls).toEqual([['one more']])
+        expect(textNow()).toBe('two')
+    })
+
+    test('with no change writes nothing, and says nothing', async () => {
+        const { a, b } = await notes()
+        crash()
+        act(() => b.probe.handle?.edit())
+        crash()
+        act(() => a.probe.handle?.edit())
+        await pass(300)
+        expect(textNow()).toBe('one')
+        expect(a.onCommit).not.toHaveBeenCalled()
+        expect(b.onCommit).not.toHaveBeenCalled()
+        expect(logged).not.toHaveBeenCalled()
+    })
+
+    test('after a message was sent: the message does not come back into the box', async () => {
+        const reply = newProbe()
+        const onCommit = vi.fn()
+        render(page(h(ReplyBox, { surfaceId: 'reply:a', probe: reply, onCommit })))
+        await pass(300)
+        type('first')
+        await pass(300)
+        crash()
+        act(() => reply.handle?.submit())
+        await pass(300)
+        expect(onCommit.mock.calls).toEqual([['first']])
+        expect(textNow()).toBe('')
+    })
+})

@@ -1,5 +1,6 @@
 # The public modules of lane 1e (notify, comments and editor). The format is that of base.txt.
 @tinycld/core/client/components/PresenceAvatars
+@tinycld/core/client/components/editor/EditorScrollView
 @tinycld/core/client/components/editor/LazyEditor
 @tinycld/core/client/components/editor/RichTextToolbar
 @tinycld/core/client/lib/editor/derive-toolbar-state
@@ -8,14 +9,20 @@
 @tinycld/core/client/lib/editor/message-bus/types
 @tinycld/core/client/lib/editor/overlay
 @tinycld/core/client/lib/editor/rich
+@tinycld/core/client/lib/editor/rich/awareness-webview-host
 @tinycld/core/client/lib/editor/rich/triggers
+@tinycld/core/client/lib/editor/rich/webview/host-commands  @tinycld/core/lib/editor/rich/webview/source/host-commands
+@tinycld/core/client/lib/editor/rich/webview/protocol  @tinycld/core/lib/editor/rich/webview/source/protocol
+@tinycld/core/client/lib/editor/rich/yjs-webview-host
 @tinycld/core/client/lib/editor/types
+@tinycld/core/client/lib/editor/use-webview-editor
 @tinycld/core/client/lib/editor/warm
 @tinycld/core/client/lib/editor/warm/warm-editor-store
 @tinycld/core/client/lib/editor/webview-editor-commands
 @tinycld/core/client/lib/realtime/types
 @tinycld/core/client/lib/realtime/use-remote-awareness
 @tinycld/core/client/lib/realtime/use-y-undo-manager
+@tinycld/core/server/notify
 @tinycld/core/server/notify/registry
 @tinycld/core/shared/lib/editor/editor-mount-types
 @tinycld/core/shared/lib/editor/rich/authed-image

@@ -3,7 +3,7 @@
 // page lifecycle messages — `editor-ready` and `stateUpdate` — travel bare,
 // without a namespace; everything else is one of these:
 //
-//   'app'           - package-specific init/lifecycle (init payload, park,
+//   'app'           - package-specific init/lifecycle (init payload,
 //                     editor-mounted, focus, keyboard-inset, etc.)
 //   'awareness'     - Yjs Awareness cursor/presence reporting
 //   'comment'       - comment threads (reserved for v1.1; protected from
@@ -12,9 +12,9 @@
 //                     channel (for a find and replace bar on native).
 //   'format'        - toolbar commands, flat {namespace:'format', type, payload}
 //                     (toggle-bold, set-link, insert-table, set-editable, …)
-//   'markdown'      - set/get for editors whose document format IS markdown
-//                     (descriptions). The WebView owns the serializer,
-//                     so nothing pivots through HTML.
+//   'document'      - the text of the rich text editor: read, set, replace. The
+//                     page has the only copy, so each of them is one step in
+//                     it. rich/webview/messages.ts (internal) has the payloads.
 //   'ui'            - the in-WebView editor asks the host to mediate UI
 //                     (e.g. show a bottom sheet anchored to the selected
 //                     image; an anchored popover for the slash menu).
@@ -23,21 +23,6 @@
 //
 // Adding a new namespace requires updating this file's union. Adding
 // a new message type within an existing namespace is non-breaking.
-//
-// 'markdown' namespace message types:
-//
-//   set   (host -> WebView, no response)
-//     payload: { markdown: string }
-//     Replaces the document. A no-op under collaboration, where the shared
-//     document is the source of truth.
-//
-//   get   (host -> WebView, request)
-//     payload: null. Carries a requestId.
-//
-//   result  (WebView -> host, response)
-//     payload: { markdown: string }, requestId echoed.
-//     The WebView posts getEditorMarkdown(). `editor.getMarkdown()` damages a
-//     code span that holds a backtick, and this value gets persisted.
 //
 // 'yjs' and 'awareness' namespaces (native collaborative editing):
 //
@@ -121,18 +106,20 @@
 //     mirrored state from a Zustand store to render match counts and
 //     dispatch commands through useWebViewEditor.postMessage.
 
-export type EditorMessageNamespace =
-    | 'app'
-    | 'awareness'
-    | 'comment'
-    | 'core'
-    | 'find-replace'
-    | 'format'
-    | 'html'
-    | 'markdown'
-    | 'suggestion'
-    | 'ui'
-    | 'yjs'
+const NAMESPACES = [
+    'app',
+    'awareness',
+    'comment',
+    'core',
+    'document',
+    'find-replace',
+    'format',
+    'suggestion',
+    'ui',
+    'yjs',
+] as const
+
+export type EditorMessageNamespace = (typeof NAMESPACES)[number]
 
 export interface EditorMessage<TPayload = unknown> {
     namespace: EditorMessageNamespace
@@ -162,4 +149,28 @@ export function isMessageNamespace<N extends EditorMessageNamespace>(
     namespace: N
 ): message is EditorMessage & { namespace: N } {
     return message.namespace === namespace
+}
+
+/** A message as it comes over the bridge. The two messages of the life of a page have no namespace. */
+export interface RawEditorMessage extends Omit<EditorMessage, 'namespace'> {
+    namespace: EditorMessageNamespace | null
+}
+
+/** The message in a text of the bridge, or null when it is none. Whoever uses the payload checks its shape. */
+export function readEditorMessage(data: unknown): RawEditorMessage | null {
+    let value: unknown
+    try {
+        value = JSON.parse(String(data))
+    } catch {
+        return null
+    }
+    if (typeof value !== 'object' || value === null || !('type' in value)) return null
+    const { type } = value
+    if (typeof type !== 'string') return null
+    const wanted = 'namespace' in value ? value.namespace : undefined
+    const namespace = NAMESPACES.find(name => name === wanted) ?? null
+    if (wanted !== undefined && namespace === null) return null
+    const requestId =
+        'requestId' in value && typeof value.requestId === 'string' ? value.requestId : undefined
+    return { namespace, type, requestId, payload: 'payload' in value ? value.payload : null }
 }

@@ -1,3 +1,4 @@
+import type { ReadDb } from 'ferrobase:server'
 import { decide } from '@tinycld/core/server/internal/notify/decide'
 import type { NotificationKind } from '@tinycld/core/server/internal/notify/kinds'
 import { expect, test, vi } from 'vitest'
@@ -25,7 +26,8 @@ const failingKind: NotificationKind = {
     },
 }
 const off = { note_shared: false }
-const base = { kind: selfKind, reader: member, preferences: null, record: null }
+const db: ReadDb = { get: async () => null, find: async () => [] }
+const base = { kind: selfKind, reader: member, preferences: null, record: null, db }
 
 test.each([
     ['a kind for the reader', {}, 'deliver'],
@@ -66,10 +68,10 @@ test('the access comes before the preferences', async () => {
     expect(await decide({ ...hidden, kind: recordKind(true), record })).toBe('muted')
 })
 
-test('the owner of the record gets the reader and the record', async () => {
+test('the owner of the record gets the reader, the record and the database', async () => {
     const canRead = vi.fn(async () => true)
     await decide({ ...base, kind: { ...selfKind, access: 'record', canRead }, record })
-    expect(canRead.mock.calls).toEqual([[member, record]])
+    expect(canRead.mock.calls).toEqual([[member, record, db]])
 })
 
 test('an error of canRead is not an answer', async () => {
