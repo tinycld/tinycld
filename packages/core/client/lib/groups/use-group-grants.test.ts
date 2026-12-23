@@ -7,11 +7,11 @@ import { FerrobaseError, newId } from '@ferrobase/client'
 import { useFerrobaseCollection } from '@ferrobase/client/react'
 import { startServer } from '@ferrobase/client/testing'
 import { eq } from '@tanstack/db'
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { act, cleanup, waitFor } from '@testing-library/react'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import schema from '@tinycld/core/client/internal/lib/groups/access-schema.fixture'
+import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
-import { DbProvider } from '@tinycld/core/client/lib/data-context'
 import { useGroupGrants } from '@tinycld/core/client/lib/groups/use-group-grants'
 import { useGroupSummary } from '@tinycld/core/client/lib/groups/use-group-summary'
 import {
@@ -23,7 +23,6 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import type { TestServer } from '@tinycld/core/server/internal/test-server'
-import { createElement, type ReactNode } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 
 const SCHEMA_FILE = join(import.meta.dirname, '../../internal/lib/groups/access-schema.fixture.ts')
@@ -79,12 +78,7 @@ const clientOf = (of: Db) => ({ id: of.userId, connection: of.connection })
 const render = <T, Props>(
     hook: (props: Props) => T,
     { of = db, initialProps }: { of?: Db; initialProps?: Props } = {}
-) =>
-    renderHook(hook, {
-        initialProps,
-        wrapper: ({ children }: { children: ReactNode }) =>
-            createElement(DbProvider, { db: of }, children),
-    })
+) => renderLiveHook(hook, { db: of, initialProps })
 
 function usePartGrants(part: string) {
     const collection = useFerrobaseCollection({
@@ -119,15 +113,13 @@ test('adds, changes and removes the grant of a group on one record', async () =>
         group_id: group,
         role: 'viewer',
     })
-    const { result } = render(() => usePartGrants(part))
-    await waitFor(() => expect(result.current.isReady).toBe(true))
+    const { result, until } = render(() => usePartGrants(part))
+    await until(({ isReady }) => expect(isReady).toBe(true))
     expect(result.current.grants).toEqual([])
 
     act(() => result.current.onAdd(group, 'viewer'))
-    await waitFor(() =>
-        expect(result.current.grants).toMatchObject([{ groupId: group, role: 'viewer' }])
-    )
-    await waitFor(() => expect(result.current.isPending).toBe(false))
+    await until(({ grants }) => expect(grants).toMatchObject([{ groupId: group, role: 'viewer' }]))
+    await until(({ isPending }) => expect(isPending).toBe(false))
     const [{ grantId }] = result.current.grants
     const saved = async () => (await accessOf(part)).filter(row => row.user === null)
     expect(await saved()).toMatchObject([
@@ -135,13 +127,13 @@ test('adds, changes and removes the grant of a group on one record', async () =>
     ])
 
     act(() => result.current.onRoleChange(grantId, 'editor'))
-    await waitFor(() => expect(result.current.grants[0].role).toBe('editor'))
-    await waitFor(() => expect(result.current.isPending).toBe(false))
+    await until(({ grants }) => expect(grants).toMatchObject([{ role: 'editor' }]))
+    await until(({ isPending }) => expect(isPending).toBe(false))
     expect(await saved()).toMatchObject([{ id: grantId, role: 'editor' }])
 
     act(() => result.current.onRemove(grantId))
-    await waitFor(() => expect(result.current.grants).toEqual([]))
-    await waitFor(() => expect(result.current.isPending).toBe(false))
+    await until(({ grants }) => expect(grants).toEqual([]))
+    await until(({ isPending }) => expect(isPending).toBe(false))
     expect(await saved()).toEqual([])
     expect(await accessOf(otherPart)).toHaveLength(1)
     expect(notices).toEqual([])
@@ -149,10 +141,10 @@ test('adds, changes and removes the grant of a group on one record', async () =>
 
 test('each refused change shows a message', async () => {
     const [part, group] = [await makePart(), await makeGroup()]
-    const { result } = render(() => usePartGrants(part))
+    const { result, until } = render(() => usePartGrants(part))
     act(() => result.current.onAdd(group, 'viewer'))
-    await waitFor(() => expect(result.current.grants).toHaveLength(1))
-    await waitFor(() => expect(result.current.isPending).toBe(false))
+    await until(({ grants }) => expect(grants).toHaveLength(1))
+    await until(({ isPending }) => expect(isPending).toBe(false))
     const [{ grantId }] = result.current.grants
     const refuse = (code: string) =>
         vi
@@ -160,7 +152,7 @@ test('each refused change shows a message', async () => {
             .mockRejectedValueOnce(new FerrobaseError(code, 'text of the server'))
 
     act(() => result.current.onAdd(group, 'editor'))
-    await waitFor(() => expect(notices).toHaveLength(1))
+    await until(() => expect(notices).toHaveLength(1))
     refuse('not_found')
     act(() => result.current.onRoleChange(grantId, 'editor'))
     await waitFor(() => expect(notices).toHaveLength(2))
@@ -184,13 +176,15 @@ test('each refused change shows a message', async () => {
 test('the summary of a group follows its members, and a guest gets no name', async () => {
     const group = await makeGroup()
     const guest = await openAs('guest')
-    const { result } = render(() => useGroupSummary(group))
-    const { result: ofGuest } = render(() => useGroupSummary(group), { of: guest })
-    await waitFor(() => expect(result.current).toMatchObject({ memberCount: 0, isReady: true }))
+    const { result, until } = render(() => useGroupSummary(group))
+    const { result: ofGuest, until: untilGuest } = render(() => useGroupSummary(group), {
+        of: guest,
+    })
+    await until(summary => expect(summary).toMatchObject({ memberCount: 0, isReady: true }))
     expect(result.current.name).toMatch(/^Crew /)
     await insert(clientOf(db), 'group_members', { id: newId(), group_id: group, user: db.userId })
-    await waitFor(() => expect(result.current.memberCount).toBe(1))
-    await waitFor(() => expect(ofGuest.current.isReady).toBe(true))
+    await until(({ memberCount }) => expect(memberCount).toBe(1))
+    await untilGuest(({ isReady }) => expect(isReady).toBe(true))
     expect(ofGuest.current).toMatchObject({ name: '', memberCount: 0 })
     cleanup()
     guest.close()
@@ -199,18 +193,18 @@ test('the summary of a group follows its members, and a guest gets no name', asy
 test('a change of the record shows the grants of the new record', async () => {
     const [part, otherPart, group] = [await makePart(), await makePart(), await makeGroup()]
     await insert(clientOf(db), ACCESS, { id: newId(), part, group_id: group, role: 'viewer' })
-    const { result, rerender } = render(({ id }: { id: string }) => usePartGrants(id), {
+    const { result, rerender, until } = render(({ id }: { id: string }) => usePartGrants(id), {
         initialProps: { id: part },
     })
-    await waitFor(() => expect(result.current.grants).toMatchObject([{ role: 'viewer' }]))
+    await until(({ grants }) => expect(grants).toMatchObject([{ role: 'viewer' }]))
 
     rerender({ id: otherPart })
     // Never the grants of the first record for the second one
     expect(result.current.grants).toEqual([])
-    await waitFor(() => expect(result.current).toMatchObject({ isReady: true, grants: [] }))
+    await until(access => expect(access).toMatchObject({ isReady: true, grants: [] }))
     act(() => result.current.onAdd(group, 'editor'))
-    await waitFor(() => expect(result.current.grants).toMatchObject([{ role: 'editor' }]))
-    await waitFor(() => expect(result.current.isPending).toBe(false))
+    await until(({ grants }) => expect(grants).toMatchObject([{ role: 'editor' }]))
+    await until(({ isPending }) => expect(isPending).toBe(false))
     expect(await accessOf(otherPart)).toMatchObject([{ group_id: group, role: 'editor' }])
     expect(await accessOf(part)).toMatchObject([{ group_id: group, role: 'viewer' }])
 })

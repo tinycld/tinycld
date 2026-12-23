@@ -3,10 +3,10 @@
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
 import { FerrobaseError, MAX_WRITE_WAIT_MS, newId } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { act, cleanup, waitFor } from '@testing-library/react'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
-import { DbProvider } from '@tinycld/core/client/lib/data-context'
 import { SERVER_UNREACHED_MESSAGE } from '@tinycld/core/client/lib/errors'
 import {
     useAssignmentsForRecord,
@@ -21,7 +21,6 @@ import schema from '@tinycld/core/schema'
 import { insert, rows, testClients } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import type { TestServer } from '@tinycld/core/server/internal/test-server'
-import { createElement, type ReactNode } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // No screen of core puts a label on a record, and no package of core keeps a label from its delete. `widgets` does both.
@@ -77,12 +76,7 @@ afterEach(() => {
     vi.restoreAllMocks()
 })
 
-const wrapperOf =
-    (of: Db) =>
-    ({ children }: { children: ReactNode }) =>
-        createElement(DbProvider, { db: of }, children)
-
-const render = <T>(hook: () => T, of = db) => renderHook(hook, { wrapper: wrapperOf(of) })
+const render = <T>(hook: () => T, of = db) => renderLiveHook(hook, { db: of })
 
 const labelsOf = (of: Db) => of.context.collection({ package: 'core', collection: schema.labels })
 
@@ -127,21 +121,21 @@ describe('the labels of a record', () => {
     test('assign and unassign change only this record, and show at once', async () => {
         const labelId = await makeLabel('Bolt')
         const recordId = newId()
-        const { result } = renderRecord(recordId)
+        const { result, until } = renderRecord(recordId)
         const elsewhere = renderRecord(recordId, 'widgets/tools')
         act(() => result.current.assignLabel.mutate({ labelId, recordId, collection: PARTS }))
-        await waitFor(() => expect(result.current.onRecord.labelIds).toEqual(new Set([labelId])))
-        await waitFor(() =>
-            expect(result.current.onRecord.labels).toMatchObject([{ id: labelId, name: 'Bolt' }])
+        await until(({ onRecord }) => expect(onRecord.labelIds).toEqual(new Set([labelId])))
+        await until(({ onRecord }) =>
+            expect(onRecord.labels).toMatchObject([{ id: labelId, name: 'Bolt' }])
         )
         expect(result.current.assignments).toMatchObject([{ label: labelId, user: db.userId }])
-        await waitFor(() => expect(result.current.assignLabel.isSuccess).toBe(true))
+        await until(({ assignLabel }) => expect(assignLabel.isSuccess).toBe(true))
         expect(await savedLabels(recordId)).toEqual([labelId])
         expect(elsewhere.result.current.onRecord.labelIds).toEqual(new Set())
 
         act(() => result.current.unassignLabel.mutate({ labelId, recordId, collection: PARTS }))
-        await waitFor(() => expect(result.current.onRecord.labels).toEqual([]))
-        await waitFor(() => expect(result.current.unassignLabel.isSuccess).toBe(true))
+        await until(({ onRecord }) => expect(onRecord.labels).toEqual([]))
+        await until(({ unassignLabel }) => expect(unassignLabel.isSuccess).toBe(true))
         expect(await savedLabels(recordId)).toEqual([])
         expect(notices).toEqual([])
     })
@@ -225,7 +219,7 @@ describe('the labels of a record', () => {
     test('an unassign that gets no row from the server ends with a message, and the next change goes on', async () => {
         const labelId = await makeLabel('Lost')
         const recordId = newId()
-        const { result } = render(() => useLabelMutations())
+        const { result, until } = render(() => useLabelMutations())
         const silent = vi.spyOn(db.connection, 'subscribe').mockReturnValue(() => {})
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
         const target = { labelId, recordId, collection: PARTS }
@@ -238,7 +232,7 @@ describe('the labels of a record', () => {
         silent.mockRestore()
         await waitFor(() => expect(result.current.unassignLabel.isError).toBe(true))
         expect(notices.map(({ body }) => body)).toEqual([SERVER_UNREACHED_MESSAGE])
-        await waitFor(() => expect(result.current.assignLabel.isSuccess).toBe(true))
+        await until(({ assignLabel }) => expect(assignLabel.isSuccess).toBe(true))
         expect(await savedLabels(recordId)).toEqual([labelId])
     })
 
@@ -247,9 +241,9 @@ describe('the labels of a record', () => {
         const labelId = await makeLabel('Secret', stranger)
         stranger.close()
         const recordId = newId()
-        const { result } = renderRecord(recordId)
+        const { result, until } = renderRecord(recordId)
         act(() => result.current.assignLabel.mutate({ labelId, recordId, collection: PARTS }))
-        await waitFor(() => expect(result.current.assignLabel.isError).toBe(true))
+        await until(({ assignLabel }) => expect(assignLabel.isError).toBe(true))
         expect(notices.map(({ body }) => body)).toEqual(['You cannot use this label.'])
         expect(result.current.onRecord.labelIds).toEqual(new Set())
     })
@@ -263,7 +257,7 @@ describe('the list of labels', () => {
             manager.current.createLabel.mutateAsync({ name: 'b', color: 'red', isShared: true })
         )
         await makeLabel('Hidden', admin)
-        const { result } = render(() => ({
+        const { result, until } = render(() => ({
             ...useLabelMutations(),
             ...useLabels(),
             canManage: useCanManageLabel(),
@@ -272,9 +266,7 @@ describe('the list of labels', () => {
             await result.current.createLabel.mutateAsync({ name: 'c', color: 'red' })
             await result.current.createLabel.mutateAsync({ name: 'A', color: 'red' })
         })
-        await waitFor(() =>
-            expect(result.current.labels.map(({ name }) => name)).toEqual(['A', 'b', 'c'])
-        )
+        await until(({ labels }) => expect(labels.map(({ name }) => name)).toEqual(['A', 'b', 'c']))
         const { labels, labelMap, labelsForIds, canManage } = result.current
         expect(labels.map(label => canManage(label))).toEqual([true, false, true])
         expect(labels.map(({ user }) => user)).toEqual([db.userId, null, db.userId])
@@ -284,11 +276,11 @@ describe('the list of labels', () => {
 
         // The rule refuses it, also when a screen offers it by mistake
         act(() => result.current.deleteLabel.mutate(shared.id))
-        await waitFor(() => expect(result.current.deleteLabel.isError).toBe(true))
+        await until(({ deleteLabel }) => expect(deleteLabel.isError).toBe(true))
         expect(notices.map(({ body }) => body)).toEqual(['You cannot change this label.'])
 
-        const { result: asAdmin } = render(() => useCanManageLabel(), admin)
-        await waitFor(() => expect(asAdmin.current(shared)).toBe(true))
+        const { result: asAdmin, until: untilAdmin } = render(() => useCanManageLabel(), admin)
+        await untilAdmin(mayManage => expect(mayManage(shared)).toBe(true))
         expect(asAdmin.current(first)).toBe(false)
         cleanup()
         admin.close()
@@ -307,8 +299,8 @@ describe('the list of labels', () => {
 
     test('a delete that another page won is a success', async () => {
         const labelId = await makeLabel('Raced')
-        const { result } = render(() => ({ ...useLabelMutations(), ...useLabels() }))
-        await waitFor(() => expect(result.current.labelMap.has(labelId)).toBe(true))
+        const { result, until } = render(() => ({ ...useLabelMutations(), ...useLabels() }))
+        await until(({ labelMap }) => expect(labelMap.has(labelId)).toBe(true))
         refuseNextWrite('not_found', 'no such row')
         await act(() => result.current.deleteLabel.mutateAsync(labelId))
         expect(notices).toEqual([])
@@ -317,8 +309,8 @@ describe('the list of labels', () => {
     // The hook of a package wrote it for the user
     test('a hook that keeps a label gives its own text', async () => {
         const labelId = await makeLabel('Hooked')
-        const { result } = render(() => ({ ...useLabelMutations(), ...useLabels() }))
-        await waitFor(() => expect(result.current.labelMap.has(labelId)).toBe(true))
+        const { result, until } = render(() => ({ ...useLabelMutations(), ...useLabels() }))
+        await until(({ labelMap }) => expect(labelMap.has(labelId)).toBe(true))
         refuseNextWrite('rejected', 'Two parts need it.')
         act(() => result.current.deleteLabel.mutate(labelId))
         await waitFor(() => expect(result.current.deleteLabel.isError).toBe(true))
@@ -331,10 +323,10 @@ describe('the list of labels', () => {
         const labelId = await makeLabel('Held')
         const holder = { id: db.userId, connection: db.connection }
         await insert(holder, PARTS, { id: newId(), title: 'Bolt', label: labelId })
-        const { result } = render(() => ({ ...useLabelMutations(), ...useLabels() }))
-        await waitFor(() => expect(result.current.labelMap.has(labelId)).toBe(true))
+        const { result, until } = render(() => ({ ...useLabelMutations(), ...useLabels() }))
+        await until(({ labelMap }) => expect(labelMap.has(labelId)).toBe(true))
         act(() => result.current.deleteLabel.mutate(labelId))
-        await waitFor(() => expect(result.current.deleteLabel.isError).toBe(true))
+        await until(({ deleteLabel }) => expect(deleteLabel.isError).toBe(true))
         expect(result.current.labelMap.has(labelId)).toBe(true)
         expect(notices).toMatchObject([
             {
@@ -345,10 +337,10 @@ describe('the list of labels', () => {
     })
 
     test('a change of a label that is gone gives a message', async () => {
-        const { result } = render(() => useLabelMutations())
+        const { result, until } = render(() => useLabelMutations())
         const change = { id: newId(), name: 'x', color: 'red' }
         act(() => result.current.updateLabel.mutate(change))
-        await waitFor(() => expect(result.current.updateLabel.isError).toBe(true))
+        await until(({ updateLabel }) => expect(updateLabel.isError).toBe(true))
         expect(notices.map(({ body }) => body)).toEqual(['This label does not exist now.'])
     })
 })
