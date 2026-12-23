@@ -1,0 +1,30 @@
+diff --git a/lib/module/RNGestureHandlerModule.web.js b/lib/module/RNGestureHandlerModule.web.js
+index 941b0f8b21ab9cd17037e737cb6c927afac6c80f..1118f882080939a1d0140147a1da41b486ab7f15 100644
+--- a/lib/module/RNGestureHandlerModule.web.js
++++ b/lib/module/RNGestureHandlerModule.web.js
+@@ -45,6 +45,10 @@ export default {
+     NodeManager.getHandler(handlerTag).setGestureConfig(newConfig);
+   },
+   updateGestureHandlerConfig(handlerTag, newConfig) {
++    // A shared value of the config schedules this for a later frame. The handler can be dropped before that
++    if (!NodeManager.hasHandler(handlerTag)) {
++      return;
++    }
+     NodeManager.getHandler(handlerTag).updateGestureConfig(newConfig);
+   },
+   getGestureHandlerNode(handlerTag) {
+diff --git a/src/RNGestureHandlerModule.web.ts b/src/RNGestureHandlerModule.web.ts
+index bde5a5c6081c887bbf925a181e588d87c06c3bc4..15356f66fdab8b86275e1b7c1aebbb20fb586ced 100644
+--- a/src/RNGestureHandlerModule.web.ts
++++ b/src/RNGestureHandlerModule.web.ts
+@@ -74,6 +74,10 @@ export default {
+     NodeManager.getHandler(handlerTag).setGestureConfig(newConfig);
+   },
+   updateGestureHandlerConfig(handlerTag: number, newConfig: Partial<Config>) {
++    // A shared value of the config schedules this for a later frame. The handler can be dropped before that
++    if (!NodeManager.hasHandler(handlerTag)) {
++      return;
++    }
+     NodeManager.getHandler(handlerTag).updateGestureConfig(newConfig);
+   },
+   getGestureHandlerNode(handlerTag: number) {

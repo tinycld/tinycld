@@ -1,6 +1,7 @@
 # Lane 1g: settings and help. The rules are in base.txt.
 @tinycld/core/client/components/MarkdownRenderer  @tinycld/core/components/help/MarkdownRenderer
 @tinycld/core/client/components/OrgLogo
+@tinycld/core/client/components/setup/wizard/SetupTabs
 @tinycld/core/client/lib/help/open-help
 @tinycld/core/client/lib/help/search-store
 @tinycld/core/client/lib/help/types
