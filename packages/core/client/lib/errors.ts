@@ -1,5 +1,5 @@
 import { FerrobaseError } from '@ferrobase/client'
-import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import { LEFT_FORM_TITLE, showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { failureText } from '@tinycld/core/client/internal/lib/failure-text'
 import { isFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
 import { log } from '@tinycld/core/client/lib/logger'
@@ -181,7 +181,7 @@ function showLostRefusal<T extends FieldValues>(
     )
     const body = texts.join('\n') || errorToString(error)
     const operation = form.operation ?? 'unknown'
-    showErrorNotice({ title: 'Something went wrong in the form you left', body, operation })
+    showErrorNotice({ title: LEFT_FORM_TITLE, body, operation })
 }
 
 function setRootError<T extends FieldValues>(
