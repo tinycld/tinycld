@@ -58,15 +58,24 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
     owner renders, so it closes when the save ends. An error of the save that
     comes in this time shows as a message, not in the hidden form.
   - A refusal must change nothing. `if (isPending) return` is correct; a refusal
-    that sets state renders the owner, which gives the next question.
+    that sets state renders the owner, which gives the next question. After 20
+    questions in 200 ms the surface logs an error (`core.overlay.navigate`) and
+    does not ask again.
+  - `onClose` must be safe to call again before `isOpen` is false: an owner that
+    closes later (after an animation or a request) gets more than one call.
   - A surface opened from the content of a hidden one stays hidden with it.
+  - A surface that a page opens while another page has the focus (the late
+    answer of a save opens the next drawer) does not show. Its owner is asked to
+    close at once, so it does not open when the user comes back. A surface
+    outside of all pages, as in the root layout, opens always.
   - A Popover or a Menu does not keep its content while it is hidden. Put a form
     that saves in a Dialog.
   - When the path itself closes the surface (its `isOpen` is read from the
     path), `onClose` does not run.
   - `closesOnNavigate={false}` is for a surface that its route owns: it goes with
     its route, and its `onClose` may navigate. It is also for one that must stay
-    until the user answers it, on any page.
+    until the user answers it, on any page. In a hidden surface it hides too,
+    and `onClose` does not run.
 - **The keyboard.** A Dialog or Sheet pushes the `modal` shortcut scope, so
   the screen's own shortcuts (a list's j/k) are muted while it is up. A
   Popover or Menu does NOT: a picker open over a list still yields to `j`,
