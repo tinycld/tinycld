@@ -15,8 +15,8 @@ export interface PickerSheetRequest {
 /**
  * The request of the sheet that offers the sources of a file on native.
  *
- * `FilePickerSheetHost` draws the sheet, one time, in the layout. A sheet rests at the bottom of its parent, so a sheet
- * beside the button of the caller would rest at the bottom of that panel and not on the tab bar.
+ * `FilePickerSheetHost` draws the sheet, one time, in the root layout, so each page has it. A sheet rests at the bottom
+ * of its host, so a sheet beside the button of the caller would rest at the bottom of that panel and not on the tab bar.
  */
 export const usePickerSheetStore = create<{ request: PickerSheetRequest | null }>()(() => ({
     request: null,
@@ -58,10 +58,22 @@ export function pickFromSheet(
     })
 }
 
-/** The files of `picking`, or none when the user changes first: the files of one user must not go to the next one. */
-export function untilUserChange(picking: Promise<PickedFile[]>): Promise<PickedFile[]> {
+/**
+ * The files of `picking`, or none when the user changes first: the files of one user must not go to the next one.
+ * `abandon` then lets the picker go of what it holds. A request of the sheet needs none, because the reset of the store
+ * drops it.
+ */
+export function untilUserChange(
+    picking: Promise<PickedFile[]>,
+    abandon?: () => void
+): Promise<PickedFile[]> {
     return new Promise((resolve, reject) => {
-        const stop = subscribeDb(() => resolve([]))
+        const stop = subscribeDb(() => {
+            // Here too: with no choice, `picking` of the sheet never ends
+            stop()
+            abandon?.()
+            resolve([])
+        })
         picking.then(resolve, reject).finally(stop)
     })
 }

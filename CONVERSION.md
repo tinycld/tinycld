@@ -1286,9 +1286,10 @@ const files = await pickFiles({ sources: ['photoLibrary'], mimeTypes: ['image/*'
 ```
 
 - Each entry has `name`, `type`, `size` and `file`. Give `file` to `uploadFile`. A cancel gives `[]`, and a picker that fails rejects.
-- The default is all the sources (`photoLibrary`, `camera`, `documents`) and many files. `mimeTypes` also limits the media kinds of the photo library.
+- The default is all the sources (`photoLibrary`, `camera`, `documents`) and many files. Each entry of `mimeTypes` is a MIME type, such as `image/*` or `text/csv`. An extension (`.csv`) works on web only: native rejects it.
+- `mimeTypes` also limits the media kinds of the photo library. With no image type, the camera is not offered.
 - On web, it always opens a file input, so `sources` has no effect.
-- On native, two or more sources open a sheet, which the layout of a signed-in user draws. A page outside it (a public page) has no sheet: give one source there.
+- On native, two or more sources open a sheet. The root layout draws it, so it works on each page, also on a public one.
 - Call it from the press of the user, with no request or timer before it: a browser opens a file input only then.
 - **Do not use the pickers of One on the web for an upload.** They give a `blob:` address and not the `File`. The page policy of the server refuses a `fetch` of that address, so `uploadFileFromLocalUri` does not work on web. For an image that the app made on a canvas, keep the `Blob` of `toBlob` and make `new File([blob], name, { type })`.
 

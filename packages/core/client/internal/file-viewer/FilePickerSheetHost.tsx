@@ -8,7 +8,13 @@ import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { Camera, FileIcon, ImageIcon, type LucideIcon } from 'lucide-react-native'
 import { Platform, Pressable, Text, View } from 'react-native'
 
-/** The sheet that offers the sources of a file on native (see `picker-sheet-store`). Web opens a file input. */
+/**
+ * The sheet that offers the sources of a file on native (see `picker-sheet-store`). Web opens a file input.
+ *
+ * It is in the root layout and not in the frame: a request on a page with no frame would never end. `Sheet` draws into
+ * the `sheet` host of the frame from any place, so on a phone it rests on the tab bar. With no frame it takes the root
+ * host.
+ */
 export function FilePickerSheetHost() {
     const request = usePickerSheetStore(s => s.request)
 

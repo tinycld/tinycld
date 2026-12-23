@@ -83,11 +83,17 @@ test('a single pick of the library has a limit of 1', async () => {
     expect(device.library).toHaveBeenCalledWith(expect.objectContaining({ selectionLimit: 1 }))
 })
 
-test('the sheet does not offer a library that has none of the types', async () => {
-    const picking = pickFiles({ mimeTypes: ['application/pdf'] })
+test('with no image type and no video type, only the documents open, with no sheet', async () => {
+    expect(await pickFiles({ mimeTypes: ['application/pdf'] })).toEqual([])
+    expect(usePickerSheetStore.getState().request).toBeNull()
+    expect(device.documents).toHaveBeenCalled()
+})
+
+test('the sheet does not offer the camera when no type permits an image', async () => {
+    const picking = pickFiles({ mimeTypes: ['video/*'] })
     const request = usePickerSheetStore.getState().request
-    expect(request?.sources).toEqual(['camera', 'documents'])
-    request?.choose('documents')
+    expect(request?.sources).toEqual(['photoLibrary', 'documents'])
+    request?.choose('photoLibrary')
     expect(await picking).toEqual([])
 })
 

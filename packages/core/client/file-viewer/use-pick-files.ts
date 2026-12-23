@@ -20,7 +20,10 @@ export interface PickFilesOptions {
     sources?: PickerSource[]
     /** The default is true. The camera always gives one photo. */
     multiple?: boolean
-    /** MIME types, such as `image/*`. They limit the file input, the documents and the photo library. */
+    /**
+     * Each entry is a MIME type, such as `image/*`. An extension (`.csv`) is not one: native rejects it. The types limit
+     * the file input, the documents and the photo library, and with no image type the camera is not offered.
+     */
     mimeTypes?: string[]
 }
 
@@ -42,15 +45,21 @@ function pickFiles({
     mimeTypes,
 }: PickFilesOptions = {}): Promise<PickedFile[]> {
     const choice = { multiple, mimeTypes: mimeTypes?.length ? mimeTypes : undefined }
+    const abandoned = new AbortController()
     // With no wait before it: a browser opens a file input only during the press of the user
     const picking =
-        Platform.OS === 'web' ? openWebFileInput(choice) : openNativePicker(sources, choice)
-    return untilUserChange(picking)
+        Platform.OS === 'web'
+            ? openWebFileInput(choice, abandoned.signal)
+            : openNativePicker(sources, choice)
+    return untilUserChange(picking, () => abandoned.abort())
 }
 
 // Not the pickers of One: on web they give a `blob:` address and not the `File`, and the page policy of the server
 // refuses a `fetch` of that address
-function openWebFileInput({ multiple, mimeTypes }: Choice): Promise<PickedFile[]> {
+function openWebFileInput(
+    { multiple, mimeTypes }: Choice,
+    abandoned: AbortSignal
+): Promise<PickedFile[]> {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return Promise.resolve([])
     return new Promise(resolve => {
         const input = document.createElement('input')
@@ -78,15 +87,21 @@ function openWebFileInput({ multiple, mimeTypes }: Choice): Promise<PickedFile[]
         // OS-dependent delay no grace period can bound, so a focus-based
         // cancel detector discards real selections.
         input.addEventListener('cancel', () => settle([]))
+        // So that the input of a request that nobody waits for does not stay in the document
+        abandoned.addEventListener('abort', () => settle([]))
         input.click()
     })
 }
 
 function openNativePicker(sources: PickerSource[], choice: Choice): Promise<PickedFile[]> {
-    // The library cannot open with no media kind
-    const offered = sources.filter(
-        source => source !== 'photoLibrary' || libraryMediaTypes(choice.mimeTypes).length > 0
-    )
+    const kinds = mediaKinds(choice.mimeTypes)
+    const isOffered: Record<PickerSource, boolean> = {
+        // The library cannot open with no media kind
+        photoLibrary: kinds.length > 0,
+        camera: kinds.includes('images'),
+        documents: true,
+    }
+    const offered = sources.filter(source => isOffered[source])
     const launch = (source: PickerSource) => launchSource(source, choice)
     if (offered.length === 0) {
         return Promise.reject(new Error('No source of the request can give a file of these types'))
@@ -94,7 +109,8 @@ function openNativePicker(sources: PickerSource[], choice: Choice): Promise<Pick
     return offered.length === 1 ? launch(offered[0]) : pickFromSheet(offered, launch)
 }
 
-function libraryMediaTypes(mimeTypes: string[] | undefined) {
+/** The kinds of media that the types permit. The camera gives an image. */
+function mediaKinds(mimeTypes: string[] | undefined) {
     const permits = (kind: string) =>
         mimeTypes?.some(type => type === '*/*' || type.startsWith(`${kind}/`)) ?? true
     const images = permits('image') ? ['images' as const] : []
@@ -115,7 +131,7 @@ async function pickDocuments({ multiple, mimeTypes }: Choice): Promise<PickedFil
 
 async function pickFromLibrary({ multiple, mimeTypes }: Choice): Promise<PickedFile[]> {
     const { assets } = await One.ImagePicker.launchLibrary({
-        mediaTypes: libraryMediaTypes(mimeTypes),
+        mediaTypes: mediaKinds(mimeTypes),
         // 0 is no limit
         selectionLimit: multiple ? 0 : 1,
     })
