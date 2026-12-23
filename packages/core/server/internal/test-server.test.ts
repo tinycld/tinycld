@@ -174,7 +174,7 @@ test('a server that `startWithJobs` did not start is refused', async () => {
 // The last one: its jobs go on until the server stops
 test('jobs with no end get an error that names them', async () => {
     await start('endless', { failures: 1 })
-    await expect(settleJobs(server)).rejects.toThrow(
-        /no end after 200 rounds: widgets\.work failed: the transaction has ended/
+    await expect(settleJobs(server, { rounds: 5 })).rejects.toThrow(
+        /no end after 5 rounds: widgets\.work failed: the transaction has ended/
     )
 })
