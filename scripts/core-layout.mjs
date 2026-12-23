@@ -12,7 +12,7 @@ const NAME = '@tinycld/core/'
 const LAYOUT = 'docs/v1/core-layout.md'
 const TESTING_TEXTS = 'scripts/import-texts-testing.txt'
 
-const TEST = /\.(test|spec)\.tsx?$/
+const TEST = /\.(test|spec)\.[cm]?[jt]sx?$/
 // `ferrobase types` writes these. `ferrobase-rpc.ts` imports the types of the server functions for the client.
 const GENERATED =
     /^packages\/[^/]+\/(ferrobase-rpc\.ts|server\/(ferrobase-[\w.-]+|tsconfig\.json))$/
@@ -22,10 +22,11 @@ const FIXED = [
     /^((e2e-[\w-]+|playwright-config|vitest-config)\.ts|(scripts|exports)\/.+)$/,
 ]
 const SERVER_ENTRIES = new Set(['server/index.ts', 'server/rpc.ts'])
-const ENDS = ['.ts', '.tsx', '.web.ts', '.web.tsx', '.native.ts', '.native.tsx']
-const PLATFORM_ENDS = ['.android.ts', '.android.tsx', '.ios.ts', '.ios.tsx']
-const FILE_ENDS = ['', ...ENDS, ...PLATFORM_ENDS]
-const ALL_ENDS = [...FILE_ENDS, ...FILE_ENDS.slice(1).map(end => `/index${end}`)]
+const KINDS = ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs']
+const ENDS = ['', '.web', '.native', '.android', '.ios'].flatMap(platform =>
+    KINDS.map(kind => `${platform}.${kind}`)
+)
+const ALL_ENDS = ['', ...ENDS, ...ENDS.map(end => `/index${end}`)]
 
 const SERVER_MODULE = 'ferrobase:server'
 // `react`, `react-native`, `@tanstack/react-query`, `@ferrobase/client/react`, `lucide-react-native`, `one`
@@ -42,7 +43,7 @@ export function sideOf(path) {
     const [, name, inside] = inPackage
     if (/^(server|migrations)\/|^seed\.ts$/.test(inside)) return 'server'
     if (/^(shared|schema)\/|^(schema|manifest)\.ts$/.test(inside)) return 'shared'
-    if (/^(tests|scripts)\/|^[\w.-]+\.config\.ts$/.test(inside)) return 'node'
+    if (/^(tests|scripts)\/|^[\w.-]+\.config\.[cm]?[jt]s$/.test(inside)) return 'node'
     if (name === 'core' && FIXED[1].test(inside)) return 'node'
     return 'client'
 }
@@ -75,12 +76,20 @@ export function importsOf(files, packageNames = new Map()) {
         if (!name) return
         return `packages/${packageNames.get(name) ?? name.slice('@tinycld/'.length)}${rest ?? ''}`
     }
+    const filesAt = path => ALL_ENDS.map(end => path + end).filter(name => files.has(name))
+    const targetsOf = path => {
+        if (path === undefined) return []
+        const found = filesAt(path)
+        if (found.length > 0) return found
+        // TypeScript permits `./a.js` for the file `a.ts`
+        const source = /^(.+)\.[cm]?jsx?$/.exec(path)
+        const compiled = source ? filesAt(source[1]) : []
+        return compiled.length > 0 ? compiled : [path]
+    }
     const graph = new Map()
     for (const [file, source] of files) {
         const imports = moduleTexts(parse(source, file)).map(node => {
-            const path = pathOf(node.text, file)
-            const found = path && ALL_ENDS.map(end => path + end).filter(name => files.has(name))
-            const targets = path === undefined ? [] : found.length > 0 ? found : [path]
+            const targets = targetsOf(pathOf(node.text, file))
             return { text: node.text, isType: isTypeOnly(node), targets }
         })
         graph.set(file, imports)
@@ -154,7 +163,8 @@ function isPublicServer(file) {
     return !SERVER_ENTRIES.has(file.slice(CORE.length))
 }
 
-const withoutEnd = path => path.replace(/(\/index)?(\.(web|native|android|ios))?\.tsx?$/, '')
+const withoutEnd = path =>
+    path.replace(/(\/index)?(\.(web|native|android|ios))?\.[cm]?[jt]sx?$/, '')
 
 /** `paths` are the files of core, from the root of the app. `lists` has the texts of each list, by its file. */
 export function exportProblems(paths, lists) {
@@ -207,7 +217,7 @@ export function layoutProblems(appDir) {
     const glob = pattern =>
         globSync(pattern, { cwd: appDir, exclude: ['**/node_modules/**'] }).sort()
     const read = file => readFileSync(join(appDir, file), 'utf8')
-    const sources = glob('{app,lib,packages,tests}/**/*.{ts,tsx}')
+    const sources = glob(`{app,lib,packages,tests}/**/*.{${KINDS}}`)
         // `prove-imports.mjs` makes these, and removes them
         .filter(file => !file.includes('import-proof') && !file.endsWith('.d.ts'))
     const names = new Map(

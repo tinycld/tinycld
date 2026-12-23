@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import {
     borderProblems,
     exportProblems,
     importsOf,
+    layoutProblems,
     listedTexts,
     rowProblems,
     sideOf,
@@ -225,6 +229,65 @@ test('a list names files that exist, no internal one, and each one time', () => 
         ]
     )
     assert.deepEqual(listedTexts('# x\n\n@x/a @x/b\n@x/c\n'), ['@x/a', '@x/c'])
+})
+
+/** The problems of a small app directory that has `files` and what each app has. */
+function problemsInApp(t, files = {}) {
+    const dir = mkdtempSync(join(tmpdir(), 'tinycld-layout-test-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const base = {
+        'docs/v1/core-layout.md': '| `lib/a.ts` | `client/internal/a.ts` | |\n',
+        'scripts/import-texts-testing.txt': '',
+        'packages/core/client/internal/a.ts': '',
+        'packages/fruit/package.json': '{ "name": "@tinycld/red-fruit" }',
+    }
+    for (const [file, source] of Object.entries({ ...base, ...files })) {
+        mkdirSync(dirname(join(dir, file)), { recursive: true })
+        writeFileSync(join(dir, file), source)
+    }
+    return layoutProblems(dir)
+}
+
+test('an app directory with no problem', t => {
+    assert.deepEqual(problemsInApp(t), [])
+})
+
+test('the rules hold in each kind of source file', t => {
+    const internal = importing('@tinycld/core/client/internal/a')
+    const refused = 'an internal file of another package: packages/fruit/lib/b'
+    for (const end of ['js', 'jsx', 'mjs', 'cjs', 'mts', 'cts', 'ts', 'tsx']) {
+        assert.deepEqual(problemsInApp(t, { [`packages/fruit/lib/b.${end}`]: internal }), [
+            `${refused}.${end} > packages/core/client/internal/a.ts`,
+        ])
+    }
+    assert.deepEqual(problemsInApp(t, { 'app/b.mjs': importing('ferrobase:server') }), [
+        'client code reaches server code: app/b.mjs > ferrobase:server',
+    ])
+    const required = { 'app/b.cjs': "require('ferrobase:server')" }
+    assert.equal(problemsInApp(t, required).length, 1)
+    // A test runs in Node, so it can import both sides
+    assert.deepEqual(problemsInApp(t, { 'app/b.test.mjs': importing('ferrobase:server') }), [])
+})
+
+test('the text of a JavaScript file also names its TypeScript file', t => {
+    const chain = (text, file) =>
+        problemsInApp(t, {
+            'app/index.tsx': importing(text),
+            [file]: importing('ferrobase:server'),
+        })
+    for (const [text, file] of [
+        ['./a.js', 'app/a.js'],
+        ['./a.js', 'app/a.ts'],
+        ['./a.js', 'app/a.tsx'],
+        ['./a.jsx', 'app/a.tsx'],
+        ['./a.mjs', 'app/a.mts'],
+        ['./a.cjs', 'app/a.cts'],
+        ['./a', 'app/a.mjs'],
+        ['./a', 'app/a/index.js'],
+    ]) {
+        const way = `client code reaches server code: app/index.tsx > ${file} > ferrobase:server`
+        assert.ok(chain(text, file).includes(way), `${text} names ${file}`)
+    }
 })
 
 test('each new path of the table names a file', () => {
