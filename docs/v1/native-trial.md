@@ -387,7 +387,41 @@ A web view with a text field, in `One.UI.Portal`. The text `abc` is typed, the v
 | Keyboard | closes | stays open, but its text goes nowhere |
 | `xyz` arrives | no | no |
 
-G22 stays open. A possible interim: 50 ms after the move, call `requestFocus()` of the web view, and `blur()` and `focus()` of the field in the page. With it, `xyz` arrives on both platforms, and the caret stays at the end of the text. The test had one plain text field, not the editor.
+G22 stays open. The interim of the app: 50 ms after the move, call `requestFocus()` of the web view, and `blur()` and `focus()` of the field in the page. With it, `xyz` arrives on both platforms, and the caret stays at the end of the text. This first test had one plain text field.
+
+### The rich text editor
+
+- **Date:** 2026-12-23. An iPhone 17 simulator with iOS 26.5, and an emulator with API 37. The debug binary of each, with `ferrobase dev`.
+- **The screen:** a trial screen, now removed, with two notes and one reply in `EditorScrollView`. A script typed the text: Maestro on iOS, `adb shell input` on Android.
+
+| Test | iOS | Android |
+|---|---|---|
+| The first press starts the edit, the keyboard opens, and the caret is near the press | yes | yes |
+| Type in note 1, move to note 2, type, and move back: all texts are there, with the bold text, the list and the table | yes | yes |
+| Each text is saved to its own record | yes | yes |
+| Keys during a move | the keys of about 200 ms are lost, none goes to the wrong note | the same, but more than 500 ms at a machine load of 460 |
+| The toolbar: bold, bullet list, link | yes | yes |
+| Text after "Apply" of the link dialog goes into the link, and the keyboard is open | yes | yes |
+| The list of a trigger is at the caret, and a press picks a name | yes | yes |
+| The caret stays above the keyboard at the lower end of the screen | yes | yes |
+| Dark theme, and a change of the theme during an edit | yes | yes |
+| The process of the page stops: the text that is not saved comes back, and one press continues the edit | yes | yes |
+| The process of the page stops, and the edit goes to another note before the page is back: the text of the first note is saved | yes | yes |
+| The process of the page stops, and the note is saved before the page is back | yes | yes |
+| A reply that is sent, and the next draft | yes | yes |
+| A press outside the text | the edit stays open | the edit stays open |
+| A press on a link in a text that is only read, also while the JS thread is busy for 6 s | opens in the browser, and the page stays | the same |
+| The key that closes the keyboard (the check mark on iOS, the back button on Android) | the keyboard closes, and the edit stays open | the same; a second back button leaves the page, and a reply stays as a draft |
+
+**Not run:** the action `Edit: <name>` with a screen reader, an image with a signed address, a document that two users edit, a release binary, and a real phone.
+
+**For the code of the editor on Android:**
+
+- Android does not open the keyboard for a page in which the user did not press before. The first press is on the read view, so a hidden text input takes the focus first and opens the keyboard.
+- A text input that goes away with the focus closes the keyboard. The same hidden input takes the focus from the input of a dialog before that.
+- A move of a web view ends with a layout, which can come after the page got the focus on a slow device. Android then takes the focus away. So the page gets the focus again after the first layout at its place. Before this correction, the page lost the focus in 5 of 64 edits, and after it in 0 of 130.
+- In 1 of these 130 edits, at a machine load of 185, the keyboard did not open and four of five keys were lost. The next edit opened the keyboard.
+- A `blur()` in the page while the keyboard writes a word cuts the page off from the keyboard. The page does it only after the web view lost the focus.
 
 ## Safe area
 

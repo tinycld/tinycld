@@ -928,6 +928,122 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
 - Rows that a cascade deletes count too. For a parent that can have more than 200, delete the children first, in parts.
 - `audit.RegisterCollections` with many names is one call for each collection.
 
+**A notification after a write.** The old code started a goroutine in the success hook:
+
+```go
+app.OnRecordAfterCreateSuccess("widgets_orders").BindFunc(func(e *core.RecordEvent) error {
+	go notify.NotifyUser(app, notify.NotifyParams{UserID: e.Record.GetString("author"), …})
+	return e.Next()
+})
+```
+
+Now call `notifyUsers` in `beforeCommit`. It only puts a job in the transaction, so the notification goes out when the write commits, and it is not lost when the server stops:
+
+```ts
+hooks.beforeCommit('widgets/orders', async ({ changes }) => {
+    for (const { operation, record } of changes) {
+        if (operation !== 'create' || record === null) continue
+        await notifyUsers([record.author], {
+            type: 'widgets_order_added',
+            title: record.title,
+            path: `/a/widgets/${record.id}`,
+            record: { collection: 'widgets/orders', id: record.id },
+        })
+    }
+})
+```
+
+- `beforeCommit` is the correct place. It runs one time, with the last values of the record.
+- `before` is safe too, but it runs for each write of the record, and a later hook can still change the values.
+- `after` is wrong for it: a server that stops after the commit loses the call. If you must use `after`, give a `key`. See the next part.
+
+## Notification of the server
+
+Core writes the row of the notification and sends the push to the devices. It does both in jobs of your package. The import of core works after G25. Test: `packages/core/server/internal/notify/deliver.test.ts`.
+
+```ts
+import { can, hooks, jobs, log, newId, push } from 'ferrobase:server'
+import { bindNotifications } from '@tinycld/core/server/notify'
+import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
+
+provideNotificationKinds('widgets', [
+    {
+        type: 'widgets_order_added',
+        package: 'widgets',
+        access: 'record',
+        isMutable: true,
+        canRead: async (reader, { id }, db) =>
+            (await db.get('widgets/orders', id)) !== null &&
+            can(reader, 'read', 'widgets/orders', { id }),
+    },
+])
+
+const { notifyUsers, notifyAdministrators, withdrawNotifications } = bindNotifications(
+    { jobs, log, newId, push },
+    'widgets'
+)
+
+hooks.beforeCommit('widgets/orders', async ({ changes }) => {
+    for (const { operation, id } of changes) {
+        if (operation === 'delete') {
+            await withdrawNotifications({ collection: 'widgets/orders', id })
+        }
+    }
+})
+```
+
+**1. Give each kind.** `access` says who may get it:
+
+| `access` | Who gets it |
+|---|---|
+| `record` | A user for whom `canRead` says yes. The request must have a `record` |
+| `administrators` | The owner and the active admins |
+| `self` | Each user that you name. Use it only for a message with nothing of a record that the user cannot read |
+
+- Core asks `canRead` two times: in the transaction that writes the row, and before the push. So use `can` or the given `db` in it. The imported `db` and `fetch` throw `unavailable_here` there.
+- Keep `canRead` short. One transaction asks it for up to 40 users, and has 1 s.
+
+**2. Notify.** `notifyUsers(userIds, request, { key })` and `notifyAdministrators(request, { key })`.
+
+- You can call them in a hook, a job, a route and a transaction. In a transaction, nothing goes out before the commit. They need no `tx`. A test calls them for 1,001 users in one hook.
+- They throw at once for a type that you did not give, for a kind of `record` with no record, for an empty title, and for a `path` that is no page of the app. So check a text or a path of a user before you give it.
+- A title longer than 200 characters and a body longer than 1,000 are cut. A `path` is not cut: more than 1,000 characters is an error.
+- A disabled user, a user with no access and a user who switched the type off get nothing, and this is no error.
+- The id of a notification has no time in it. Sort by `created_at`. It starts with `7`, and the rules refuse such an id from a client. Without this, another user could take the id first, and the person would get no notification.
+
+**3. Give a `key` when the call can run again for the same event.** A user gets one notification of a type for a key.
+
+| The call is in | Key |
+|---|---|
+| `before`, `beforeCommit`, a route | Not needed: the job goes away with a transaction that fails |
+| A job | Not needed when the job makes the same calls in the same order. Else give one |
+| `after` | Needed |
+
+The key names the event, not only the record: `order:<id>:<_version>`. With `order:<id>:shared`, the second share of the same order sends nothing while the first notification is there. When one write can give a user two notifications of one type, such as two new comments, put the event in the key too: `order:<id>:<_version>:comment:<commentId>`.
+
+**4. Withdraw.** Call `withdrawNotifications(record, userIds)` in the transaction that takes the access away, and with no `userIds` when the record is deleted.
+
+- It only puts a job in the transaction, so the write does not fail when the record has thousands of notifications. Each call is one job, and the hook has 100 ms: delete many records in parts of at most 200.
+- Until the job ends, the user still sees the row, with its title, in the list of notifications. This is normally less than a second. The link opens a page that the user cannot read. When the server stops before the job, the row goes away after the start.
+- For a kind with the access `record`, no new row and no push come after the commit: core asks `canRead` again, and it must say no by then. A push that the device has stays there.
+- For a kind `self` or `administrators`, core does not ask about the record. A notification that waits for its delivery at the time of the withdraw still comes. When its title must not show after the delete, use the access `record`.
+
+**The push.** It is not certain, and the row is what counts.
+
+- It waits up to one hour when the server sends more than `push.sendsPerMinute` allows. After one hour, also after a stop of the server, it does not go out.
+- A push that failed on all devices of a user is sent again a few times, as a job that fails. When one device has it, it is not sent again.
+- When a push has no answer in 8 s, it is not sent again: the first one can still reach the device. It can also be lost, because the server sends to only 16 devices at one time.
+- The pushes of a call to many users start in groups of 40, one second apart.
+
+| Old | New |
+|---|---|
+| `notify.NotifyUser`, `notify.DeliverToUser` | `notifyUsers` |
+| A loop over users that calls one of them | One `notifyUsers` with all the users |
+| `notify.Administrators` | `notifyAdministrators` |
+| `notify.IsMuted` | `isMuted(db, userId, type)`, only for a message that does not go through `notifyUsers`, such as a mail |
+| `URL` | `path` |
+| `Metadata` | `record` for the subject, `details` for the rest |
+
 ## Computed field
 
 A column that only server code writes, such as a total. It needs a field write rule that no user passes, and no guard hook. Test: `packages/core/server/field-rule.test.ts`.
@@ -2188,6 +2304,7 @@ The app has one rich text editor, and each surface takes it when the user begins
 | Name | Import from |
 |---|---|
 | `LazyEditor`, `useLazyEditor`, `LazyEditorSlots`, `pressPoint` | `@tinycld/core/client/components/editor/LazyEditor` |
+| `EditorScrollView` | `@tinycld/core/client/components/editor/EditorScrollView` |
 | `RichTextToolbar` | `@tinycld/core/client/components/editor/RichTextToolbar` |
 | `useEditorNeeded`, `useDraft`, `useDraftStore`, `dropSurfaceDraft`, `SurfaceId` | `@tinycld/core/client/lib/editor/warm` |
 | `editorScaleFor` | `@tinycld/core/shared/lib/editor/rich/editor-scale` |
@@ -2257,7 +2374,14 @@ onCommit={text => {
 | `useWarmEditor`, `useEditorSingleton`, `EditorSingletonProvider` | `LazyEditor` or `useLazyEditor`. The root of the app has the provider |
 | The role `button` on the read view | The button `Edit: <name>` beside the text |
 
-**Not there yet:** on native, the editor does not start and the surface shows its read view. The native task of lane 1e adds it. On the web, a reload of the page drops an open edit.
+**On native**, the editor is a web view that moves from surface to surface. The code of a surface is the same.
+
+- **A screen with an editor** has `EditorScrollView` in place of `ScrollView`. Without it, the keyboard covers the line in which the user types.
+- **What ends an edit:** a save or a cancel button of the screen, a press on another surface, or a change to another page. A phone has no Escape key, so each surface shows its own buttons to save and to cancel. A press outside and the back button of Android only close the keyboard, or do nothing.
+- **Keys during a move** to another surface are lost for about 200 ms (G22 in `FERROBASE-GAPS.md`).
+- **A page of a feature**, for an editor with a schema of its own: `buildEditorPage` of `scripts/build-editor-page.mjs` builds it, and `useWebViewEditor` shows it. The ask for the signed address of an image and the bridge for the list of a trigger are internal files of core, so the feature writes its own. Give the page only a signed address of a file that its text names, and never a session token.
+
+**Not there yet:** on the web, a reload of the page drops an open edit.
 
 ## Date and number fields
 
@@ -2300,6 +2424,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
 | Clean-up of the push registration at a sign-out | Lane 1e |
+| A demo user gets the notification in the app, but no push. Today a demo user gets the push too, because core has no function that knows a demo user. The place is `sendOne` in `packages/core/server/internal/notify/push.ts` | Lane 1e, after `isDemoUser` of lane 1a |
 | The updates of the native app on Android: the trial of a good update, a bad update and `ferrobase ota rollback`, and the hand checks of the settings. The steps are in "The updates of the app" in `docs/v1/native-trial.md`. On iOS they ran | The next native run on Android |
 | **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once | Open: the owner decides |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
