@@ -55,12 +55,19 @@ export default defineSeed(async ctx => {
     }
     for (const user of users) await ctx.users.create(user)
     // `test-setup` has no row, so the setup steps open. A name keeps them closed for the other specs.
-    if (ctx.env !== 'test-setup') {
-        await ctx.put('core/org_branding', { id: ORG_ROW_ID, name: 'Test Organization' })
-    }
+    if (ctx.env !== 'test-setup') await nameOrganization(ctx)
     if (ctx.env === 'test-forms') await seedForms(ctx)
     if (ctx.env === 'test-avatar') await putAvatars(ctx)
 })
+
+/**
+ * Makes the row only when there is none, so a name that a person chose stays. Not with `ctx.put`: it sets a row of the
+ * seed back, refuses a row of another environment, and deletes a row that a later run does not put.
+ */
+async function nameOrganization(ctx: SeedContext): Promise<void> {
+    if ((await ctx.db.get('core/org_branding', ORG_ROW_ID)) !== null) return
+    await ctx.db.create('core/org_branding', { id: ORG_ROW_ID, name: 'Test Organization' })
+}
 
 /** An avatar in each of its states, for `tests/e2e/avatar.spec.ts`. No other spec sees them. */
 async function putAvatars(ctx: SeedContext): Promise<void> {

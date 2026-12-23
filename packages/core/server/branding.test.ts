@@ -122,6 +122,10 @@ describe.each(['owner', 'admin'] as const)('the branding, which an %s creates', 
             const answer = await server.fetch(path)
             expect(answer.status, path).toBe(200)
         }
+        const next = await upload(manager, 'image/png', PNG)
+        await update(manager, 'core/org_branding', ORG_ROW_ID, { logo: next })
+        // A logo that was replaced must not stay public
+        expect((await server.fetch(`/api/files/${logo}`)).status).toBe(404)
     })
 
     test('the logo is a PNG, JPEG or WebP image of at most 2 MiB', async () => {

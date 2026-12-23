@@ -990,7 +990,7 @@ Example: `packages/core/seed.ts`, with its test `packages/core/server/seed.test.
 | `firstrun` | No user: a server that nobody has set up |
 | Each other name, also `demo` | Refused: the start stops |
 
-- Core also gives the organization the name `Test Organization`, except in `test-setup`: that environment has the users and no row in `core/org_branding`, for the setup steps.
+- Core also gives the organization the name `Test Organization`, except in `firstrun` and `test-setup`. `test-setup` has the users and makes no row in `core/org_branding`, for the setup steps. A row that is there stays, with its name.
 - A lane names its own environment `test-<word>`, such as `test-long-lists`. Core does not change. A spec uses it with `test.use({ seedEnv: 'test-long-lists' })` at the top of the file.
 - The seed of a feature returns at once on `firstrun`, because its users are not there. It must not throw on a name that it does not know, because the name can belong to another package. It then makes its normal rows.
 

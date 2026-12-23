@@ -197,6 +197,30 @@ describe('the command `ferrobase seed`', () => {
         expect(brandingRows()).toEqual(name === null ? [] : [{ id: ORG_ROW_ID, name }])
     })
 
+    /** As a user of the app, who can change the name between two runs of the seed. */
+    function renameOrganization(name: string) {
+        const database = new DatabaseSync(join(data, 'db/data.sqlite'))
+        try {
+            database.prepare('UPDATE "core_org_branding" SET name = ?').run(name)
+        } finally {
+            database.close()
+        }
+    }
+
+    test('a run of another environment keeps the organization and its changed name', () => {
+        const run = (env: string) => {
+            const { status, stderr } = seed(env)
+            expect(status, `${env}: ${stderr}`).toBe(0)
+        }
+        run('dev')
+        renameOrganization('Harbor Dental')
+        // Each run twice: the second one must neither delete nor set back the row
+        for (const env of ['dev', 'dev', 'test', 'test']) {
+            run(env)
+            expect(brandingRows(), env).toEqual([{ id: ORG_ROW_ID, name: 'Harbor Dental' }])
+        }
+    })
+
     test('a second run of `test-forms` keeps each row and each stored file', () => {
         const run = () => {
             const { status, stderr } = seed('test-forms')
