@@ -120,7 +120,8 @@ describe('rules', () => {
     })
 
     test('a rule has a name and a trigger', async () => {
-        for (const empty of [{ name: '' }, { trigger_ref: '' }]) {
+        const empties: Row[] = [{ name: '' }, { trigger_ref: '' }]
+        for (const empty of empties) {
             const row = { ...personalRule(as.member.id), ...empty }
             await expect(insert(as.member, 'core/rules', row)).rejects.toMatchObject(denied)
             const id = await make(as.member, 'core/rules', personalRule(as.member.id))
@@ -130,7 +131,8 @@ describe('rules', () => {
 
     test('a member cannot give a personal rule away or make it an organization rule', async () => {
         const id = await make(as.member, 'core/rules', personalRule(as.member.id))
-        for (const set of [{ scope: 'org' }, { owner: as.other.id }]) {
+        const changes: Row[] = [{ scope: 'org' }, { owner: as.other.id }]
+        for (const set of changes) {
             await expect(update(as.member, 'core/rules', id, set)).rejects.toMatchObject(denied)
         }
         expect(await rowOf(as.member, 'core/rules', id)).toMatchObject({
@@ -156,7 +158,8 @@ describe('rules', () => {
     test('a member reads an organization rule, and cannot change or delete it', async () => {
         const id = await make(as.owner, 'core/rules', orgRule(as.owner.id))
         expect(await ids(as.member, 'core/rules')).toContain(id)
-        for (const set of [{ name: 'x' }, { scope: 'personal' }, { owner: as.member.id }]) {
+        const changes: Row[] = [{ name: 'x' }, { scope: 'personal' }, { owner: as.member.id }]
+        for (const set of changes) {
             await expect(update(as.member, 'core/rules', id, set)).rejects.toMatchObject(denied)
         }
         await expect(remove(as.member, 'core/rules', id)).rejects.toMatchObject(denied)
@@ -170,24 +173,24 @@ describe('rules', () => {
             owner: as.owner.id,
         })
         // It would be a personal rule of another user
-        await expect(update(as.admin, 'core/rules', id, { scope: 'personal' })).rejects.toMatchObject(
-            denied
-        )
+        await expect(
+            update(as.admin, 'core/rules', id, { scope: 'personal' })
+        ).rejects.toMatchObject(denied)
         await remove(as.admin, 'core/rules', id)
         expect(await ids(as.owner, 'core/rules')).not.toContain(id)
     })
 
-    test.each(['owner', 'admin'] as const)(
-        '%s moves an own rule to the organization and back',
-        async role => {
-            const me = as[role]
-            const id = await make(me, 'core/rules', personalRule(me.id))
-            await update(me, 'core/rules', id, { scope: 'org' })
-            expect(await ids(as.member, 'core/rules')).toContain(id)
-            await update(me, 'core/rules', id, { scope: 'personal' })
-            expect(await ids(as.member, 'core/rules')).not.toContain(id)
-        }
-    )
+    test.each([
+        'owner',
+        'admin',
+    ] as const)('%s moves an own rule to the organization and back', async role => {
+        const me = as[role]
+        const id = await make(me, 'core/rules', personalRule(me.id))
+        await update(me, 'core/rules', id, { scope: 'org' })
+        expect(await ids(as.member, 'core/rules')).toContain(id)
+        await update(me, 'core/rules', id, { scope: 'personal' })
+        expect(await ids(as.member, 'core/rules')).not.toContain(id)
+    })
 
     test('a guest reads no rule, also not an own one', async () => {
         // The seed gave the guest a personal rule, and the organization has one
@@ -245,7 +248,12 @@ describe.each([
 
 const newLabel = async (client: Client, user: string | null) => {
     const id = newId()
-    const row = { id, name: `label ${id}`, color: 'red', scope: user === null ? 'shared' : 'personal' }
+    const row = {
+        id,
+        name: `label ${id}`,
+        color: 'red',
+        scope: user === null ? 'shared' : 'personal',
+    }
     return make(client, 'core/labels', user === null ? row : { ...row, user })
 }
 
@@ -294,7 +302,8 @@ describe('classifier_labels', () => {
 
     test('a row has an app, a name and a condition', async () => {
         const label = await newLabel(as.owner, null)
-        for (const empty of [{ app: '' }, { name: '' }, { assign_when: '' }]) {
+        const empties: Row[] = [{ app: '' }, { name: '' }, { assign_when: '' }]
+        for (const empty of empties) {
             await expect(insert(as.owner, address, option(label, empty))).rejects.toMatchObject(
                 denied
             )
@@ -364,7 +373,8 @@ describe('classifier_labels', () => {
         }
         const other = option(second)
         await insert(as.owner, address, other)
-        for (const set of [{ label }, { name: first.name }]) {
+        const changes: Row[] = [{ label }, { name: first.name }]
+        for (const set of changes) {
             await expect(update(as.owner, address, other.id, set)).rejects.toMatchObject(duplicate)
         }
         // A row is no duplicate of itself, and another app has its own list

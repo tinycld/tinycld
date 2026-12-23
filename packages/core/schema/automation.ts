@@ -48,8 +48,7 @@ const canWriteRule = (row: RowProxy<typeof ruleFields>) =>
     )
 
 // `required` refuses only null, not an empty text
-const isNamed = (row: RowProxy<typeof ruleFields>) =>
-    and(ne(row.name, ''), ne(row.trigger_ref, ''))
+const isNamed = (row: RowProxy<typeof ruleFields>) => and(ne(row.name, ''), ne(row.trigger_ref, ''))
 
 const rules = collection({
     fields: ruleFields,
@@ -88,7 +87,11 @@ const rule_runs = collection({
                 notGuest(),
                 or(
                     exists(rules, rule =>
-                        and(eq(rule.id, row.rule), eq(rule.scope, 'personal'), eq(rule.owner, user.id))
+                        and(
+                            eq(rule.id, row.rule),
+                            eq(rule.scope, 'personal'),
+                            eq(rule.owner, user.id)
+                        )
                     ),
                     and(
                         isOwnerOrAdmin(),
