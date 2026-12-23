@@ -589,6 +589,13 @@ describe('an event', () => {
         await probe({ op: 'many', user: member.id, value: 1000 })
         await settle()
         expect(await probe({ op: 'get', key: 'many' })).toBe('ok')
+        // A transaction that takes more than its 1 s fails, and its job runs again 10 s later. `settle` does not wait for
+        // that job. No change may have two runs
+        await untilPasses(async () => {
+            const runs = await runsOf(member, id)
+            if (runs.length < 1000) await server.clock.advance(10_000)
+            expect(new Set(runs.map(run => run.record_id)).size).toBe(1000)
+        })
         expect(await runsOf(member, id)).toHaveLength(1000)
     })
 
@@ -1468,9 +1475,11 @@ describe('the hook of `users` that runs again', () => {
         await setEmoji(member.id, 'b')
         await settle()
         expect(await runsOf(member, id)).toMatchObject([{ results: [OK] }])
-        expect(await probe({ op: 'get', key: 'held event' })).toMatchObject({
-            record: { avatar_emoji: 'by a rule' },
-        })
+        // The write of the action starts one more hook, after the hooks that `settle` waits for
+        const held = () => probe({ op: 'get', key: 'held event' })
+        await untilPasses(async () =>
+            expect(await held()).toMatchObject({ record: { avatar_emoji: 'by a rule' } })
+        )
         await server.clock.advance(60 * 60 * 1000)
         await probe({ op: 'held event' })
         await settle()
