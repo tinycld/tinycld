@@ -46,6 +46,7 @@ export async function prepareAvatarImage(picked: PickedFile): Promise<PreparedAv
     try {
         return await reencodePicture(picked.file, picked.type)
     } catch (error) {
+        if (error instanceof UserError) throw error
         // Not the original in its place: the server makes no thumbnail of it, and the circle would stay empty
         log.info('core.avatar-upload', 'a picture was not read', {
             type: picked.type,

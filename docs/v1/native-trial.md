@@ -151,7 +151,7 @@ Three repairs were necessary, two for native and one for web:
 | The reset link of another server shows the card, and the new password is set | works, with a link of the current server and a signed-in user | works |
 | The setup link of a server with no owner opens the setup form. The form was not sent | works | works |
 | The setup link of a server that has an owner opens the start page | works | works |
-| The links `verify` and `email-change` show "The app cannot open this link" | works, with `verify` | works, with `email-change` |
+| The links `verify` and `email-change` show "The app cannot open this link". Since then they have pages of their own, and nobody ran those on a device | works, with `verify` | works, with `email-change` |
 | A live query (the theme of the user) with no alias of `@tanstack/db`: it reads, writes and survives a start | works | works |
 
 - **The setup line and an invite link of `ferrobase dev` open the app since `b2088dee` (G74).** Run on both devices: the page of the server answered 200, and the address of its "Open in the app" opened the setup page and the invite page. "Continue in the browser" shows only when the operator set the template of the link.

@@ -5,6 +5,7 @@ import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { holdWrites } from './held-writes'
 import {
+    layoutSizeOf,
     login,
     loginAs,
     openSettingsItem,
@@ -14,10 +15,12 @@ import {
     TEST_COLLABORATOR_PASSWORD,
 } from './helpers'
 import {
+    BAND_COLORS,
     colorsOf,
     drawPicture,
     expectColors,
     type PictureFile,
+    POINTS,
     pickFile,
     turnedByCamera,
 } from './pictures'
@@ -290,16 +293,17 @@ test('a photo of 3000 px is stored with 1024 px, and "Reposition" opens it with 
 }) => {
     await openProfile(page, newMember)
     await uploadPhoto(page, await drawPicture(page, { width: 3000, height: 2000 }))
-    await expect.poll(() => sizeOf(storedPicture(page))).toEqual([256, 256])
+    // Not cut: the crop can show each part of the photo
+    await expect.poll(() => sizeOf(storedPicture(page))).toEqual([384, 256])
 
     await button(page, 'Reposition').click()
-    // The whole picture and not the thumbnail, which the server cut to a square: a crop of that would cut two times
+    // Not the thumbnail, which is too small for a large zoom
     expect(await sizeOf(pictureInFrame(page))).toEqual([1024, 683])
     await zoom(page).fill('3')
     await save(page).click()
     await expect(cropper(page)).toHaveCount(0)
     await expect(button(page, 'Reposition')).toBeFocused()
-    await expect(page.getByTestId('avatar-preview-image')).toHaveCSS('width', '288px')
+    await expect(page.getByTestId('avatar-preview-image')).toHaveCSS('height', '288px')
 
     await page.reload()
     await button(page, 'Reposition').click()
@@ -307,7 +311,7 @@ test('a photo of 3000 px is stored with 1024 px, and "Reposition" opens it with 
     await zoom(page).fill('5')
     await page.getByTestId('avatar-cropper-cancel').click()
     await expect(cropper(page)).toHaveCount(0)
-    await expect(page.getByTestId('avatar-preview-image')).toHaveCSS('width', '288px')
+    await expect(page.getByTestId('avatar-preview-image')).toHaveCSS('height', '288px')
 })
 
 test('a file that is not a picture gives a message', async ({ page, newMember }) => {
@@ -343,6 +347,41 @@ for (const [shape, width, height] of [
         await button(page, 'Reposition').click()
         await expect(pictureInFrame(page)).toBeVisible()
         await expectColors(frame(page), inFrame)
+    })
+}
+
+// Each band is as large as the frame at zoom 1, and the first and the last one are not in the middle square
+for (const [shape, width, height, x, y] of [
+    ['wide', 1600, 400, 150, 0],
+    ['tall', 400, 1600, 0, 150],
+] as const) {
+    test(`the frame reaches the two ends of a ${shape} picture with no zoom`, async ({
+        page,
+        newMember,
+    }) => {
+        await openProfile(page, newMember)
+        const photo = await drawPicture(page, { width, height, fill: 'bands' })
+        await pickFile(uploadButton(page), photo)
+        const [first, , , last] = BAND_COLORS.map(color => POINTS.map(() => color))
+        const dragToEnd = async (direction: number) => {
+            for (let step = 0; step < 8; step++) await drag(page, direction * x, direction * y)
+        }
+        await dragToEnd(1)
+        await expectColors(frame(page), first)
+        await save(page).click()
+        await expect(storedPicture(page)).toBeVisible()
+        await expectColors(preview(page), first)
+        await page.reload()
+        await expect(storedPicture(page)).toBeVisible()
+        await expectColors(preview(page), first)
+
+        await button(page, 'Reposition').click()
+        await expect(pictureInFrame(page)).toBeVisible()
+        await expectColors(frame(page), first)
+        await dragToEnd(-1)
+        await expectColors(frame(page), last)
+        await save(page).click()
+        await expectColors(preview(page), last)
     })
 }
 
@@ -510,75 +549,80 @@ test('the browser keeps no picture of a closed dialog', async ({ page, newMember
     await expect.poll(kept).toBe(before)
 })
 
-// The dialog is a sheet there, which a drag down closes
-test('on a phone, a drag moves the picture and not the sheet', async ({ page, newMember }) => {
-    await page.setViewportSize(PHONE)
-    await openProfile(page, newMember)
-    const targets = [
-        uploadButton(page),
-        page.getByTestId('avatar-choose-emoji'),
-        swatch(page, 'Red'),
-    ]
-    await pickFile(uploadButton(page), await drawPicture(page, { width: 400, height: 400 }))
-    await zoom(page).fill('3')
-    const [before] = await colorsOf(frame(page))
-    await drag(page, 0, 120)
-    await expect(cropper(page)).toBeVisible()
-    const inFrame = await colorsOf(frame(page))
-    expect(inFrame[0][1]).toBeLessThan(before[1] - 10)
-    for (const target of [zoom(page), save(page), page.getByTestId('avatar-cropper-cancel')]) {
-        expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44)
-    }
-    await save(page).click()
-    await expect(cropper(page)).toHaveCount(0)
-    await expect(storedPicture(page)).toBeVisible()
-    await expectColors(preview(page), inFrame)
-    for (const target of [...targets, button(page, 'Reposition'), button(page, 'Remove')]) {
-        expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44)
-    }
-})
+// The buttons are larger for a finger, so less room stays for the frame
+test.describe('on a small touch screen', () => {
+    test.use({ viewport: PHONE, hasTouch: true })
 
-for (const viewport of [
-    { width: 667, height: 375 },
-    { width: 568, height: 320 },
-    { width: 320, height: 568 },
-    { width: 780, height: 360 },
-]) {
-    test(`the whole dialog is on a screen of ${viewport.width}x${viewport.height}`, async ({
-        page,
-        newMember,
-    }) => {
-        await page.setViewportSize(viewport)
+    // The dialog is a sheet there, which a drag down closes
+    test('a drag moves the picture and not the sheet', async ({ page, newMember }) => {
         await openProfile(page, newMember)
-        await pickFile(uploadButton(page), await drawPicture(page, { width: 400, height: 400 }))
-        const parts = [
-            frame(page),
-            zoom(page),
-            save(page),
-            cropper(page),
-            cropper(page).getByText('Frame your photo'),
-            page.getByTestId('avatar-cropper-cancel'),
+        const targets = [
+            uploadButton(page),
+            page.getByTestId('avatar-choose-emoji'),
+            swatch(page, 'Red'),
         ]
-        for (const part of parts) await expect(part).toBeInViewport({ ratio: 1 })
-        const [frameBox, zoomBox, saveBox, dialogBox] = await Promise.all(
-            parts.map(async part => {
-                const box = await part.boundingBox()
-                if (box === null) throw new Error('not on the screen')
-                return { ...box, bottom: box.y + box.height, right: box.x + box.width }
-            })
-        )
-        // No part covers another one, and the frame is not too small to use
-        expect(frameBox.width).toBeGreaterThanOrEqual(64)
-        expect(frameBox.bottom).toBeLessThanOrEqual(saveBox.y)
-        expect(zoomBox.bottom).toBeLessThanOrEqual(saveBox.y)
-        expect(zoomBox.y >= frameBox.bottom || zoomBox.x >= frameBox.right).toBe(true)
-        // The content is not larger than its sheet, which ends above the tab bar
-        expect(saveBox.bottom).toBeLessThanOrEqual(dialogBox.bottom)
+        await pickFile(uploadButton(page), await drawPicture(page, { width: 400, height: 400 }))
+        await zoom(page).fill('3')
+        const [before] = await colorsOf(frame(page))
+        await drag(page, 0, 120)
+        await expect(cropper(page)).toBeVisible()
+        const inFrame = await colorsOf(frame(page))
+        expect(inFrame[0][1]).toBeLessThan(before[1] - 10)
+        for (const target of [zoom(page), save(page), page.getByTestId('avatar-cropper-cancel')]) {
+            expect((await layoutSizeOf(target)).height).toBeGreaterThanOrEqual(44)
+        }
         await save(page).click()
         await expect(cropper(page)).toHaveCount(0)
         await expect(storedPicture(page)).toBeVisible()
+        await expectColors(preview(page), inFrame)
+        for (const target of [...targets, button(page, 'Reposition'), button(page, 'Remove')]) {
+            expect((await layoutSizeOf(target)).height).toBeGreaterThanOrEqual(44)
+        }
     })
-}
+
+    for (const viewport of [
+        { width: 667, height: 375 },
+        { width: 568, height: 320 },
+        { width: 320, height: 568 },
+        { width: 780, height: 360 },
+    ]) {
+        test(`the whole dialog is on a screen of ${viewport.width}x${viewport.height}`, async ({
+            page,
+            newMember,
+        }) => {
+            await page.setViewportSize(viewport)
+            await openProfile(page, newMember)
+            await pickFile(uploadButton(page), await drawPicture(page, { width: 400, height: 400 }))
+            const parts = [
+                frame(page),
+                zoom(page),
+                save(page),
+                cropper(page),
+                cropper(page).getByText('Frame your photo'),
+                page.getByTestId('avatar-cropper-cancel'),
+            ]
+            for (const part of parts) await expect(part).toBeInViewport({ ratio: 1 })
+            const [frameBox, zoomBox, saveBox, dialogBox] = await Promise.all(
+                parts.map(async part => {
+                    const box = await part.boundingBox()
+                    if (box === null) throw new Error('not on the screen')
+                    return { ...box, bottom: box.y + box.height, right: box.x + box.width }
+                })
+            )
+            // No part covers another one, and the frame is not too small to use
+            expect(frameBox.width).toBeGreaterThanOrEqual(64)
+            expect(frameBox.bottom).toBeLessThanOrEqual(saveBox.y)
+            expect(zoomBox.bottom).toBeLessThanOrEqual(saveBox.y)
+            expect(zoomBox.y >= frameBox.bottom || zoomBox.x >= frameBox.right).toBe(true)
+            expect((await layoutSizeOf(save(page))).height).toBeGreaterThanOrEqual(44)
+            // The content is not larger than its sheet, which ends above the tab bar
+            expect(saveBox.bottom).toBeLessThanOrEqual(dialogBox.bottom)
+            await save(page).click()
+            await expect(cropper(page)).toHaveCount(0)
+            await expect(storedPicture(page)).toBeVisible()
+        })
+    }
+})
 
 // On its side, a large phone is wide enough for a centered dialog in place of the sheet
 test('a turn of the phone keeps the frame', async ({ page, newMember }) => {

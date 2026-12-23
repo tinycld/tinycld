@@ -1,5 +1,7 @@
 import {
     JPEG_QUALITY,
+    MAX_ANDROID_MEGAPIXELS,
+    MAX_ANDROID_PIXELS,
     MAX_EDGE,
     type ReencodedPicture,
     type ReencodedType,
@@ -11,8 +13,9 @@ import {
     uploadFileFromUri,
     uploadFileUri,
 } from '@tinycld/core/client/lib/upload-file'
+import { UserError } from '@tinycld/core/client/lib/user-error'
 import { One } from 'one'
-import { Image } from 'react-native'
+import { Image, Platform } from 'react-native'
 
 /** Takes a file of a picker and deletes it: it is a copy in the cache, with the full size of the photo. */
 export async function reencodePicture(file: UploadFile, type: string): Promise<ReencodedPicture> {
@@ -43,6 +46,7 @@ async function transform(source: string, type: ReencodedType): Promise<string> {
         })
     // From the header of the file: the manipulator cannot write a large photo again in its full size to measure it
     const { width, height } = await Image.getSize(source)
+    refuseTooLarge(width, height)
     if (Math.max(width, height) <= MAX_EDGE) return (await write()).uri
 
     const byWidth = { width: MAX_EDGE }
@@ -53,6 +57,14 @@ async function transform(source: string, type: ReencodedType): Promise<string> {
     // The header has the sides of a photo before its turn, so the guess was the short side
     remove(result.uri)
     return (await write(other)).uri
+}
+
+/** iOS needs no limit: its manipulator writes the small picture with no full copy of the photo in the memory. */
+function refuseTooLarge(width: number, height: number): void {
+    if (Platform.OS !== 'android' || width * height <= MAX_ANDROID_PIXELS) return
+    throw new UserError(
+        `This photo is too large. Choose one with ${MAX_ANDROID_MEGAPIXELS} megapixels or fewer.`
+    )
 }
 
 function remove(uri: string): void {

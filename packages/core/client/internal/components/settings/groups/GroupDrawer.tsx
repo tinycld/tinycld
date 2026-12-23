@@ -14,6 +14,7 @@ import {
     type OpenedDialog,
     useDialogs,
 } from '@tinycld/core/client/internal/components/settings/use-dialogs'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
@@ -165,10 +166,10 @@ interface GroupActionsProps {
 }
 
 function GroupActions({ onEdit, onDelete, deleteButton }: GroupActionsProps) {
-    const size = useBreakpoint() === 'mobile' ? 'min-h-11' : ''
+    const touchTarget = useTouchTarget()
     return (
         <DrawerFooter className="flex-row flex-wrap justify-between border-t border-border sm:justify-between">
-            <Button variant="outline" size="sm" className={size} onPress={onEdit}>
+            <Button variant="outline" size="sm" className={touchTarget} onPress={onEdit}>
                 <ButtonIcon as={Pencil} />
                 <ButtonText>Edit group</ButtonText>
             </Button>
@@ -177,7 +178,7 @@ function GroupActions({ onEdit, onDelete, deleteButton }: GroupActionsProps) {
                 ref={deleteButton as unknown as Ref<never>}
                 variant="ghost"
                 size="sm"
-                className={size}
+                className={touchTarget}
                 onPress={onDelete}
             >
                 <ButtonIcon as={Trash2} className="text-danger" />
