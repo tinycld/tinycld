@@ -42,15 +42,26 @@ const signInWithPassword = (server: TestServer, name: string, password: string) 
         body: JSON.stringify({ name, password }),
     })
 
+const utcDay = () => new Date().toISOString().slice(0, 10)
+
 describe.each(['test', 'dev', 'test-x'])('the environment %s', env => {
     let server: TestServer
+    let days: string[]
 
     beforeAll(async () => {
+        const before = utcDay()
         server = await startCoreServer(env)
+        days = [before, utcDay()]
     })
 
     afterAll(async () => {
         await server?.stop()
+    })
+
+    // The seeds of the packages take their dates from this day. `package.json` sets it: the default of Ferrobase is a day of 2026
+    test('the day of the seed is the UTC day of now', () => {
+        expect(days).toContain(server.seed?.day)
+        expect(server.seed?.utcOffsetMinutes).toBe(0)
     })
 
     test.each(accounts)('$email has its values and its password', async account => {
@@ -87,30 +98,7 @@ describe('the environment firstrun', () => {
     })
 })
 
-// The seeds of the packages take their dates from this day. `package.json` sets it: the default of Ferrobase is a day of 2026
-test('the day of the seed is the UTC day of now', async () => {
-    const utcDay = () => new Date().toISOString().slice(0, 10)
-    const before = utcDay()
-    const server = await startCoreServer()
-    try {
-        expect([before, utcDay()]).toContain(server.seed?.day)
-        expect(server.seed?.utcOffsetMinutes).toBe(0)
-    } finally {
-        await server.stop()
-    }
-})
-
-test.each([
-    'production',
-    'demo',
-    'testing',
-])('the environment %s stops the start, and the error says which names are permitted', async env => {
-    await expect(startCoreServer(env)).rejects.toThrow(
-        `the seed of core has no environment "${env}": use test, dev, firstrun or test-<word>`
-    )
-})
-
-describe('a seed of a database that exists', () => {
+describe('the command `ferrobase seed`', () => {
     let data: string
 
     beforeEach(() => {
@@ -136,7 +124,20 @@ describe('a seed of a database that exists', () => {
         expect(made.status, made.stderr).toBe(0)
     }
 
-    test('refuses one that has users and no seeded account', () => {
+    // Not with a server: its start takes more than ten times as long, and the refusal is the same
+    test.each([
+        'production',
+        'demo',
+        'testing',
+    ])('refuses the environment %s, and says which names are permitted', env => {
+        const refused = seed(env)
+        expect(refused.status).toBe(1)
+        expect(refused.stderr).toContain(
+            `the seed of core has no environment "${env}": use test, dev, firstrun or test-<word>`
+        )
+    })
+
+    test('refuses a database that has users and no seeded account', () => {
         // This seed makes the tables and no user
         const empty = seed('firstrun')
         expect(empty.status, empty.stderr).toBe(0)
@@ -148,7 +149,7 @@ describe('a seed of a database that exists', () => {
         )
     })
 
-    test('runs again on one that it filled, also after a person added a user', () => {
+    test('runs again on a database that it filled, also after a person added a user', () => {
         for (const step of ['first', 'again', 'with a person']) {
             if (step === 'with a person') createPerson('person@example.test')
             const { status, stderr } = seed('dev')
