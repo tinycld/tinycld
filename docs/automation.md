@@ -244,9 +244,12 @@ address.
   relation is an id, and a date is a number: milliseconds since 1970 UTC. An
   extra field of the trigger has its key, `fields.<key>`. A run with no record
   has only `rule`.
-- With a secret, the header `X-TinyCld-Signature-256: sha256=<hex>` has the
-  HMAC of the bytes of the body. The receiver calculates it again and compares.
-  The secret is nowhere else in the request.
+- The post has our own webhook format: see "Receiving webhooks". So a webhook
+  source of another TinyCld server takes it. `X-TinyCld-Delivery` has the id of
+  the delivery, and `X-TinyCld-Timestamp` has the time in seconds since 1970.
+  There is no `X-TinyCld-Event`. With a secret, `X-TinyCld-Signature-256` has the
+  signature. The secret is nowhere else in the request. Without a secret there
+  is no signature.
 - The address starts with `https://` or `http://`, and has no user name. A
   placeholder can be in the path, the query or the fragment, and not in the
   host. Each value is escaped with `encodeURIComponent`, so it cannot add a part
@@ -484,6 +487,47 @@ On Ferrobase, a package receives the webhooks of an outside server with
 Core checks the signature, knows a repeat, limits the deliveries and starts the
 job. It writes no record of a package. The package decides what a delivery
 means, because it has the collections and their rules.
+
+**Our own format** is the default. A sender gives these headers:
+
+| Header | Value |
+|---|---|
+| `X-TinyCld-Delivery` | The id of the delivery |
+| `X-TinyCld-Timestamp` | The time of the send, in seconds since 1970 |
+| `X-TinyCld-Event` | The name of the event. Optional |
+| `X-TinyCld-Signature-256` | `sha256=<hex>`, the HMAC-SHA-256 of the signed text |
+
+The signed text is `v1`, the id, the time and the event, each with a line feed
+after it, and then the bytes of the body. With no event, its line is empty. The
+id and the event have only ASCII characters, and no space at the start or the
+end. To send a delivery from a shell:
+
+```sh
+id='order-1234-closed'
+time=$(date +%s)
+event='order.closed'
+body='{"order":"1234"}'
+signature=$(printf 'v1\n%s\n%s\n%s\n%s' "$id" "$time" "$event" "$body" |
+    openssl dgst -sha256 -hmac "$SECRET" -r | cut -d ' ' -f 1)
+curl "https://<server>/api/core/webhooks/acme-orders" \
+    -H "X-TinyCld-Delivery: $id" \
+    -H "X-TinyCld-Timestamp: $time" \
+    -H "X-TinyCld-Event: $event" \
+    -H "X-TinyCld-Signature-256: sha256=$signature" \
+    --data-binary "$body"
+```
+
+- **To repeat a delivery,** sign it again with the same id and a new time. The
+  answer is then 200 with `duplicate: true`.
+- **The time can differ from the clock of the server by 5 minutes at most.**
+  Core deletes the id of a delivery after 7 days. Without the time, a person who
+  has an old signed request could then send it again as a new one.
+- A wrong signature and a wrong time give the same 403. The log of the server
+  says which one it was.
+
+**The format of an outside sender,** such as GitHub, is for a sender that cannot
+use our own format. The source then has the part `external`. The signature is of
+the body only, so it protects less: see `CONVERSION.md`.
 
 ## Verifying your declarations
 

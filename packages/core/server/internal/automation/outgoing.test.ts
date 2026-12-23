@@ -24,6 +24,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 const PROBE = `
 import { kv, rpc } from 'ferrobase:server'
 import { provideAutomation } from '@tinycld/core/server/automation/registry'
+import { provideWebhookSource } from '@tinycld/core/server/webhooks/registry'
+
+provideWebhookSource('inbox', {
+    secret: async () => 'the secret of the inbox',
+    handle: delivery => kv.set('inbox', delivery),
+})
 
 globalThis.provideWidgets = server =>
     provideAutomation(
@@ -329,7 +335,7 @@ async function serve(
         return connect(id)
     }
 
-    return { signIn, connect, stop, log: () => lines }
+    return { url, signIn, connect, stop, log: () => lines }
 }
 
 describe('on a server that reaches the test servers', () => {
@@ -338,11 +344,12 @@ describe('on a server that reaches the test servers', () => {
     let boss: Client
     let member: Client
     let signIn: Awaited<ReturnType<typeof serve>>['signIn']
+    let url: string
 
     beforeAll(async () => {
         smtp = await smtpServer()
         hook = await httpServer()
-        ;({ signIn } = await serve({ ...LOOPBACK, ...mailTo(smtp) }))
+        ;({ signIn, url } = await serve({ ...LOOPBACK, ...mailTo(smtp) }))
         boss = await signIn('owner')
     })
 
@@ -551,7 +558,6 @@ describe('on a server that reaches the test servers', () => {
                 const matched = (await runsOf(boss, rule.id)).filter(run => run.matched)
                 expect(matched).toMatchObject([{ results: [OK] }])
             })
-            await remove(boss, 'core/rules', rule.id)
             const post = lastPost()
             expect(post).toMatchObject({ method: 'POST', path: '/in' })
             expect(post?.body).toEqual({
@@ -559,14 +565,22 @@ describe('on a server that reaches the test servers', () => {
                 record: { name: 'Ada', username: 'ada' },
                 rule: { id: rule.id, name: rule.name },
             })
+            // The id is of the run and the place of the action, so it is the same when the step runs again
+            const matched = (await runsOf(boss, rule.id)).find(run => run.matched)
+            const id = `${matched?.id}-0`
+            const time = post?.headers['x-tinycld-timestamp']
             const signature = createHmac('sha256', 'k1')
-                .update(post?.raw ?? '')
+                .update(`v1\n${id}\n${time}\n\n${post?.raw}`)
                 .digest('hex')
             expect(post?.headers).toMatchObject({
                 'content-type': 'application/json',
                 'user-agent': 'TinyCld/1.0',
+                'x-tinycld-delivery': id,
                 'x-tinycld-signature-256': `sha256=${signature}`,
             })
+            // In seconds, and of now
+            expect(Math.abs(Date.now() / 1000 - Number(time))).toBeLessThan(60)
+            await remove(boss, 'core/rules', rule.id)
         })
 
         test('the secret is only in the signature, and there is none without a secret', async () => {
@@ -576,7 +590,30 @@ describe('on a server that reaches the test servers', () => {
             expect(signed?.headers).toHaveProperty('x-tinycld-signature-256')
             expect(JSON.stringify(signed)).not.toContain('a-long-secret')
             expect(await run(member, webhookTo(hook.url))).toEqual(OK)
-            expect(lastPost()?.headers).not.toHaveProperty('x-tinycld-signature-256')
+            const { headers = {} } = lastPost() ?? {}
+            expect(headers).not.toHaveProperty('x-tinycld-signature-256')
+            expect(headers['x-tinycld-delivery']).toMatch(/-0$/)
+            expect(headers['x-tinycld-delivery']).not.toBe(signed?.headers['x-tinycld-delivery'])
+            expect(headers['x-tinycld-timestamp']).toMatch(/^\d+$/)
+        })
+
+        test('a source of the same kind of server takes the post', async () => {
+            const inbox = `${url}/api/core/webhooks/inbox`
+            const title = 'for the inbox ü'
+            const secret = 'the secret of the inbox'
+            expect(await run(member, webhookTo(inbox, { secret }), { title })).toEqual(OK)
+            const received = await untilPasses(async () => {
+                const row = (await probe(boss, { op: 'get', key: 'inbox' })) as Row
+                expect(row).not.toBeNull()
+                return row
+            })
+            expect(received).toMatchObject({ event: '', id: expect.stringMatching(/-0$/) })
+            expect(JSON.parse(String(received.body))).toMatchObject({ record: { title } })
+            const refused = { status: 'error', message: 'The address answered with status 403.' }
+            const wrong: Record<string, string>[] = [{ secret: 'another secret' }, {}]
+            for (const params of wrong) {
+                expect(await run(member, webhookTo(inbox, params))).toMatchObject(refused)
+            }
         })
 
         test('has no value that the author of the rule may not see', async () => {

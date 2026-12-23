@@ -1376,30 +1376,37 @@ import { db, secrets } from 'ferrobase:server'
 import { provideWebhookSource } from '@tinycld/core/server/webhooks/registry'
 import { z } from 'zod'
 
-const closedOrder = z.object({ order: z.string() })
+const acmeOrder = z.object({ order: z.string(), status: z.enum(['open', 'closed']) })
 
 provideWebhookSource('acme-orders', {
     secret: () => secrets.get('acmeWebhook'),
-    signatureHeader: 'X-Acme-Signature-256',
-    eventHeader: 'X-Acme-Event',
-    deliveryId: headers => headers.get('X-Acme-Delivery'),
-    // Safe to repeat without the `id`: a second run writes the same value
-    async handle({ event, body }) {
-        if (event !== 'order.closed') return
-        const { order } = closedOrder.parse(JSON.parse(body))
-        await db.update('widgets/orders', order, { status: 'closed' })
+    // Acme fixes this format. Without `external`, the source takes our own format
+    external: {
+        signatureHeader: 'X-Acme-Signature-256',
+        eventHeader: 'X-Acme-Event',
+        deliveryId: headers => headers.get('X-Acme-Delivery'),
+    },
+    // Safe to repeat, also with another `id`: a second run writes the same value. The status is from the body, because
+    // the signature does not cover the event
+    async handle({ body }) {
+        const { order, status } = acmeOrder.parse(JSON.parse(body))
+        await db.update('widgets/orders', order, { status })
     },
 })
 ```
 
-- **The signature** is `sha256=<hex>`, the HMAC-SHA-256 of the bytes of the body. A sender that signs in another way, or not at all, cannot use this registry: give it a public route of the package.
+- **A source has one of two forms.** Use our own format when you can choose what the sender does: give only `secret` and `handle`. The signature then covers the id, the time, the event and the body, and a delivery whose time is more than 5 minutes from the clock of the server is refused. `docs/automation.md`, "Receiving webhooks", has the headers and an example of a sender. The action `core:post-webhook` sends this format.
+- **`external` is for a sender that fixes its own format.** The signature is `sha256=<hex>`, the HMAC-SHA-256 of the bytes of the body only. This does not protect the id, the event and the time: a person who has one full signed request can send it again with another id or event, at any time. So `handle` must be safe to repeat for the same body too, also when it comes days later. When an old body can do harm, compare a time or a version that is in the body.
+- **Which sources use `external`:** the old code has one source, for the pull requests of GitHub: `X-Hub-Signature-256`, `X-GitHub-Event` and `X-GitHub-Delivery`. It becomes an `external` source in the lane of its package.
+- **A sender that signs in another way, or not at all,** cannot use this registry: give it a public route of the package.
+- **The mail lane gets its own public route for inbound mail, and does not use a webhook source,** for two reasons: Postmark does not sign its payload, and a mail with attachments can be larger than 1 MiB.
 - **Each delivery needs an id.** The old code took a delivery with none and never knew a repeat. Now the answer is 400.
 - **The sender gets its answer before `handle` runs.** The old code gave a 500 when `Handle` failed, and then took the repeat of the sender as a duplicate, so the delivery was lost. Now the job runs `handle` again, at most 12 times in 3.4 hours. Then core writes one error to the log and deletes the body.
 - **`handle` can run two times for one delivery,** so it must be safe to repeat, with `id` as the key. One run has 8 s. As in each job, give a `db.transaction` that only some runs make a `key` of its own.
 - **An error of `handle`** goes to the log with its name and its `code` only, because its text can have a part of the body.
-- **The answers:** 404 for an unknown source, 413 for a body over 1 MiB, 403 for a bad signature and also for a source with no secret, 429 after 300 signed deliveries of the source in a minute, 400 for no id and for a body that is not UTF-8 text. A repeat gets 200 with `duplicate: true`.
-- **The log has a line for a source with no secret, for a bad signature and for a 429,** each at most one time in an hour for each source.
-- **These stop the load:** a second source with the same name (the old code took the last one), a name with other characters than letters, digits and `-`, a header with a wrong name, `Authorization` or `Cookie` as a header (no route sees them), and a call after the load.
+- **The answers:** 404 for an unknown source, 413 for a body over 1 MiB, 403 for a bad signature, for a wrong time and for a source with no secret, 429 after 300 signed deliveries of the source in a minute, 400 for no id and for a body that is not UTF-8 text. A repeat gets 200 with `duplicate: true`.
+- **The log has a line for a source with no secret, for a bad signature, for a wrong time and for a 429,** each at most one time in an hour for each source.
+- **These stop the load:** a second source with the same name (the old code took the last one), a name with other characters than letters, digits and `-`, a part of `external` that is missing or not in it, a header with a wrong name, `Authorization` or `Cookie` as a header (no route sees them), and a call after the load.
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 

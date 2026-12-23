@@ -5,22 +5,30 @@ import { type Db, jobs, kv, log } from 'ferrobase:server'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { DELIVERY_JOB, type DeliveryPayload } from '@tinycld/core/server/internal/webhooks/deliver'
 import { findSource, type WebhookSource } from '@tinycld/core/server/internal/webhooks/entries'
+import {
+    isSigned,
+    OWN_HEADERS,
+    type Stamp,
+    signedBytes,
+} from '@tinycld/core/server/internal/webhooks/signature'
 import { allowRequest, tooManyRequests } from '@tinycld/core/server/rate-limit'
 
 /** For each source. All deliveries with a correct signature count, also the repeated ones. */
 export const DELIVERY_LIMIT = { name: 'webhook', limit: 300, windowMs: 60_000 }
 
 const MAX_BODY_BYTES = 1024 * 1024
-const DEFAULT_SIGNATURE_HEADER = 'X-TinyCld-Signature-256'
-const SIGNATURE = /^sha256=([0-9a-f]{64})$/i
+const MAX_TIME_DIFFERENCE_MS = 5 * 60_000
 
 const refuse = (status: number, code: string, message: string) =>
     Response.json({ error: { code, message } }, { status })
+const notSigned = () => refuse(403, 'invalid_signature', 'The signature is not correct.')
 
 const LOG_PERIOD_MS = 60 * 60_000
 const REFUSALS = {
     'no-secret': 'a delivery was refused: its source has no secret',
     signature: 'a delivery was refused: its signature is not correct',
+    // Only for the operator, who can correct a clock. The sender gets the answer for a bad signature
+    time: 'a delivery was refused: its time is not within 5 minutes of the clock of this server',
     limit: 'a delivery was refused: its source sent too many in a minute',
 }
 
@@ -49,15 +57,39 @@ async function secretOf(name: string, source: WebhookSource): Promise<string | n
     return null
 }
 
-async function isSigned(body: ArrayBuffer, secret: string, signature: string | null) {
-    const hex = signature?.match(SIGNATURE)?.[1]
-    if (hex === undefined) return false
-    const bytes = Uint8Array.from(hex.match(/../g) ?? [], byte => Number.parseInt(byte, 16))
-    const algorithm = { name: 'HMAC', hash: 'SHA-256' }
-    const raw = new TextEncoder().encode(secret)
-    const key = await crypto.subtle.importKey('raw', raw, algorithm, false, ['verify'])
-    // In constant time
-    return crypto.subtle.verify(algorithm, key, bytes, body)
+const ownStamp = (headers: Headers): Stamp => ({
+    id: headers.get(OWN_HEADERS.id) ?? '',
+    time: headers.get(OWN_HEADERS.time) ?? '',
+    event: headers.get(OWN_HEADERS.event) ?? '',
+})
+
+// The prune deletes the row of an id after 7 days, and then the same signed request would be new again
+const isOfNow = (time: string) =>
+    /^\d+$/.test(time) && Math.abs(Date.now() - Number(time) * 1000) <= MAX_TIME_DIFFERENCE_MS
+
+/** Why the delivery has no correct signature, or null when it has one. */
+async function problemOf(
+    { external }: WebhookSource,
+    headers: Headers,
+    body: Uint8Array<ArrayBuffer>,
+    secret: string
+): Promise<'signature' | 'time' | null> {
+    if (external) {
+        const signature = headers.get(external.signatureHeader)
+        return (await isSigned(body, secret, signature)) ? null : 'signature'
+    }
+    const stamp = ownStamp(headers)
+    const signature = headers.get(OWN_HEADERS.signature)
+    if (!(await isSigned(signedBytes(stamp, body), secret, signature))) return 'signature'
+    return isOfNow(stamp.time) ? null : 'time'
+}
+
+/** Call it only for a delivery with a correct signature: `deliveryId` is code of the package. */
+function idAndEvent({ external }: WebhookSource, headers: Headers) {
+    if (!external) return ownStamp(headers)
+    const { eventHeader } = external
+    const event = (eventHeader && headers.get(eventHeader)) || ''
+    return { id: external.deliveryId(headers), event }
 }
 
 /** The text of the bytes, or null when the database cannot keep it as it is. */
@@ -109,11 +141,11 @@ export async function receive(request: Request, name: string, db: Db): Promise<R
     }
 
     const secret = await secretOf(name, source)
-    const signature = request.headers.get(source.signatureHeader ?? DEFAULT_SIGNATURE_HEADER)
-    const isCorrect = secret !== null && (await isSigned(body, secret, signature))
-    if (!isCorrect) {
-        if (secret !== null) await logRefusal(name, 'signature')
-        return refuse(403, 'invalid_signature', 'The signature is not correct.')
+    if (secret === null) return notSigned()
+    const problem = await problemOf(source, request.headers, new Uint8Array(body), secret)
+    if (problem !== null) {
+        await logRefusal(name, problem)
+        return notSigned()
     }
 
     if (!(await allowRequest({ db, kv }, DELIVERY_LIMIT, name))) {
@@ -121,13 +153,12 @@ export async function receive(request: Request, name: string, db: Db): Promise<R
         return tooManyRequests(DELIVERY_LIMIT.windowMs)
     }
 
-    const id = source.deliveryId(request.headers)
+    const { id, event } = idAndEvent(source, request.headers)
     // Without an id, a repeat and a second delivery with the same body look the same
     if (!id) return refuse(400, 'no_delivery_id', 'The delivery has no id.')
     const text = textOf(body)
     if (text === null) return refuse(400, 'not_text', 'The body is not UTF-8 text.')
 
-    const event = (source.eventHeader && request.headers.get(source.eventHeader)) || ''
     const isNew = await store(db, { source: name, delivery_id: id, event, body: text })
     return Response.json(isNew ? { ok: true } : { ok: true, duplicate: true })
 }
