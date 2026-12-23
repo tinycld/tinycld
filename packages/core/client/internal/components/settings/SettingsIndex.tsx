@@ -1,32 +1,43 @@
+import { coreSettingsLinks } from '@tinycld/core/client/internal/components/settings/core-settings-links'
 import {
     SettingsGroup,
     SettingsLink,
 } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
 import { SettingsPage } from '@tinycld/core/client/internal/components/settings/SettingsPage'
+import {
+    type SettingsRow,
+    type SettingsSection,
+    settingsSections,
+} from '@tinycld/core/client/internal/components/settings/settings-sections'
 import { ThemeChoice } from '@tinycld/core/client/internal/components/settings/ThemeChoice'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { usePackages } from '@tinycld/core/client/lib/packages'
+import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { ScrollView, Text, View } from 'react-native'
 
-/** The settings page: the account, and the settings screens of the packages. */
+/** The settings page: the account, then the screens of core and of the packages that the role can open. */
 export function SettingsIndex() {
+    const { role } = useCurrentRole()
+    const sections = settingsSections(role, coreSettingsLinks, usePackages())
+    const account = sections.find(section => section.key === 'Account')
+    const others = sections.filter(section => section !== account)
     return (
         <SettingsPage>
             <ScrollView contentContainerClassName="p-4">
                 <View testID="settings-index" className="w-full max-w-[640px] gap-6 self-center">
-                    <AccountGroup />
+                    <AccountGroup rows={account?.rows ?? []} />
                     <SettingsGroup title="Theme">
                         <ThemeChoice />
                     </SettingsGroup>
-                    <PackageSettingsGroup />
+                    <SectionGroups sections={others} />
                 </View>
             </ScrollView>
         </SettingsPage>
     )
 }
 
-function AccountGroup() {
+function AccountGroup({ rows }: { rows: SettingsRow[] }) {
     const { user } = useAuth()
     return (
         <SettingsGroup title="Account">
@@ -36,21 +47,27 @@ function AccountGroup() {
                     {user.email}
                 </Text>
             </View>
+            <Rows rows={rows} />
         </SettingsGroup>
     )
 }
 
-function PackageSettingsGroup() {
-    const links = usePackages().flatMap(({ name, settings }) =>
-        settings.map(({ id, label }) => (
-            <SettingsLink
-                key={`${name}/${id}`}
-                testID={`settings-org-${name}-${id}`}
-                label={label}
-                href={appHref(`settings/${name}/${id}`)}
-            />
-        ))
-    )
-    if (links.length === 0) return null
-    return <SettingsGroup title="Apps">{links}</SettingsGroup>
+function SectionGroups({ sections }: { sections: SettingsSection[] }) {
+    return sections.map(({ key, title, rows }) => (
+        <SettingsGroup key={key} title={title}>
+            <Rows rows={rows} />
+        </SettingsGroup>
+    ))
+}
+
+function Rows({ rows }: { rows: SettingsRow[] }) {
+    return rows.map(({ testID, label, path, icon }) => (
+        <SettingsLink
+            key={testID}
+            testID={testID}
+            label={label}
+            icon={icon}
+            href={appHref(`settings/${path}`)}
+        />
+    ))
 }
