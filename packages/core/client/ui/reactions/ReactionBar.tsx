@@ -128,7 +128,7 @@ function ReactionChip({
         <>
             <Text className="text-[12px]">{group.emoji}</Text>
             <Text
-                className={`text-[11.5px] font-medium ${isOwn ? 'text-primary' : 'text-muted-foreground'}`}
+                className={`text-[11.5px] font-medium ${isOwn ? 'text-link' : 'text-muted-foreground'}`}
             >
                 {group.count}
             </Text>

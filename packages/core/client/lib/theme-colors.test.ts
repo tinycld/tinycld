@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { COLOR_THEMES } from '@tinycld/core/client/internal/lib/color-themes'
 import { relativeLuminance } from '@tinycld/core/shared/lib/color-utils'
 import { describe, expect, it } from 'vitest'
 
@@ -93,21 +94,22 @@ function contrast(one: string, other: string): number {
     return (light + 0.05) / (dark + 0.05)
 }
 
+const SURFACES = [
+    'background',
+    'surface',
+    'card',
+    'popover',
+    'surface-secondary',
+    'secondary',
+    'accent',
+    'unread-background',
+    'sidebar-background',
+]
+// `muted` is no surface: it is a middle gray in both modes, and no color of a brand can be read on it
 const TEXT_ON: [text: string, surfaces: string[]][] = [
-    [
-        'muted-foreground',
-        [
-            'background',
-            'surface',
-            'card',
-            'popover',
-            'surface-secondary',
-            'secondary',
-            'accent',
-            'unread-background',
-            'sidebar-background',
-        ],
-    ],
+    ['muted-foreground', SURFACES],
+    // The color of `link`, which each color theme changes
+    ['accent-foreground', SURFACES],
     ['field-placeholder', ['field-background', 'background', 'surface', 'card', 'popover']],
     ['rail-text', ['rail-background']],
 ]
@@ -137,9 +139,27 @@ describe('theme colors', () => {
 
     // WCAG AA for text of a normal size
     it.each(TEXTS)('gives $text a contrast of 4.5 on $surface in $mode mode', texts => {
-        const [text] = valuesOf(texts.mode, texts.text)
-        for (const surface of valuesOf(texts.mode, texts.surface)) {
-            expect(contrast(text, surface), surface).toBeGreaterThanOrEqual(4.5)
+        // Each theme changes `accent` and `accent-foreground` together
+        const [colors, surfaces] = [texts.text, texts.surface].map(name =>
+            valuesOf(texts.mode, name)
+        )
+        const count = Math.max(colors.length, surfaces.length)
+        for (let theme = 0; theme < count; theme++) {
+            const [text, surface] = [colors[theme] ?? colors[0], surfaces[theme] ?? surfaces[0]]
+            expect(contrast(text, surface), `${text} on ${surface}`).toBeGreaterThanOrEqual(4.5)
+        }
+    })
+
+    it('makes a link from the text color of the accent, and not from the fill', () => {
+        const link = '--color-link: rgb(var(--accent-foreground));'
+        expect(css.split(link)).toHaveLength(3)
+    })
+
+    // Native takes the themes from color-themes.ts, and the web from global.css
+    it.each(['light', 'dark'] as const)('has the same color themes for native in %s mode', mode => {
+        for (const token of ['primary', 'accent', 'accent-foreground']) {
+            const native = COLOR_THEMES.map(theme => theme[mode][`--${token}`])
+            expect(native, token).toEqual(valuesOf(mode, token))
         }
     })
 })
