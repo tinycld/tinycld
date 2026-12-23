@@ -1,11 +1,7 @@
 // The job that starts the rules of a trigger for the changes of a hook.
 
 import type { Db, Tx } from 'ferrobase:server'
-import {
-    type ConditionTime,
-    conditionTime,
-    OWNER_TIME,
-} from '@tinycld/core/server/internal/automation/condition-time'
+import { conditionTime, OWNER_TIME } from '@tinycld/core/server/internal/automation/condition-time'
 import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import {
     countSlowRun,
@@ -26,6 +22,12 @@ import {
 } from '@tinycld/core/server/internal/automation/on-changes'
 import type { Row } from '@tinycld/core/server/internal/automation/parts'
 import {
+    groupsAfter,
+    groupsOf,
+    type Place,
+    type RuleGroup,
+} from '@tinycld/core/server/internal/automation/rule-groups'
+import {
     JOB_TIME,
     type Rule,
     STEP_JOB,
@@ -33,18 +35,22 @@ import {
 } from '@tinycld/core/server/internal/automation/runs'
 
 const MAX_CHANGES = 50
+/** The most runs that one transaction writes: a transaction can take 1 s. Only one person with more rules passes it. */
+const MAX_RUNS = 100
 
-const TIERS = { org: 0, personal: 1 } as const
-
-/** The rules of the organization come first, so that their stop can hold back those of the users. */
-const inOrder = (a: Rule, b: Rule) =>
-    TIERS[a.scope] - TIERS[b.scope] ||
-    (a.position ?? 0) - (b.position ?? 0) ||
-    (a.id < b.id ? -1 : 1)
+/** What each change of a job needs. */
+interface Dispatch {
+    trigger: Subject['trigger']
+    /** All the groups of the trigger, in their order. */
+    groups: readonly RuleGroup[]
+    payload: DispatchPayload
+    /** When the job starts no more work. */
+    end: number
+}
 
 const runsKey = (index: number) => `runs-of-change-${index}`
 
-/** Whether an attempt before this one wrote the runs of the change. */
+/** Whether an attempt before this one wrote the runs of the change, with the job for its rest. */
 async function hasRuns(index: number, db: Db) {
     let isFree = false
     // With a stored answer, the function does not run. Its error undoes the transaction, so the key stays free.
@@ -60,15 +66,55 @@ async function hasRuns(index: number, db: Db) {
     return !isFree
 }
 
+interface Part {
+    runs: { rule: Rule; run: Evaluated }[]
+    /** The last group of the part, when groups remain for a next job. */
+    handOverAfter?: Place
+}
+
+/** Evaluates the groups until the job has no more time or the transaction has no more room. */
+async function evaluatePart(
+    groups: readonly RuleGroup[],
+    subject: Subject,
+    end: number,
+    db: Db,
+    server: EngineServer
+): Promise<Part> {
+    const runs: Part['runs'] = []
+    let last: Place | undefined
+    for (const { place, rules } of groups) {
+        const isFull = runs.length + rules.length > MAX_RUNS
+        // The first group always runs, so the jobs come to an end
+        if (last !== undefined && (isFull || Date.now() >= end)) {
+            return { runs, handOverAfter: last }
+        }
+        last = place
+        const sharedTime = place.scope === 'personal' ? conditionTime(OWNER_TIME) : undefined
+        for (const rule of rules) {
+            const run = await evaluate(rule, subject, db, server, sharedTime)
+            if (run === null) continue
+            runs.push({ rule, run })
+            if (run.plan === null || !rule.stop_processing) continue
+            if (place.scope === 'org') return { runs }
+            // One event can belong to many users, and nobody stops the rules of another one
+            break
+        }
+    }
+    return { runs }
+}
+
+/**
+ * Starts the rules for a change. When there are too many for one job, a next job goes on with this change. It does not
+ * wait for the actions of this part.
+ */
 async function dispatchChange(
-    { id, collection, operation, snapshot, changed }: EventChange,
+    change: EventChange,
     index: number,
-    trigger: Subject['trigger'],
-    rules: readonly Rule[],
-    depth: number,
+    { trigger, groups, payload, end }: Dispatch,
     db: Db,
     server: EngineServer
 ) {
+    const { id, collection, operation, snapshot, changed, after } = change
     const isDeleted = operation === 'delete'
     const stored = isDeleted ? null : await storedRow(trigger.entry, collection, id)
     if (stored === null && snapshot === null) {
@@ -86,28 +132,17 @@ async function dispatchChange(
     if (!(await isEvent(trigger, record, ofPackage))) return
     const owners = await ownersOf(trigger, record, ofPackage)
     const event = { trigger, record, isDeleted, changed, owners }
-    const subject: Subject = { ...event, depth, evenIfOff: false }
+    const subject: Subject = { ...event, depth: payload.depth, evenIfOff: false }
 
-    const runs: { rule: Rule; run: Evaluated }[] = []
-    const stoppedOwners = new Set<string>()
-    const timeOfOwner = new Map<string, ConditionTime>()
-    for (const rule of rules) {
-        const isPersonal = rule.scope === 'personal'
-        if (isPersonal && stoppedOwners.has(rule.owner)) continue
-        const sharedTime = timeOfOwner.get(rule.owner) ?? conditionTime(OWNER_TIME)
-        if (isPersonal) timeOfOwner.set(rule.owner, sharedTime)
-        const run = await evaluate(rule, subject, db, server, isPersonal ? sharedTime : undefined)
-        if (run === null) continue
-        runs.push({ rule, run })
-        if (run.plan === null || !rule.stop_processing) continue
-        if (rule.scope === 'org') break
-        // One event can belong to many users, and nobody stops the rules of another one
-        stoppedOwners.add(rule.owner)
-    }
-    if (runs.length === 0) return
+    const concerned = groupsAfter(groups, after).filter(
+        ({ place }) => place.scope === 'org' || owners.has(place.owner)
+    )
+    const { runs, handOverAfter } = await evaluatePart(concerned, subject, end, db, server)
+    if (runs.length === 0 && handOverAfter === undefined) return
 
     let isWritten = false
-    // The key is of this job: when it runs again, the transaction does not run a second time
+    // The key is of this job: when it runs again, the transaction does not run a second time. The next job is in it too,
+    // so also an attempt that is slower or faster makes no run two times, and leaves no group out.
     const write = async (tx: Tx) => {
         const runIds: string[] = []
         for (const { rule, run } of runs) {
@@ -124,6 +159,10 @@ async function dispatchChange(
         }
         const step: StepPayload = { runIds, action: 0 }
         if (runIds.length > 0) await server.jobs.enqueue(STEP_JOB, step)
+        if (handOverAfter !== undefined) {
+            const rest = JSON.stringify([{ ...change, after: handOverAfter }])
+            await server.jobs.enqueue(DISPATCH_JOB, { ...payload, changes: rest })
+        }
         isWritten = true
     }
     await db.transaction(write, { key: runsKey(index) })
@@ -183,7 +222,7 @@ export async function dispatch(
     server: EngineServer
 ) {
     const end = Date.now() + JOB_TIME
-    const { triggerRef, depth, sourceRule } = payload
+    const { triggerRef, sourceRule } = payload
     const trigger = findTrigger(triggerRef)
     if (trigger === undefined) return
     const changes = JSON.parse(payload.changes) as EventChange[]
@@ -195,8 +234,9 @@ export async function dispatch(
         where: { _and: [{ trigger_ref: { _eq: triggerRef } }, { enabled: { _eq: true } }] },
     })
     // A rule does not start itself
-    const rules = found.filter(({ id }) => id !== sourceRule).sort(inOrder)
-    if (rules.length === 0) return
+    const groups = groupsOf(found.filter(({ id }) => id !== sourceRule))
+    if (groups.length === 0) return
+    const given: Dispatch = { trigger, groups, payload, end }
 
     let failure: { error: unknown } | undefined
     for (const [index, change] of changes.entries()) {
@@ -206,7 +246,7 @@ export async function dispatch(
         try {
             // Else a slow change takes the time of the others again in each attempt, and they never get their runs
             if (attempt > 1 && (await hasRuns(index, db))) continue
-            await dispatchChange(change, index, trigger, rules, depth, db, server)
+            await dispatchChange(change, index, given, db, server)
         } catch (error) {
             // The other changes have their runs now. The job then runs again for this one.
             failure ??= { error }

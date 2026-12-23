@@ -9,6 +9,7 @@ import {
     type BoundTrigger,
     COLLECTION_OF_SIGN_IN,
 } from '@tinycld/core/server/internal/automation/entries'
+import type { Place } from '@tinycld/core/server/internal/automation/rule-groups'
 
 /** The objects of `ferrobase:server` of core. The engine gets them, so that a test can give others. */
 export type EngineServer = Pick<typeof import('ferrobase:server'), 'jobs' | 'kv' | 'log'>
@@ -42,6 +43,8 @@ export interface EventChange {
     snapshot: Record<string, unknown> | null
     /** The fields that an update changed. */
     changed: string[]
+    /** The last group of rules that an earlier job took for this change. This job goes on after it. */
+    after?: Place
 }
 
 export interface DispatchPayload {

@@ -11,9 +11,14 @@ const RULE = {
     trigger_ref: 'stub:card-added',
     actions: [],
 }
+const STOPPED = 'the server stopped'
 
-/** The jobs with a trigger on a collection that has no rows, and one rule. */
-async function prepare(parts: TriggerParts = {}, stored: object | null = null) {
+/** The jobs with a trigger on a collection that has no rows, and one rule or those that the test gives. */
+async function prepare(
+    parts: TriggerParts = {},
+    stored: object | null = null,
+    rules: readonly object[] = [RULE]
+) {
     vi.resetModules()
     const registry = await import('@tinycld/core/server/automation/registry')
     const { dispatch } = await import('@tinycld/core/server/internal/automation/dispatch')
@@ -28,7 +33,7 @@ async function prepare(parts: TriggerParts = {}, stored: object | null = null) {
         {
             server: {
                 hooks: { beforeCommit: vi.fn(), after: vi.fn() },
-                db: { get: async () => stored },
+                db: { get: async () => stored, as: () => ({ get: async () => stored }) },
                 rpc: { define: vi.fn() },
             } as never,
             schema: {
@@ -47,28 +52,41 @@ async function prepare(parts: TriggerParts = {}, stored: object | null = null) {
     const update = vi.fn()
     const create = vi.fn(async (_collection: string, _values: object) => run)
     const tx = {
-        get: async (collection: string) =>
-            collection === 'core/rules' ? RULE : { ...run, finished_at: null, run_plan: null },
-        find: async () => [RULE],
+        async get(collection: string, id: string) {
+            if (collection === 'users') return { id, role: 'admin' }
+            if (collection === 'core/rules') return RULE
+            return { ...run, finished_at: null, run_plan: null }
+        },
+        find: async () => rules,
         create,
         update,
     }
-    // As in a job that runs again: a transaction whose key has an answer does not run
-    const answers = new Map<string, unknown>()
-    const transaction = async (
-        body: (given: typeof tx) => unknown,
-        { key }: { key?: string } = {}
-    ) => {
-        if (key !== undefined && answers.has(key)) return answers.get(key)
-        const answer = await body(tx)
-        if (key !== undefined) answers.set(key, answer)
-        return answer
+    /**
+     * The database of one job, for all its attempts: a transaction whose key has an answer does not run again. The
+     * server can stop before or after the transaction that writes the runs.
+     */
+    const databaseOfJob = () => {
+        const answers = new Map<string, unknown>()
+        const stop: { at: 'before' | 'after' | null } = { at: null }
+        const transaction = async (
+            body: (given: typeof tx) => unknown,
+            { key }: { key?: string } = {}
+        ) => {
+            if (key !== undefined && answers.has(key)) return answers.get(key)
+            const stopAt = key?.startsWith('runs-of-change') ? stop.at : null
+            if (stopAt === 'before') throw new Error(STOPPED)
+            const answer = await body(tx)
+            if (key !== undefined) answers.set(key, answer)
+            if (stopAt === 'after') throw new Error(STOPPED)
+            return answer
+        }
+        return { db: { ...tx, transaction } as unknown as Db, stop }
     }
-    const db = { ...tx, transaction }
     const log = { warn: vi.fn(), error: vi.fn() }
     const engine = { log, jobs: { enqueue: vi.fn() } } as unknown as EngineServer
     const server = { ...engine, checkOffRule: vi.fn() }
-    return { dispatch, startRequested, db: db as unknown as Db, server, log, update, create }
+    const { db } = databaseOfJob()
+    return { dispatch, startRequested, databaseOfJob, db, server, log, update, create }
 }
 
 test('a large change whose record is gone before the job gives a warning', async () => {
@@ -219,6 +237,215 @@ describe('a dispatch with no more time', () => {
         await expect(run()).rejects.toThrow('the disk is full')
         await run()
         expect(enqueue).toHaveBeenLastCalledWith(...rest)
+    })
+})
+
+describe('a change with many rules', () => {
+    type TestRule = ReturnType<typeof ofOrg>
+    const ruleOf = (id: string, values: object) => ({
+        ...RULE,
+        id,
+        position: 0,
+        stop_processing: false,
+        trigger_config: { form: id },
+        actions: [{ uid: 'a', ref: 'stub:act', params: {} }],
+        ...values,
+    })
+    const ofOrg = (id: string, values: object = {}) => ruleOf(id, { scope: 'org', ...values })
+    const of = (owner: string, id: string, values: object = {}) =>
+        ruleOf(id, { scope: 'personal', owner, ...values })
+    const idsOf = (rules: readonly TestRule[]) => rules.map(({ id }) => id)
+    const many = <T>(count: number, make: (name: string) => T) =>
+        Array.from({ length: count }, (_, index) => make(String(index).padStart(3, '0')))
+
+    const change = (id: string) => ({
+        id,
+        collection: 'stub/cards',
+        operation: 'create' as const,
+        snapshot: { title: 'then' },
+        changed: [],
+    })
+    const base = { triggerRef: 'stub:card-added', depth: 2, sourceRule: 'other' }
+
+    /** Each rule takes `time.each`. A rule of `silent` has no run. */
+    async function start(rules: TestRule[], silent: readonly string[] = [], changes = ['c0']) {
+        let now = 0
+        vi.spyOn(Date, 'now').mockImplementation(() => now)
+        const time = { each: 1_000 }
+        const parts: TriggerParts = {
+            owners: () => rules.map(({ owner }) => owner),
+            wantsRule({ form = '' }) {
+                now += time.each
+                return !silent.includes(form)
+            },
+        }
+        const stored = { id: 'c', title: 'now' }
+        const { dispatch, databaseOfJob, server, create } = await prepare(parts, stored, rules)
+        const payload = { ...base, changes: JSON.stringify(changes.map(change)) }
+        const waiting = [payload]
+        vi.mocked(server.jobs.enqueue).mockImplementation(async (name, next) => {
+            if (name === 'automation-dispatch') waiting.push(next as typeof payload)
+            return 'a job'
+        })
+
+        /**
+         * Runs the next job to its end. The server stops at each of `stops` in one attempt, and `speeds` has the time
+         * of a rule in each attempt. It gives the runs of the job.
+         */
+        async function runJob(stops: ('before' | 'after')[] = [], speeds: number[] = []) {
+            const next = waiting.shift()
+            if (next === undefined) throw new Error('no job waits')
+            const { db, stop } = databaseOfJob()
+            const before = create.mock.calls.length
+            for (const [index, at] of [...stops, null].entries()) {
+                stop.at = at
+                time.each = speeds[index] ?? time.each
+                const began = now
+                const attempt = dispatch(next, index + 1, db, server)
+                if (at === null) await attempt
+                else await expect(attempt).rejects.toThrow(STOPPED)
+                // The server ends a job at this time, and it would write no run
+                expect(now - began).toBeLessThan(10_000)
+            }
+            return create.mock.calls
+                .slice(before)
+                .map(([, values]) => values as { rule: string; record_id: string })
+        }
+        async function runAll() {
+            const jobs: string[][] = []
+            while (waiting.length > 0) jobs.push((await runJob()).map(({ rule }) => rule))
+            return jobs
+        }
+        return { runJob, runAll, waiting, time }
+    }
+
+    afterEach(() => {
+        vi.restoreAllMocks()
+    })
+
+    test('goes on in new jobs, and a person is never in two of them', async () => {
+        const persons = many(9, name => [
+            of(name, `${name}-b`, { position: 1 }),
+            of(name, `${name}-a`, { position: 1 }),
+            of(name, `${name}-c`),
+        ])
+        const org = [ofOrg('z'), ofOrg('y', { position: 1 }), ofOrg('x', { position: 1 })]
+        const { runAll } = await start([...persons.flat(), ...org].reverse())
+        const jobs = await runAll()
+        const inOrder = persons.flatMap(([b, a, c]) => [c, a, b].map(rule => rule?.id))
+        expect(jobs.flat()).toEqual(['z', 'x', 'y', ...inOrder])
+        expect(jobs.length).toBeGreaterThan(3)
+        const jobsOf = (name: string) =>
+            jobs.filter(ids => ids.some(id => id.startsWith(`${name}-`)))
+        for (const name of many(9, name => name)) expect(jobsOf(name), name).toHaveLength(1)
+    })
+
+    test('gives the next job this change only, with its values at the event', async () => {
+        const rules = many(7, name => of(name, `rule-${name}`))
+        const { runJob, waiting } = await start(rules, [], ['c0', 'c1'])
+        await runJob()
+        expect(waiting).toEqual([
+            {
+                ...base,
+                changes: JSON.stringify([
+                    { ...change('c0'), after: { scope: 'personal', owner: '004' } },
+                ]),
+            },
+            { ...base, changes: JSON.stringify([change('c1')]) },
+        ])
+    })
+
+    // The first attempt is as fast as in the other tests. The others are slower or faster
+    test.each([
+        { stops: ['before'], speeds: [1_000, 0] },
+        { stops: ['before'], speeds: [1_000, 3_000] },
+        { stops: ['before'], speeds: [0, 1_000] },
+        { stops: ['after'], speeds: [1_000, 0] },
+        { stops: ['after'], speeds: [1_000, 3_000] },
+        { stops: ['after'], speeds: [400, 3_000] },
+        { stops: ['before', 'after'], speeds: [400, 3_000, 0] },
+    ] as const)('has each run one time after a stop: %j', async ({ stops, speeds }) => {
+        const rules = [ofOrg('a'), ofOrg('b'), ...many(9, name => of(name, `rule-${name}`))]
+        const { runJob, waiting } = await start(rules, [], ['c0', 'c1', 'c2'])
+        const runs: string[] = []
+        while (waiting.length > 0) {
+            const ofJob = await runJob([...stops], [...speeds])
+            runs.push(...ofJob.map(({ rule, record_id }) => `${record_id} ${rule}`))
+        }
+        const expected = ['c0', 'c1', 'c2'].flatMap(id => idsOf(rules).map(rule => `${id} ${rule}`))
+        expect(runs.sort()).toEqual(expected.sort())
+    })
+
+    test('ends at a rule of the organization that stops, in each part', async () => {
+        const org = (stopAt: number) =>
+            many(8, name => ofOrg(name, { stop_processing: Number(name) === stopAt }))
+        const personal = of('ada', 'mine')
+        const inSecond = await start([...org(6), personal])
+        expect(await inSecond.runAll()).toEqual([
+            ['000', '001', '002', '003', '004'],
+            ['005', '006'],
+        ])
+        const inFirst = await start([...org(4), personal])
+        expect(await inFirst.runAll()).toEqual([['000', '001', '002', '003', '004']])
+    })
+
+    test('goes on after a person whose rule stops the others of this person', async () => {
+        const rules = [
+            ...many(4, name => ofOrg(name)),
+            of('ada', 'ada-1', { stop_processing: true }),
+            of('ada', 'ada-2', { position: 1 }),
+            of('eve', 'eve-1'),
+        ]
+        const { runAll } = await start(rules)
+        expect(await runAll()).toEqual([['000', '001', '002', '003', 'ada-1'], ['eve-1']])
+    })
+
+    test('writes at most 100 runs in one transaction, but never cuts a person', async () => {
+        const countsOf = async (rules: TestRule[]) => {
+            const { runAll, time } = await start(rules)
+            time.each = 0
+            return (await runAll()).map(({ length }) => length)
+        }
+        const org = (count: number) => many(count, name => ofOrg(name))
+        const ofAda = (count: number) => many(count, name => of('ada', `ada-${name}`))
+        expect(await countsOf(org(100))).toEqual([100])
+        expect(await countsOf(org(101))).toEqual([100, 1])
+        expect(await countsOf([...org(99), ...ofAda(5)])).toEqual([99, 5])
+        expect(await countsOf([...ofAda(101), of('eve', 'eve-1')])).toEqual([101, 1])
+    })
+
+    test('hands over the rest when no rule of the part has a run', async () => {
+        const rules = many(7, name => ofOrg(name))
+        const { runAll } = await start(rules, idsOf(rules.slice(0, 5)))
+        expect(await runAll()).toEqual([[], ['005', '006']])
+    })
+
+    test('does not lose its place when the rules change between two jobs', async () => {
+        const rules = [
+            ...many(3, name => ofOrg(name)),
+            ...many(6, name => of(name, `rule-${name}`)),
+        ]
+        const { runJob, runAll } = await start(rules)
+        expect((await runJob()).map(({ rule }) => rule)).toEqual([
+            ...['000', '001', '002'],
+            ...['rule-000', 'rule-001'],
+        ])
+        // The last person of the first job and the next one have no rule now, and others have a new one
+        const isGone = ({ id }: TestRule) => id === 'rule-001' || id === 'rule-002'
+        rules.splice(0, rules.length, ...rules.filter(rule => !isGone(rule)))
+        rules.push(of('003', 'a-new-one'), of('0025', 'between'), of('zoe', 'at-the-end'))
+        expect((await runAll()).flat()).toEqual([
+            ...['between', 'a-new-one', 'rule-003', 'rule-004', 'rule-005'],
+            'at-the-end',
+        ])
+
+        const org = many(8, name => ofOrg(name, { position: Number(name) }))
+        const ofOrgOnly = await start(org)
+        expect(await ofOrgOnly.runJob()).toHaveLength(5)
+        // The last rule of the first job is gone, and one that had its run has another place before it
+        org.splice(4, 1)
+        org.splice(0, 1, ofOrg('000', { position: 2.5 }))
+        expect((await ofOrgOnly.runAll()).flat()).toEqual(['005', '006', '007'])
     })
 })
 
