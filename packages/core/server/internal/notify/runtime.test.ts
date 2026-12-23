@@ -10,8 +10,9 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 // These modules in the engine of the server, in routes of core. The engine has its own regular expressions, and only the
 // database of a server has the limits of a read.
 
-/** More than one page of `activeUsers`. */
-const GUESTS = 501
+/** More than two pages of `PAGE_SIZE`. Not more: each guest costs the hash of a password. */
+const GUESTS = 5
+const PAGE_SIZE = 2
 
 const PROBE = `
 import { routes } from 'ferrobase:server'
@@ -26,9 +27,10 @@ routes.get('/probe-texts', () => Response.json(
 routes.post('/probe-paths', async request => Response.json(
     (await request.json()).map(safePath)
 ), { public: true })
-routes.post('/probe-users', async (request, ctx) => Response.json(
-    await activeUsers(ctx.admin.db, await request.json())
-), { public: true })
+routes.post('/probe-users', async (request, ctx) => {
+    const { pageSize, ...where } = await request.json()
+    return Response.json(await activeUsers(ctx.admin.db, where, pageSize))
+}, { public: true })
 `
 
 const SEED = `
@@ -89,8 +91,8 @@ async function post<Result>(path: string, body: unknown): Promise<Result> {
     return JSON.parse(text)
 }
 
-const activeUsers = (where: { roles?: string[]; ids?: string[] }) =>
-    post<Reader[]>('probe-users', where)
+const activeUsers = (where: { roles?: string[]; ids?: string[] }, pageSize?: number) =>
+    post<Reader[]>('probe-users', { ...where, pageSize })
 const idsOf = (users: readonly { id: string }[]) => users.map(({ id }) => id).sort()
 
 test('fits each text as in the unit test', async () => {
@@ -128,10 +130,21 @@ describe('activeUsers', () => {
     })
 
     test('reads more than one page, by role and by id', async () => {
-        const guests = idsOf(await activeUsers({ roles: ['guest'] }))
+        const guests = idsOf(await activeUsers({ roles: ['guest'] }, PAGE_SIZE))
         expect(new Set(guests).size).toBe(GUESTS)
         expect(guests).toHaveLength(GUESTS)
-        expect(idsOf(await activeUsers({ ids: guests }))).toEqual(guests)
+        expect(idsOf(await activeUsers({ ids: guests }, PAGE_SIZE))).toEqual(guests)
+        expect(await activeUsers({}, PAGE_SIZE)).toHaveLength(GUESTS + 3)
+    })
+
+    // The database refuses more than 100 values of one `_in`
+    test('takes more than 100 ids', async () => {
+        const nobody = (count: number) => Array.from({ length: count }, () => newId())
+        const ids = [owner.id, ...nobody(120), admin.id, ...nobody(120), member.id]
+        expect(idsOf(await activeUsers({ ids }))).toEqual(idsOf([owner, admin, member]))
+    })
+
+    test('the database takes the page of the app', async () => {
         expect(await activeUsers({})).toHaveLength(GUESTS + 3)
     })
 })
