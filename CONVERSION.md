@@ -831,10 +831,12 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 | Of a function or a route that a user calls, through `ctx.db` | The user |
 | The same, through `ctx.admin.db` | The user. The comment in `server.d.ts` of the pin `b2088dee` says `null`: it is wrong |
 | Of a `before` or `beforeCommit` hook, in the write of a user | The user |
-| Of a job or an `after` hook, also through `db.as(user)` | `null` |
+| That a job or an `after` hook makes itself, also through `db.as(user)` | `null` |
 | Of the command line or a seed | `null` |
 | Of a migration | No hook runs: a migration writes by SQL |
+| Of `/api/auth`, such as an admin who changes the role of a user | Neither hook runs, only `after` on `users` |
 
+- **In an `after` hook**, `user` is the user whose write started it. But for a write of `/api/auth`, it is `null` at `b2088dee`, also when a manager made the call (G82).
 - So `user !== null` also stops a write of your own function through `ctx.admin.db`. Only a `guard` does not run for such a write. A later Ferrobase gives a hook the field `authority: 'user' | 'full'`, which tells the two apart (G82).
 - **One change for each record.** In `beforeCommit`, several changes of one record in a transaction are one change, from the first `old` to the last `record`. A create and a delete of the same record give none.
 - **A cascade.** A row that goes with its parent (`onDelete: 'cascade'`) is in `beforeCommit` and `after`, but no `before` hook runs for it. The same is true for a row that loses its relation (`onDelete: 'setNull'`): it is an update. Put a cascade that you write yourself in `beforeCommit` too.
