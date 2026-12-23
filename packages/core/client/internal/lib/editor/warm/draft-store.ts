@@ -44,7 +44,8 @@ function stash(surfaceId: SurfaceId, content: string): void {
 
 /**
  * Forgets each text of a surface, also one that a save still writes. Its owner calls it when it closes for good: a
- * draft has no other end.
+ * draft has no other end. Never call it in `onCommit`: a text that the server refuses would not come back. Use
+ * `clear` of `useDraftStore` there.
  */
 export function dropSurfaceDraft(surfaceId: SurfaceId): void {
     clear(surfaceId)

@@ -6,7 +6,7 @@ import { currentDb } from '@tinycld/core/client/lib/data'
 import type { EditorHandle } from '@tinycld/core/client/lib/editor/types'
 import { log } from '@tinycld/core/client/lib/logger'
 import {
-    dropOlder,
+    dropReplaced,
     holdText,
     type KeptText,
     markUnsaved,
@@ -47,6 +47,8 @@ type Start =
     | { is: 'running'; texts: KeptText[]; written: Promise<string | null> }
     /** Texts that nobody saved. The value is no change, and the same texts are one. A cancel puts them back. */
     | { is: 'unsaved'; texts: KeptText[] }
+
+const textsOf = (start: Start) => (start.is === 'value' ? [] : start.texts)
 
 /** One edit, from the press to the save. */
 interface Session {
@@ -273,7 +275,7 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
         const committed = text.trim()
         save.kept.committed = committed
         const result = save.rules.onCommit(committed)
-        dropOlder(save.kept)
+        dropReplaced(textsOf(save.session.start))
         if (result) void followSave(result, save)
         else releaseText(save.kept)
     }
@@ -342,7 +344,7 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
                 onRelease(text)
                 releaseText(kept)
             } else {
-                dropOlder(kept)
+                dropReplaced(textsOf(own.start))
                 markUnsaved(kept)
             }
         } catch (error) {

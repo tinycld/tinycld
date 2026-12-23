@@ -77,14 +77,11 @@ export function markUnsaved(text: KeptText): void {
 }
 
 /**
- * Forgets the older texts of a record, so it has one running save at most. `text` came from an edit that began with
- * them, or with a newer record. Each message of a box stays, because the server can refuse any of them.
+ * Forgets the texts with which an edit began, when the text of that edit takes their place. Each other text of the
+ * surface stays, because the server can still refuse it.
  */
-export function dropOlder(text: KeptText): void {
-    if (text.isSent) return
-    const { texts } = useKeptTexts.getState()
-    const older = new Set(texts.slice(0, Math.max(0, texts.indexOf(text))))
-    keepOnly(other => other.isSent || other.surfaceId !== text.surfaceId || !older.has(other))
+export function dropReplaced(replaced: readonly KeptText[]): void {
+    keepOnly(text => !replaced.includes(text))
 }
 
 /** The surface shows the texts now, so it has them. One that is still busy can fail later, and stays. */
@@ -118,8 +115,10 @@ export const refusedTextsOf = (surfaceId: SurfaceId): KeptText[] =>
 export function textsToShow(surfaceId: SurfaceId, value: string, hasDraft = false): KeptText[] {
     const last = useKeptTexts
         .getState()
-        .texts.findLast(text => text.surfaceId === surfaceId && !text.isSent)
-    if (last && !isOlderThan(value, last)) return [last]
+        .texts.findLast(
+            text => text.surfaceId === surfaceId && !text.isSent && !isOlderThan(value, text)
+        )
+    if (last) return [last]
     return hasDraft ? [] : refusedTextsOf(surfaceId)
 }
 

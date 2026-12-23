@@ -345,6 +345,27 @@ describe('a save that the server refuses later', () => {
         expect(notices).toHaveLength(2)
     })
 
+    test('stays after an edit that began with a newer record', async () => {
+        const a = newProbe()
+        const { promise, reject } = openSave()
+        const save = vi.fn<(text: string) => Promise<void>>().mockReturnValueOnce(promise)
+        save.mockResolvedValue()
+        const note = (value: string) =>
+            page(surface({ surfaceId: 'note:a', probe: a, value, onCommit: save }))
+        const { rerender } = render(note('one'))
+        act(() => a.handle?.edit())
+        typeAtEnd(await editorOf('note:a', 'one'), ' A')
+        await act(async () => a.handle?.submit())
+        await act(async () => rerender(note('newer')))
+        await act(async () => a.handle?.edit())
+        typeAtEnd(await editorOf('note:a', 'newer'), ' C')
+        await act(async () => a.handle?.submit())
+        expect(save).toHaveBeenLastCalledWith('newer C')
+        await act(async () => reject(new Error('no')))
+        await act(async () => a.handle?.edit())
+        await editorOf('note:a', 'one A')
+    })
+
     test('a refused message does not take the focus from another input', async () => {
         const reply = newProbe()
         const { promise, reject } = openSave()
