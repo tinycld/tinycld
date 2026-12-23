@@ -1,4 +1,5 @@
 import { defineSeed, type SeedContext, type SeedUserInput } from '@ferrobase/client/seed'
+import { seedForms } from '@tinycld/core/server/internal/forms/seed-rows'
 
 // The e2e helpers and the unit tests sign in with these values. They are test data, not secrets.
 const accounts: SeedUserInput[] = [
@@ -52,6 +53,7 @@ export default defineSeed(async ctx => {
         }
     }
     for (const user of users) await ctx.users.create(user)
+    if (ctx.env === 'test-forms') await seedForms(ctx)
     if (ctx.env === 'test-avatar') await putAvatars(ctx)
 })
 
