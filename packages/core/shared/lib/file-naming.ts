@@ -1,4 +1,4 @@
-import { isSafeFileName } from '@tinycld/core/shared/internal/lib/safe-file-name'
+import { namesOneFile, safeFileName } from '@tinycld/core/shared/internal/lib/safe-file-name'
 
 // The first extension of a type is the one that `nameWithExtension` gives
 const TYPES: [extension: string, type: string][] = [
@@ -41,27 +41,29 @@ const TYPES: [extension: string, type: string][] = [
  * its upload: use that one when you have it.
  */
 export function mimeFromFilename(filename: string): string {
-    const found = filename.split('.').at(-1)?.toLowerCase()
-    return TYPES.find(([extension]) => extension === found)?.[1] ?? 'application/octet-stream'
+    return typeByExtension(filename) ?? 'application/octet-stream'
 }
 
-// With a letter first: the `.2` of `Report v1.2` is no extension
-const HAS_EXTENSION = /\.[a-z][a-z0-9]{0,9}$/i
+function typeByExtension(filename: string): string | undefined {
+    const found = /\.([^.]+)$/.exec(filename)?.[1].toLowerCase()
+    return TYPES.find(([extension]) => extension === found)?.[1]
+}
 
 /**
- * `name`, with the extension of `mimeType` when it has none. A phone finds the app for a file only by its extension.
- * The name of a record is often a title with no extension.
+ * `name`, with the extension of `mimeType` when it has no known one. A phone finds the app for a file only by its
+ * extension. The name of a record is often a title, and the `.Jones` of `Smith.Jones` is no extension.
  */
 export function nameWithExtension(name: string, mimeType: string): string {
-    if (HAS_EXTENSION.test(name)) return name
+    if (typeByExtension(name) !== undefined) return name
     const wanted = mimeType.split(';')[0].trim().toLowerCase()
     const extension = TYPES.find(([, type]) => type === wanted)?.[0]
     return extension === undefined ? name : `${name}.${extension}`
 }
 
 /**
- * The file name in a `Content-Disposition` header (RFC 6266): `filename*` when it can be decoded, else `filename`. Null
- * when the header has no name, or only one that could leave its directory.
+ * The file name in a `Content-Disposition` header (RFC 6266): `filename*` when it can be decoded, else `filename`. It
+ * is a safe name: a long one is cut, and a control character goes away. Null when the header has no name, or only a path,
+ * `.` or `..`.
  */
 export function fileNameFromDisposition(header: string | null): string | null {
     if (!header) return null
@@ -72,7 +74,8 @@ export function fileNameFromDisposition(header: string | null): string | null {
         encoded === undefined ? '' : decodePercent(encoded),
         plain?.[1]?.replace(/\\(.)/g, '$1') ?? plain?.[2] ?? '',
     ]
-    return names.map(name => name.trim()).find(isSafeFileName) ?? null
+    const name = names.find(namesOneFile)
+    return name === undefined ? null : safeFileName(name)
 }
 
 function decodePercent(text: string): string {

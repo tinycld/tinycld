@@ -1,6 +1,7 @@
 // All of the download of a file on a phone is here, so that a native download of Ferrobase can replace it (G94).
-import { onDevice } from '@tinycld/core/client/internal/lib/on-device'
+import { codeOf, onDevice } from '@tinycld/core/client/internal/lib/on-device'
 import { type RestartLimit, withTimeLimit } from '@tinycld/core/client/internal/lib/time-limit'
+import { log } from '@tinycld/core/client/lib/logger'
 import { refusalOf, ServerUnreachableError } from '@tinycld/core/client/lib/server-fetch'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import { One } from 'one'
@@ -34,8 +35,21 @@ export async function downloadToFile(
         await withTimeLimit({ ms: SILENCE_MS, signal, errorAtLimit }, (cut, restart) =>
             writeParts(address, handle, cut, restart)
         )
-    } finally {
+    } catch (error) {
+        closeAfterFailure(handle)
+        throw error
+    }
+    // The last bytes can go to the disk only now
+    await onDevice(() => handle.close())
+}
+
+/** The user gets the first error, so a second one is only for the log. */
+function closeAfterFailure(handle: DiskHandle): void {
+    try {
         handle.close()
+    } catch (error) {
+        const code = codeOf(error)
+        log.warn('core.device-file', 'the file of a failed download did not close', { code })
     }
 }
 
@@ -63,9 +77,9 @@ async function writeParts(
             if (needsCollection() && engine.gc === undefined && part.size > SAFE_BYTES) {
                 throw tooLarge()
             }
-            first ??= part
             const isNext = part.start === written && part.end >= written
-            if (!isNext || part.size !== first.size || part.tag !== first.tag) throw fileChanged()
+            if (!isNext || (first && !isSameFile(part, first))) throw fileChanged()
+            first ??= part
             written += await writeBody(response, handle, restart)
             if (written !== part.end + 1) throw fileChanged()
         } finally {
@@ -91,7 +105,14 @@ async function writeFullAnswer(
 ): Promise<void> {
     const limit = needsCollection() ? SAFE_BYTES : Number.POSITIVE_INFINITY
     if (Number(response.headers.get('Content-Length')) > limit) throw tooLarge()
-    await writeBody(response, handle, restart, limit)
+    const written = await writeBody(response, handle, restart, limit)
+    if (written !== (sizeOf(response) ?? written)) throw cutOff()
+}
+
+/** The number of bytes that the answer promises. Null when it does not say it, and for a compressed one. */
+function sizeOf({ headers }: Response): number | null {
+    const length = headers.get('Content-Length')
+    return length === null || headers.has('Content-Encoding') ? null : Number(length)
 }
 
 interface Part {
@@ -101,13 +122,22 @@ interface Part {
     /** Of the full file. */
     size: number
     tag: string | null
+    modified: string | null
 }
+
+/** With no `ETag` and no `Last-Modified`, nothing shows that two parts are of one file. */
+const isSameFile = (part: Part, first: Part): boolean =>
+    part.size === first.size &&
+    part.tag === first.tag &&
+    part.modified === first.modified &&
+    (part.tag ?? part.modified) !== null
 
 function partOf(response: Response): Part {
     const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('Content-Range') ?? '')
     if (range === null) throw fileChanged()
     const [start, end, size] = range.slice(1).map(Number)
-    return { start, end, size, tag: response.headers.get('ETag') }
+    const { headers } = response
+    return { start, end, size, tag: headers.get('ETag'), modified: headers.get('Last-Modified') }
 }
 
 /** No range is in an empty file, so the server refuses each one. */
@@ -127,9 +157,11 @@ async function answered<T>(work: () => Promise<T>): Promise<T> {
     try {
         return await work()
     } catch {
-        throw new ServerUnreachableError('the download got no answer, or was cut')
+        throw cutOff()
     }
 }
+
+const cutOff = () => new ServerUnreachableError('the download got no answer, or was cut')
 
 /** Gives the number of bytes. */
 async function writeBody(

@@ -1,8 +1,9 @@
 import type { FilePreviewSource } from '@tinycld/core/client/file-viewer/types'
 import { saveFromAddress } from '@tinycld/core/client/internal/lib/device-file'
 import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import { whileSignedIn } from '@tinycld/core/client/internal/lib/while-signed-in'
 import { currentDb } from '@tinycld/core/client/lib/data'
-import { errorToString, isSessionEnd, logDefect } from '@tinycld/core/client/lib/errors'
+import { errorToString, logDefect } from '@tinycld/core/client/lib/errors'
 import { filesOf } from '@tinycld/core/client/lib/upload-file'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import { safeFileName } from '@tinycld/core/shared/internal/lib/safe-file-name'
@@ -37,12 +38,9 @@ const nameOnDisk = (name: string, mimeType: string): string =>
     safeFileName(nameWithExtension(safeFileName(name.replace(/[/\\]/g, '_')), mimeType))
 
 async function tellFailure(work: (signal: AbortSignal) => Promise<void>): Promise<void> {
-    // The next user of the device must not get the file, and also no message about it
-    const signal = currentDb()?.closed ?? new AbortController().signal
     try {
-        await work(signal)
+        await whileSignedIn(work)
     } catch (error) {
-        if (signal.aborted || isSessionEnd(error)) return
         const operation = 'download a file'
         logDefect(operation, error)
         showErrorNotice({

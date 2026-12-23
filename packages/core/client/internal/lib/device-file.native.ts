@@ -14,9 +14,9 @@ type DiskDirectory = InstanceType<typeof One.FileSystem.Directory>
 export const saveBytes = (
     bytes: Uint8Array<ArrayBuffer>,
     name: string,
-    _mimeType: string
-): Promise<void> =>
-    handOver(name, new AbortController().signal, file => onDevice(() => file.write(bytes)))
+    _mimeType: string,
+    signal: AbortSignal
+): Promise<void> => handOver(name, signal, file => onDevice(() => file.write(bytes)))
 
 /** Loads a file into a directory of the app, and gives it to the share sheet. It ends when the sheet closes. */
 export const saveFromAddress = (
@@ -97,7 +97,7 @@ const SHEET_PAUSE_MS = 300
 
 async function share(uri: string, signal: AbortSignal): Promise<void> {
     for (let tries = 1; ; tries++) {
-        await untilAborted(untilActive(), signal)
+        await untilActive(signal)
         try {
             // A cancel is no failure
             await One.Share.share([{ type: 'file', value: uri }])
@@ -112,13 +112,21 @@ async function share(uri: string, signal: AbortSignal): Promise<void> {
 }
 
 /** A long download can end while the user is in another app, and no sheet can open then. */
-function untilActive(): Promise<void> {
-    if (AppState.currentState === 'active') return Promise.resolve()
-    return new Promise(resolve => {
-        const subscription = AppState.addEventListener('change', state => {
-            if (state !== 'active') return
-            subscription.remove()
+async function untilActive(signal: AbortSignal): Promise<void> {
+    let stop = () => {}
+    const active = new Promise<void>(resolve => {
+        if (AppState.currentState === 'active') {
             resolve()
+            return
+        }
+        const subscription = AppState.addEventListener('change', state => {
+            if (state === 'active') resolve()
         })
+        stop = () => subscription.remove()
     })
+    try {
+        await untilAborted(active, signal)
+    } finally {
+        stop()
+    }
 }

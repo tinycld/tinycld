@@ -14,7 +14,8 @@ function press(href: string, name: string, target = ''): void {
 export async function saveBytes(
     bytes: Uint8Array<ArrayBuffer>,
     name: string,
-    mimeType: string
+    mimeType: string,
+    _signal: AbortSignal
 ): Promise<void> {
     const href = URL.createObjectURL(new Blob([bytes], { type: mimeType }))
     press(href, name)

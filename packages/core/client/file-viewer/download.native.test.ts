@@ -38,6 +38,7 @@ const device = vi.hoisted(() => ({
     writes: [] as number[],
     openHandles: 0,
     failWrite: false,
+    failClose: false,
     /** What the share sheet does with a file. It is open until the promise ends. */
     sheet: async (_uri: string): Promise<unknown> => ({ completed: true }),
     appState: 'active',
@@ -78,6 +79,7 @@ vi.mock('one', () => {
                 },
                 close: () => {
                     device.openHandles -= 1
+                    if (device.failClose) throw new Error(`No space for ${path}`)
                 },
             }
         }
@@ -163,6 +165,7 @@ beforeEach(async () => {
     device.os = 'ios'
     device.writes = []
     device.failWrite = false
+    device.failClose = false
     device.appState = 'active'
     shared = []
     device.sheet = async uri => {
@@ -250,6 +253,23 @@ describe('a download', () => {
         ])
         expect(shared[0].bytes.equals(bytes)).toBe(true)
         expect(notices).toEqual([])
+    })
+
+    test('of a stored file gets a new address for each part', async () => {
+        const source = await stored(new Uint8Array(20 * MIB))
+        const requests = vi.spyOn(globalThis, 'fetch')
+        await downloadFile(source)
+        const paths = requests.mock.calls.map(([input]) => new URL(String(input)).pathname)
+        const part = `/api/files/${source.fileId}`
+        expect(paths).toEqual(Array(3).fill(['/api/files/sign', part]).flat())
+        expect(shared[0].bytes).toHaveLength(20 * MIB)
+    })
+
+    test('takes a compressed full answer, whose length is another one', async () => {
+        const headers = { 'Content-Length': '2', 'Content-Encoding': 'gzip' }
+        vi.stubGlobal('fetch', async () => new Response('abc', { headers }))
+        await downloadFromUrl('https://x.test/f', 'a.txt', 'text/plain')
+        expect(shared[0].bytes.toString()).toBe('abc')
     })
 
     test('ends after a last part that is full', async () => {
@@ -350,14 +370,115 @@ describe('a download that fails', () => {
         expect(await failure(downloadFromUrl(otherUrl(), 'a', ''))).toBe(text)
     })
 
-    test('never joins the parts of two files', async () => {
-        const bytes = Buffer.alloc(9 * MIB)
+    const CHANGED = 'The file changed during the download. Try again.'
+    const SIZE = 9 * MIB
+    const SECOND_RANGE = { 'Content-Range': `bytes ${8 * MIB}-${SIZE - 1}/${SIZE}` }
+    /** The headers of a right second part. */
+    const SECOND = { ...SECOND_RANGE, ETag: '"1"' }
+
+    /** The first part of 9 MB is right, and `second` answers for the second one. */
+    const answerSecond = (
+        second: (response: ServerResponse) => void,
+        firstHeaders: Record<string, string> = { ETag: '"1"' }
+    ) => {
         answer = (response, request) => {
-            const range = String(request.headers.range)
-            sendRange(response, bytes, range, `"${sizeUntil(range)}"`)
+            if (sizeUntil(String(request.headers.range)) > 0) {
+                second(response)
+                return
+            }
+            const range = { 'Content-Range': `bytes 0-${8 * MIB - 1}/${SIZE}` }
+            response.writeHead(206, { ...range, ...firstHeaders })
+            response.end(Buffer.alloc(8 * MIB))
         }
-        const text = 'The file changed during the download. Try again.'
+    }
+
+    test.each([
+        ['with the full file', 200, {}, SIZE],
+        [
+            'from another start',
+            206,
+            { 'Content-Range': `bytes ${8 * MIB - 1}-${SIZE - 1}/${SIZE}` },
+            MIB,
+        ],
+        ['with no range', 206, { 'Content-Range': '' }, MIB],
+        ['with too few bytes', 206, {}, MIB - 1],
+        ['with too many bytes', 206, {}, MIB + 1],
+        ['of a file of another size', 206, { 'Content-Range': `${SECOND['Content-Range']}0` }, MIB],
+        ['with another tag', 206, { ETag: '"2"' }, MIB],
+    ])('never joins a second part %s', async (_case, status, headers, bytes) => {
+        answerSecond(response => {
+            response.writeHead(status, { ...SECOND, ...headers })
+            response.end(Buffer.alloc(bytes))
+        })
+        expect(await failure(downloadFromUrl(otherUrl(), 'a', ''))).toBe(CHANGED)
+    })
+
+    const DATE = { 'Last-Modified': 'Wed, 23 Dec 2026 10:00:00 GMT' }
+    const LATER = { 'Last-Modified': 'Wed, 23 Dec 2026 11:00:00 GMT' }
+    /** Two parts with no tag. */
+    const answerWith = (first: Record<string, string>, second: Record<string, string>) =>
+        answerSecond(response => {
+            response.writeHead(206, { ...SECOND_RANGE, ...second })
+            response.end(Buffer.alloc(MIB))
+        }, first)
+
+    test.each([
+        ['another date', DATE, LATER],
+        ['no date', {}, {}],
+    ])('never joins two parts with no tag and with %s', async (_case, first, second) => {
+        answerWith(first, second)
+        expect(await failure(downloadFromUrl(otherUrl(), 'a', ''))).toBe(CHANGED)
+    })
+
+    test('does not come for two parts with no tag and with the same date', async () => {
+        answerWith(DATE, DATE)
+        await downloadFromUrl(otherUrl(), 'a', '')
+        expect(shared[0].bytes).toHaveLength(SIZE)
+        expect(notices).toEqual([])
+    })
+
+    test('shows a refusal of the second part', async () => {
+        const message = 'You cannot read this file.'
+        answerSecond(response => {
+            response.writeHead(403, { 'Content-Type': 'application/json' })
+            response.end(JSON.stringify({ error: { code: 'rule_denied', message } }))
+        })
+        expect(await failure(downloadFromUrl(otherUrl(), 'a', ''))).toBe(message)
+    })
+
+    test('says that the disk is full at the second part', async () => {
+        answerSecond(response => {
+            device.failWrite = true
+            response.writeHead(206, SECOND)
+            response.end(Buffer.alloc(MIB))
+        })
+        const text = 'The file could not be saved on this device.'
         expect(await failure(downloadFromUrl(otherUrl(), 'a', ''))).toBe(text)
+    })
+
+    test('says it when the file does not close', async () => {
+        device.failClose = true
+        const text = 'The file could not be saved on this device.'
+        expect(await failure(downloadFile(await stored(new Uint8Array([1]))))).toBe(text)
+    })
+
+    test('keeps the first error when the file does not close after it', async () => {
+        device.failClose = true
+        answer = response => {
+            response.writeHead(200, { 'Content-Length': 100 })
+            response.write('abc', () => response.destroy())
+        }
+        const text = 'The server could not be reached.'
+        expect(await failure(downloadFromUrl(otherUrl(), 'a', ''))).toBe(text)
+        expect(logged.join('\n')).toContain('did not close')
+    })
+
+    // The network client of Node refuses such an answer itself, and that of a phone does not always do it
+    test('takes no full answer that is shorter than its length', async () => {
+        const headers = { 'Content-Length': '100' }
+        vi.stubGlobal('fetch', async () => new Response('abc', { headers }))
+        const text = 'The server could not be reached.'
+        expect(await failure(downloadFromUrl('https://x.test/f', 'a', ''))).toBe(text)
     })
 
     test('ends when the server sends nothing for 2 minutes', async () => {
@@ -504,6 +625,19 @@ describe('the share sheet', () => {
         await download
         expect(shared).toHaveLength(1)
         expect(device.appListeners.size).toBe(0)
+    })
+
+    test.each([
+        ['downloadFile', async () => downloadFile(await stored(new Uint8Array([1])))],
+        ['saveFile', () => saveFile({ bytes: new Uint8Array([1]), fileName: 'a', mimeType: '' })],
+    ])('of %s stops to wait at the end of the session, with no message', async (_name, start) => {
+        device.appState = 'background'
+        const work = start()
+        await vi.waitFor(() => expect(device.appListeners.size).toBe(1))
+        await currentSession()?.signIn(MEMBER, PASSWORD)
+        await work
+        expect(device.appListeners.size).toBe(0)
+        expect([shared, notices, folders()]).toEqual([[], [], []])
     })
 
     test('opens after a dialog that still closes', async () => {

@@ -25,7 +25,7 @@ test('the server makes no thumbnail of these types', () => {
     }
 })
 
-test('a shared file has none: a visitor cannot get a signed address', () => {
+test('a file with an address of its own has none', () => {
     const shared = { ...image, url: 'https://x/s', thumbnailFileId: 'small', thumbnailSize: '1x1' }
     expect(thumbnailFileOf(shared)).toBeNull()
     expect(thumbnailFileOf(null)).toBeNull()

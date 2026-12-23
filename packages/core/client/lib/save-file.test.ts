@@ -34,11 +34,24 @@ test.each([
     ['../x.pdf'],
     ['a/b.pdf'],
     ['.'],
+    ['..'],
+    ['a\\b.pdf'],
+    [' '],
     [''],
 ])('saveFile refuses the name %j', async fileName => {
     const saving = saveFile({ bytes, fileName, mimeType: 'application/pdf' })
     await expect(saving).rejects.toThrow('Unsafe file name')
     expect(pressed).toEqual([])
+})
+
+test.each([
+    [`${'a'.repeat(300)}.pdf`, `${'a'.repeat(251)}.pdf`],
+    [' Report.pdf ', 'Report.pdf'],
+    ['Report\u200f', 'Report.pdf'],
+    ['Smith.Jones', 'Smith.Jones.pdf'],
+])('saveFile cleans the name %j', async (fileName, name) => {
+    await saveFile({ bytes, fileName, mimeType: 'application/pdf' })
+    expect(pressed.map(link => link.download)).toEqual([name])
 })
 
 test('saveFile gives the bytes to the browser, and frees them later', async () => {

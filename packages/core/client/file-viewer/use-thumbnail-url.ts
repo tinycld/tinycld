@@ -6,7 +6,7 @@ import { thumbnailAddress } from '@tinycld/core/shared/lib/thumbnail-address'
 /**
  * The address of the picture that shows `source` in a list. `url` is null while there is none that works, and also when
  * the file has no picture: show an icon then. For `renew` and for what to do with `url`, see `useFileUrl`. It works only
- * below `DataProvider`.
+ * below `DataProvider`, so never on the page of a share link: with no user it throws.
  */
 export function useThumbnailUrl(source: FilePreviewSource | null): {
     url: string | null

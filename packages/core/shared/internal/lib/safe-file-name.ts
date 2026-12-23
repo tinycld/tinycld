@@ -45,4 +45,6 @@ export function safeFileName(name: string): string {
     return ['', '.', '..'].includes(short) ? 'file' : short
 }
 
-export const isSafeFileName = (name: string): boolean => safeFileName(name) === name
+/** False for a path, `.`, `..` and an empty name: `safeFileName` would give the name of another file, or a made one. */
+export const namesOneFile = (name: string): boolean =>
+    !/[/\\]/.test(name) && !['', '.', '..'].includes(name.replace(REMOVED, '').trim())

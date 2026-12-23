@@ -11,7 +11,7 @@ const TYPES_WITH_THUMBNAIL = new Set(['image/jpeg', 'image/png', 'image/gif', 'i
 
 /** The stored file that shows `source` in a list, or null when an icon must do it. */
 export function thumbnailFileOf(source: FilePreviewSource | null): ThumbnailFile | null {
-    // Only a signed-in user gets a signed address, and a visitor of a shared file has only `url`
+    // A signed-in user can see a shared file of another person, for which the server gives no signed address
     if (source === null || source.url !== undefined) return null
     const { fileId, mimeType, thumbnailFileId, thumbnailSize } = source
     if (thumbnailFileId) return { id: thumbnailFileId, size: null }

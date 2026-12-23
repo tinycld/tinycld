@@ -1,4 +1,4 @@
-import { isSafeFileName, safeFileName } from '@tinycld/core/shared/internal/lib/safe-file-name'
+import { namesOneFile, safeFileName } from '@tinycld/core/shared/internal/lib/safe-file-name'
 import { expect, test } from 'vitest'
 
 test('a name has no path and no control character', () => {
@@ -22,14 +22,23 @@ test('a name has at most 255 bytes, on a character boundary, with its extension'
     expect(safeFileName(`a.${'b'.repeat(300)}`)).toBe(`a.${'b'.repeat(253)}`)
 })
 
-test('a name that is safe stays as it is, and each result is safe', () => {
+test('a name that is safe stays as it is, and a clean name stays clean', () => {
     for (const name of ['a.pdf', 'a "quoted" name.pdf', '.env', '100% #1?.pdf']) {
-        expect(isSafeFileName(name), name).toBe(true)
+        expect(safeFileName(name)).toBe(name)
     }
-    const refused = ['', ' ', '.', '..', '../a', 'a/b', 'a\\b', 'a\nb', ' a.pdf', 'a'.repeat(256)]
     const spaceAtTheCut = `${'a'.repeat(254)} ${'b'.repeat(20)}`
-    for (const name of [...refused, spaceAtTheCut]) {
-        expect(isSafeFileName(name), name).toBe(false)
-        expect(isSafeFileName(safeFileName(name)), name).toBe(true)
+    for (const name of ['', '../a', 'a\nb', ' a.pdf', 'a'.repeat(256), spaceAtTheCut]) {
+        const clean = safeFileName(name)
+        expect(clean).not.toBe(name)
+        expect(safeFileName(clean)).toBe(clean)
+    }
+})
+
+test('a path, a dot name and an empty name do not name one file', () => {
+    for (const name of ['', ' ', '.', '..', ' .. ', '.\u200f.', '\u0000', '../a', 'a/b', 'a\\b']) {
+        expect(namesOneFile(name), JSON.stringify(name)).toBe(false)
+    }
+    for (const name of ['a.pdf', ' a.pdf', 'a\nb', '.env', 'a'.repeat(256), 'a\u200f']) {
+        expect(namesOneFile(name), JSON.stringify(name)).toBe(true)
     }
 })

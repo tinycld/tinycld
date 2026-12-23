@@ -1645,6 +1645,7 @@ routes.get(
 - `sharedFileResponse` takes the `name` of the record. Give it when a user can rename the record, with the extension.
 - An editor (`ShareMountSession`) also needs `mimeType` in the answer of `/share/open`.
 - `<img src>` and `<video src>` send no header, so they cannot use `/share/file`. How the share page shows such a file is open.
+- The share page has the address of its picture from the session. It does not call `useThumbnailUrl` or `useFileUrl`: they work only below `DataProvider`, and throw for a visitor.
 
 ## Seed
 
@@ -2245,7 +2246,11 @@ await downloadFile(source)
 | `useAuthedFileURL(source)` | `useFileUrl(source.fileId)` |
 | `useAuthedThumbnailURL(source, size)` | `useThumbnailUrl(source)`, with the size in `thumbnailSize`. It gives null when the file has no picture: show an icon |
 | `triggerBlobDownload`, and a save of bytes | `saveFile({ bytes, fileName, mimeType })` of `@tinycld/core/client/lib/save-file`. There is no `uti`: the extension gives the type |
-| `cleanFilename` | Nothing: a download makes a safe name of each `displayName`. `fileNameFromDisposition` reads the name in an answer |
+| `getFileToken()`, and `?token=` in an address | Nothing. For a stored file: `downloadFile`, or `useFileUrl`. For a route of a package that took the file token (`drive`: `lib/item-file-url.ts`, `lib/save-to-drive.ts`): let the route save the last changes and answer with the `fileId`, call it with `useServerFetch()`, then give that `fileId` to `downloadFile`. For bytes that the route makes: `useServerFetch()`, then `saveFile` |
+| `cleanFilename` | Nothing: a download makes a safe name of each `displayName` |
+| `fileNameFromDisposition` of `lib/save-file` (`books` imports it) | The same function, of `@tinycld/core/shared/lib/file-naming`. It gives a safe name, or null |
+| `isImageFilename(name)` | `mimeFromFilename(name).startsWith('image/')`, of `@tinycld/core/shared/lib/file-naming`. For a stored file, use its type |
+| `unregisterPreviewAction` | Nothing: only a test of core called it. An action that is not always there has `isApplicable` |
 | `getFileIcon(category, neutralColor)` | `getFileIcon(category)`. `color` is a token for `useThemeColor` |
 
 - `downloadFile` and `downloadFromUrl` never reject. They show a failure themselves, so do not show one more. `saveFile` rejects, and the mutation of the caller shows the error.
