@@ -9,7 +9,8 @@ const PLACEHOLDER = /\{\{[\t\n\f\r ]*((?:fields\.)?[a-zA-Z0-9_]+)[\t\n\f\r ]*\}\
  *
  * With `markdown`, each value reads as the text it is, so a value cannot add an
  * image or a link. `isMarkdownField` names the fields that hold markdown
- * already, which are copied as they are.
+ * already, which are copied as they are. A `fields.` value is what a person
+ * typed into a form, so it is always escaped.
  */
 export function renderTemplate(
     text: string,
@@ -18,7 +19,7 @@ export function renderTemplate(
 ): string {
     return text.replace(PLACEHOLDER, (_placeholder, key: string) => {
         const value = valueFor(key)
-        const escaped = options.markdown && !options.isMarkdownField?.(key)
-        return escaped ? escapeMarkdown(value) : value
+        const isCopied = !key.startsWith('fields.') && options.isMarkdownField?.(key)
+        return options.markdown && !isCopied ? escapeMarkdown(value) : value
     })
 }

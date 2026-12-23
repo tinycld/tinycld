@@ -128,7 +128,10 @@ describe('each operator of each type', () => {
             ['after', Date.UTC(2026, 7, 11), '2026-08-11', false],
             ['after', Date.UTC(2026, 7, 11, 13), '2026-08-11T15:00:00+02:00', false],
             ['after', Date.UTC(2026, 7, 11, 13, 1), '2026-08-11T15:00:00+02:00', true],
-            ['after', Date.UTC(2026, 7, 11, 15, 0, 1), '2026-08-11T15:00:00.500Z', true],
+            ['after', Date.UTC(2026, 7, 11, 15, 0, 0, 400), '2026-08-11T15:00:00.500Z', false],
+            ['after', Date.UTC(2026, 7, 11, 15, 0, 0, 600), '2026-08-11T15:00:00.500Z', true],
+            ['after', Date.UTC(2026, 7, 11, 16), '2026-08-11T15:00:00-02:00', false],
+            ['after', Date.UTC(2026, 7, 11, 17, 1), '2026-08-11T15:00:00-02:00', true],
             ['after', null, '2000-01-01', false],
             ['after', now, '2026-13-01', false],
             ['within_last_days', now, 7, true],
@@ -176,13 +179,24 @@ describe('each operator of each type', () => {
         })
     })
 
-    it('does not match a condition that has lost its value', () => {
+    // Stored JSON has no `undefined`: a lost value is often null
+    // Each value is in a row of its own: `it.each` spreads a row that is an array
+    it.each([
+        [undefined],
+        [null],
+        [[]],
+        [{}],
+    ])('does not match a condition that has lost its value: %j', lost => {
+        const matched: string[] = []
         for (const [type, list] of Object.entries(cases)) {
             for (const [op, have, want] of list) {
                 if (want === undefined) continue
-                expect(check(type as FieldType, have, op)).toBe(false)
+                if (check(type as FieldType, have, op, lost as Condition['value'])) {
+                    matched.push(`${type} ${op} on ${JSON.stringify(have)}`)
+                }
             }
         }
+        expect(matched).toEqual([])
     })
 })
 

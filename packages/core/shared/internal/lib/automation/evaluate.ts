@@ -48,7 +48,10 @@ function holds(condition: Condition, fields: ExposedFields, now: number): boolea
     if (op === 'is_false') return have === false || have === null
     if (op === 'is_empty') return valuesOf(have).length === 0
     // A stored condition that has lost its value must not match each record
-    if (want === undefined) return false
+    // Also null, a list or an object: not each caller reads the stored rule with its schema
+    if (typeof want !== 'string' && typeof want !== 'number' && typeof want !== 'boolean') {
+        return false
+    }
     switch (op) {
         case 'contains':
             return fold(have).includes(fold(want))

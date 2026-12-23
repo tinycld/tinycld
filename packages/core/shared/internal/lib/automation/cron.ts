@@ -20,8 +20,8 @@ const NAMES = new Map([
 // The most days that each month can have
 const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
-// The time from one 29th of February to the next is at most 8 years
-const SEARCH_YEARS = 8
+// The longest wait of a schedule: a 29th of February on one weekday, across the year 2100, which has none
+const SEARCH_YEARS = 40
 
 /**
  * Five fields (minute, hour, day of the month, month, day of the week) or a
@@ -79,8 +79,8 @@ function parseNumber(text: string, min: number, max: number): number | null {
  * have the day of the month and also the day of the week, as in the scheduler
  * that the rules had before. Other crons take one of the two.
  *
- * It throws when there is no time in 8 years. Only a schedule for one date on
- * one weekday can do that, for example `0 0 29 2 1`.
+ * No schedule that `parseCron` accepts waits longer than 40 years, so the error
+ * at the end is only for a `Cron` that was made in another way.
  */
 export function nextRun(cron: Cron, after: number): number {
     let time = (Math.floor(after / 60_000) + 1) * 60_000

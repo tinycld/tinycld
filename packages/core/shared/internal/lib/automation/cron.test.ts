@@ -128,12 +128,19 @@ describe('nextRun', () => {
         expect(next('0 0 13 * 5', Date.UTC(2026, 2, 13))).toBe(Date.UTC(2026, 10, 13))
     })
 
-    it('waits for a leap day, up to 8 years', () => {
+    it('waits for a leap day', () => {
         expect(next('0 0 29 2 *', Date.UTC(2026, 0, 1))).toBe(Date.UTC(2028, 1, 29))
         expect(next('0 0 29 2 *', Date.UTC(2096, 1, 29))).toBe(Date.UTC(2104, 1, 29))
     })
 
-    it('stops after 8 years', () => {
-        expect(() => next('0 0 29 2 1', Date.UTC(2026, 0, 1))).toThrow('8 years')
+    // The longest waits that a schedule can have
+    it('waits years for one date on one weekday', () => {
+        expect(next('0 0 1 1 1', Date.UTC(2091, 0, 1))).toBe(Date.UTC(2103, 0, 1))
+        expect(next('0 0 29 2 1', Date.UTC(2072, 1, 29))).toBe(Date.UTC(2112, 1, 29))
+    })
+
+    it('stops after 40 years, for a schedule that parseCron refuses', () => {
+        const never = { ...cron('0 0 1 2 *'), days: new Set([31]) }
+        expect(() => nextRun(never, Date.UTC(2026, 0, 1))).toThrow('40 years')
     })
 })

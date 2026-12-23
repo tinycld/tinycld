@@ -66,6 +66,15 @@ describe('renderTemplate', () => {
         expect(result).toBe('**Steps:**\n- one / \\*b\\*')
     })
 
+    // Such a value is what a person typed into a form
+    it('escapes a `fields.` value also when the caller says it holds markdown', () => {
+        const result = renderTemplate('{{fields.answer}}', () => '*b*', {
+            markdown: true,
+            isMarkdownField: () => true,
+        })
+        expect(result).toBe('\\*b\\*')
+    })
+
     it('reads a long text with many open marks in time', () => {
         const text = `{{${' '.repeat(50)}a`.repeat(5000)
         expect(renderTemplate(text, valueFor)).toBe(text)
