@@ -22,6 +22,8 @@ export type ConfirmDialogProps = {
     requiresServer?: boolean
     /** The confirm button's test id. */
     confirmTestID?: string
+    /** Moves the focus on close, when the confirmed action took away the button that opened the dialog. See `Dialog`. */
+    onRestoreFocus?: () => void
 }
 
 export function ConfirmDialog({
@@ -37,11 +39,18 @@ export function ConfirmDialog({
     isSubmitting = false,
     requiresServer = true,
     confirmTestID,
+    onRestoreFocus,
 }: ConfirmDialogProps) {
     return (
         // No close button: a confirm is answered, and the two answers are the
         // footer. Escape and the backdrop still dismiss it.
-        <Dialog isOpen={isOpen} onClose={onClose} title={title} hasCloseButton={false}>
+        <Dialog
+            isOpen={isOpen}
+            onClose={onClose}
+            title={title}
+            hasCloseButton={false}
+            onRestoreFocus={onRestoreFocus}
+        >
             <ConfirmBody message={message}>{children}</ConfirmBody>
             <Dialog.Footer>
                 <Dialog.CancelButton

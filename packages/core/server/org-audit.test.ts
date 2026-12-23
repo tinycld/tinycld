@@ -231,7 +231,7 @@ export default defineSchema({
 `
 
 const SERVER = `
-import { hooks, reject, rpc } from 'ferrobase:server'
+import { hooks, jobs, reject, routes, rpc } from 'ferrobase:server'
 import { auditCollection, auditEvent } from './audit'
 
 hooks.beforeCommit('widgets/tools', async ({ changes, db }) => {
@@ -251,6 +251,17 @@ hooks.beforeCommit('widgets/parts', ({ changes }) => {
 rpc.define('widgets.make', async ({ id }, ctx) => {
     // Full authority: no rule permits a part with no owner
     await ctx.admin.db.create('widgets/parts', { id, title: 'Made' })
+})
+routes.post('/parts/:id', async (_request, ctx) => {
+    // Full authority: no rule permits a part with no owner
+    await ctx.admin.db.create('widgets/parts', { id: ctx.params.id, title: 'Made' })
+    return new Response(null, { status: 204 })
+})
+jobs.define('make', async ({ payload, db }) => {
+    await db.create('widgets/parts', { id: payload.id, title: 'Made' })
+})
+rpc.define('widgets.makeInJob', async ({ id }) => {
+    await jobs.enqueue('make', { id })
 })
 rpc.define('widgets.report', ({ id, actor }, ctx) =>
     auditEvent(ctx.admin.db, { verb: 'reported', resourceType: 'widgets/parts', resourceId: id, actor })
@@ -434,6 +445,22 @@ describe('the collections of a feature package', () => {
         const id = newId()
         await member.connection.call('widgets.make', { id })
         expect(await entriesOf(owner, id)).toMatchObject([{ verb: 'created', actor: member.id }])
+    })
+
+    test('a write with full authority in a route that a user calls gives an entry of that user', async () => {
+        const id = newId()
+        const user = await server.signIn({ role: 'member' })
+        const answer = await user.fetch(`/api/widgets/parts/${id}`, { method: 'POST' })
+        expect(answer.status).toBe(204)
+        expect(await entriesOf(owner, id)).toMatchObject([{ verb: 'created', actor: user.id }])
+    })
+
+    test('a write of a job has no user, also when a user started the job, so it gives no entry', async () => {
+        const id = newId()
+        await member.connection.call('widgets.makeInJob', { id })
+        await server.jobs.idle()
+        expect(await rows(owner, 'widgets/parts')).toContainEqual(expect.objectContaining({ id }))
+        expect(await entriesOf(owner, id)).toEqual([])
     })
 
     // Also a write through `db.as(user)`: the hook gets no user for it
