@@ -5,13 +5,15 @@ import (
 	"strings"
 )
 
-// A Go port of core/lib/search/parse-query.ts. Both implementations are pinned
-// to testdata/query-grammar.json so `tinycld search "mail: budget -draft"`
-// resolves to the same chips and terms the web palette would produce.
+// A Go port of packages/core/shared/internal/lib/search/parse-query.ts, so
+// `tinycld search "mail: budget -draft"` resolves to the same chips and terms
+// the web palette would produce. Only this port reads
+// testdata/query-grammar.json: parse-query.test.ts has the same cases with
+// other package names, so a change of the grammar goes in both by hand.
 //
 // The web parser additionally returns a `remainder` used to render its chip
 // input box. Nothing in a terminal consumes it, so it is not ported and not
-// part of the shared fixture.
+// part of the fixture.
 
 // Grouping and quoting characters, stripped per-token rather than supported:
 // every backend already strips them, and passing a half-typed expression

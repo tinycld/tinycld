@@ -7,6 +7,7 @@ import { notify } from './schema/notify'
 import { org } from './schema/org'
 import { packageState } from './schema/package-state'
 import { shell } from './schema/shell'
+import { storage } from './schema/storage'
 
 export default defineSchema({
     ...shell,
@@ -16,4 +17,5 @@ export default defineSchema({
     ...packageState,
     ...automation,
     ...notify,
+    ...storage,
 })

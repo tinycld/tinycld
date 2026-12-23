@@ -1,0 +1,148 @@
+import { EXACT_TITLE_FIRST, mergeRows } from '@tinycld/core/shared/internal/lib/search/merge-rows'
+import { createWorkQueue, type WorkQueue } from '@tinycld/core/shared/internal/lib/work-queue'
+import {
+    type SearchAnswer,
+    type SearchRequest,
+    type SearchRow,
+    searchAnswerSchema,
+} from '@tinycld/core/shared/lib/search/types'
+
+/** How long a search waits for its packages. */
+export const SEARCH_TIMEOUT_MS = 5_000
+
+const MAX_CALLS = 8
+const MAX_CALLS_OF_PACKAGE = 2
+
+// The server permits 16 calls with no answer on one connection, and refuses the next one, also when it is of another
+// screen. A call counts until it ends, and nothing can cancel it. So all searches share the places, and a call keeps its
+// place after its search ended.
+const inTurn = createWorkQueue(MAX_CALLS)
+
+// Without a limit of its own, a package that hangs takes one more place at each new text, until no package gets one.
+// What is left: four packages that hang can still fill the 8 places, until the server ends their calls.
+const queues = new Map<string, WorkQueue>()
+
+function queueOf(name: string): WorkQueue {
+    const queue = queues.get(name) ?? createWorkQueue(MAX_CALLS_OF_PACKAGE)
+    queues.set(name, queue)
+    return queue
+}
+
+export interface SearchResult {
+    rows: SearchRow[]
+    /** The names of the packages that failed or did not answer in time. Their rows are not in `rows`. */
+    failed: string[]
+    /** The names of the packages that have more matches than they gave. */
+    more: string[]
+}
+
+export interface SearchOptions {
+    /** `connection.call`. */
+    call: (name: string, args: unknown) => Promise<unknown>
+    packages: readonly { name: string; order: number }[]
+    request: SearchRequest
+    /** Gets the result up to now, each time that a package ended and others still run. */
+    onPart?: (result: SearchResult) => void
+    /**
+     * Gets the cause for each package in `failed`, for the log: the error of the call, or an error of the search for a
+     * malformed answer and for the time-out. An error of the search has no text of the user and no content of a row.
+     */
+    onFailure?: (name: string, error: unknown) => void
+    /**
+     * Stops the search when a new one takes its place. It then rejects with the reason of the signal, and `onPart` and
+     * `onFailure` are not called again.
+     */
+    signal?: AbortSignal
+}
+
+/** Null is a package that failed. A package that still runs is not in the map. */
+type Answers = ReadonlyMap<string, SearchAnswer | null>
+
+function resultOf({ packages, request }: SearchOptions, answers: Answers): SearchResult {
+    const parts = packages.map(({ name, order }) => ({ name, order, answer: answers.get(name) }))
+    const exactTitle = EXACT_TITLE_FIRST ? request.include.join(' ') : undefined
+    return {
+        rows: mergeRows(
+            parts.map(({ name, order, answer }) => ({ name, order, rows: answer?.rows ?? [] })),
+            exactTitle
+        ),
+        failed: parts.flatMap(({ name, answer }) => (answer === null ? [name] : [])),
+        more: parts.flatMap(({ name, answer }) => (answer?.more ? [name] : [])),
+    }
+}
+
+function answerOf(name: string, value: unknown): SearchAnswer {
+    const { data, error } = searchAnswerSchema.safeParse(value)
+    if (data) return data
+    // Only the place: the error of zod is not made for a log
+    const places = error.issues.map(({ path }) => path.join('.') || 'the answer')
+    throw new Error(`${name}.search gave a malformed answer: ${places.join(', ')}`)
+}
+
+/**
+ * Asks the function `<package>.search` of each package, and puts their rows in one order. It does not reject for a
+ * package that fails: `failed` names it, and the rows of the others are there.
+ *
+ *     const call = (name: string, args: unknown) => connection.call(name, args)
+ *     const result = await runSearch({ call, packages, request, signal })
+ */
+export function runSearch(options: SearchOptions): Promise<SearchResult> {
+    const { call, packages, request, onPart, onFailure, signal } = options
+    return new Promise((resolve, reject) => {
+        const answers = new Map<string, SearchAnswer | null>()
+        // Takes the calls that still wait for a place out of both queues
+        const ended = new AbortController()
+
+        function end(): void {
+            clearTimeout(timer)
+            signal?.removeEventListener('abort', stop)
+            ended.abort()
+        }
+        function fail(error: unknown): void {
+            end()
+            reject(error)
+        }
+        const stop = () => fail(signal?.reason)
+        function finish(): void {
+            end()
+            resolve(resultOf(options, answers))
+        }
+        function noteFailure(name: string, error: unknown): void {
+            answers.set(name, null)
+            onFailure?.(name, error)
+        }
+        function endAtLimit(): void {
+            try {
+                for (const { name } of packages) {
+                    if (answers.has(name)) continue
+                    const text = `${name}.search did not answer in ${SEARCH_TIMEOUT_MS} ms`
+                    noteFailure(name, new Error(text))
+                }
+                finish()
+            } catch (error) {
+                fail(error)
+            }
+        }
+        // The wait for the package is outside, so that it holds no place of the others
+        const callInTurn = (name: string) =>
+            queueOf(name)(ended.signal, () =>
+                inTurn(ended.signal, () => call(`${name}.search`, request))
+            )
+        async function ask(name: string): Promise<void> {
+            const outcome = await callInTurn(name)
+                .then(value => ({ answer: answerOf(name, value) }))
+                .catch((error: unknown) => ({ error }))
+            if (ended.signal.aborted) return
+            if ('answer' in outcome) answers.set(name, outcome.answer)
+            else noteFailure(name, outcome.error)
+            if (answers.size === packages.length) finish()
+            else onPart?.(resultOf(options, answers))
+        }
+
+        const timer = setTimeout(endAtLimit, SEARCH_TIMEOUT_MS)
+        signal?.addEventListener('abort', stop)
+        if (signal?.aborted) stop()
+        else if (packages.length === 0) finish()
+        else for (const { name } of packages) ask(name).catch(fail)
+    })
+}
