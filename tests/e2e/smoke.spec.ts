@@ -5,6 +5,14 @@ test('the app starts with the sign-in form', async ({ page }) => {
     await expect(page.getByTestId('identifier')).toBeVisible()
 })
 
+// React removes those of the served page when it draws the document
+test('the open page has one charset and one viewport', async ({ page }) => {
+    await page.goto('/')
+    await expect(page.getByTestId('identifier')).toBeVisible()
+    await expect(page.locator('head meta[charset="utf-8"]')).toHaveCount(1)
+    await expect(page.locator('head meta[name="viewport"]')).toHaveCount(1)
+})
+
 test('the first view fills the window, and a color that a script reads follows the theme', async ({
     page,
 }) => {
