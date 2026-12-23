@@ -1,0 +1,133 @@
+// The hooks of the collection of a form host. A package binds them, because core cannot hook a collection of a package
+// that is not its peer. So this file takes `reject` and `log` from the package, and works with the `db` of its hook.
+import type { log as serverLog, reject as serverReject, Tx } from 'ferrobase:server'
+import {
+    type Checked,
+    checkHostRecord,
+    type Row,
+} from '@tinycld/core/server/internal/forms/check-record'
+import { ensureDefaultForm } from '@tinycld/core/server/internal/forms/default-form'
+import { storedDefinition } from '@tinycld/core/server/internal/forms/stored-definition'
+import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
+import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
+
+export interface HostHookDeps {
+    reject: typeof serverReject
+    log: typeof serverLog
+}
+
+interface HookContext {
+    record: Row
+    /** Null for a write with full authority. */
+    user: { readonly id: string } | null
+    db: Tx
+}
+
+export interface HostHooks {
+    create(context: HookContext): Promise<void>
+    update(context: HookContext & { old: Readonly<Row> }): Promise<void>
+}
+
+/** The definition of a form of the host; `'unknown'` for no such form, `'unreadable'` for one the checks cannot read. */
+async function definitionOf(db: Tx, host: FormHostDef, id: unknown) {
+    const form = typeof id === 'string' ? await db.get('core/forms', id) : null
+    if (form === null || form.host !== host.key) return 'unknown'
+    return storedDefinition(form.definition, host) ?? 'unreadable'
+}
+
+/**
+ * The hooks that check each write of the collection of `host`, and compute its values:
+ * `hooks.before(address, 'create', formHostHooks({ reject, log }, host).create)`, and the same for `update`.
+ *
+ * A write with a `user` is checked as a write of a client, so it cannot set a value of the server. Server code that
+ * writes for a user has that `user` too, also through `ctx.admin.db` and in a hook of the user's write. So a package
+ * writes such a value from a job or from an `after` hook, which have no `user`.
+ */
+export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef): HostHooks {
+    const { formColumn } = host
+
+    const unreadable = () =>
+        reject('unreadable_form', 'The form of this record cannot be read.', { field: formColumn })
+
+    async function siblings(db: Tx) {
+        const forms = await db.find('core/forms', {
+            where: { host: { _eq: host.key } },
+            orderBy: [
+                { field: 'position', direction: 'asc' },
+                { field: 'id', direction: 'asc' },
+            ],
+        })
+        return forms.map(form => {
+            const definition = storedDefinition(form.definition, host)
+            if (definition === null) log.warn('forms.definition', 'unreadable', { form: form.id })
+            return definition
+        })
+    }
+
+    async function formOf(db: Tx, record: Row) {
+        const found = await definitionOf(db, host, record[formColumn])
+        if (found === 'unknown') {
+            throw reject('unknown_form', 'This form does not belong to this record type.', {
+                field: formColumn,
+            })
+        }
+        if (found === 'unreadable') throw unreadable()
+        return found
+    }
+
+    /** The form of the record before the write. */
+    async function oldFormOf(db: Tx, record: Row, old: Row, form: FormDefinition) {
+        // A record from before its host had forms has the default one
+        const id = old[formColumn] || (await ensureDefaultForm(db, host))
+        const stored = id === record[formColumn] ? form : await definitionOf(db, host, id)
+        // With no stored form, nothing shows which keys are of the server
+        if (typeof stored === 'string') throw unreadable()
+        return stored
+    }
+
+    async function checkPeople(db: Tx, people: Checked['people']) {
+        const ids = [...new Set(people.flatMap(person => person.ids))]
+        if (ids.length === 0) return
+        // The `db` of a `before` hook has full authority, so a user that it does not give does not exist
+        const found = await db.find('users', { where: { id: { _in: ids } } })
+        const users = new Set(found.filter(user => !user.deleted).map(user => user.id))
+        for (const { key, label, ids: named } of people) {
+            const unknown = named.find(id => !users.has(id))
+            if (unknown === undefined) continue
+            log.warn('forms.person', 'a write names no user', { user: unknown, field: key })
+            throw reject('unknown_user', `${label} names a person who is not a user.`, {
+                field: key,
+            })
+        }
+    }
+
+    async function check({ record, user, db }: HookContext, old: Row | null) {
+        record[formColumn] ||= await ensureDefaultForm(db, host)
+        const definition = await formOf(db, record)
+        const oldForm =
+            user === null || old === null ? null : await oldFormOf(db, record, old, definition)
+        const checked = await checkHostRecord({
+            host,
+            definition,
+            siblings: () => siblings(db),
+            record,
+            old,
+            client: user === null ? null : { oldForm },
+        })
+        if (checked.isUnreadable) throw unreadable()
+        const [problem] = Object.entries(checked.errors)
+        if (problem !== undefined) {
+            const [field, message] = problem
+            throw reject('invalid_record', message, { field })
+        }
+        await checkPeople(db, checked.people)
+        for (const [column, value] of Object.entries(checked.record)) {
+            if (value !== record[column]) record[column] = value
+        }
+    }
+
+    return {
+        create: context => check(context, null),
+        update: context => check(context, context.old),
+    }
+}

@@ -691,7 +691,10 @@ Server code is TypeScript. When a measured hot path is too slow, the fix is firs
 
 ## Go hook to TS hook
 
-Examples: `packages/core/server/internal/org/labels.ts` (a check of the old and the new record) and `packages/core/server/audit/index.ts` (the audit log), with their test `packages/core/server/org-audit.test.ts`. `packages/core/server/internal/branding/index.ts` corrects and checks the values of a record: the work is in a pure function in `shared/`, with a unit test of its own, and the hook only calls `reject` with the code, the message and the field of its error.
+Examples: `packages/core/server/internal/org/labels.ts` (a check of the old and the new record) and `packages/core/server/audit/index.ts` (the audit log), with their test `packages/core/server/org-audit.test.ts`. `packages/core/server/internal/branding/index.ts` corrects and checks the values of a record: the work is in a pure function in `shared/`, with a unit test of its own, and the hook only calls `reject` with the code, the message and the field of its error. `packages/core/server/internal/forms/definition-hooks.ts` has a check over many rows in `beforeCommit` (one default form for each host), and gives the first of many errors in one `reject`.
+
+- A rule about several rows goes in `beforeCommit`. A `before` hook that refuses "no default" also refuses the write that moves the flag to another row.
+- A write has no context value (`context.WithValue` in Go), so a hook cannot tell the write of another hook from a write of a client. An exception for such a write must be safe for both: see `isOnlyDefaultCleared` there.
 
 **Do you need one?** A rule in the schema comes first. A hook is for what a rule cannot do: compare the old record with the new one, change a value, write another record, start work.
 
@@ -959,7 +962,7 @@ routes.get(
 
 - A route cannot read the address of the client (G19). Thus the key is a value of the request, and all clients that send it share the count. Thus one client can use up the count, and then the route is closed to all clients until the window ends.
 - Do not use a key that a client can change at will. Each new key starts a new count.
-- Ferrobase builds `ctx.limit({ key, max, windowMs })`: atomic, and keyed by the network of the client. When `ctx.limit` is in the pin (planned for the third pin raise), the body of `allowRequest` becomes a call of it.
+- Ferrobase builds `kv.limit({ key, max, windowMs })`, atomic. When it is in the pin (planned for the third pin raise), the body of `allowRequest` becomes a call of it, outside `db.transaction`. A limit for each network has `ctx.client.network` in its key.
 
 ## Cron to job
 

@@ -7,7 +7,8 @@ const UNCOUNTED = new Set(['id', 'created', 'updated'])
 // Ferrobase adds fields such as `_version`. The name of a field of a schema cannot start with `_`.
 const isCounted = (name: string) => !UNCOUNTED.has(name) && !name.startsWith('_')
 
-function isSame(a: unknown, b: unknown): boolean {
+/** The same JSON value: the order of the keys of an object does not count. */
+export function isSame(a: unknown, b: unknown): boolean {
     if (a === b) return true
     if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
     if (Array.isArray(a) !== Array.isArray(b)) return false
