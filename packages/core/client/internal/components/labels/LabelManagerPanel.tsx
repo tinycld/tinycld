@@ -2,10 +2,8 @@ import {
     LabelDot,
     LabelFormDialog,
 } from '@tinycld/core/client/internal/components/labels/LabelFormDialog'
-import {
-    ListMessage,
-    RowAction,
-} from '@tinycld/core/client/internal/components/settings/list-parts'
+import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
+import { ListMessage } from '@tinycld/core/client/internal/components/settings/list-parts'
 import {
     type OpenedDialog,
     useDialogs,

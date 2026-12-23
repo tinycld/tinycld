@@ -1,3 +1,4 @@
+import { OrgLogo } from '@tinycld/core/client/components/OrgLogo'
 import { PressableLink } from '@tinycld/core/client/components/PressableLink'
 import { railWidth } from '@tinycld/core/client/components/workspace/rail-width'
 import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
@@ -8,6 +9,7 @@ import { appHref, packageReturnHref } from '@tinycld/core/client/lib/org-routes'
 import { type NavPackage, useSortedPackages } from '@tinycld/core/client/lib/packages'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { useOrgInfo } from '@tinycld/core/client/lib/use-org-info'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import {
     Building2,
@@ -38,12 +40,7 @@ export function PackageRail({ isVisible }: { isVisible: boolean }) {
             alwaysBounceVertical={false}
         >
             <View className="items-center gap-1">
-                <RailLink
-                    testID="nav-home"
-                    label="Organization home"
-                    href={appHref('')}
-                    Icon={Building2}
-                />
+                <HomeLink />
                 <View className="my-2 h-px w-7 bg-rail-text opacity-20" />
                 {items}
             </View>
@@ -59,6 +56,21 @@ export function PackageRail({ isVisible }: { isVisible: boolean }) {
                 <UserMenu />
             </View>
         </ScrollView>
+    )
+}
+
+function HomeLink() {
+    const { org } = useOrgInfo()
+    const color = useThemeColor('rail-text')
+    return (
+        <PressableLink
+            href={appHref('')}
+            testID="nav-home"
+            accessibilityLabel="Organization home"
+            className="h-11 w-11 items-center justify-center rounded-xl"
+        >
+            <OrgLogo org={org} size={32} fallback={<Building2 size={22} color={color} />} />
+        </PressableLink>
     )
 }
 

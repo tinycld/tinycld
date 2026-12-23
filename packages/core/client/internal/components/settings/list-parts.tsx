@@ -1,11 +1,10 @@
 // The parts that the settings screens with a list have in common.
-import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { FormErrorSummary } from '@tinycld/core/client/ui/form'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
-import { type LucideIcon, Search } from 'lucide-react-native'
+import { Search } from 'lucide-react-native'
 import type { Ref } from 'react'
-import { Pressable, Text, type TextInputInstance, View, type ViewInstance } from 'react-native'
+import { Text, type TextInputInstance, View } from 'react-native'
 
 /** The one sentence that shows in place of a list. */
 export function ListMessage({ text }: { text: string }) {
@@ -48,30 +47,5 @@ export function SearchField(props: SearchFieldProps) {
                 className="min-w-0 flex-1 text-base text-foreground"
             />
         </View>
-    )
-}
-
-interface RowActionProps {
-    ref?: Ref<ViewInstance>
-    label: string
-    icon: LucideIcon
-    onPress: () => void
-}
-
-/** An icon button at the end of a row. `label` has the name of the row. */
-export function RowAction({ ref, label, icon: Icon, onPress }: RowActionProps) {
-    const color = useThemeColor('muted-foreground')
-    // 44 px for a finger
-    const padding = useCoarsePointer() ? 'p-3.5' : 'p-2.5'
-    return (
-        <Pressable
-            ref={ref}
-            accessibilityRole="button"
-            accessibilityLabel={label}
-            onPress={onPress}
-            className={`rounded-md ${padding} hover:bg-foreground/10 web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring`}
-        >
-            <Icon size={16} color={color} />
-        </Pressable>
     )
 }

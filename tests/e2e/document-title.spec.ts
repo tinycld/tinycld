@@ -10,9 +10,9 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
             await expect(page).toHaveTitle('TinyCld: Connect')
         })
 
-        test('the settings page has the brand and its area', async ({ page }) => {
+        test('the settings page has the brand, the organization and its area', async ({ page }) => {
             await login(page, { startAt: '/a/settings' })
-            await expect(page).toHaveTitle('TinyCld: Settings')
+            await expect(page).toHaveTitle('TinyCld: Test Organization — Settings')
         })
 
         test('a settings screen has the brand, its area and its own name', async ({ page }) => {

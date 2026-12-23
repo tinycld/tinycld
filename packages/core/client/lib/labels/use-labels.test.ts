@@ -72,7 +72,6 @@ afterEach(() => {
     cleanup()
     db.close()
     stopNotices()
-    vi.useRealTimers()
     vi.restoreAllMocks()
 })
 
@@ -109,6 +108,21 @@ const assignPastTheStore = (labelId: string, recordId: string) =>
 /** For a race that a test cannot hold still, and for a hook that the package of the test does not have. */
 const refuseNextWrite = (code: string, message: string) =>
     vi.spyOn(db.connection, 'write').mockRejectedValueOnce(new FerrobaseError(code, message))
+
+/**
+ * Ends the next wait of `MAX_WRITE_WAIT_MS` with no delay. Not a fake clock: that one also holds the timers of the
+ * connection and of the hooks, and those that are left at its end never run.
+ */
+function endNextWaitAtOnce() {
+    const realSetTimeout = globalThis.setTimeout
+    const spy = vi.spyOn(globalThis, 'setTimeout')
+    const shortened = (run: () => void, ms?: number) => {
+        if (ms !== MAX_WRITE_WAIT_MS) return realSetTimeout(run, ms)
+        spy.mockRestore()
+        return realSetTimeout(run, 0)
+    }
+    spy.mockImplementation(shortened as typeof setTimeout)
+}
 
 describe('the labels of a record', () => {
     const renderRecord = (recordId: string, collection = PARTS) =>
@@ -221,22 +235,14 @@ describe('the labels of a record', () => {
         const recordId = newId()
         const { result, until } = render(() => useLabelMutations())
         const silent = vi.spyOn(db.connection, 'subscribe').mockReturnValue(() => {})
-        // Not fake timers: they also run the keep-alive of the connection, which then closes, and can lose its reconnect
-        const timers = vi.spyOn(globalThis, 'setTimeout')
+        endNextWaitAtOnce()
         const target = { labelId, recordId, collection: PARTS }
         act(() => {
             result.current.unassignLabel.mutate(target)
             result.current.assignLabel.mutate(target)
         })
-        const endOfWait = await waitFor(() => {
-            const limit = timers.mock.calls.find(([, delay]) => delay === MAX_WRITE_WAIT_MS)
-            if (limit === undefined) throw new Error('The wait has no end')
-            return limit[0]
-        })
-        expect(result.current.unassignLabel.isPending).toBe(true)
+        await waitFor(() => expect(result.current.unassignLabel.isError).toBe(true))
         silent.mockRestore()
-        act(() => endOfWait())
-        await until(({ unassignLabel }) => expect(unassignLabel.isError).toBe(true))
         expect(notices.map(({ body }) => body)).toEqual([SERVER_UNREACHED_MESSAGE])
         await until(({ assignLabel }) => expect(assignLabel.isSuccess).toBe(true))
         expect(await savedLabels(recordId)).toEqual([labelId])

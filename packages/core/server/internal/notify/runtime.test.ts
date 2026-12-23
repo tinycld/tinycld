@@ -11,9 +11,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 // These modules in the engine of the server, in routes of core. The engine has its own regular expressions, and only the
 // database of a server has the limits of a read.
 
-/** More than two pages of `PAGE_SIZE`. Not more: each guest costs time. */
-const GUESTS = 5
+/** The page of `activeUsers` in this test. */
 const PAGE_SIZE = 2
+/** Two full pages: the read must see that nothing comes after them. */
+const GUESTS = 4
 
 const PROBE = `
 import { routes } from 'ferrobase:server'
@@ -28,10 +29,9 @@ routes.get('/probe-texts', () => Response.json(
 routes.post('/probe-paths', async request => Response.json(
     (await request.json()).map(safePath)
 ), { public: true })
-routes.post('/probe-users', async (request, ctx) => {
-    const { pageSize, ...where } = await request.json()
-    return Response.json(await activeUsers(ctx.admin.db, where, pageSize))
-}, { public: true })
+routes.post('/probe-users', async (request, ctx) => Response.json(
+    await activeUsers(ctx.admin.db, await request.json(), ${PAGE_SIZE})
+), { public: true })
 `
 
 let app: ScratchApp
@@ -71,6 +71,7 @@ beforeAll(async () => {
     deleted = await server.signIn({ role: 'admin' })
     await changeUser(disabled, 'PATCH', { disabled: true })
     await changeUser(deleted, 'DELETE')
+    // Not in a seed: a seeded user has a password, and its hash takes time
     await Promise.all(Array.from({ length: GUESTS }, () => server.signIn({ role: 'guest' })))
     await server.hooks.settled()
     // `settled` also counts a hook that failed
@@ -92,8 +93,8 @@ async function post<Result>(path: string, body: unknown): Promise<Result> {
     return JSON.parse(text)
 }
 
-const activeUsers = (where: { roles?: string[]; ids?: string[] }, pageSize?: number) =>
-    post<Reader[]>('probe-users', { ...where, pageSize })
+const activeUsers = (where: { roles?: string[]; ids?: string[] }) =>
+    post<Reader[]>('probe-users', where)
 const idsOf = (users: readonly { id: string }[]) => users.map(({ id }) => id).sort()
 
 test('fits each text as in the unit test', async () => {
@@ -131,21 +132,19 @@ describe('activeUsers', () => {
     })
 
     test('reads more than one page, by role and by id', async () => {
-        const guests = idsOf(await activeUsers({ roles: ['guest'] }, PAGE_SIZE))
+        const guests = idsOf(await activeUsers({ roles: ['guest'] }))
         expect(new Set(guests).size).toBe(GUESTS)
         expect(guests).toHaveLength(GUESTS)
-        expect(idsOf(await activeUsers({ ids: guests }, PAGE_SIZE))).toEqual(guests)
-        expect(await activeUsers({}, PAGE_SIZE)).toHaveLength(GUESTS + 3)
+        expect(idsOf(await activeUsers({ ids: guests }))).toEqual(guests)
+        // The last page is not full
+        const all = idsOf(await activeUsers({}))
+        expect(all).toEqual(idsOf([...guests.map(id => ({ id })), owner, admin, member]))
+        expect(all.length % PAGE_SIZE).toBe(1)
     })
 
-    // The database refuses more than 100 values of one `_in`
-    test('takes more than 100 ids', async () => {
-        const nobody = (count: number) => Array.from({ length: count }, () => newId())
-        const ids = [owner.id, ...nobody(120), admin.id, ...nobody(120), member.id]
-        expect(idsOf(await activeUsers({ ids }))).toEqual(idsOf([owner, admin, member]))
-    })
-
-    test('the database takes the page of the app', async () => {
-        expect(await activeUsers({})).toHaveLength(GUESTS + 3)
+    test('reads more ids than one query takes', async () => {
+        const unknown = Array.from({ length: 100 }, () => newId())
+        const found = await activeUsers({ ids: [owner.id, ...unknown, member.id] })
+        expect(idsOf(found)).toEqual(idsOf([owner, member]))
     })
 })

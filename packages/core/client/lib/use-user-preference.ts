@@ -1,6 +1,7 @@
 import { newId } from '@ferrobase/client'
 import { useFerrobase, usePackage } from '@ferrobase/client/react'
 import { and, eq } from '@tanstack/db'
+import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import { isSessionEnd, logFailure } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
@@ -91,10 +92,7 @@ export function useUserPreference<T>(
 
     const retry = useCallback(async () => {
         try {
-            // `reload` refuses a collection that crashed. A cleanup ends the crash, and `reload` then starts it again.
-            if (preferences.status === 'crashed') await preferences.cleanup({ dependents: true })
-            if (query?.status === 'crashed') await query.cleanup()
-            await query?.reload()
+            await reloadQuery(preferences, query)
         } catch (error) {
             logFailure('core.user-preference', error, { app, key })
         }
