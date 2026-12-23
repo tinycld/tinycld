@@ -4,8 +4,9 @@
  * ONE string, two deliveries. The page of the native editor adds it to the CSS
  * of its isolated document; the web editor puts it into `document.head` with the
  * selectors scoped to the wrapper of the editor. Keeping a single source is not
- * tidiness — the caret rules previously lived only in the WebView string, so web shipped no caret CSS at all and the
- * carets rendered as an invisible zero-width span.
+ * tidiness — the caret rules previously lived only in the WebView string, so web
+ * shipped no caret CSS at all and the carets rendered as an invisible
+ * zero-width span.
  *
  * Selectors target a bare `.ProseMirror`. On native that is safe (isolated
  * document); on web the injector prefixes every occurrence with a wrapper class,

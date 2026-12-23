@@ -190,6 +190,66 @@ describe('markdown of a pipe in a table', () => {
         expectRoundTrip(tableOf(paragraph(piped)))
     })
 
+    const linked = (href: string, title: string | null = null): JSONContent => ({
+        type: 'text',
+        text: 'l',
+        marks: [{ type: 'link', attrs: { href, title } }],
+    })
+    const image = (attrs: Record<string, string>): JSONContent => ({ type: 'image', attrs })
+
+    /** The whole table stays: no cell moves and none is lost. */
+    function expectCell(source: JSONContent, expected: JSONContent) {
+        const { after } = roundTrip(tableOf(source))
+        expect(after).toEqual(makeEditor(tableOf(expected)).getJSON())
+    }
+
+    it.each([
+        ['a\\|b', 'a|b'],
+        ['a\\\\\\|b', 'a\\\\|b'],
+        ['a\\\\|b', 'a\\\\|b'],
+    ])('keeps the next cell after the code %j, which reads as %j', (written, read) => {
+        expectCell(paragraph(code(written)), paragraph(code(read)))
+    })
+
+    it.each([
+        'https://e.com/\\|b',
+        'https://e.com/\\\\|b',
+    ])('keeps the link address %j and the next cell', href => {
+        const cell = paragraph(linked(href))
+        expectCell(cell, cell)
+    })
+
+    it('keeps a link title with a backslash before a pipe', () => {
+        const cell = paragraph(linked('https://e.com/a', 'a\\|b'))
+        expectCell(cell, cell)
+    })
+
+    /**
+     * A reloaded image in a cell is inside a paragraph, with or without a pipe,
+     * so these cases compare the image and the next cell.
+     */
+    function expectImageCell(written: Record<string, string>, read = written) {
+        const { after } = roundTrip(tableOf(image(written)))
+        const reloaded: JSONContent = after
+        const cells = reloaded.content?.[0].content?.[1].content ?? []
+        expect(cells).toHaveLength(2)
+        expect(cells[0].content?.[0].content?.[0].attrs).toMatchObject(read)
+        expect(cells[1].content?.[0].content?.[0].text).toBe('z')
+    }
+
+    it.each(['a|b', 'a\\\\|b'])('keeps the image text %j and the next cell', alt => {
+        expectImageCell({ src: 'https://e.com/i.png', alt })
+    })
+
+    it('keeps the next cell after an image text that cannot keep its backslash', () => {
+        const src = 'https://e.com/i.png'
+        expectImageCell({ src, alt: 'a\\|b' }, { src, alt: 'a|b' })
+    })
+
+    it('keeps an image address and title with a backslash before a pipe', () => {
+        expectImageCell({ src: 'https://e.com/\\|i.png', alt: 'i', title: 'a\\|b' })
+    })
+
     it('keeps a mention that has a name', () => {
         const mention = { type: 'tinycldMention', attrs: { userId: 'u1', name: 'Ada' } }
         const triggers = [

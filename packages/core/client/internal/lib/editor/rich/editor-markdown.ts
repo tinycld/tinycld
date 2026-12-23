@@ -68,9 +68,34 @@ function createPlaceholders(source: JSONContent) {
 
 type PlaceholderFor = (spelling: string) => string
 
+/*
+ * A parser ends a table cell at a pipe that has an even number of backslashes
+ * before it, and removes one backslash from an odd number. So each spelling here
+ * writes an odd number: an even one loses the next cell.
+ */
+
 /**
- * The serializer writes an odd number of backslashes before this pipe, also
- * after backslashes of the text, because it doubles those.
+ * For code and for the text of an image, where the parser reads each other
+ * backslash as it is. A text with an odd number of backslashes before a pipe has
+ * no spelling in GFM: it stays as it is and loses one backslash.
+ */
+function spellLiteralPipes(value: string): string {
+    return value.replace(/(\\*)\|/g, (match, backslashes: string) =>
+        backslashes.length % 2 === 1 ? match : `${backslashes}\\|`
+    )
+}
+
+/**
+ * For an address or a title, where the parser also reads two backslashes as
+ * one. The serializer does not double them in an attribute.
+ */
+function spellEscapedPipes(value: string): string {
+    return value.replace(/(\\*)\|/g, (_match, backslashes: string) => `${backslashes.repeat(2)}\\|`)
+}
+
+/**
+ * The serializer doubles the backslashes of a text, so one more before the pipe
+ * makes the number odd.
  */
 function hidePipes(text: string, placeholderFor: PlaceholderFor): string {
     return text.includes('|') ? text.replaceAll('|', placeholderFor('\\|')) : text
@@ -82,10 +107,12 @@ function hidePipesInAttrs<T extends { attrs?: Record<string, unknown> }>(
     placeholderFor: PlaceholderFor
 ): T {
     if (!item.attrs) return item
-    const attrs = Object.entries(item.attrs).map(([name, value]) => [
-        name,
-        typeof value === 'string' ? hidePipes(value, placeholderFor) : value,
-    ])
+    const attrs = Object.entries(item.attrs).map(([name, value]) => {
+        if (typeof value !== 'string' || !value.includes('|')) return [name, value]
+        const spell = name === 'alt' ? spellLiteralPipes : spellEscapedPipes
+        // The whole value is hidden, so that the serializer changes no part of it.
+        return [name, placeholderFor(spell(value))]
+    })
     return { ...item, attrs: Object.fromEntries(attrs) }
 }
 
@@ -97,8 +124,7 @@ function hideCodeText(
     const value = node.text ?? ''
     const isWrittenWrongly = /`|^\s|\s$/.test(value) || (isInTable && value.includes('|'))
     if (!isWrittenWrongly) return node
-    // In a code span the backslash is added here: the serializer adds none.
-    const spelled = isInTable ? value.replaceAll('|', '\\|') : value
+    const spelled = isInTable ? spellLiteralPipes(value) : value
     return {
         ...node,
         text: placeholderFor(codeSpan(spelled)),
