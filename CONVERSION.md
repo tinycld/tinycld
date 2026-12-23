@@ -828,6 +828,34 @@ export function useCloseOrder() {
 - The client never sends a call again. After `unknown_outcome`, nobody knows if the function ran.
 - The server part of this example ran on a test server, and all of it compiles.
 
+**Limit the requests of a public route.** Call `allowRequest` before the work of the route. When it gives false, answer with `tooManyRequests`. A refused request does not count. This is the public route of the example, with a limit. The import of core works after G25. Until then, the build of a feature refuses it (`server_cross_package_import`):
+
+```ts
+import { kv, routes } from 'ferrobase:server'
+import { allowRequest, tooManyRequests } from '@tinycld/core/server/rate-limit'
+
+// At most 60 requests each minute for one order. `name` keeps its counts apart from the counts of another limit
+const STATUS_LIMIT = { name: 'status', limit: 60, windowMs: 60_000 }
+
+routes.get(
+    '/orders/:id/status',
+    async (_request, ctx) => {
+        // No user, so the rules cannot apply. The visitor must know the id, and gets the status and nothing else.
+        const order = await ctx.admin.db.get('widgets/orders', ctx.params.id ?? '')
+        if (order === null) return new Response('Not found', { status: 404 })
+        // The function writes only its counts, in `kv` of this package
+        const allowed = await allowRequest({ db: ctx.admin.db, kv }, STATUS_LIMIT, order.id)
+        if (!allowed) return tooManyRequests(STATUS_LIMIT.windowMs)
+        return Response.json({ status: order.status })
+    },
+    { public: true }
+)
+```
+
+- A route cannot read the address of the client (G19). Thus the key is a value of the request, and all clients that send it share the count.
+- Do not use a key that a client can change at will. Each new key starts a new count.
+- Ferrobase builds `ctx.limit({ key, max, windowMs })`: atomic, and keyed by the network of the client. It is not in the pin. At the third pin raise, the body of `allowRequest` becomes a call of it.
+
 ## Cron to job
 
 No recipe yet. The first lane that needs it writes it.
