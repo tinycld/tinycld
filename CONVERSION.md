@@ -937,7 +937,7 @@ Core writes the row of the notification and sends the push to the devices. It do
 
 ```ts
 import { can, hooks, jobs, log, newId, push } from 'ferrobase:server'
-import { bindNotifications, withdrawNotifications } from '@tinycld/core/server/notify'
+import { bindNotifications } from '@tinycld/core/server/notify'
 import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
 
 provideNotificationKinds('widgets', [
@@ -952,12 +952,15 @@ provideNotificationKinds('widgets', [
     },
 ])
 
-const { notifyUsers, notifyAdministrators } = bindNotifications({ jobs, log, newId, push }, 'widgets')
+const { notifyUsers, notifyAdministrators, withdrawNotifications } = bindNotifications(
+    { jobs, log, newId, push },
+    'widgets'
+)
 
-hooks.beforeCommit('widgets/orders', async ({ changes, db }) => {
+hooks.beforeCommit('widgets/orders', async ({ changes }) => {
     for (const { operation, id } of changes) {
         if (operation === 'delete') {
-            await withdrawNotifications(db, { collection: 'widgets/orders', id })
+            await withdrawNotifications({ collection: 'widgets/orders', id })
         }
     }
 })
@@ -974,15 +977,15 @@ hooks.beforeCommit('widgets/orders', async ({ changes, db }) => {
 - Core asks `canRead` two times: in the transaction that writes the row, and before the push. So use `can` or the given `db` in it. The imported `db` and `fetch` throw `unavailable_here` there.
 - Keep `canRead` short. One transaction asks it for up to 40 users, and has 1 s.
 
-**2. Notify.** `notifyUsers(userIds, request, { key })` and `notifyAdministrators(db, request, { key })`.
+**2. Notify.** `notifyUsers(userIds, request, { key })` and `notifyAdministrators(request, { key })`.
 
-- You can call them in a hook, a job, a route and a transaction. In a transaction, nothing goes out before the commit. They need no `tx`.
+- You can call them in a hook, a job, a route and a transaction. In a transaction, nothing goes out before the commit. They need no `tx`. A test calls them for 1,001 users in one hook.
 - They throw at once for a type that you did not give, for a kind of `record` with no record, for an empty title, and for a `path` that is no page of the app. So check a text or a path of a user before you give it.
 - A title longer than 200 characters and a body longer than 1,000 are cut. A `path` is not cut: more than 1,000 characters is an error.
 - A disabled user, a user with no access and a user who switched the type off get nothing, and this is no error.
-- The id of a notification has no time in it. Sort by `created_at`.
+- The id of a notification has no time in it. Sort by `created_at`. It starts with `7`, and the rules refuse such an id from a client. Without this, another user could take the id first, and the person would get no notification.
 
-**3. Give a `key` when the call can run again for the same event.** A user gets one notification for a key.
+**3. Give a `key` when the call can run again for the same event.** A user gets one notification of a type for a key.
 
 | The call is in | Key |
 |---|---|
@@ -990,11 +993,21 @@ hooks.beforeCommit('widgets/orders', async ({ changes, db }) => {
 | A job | Not needed when the job makes the same calls in the same order. Else give one |
 | `after` | Needed |
 
-The key names the event, not only the record: `order:<id>:<_version>`. With `order:<id>:shared`, the second share of the same order sends nothing while the first notification is there.
+The key names the event, not only the record: `order:<id>:<_version>`. With `order:<id>:shared`, the second share of the same order sends nothing while the first notification is there. When one write can give a user two notifications of one type, such as two new comments, put the event in the key too: `order:<id>:<_version>:comment:<commentId>`.
 
-**4. Withdraw.** Call `withdrawNotifications(db, record, userIds)` in the transaction that takes the access away, and with no `userIds` when the record is deleted. A push that waits then does not go out. A push that the device has stays there. On a busy development machine it took about 30 ms for 1,000 rows, of the 100 ms of a hook.
+**4. Withdraw.** Call `withdrawNotifications(record, userIds)` in the transaction that takes the access away, and with no `userIds` when the record is deleted.
 
-**The push.** It waits up to one hour when the server sends more than `push.sendsPerMinute` allows. A push that failed on all devices of a user is sent again a few times, as a job that fails. When one device has it, it is not sent again.
+- It only puts a job in the transaction, so the write does not fail when the record has thousands of notifications.
+- Until the job ends, the user still sees the row, with its title, in the list of notifications. This is normally less than a second. The link opens a page that the user cannot read. When the server stops before the job, the row goes away after the start.
+- For a kind with the access `record`, no new row and no push come after the commit: core asks `canRead` again, and it must say no by then. A push that the device has stays there.
+- For a kind `self` or `administrators`, core does not ask about the record. A notification that waits for its delivery at the time of the withdraw still comes. When its title must not show after the delete, use the access `record`.
+
+**The push.** It is not certain, and the row is what counts.
+
+- It waits up to one hour when the server sends more than `push.sendsPerMinute` allows. After one hour, also after a stop of the server, it does not go out.
+- A push that failed on all devices of a user is sent again a few times, as a job that fails. When one device has it, it is not sent again.
+- When the push service gives no answer in 8 s, it is not sent again: the first one can still reach the device.
+- The pushes of a call to many users start in groups of 40, one second apart.
 
 | Old | New |
 |---|---|
