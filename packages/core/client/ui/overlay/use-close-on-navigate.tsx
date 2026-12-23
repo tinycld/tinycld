@@ -100,11 +100,13 @@ function useAskToClose(isAsking: boolean, onClose?: () => void) {
         }
         const pause = setTimeout(() => {
             questions.afterPause += 1
-            // The question before this one gave a render and no close, so it is not the end of a long save
+            // Not at the first one, which most often comes after the end of a long save. A save that renders its owner
+            // slowly gets here too, so it is no error.
             if (questions.afterPause === 2) {
-                log.error(
+                log.warn(
                     'core.overlay.navigate',
-                    new Error('`onClose` of an overlay refuses and changes its state each time')
+                    'the user left an overlay, and its owner still refuses to close it: a long save, or an `onClose` that sets a state when it refuses',
+                    { questions: questions.count + questions.afterPause }
                 )
             }
             onClose?.()

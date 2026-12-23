@@ -60,8 +60,9 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   - A refusal must change nothing. `if (isPending) return` is correct; a refusal
     that sets state renders the owner, which gives the next question. After 20
     questions the surface asks only when the owner did not render for 500 ms,
-    and when that gives no end it logs an error (`core.overlay.navigate`). So an
-    owner that shows the progress of a long save still closes after it.
+    and at the second of these it logs a warning (`core.overlay.navigate`). So an
+    owner that shows the progress of a long save still closes after it. When such
+    a save is slow, the warning comes too, and is no defect.
   - `onClose` must be safe to call again before `isOpen` is false: an owner that
     closes later (after an animation or a request) gets more than one call.
   - A surface opened from the content of a hidden one stays hidden with it.

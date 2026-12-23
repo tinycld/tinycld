@@ -226,6 +226,30 @@ test.describe('the name', () => {
         expect(saves.count).toBe(0)
     })
 
+    test('a name that another device puts back shows when the user leaves the field', async ({
+        page,
+        server,
+        newMember,
+    }) => {
+        const member = await newMember()
+        await openProfile(page, member)
+        const { sent, release } = await holdFirstName(page)
+        const initials = page.getByTestId('avatar-preview')
+        await nameField(page).fill('Ada Test')
+        await nameField(page).press('Enter')
+        await expect.poll(() => sent).toEqual(['Ada Test'])
+        // Enter takes the focus away on the web. Both changes of the row must come while the field has it.
+        await nameField(page).focus()
+        release()
+        await expect(initials).toHaveText('AT')
+        await renameElsewhere(server, member, 'New User')
+        await expect(initials).toHaveText('NU')
+        await expect(nameField(page)).toHaveValue('Ada Test')
+        await page.getByTestId('avatar-upload').focus()
+        await expect(nameField(page)).toHaveValue('New User')
+        expect(sent).toEqual(['Ada Test'])
+    })
+
     test('a name that is typed and not saved is saved at a back', async ({ page, newMember }) => {
         await openProfile(page, await newMember())
         await nameField(page).fill(' Ada Test ')

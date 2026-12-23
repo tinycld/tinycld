@@ -36,8 +36,9 @@ function useOnLeave(work: () => void) {
 export function useNameForm(profile: Profile) {
     /** The name that the field shows when the user typed nothing. */
     const [shown, setShown] = useState(profile.name)
-    /** The last name of the row that the field took. */
     const [seenRow, setSeenRow] = useState(profile.name)
+    /** The row changed, and the field does not show it yet. */
+    const [isRowWaiting, setIsRowWaiting] = useState(false)
     const [isFocused, setIsFocused] = useState(false)
     const { control, handleSubmit, setError, getValues, reset } = useForm({
         resolver: zodResolver(profileNameSchema),
@@ -64,10 +65,15 @@ export function useNameForm(profile: Profile) {
         onError: handleMutationErrorsWithForm({ setError, getValues, operation: UPDATE_NAME }),
     })
 
-    // Another page can change the name. The field must not change below the cursor, or go back while a save runs. The row
-    // of an earlier save can come after the answer to a later one: the field then shows the old name for a moment.
-    if (!isFocused && !update.isPending && seenRow !== profile.name) {
+    // Another page can change the name, and also change it back
+    if (seenRow !== profile.name) {
         setSeenRow(profile.name)
+        setIsRowWaiting(true)
+    }
+    // The field must not change below the cursor, or go back while a save runs. The row of an earlier save can come after
+    // the answer to a later one: the field then shows the old name for a moment.
+    if (isRowWaiting && !isFocused && !update.isPending) {
+        setIsRowWaiting(false)
         setShown(profile.name)
     }
 

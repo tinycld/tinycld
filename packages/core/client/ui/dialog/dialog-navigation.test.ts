@@ -373,7 +373,7 @@ describe.each(['ios', 'web'] as const)('on %s', os => {
     test.each(ALL)('a %s whose refusal renders its owner each time does not hang', name => {
         // React says it too, in a development build
         const printed = vi.spyOn(console, 'error').mockImplementation(() => {})
-        const logged = vi.spyOn(log, 'error').mockImplementation(() => {})
+        const logged = vi.spyOn(log, 'warn').mockImplementation(() => {})
         vi.useFakeTimers()
         onTestFinished(() => {
             vi.useRealTimers()
@@ -402,7 +402,7 @@ describe.each(['ios', 'web'] as const)('on %s', os => {
 
     test.each(ALL)('a busy %s whose owner renders many times closes after the end', name => {
         vi.useFakeTimers()
-        const logged = vi.spyOn(log, 'error').mockImplementation(() => {})
+        const logged = vi.spyOn(log, 'warn').mockImplementation(() => {})
         onTestFinished(() => {
             vi.useRealTimers()
             logged.mockRestore()

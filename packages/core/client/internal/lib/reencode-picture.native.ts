@@ -1,6 +1,7 @@
 import {
     JPEG_QUALITY,
     MAX_ANDROID_MEGAPIXELS,
+    MAX_ANDROID_PIXELS,
     MAX_EDGE,
     type ReencodedPicture,
     type ReencodedType,
@@ -60,7 +61,7 @@ async function transform(source: string, type: ReencodedType): Promise<string> {
 
 /** iOS needs no limit: its manipulator writes the small picture with no full copy of the photo in the memory. */
 function refuseTooLarge(width: number, height: number): void {
-    if (Platform.OS !== 'android' || width * height <= MAX_ANDROID_MEGAPIXELS * 1_000_000) return
+    if (Platform.OS !== 'android' || width * height <= MAX_ANDROID_PIXELS) return
     throw new UserError(
         `This photo is too large. Choose one with ${MAX_ANDROID_MEGAPIXELS} megapixels or fewer.`
     )

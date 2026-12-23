@@ -100,9 +100,16 @@ test.each([
 // The manipulator of Android decodes the whole photo, and a photo that does not fit into the memory ends the app
 test('Android takes a photo of 13 megapixels, and refuses a larger one before it decodes it', async () => {
     device.os = 'android'
-    device.picture = { width: 4160, height: 3120, isTurned: false }
-    await prepareAvatarImage(picked('image/jpeg'))
-    expect(device.written).toHaveLength(1)
+    // Cameras that the maker sells with 13 megapixels
+    for (const [width, height] of [
+        [4160, 3120],
+        [4208, 3120],
+        [4224, 3136],
+    ]) {
+        device.picture = { width, height, isTurned: false }
+        await prepareAvatarImage(picked('image/jpeg'))
+    }
+    expect(device.written).toHaveLength(3)
 
     for (const [width, height] of [
         [4608, 3456],
@@ -113,9 +120,9 @@ test('Android takes a photo of 13 megapixels, and refuses a larger one before it
             'This photo is too large. Choose one with 13 megapixels or fewer.'
         )
     }
-    expect(device.written).toHaveLength(1)
+    expect(device.written).toHaveLength(3)
     // Also the copies of the refused photos
-    expect(device.deleted).toEqual([PICKED, PICKED, PICKED])
+    expect(device.deleted).toEqual(Array(5).fill(PICKED))
 })
 
 test('a PNG stays one, and each other type becomes a JPEG', async () => {
