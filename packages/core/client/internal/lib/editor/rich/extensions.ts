@@ -2,7 +2,7 @@ import {
     createTriggerExtension,
     type TriggerConfig,
 } from '@tinycld/core/client/lib/editor/rich/triggers'
-import type { Extensions, NodeViewRenderer } from '@tiptap/core'
+import type { Extensions, Node, NodeViewRenderer } from '@tiptap/core'
 import Collaboration from '@tiptap/extension-collaboration'
 import CollaborationCaret from '@tiptap/extension-collaboration-caret'
 import { TaskItem } from '@tiptap/extension-list'
@@ -53,6 +53,14 @@ export interface BuildRichEditorExtensionsOptions {
      */
     imageNodeView?: NodeViewRenderer
     /**
+     * Takes the place of the image node of core, for a feature with an editor of its own. It extends `EditorImage` and
+     * keeps its name. With `inline: true` and `group: 'inline'`, an image stays in its line.
+     *
+     * `useRichEditor` does not have this option: the page of the native editor is built before the app runs, so it would
+     * have another schema than the web.
+     */
+    imageNode?: Node
+    /**
      * Character-triggered autocompletes (`@` mentions, and whatever wants the
      * same shape later). Built here rather than added by the caller so BOTH
      * platforms get them from the one schema — the native editor is a prebuilt
@@ -86,6 +94,7 @@ export function buildRichEditorExtensions(
         onLinkShortcut,
         collab,
         imageNodeView,
+        imageNode = MarkdownImage,
         triggers,
     } = options
 
@@ -121,7 +130,7 @@ export function buildRichEditorExtensions(
         TableHeader,
         TableCell,
         SpaceReference,
-        imageNodeView ? MarkdownImage.extend({ addNodeView: () => imageNodeView }) : MarkdownImage,
+        imageNodeView ? imageNode.extend({ addNodeView: () => imageNodeView }) : imageNode,
         Placeholder.configure({ placeholder: placeholder ?? '' }),
         MarkdownWithImages.configure({ markedOptions: { gfm: true } }),
     ]

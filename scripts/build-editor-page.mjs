@@ -1,11 +1,12 @@
 // Builds a page of the native text editor: one HTML text with its script inside, which a web view shows.
 //   node scripts/build-editor-page.mjs
-// writes the page of core. Git keeps that file, because the bundler of the app cannot make it. Run the command after a
-// change of the code of the page: build-editor-page.test.mjs fails while the file is old.
+// writes the page of core, because the bundler of the app cannot make it. Git ignores that file. `pnpm install`, `check`,
+// `e2e` and `prove-imports.mjs` run this. Run it yourself after a change of the code of the page while `ferrobase dev`
+// runs.
 // A feature with a page of its own calls `buildEditorPage` from a script.
 import './node-version.mjs'
-import { createHash } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
@@ -70,8 +71,20 @@ export async function editorPageHtml({ entryHtml, entryScript }) {
 export async function buildEditorPage({ entryHtml, entryScript, outFile }) {
     const html = await editorPageHtml({ entryHtml, entryScript })
     const source = `// scripts/build-editor-page.mjs writes this file.\nexport const editorHtml: string = ${JSON.stringify(html)}\n`
-    writeFileSync(outFile, source)
+    // A write with no change would make a running `ferrobase dev` build again
+    if (!existsSync(outFile) || readFileSync(outFile, 'utf8') !== source) replace(outFile, source)
     return { outFile, bytes: Buffer.byteLength(html) }
+}
+
+/** With another name first: two scripts can write the file at one time, and a build can read it then. */
+function replace(file, text) {
+    const temporary = `${file}.${randomUUID()}.tmp`
+    try {
+        writeFileSync(temporary, text)
+        renameSync(temporary, file)
+    } finally {
+        rmSync(temporary, { force: true })
+    }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

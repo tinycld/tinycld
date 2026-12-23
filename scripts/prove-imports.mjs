@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { addPage, makeScratchApp } from '../packages/core/server/internal/scratch-app.ts'
+import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 
 const FERROBASE = '../ferrobase/ferrobase'
@@ -331,6 +332,7 @@ async function main() {
     const texts = textsOf(contentOf(file))
     const problem = pinProblem(appDir)
     if (problem) throw new Error(problem)
+    await buildEditorPage(CORE_PAGE)
 
     const outDir = mkdtempSync(join(tmpdir(), 'tinycld-import-proof-'))
     const serverApp = mode === 'testing' ? undefined : makeServerApp()

@@ -356,10 +356,11 @@ The output has one line for each text with no new one: its lane and its note fro
 
 ## The page of the native editor
 
-On iOS and Android, the rich text editor is a page in a web view. The page is one HTML text with its script inside: `packages/core/client/internal/lib/editor/rich/webview/page.generated.ts`. Git keeps this file, because the bundler of the app cannot make it.
+On iOS and Android, the rich text editor is a page in a web view. The page is one HTML text with its script inside: `packages/core/client/internal/lib/editor/rich/webview/page.generated.ts`. The bundler of the app cannot make it, so `scripts/build-editor-page.mjs` does. Git ignores the file.
 
-- After a change of the code of the page, or of code that it imports, run `node scripts/build-editor-page.mjs` and commit the file. Do the same after a new version of a library in it, such as Tiptap or Yjs.
-- `scripts/build-editor-page.test.mjs` builds the page in memory, and fails when the file is old. `pnpm run check` runs this test.
+- `pnpm install` writes it (`postinstall` in the root `package.json`), so a new clone and each CI job have it. `check`, `e2e` and `prove-imports.mjs` write it again before they build. After a pull, run `pnpm install`.
+- **`ferrobase dev` does not build the page.** After a change of the code of the page, or of code that it imports, run `node scripts/build-editor-page.mjs`. A running `dev` then builds the bundle again.
+- The script writes the file only when its text changes.
 - A feature with a page of its own calls `buildEditorPage({ entryHtml, entryScript, outFile })` of `scripts/build-editor-page.mjs` from a script, and shows the page with `useWebViewEditor`. Give the file a name that ends with `.generated.ts`: then Biome does not read it.
 
 ## Evidence

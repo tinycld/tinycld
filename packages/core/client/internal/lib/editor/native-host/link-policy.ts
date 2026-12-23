@@ -6,8 +6,10 @@ const PAGE = 'about:blank'
 const OPENED = new Set(['http:', 'https:', 'mailto:', 'tel:'])
 
 /**
- * What an address does in the page of an editor. No address may take the place of the page: the text would be gone. The
- * page stops each press on a link itself, because on Android the web view does not wait long for this answer.
+ * What an address does in the page of an editor. No address may take the place of the page: the text would be gone.
+ *
+ * On Android this answer is not sufficient: the web view waits 250 ms for it, and then loads the address. So a page must
+ * stop each press on a link itself. The page of core does it. The page of a feature must do it too.
  */
 export function navigationOf(url: string): Navigation {
     if (url === PAGE) return 'stay'

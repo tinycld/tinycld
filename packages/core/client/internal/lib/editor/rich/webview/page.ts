@@ -90,6 +90,12 @@ interface Mounted {
     shared: PageSharedDocument | null
     /** The last read of this surface is done. What the user types after it is for the next surface. */
     isHandedOver: boolean
+    /** The last text that the host got. The start is the same for the whole edit, so it is written one time. */
+    posted: {
+        now: Node
+        start: Node | null
+        startText: Pick<LastText, 'start' | 'writtenStart'>
+    } | null
     stop: () => void
 }
 
@@ -165,22 +171,30 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
         ...(label ? { 'aria-label': label } : {}),
     })
 
-    function postLastText({ init: { generation, content }, editor, steps }: Mounted) {
+    function postLastText(of: Mounted) {
+        const { init, editor, steps, memory, posted } = of
         // The host has a shared document itself
-        if (content.is === 'shared') return
+        if (init.content.is === 'shared') return
         const written = (node: Node): WrittenText => ({
             html: steps.writeOrNull('html', node),
             markdown: steps.writeOrNull('markdown', node),
         })
         const now = editor.state.doc
-        const start = steps.start()
-        const message: LastText = {
-            generation,
-            document: JSON.stringify(now.toJSON()),
-            start: JSON.stringify(start.toJSON()),
-            written: written(now),
-            writtenStart: written(start),
+        const isSameStart = posted !== null && posted.start === memory.start
+        // Each image of a set asks for its address, and the host needs the text one time
+        if (isSameStart && posted.now === now) return
+        const startNow = () => {
+            const node = steps.start()
+            return { start: JSON.stringify(node.toJSON()), writtenStart: written(node) }
         }
+        const startText = isSameStart ? posted.startText : startNow()
+        const message: LastText = {
+            generation: init.generation,
+            document: JSON.stringify(now.toJSON()),
+            written: written(now),
+            ...startText,
+        }
+        of.posted = { now, start: memory.start, startText }
         post(makeMessage('app', APP_LAST_TEXT, message))
     }
 
@@ -269,6 +283,7 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             memory,
             shared,
             isHandedOver: false,
+            posted: null,
             stop: () => {},
         }
         next.stop = watch(next)
@@ -512,7 +527,10 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             }
         } else if (type === APP_TRIGGER_ITEMS) {
             const request = decode(triggerItemsSchema, payload)
-            if (request) setTriggerItems(request.triggerId, request.items)
+            if (!request) return
+            setTriggerItems(request.triggerId, request.items)
+            // The HTML of a mention has the name in it
+            if (mounted) mounted.posted = null
         } else if (type === APP_IMAGE_ADDRESS) {
             const request = decode(imageAddressSchema, payload)
             if (request) images.setAddress(request.id, request.address)
