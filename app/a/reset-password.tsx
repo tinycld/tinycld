@@ -1,4 +1,5 @@
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
+import { ContinueButton } from '@tinycld/core/client/internal/components/connect/ContinueButton'
 import { FormMessage } from '@tinycld/core/client/internal/components/connect/FormMessage'
 import { InvalidLinkCard } from '@tinycld/core/client/internal/components/connect/InvalidLinkCard'
 import { NewPasswordFields } from '@tinycld/core/client/internal/components/connect/NewPasswordFields'
@@ -9,10 +10,10 @@ import {
     type TokenLinkProps,
 } from '@tinycld/core/client/internal/components/connect/TokenLinkPage'
 import { finishLink } from '@tinycld/core/client/internal/lib/link-token'
-import { shownName } from '@tinycld/core/client/internal/lib/server-text'
 import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { useServerHost } from '@tinycld/core/client/internal/lib/use-server-address'
+import { useSignedInNote } from '@tinycld/core/client/internal/lib/use-signed-in-note'
 import { signInStep, useAuth } from '@tinycld/core/client/lib/auth'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { newPasswordSchema } from '@tinycld/core/shared/internal/lib/sign-in-schemas'
@@ -49,14 +50,6 @@ function ResetPasswordBody({ token, linkNumber }: TokenLinkProps) {
 function openSignIn(): void {
     useSignInNoticeStore.getState().setNotice('Your new password is set. Sign in with it.')
     router.replace('/')
-}
-
-const openApp = () => router.replace('/')
-
-function useSignedInNote(): string | null {
-    const { user } = useAuth({ throwIfAnon: false })
-    if (user === null) return null
-    return `You are signed in as ${shownName(user)}. This link can be for another account.`
 }
 
 function ResetForm({ token, onSaved }: { token: string; onSaved: () => void }) {
@@ -104,7 +97,7 @@ function PasswordSetCard() {
     return (
         <PreAuthCard testID="password-set" title="The new password is set" host={host}>
             <View className="mt-3 gap-3">
-                <ContinueButton name={user === null ? null : shownName(user)} />
+                <ContinueAsUser isVisible={user !== null} />
                 <Button
                     testID="password-set-sign-in"
                     size="lg"
@@ -123,11 +116,6 @@ function PasswordSetCard() {
     )
 }
 
-function ContinueButton({ name }: { name: string | null }) {
-    if (name === null) return null
-    return (
-        <Button testID="password-set-continue" size="lg" className="w-full px-3" onPress={openApp}>
-            <ButtonText numberOfLines={1}>{`Continue as ${name}`}</ButtonText>
-        </Button>
-    )
-}
+// With nobody signed in, the button for the sign-in is there already
+const ContinueAsUser = ({ isVisible }: { isVisible: boolean }) =>
+    isVisible ? <ContinueButton /> : null

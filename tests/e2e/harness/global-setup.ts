@@ -11,6 +11,8 @@ const LINKS = {
     FERROBASE_AUTH_URLS_INVITE: 'http://127.0.0.1/a/accept-invite#token={token}',
     FERROBASE_AUTH_URLS_RESET: 'http://127.0.0.1/a/reset-password#token={token}',
     FERROBASE_AUTH_URLS_SETUP: 'http://127.0.0.1/a/setup#token={token}',
+    FERROBASE_AUTH_URLS_VERIFY: 'http://127.0.0.1/a/verify-email#token={token}',
+    FERROBASE_AUTH_URLS_EMAIL_CHANGE: 'http://127.0.0.1/a/confirm-email#token={token}',
 }
 
 // Interim: the test server then reads the client address from `X-Forwarded-For`, which only the Node client of
