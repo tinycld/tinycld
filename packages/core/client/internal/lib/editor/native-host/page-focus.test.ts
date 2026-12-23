@@ -108,6 +108,23 @@ test('a layout gives no focus to a page that has none', async () => {
     expect(give.mock.calls).toEqual([['end']])
 })
 
+test('a second focus of a page that has it already does not take the focus from another input later', async () => {
+    const { focus, give } = setup()
+    const leave = focus.show()
+    focus.focus('end')
+    await settle()
+    focus.note(true)
+    // The page says nothing now, because nothing changed in it
+    focus.focus('keep')
+    // The user goes to another input, and the editor moves
+    focus.note(false)
+    leave()
+    focus.show()
+    focus.noteLayout()
+    await settle()
+    expect(give.mock.calls).toEqual([['end'], ['keep']])
+})
+
 test('a page that moves before it says that it has the focus gets it at the next place', async () => {
     const { focus, give } = setup()
     const leave = focus.show()

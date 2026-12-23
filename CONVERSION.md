@@ -2379,7 +2379,32 @@ onCommit={text => {
 - **A screen with an editor** has `EditorScrollView` in place of `ScrollView`. Without it, the keyboard covers the line in which the user types.
 - **What ends an edit:** a save or a cancel button of the screen, a press on another surface, or a change to another page. A phone has no Escape key, so each surface shows its own buttons to save and to cancel. A press outside and the back button of Android only close the keyboard, or do nothing.
 - **Keys during a move** to another surface are lost for about 200 ms (G22 in `FERROBASE-GAPS.md`).
-- **A page of a feature**, for an editor with a schema of its own: `buildEditorPage` of `scripts/build-editor-page.mjs` builds it, and `useWebViewEditor` shows it. The ask for the signed address of an image and the bridge for the list of a trigger are internal files of core, so the feature writes its own. Give the page only a signed address of a file that its text names, and never a session token.
+- **A page of a feature**, for an editor with a schema of its own: `buildEditorPage` of `scripts/build-editor-page.mjs` builds it, and `useWebViewEditor` shows it. The ask for the signed address of an image and the bridge for the list of a trigger are internal files of core, so the feature writes its own. Give the page only a signed address of a file that its text names, and never a session token. The page must stop each press on a link itself (`preventDefault` in a `click` listener for `a[href]`): on Android, a web view that gets no answer from the app in 250 ms loads the address, and the text is gone.
+
+**An image node of a feature.** The image of core is a block: an image in a line of Markdown moves to its own line. A feature that needs an image in the line, or more fields on it, builds an editor of its own with the extension list of core and its own node. The web editor and the native page use the same list, so a text is the same on both. `LazyEditor` and `useRichEditor` do not take a node: the native page of core is built before the app runs, and it does not have the node.
+
+```ts
+// packages/<name>/lib/editor-extensions.ts, for both. It imports nothing of React Native
+import { buildRichEditorExtensions, EditorImage } from '@tinycld/core/client/lib/editor/rich/extensions'
+
+const InlineImage = EditorImage.extend({ inline: true, group: 'inline' })
+export const editorExtensions = () => buildRichEditorExtensions({ imageNode: InlineImage })
+```
+
+```ts
+// Web, with `useEditor` of `@tiptap/react`
+const editor = useEditor({ extensions: editorExtensions(), content, contentType: 'markdown' })
+```
+
+```ts
+// Native: the `entryScript` of `buildEditorPage`
+new Editor({ element: root, extensions: editorExtensions(), content, contentType: 'markdown' })
+```
+
+- Extend `EditorImage`, and keep its name `image`. The list then reads the Markdown of an image correctly.
+- Give the way to draw a stored file with `imageNodeView`, or with `addNodeView` of the node. Without it, the address of a stored file loads no picture.
+- Read the Markdown with `getEditorMarkdown(editor)` of the same module, and not with `editor.getMarkdown()`: that one changes some texts.
+- An image does not keep a link or a mark around it: `[![a](/b)](/c)` and `**![a](/b)**` load as an image only, and the next save writes `![a](/b)`. The image of core does the same.
 
 **Not there yet:** on the web, a reload of the page drops an open edit.
 

@@ -249,6 +249,73 @@ describe('a page that starts again', () => {
     })
 })
 
+describe('the cost of the last text', () => {
+    test('the start is written one time, until it is another text', () => {
+        const written = vi.spyOn(JSON, 'stringify')
+        // The page writes a document one time as JSON for each `last-text`, for the text and for the start
+        const startsWritten = (text: string) =>
+            written.mock.calls.filter(([value]) => {
+                const block = Object(Object(value).content)[0]
+                return Object(Object(block?.content)[0]).text === text
+            }).length
+        start(1, markdown('start'))
+        type('1')
+        vi.advanceTimersByTime(300)
+        written.mockClear()
+        type('2')
+        vi.advanceTimersByTime(300)
+        type('3')
+        vi.advanceTimersByTime(300)
+        expect(startsWritten('start')).toBe(0)
+        expect(lastOf('last-text')).toMatchObject({
+            written: { markdown: 'start123' },
+            writtenStart: { markdown: 'start', html: '<p>start</p>' },
+        })
+        read(1, ['markdown'], 'save')
+        type('4')
+        vi.advanceTimersByTime(300)
+        written.mockRestore()
+        expect(lastOf('last-text')).toMatchObject({
+            written: { markdown: 'start1234' },
+            writtenStart: { markdown: 'start123' },
+        })
+    })
+
+    test('a set of images sends the text one time', () => {
+        start(1, markdown('a'))
+        vi.runOnlyPendingTimers()
+        posted = []
+        const content = ['f1', 'f2', 'f3'].map(id => ({
+            type: 'image',
+            attrs: { src: `/api/files/${id}` },
+        }))
+        editorNow().commands.insertContentAt(0, content)
+        vi.advanceTimersByTime(300)
+        expect(ofType('image-wanted')).toHaveLength(3)
+        expect(ofType('last-text')).toHaveLength(1)
+        expect(posted.findIndex(({ type }) => type === 'last-text')).toBeLessThan(
+            posted.findIndex(({ type }) => type === 'image-wanted')
+        )
+    })
+
+    test('a name that comes later is also in the start that is written again', () => {
+        const trigger = {
+            id: 'people',
+            char: '@',
+            insertTemplate: '[[@{id}]] ',
+            insertsMentionNode: true,
+        }
+        start(1, markdown('Hi [[@u1]]'), { triggers: [trigger] })
+        const items = [{ id: 'u1', label: 'Ada' }]
+        send(makeMessage('app', 'trigger-items', { triggerId: 'people', items }))
+        type('!')
+        vi.advanceTimersByTime(300)
+        const { written, writtenStart } = Object(lastOf('last-text'))
+        expect(written.html).toContain('@Ada')
+        expect(writtenStart.html).toContain('@Ada')
+    })
+})
+
 describe('a press on a link', () => {
     function press() {
         const event = new MouseEvent('click', { bubbles: true, cancelable: true })
