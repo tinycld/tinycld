@@ -87,7 +87,7 @@ This document gives one outcome to each directory of `core/server/`.
 | `payloadgen` | 498 | - | removed | - | Built. `ferrobase types` writes typed calls from `server/rpc.ts`: `README.md:1106` |
 | `pb_migrations` | 0 | - | ts | org | JS migrations, no Go. The tables are TinyCld tables. Each area gets its collections in `schema.ts`; most rows (users, roles, invites, audit) are in `org`. Ferrobase writes the SQL migrations: `README.md:1022` |
 | `pdfrender` | 172 | books | removed | - | Built. `convert.file` from `html` to `pdf`: `README.md:3545`. Left: the file name header, one line in a route. Not verified: that `@page` rules give the same pages |
-| `pkgaccess` | 166 | mail, calendar, books (tests) | ts | org | The levels `full`, `readonly` and `none` for a user and a package are a TinyCld rule. Ferrobase has only grants of a package (`README.md:1287`). Each package adds an `exists` rule on the core collection |
+| `pkgaccess` | 166 | mail, calendar, books (tests) | ts | org | The levels `full`, `readonly` and `none` for a user and a package are a TinyCld rule. Ferrobase has only grants of a package (`README.md:1287`). Each package calls `guardPackageWrites`: see "Package access" in `CONVERSION.md` |
 | `pkgbuild` | 4336 | - | removed | - | Built. The binary builds web, native and server code (`README.md:400`) and installs packages (`README.md:1187`). A screen needs G16 |
 | `pkgterms` | 193 | - | ts | org | The terms of a package and the decision of the owner are TinyCld logic |
 | `previewqueue` | 67 | drive, text, calc | removed | - | Built. A job carries the data to the later step: `README.md:4342`. Module state is empty at each call on a shared thread, so a queue in memory does not work: `README.md:4517` |

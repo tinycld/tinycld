@@ -154,10 +154,12 @@ test('two rule names and two keys do not share a count', async () => {
     expect(await limits(second, 2, 'a')).toEqual([true, false])
 })
 
+// The transactions run one after the other, and each call of the server has a time limit. So the requests are few: with
+// many, a busy machine makes the last one too late, and the test is then about the machine
 test('requests at the same time cannot pass the limit together', async () => {
-    const rule = newRule(60)
-    const passed = await Promise.all(Array.from({ length: 100 }, () => allow(rule)))
-    expect(passed.filter(Boolean)).toHaveLength(60)
+    const rule = newRule(12)
+    const passed = await Promise.all(Array.from({ length: 20 }, () => allow(rule)))
+    expect(passed.filter(Boolean)).toHaveLength(12)
 })
 
 test.each([

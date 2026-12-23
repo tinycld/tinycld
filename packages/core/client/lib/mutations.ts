@@ -193,6 +193,11 @@ type StagedMutationOptions<TData, TError, TVariables> = Omit<
     stage: (variables: TVariables) => TData
     /** The requests of calls with the same id go out one at a time, in the order of the calls. */
     scope: { id: string }
+    /**
+     * True for a refusal that says that the server has the result already, such as `conflict` for a row that another
+     * page made. The call is then a success.
+     */
+    isDoneBy?: (error: unknown) => boolean
 }
 
 /**
@@ -213,6 +218,7 @@ type StagedMutationOptions<TData, TError, TVariables> = Omit<
  */
 export function useStagedMutation<TData = unknown, TError = Error, TVariables = void>({
     stage,
+    isDoneBy = () => false,
     ...options
 }: StagedMutationOptions<TData, TError, TVariables>): UseMutationResult<TData, TError, TVariables> {
     const db = useDb()
@@ -229,7 +235,11 @@ export function useStagedMutation<TData = unknown, TError = Error, TVariables = 
             stagedCalls.delete(context)
             // It is not pending when a failed write to one of its rows took it back. `settled` gives the errors.
             if (transaction.state === 'pending') transaction.commit().catch(() => {})
-            await ofUser(db, () => settled(transaction))
+            await ofUser(db, () =>
+                settled(transaction).catch(error => {
+                    if (!isDoneBy(error)) throw error
+                })
+            )
             return data as TData
         },
     })
