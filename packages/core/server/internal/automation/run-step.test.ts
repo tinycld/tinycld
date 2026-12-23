@@ -83,7 +83,11 @@ async function prepare() {
         'core',
         CORE_AUTOMATION,
         {
-            server: { hooks: { beforeCommit: vi.fn(), after: vi.fn() }, db: fake.db } as never,
+            server: {
+                hooks: { beforeCommit: vi.fn(), after: vi.fn() },
+                db: fake.db,
+                rpc: { define: vi.fn() },
+            } as never,
             schema: CORE_SHAPE,
             actions: { 'apply-label': { mayUseRecord: { label: async () => true } } },
         },

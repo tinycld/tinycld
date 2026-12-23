@@ -35,7 +35,8 @@ const schema: SchemaShape = {
 
 function fakeServer() {
     const hooks = { beforeCommit: vi.fn(), after: vi.fn() }
-    return { hooks, server: { hooks } as unknown as AutomationParts['server'] }
+    const rpc = { define: vi.fn() }
+    return { hooks, rpc, server: { hooks, rpc } as unknown as AutomationParts['server'] }
 }
 const parts: AutomationParts = { server: fakeServer().server, schema }
 
@@ -351,6 +352,16 @@ describe('an entry that stops the load', () => {
         registry.catalog()
         expect(() => provide(triggers({}))).toThrow(/stub: .*while the server code loads/)
     })
+})
+
+test('each package with a trigger has a function that tests the conditions of a rule', () => {
+    const { rpc, server } = fakeServer()
+    const given = { ...parts, server }
+    provide(triggers({}, { id: 'card-came' }), given)
+    registry.provideAutomation('other', { actions: [] }, given)
+    expect(rpc.define.mock.calls.map(([name, , options]) => [name, options])).toEqual([
+        ['stub.automationDryRun', { scope: 'read' }],
+    ])
 })
 
 describe('the hooks', () => {

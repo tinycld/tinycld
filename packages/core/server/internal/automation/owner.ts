@@ -14,6 +14,9 @@ const PERSONS: ReadonlySet<string> = new Set<Role>(['owner', 'admin', 'member'])
 const NOT_ADMIN = 'The author of this rule is not an admin any more. An admin must save it again.'
 const NOT_ACTIVE = 'The author of this rule cannot use rules any more.'
 
+/** Whether the user writes and runs the rules of the organization. */
+export const isManager = ({ role }: { role: string }) => MANAGERS.has(role)
+
 /** `db` needs full authority. */
 export async function ruleActor(
     db: ReadDb,

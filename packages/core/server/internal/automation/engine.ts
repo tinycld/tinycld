@@ -2,7 +2,9 @@
 
 import { cron, jobs, kv, log, type Tx } from 'ferrobase:server'
 import { dispatch } from '@tinycld/core/server/internal/automation/dispatch'
-import { provideEngine } from '@tinycld/core/server/internal/automation/entries'
+import { dryRun } from '@tinycld/core/server/internal/automation/dry-run'
+import { provideDryRun, provideEngine } from '@tinycld/core/server/internal/automation/entries'
+import { checkOffRule } from '@tinycld/core/server/internal/automation/off-rule'
 import {
     DISPATCH_JOB,
     type DispatchPayload,
@@ -29,11 +31,12 @@ import {
 const server = { jobs, kv, log }
 
 provideEngine((triggers, context) => onChanges(triggers, context, server))
+provideDryRun(dryRun)
 
 jobs.define<DispatchPayload>(DISPATCH_JOB, ({ payload, db }) => dispatch(payload, db, server))
 jobs.define<StartPayload>(
     START_JOB,
-    ({ payload, job, db }) => startRequested(payload, job.attempt, db, server),
+    ({ payload, job, db }) => startRequested(payload, job.attempt, db, { ...server, checkOffRule }),
     { attempts: START_ATTEMPTS }
 )
 jobs.define<StepPayload>(

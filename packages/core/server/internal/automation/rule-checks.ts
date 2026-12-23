@@ -49,10 +49,16 @@ export function parsed<T>(schema: z.ZodType<T>, value: unknown, at: string): T {
     throw refusal('invalid_shape', 'A value of the rule is not correct.', path)
 }
 
-function knownTrigger(ref: string) {
+export const unknownTrigger = () =>
+    refusal('unknown_trigger', 'This trigger is not available.', 'trigger_ref')
+
+/** For a call that needs a record, on a trigger that has none. */
+export const noRecord = () => reject('no_record', 'This rule does not run for a record.')
+
+export function knownTrigger(ref: string) {
     const found = findTrigger(ref)
     if (found) return found
-    throw refusal('unknown_trigger', 'This trigger is not available.', 'trigger_ref')
+    throw unknownTrigger()
 }
 
 export function checkTrigger(ref: string, { cron = '' }: TriggerConfig): void {

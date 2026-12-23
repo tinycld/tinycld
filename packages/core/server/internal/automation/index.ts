@@ -1,4 +1,5 @@
-import { db, hooks, reject, rpc } from 'ferrobase:server'
+import { db, hooks, rpc } from 'ferrobase:server'
+import { refuseGuest } from '@tinycld/core/server/internal/automation/call-checks'
 import { catalog } from '@tinycld/core/server/internal/automation/catalog'
 import { CORE_SHAPE } from '@tinycld/core/server/internal/automation/core-shape'
 import { addEntries } from '@tinycld/core/server/internal/automation/entries'
@@ -31,7 +32,7 @@ addEntries(
 export const automationCatalog = rpc.define(
     'core.automationCatalog',
     (_args: null, { user }) => {
-        if (user.role === 'guest') throw reject('forbidden', 'A guest cannot use automation.')
+        refuseGuest(user)
         return catalog()
     },
     { scope: 'read' }

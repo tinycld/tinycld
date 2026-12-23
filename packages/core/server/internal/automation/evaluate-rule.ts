@@ -10,7 +10,11 @@ import {
 import type { Entry, findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { type Actor, ruleActor } from '@tinycld/core/server/internal/automation/owner'
-import type { DynamicField, Row } from '@tinycld/core/server/internal/automation/parts'
+import type {
+    DynamicField,
+    FieldsContext,
+    Row,
+} from '@tinycld/core/server/internal/automation/parts'
 import type {
     PlannedField,
     Rule,
@@ -55,7 +59,7 @@ export interface Evaluated {
 const NO_CONDITIONS = { match: 'all', groups: [] }
 const BAD_CONDITIONS = 'The conditions of this rule are not correct.'
 const BAD_ACTIONS = 'The actions of this rule are not correct.'
-const BAD_VALUES = 'The values of this event are not available.'
+export const BAD_VALUES = 'The values of this event are not available.'
 
 /** The row with all its fields, with the access of the package that has the trigger. */
 export async function storedRow(
@@ -102,14 +106,24 @@ function recordValue({ type, value }: DynamicField) {
     return value
 }
 
-async function dynamicFields(
-    { trigger: { entry, trigger }, record }: Subject,
-    ownerId: string | null,
-    config: TriggerConfig
+/** The fields of the record with their values, for the conditions and the placeholders. */
+export const plannedFields = (fields: readonly NamedField[], record: Row | null): PlannedField[] =>
+    fields.map(({ key, label, shape }) => ({
+        key,
+        label: label ?? humanizeFieldKey(key),
+        type: shape.type,
+        value: record?.[key] ?? null,
+    }))
+
+/** The values that a person reads in the history. */
+export const summaryOf = (fields: readonly PlannedField[]): Record<string, unknown> =>
+    Object.fromEntries(fields.map(({ key, value }) => [key, value]))
+
+export async function dynamicFields(
+    { entry, trigger }: Subject['trigger'],
+    context: FieldsContext
 ): Promise<PlannedField[]> {
-    const give = entry.triggerParts.get(trigger.id)?.fields
-    if (give === undefined || record === null) return []
-    const found = await give({ db: entry.parts.server.db, ownerId, config, record })
+    const found = (await entry.triggerParts.get(trigger.id)?.fields?.(context)) ?? []
     return found.map(field => ({
         key: `fields.${field.key}`,
         label: field.label,
@@ -162,16 +176,15 @@ export async function evaluate(
 
     if (isRefused) return ended({ error: actor.refused })
 
-    const fields: PlannedField[] = visible.map(({ key, label, shape }) => ({
-        key,
-        label: label ?? humanizeFieldKey(key),
-        type: shape.type,
-        value: record?.[key] ?? null,
-    }))
+    const fields = plannedFields(visible, record)
     // Without the dynamic values: the answers of a form go away with the submission, and a copy would stay
-    const summary = Object.fromEntries(fields.map(({ key, value }) => [key, value]))
+    const summary = summaryOf(fields)
     try {
-        fields.push(...(await dynamicFields(subject, isPersonal ? rule.owner : null, config)))
+        if (record !== null) {
+            const { db } = trigger.entry.parts.server
+            const ownerId = isPersonal ? rule.owner : null
+            fields.push(...(await dynamicFields(trigger, { db, ownerId, config, record })))
+        }
     } catch (error) {
         return failed(error)
     }
@@ -194,9 +207,20 @@ export async function evaluate(
     return ended({ matched: true, summary, plan })
 }
 
+/** Whether the record is the event of the trigger at all, for any rule. `db` is what the function of the package gets. */
+export async function isEvent(
+    { entry, trigger }: Subject['trigger'],
+    record: Row,
+    db: ReadDb = entry.parts.server.db
+): Promise<boolean> {
+    return (await entry.triggerParts.get(trigger.id)?.accepts?.(record, { db })) ?? true
+}
+
+/** The users to whom the event belongs. `db` is what the function of the package gets. */
 export async function ownersOf(
     { entry, trigger }: Subject['trigger'],
-    record: Row
+    record: Row,
+    db: ReadDb = entry.parts.server.db
 ): Promise<ReadonlySet<string>> {
     if ('synthetic' in trigger) return new Set()
     const { parts } = entry
@@ -208,7 +232,7 @@ export async function ownersOf(
             record[key] ?? null,
         ])
         const ofEvent = { ...Object.fromEntries(values), id: record.id }
-        return new Set(await given.owners(ofEvent, { db: parts.server.db }))
+        return new Set(await given.owners(ofEvent, { db }))
     }
     const field = ownerFieldOf(parts.schema, trigger)
     const owner = field === undefined ? undefined : record[field]

@@ -110,6 +110,12 @@ export interface ActionContext {
     skip(reason: string): never
 }
 
+/**
+ * A person can test the conditions of a rule on the newest records. Then `accepts`, `owners`, `wantsRule` and `fields`
+ * run too, and all that they get is of this person: `db` has the rules of the person, and the record has no key for a
+ * field that the person may not read. Read only through this `db`: the `db` of `ferrobase:server` does not work in such a
+ * test.
+ */
 export interface TriggerParts {
     /** Whether the change is this event at all. When it is not, no rule runs, of a person or of the organization. */
     accepts?(record: Row, ctx: ReadContext): boolean | Promise<boolean>
@@ -124,7 +130,7 @@ export interface TriggerParts {
     ownerFields?: readonly string[]
     /** Whether the rule with this config is about the record. */
     wantsRule?(config: TriggerConfig, record: Row): boolean
-    /** The filter of the records that a dry run reads. Null reads none. */
+    /** The filter of the records that such a test reads, in the filter JSON of Ferrobase. Null reads none. */
     dryRunWhere?(config: TriggerConfig): Record<string, unknown> | null
     /** The values of the extra fields, and those that only the rule knows. A trigger with `extraFields` needs it. */
     fields?(ctx: FieldsContext): DynamicField[] | Promise<DynamicField[]>

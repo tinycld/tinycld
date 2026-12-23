@@ -1,4 +1,4 @@
-import type { Address, Tx } from 'ferrobase:server'
+import type { Address, RpcContext, Tx } from 'ferrobase:server'
 import {
     entryProblems,
     type OfCore,
@@ -10,6 +10,10 @@ import type {
     CoreTriggerParts,
     Row,
 } from '@tinycld/core/server/internal/automation/parts'
+import type {
+    DryRunRequest,
+    DryRunResponse,
+} from '@tinycld/core/shared/internal/lib/automation/api'
 import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core-defs'
 import { parseRefSafe, qualifyRef } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import type {
@@ -55,6 +59,33 @@ let startRules: StartRules | undefined
 export function provideEngine(start: StartRules): void {
     checkLoading('the engine')
     startRules = start
+}
+
+/** `pkg` is the package whose function the client called: `db` has the access of this package and the rules of the user. */
+export type TestConditions = (
+    pkg: string,
+    request: DryRunRequest,
+    context: Pick<RpcContext, 'user' | 'db'>
+) => Promise<DryRunResponse>
+
+let testConditions: TestConditions | undefined
+
+/** As `provideEngine`, for the function that tests the conditions of a rule. */
+export function provideDryRun(test: TestConditions): void {
+    checkLoading('the dry run')
+    testConditions = test
+}
+
+/** Core cannot read the collection of another package as the caller, so each package has the function. */
+function defineDryRun(pkg: string, { rpc }: AutomationParts['server']) {
+    rpc.define(
+        `${pkg}.automationDryRun`,
+        async (request: DryRunRequest, context) => {
+            if (testConditions === undefined) throw new Error('automation: core gave no dry run')
+            return testConditions(pkg, request, context)
+        },
+        { scope: 'read' }
+    )
 }
 
 const recordTriggers = ({ triggers = [] }: AutomationDefinitions) =>
@@ -116,6 +147,7 @@ export function addEntries(
     const problems = entryProblems(pkg, definitions, parts, ofCore)
     if (problems.length > 0) throw new Error(problems.join('\n'))
     bindHooks(parts.server, definitions)
+    if (recordTriggers(definitions).length > 0) defineDryRun(pkg, parts.server)
     entries.set(pkg, {
         pkg,
         definitions,

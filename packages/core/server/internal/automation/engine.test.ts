@@ -131,7 +131,8 @@ provideAutomation(
         ],
     },
     {
-        server: { hooks, db, rpc },
+        // The name of a function starts with the package of its objects
+        server: { hooks, db, rpc: { define: (_name, run, options) => rpc.define('core.gadgetsDryRun', run, options) } },
         schema: {
             'core/labels': labels,
             users: {
@@ -1425,16 +1426,16 @@ describe('startRun', () => {
         await update(member, 'core/labels', row.id, { name: 'good' })
         expect(await start(member, id, { record })).toMatchObject({ matched: true, results: [OK] })
 
-        const gone = await start(member, id, { record: { ...record, id: newId() } })
-        const error = 'The record does not exist any more.'
-        expect(gone).toMatchObject({ error, results: [] })
+        // One text, so that no run tells a member that a foreign record exists
         const foreign = await addLabel(await clients.signIn('member'))
-        const refused = await start(member, id, { record: { ...record, id: foreign.id } })
-        expect(refused).toMatchObject({
-            error: 'This rule does not run for this record.',
-            results: [],
-            trigger_summary: {},
-        })
+        for (const other of [newId(), foreign.id]) {
+            const refused = await start(member, id, { record: { ...record, id: other } })
+            expect(refused).toMatchObject({
+                error: 'The record is gone, or this rule does not run for it.',
+                results: [],
+                trigger_summary: {},
+            })
+        }
     })
 })
 

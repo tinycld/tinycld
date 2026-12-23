@@ -6,6 +6,7 @@ import {
     type Evaluated,
     evaluate,
     evaluatedValues,
+    isEvent,
     ownersOf,
     type Subject,
     storedRow,
@@ -56,9 +57,7 @@ async function dispatchChange(
     // The rules see the values at the event, also when another write changed the row since then
     const record: Row = { ...stored, ...snapshot, id }
 
-    const context = { db: trigger.entry.parts.server.db }
-    const accepts = trigger.entry.triggerParts.get(trigger.trigger.id)?.accepts
-    if (accepts !== undefined && !(await accepts(record, context))) return
+    if (!(await isEvent(trigger, record))) return
     const owners = await ownersOf(trigger, record)
     const event = { trigger, record, isDeleted, changed, owners }
     const subject: Subject = { ...event, depth, evenIfOff: false }

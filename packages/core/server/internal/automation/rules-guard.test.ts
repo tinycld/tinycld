@@ -60,7 +60,8 @@ provideAutomation(
         ],
     },
     {
-        server: { hooks, db, rpc },
+        // The name of a function starts with the package of its objects
+        server: { hooks, db, rpc: { define: (_name, run, options) => rpc.define('core.gadgetsDryRun', run, options) } },
         schema: {
             'core/labels': {
                 fields: {

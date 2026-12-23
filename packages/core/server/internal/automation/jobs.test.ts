@@ -29,7 +29,7 @@ async function prepare(parts: TriggerParts = {}, stored: object | null = null) {
             server: {
                 hooks: { beforeCommit: vi.fn(), after: vi.fn() },
                 db: { get: async () => stored },
-                rpc: {},
+                rpc: { define: vi.fn() },
             } as never,
             schema: {
                 'stub/cards': {
@@ -54,7 +54,8 @@ async function prepare(parts: TriggerParts = {}, stored: object | null = null) {
     }
     const db = { ...tx, transaction: (body: (given: typeof tx) => unknown) => body(tx) }
     const log = { warn: vi.fn(), error: vi.fn() }
-    const server = { log, jobs: { enqueue: vi.fn() } } as unknown as EngineServer
+    const engine = { log, jobs: { enqueue: vi.fn() } } as unknown as EngineServer
+    const server = { ...engine, checkOffRule: vi.fn() }
     return { dispatch, startRequested, db: db as unknown as Db, server, log, update }
 }
 
