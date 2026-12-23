@@ -341,9 +341,8 @@ function DialogFooter({ children, className }: { children: ReactNode; className?
     )
 }
 
-/** 44 px for a finger: a sheet is on a phone. */
-const useFooterButtonClass = () =>
-    useContext(DialogPresentationContext) === 'sheet' ? 'min-h-11' : undefined
+/** 44 px for a finger, also in a dialog that stays centered on a phone. */
+const useFooterButtonClass = () => (useBreakpoint() === 'mobile' ? 'min-h-11' : undefined)
 
 interface DialogCancelButtonProps {
     onPress: () => void
