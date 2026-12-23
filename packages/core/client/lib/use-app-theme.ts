@@ -6,6 +6,7 @@ type CustomThemeColor =
     | 'rail-active-text'
     | 'sidebar-background'
     | 'active-indicator'
+    | 'avatar-foreground'
     | 'hover-background'
     | 'info'
     | 'info-foreground'

@@ -5,7 +5,7 @@ import { expect, type Page } from '@playwright/test'
  * before the page loads the app.
  */
 export async function holdWrites(page: Page) {
-    const held: ((code: string) => void)[] = []
+    const held: ((code: string, field?: string) => void)[] = []
     let isHolding = false
     await page.routeWebSocket('**/ws', socket => {
         const server = socket.connectToServer()
@@ -15,18 +15,24 @@ export async function holdWrites(page: Page) {
                 server.send(message)
                 return
             }
-            held.push(code =>
-                socket.send(JSON.stringify({ t: 'error', id, code, message: 'text of the server' }))
-            )
+            held.push((code, field) => {
+                // As the server refuses a write. An `error` frame has no field.
+                const error = { code, field, message: 'text of the server' }
+                socket.send(JSON.stringify({ t: 'writeResult', id, ok: false, error }))
+            })
         })
     })
+    const arrived = () => expect.poll(() => held.length).toBe(1)
     return {
         start: () => {
             isHolding = true
         },
-        async refuse(code: string) {
-            await expect.poll(() => held.length).toBe(1)
-            held.pop()?.(code)
+        /** Waits until the page sent a write. */
+        arrived,
+        /** `field` is the field at fault, when the refusal names one. */
+        async refuse(code: string, field?: string) {
+            await arrived()
+            held.pop()?.(code, field)
         },
     }
 }

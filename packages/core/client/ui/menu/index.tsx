@@ -47,6 +47,8 @@ export interface MenuProps {
     anchor?: PopoverAnchor
     isOpen?: boolean
     onOpenChange?: (open: boolean) => void
+    /** Close when the path changes (the default). See Dialog's `closesOnNavigate`. */
+    closesOnNavigate?: boolean
     placement?: Placement
     /** `auto` is a sheet on the mobile breakpoint. Pin `popover` for two or three rows beside their trigger. */
     presentation?: PopoverPresentation
@@ -82,6 +84,7 @@ function MenuRoot({
     anchor,
     isOpen,
     onOpenChange,
+    closesOnNavigate,
     placement = 'bottom-start',
     presentation = 'auto',
     width,
@@ -108,6 +111,7 @@ function MenuRoot({
             anchor={anchor}
             isOpen={isOpen}
             onOpenChange={handleOpenChange}
+            closesOnNavigate={closesOnNavigate}
             placement={placement}
             presentation={presentation}
             width={width}

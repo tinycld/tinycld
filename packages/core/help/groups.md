@@ -38,6 +38,13 @@ them directly.
 If an account is disabled, the person stays in the group and shows as
 **Disabled**.
 
+## Very large groups
+
+- The app cannot show or change the members of a group with more than 10,000
+  members. Use smaller groups.
+- When more than 1,000 groups have members, the list shows the groups without
+  the number of members.
+
 ## Share with a group
 
 In the share dialog of an app, look for **Groups**. Not each app can share with

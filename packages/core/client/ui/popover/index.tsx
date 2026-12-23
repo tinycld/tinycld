@@ -6,7 +6,9 @@ import {
     useLayerFocus,
     useOverlayLayer,
 } from '@tinycld/core/client/ui/overlay'
+import { AbandonedProvider } from '@tinycld/core/client/ui/overlay/covered'
 import { useSurfaceShadow } from '@tinycld/core/client/ui/overlay/surface-shadow'
+import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { Sheet, type SheetSide } from '@tinycld/core/client/ui/sheet'
 import React, {
     createContext,
@@ -78,6 +80,8 @@ export interface PopoverProps {
     anchor?: PopoverAnchor
     isOpen?: boolean
     onOpenChange?: (open: boolean) => void
+    /** Close when the path changes (the default). See Dialog's `closesOnNavigate`. */
+    closesOnNavigate?: boolean
     placement?: Placement
     /** `auto` is a sheet on the mobile breakpoint and a popover elsewhere. */
     presentation?: PopoverPresentation
@@ -137,6 +141,7 @@ export function Popover({
     anchor,
     isOpen: controlledOpen,
     onOpenChange,
+    closesOnNavigate = true,
     placement = 'bottom-start',
     presentation = 'auto',
     width,
@@ -169,24 +174,30 @@ export function Popover({
     const triggerElement = useTriggerElement(trigger, triggerRef, isOpen, setOpen)
     const resolvedAnchor: PopoverAnchor = anchor ?? triggerRef
     const derivedSide = useSheetSide(resolvedAnchor, isSheet && isOpen)
+    const { isAbandoned, watcher } = useCloseOnNavigate(isOpen, close, closesOnNavigate)
 
     if (isSheet) {
         return (
             <>
                 {triggerElement}
-                <Sheet
-                    isOpen={isOpen}
-                    onClose={close}
-                    title={title}
-                    side={sheetSide ?? derivedSide}
-                    testID={testID}
-                >
-                    <PopoverContext.Provider value={SHEET_CONTEXT(isOpen, close)}>
-                        <Sheet.Body contentClassName={sheetContentClassName ?? 'px-4 pb-4'}>
-                            {children}
-                        </Sheet.Body>
-                    </PopoverContext.Provider>
-                </Sheet>
+                {watcher}
+                <AbandonedProvider value={isAbandoned}>
+                    <Sheet
+                        isOpen={isOpen}
+                        onClose={close}
+                        // The hook above asks for it
+                        closesOnNavigate={false}
+                        title={title}
+                        side={sheetSide ?? derivedSide}
+                        testID={testID}
+                    >
+                        <PopoverContext.Provider value={SHEET_CONTEXT(isOpen, close)}>
+                            <Sheet.Body contentClassName={sheetContentClassName ?? 'px-4 pb-4'}>
+                                {children}
+                            </Sheet.Body>
+                        </PopoverContext.Provider>
+                    </Sheet>
+                </AbandonedProvider>
             </>
         )
     }
@@ -194,8 +205,10 @@ export function Popover({
     return (
         <>
             {triggerElement}
+            {watcher}
             <PopoverLayer
-                isVisible={isOpen}
+                // Not hidden as a Dialog: its native Modal has no content while it does not show
+                isVisible={isOpen && !isAbandoned}
                 anchor={resolvedAnchor}
                 placement={placement}
                 width={width}
