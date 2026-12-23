@@ -1,4 +1,4 @@
-import { mergeAttributes, Node, nodeInputRule } from '@tiptap/core'
+import { type JSONContent, mergeAttributes, Node, nodeInputRule } from '@tiptap/core'
 import type { NodeType } from '@tiptap/pm/model'
 import { type EditorState, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
 import {
@@ -110,7 +110,7 @@ export function setMentionLabels(triggerId: string, items: { id: string; label: 
  * (on native) the roster simply has not arrived yet. UNKNOWN_LABEL is the last
  * resort, for a token with no name.
  */
-function lookupLabel(triggerIds: string[], userId: string, fallbackName?: string): string {
+export function lookupLabel(triggerIds: string[], userId: string, fallbackName?: string): string {
     for (const triggerId of triggerIds) {
         const label = rosters.get(triggerId)?.get(userId)
         if (label) return label
@@ -118,9 +118,22 @@ function lookupLabel(triggerIds: string[], userId: string, fallbackName?: string
     return fallbackName || UNKNOWN_LABEL
 }
 
-/** Test-only. The roster map is module-global and would otherwise leak. */
+/** Forgets each name: for the change of the user, and between tests. */
 export function resetMentionLabels(): void {
     rosters.clear()
+}
+
+/**
+ * The document with each mention as its token. The next editor can have no mention node, and it would then refuse the
+ * whole document. One that has the node makes nodes of the tokens again.
+ */
+export function mentionsAsText({ content, ...node }: JSONContent): JSONContent {
+    if (node.type === MentionNode.name) {
+        const { userId, name } = node.attrs ?? {}
+        const text = serializeMentionToken(String(userId ?? ''), name || undefined)
+        return { type: 'text', marks: node.marks, text }
+    }
+    return content ? { ...node, content: content.map(mentionsAsText) } : node
 }
 
 /** The change that makes a node of each token in the text, or `null` if there is none. */

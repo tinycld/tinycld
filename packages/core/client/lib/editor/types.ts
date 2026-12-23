@@ -1,4 +1,7 @@
 export interface EditorHandle {
+    // Each read below gives the text at the moment of the call. It rejects when
+    // the editor is gone: an empty text would be saved over the text of a
+    // record. The caller of a save catches that, and keeps the text.
     getHTML(): Promise<string>
     getText(): Promise<string>
     // Markdown serialization of the current document. Optional because an

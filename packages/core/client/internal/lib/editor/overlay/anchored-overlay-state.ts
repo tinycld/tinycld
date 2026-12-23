@@ -1,0 +1,128 @@
+import {
+    UI_POPOVER_DISMISS_ON_SCROLL,
+    UI_POPOVER_EXITED,
+    UI_POPOVER_UPDATE,
+    UI_SHOW_POPOVER,
+} from '@tinycld/core/client/lib/editor/message-bus/popover-protocol'
+import type { EditorMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
+
+/** The place of the caret in the page of the editor, and how far the page was scrolled then. */
+export interface AnchoredOverlayRect {
+    top: number
+    left: number
+    width: number
+    height: number
+    scrollX: number
+    scrollY: number
+}
+
+export interface AnchoredOverlayRequest {
+    /** Which entry of the registry draws the popover. */
+    kind: string
+    requestId: string
+    rect: AnchoredOverlayRect
+    /** Only the entry of `kind` knows what is in it. */
+    payload: unknown
+}
+
+export interface AnchoredOverlayState {
+    open: AnchoredOverlayRequest | null
+}
+
+/** The answer to the page: put the choice in the text, or stop. */
+export type AnchoredOverlayResponseAction = 'select' | 'dismiss'
+
+export type AnchoredOverlayAction =
+    | { type: 'show'; request: AnchoredOverlayRequest }
+    | { type: 'update'; requestId: string; payload: unknown }
+    | { type: 'respond'; requestId: string }
+    | { type: 'dismiss-on-scroll' }
+    | { type: 'dismiss-external' }
+    | { type: 'webview-exited'; requestId: string }
+
+export const initialAnchoredOverlayState: AnchoredOverlayState = { open: null }
+
+/** One popover at a time. An action for a popover that is not open any more changes nothing. */
+export function anchoredOverlayReducer(
+    state: AnchoredOverlayState,
+    action: AnchoredOverlayAction
+): AnchoredOverlayState {
+    if (action.type === 'show') return { open: action.request }
+    if (state.open === null) return state
+    if ('requestId' in action && action.requestId !== state.open.requestId) return state
+    if (action.type === 'update') return { open: { ...state.open, payload: action.payload } }
+    return initialAnchoredOverlayState
+}
+
+/** The action of a message of the page, or null for each other message and for one with a missing part. */
+export function decodeUiMessage(message: EditorMessage): AnchoredOverlayAction | null {
+    if (message.namespace !== 'ui') return null
+    if (message.type === UI_POPOVER_DISMISS_ON_SCROLL) return { type: 'dismiss-on-scroll' }
+
+    // Without it the page would never get an answer
+    const { requestId } = message
+    if (!requestId) return null
+    if (message.type === UI_POPOVER_EXITED) return { type: 'webview-exited', requestId }
+
+    const body = (message.payload ?? {}) as { kind?: unknown; rect?: unknown; payload?: unknown }
+    const payload = body.payload ?? null
+    if (message.type === UI_POPOVER_UPDATE) return { type: 'update', requestId, payload }
+    if (message.type !== UI_SHOW_POPOVER) return null
+
+    const { kind, rect } = body
+    if (typeof kind !== 'string' || !isRect(rect)) return null
+    return { type: 'show', request: { kind, requestId, rect, payload } }
+}
+
+const RECT_FIELDS = ['top', 'left', 'width', 'height', 'scrollX', 'scrollY'] as const
+
+function isRect(value: unknown): value is AnchoredOverlayRect {
+    if (value === null || typeof value !== 'object') return false
+    const rect = value as Record<string, unknown>
+    return RECT_FIELDS.every(field => typeof rect[field] === 'number')
+}
+
+export interface ResolvePositionInput {
+    rect: AnchoredOverlayRect
+    webViewOriginX: number
+    webViewOriginY: number
+    viewportWidth: number
+    viewportHeight: number
+    popoverWidth: number
+    popoverHeightEstimate: number
+    gap: number
+}
+
+/** On the screen. It has `top` or `bottom`, never both: the edge that is next to the caret. */
+export interface PopoverPosition {
+    top?: number
+    bottom?: number
+    left: number
+}
+
+const SCREEN_MARGIN_PX = 8
+
+/**
+ * Below the caret, or above it when there is no room below. The estimated height decides only that. Above the caret the
+ * bottom edge is fixed, so that a popover that is smaller than the estimate is still next to the caret.
+ */
+export function resolvePopoverPosition({
+    rect,
+    webViewOriginX,
+    webViewOriginY,
+    viewportWidth,
+    viewportHeight,
+    popoverWidth,
+    popoverHeightEstimate,
+    gap,
+}: ResolvePositionInput): PopoverPosition {
+    const caretTop = webViewOriginY + rect.top
+    const caretBottom = caretTop + rect.height
+    const lastLeft = Math.max(SCREEN_MARGIN_PX, viewportWidth - popoverWidth - SCREEN_MARGIN_PX)
+    const left = Math.min(Math.max(SCREEN_MARGIN_PX, webViewOriginX + rect.left), lastLeft)
+
+    if (caretBottom + gap + popoverHeightEstimate <= viewportHeight) {
+        return { top: caretBottom + gap, left }
+    }
+    return { bottom: Math.max(SCREEN_MARGIN_PX, viewportHeight - (caretTop - gap)), left }
+}

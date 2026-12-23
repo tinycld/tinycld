@@ -11,6 +11,7 @@ export type {
     UseRichEditorOptions,
 } from '@tinycld/core/client/internal/lib/editor/rich/options'
 export { setContentWhenReady } from '@tinycld/core/client/internal/lib/editor/rich/set-content-when-ready'
+export { useRichEditor } from '@tinycld/core/client/internal/lib/editor/rich/use-rich-editor'
 export type {
     SerializableTriggerConfig,
     TriggerAnchor,
