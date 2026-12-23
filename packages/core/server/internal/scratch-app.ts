@@ -84,6 +84,19 @@ export function makeScratchApp(files: Record<string, string>): ScratchApp {
     return { dir: app, binary, run, seed, remove }
 }
 
+/**
+ * The server binary of the app with its log in `directory/server.log`, for `startServer`, which does not give the log.
+ * Each start adds to the file.
+ */
+export function loggedBinary(app: ScratchApp, directory: string): string {
+    const path = join(directory, 'server.sh')
+    const log = join(directory, 'server.log')
+    // Without the file, a script that cannot run would show a file that is missing and not its own error
+    writeFileSync(log, '', { flag: 'a' })
+    writeFileSync(path, `#!/bin/sh\nexec '${app.binary}' "$@" 2>>'${log}'\n`, { mode: 0o755 })
+    return path
+}
+
 /** A build and a server also build the web part of the app. The copy has none, and `uniwind` asks for a style sheet. */
 export function addPage(app: ScratchApp): void {
     const packageFile = join(app.dir, 'package.json')

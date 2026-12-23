@@ -2,6 +2,10 @@
 @tinycld/core/client/file-viewer/picked-file
 @tinycld/core/client/file-viewer/use-pick-files
 @tinycld/core/server/quota/storage-source
+@tinycld/core/server/sharing/link
+@tinycld/core/server/sharing/refusal
+@tinycld/core/server/sharing/session
+@tinycld/core/server/sharing/shared-file
 @tinycld/core/client/lib/quota/use-seat-usage
 @tinycld/core/client/lib/quota/use-storage-headroom
 @tinycld/core/shared/lib/quota/upload-refusal

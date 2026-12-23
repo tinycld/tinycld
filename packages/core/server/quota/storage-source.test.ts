@@ -13,7 +13,12 @@ import {
     testClients,
     update,
 } from '@tinycld/core/server/internal/schema-client'
-import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import {
+    addPage,
+    loggedBinary,
+    makeScratchApp,
+    type ScratchApp,
+} from '@tinycld/core/server/internal/scratch-app'
 import type { TestServer } from '@tinycld/core/server/internal/test-server'
 import { STORAGE_LIMIT } from '@tinycld/core/shared/internal/lib/quota/storage-limit'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -150,21 +155,12 @@ function withDatabase<T>(run: (database: DatabaseSync) => T): T {
 
 const serverLog = () => readFileSync(join(directory, 'server.log'), 'utf8')
 
-/** The server binary with its log in a file: `startServer` does not give the log. */
-function loggedBinary(): string {
-    const path = join(directory, 'server.sh')
-    const log = join(directory, 'server.log')
-    // Without the file, a script that cannot run would show a file that is missing and not its own error
-    writeFileSync(log, '', { flag: 'a' })
-    writeFileSync(path, `#!/bin/sh\nexec '${app.binary}' "$@" 2>>'${log}'\n`, { mode: 0o755 })
-    return path
-}
-
 async function start(orgLimit: number) {
     vi.stubEnv('TMPDIR', directory)
     vi.stubEnv('FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES', String(orgLimit))
     try {
-        server = await startServer({ app: app.dir, env: 'test', binary: loggedBinary() })
+        const binary = loggedBinary(app, directory)
+        server = await startServer({ app: app.dir, env: 'test', binary })
     } catch (error) {
         throw new Error(`the server did not start:\n${serverLog()}`, { cause: error })
     } finally {
