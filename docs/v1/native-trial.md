@@ -182,9 +182,97 @@ Three repairs were necessary, two for native and one for web:
 | One whose root layout throws in its first render | the app goes back to the update before, and shows no error screen | the same |
 | One that throws in the frame after the first render | our error screen shows, and the report arrives. "Try again" opens the page when the cause is gone | the same |
 
-- **After the app goes back, it has no connection to the server.** The bad update is still the current one, so the server refuses the older build as stale (4005). The app shows the records as empty, with no message. It connects again only after `ferrobase ota rollback` or a new release, and the next request for an update. After 24 h the device tries the bad release again.
+- **After the app goes back, it has no connection to the server.** The bad update is still the current one, so the server refuses the older build as stale (4005). The records are empty, because the app keeps none on the device. It connects again only after `ferrobase ota rollback` or a new release, and the next request for an update. After 24 h the device tries the bad release again. The app now shows a message: see "The updates of the app".
 - An error of a route with no `ErrorBoundary` export shows the view of One, and gives no report. Each route file must export it.
 - **`ota embed` needs a clean `node_modules`.** `one prebuild` changes files that the fingerprint reads, and `ota embed` then refuses the bundle. Run it before the prebuild, or after a new install. On iOS it reads the compiled pods, so there only the second way works.
+
+## The updates of the app
+
+- **Date:** 2026-12-23. **Ferrobase commit:** `b2088dee`. **iOS:** simulator iPhone 17 Pro, iOS 26.5, with a release binary. The bundles came from `build-native`, and the updates from `ferrobase ota publish`. The app itself asks for its updates (`app-updates.native.ts`). **Android: nothing ran.**
+- Three temporary packages gave the tab bar something to show. A small proxy made one server slow, or took it away. None of this is in the repo.
+
+| Step | iOS |
+|---|---|
+| The server has no release for the device (404) | works: the app opens, with no notice |
+| A good update, at the start | works: it runs after one reload |
+| A good update while the app runs, and then a `SIGHUP` to the server | The app reloads at once. **A text that is not saved and the open page are lost** |
+| The download is longer than 3 s | works: the app opens, first with "The server has another version of the app.", then with "A new version is ready." and "Restart". Restart starts the new version |
+| A bad update (its root layout throws in the first render) | works after a repair: the app goes back and shows "This update failed on this device. Wait until the server withdraws it." No notice of the connection shows |
+| `ferrobase ota rollback`, then the app to the back and to the front | works: the notice goes and the app connects again, with no restart. The screens start again at the first page |
+| A switch to another server and back, before the first one answers | works: the app ends with the server of the last press, also in the file with the address |
+| No server is left | works: the file with the address is empty |
+| The notices in light and in dark | works |
+
+Two repairs were necessary:
+
+- **The wrong notice showed after a bad update.** The check at the start ended later than the refusal of the server, and its result took the place of the newer state. The app now shows the last state of the module.
+- **The notice covered the back control of a page**, and it can stay for hours. It now leaves the two ends of the header free. Its text now says that the app cannot load or save data.
+
+Not run: the check when the app comes to the front after 15 min, with an update that waits. The unit tests have the state (`staged`), and the slow download shows the same notice.
+
+### Steps for a person
+
+You need a server that you can stop. `<data>` is its data directory, and `<platform>` is `ios` or `android`. Start with a clean install of the packages. The steps for iOS ran on 2026-12-23. The steps for Android come from `e2e-native/build-binaries.sh` of Ferrobase and did not run for this app on that day.
+
+**The bundle of the binary, on both platforms:**
+
+1. `ferrobase ota patch --app . --check`.
+2. `ferrobase fingerprint --app . --platform <platform> --configuration release`. The output is `<fingerprint>`.
+3. `ferrobase build-native --app . --platform <platform> --out <dir-a> --fingerprint <fingerprint>`.
+
+**The iOS binary, for the simulator:**
+
+1. `TINYCLD_RUNTIME_VERSION=<fingerprint> pnpm exec one prebuild --platform ios`.
+2. In `ios/`: `SKIP_BUNDLING=1 xcodebuild -workspace TinyCld.xcworkspace -scheme TinyCld -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build`. The app is in `build/dd/Build/Products/Release-iphonesimulator/TinyCld.app`.
+3. Delete `node_modules` and run `pnpm install --frozen-lockfile`, because the prebuild changed it.
+4. Copy `<dir-a>/bundle.hbc` to `main.jsbundle` in the `.app`, and `<dir-a>/assets` into the `.app`.
+5. `ferrobase ota embed --app . --bundle <dir-a> --record-out <the .app>/ferrobase-link-set.json`. Write its output to `one-updates-embedded.json` in the `.app`.
+6. `codesign --force --sign - --timestamp=none <the .app>`.
+7. `xcrun simctl install <udid> <the .app>`.
+
+**The Android binary:**
+
+1. `ferrobase ota embed --app . --bundle <dir-a>`, before the prebuild. Keep its output.
+2. `TINYCLD_RUNTIME_VERSION=<fingerprint> pnpm exec one prebuild --platform android`.
+3. In `android/app/src/main/assets`: write the output of step 1 to `one-updates-embedded.json`, and copy `<dir-a>/bundle.hbc` to `index.android.bundle`. Copy the directories `drawable-*` and `raw` of `<dir-a>` to `android/app/src/main/res`.
+4. In `android/`: `./gradlew --no-daemon generateCodegenArtifactsFromSchema`. Then run `./gradlew --no-daemon --init-script <file> assembleRelease`. The file disables the task `createBundleReleaseJsAndAssets`: `allprojects { tasks.matching { it.name == 'createBundleReleaseJsAndAssets' }.configureEach { enabled = false } }`.
+5. `adb -s <serial> install app/build/outputs/apk/release/app-release.apk`, and `adb -s <serial> reverse tcp:<port> tcp:<port>`.
+
+**The trial:**
+
+1. Only for iOS, one time: `ferrobase ota register --data <data> --fingerprint <fingerprint> --record <the .app>/ferrobase-link-set.json`.
+2. `ferrobase ota publish --data <data> --bundle <dir-a>`.
+3. Start the server again. A server that started with no line gives no updates.
+4. Start the app, connect to the server and sign in.
+5. **Good update.** Change a text of a page, make a bundle in `<dir-b>` and publish it. Close the app and start it. The new text shows after one reload, and "About" shows the new `Bundle`.
+6. **Good update while the app runs.** Publish one more bundle. Send one request to `/ota/v1/production/hbc-<version>/<platform>/<fingerprint>/manifest.json`, then `kill -HUP` to the server. The app reloads by itself.
+7. **Bad update.** Put `throw new Error('bad update')` into `App` of `app/_layout.tsx`, make a bundle in `<dir-c>`, publish it, and take the line away again. Close the app and start it. The page of the version before shows, with the notice "This update failed on this device."
+8. **Withdraw it:** `ferrobase ota rollback --data <data> --platform <platform> --fingerprint <fingerprint>`. Wait 60 s. Put the app into the background and open it again. The notice goes, and the records show. Do not restart the app.
+9. To do step 7 again, change the text of the error. The device does not try the same bundle again for 24 h.
+
+## The settings and the organization
+
+- **Date:** 2026-12-23. The binary, the simulator and the temporary packages of "The updates of the app". Seeds: `test-branding` on one server and `test` on the other. **Android: nothing ran.**
+
+| Step | iOS |
+|---|---|
+| The connect page with no server | works |
+| The sign-in page and the More drawer show the logo and the name of the organization, and the initials when there is no logo | works |
+| A second server with another name: each sign-in page shows its own name | works |
+| The start with the server away, then the app to the back and to the front with the server there: the name shows | works |
+| Branding: the saved values; the return key saves the name, and the drawer shows it | works |
+| Branding with the keyboard open: one press on a color or on "Save" | works, after a repair |
+| A member has no row "Branding" | works |
+| About: `Bundle`, `App build`, the packages, and the two links open in the browser | works |
+| Servers: add, switch, remove (with a question) the other and the current one, disconnect. The other server stays signed in | works |
+| Appearance: theme, accent color | works |
+| Appearance: the drag of an app in a page that scrolls. The page stays, and the tab bar follows | works |
+| The saved order of the apps arrives after 2 s | The first app of the default order is open. Then only the tab bar changes |
+| The labels: "Drag to move Shop", the name of the organization one time | read from the list of the accessibility elements, not with VoiceOver |
+
+One repair was necessary: **the keyboard covered the colors of Branding, and the page could not scroll them above it.** The scroll view now has `automaticallyAdjustKeyboardInsets`, which is for iOS only.
+
+Not run: a tablet, VoiceOver, and a logo whose file is gone.
 
 ## The shell
 
