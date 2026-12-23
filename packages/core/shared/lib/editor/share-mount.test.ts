@@ -26,6 +26,26 @@ const documentFields = {
     mimeType: session.mimeType,
 }
 
+// The role comes from a row of a package, so at run time it can be a text that the type does not have
+const wrongRoles = ['owner', 'constructor', ''] as unknown as ShareMountSession['role'][]
+
+describe('a role that is none of the three', () => {
+    test.each(wrongRoles)('"%s" reads only, for each visitor', role => {
+        const mounts = [anonMount({ ...session, role }), guestMount(session, { ...guest, role })]
+        for (const mount of mounts) {
+            expect(mount.role).toBe('viewer')
+            expect(mount.capabilities).toEqual(none)
+        }
+    })
+})
+
+test('each mount has its own capabilities', () => {
+    guestMount(session, guest).capabilities.canEdit = true
+    anonMount(session).capabilities.canEdit = true
+    expect(guestMount(session, guest).capabilities.canEdit).toBe(false)
+    expect(anonMount(session).capabilities.canEdit).toBe(false)
+})
+
 describe('anonMount', () => {
     test('a visitor with no account only reads, also with an editor link', () => {
         expect(anonMount({ ...session, role: 'editor' }).capabilities).toEqual(none)

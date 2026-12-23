@@ -25,6 +25,14 @@ const GUEST_CAPABILITIES: Record<EditorRole, EditorCapabilities> = {
     editor: { canEdit: true, canComment: true, canUseFileActions: false, canMention: false },
 }
 
+// The role comes from a row, so at run time it can be any text. Each other value only reads. The capabilities are a copy,
+// because a change of one mount must not change the next one.
+function accessOf(role: EditorRole) {
+    // Not `in`, which also finds `constructor`
+    const known: EditorRole = Object.hasOwn(GUEST_CAPABILITIES, role) ? role : 'viewer'
+    return { role: known, capabilities: { ...GUEST_CAPABILITIES[known] } }
+}
+
 function documentOf(session: ShareMountSession) {
     return {
         itemId: session.target,
@@ -44,8 +52,8 @@ export function anonMount(session: ShareMountSession): EditorMount {
             displayName: session.displayName,
             color: colorForUser(session.visitorId),
         },
-        role: session.role,
-        capabilities: GUEST_CAPABILITIES.viewer,
+        role: accessOf(session.role).role,
+        capabilities: accessOf('viewer').capabilities,
         realtimeCredential: { kind: 'shareSession', token: session.sessionToken },
     }
 }
@@ -64,8 +72,7 @@ export function guestMount(
             // By the user, so the color stays for each visit
             color: colorForUser(guest.id),
         },
-        role: guest.role,
-        capabilities: GUEST_CAPABILITIES[guest.role],
+        ...accessOf(guest.role),
         // The room admits a guest by the share of their account
         realtimeCredential: { kind: 'auth' },
     }

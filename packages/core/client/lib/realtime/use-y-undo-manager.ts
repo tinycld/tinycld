@@ -1,9 +1,11 @@
 import type { Shortcut } from '@tinycld/core/client/lib/shortcuts/types'
 import { useRegisterShortcuts } from '@tinycld/core/client/lib/shortcuts/use-register'
+import { useFocusEffect } from 'one'
 import {
     useCallback,
     useEffect,
     useEffectEvent,
+    useId,
     useMemo,
     useRef,
     useSyncExternalStore,
@@ -18,8 +20,9 @@ export const LOCAL_ORIGIN: unique symbol = Symbol('realtime:local')
 type UndoScope = Extract<ConstructorParameters<typeof Y.UndoManager>[0], unknown[]>
 
 export interface UseYUndoManagerOptions {
-    // The Y types that undo works on: most callers give the top-level maps that hold their data. The hook calls it only
-    // when it builds a manager, so a new function on each render keeps the undo stack.
+    // The Y types that undo works on: most callers give the top-level maps that hold their data. The hook reads it only
+    // when `doc` changes, so a new function on each render keeps the undo stack. For this reason it must depend only on
+    // `doc`, and must not be empty for a doc: the hook does not see a later change.
     scope: () => UndoScope
 
     // captureTimeout groups successive edits made within this many
@@ -35,12 +38,9 @@ export interface UndoManagerState {
     redo: () => void
 }
 
-// Whether undo/redo may fire while a text field has focus. Not on web: the
-// keys are global and the screen that registers them stays registered after
-// the user leaves it (`freezeOnBlur`), and web shortcuts read a key typed in a
-// field before the field does. Taking ⌘Z there would undo the hidden document and
-// cancel the field's own undo on every screen. So a web field keeps its own
-// undo; iOS fires the document's undo also from a native field.
+// Whether undo/redo may fire while a text field has focus. Not on web: a web
+// field keeps its own undo. iOS fires the document's undo also from a native
+// field.
 const UNDO_IN_INPUTS = Platform.OS !== 'web'
 
 // Frozen empty snapshot for SSR / no-doc cases. Module-level so
@@ -84,6 +84,13 @@ export function computeNextSnapshot(
 // has to wrap its screen in a useShortcutScope. They fire from a text
 // field on iOS only; see UNDO_IN_INPUTS. The toolbar buttons are the
 // in-app alternative where no hardware keyboard is attached.
+//
+// A screen below another one stays mounted, so each hook has its own ids,
+// and its keys fire only while its screen has the focus and it has a
+// manager. With two documents on one focused screen, the one that
+// registered first gets the keys. The focus comes from `useFocusEffect`,
+// which does nothing with no navigation above it: there the keys do not
+// fire, the same limit as `useShortcutScope`.
 export function useYUndoManager(
     doc: Y.Doc | null,
     options: UseYUndoManagerOptions
@@ -104,8 +111,9 @@ export function useYUndoManager(
     // needs to re-read the snapshot against the new manager).
     const subscribersRef = useRef<Set<() => void>>(new Set())
 
-    // Not a dependency of the effect: a new function must not build the manager again and lose its stack
+    // Not dependencies of the effect: a new value must not build the manager again and lose its stack
     const readScope = useEffectEvent(scope)
+    const readCaptureTimeout = useEffectEvent(() => captureTimeoutMs)
 
     useEffect(() => {
         if (doc == null) return
@@ -114,7 +122,7 @@ export function useYUndoManager(
         if (targets.length === 0) return
 
         const manager = new Y.UndoManager(targets, {
-            captureTimeout: captureTimeoutMs,
+            captureTimeout: readCaptureTimeout(),
             // Allowlist: only LOCAL_ORIGIN updates produce undo
             // entries. Any other origin is excluded by virtue of not
             // being in the set.
@@ -147,7 +155,12 @@ export function useYUndoManager(
             // manager (snapshot collapses back to {false,false}).
             for (const cb of subscribersRef.current) cb()
         }
-    }, [doc, captureTimeoutMs])
+    }, [doc])
+
+    useEffect(() => {
+        const manager = managerRef.current
+        if (manager) manager.captureTimeout = captureTimeoutMs
+    }, [captureTimeoutMs])
 
     const subscribe = useCallback((cb: () => void) => {
         subscribersRef.current.add(cb)
@@ -182,40 +195,52 @@ export function useYUndoManager(
     // Register Cmd-Z / Cmd-Shift-Z / Cmd-Y through the shared shortcut
     // registry (allowInInputs: see UNDO_IN_INPUTS); scope: 'global'
     // means no caller has to wrap the consuming screen in a
-    // useShortcutScope. The shortcuts memo depends only on the stable
-    // undo/redo callbacks so it re-registers exactly once per mount.
-    const shortcuts = useMemo<Shortcut[]>(
-        () => [
+    // useShortcutScope. The shortcuts memo depends only on stable values,
+    // so it re-registers exactly once per mount.
+    const id = useId()
+    const isFocusedRef = useRef(false)
+    useFocusEffect(
+        useCallback(() => {
+            isFocusedRef.current = true
+            return () => {
+                isFocusedRef.current = false
+            }
+        }, [])
+    )
+
+    const shortcuts = useMemo<Shortcut[]>(() => {
+        // Not `canUndo`: with an empty stack the key would go to another document
+        const when = () => isFocusedRef.current && managerRef.current != null
+        const shared = {
+            scope: 'global',
+            group: 'Edit',
+            allowInInputs: UNDO_IN_INPUTS,
+            when,
+        } as const
+        return [
             {
-                id: 'undo-manager.undo',
+                ...shared,
+                id: `undo-manager.undo.${id}`,
                 keys: '$mod+z',
-                scope: 'global',
-                group: 'Edit',
                 description: 'Undo',
-                allowInInputs: UNDO_IN_INPUTS,
                 run: undo,
             },
             {
-                id: 'undo-manager.redo-shift',
+                ...shared,
+                id: `undo-manager.redo-shift.${id}`,
                 keys: '$mod+Shift+z',
-                scope: 'global',
-                group: 'Edit',
                 description: 'Redo',
-                allowInInputs: UNDO_IN_INPUTS,
                 run: redo,
             },
             {
-                id: 'undo-manager.redo-y',
+                ...shared,
+                id: `undo-manager.redo-y.${id}`,
                 keys: '$mod+y',
-                scope: 'global',
-                group: 'Edit',
                 description: 'Redo (Windows alt)',
-                allowInInputs: UNDO_IN_INPUTS,
                 run: redo,
             },
-        ],
-        [undo, redo]
-    )
+        ]
+    }, [id, undo, redo])
     useRegisterShortcuts(shortcuts)
 
     return { canUndo, canRedo, undo, redo }
