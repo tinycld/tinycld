@@ -91,14 +91,14 @@ const newForm = () => ({
     position: 1,
 })
 
+// With no token: the server makes it
 const newPublication = (form: string) => ({
     id: newId(),
     form,
-    token: `${newId()}abcdef`,
     enabled: false,
     allowed_domains: '',
     require_pow: false,
-    confirmation: '',
+    confirmation: 'Thank you.',
     retention_days: 90,
     max_upload_mb: 25,
 })
@@ -132,6 +132,10 @@ async function newFileRow({ seeded }: World, client: SignedInClient) {
 }
 
 const signedOut = { code: 'signed_out' }
+
+test('a seed gives a publication its own token', () => {
+    expect(world.seeded.publication.token).toBe('TestFormPublicationToken00000001')
+})
 
 let world: World
 /** A connection with no valid session. */
@@ -341,7 +345,7 @@ describe('the delete of the answers', () => {
             reason: 'form_in_use',
         })
         await expect(remove(owner, 'core/form_publications', publication.id)).rejects.toMatchObject(
-            { code: 'conflict' }
+            { code: 'rejected', reason: 'publication_has_submissions' }
         )
 
         await remove(owner, 'core/form_submission_files', byOwner.id)

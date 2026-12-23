@@ -1,5 +1,70 @@
 import { describe, expect, it } from 'vitest'
-import { embedOriginProblem, embedOriginsSchema, MAX_EMBED_ORIGINS } from '../embed-origins'
+import { embedOriginProblem, embedOriginsSchema, MAX_EMBED_ORIGINS } from './embed-origins'
+
+const label63 = 'a'.repeat(63)
+
+// Ferrobase takes `http(s)://host[:port]` of at most 300 bytes, and one other entry closes the form on each site
+describe('an origin that Ferrobase refuses', () => {
+    it.each([
+        ['https://a.example/path', 'origin only'],
+        ['https://a.example//', 'origin only'],
+        ['https://a.example?x=1', 'origin only'],
+        ['https://a.example#top', 'origin only'],
+        ['https://user@a.example', 'origin only'],
+        ['https://a.example\\x', 'origin only'],
+        ['https://*.example', 'wildcard'],
+        ['https://[::1]', 'IPv6'],
+        ['https://[::1]:8080', 'IPv6'],
+        ['https://', 'missing a host'],
+        ['https://:8080', 'missing a host'],
+        ['https://a.example:65536', 'port'],
+        ['https://a.example:0', 'port'],
+        ['https://a.example:080', 'port'],
+        ['https://a.example:', 'port'],
+        ['https://a.example:80:90', 'port'],
+        ['https://a..example', 'not a valid host name'],
+        ['https://a.example.', 'not a valid host name'],
+        ['https://-a.example', 'not a valid host name'],
+        ['https://a-.example', 'not a valid host name'],
+        ['https://a_b.example', 'not a valid host name'],
+        ['https://a%41.example', 'not a valid host name'],
+        [`https://${label63}a.example`, 'not a valid host name'],
+        [`https://${`${label63}.`.repeat(3)}${label63}`, 'not a valid host name'],
+        ['https://bücher.example', 'xn--'],
+        // The Kelvin sign is `k` in lower case
+        ['https://\u212A.example', 'xn--'],
+        [`https://${'a'.repeat(293)}`, 'too long'],
+        ['https://a.example\u0000', 'unsupported character'],
+        ['https://a .example', 'unsupported character'],
+    ])('rejects %j', (raw, message) => {
+        expect(embedOriginProblem(raw)).toContain(message)
+        expect(embedOriginsSchema.safeParse(raw.replace(/\s/g, ',')).success).toBe(false)
+    })
+
+    it('counts the 301 bytes of a text', () => {
+        const raw = `https://${'a'.repeat(293)}`
+        expect(raw).toHaveLength(301)
+        // A long text does not fill the message
+        expect(embedOriginProblem(raw)?.length).toBeLessThan(150)
+    })
+
+    it.each([
+        'http://localhost:4200',
+        'http://192.0.2.7:65535',
+        'https://xn--bcher-kva.example',
+        `https://${label63}.example`,
+    ])('accepts %s', raw => {
+        expect(embedOriginProblem(raw)).toBeNull()
+    })
+})
+
+describe('the stored list', () => {
+    it('is lower case, with no slash at the end, one space and each origin one time', () => {
+        const raw = ' HTTPS://A.Example/\n https://b.example:8443  https://a.example '
+        expect(embedOriginsSchema.parse(raw)).toBe('https://a.example https://b.example:8443')
+        expect(embedOriginsSchema.parse(' \n ')).toBe('')
+    })
+})
 
 describe('embed origins', () => {
     it('accepts an empty list and valid origins', () => {

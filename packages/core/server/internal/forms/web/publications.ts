@@ -1,0 +1,133 @@
+// A publication is the public link of a web form. The hooks run for every write, also one with full authority, and the
+// public routes find the form of a link with `livePublication`.
+import { hooks, log, type ReadDb, type Rec, reject, type Tx } from 'ferrobase:server'
+import { formHost } from '@tinycld/core/server/internal/forms/hosts'
+import { storedDefinition } from '@tinycld/core/server/internal/forms/stored-definition'
+import { WEB_FORM_HOST_KEY } from '@tinycld/core/shared/internal/lib/forms/core-hosts'
+import {
+    PUBLICATION_DEFAULTS,
+    publicationSchema,
+} from '@tinycld/core/shared/internal/lib/web-forms/publication-schema'
+import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
+import type { z } from 'zod'
+
+type Publication = Rec<'core/form_publications'>
+
+export interface LivePublication {
+    publication: Publication
+    form: Rec<'core/forms'>
+    definition: FormDefinition
+}
+
+const TOKEN_LENGTH = 32
+const TOKEN_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
+// The bytes from here would give the first characters of the list more often than the others
+const BYTE_LIMIT = 256 - (256 % TOKEN_CHARS.length)
+
+function newToken() {
+    let token = ''
+    while (token.length < TOKEN_LENGTH) {
+        for (const byte of crypto.getRandomValues(new Uint8Array(TOKEN_LENGTH - token.length))) {
+            if (byte < BYTE_LIMIT) token += TOKEN_CHARS[byte % TOKEN_CHARS.length]
+        }
+    }
+    return token
+}
+
+/** The value as the rule of the form stores it, or the refusal with the text of that rule. */
+function checked<T>(schema: z.ZodType<T>, value: unknown, reason: string, field: string): T {
+    const result = schema.safeParse(value)
+    if (result.success) return result.data
+    const [issue] = result.error.issues
+    throw reject(reason, issue?.message ?? 'This value is not valid.', { field })
+}
+
+/** Gives each empty value its default, checks each value and normalizes the sites. */
+async function prepare(record: Publication, db: Tx) {
+    const { allowedDomains, confirmation, retentionDays, maxUploadMb } = publicationSchema.shape
+    record.retention_days = checked(
+        retentionDays,
+        record.retention_days || PUBLICATION_DEFAULTS.retentionDays,
+        'out_of_range',
+        'retention_days'
+    )
+    record.max_upload_mb = checked(
+        maxUploadMb,
+        record.max_upload_mb || PUBLICATION_DEFAULTS.maxUploadMb,
+        'out_of_range',
+        'max_upload_mb'
+    )
+    record.confirmation = checked(
+        confirmation,
+        record.confirmation.trim() || PUBLICATION_DEFAULTS.confirmation,
+        'invalid_confirmation',
+        'confirmation'
+    )
+    record.allowed_domains = checked(
+        allowedDomains,
+        record.allowed_domains,
+        'invalid_origin',
+        'allowed_domains'
+    )
+    const form = await db.get('core/forms', record.form)
+    if (form?.host !== WEB_FORM_HOST_KEY) {
+        throw reject('not_web_form', 'Only a web form can have a public link.', { field: 'form' })
+    }
+}
+
+hooks.before('core/form_publications', 'create', async ({ record, user, db }) => {
+    // A user cannot choose a token. A seed, which has no user, gives its own, so that a test knows the link
+    if (user !== null || record.token === '') record.token = newToken()
+    await prepare(record, db)
+})
+
+hooks.before('core/form_publications', 'update', async ({ record, old, db }) => {
+    // Empty asks for a new one
+    if (record.token === '') {
+        record.token = newToken()
+    } else if (record.token !== old.token) {
+        throw reject(
+            'token_server_owned',
+            'The server sets the token of a link. Send an empty token to make a new one.',
+            { field: 'token' }
+        )
+    }
+    await prepare(record, db)
+})
+
+// The relation of a submission refuses this too, with a text for no person
+hooks.before('core/form_publications', 'delete', async ({ record, db }) => {
+    const used = await db.find('core/form_submissions', {
+        where: { publication: { _eq: record.id } },
+        limit: 1,
+    })
+    if (used.length > 0) {
+        throw reject(
+            'publication_has_submissions',
+            'This link has submissions, so it cannot be deleted. Turn it off instead.',
+            { field: 'id' }
+        )
+    }
+})
+
+/**
+ * The publication of a link, with its form and the definition. Null for an unknown token, a publication that is off, an
+ * archived form, a form of another host, and a definition that cannot be read.
+ */
+export async function livePublication(db: ReadDb, token: string): Promise<LivePublication | null> {
+    if (token === '') return null
+    const [publication] = await db.find('core/form_publications', {
+        where: { token: { _eq: token } },
+        limit: 1,
+    })
+    if (publication === undefined || !publication.enabled) return null
+    const form = await db.get('core/forms', publication.form)
+    if (form === null || form.archived || form.host !== WEB_FORM_HOST_KEY) return null
+    const host = formHost(form.host)
+    const definition = host === undefined ? null : storedDefinition(form.definition, host)
+    if (definition === null) {
+        log.warn('forms.publication', 'unreadable', { form: form.id })
+        return null
+    }
+    return { publication, form, definition }
+}
