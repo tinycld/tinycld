@@ -861,7 +861,8 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 - So `user !== null` also stops a write of your own function through `ctx.admin.db`. Only a `guard` does not run for such a write. A later Ferrobase gives a hook the field `authority: 'user' | 'full'`, which tells the two apart (G82).
 - **One change for each record.** In `beforeCommit`, several changes of one record in a transaction are one change, from the first `old` to the last `record`. A create and a delete of the same record give none.
 - **A cascade.** A row that goes with its parent (`onDelete: 'cascade'`) is in `beforeCommit` and `after`, but no `before` hook runs for it. The same is true for a row that loses its relation (`onDelete: 'setNull'`): it is an update. Put a cascade that you write yourself in `beforeCommit` too.
-- **Raw SQL** runs no hook.
+- **Raw SQL** runs no hook. The rows that go with a user whom a seed removes run none either. When a hook keeps a number that comes from other records, such as a sum, also define a job that computes it again. Do the read and the write in one `db.transaction`, so that no write comes between. Example: `packages/core/server/internal/quota/recount.ts`.
+- **A refusal in a write of a hook.** When your hook writes a record and a `before` hook of that collection refuses it, also a hook of another package, your hook gets the error with its `reason` and `message`. If you do not catch it, the client gets this error. Its `field` is of the other collection, so catch it and call `reject` with the field of your own record. Example: `packages/core/server/quota/storage-source.ts`.
 - **Order.** Hooks of one kind run in the order of their registration, and each `beforeCommit` hook runs one time. When a hook writes to a collection whose `beforeCommit` hook had its turn, the full write fails with `server_error`. So register the hook that writes first. The hooks of core and of your peers come before yours: a `beforeCommit` hook of a feature cannot write to `core/labels` or to another collection that core has in the log. Use a `before` hook or a job for this.
 
 **Limits:**
@@ -1104,7 +1105,7 @@ No recipe yet. The first lane that needs it writes it.
 
 A Go package called a `Register…` function of core. Now it calls a function of core at the top of its `server/index.ts`, and gives it its own objects of `ferrobase:server`. Core cannot address the collection of a feature, so core acts on it only through these objects. An error in an entry stops the load of the server code, so the author sees it at the first start.
 
-**What works today.** At the pin `b2088dee`, only core gives entries, from its own server code. A feature cannot import core (G25). Write the entries of a feature at the end of its lane, after G25.
+**What works today.** At the pin `b2088dee`, only core gives entries, from its own server code. A feature cannot import core (G25). Write the entries of a feature at the end of its lane, after G25. Proven at this pin with a scratch app: when a package gives its own objects to a function in a file outside `packages/`, the hooks, the jobs and the cron of the package work, with no `collection_not_a_peer`. The build refuses the same function in a file of core (`server_cross_package_import`), so a test puts a copy of it in `lib/` (`packages/core/server/quota/storage-source.test.ts`).
 
 **One list for all packages.** A pure module that two packages import is one instance in a runtime, in one shared chunk. Only `ferrobase:server` has one instance for each package. So a registry that a package reaches by a pure import works. This comes from the code of Ferrobase. A test on a server with a feature package proves it at the third pin raise (lane 1d, Task 15).
 
@@ -1117,7 +1118,7 @@ A Go package called a `Register…` function of core. Now it calls a function of
 
 | Form | Core has | Example |
 |---|---|---|
-| (a) A binder: the function binds hooks, jobs or functions to the objects of the package | No list | `auditCollection({ hooks }, 'widgets/orders', { label: 'title' })`: see "The audit log" in "Go hook to TS hook" |
+| (a) A binder: the function binds hooks, jobs or functions to the objects of the package | No list | `auditCollection({ hooks }, 'widgets/orders', { label: 'title' })`: see "The audit log" in "Go hook to TS hook". `registerStorageSources`: see "Storage limit" |
 | (b) A `provide…` call: it checks the entry, binds its hooks, and adds it to a list of core | A list, which a function of core reads | `provideAutomation`, below |
 
 For client code there is a slot in the manifest: see "Client slot".
@@ -1242,6 +1243,88 @@ provideAutomation('widgets', definitions, {
 **Open: the rights (G35).** A function of a package that core calls runs with the `ferrobase:server` of that package, so it has the access of that package and not the access of core.
 
 **The third pin raise** also gives the `exports` map of `packages/core/package.json` and the import text in the feature (G25).
+
+## Storage limit
+
+The organization and each user can have a limit of the bytes that they store. The operator sets the limit of the organization (`FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES`), and a manager sets the limit of each user. A package that stores files, or other data that counts, names its collections in its server entry. After G25:
+
+```ts
+import { cron, hooks, jobs, log, reject } from 'ferrobase:server'
+import { registerStorageSources } from '@tinycld/core/server/quota/storage-source'
+
+registerStorageSources({ cron, hooks, jobs, log, reject }, [
+    { package: 'widgets', collection: 'widgets/files', sizeField: 'size', ownerField: 'owner' },
+    // Shared data has no owner: only the limit of the organization counts it
+    { package: 'widgets', collection: 'widgets/messages', sizeField: 'bytes' },
+])
+```
+
+| Old | New |
+|---|---|
+| `quota.RegisterSources` | `registerStorageSources`, one call for each package with all its sources |
+| `Slug`, `Collection`, `SizeField`, `OwnerField` | `package`, `collection` (an address), `sizeField`, `ownerField` |
+| A sum of all rows at each write | A counter for each package and for each of its users, in `core/storage_usage`. A `beforeCommit` hook of the package writes it in the transaction of the change |
+| The status 413 | The error `rejected` with the reason `storage_full` and the field `sizeField` |
+| `GET /api/storage-headroom` | `useStorageHeadroom()` of `@tinycld/core/client/lib/quota/use-storage-headroom`. Call `refresh()` after a write of files |
+| `uploadRefusal` of a package | `uploadRefusal(size, { availableBytes, maxFileBytes })` of `@tinycld/core/shared/lib/quota/upload-refusal` |
+
+The schema of the first source:
+
+```ts
+const fileFields = {
+    name: text({ required: true }),
+    size: int({ required: true }),
+    owner: relation('users', { onDelete: 'cascade' }),
+}
+const isMine = (row: RowProxy<typeof fileFields>) => eq(row.owner, user.id)
+
+// in defineSchema
+files: collection({
+    fields: fileFields,
+    // The recount needs this index
+    indexes: [{ fields: ['owner', 'size'] }],
+    rules: { read: isMine, create: isMine, update: isMine, delete: isMine },
+}),
+```
+
+- **The schema.** `sizeField` is an `int`. `ownerField` is a relation to `users`. The index `['owner', 'size']` is a must, and a source with no owner must have the index `['bytes']` (its `sizeField`). With an index of the owner only, the recount failed at 500,000 rows.
+- **The rules must control the owner.** Core counts the owner that the row names. A row with no owner counts only for the organization, and a row with the owner B counts for B. So a user who can choose the owner passes the own limit, or fills that of another user. The create rule makes the sender the owner. The update rule reads the old and the new row, so it also refuses another owner and null. When other users can also change the row (a shared file), a rule cannot do this alone: refuse a change of the owner in a `guard`, or in a `before` hook that tests `user !== null` and compares `record.owner` with `old.owner`.
+- **What the user sees.** The write fails, and the form shows the text at `sizeField`: "User storage limit exceeded: 4.0 GB used of 5.0 GB limit, 1.0 GB available but 2.0 GB requested". The text starts with "Organization" when that limit is passed, and that check is the first.
+- **What is refused.** Only a write that makes a counter larger, also one of a job. A delete and an update to a smaller size always pass, so a user over a new, lower limit can make space. A change of the owner counts for the new owner. The changes of one collection in one transaction count together. Those of two collections do not: when one transaction deletes from one and adds to the other, the limit can refuse it.
+- **A changed client can lie about the size** until G60 closes. The size is what the client sends, and a size below 0 counts as 0. A size that is too small passes the limit. A size that is too large, with no file, fills the organization, and then nobody can add a file. A limit for each user makes this effect smaller.
+- **A counter stops at `Number.MAX_SAFE_INTEGER`** and logs the warning `quota.count`. With no limit, one user can reach it, and the writes of the others continue. With a limit, a full counter counts as over the limit.
+- **A full counter is not exact.** When the very large file is deleted, the counter is too low until the next recount, and a limit that is set in this time passes too much. To repair it at once, enqueue the recount: `jobs.enqueue('storage-recount', {})`.
+- **Many new owners in one transaction take time.** The hooks of one transaction have 100 ms for each collection. A write of files for 120 owners with no counter took 22 ms. Divide an import for many hundreds of new owners into more transactions.
+- **Raw SQL runs no hook,** and the counter does not change. The same is true for the rows that go with a user whom a seed removes. The job `storage-recount` of the package runs each day at 04:10 UTC, corrects the counters, and logs a warning (`quota.recount`) with the difference. After an import with raw SQL, enqueue it: `jobs.enqueue('storage-recount', {})`.
+- **The recount holds the only writer** while it sums, and a transaction ends after 1 s. So it has one transaction for each 99 users, and a last one for the total. When one fails, the parts before it stay corrected, and the job runs again from there. Times with the index on a development machine under heavy load, with 10 and with 1,000 owners:
+
+| Rows | The total | The slowest part of 99 users | The full job |
+|---|---|---|---|
+| 100,000 | 13 to 22 ms | 13 to 67 ms | 0.1 to 0.5 s |
+| 500,000 | 60 to 182 ms | 92 to 501 ms | 0.2 to 3.0 s |
+| 1,000,000 | 115 to 575 ms | 188 to 331 ms | 0.3 to 1.9 s |
+
+The total was not measured above 1,000,000 rows. When a run fails, the job runs again, five runs in all:
+
+- **The limits.** One part has 1 s, from the time when its transaction has the writer. The server checks this limit between the requests of the transaction and before each write of a batch. It does not stop a sum that runs, so a slow sum can hold the writer for longer than 1 s, and the part fails after it. The full run has 10 s, and this time includes each wait for the writer and for a runtime.
+- **A part that fails** logs the error `quota.recount` with the part, the attempt and the cause. The `reason` of the cause names the limit: `db_transaction` is the 1 s, and `record` is the 100 ms of the hook of core on `core/storage_usage`. At `b2088dee` this hook limit is wall time, and it can include the rest of a new load of the server code after the time-out of another write. So a busy server can fail a quick recount.
+- **A run that the server cuts** (the 10 s, the memory limit, the end of a runtime) cannot log its cause. The cause is in `job_attempt_failed`, a warning. The next run starts with the error `quota.recount`, which says that the run before it did not end well.
+- **After the fifth failure** the job is `failed`, and the log has the error `job_failed`. When the server stops during the fifth run, the job is also `failed`, but the log has only an `info` line. The counters that no part corrected stay as the writes made them, until the recount of the next day.
+- **To see each failure**, use the level `warn`: `ferrobase logs --data <dir> --level warn --grep recount`. It finds the lines of the job and those of the server.
+
+- **A test that sends writes in parallel** waits for each one, also after a refusal (`Promise.allSettled`). `Promise.all` ends at the first refusal, and the other writes then land in the next test.
+
+## Search
+
+| Old | New |
+|---|---|
+| `@tinycld/core/lib/search/types` | `@tinycld/core/shared/lib/search/types`: `SearchRow`, `SourceRow`, `SearchRequest`, `SearchAnswer`, `SearchAdapterModule` |
+| `row.slug` of `SearchRow` | `row.package` |
+| No date in a row | `at`, the date that orders the rows, in ms, or null. The rows of all packages go from new to old |
+| `@tinycld/core/lib/use-api-search` | `@tinycld/core/client/lib/use-api-search`, with the same options and the same result |
+| `endpoint: '/api/search'` of `useApiSearch` | There is no route that asks all packages. `endpoint` is a route of the package itself |
+
+- `useApiSearch` shows the `message` of the error that the route gives, so write it for the user. For another failure it shows a general text.
 
 ## Seed
 

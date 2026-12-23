@@ -22,6 +22,30 @@ export default defineManifest({
         slotTypes: { ...sidebarSlots, issueAddress: 'client/lib/help/types#IssueAddress' },
     },
     config: {
+        orgStorageLimitBytes: {
+            type: 'int',
+            default: 0,
+            description:
+                'The storage limit of the organization, in bytes. 0 is no limit, and a negative number is 0. Default: 0',
+        },
+        maxUsers: {
+            type: 'int',
+            default: 0,
+            description:
+                'The number of users that the organization can have. A guest does not count. 0 is no limit, and a negative number is 0. Default: 0',
+        },
+        shareDownloadsPerLink: {
+            type: 'int',
+            default: 0,
+            description:
+                'The number of downloads that one share link permits in its whole life. 0 is no limit, and a negative number is 0. Default: 0',
+        },
+        shareDownloadsPerLinkPerDay: {
+            type: 'int',
+            default: 0,
+            description:
+                'The number of downloads that one share link permits in one day. 0 is no limit, and a negative number is 0. Default: 0',
+        },
         sentryDsn: {
             type: 'string',
             description:

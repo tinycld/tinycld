@@ -8,12 +8,12 @@ import {
     uploadBody,
     uploadTimeLimit,
 } from '@tinycld/core/client/internal/lib/upload-source'
-import { createWorkQueue } from '@tinycld/core/client/internal/lib/work-queue'
 import type { Db } from '@tinycld/core/client/lib/data'
 import { isRecord, sessionEnded } from '@tinycld/core/client/lib/errors'
 import { log } from '@tinycld/core/client/lib/logger'
 import {
     isUnreachedStatus,
+    refusalOf,
     retryAfterMs,
     type ServerRequest,
     ServerUnreachableError,
@@ -24,6 +24,7 @@ import type {
     UploadFile,
     UploadProgress,
 } from '@tinycld/core/client/lib/upload-file-types'
+import { createWorkQueue } from '@tinycld/core/shared/internal/lib/work-queue'
 
 export {
     uploadFileFromLocalUri,
@@ -180,7 +181,7 @@ async function upload(
             onUploadProgress,
         })
         if (response.ok) return { uploaded: uploadedFileOf(await response.json()) }
-        const refusal = await refusalOf(response)
+        const refusal = await uploadRefusalOf(response)
         return { refusal, retryAfter: response.headers.get('Retry-After') }
     }
     const timeLimit = {
@@ -308,19 +309,10 @@ function tooLargeText(limit: unknown): string {
     return `This file is too large. The limit is ${megabytes} MB.`
 }
 
-async function refusalOf(response: Response): Promise<Error> {
-    const { status } = response
-    if (isUnreachedStatus(status)) return new ServerUnreachableError(`status ${status}`)
-    const answer: unknown = await response.json().catch(() => null)
-    const error = isRecord(answer) && isRecord(answer.error) ? answer.error : {}
-    // A proxy in front of the server can have a limit of its own, and its answer is a page
-    if (error.code === 'too_large' || status === 413) {
-        return new FerrobaseError('too_large', tooLargeText(error.limit))
-    }
-    const code = typeof error.code === 'string' ? error.code : 'server_error'
-    const message = typeof error.message === 'string' ? error.message : 'The server refused this.'
-    return new FerrobaseError(code, TEXTS[code] ?? message)
-}
+const uploadRefusalOf = (response: Response) =>
+    refusalOf(response, 'The server refused this.', (code, limit) =>
+        code === 'too_large' ? tooLargeText(limit) : TEXTS[code]
+    )
 
 async function signedUrl(db: Db, id: string, signal: AbortSignal): Promise<FileUrl> {
     const response = await db.fetch('/api/files/sign', {
@@ -330,7 +322,7 @@ async function signedUrl(db: Db, id: string, signal: AbortSignal): Promise<FileU
         signal,
         repeatable: true,
     })
-    if (!response.ok) throw await refusalOf(response)
+    if (!response.ok) throw await uploadRefusalOf(response)
     const answer: unknown = await response.json()
     const url = isRecord(answer) && isRecord(answer.urls) ? answer.urls[id] : undefined
     if (typeof url !== 'string') {

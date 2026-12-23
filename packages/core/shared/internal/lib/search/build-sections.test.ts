@@ -1,24 +1,24 @@
-import { buildSections } from '@tinycld/core/lib/search/build-sections'
-import type { SearchPackage, SearchRow } from '@tinycld/core/lib/search/types'
+import {
+    buildSections,
+    type SearchPackage,
+} from '@tinycld/core/shared/internal/lib/search/build-sections'
+import type { SearchRow } from '@tinycld/core/shared/lib/search/types'
 import { describe, expect, it } from 'vitest'
 
 const PACKAGES: SearchPackage[] = [
-    { slug: 'gizmos', label: 'Gizmos', icon: 'mail', order: 5 },
-    { slug: 'cogs', label: 'Cogs', icon: 'hard-drive', order: 12 },
-    {
-        slug: 'gadgets',
-        label: 'Gadgets',
-        icon: 'square-kanban',
-        order: 25,
-    },
+    { name: 'gizmos', label: 'Gizmos', icon: 'mail', order: 5 },
+    { name: 'cogs', label: 'Cogs', icon: 'hard-drive', order: 12 },
+    { name: 'gadgets', label: 'Gadgets', icon: 'square-kanban', order: 25 },
 ]
 
-const row = (slug: string, id: string, title: string): SearchRow => ({ slug, id, title })
+const row = (pkg: string, id: string, title: string): SearchRow => ({
+    package: pkg,
+    id,
+    title,
+    at: null,
+})
 
-// buildSections arranges rows the server already ranked, so every case passes
-// the server's sequence as `orderedRows` and asserts layout — never ordering.
-// Ranking is covered by core/server/search's scorer tests, where rows from
-// several packages can be compared on one scale.
+// The rows are in their order already, so the tests are of the sections only. `merge-rows.test.ts` has the order.
 describe('buildSections', () => {
     it('returns one flat badged section when no chips are set', () => {
         const ordered = [row('cogs', 'd1', 'budget'), row('gizmos', 'm1', 'Q3 approval')]
@@ -31,7 +31,7 @@ describe('buildSections', () => {
         expect(sections).toHaveLength(1)
         expect(sections[0].title).toBeUndefined()
         expect(sections[0].showBadges).toBe(true)
-        // The server's sequence is preserved verbatim — no client re-sort.
+        // In the order that they came in
         expect(sections[0].rows.map(r => r.id)).toEqual(['d1', 'm1'])
     })
 
@@ -44,15 +44,14 @@ describe('buildSections', () => {
         expect(sections[0].rows.map(r => r.id)).toEqual(['m1', 'm2'])
     })
 
-    it('groups by package ordered by nav.order when 2+ chips are set', () => {
+    it('groups by package in the order of the packages when 2+ chips are set', () => {
         const gadgets = row('gadgets', 'c1', 'budget')
         const gizmos = row('gizmos', 'm1', 'budget')
         const sections = buildSections(
             { gadgets: [gadgets], gizmos: [gizmos] },
             PACKAGES,
             ['gadgets', 'gizmos'],
-            // Server order puts gadgets first here; the grouped branch lays
-            // sections out by nav.order regardless, which is the point.
+            // The first row is of gadgets, but the sections have the order of the packages
             [gadgets, gizmos]
         )
         expect(sections.map(s => s.title)).toEqual(['Gizmos', 'Gadgets'])
