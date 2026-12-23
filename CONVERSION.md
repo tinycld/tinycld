@@ -757,22 +757,26 @@ guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/ord
 
 - It refuses a create, an update and a delete with `package_read_only` or `package_no_access`. The rules of the schema decide the reads.
 - It is a `guard`. So it runs for a write of a client, through `ctx.db` and through `db.as(user)`. It does not run for a write with full authority, nor for a row that goes with its parent.
-- Protocol servers, routes, functions and jobs that write for a user with full authority ask for the level first:
+- The address of each collection starts with the name of the package. If not, the server does not start.
+- Protocol servers, routes, functions and jobs that write for a user with full authority call `requirePackageWrite` first. It throws the same refusal as the guard:
 
   ```ts
-  if ((await packageAccessOf(ctx.admin.db, ctx.user, 'widgets')) !== 'full') {
-      throw reject('package_read_only', 'You cannot change the orders.')
-  }
+  import { requirePackageWrite } from '@tinycld/core/server/pkgaccess'
+
+  await requirePackageWrite({ db: ctx.admin.db, reject }, ctx.user, 'widgets')
   ```
 
-- `packageAccessOf` gives `none` for a user who is disabled or deleted, and for a role that is not known. In a job, read the role from `users`: the role in the payload can be old.
-- With `ctx.db`, it finds only the level of the caller. For another user it gives `none`, unless the caller is an owner or an admin.
+- `packageAccessOf(ctx.admin.db, ctx.user, 'widgets')` gives the level itself. It is `none` for a user who is disabled or deleted, and for a role that is not known.
+- Both need only the `id` of the user, and read the role from `users`. So the role that you give to `db.as` does not change the level.
+- With `ctx.db`, they find only the level of the caller. For another user the level is `none`, unless the caller is an owner or an admin.
+- **Large writes.** The guard reads two rows for each record. On a very busy development machine, a client write of 1,000 records took about 1 s. All guards of one write of a client can take 5 s. `tx.as(user)` in a `db.transaction` runs the guards in the transaction, which can take only 1 s: there, 1,000 records took about 0.7 s, and 2,000 failed with `hook_timeout`. So write at most 500 records in one transaction.
 
 | Old | New |
 |---|---|
 | Nothing: the server checked each collection with the prefix of the package | `guardPackageWrites` with each collection |
 | `pkgaccess.LevelFor` | `packageAccessOf` |
-| `pkgaccess.CanWrite`, `pkgaccess.WriteError` | `packageAccessOf`, and refuse when it is not `full` |
+| `pkgaccess.WriteError` | `requirePackageWrite` |
+| `pkgaccess.CanWrite` | `packageAccessOf`, and compare with `full` |
 
 ## Go route to route or RPC
 

@@ -14,7 +14,7 @@ import {
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import type { TestServer } from '@tinycld/core/server/internal/test-server'
 import type { guardPackageWrites, packageAccessOf } from '@tinycld/core/server/pkgaccess'
-import { afterAll, beforeAll, expect, expectTypeOf, test } from 'vitest'
+import { afterAll, beforeAll, expect, expectTypeOf, onTestFinished, test } from 'vitest'
 
 const SCHEMA = `
 import { and, collection, defineSchema, relation, text } from '@ferrobase/client/schema'
@@ -22,28 +22,39 @@ const all = { read: () => and(), create: () => and(), update: () => and(), delet
 export default defineSchema({
     parts: collection({ fields: { title: text() }, rules: all }),
     tools: collection({ fields: { title: text() }, rules: all }),
-    // Its guard cannot read
-    broken: collection({ fields: { title: text() }, rules: all }),
-    // An after hook makes a part as the user of the row
+    // Its guard cannot read the user
+    no_users: collection({ fields: { title: text() }, rules: all }),
+    // Its guard cannot read the level
+    no_levels: collection({ fields: { title: text() }, rules: all }),
+    // An after hook makes a part as the user of the row, with the role member
     orders: collection({ fields: { part: text(), user: relation('users') }, rules: all }),
 })
 `
 
 const SERVER = `
 import { hooks, reject, rpc } from 'ferrobase:server'
-import { guardPackageWrites, packageAccessOf } from './pkgaccess'
+import { guardPackageWrites, packageAccessOf, requirePackageWrite } from './pkgaccess'
 
 guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/parts', 'widgets/tools'])
 
 const fail = () => Promise.reject(new Error('the read failed'))
-const withBrokenReads = {
+const hooksWith = broken => ({
     guard: (address, operation, run) =>
-        hooks.guard(address, operation, ({ user }) => run({ user, db: { get: fail, find: fail } })),
-}
-guardPackageWrites({ hooks: withBrokenReads, reject }, 'widgets', ['widgets/broken'])
+        hooks.guard(address, operation, ({ user, db }) => {
+            const { get, find } = { get: (...query) => db.get(...query), find: (...query) => db.find(...query), ...broken }
+            return run({ user, db: { get, find } })
+        }),
+})
+guardPackageWrites({ hooks: hooksWith({ get: fail }), reject }, 'widgets', ['widgets/no_users'])
+guardPackageWrites({ hooks: hooksWith({ find: fail }), reject }, 'widgets', ['widgets/no_levels'])
 
 rpc.define('widgets.access', ({ user, pkg }, ctx) => packageAccessOf(ctx.admin.db, user, pkg))
 rpc.define('widgets.accessAsCaller', ({ user, pkg }, ctx) => packageAccessOf(ctx.db, user, pkg))
+rpc.define('widgets.makeWithCheck', async ({ id }, ctx) => {
+    await requirePackageWrite({ db: ctx.admin.db, reject }, ctx.user, 'widgets')
+    // Full authority: no guard runs for it, so the line above asks for the level
+    await ctx.admin.db.create('widgets/parts', { id, title: 'Made' })
+})
 rpc.define('widgets.makeAsCaller', async ({ id }, ctx) => {
     await ctx.db.create('widgets/parts', { id, title: 'Made' })
 })
@@ -67,23 +78,28 @@ const readOnly = {
     message: 'Your access to the widgets package is read-only.',
 }
 
-let app: ScratchApp
-let server: TestServer
-let clients: ReturnType<typeof testClients>
-let owner: Client
-
-beforeAll(async () => {
-    app = makeScratchApp({
+function makeWidgets(entry: string): ScratchApp {
+    const widgets = makeScratchApp({
         'schema.ts': SCHEMA,
-        'server/index.ts': SERVER,
+        'server/index.ts': entry,
         // A feature cannot import a file of core before G25 closes. Until then `widgets` gets a copy.
         'server/pkgaccess.ts': readFileSync(
             resolve(import.meta.dirname, 'pkgaccess/index.ts'),
             'utf8'
         ),
     })
-    addPage(app)
-    app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
+    addPage(widgets)
+    widgets.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
+    return widgets
+}
+
+let app: ScratchApp
+let server: TestServer
+let clients: ReturnType<typeof testClients>
+let owner: Client
+
+beforeAll(async () => {
+    app = makeWidgets(SERVER)
     server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
     clients = testClients(server)
     owner = await clients.signIn('owner')
@@ -209,15 +225,22 @@ test('a user with full access writes many records at one time', async () => {
     expect(parts.filter(({ id }) => !ids.has(id))).toEqual([])
 })
 
-test('a read that fails refuses the write', async () => {
-    const row = part()
+const failed = { code: 'server_error' }
+
+test('a failed read of the user refuses the write', async () => {
     // Also of an owner, whom no row can lower
     for (const user of [owner, await clients.signIn('member')]) {
-        await expect(insert(user, 'widgets/broken', row)).rejects.toMatchObject({
-            code: 'server_error',
-        })
+        await expect(insert(user, 'widgets/no_users', part())).rejects.toMatchObject(failed)
     }
-    expect(await rows(owner, 'widgets/broken')).toEqual([])
+    expect(await rows(owner, 'widgets/no_users')).toEqual([])
+})
+
+test('a failed read of the level refuses the write', async () => {
+    const member = await clients.signIn('member')
+    await expect(insert(member, 'widgets/no_levels', part())).rejects.toMatchObject(failed)
+    expect(await rows(owner, 'widgets/no_levels')).toEqual([])
+    // An owner has no level to read, so this shows that the read of the user works here
+    await insert(owner, 'widgets/no_levels', part())
 })
 
 test('the guard runs for a write of server code as a user, and not with full authority', async () => {
@@ -231,66 +254,108 @@ test('the guard runs for a write of server code as a user, and not with full aut
     expect(await partOf(id)).toMatchObject({ title: 'Made' })
 })
 
+// The hook gives each user the role member: the guard does not believe it
 test('the guard runs for a write through db.as', async () => {
-    const [full, none] = [await clients.signIn('member'), await clients.signIn('member')]
+    const full = await clients.signIn('member')
+    const none = await clients.signIn('member')
+    const guest = await clients.signIn('guest')
     await setAccess(none, 'none')
-    const made: Record<string, string> = { [full.id]: newId(), [none.id]: newId() }
-    for (const [user, ordered] of Object.entries(made)) {
-        await insert(owner, 'widgets/orders', { id: newId(), part: ordered, user })
+    const made = new Map([full, none, guest].map(user => [user, newId()]))
+    for (const [user, ordered] of made) {
+        await insert(owner, 'widgets/orders', { id: newId(), part: ordered, user: user.id })
     }
     await server.hooks.settled()
-    expect(await partOf(String(made[full.id]))).toMatchObject({ title: 'Ordered' })
-    expect(await partOf(String(made[none.id]))).toBeUndefined()
+    const ids = (await rows(owner, 'widgets/parts')).map(row => row.id)
+    expect(ids).toContain(made.get(full))
+    expect(ids).not.toContain(made.get(none))
+    expect(ids).not.toContain(made.get(guest))
 })
 
-const accessOf = (user: { id: string; role: string }, pkg = 'widgets') =>
-    owner.connection.call('widgets.access', { user, pkg })
+test('requirePackageWrite refuses with the reason of the level', async () => {
+    const guest = await clients.signIn('guest')
+    const id = newId()
+    const make = () => guest.connection.call('widgets.makeWithCheck', { id })
+    await expect(make()).rejects.toMatchObject(noAccess)
+    const row = await setAccess(guest, 'readonly')
+    await expect(make()).rejects.toMatchObject(readOnly)
+    expect(await partOf(id)).toBeUndefined()
+    await update(owner, 'core/org_pkg_access', row.id, { access: 'full' })
+    await make()
+    expect(await partOf(id)).toMatchObject({ title: 'Made' })
+})
+
+/** The `role` of `user` is what the server code says of the user, and it can be wrong. */
+const accessOf = (user: { id: string; role?: string }, pkg = 'widgets') =>
+    owner.connection.call('widgets.access', { user: { id: user.id, role: user.role }, pkg })
+
+async function changeUser(id: string, change: Row) {
+    const manager = await server.signIn({ role: 'owner' })
+    const answer = await manager.fetch(`/api/auth/admin/users/${id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(change),
+    })
+    expect(answer.status, await answer.text()).toBe(200)
+}
 
 test('packageAccessOf gives the level of each role', async () => {
-    const member = { id: (await clients.signIn('member')).id, role: 'member' }
     const guest = await clients.signIn('guest')
-    expect(await accessOf({ id: owner.id, role: 'owner' })).toBe('full')
-    expect(await accessOf(member)).toBe('full')
-    expect(await accessOf({ id: guest.id, role: 'guest' })).toBe('none')
+    expect(await accessOf({ id: owner.id })).toBe('full')
+    expect(await accessOf({ id: (await clients.signIn('member')).id })).toBe('full')
+    expect(await accessOf({ id: guest.id })).toBe('none')
     await setAccess(guest, 'readonly')
-    expect(await accessOf({ id: guest.id, role: 'guest' })).toBe('readonly')
-    expect(await accessOf({ id: guest.id, role: 'guest' }, 'other')).toBe('none')
+    expect(await accessOf({ id: guest.id })).toBe('readonly')
+    expect(await accessOf({ id: guest.id }, 'other')).toBe('none')
 })
 
-test('packageAccessOf gives none for a role that is empty or not known', async () => {
-    const member = await clients.signIn('member')
-    await setAccess(member, 'full')
-    for (const role of ['', 'visitor']) {
-        expect(await accessOf({ id: member.id, role }), role).toBe('none')
+test('packageAccessOf does not believe a role that is wrong or old', async () => {
+    const guest = await clients.signIn('guest')
+    for (const role of ['owner', 'admin', 'member']) {
+        expect(await accessOf({ id: guest.id, role }), role).toBe('none')
     }
+    const former = await server.signIn({ role: 'admin' })
+    await setAccess(former, 'readonly')
+    expect(await accessOf({ id: former.id, role: 'admin' })).toBe('full')
+    await changeUser(former.id, { role: 'member' })
+    expect(await accessOf({ id: former.id, role: 'admin' })).toBe('readonly')
 })
 
 test('packageAccessOf gives none for a user who is disabled or does not exist', async () => {
-    const manager = await server.signIn({ role: 'owner' })
     const user = await server.signIn({ role: 'member' })
     await setAccess(user, 'full')
-    const answer = await manager.fetch(`/api/auth/admin/users/${user.id}`, {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ disabled: true }),
-    })
-    expect(answer.status, await answer.text()).toBe(200)
-    for (const role of ['member', 'admin', 'owner']) {
-        expect(await accessOf({ id: user.id, role }), role).toBe('none')
-        expect(await accessOf({ id: newId(), role }), role).toBe('none')
+    await changeUser(user.id, { disabled: true })
+    expect(await accessOf({ id: user.id })).toBe('none')
+    expect(await accessOf({ id: newId() })).toBe('none')
+})
+
+// The row that lowers the level of the other user is hidden from a member, and not from a manager
+test('packageAccessOf with the rights of a user', async () => {
+    const [member, other, closed] = [
+        await clients.signIn('member'),
+        await clients.signIn('member'),
+        await clients.signIn('member'),
+    ]
+    await setAccess(closed, 'readonly')
+    const ask = (caller: Client, { id }: Client) =>
+        caller.connection.call('widgets.accessAsCaller', { user: { id }, pkg: 'widgets' })
+    expect(await ask(member, member)).toBe('full')
+    expect(await ask(member, other)).toBe('none')
+    expect(await ask(member, closed)).toBe('none')
+    for (const manager of [owner, await clients.signIn('admin')]) {
+        expect(await ask(manager, other)).toBe('full')
+        expect(await ask(manager, closed)).toBe('readonly')
     }
 })
 
-// The row that lowers the level of the other user is hidden from the caller
-test('packageAccessOf with the rights of another member gives none', async () => {
-    const [caller, other] = [await clients.signIn('member'), await clients.signIn('member')]
-    const ask = (user: Client) =>
-        caller.connection.call('widgets.accessAsCaller', {
-            user: { id: user.id, role: 'member' },
-            pkg: 'widgets',
-        })
-    expect(await ask(caller)).toBe('full')
-    expect(await ask(other)).toBe('none')
+test('a server with a guard for the wrong package does not start', async () => {
+    const wrong = makeWidgets(`
+import { hooks, reject } from 'ferrobase:server'
+import { guardPackageWrites } from './pkgaccess'
+guardPackageWrites({ hooks, reject }, 'widget', ['widgets/parts'])
+`)
+    onTestFinished(() => wrong.remove())
+    const start = startServer({ app: wrong.dir, binary: wrong.binary, env: 'test' })
+    await expect(start).rejects.toThrow('the package "widget" cannot guard "widgets/parts"')
 })
 
 // The server code of the test is a text, so the type check does not see its calls

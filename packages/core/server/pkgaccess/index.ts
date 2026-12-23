@@ -5,8 +5,11 @@ export type AccessLevel = 'full' | 'readonly' | 'none'
  * user (`ctx.db`), it finds only the level of that user, and a manager finds the level of each user.
  */
 export interface PackageAccessDb {
-    /** `disabled` is absent when the reader may not see it. */
-    get(collection: 'users', id: string): Promise<{ readonly disabled?: boolean } | null>
+    /** A field is absent when the reader may not see it. */
+    get(
+        collection: 'users',
+        id: string
+    ): Promise<{ readonly role?: string; readonly disabled?: boolean } | null>
     find(
         collection: 'core/org_pkg_access',
         query: {
@@ -18,48 +21,58 @@ export interface PackageAccessDb {
     ): Promise<readonly { readonly access: AccessLevel }[]>
 }
 
-type Operation = 'create' | 'update' | 'delete'
+/** `reject` of `ferrobase:server`. */
+type Reject = (code: string, message: string) => Error
 
 /** The part of `hooks` of `ferrobase:server` that the guard uses. */
 export interface PackageAccessHooks {
     guard(
         address: string,
-        operation: Operation,
+        operation: 'create' | 'update' | 'delete',
         run: (context: {
-            readonly user: { readonly id: string; readonly role: string }
+            readonly user: { readonly id: string }
             readonly db: PackageAccessDb
         }) => Promise<void>
     ): void
 }
 
-// A role that is not here has no access
-const DEFAULT_LEVELS: ReadonlyMap<string, AccessLevel> = new Map([
-    ['owner', 'full'],
-    ['admin', 'full'],
-    ['member', 'full'],
-    ['guest', 'none'],
-])
-
 /**
  * The level of a user in a package. An owner and an admin always have `full`. A member has `full` and a guest has
  * `none`, and a row of `core/org_pkg_access` changes this. A user who is disabled or gone, or whose role is not known,
- * has `none`. Take the role from the context or from `users`, and not from the payload of a job: it can be old.
+ * has `none`. The role is the one in `users`: server code can hold an old one, or give another one to `db.as`.
  */
 export async function packageAccessOf(
     db: PackageAccessDb,
-    user: { readonly id: string; readonly role: string },
+    user: { readonly id: string },
     pkg: string
 ): Promise<AccessLevel> {
-    const level = DEFAULT_LEVELS.get(user.role)
-    if (level === undefined) return 'none'
-    // A db that may not see the level of this user does not see `disabled` either. So a hidden row is never `full`.
     const account = await db.get('users', user.id)
+    // A db that may not see the level of this user does not see these fields either. So a hidden row is never `full`.
     if (account?.disabled !== false) return 'none'
-    if (user.role === 'owner' || user.role === 'admin') return level
+    const { role } = account
+    if (role === 'owner' || role === 'admin') return 'full'
+    if (role !== 'member' && role !== 'guest') return 'none'
     const [row] = await db.find('core/org_pkg_access', {
         where: { user: { _eq: user.id }, pkg: { _eq: pkg } },
     })
-    return row?.access ?? level
+    return row?.access ?? (role === 'member' ? 'full' : 'none')
+}
+
+/**
+ * Throws the refusal for the user when the level in the package is not `full`. For code that writes for a user with
+ * full authority: `await requirePackageWrite({ db: ctx.admin.db, reject }, ctx.user, 'widgets')`.
+ */
+export async function requirePackageWrite(
+    { db, reject }: { db: PackageAccessDb; reject: Reject },
+    user: { readonly id: string },
+    pkg: string
+): Promise<void> {
+    const level = await packageAccessOf(db, user, pkg)
+    if (level === 'full') return
+    if (level === 'readonly') {
+        throw reject('package_read_only', `Your access to the ${pkg} package is read-only.`)
+    }
+    throw reject('package_no_access', `You do not have access to the ${pkg} package.`)
 }
 
 /**
@@ -69,28 +82,25 @@ export async function packageAccessOf(
  *
  * It runs for a write of a client, through `ctx.db` and through `db.as(user)`. It does not run for a write with full
  * authority (`ctx.admin.db`, `db` of a hook or a job), nor for a row that goes with its parent. Code that writes so for
- * a user calls `packageAccessOf` first.
+ * a user calls `requirePackageWrite` first.
  */
 export function guardPackageWrites(
-    server: { hooks: PackageAccessHooks; reject: (code: string, message: string) => Error },
+    { hooks, reject }: { hooks: PackageAccessHooks; reject: Reject },
     pkg: string,
     addresses: readonly string[]
 ): void {
-    const { hooks, reject } = server
     for (const address of addresses) {
+        // With a wrong name, no row would ever match, and each member would write
+        if (!address.startsWith(`${pkg}/`)) {
+            throw new Error(
+                `the package "${pkg}" cannot guard "${address}": the address must start with "${pkg}/"`
+            )
+        }
         for (const operation of ['create', 'update', 'delete'] as const) {
             // An error of a read also refuses the write
-            hooks.guard(address, operation, async ({ user, db }) => {
-                const level = await packageAccessOf(db, user, pkg)
-                if (level === 'full') return
-                if (level === 'readonly') {
-                    throw reject(
-                        'package_read_only',
-                        `Your access to the ${pkg} package is read-only.`
-                    )
-                }
-                throw reject('package_no_access', `You do not have access to the ${pkg} package.`)
-            })
+            hooks.guard(address, operation, ({ user, db }) =>
+                requirePackageWrite({ db, reject }, user, pkg)
+            )
         }
     }
 }
