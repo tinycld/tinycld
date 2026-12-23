@@ -10,6 +10,20 @@ import {
 import type { Actor } from '@tinycld/core/server/internal/automation/owner'
 import type { ActionTx } from '@tinycld/core/server/internal/automation/parts'
 
+export const isConflict = (error: unknown) =>
+    error instanceof Error && 'code' in error && error.code === 'conflict'
+
+/**
+ * A relation with `onDelete: 'restrict'` stops the delete. Ferrobase gives this the same code as a value of a unique
+ * index that another record has, so only the place of the error tells them apart.
+ */
+export class RecordInUse extends Error {
+    readonly code = 'conflict'
+    constructor(cause: unknown) {
+        super('Another record uses this record, so it cannot be deleted.', { cause })
+    }
+}
+
 /** `tx` has the rules of the owner of the rule. `kv` is the one of core, because its hook reads the marks. */
 function markedTx(tx: UserDb, kv: EngineServer['kv'], mark: Mark, keys: Set<string>): ActionTx {
     const markRecord = async (collection: string, id: string, version: number) => {
@@ -32,7 +46,11 @@ function markedTx(tx: UserDb, kv: EngineServer['kv'], mark: Mark, keys: Set<stri
         },
         async delete(collection, id) {
             const row = await tx.get(collection, id)
-            await tx.delete(collection, id)
+            try {
+                await tx.delete(collection, id)
+            } catch (error) {
+                throw isConflict(error) ? new RecordInUse(error) : error
+            }
             // A delete gives no version, and an older mark has at most the one of the row
             await markRecord(collection, id, (row?._version ?? 0) + 1)
         },

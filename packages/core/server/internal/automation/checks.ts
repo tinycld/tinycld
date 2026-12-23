@@ -196,7 +196,7 @@ function pickerProblems(schema: SchemaShape, param: TypedParamDef): string[] {
 
 /**
  * The problems of the params that a record action writes. A text in a relation field would let a value of the trigger
- * record choose the related record, with no `mayUseRecord`.
+ * record choose the related record, with no `mayUseRecord`. Each reader of the record could read a secret in it.
  */
 function setProblems(schema: SchemaShape, action: RecordOpActionDef): string[] {
     if (action.op.type === 'delete') return []
@@ -208,6 +208,11 @@ function setProblems(schema: SchemaShape, action: RecordOpActionDef): string[] {
         // The checks of the names have these two
         if (shape === undefined || param === undefined) continue
         const target = targetOf(schema, action, param)
+        if ('secret' in param && param.secret === true) {
+            problems.push(
+                `param '${param.key}' is a secret, and the field '${field}' would show it`
+            )
+        }
         if (!isReadable(shape)) {
             problems.push(`no rule can use the ${shape.type} field '${field}'`)
         } else if (shape.type === 'relation') {

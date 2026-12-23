@@ -2,9 +2,12 @@
 // never writes a second record.
 
 import type { Address } from 'ferrobase:server'
-import type { FoundAction } from '@tinycld/core/server/internal/automation/action-params'
+import {
+    type FoundAction,
+    SkippedAction,
+} from '@tinycld/core/server/internal/automation/action-params'
 import { fieldOf } from '@tinycld/core/server/internal/automation/checks'
-import { markedTransaction } from '@tinycld/core/server/internal/automation/marked-tx'
+import { isConflict, markedTransaction } from '@tinycld/core/server/internal/automation/marked-tx'
 import type { FieldShape } from '@tinycld/core/server/internal/automation/parts'
 import type { PlannedStep } from '@tinycld/core/server/internal/automation/run-action'
 import { dateOf, numberOf } from '@tinycld/core/shared/internal/lib/automation/evaluate'
@@ -13,6 +16,7 @@ import type { RecordOpActionDef, SetValue } from '@tinycld/core/shared/lib/autom
 
 const NO_RECORD = 'This action needs a record, and this run has none.'
 const OTHER_RECORD = 'This action is not for the records of this trigger.'
+export const RECORD_EXISTS = 'There is such a record already.'
 
 type Step = Pick<PlannedStep, 'record' | 'trigger' | 'owner'>
 type Params = Readonly<Record<string, string>>
@@ -79,6 +83,15 @@ function targetId({ record, trigger }: Step, collection: string): string {
     return record.id
 }
 
+/** A record that is there already, such as the label of a record, is what the rule wants. So it is no failure. */
+async function createOnce(create: () => Promise<unknown>) {
+    try {
+        await create()
+    } catch (error) {
+        throw isConflict(error) ? new SkippedAction(RECORD_EXISTS) : error
+    }
+}
+
 /** Writes the record with the rules of the owner, and the result of the step. */
 export async function runRecordAction(
     found: FoundAction,
@@ -100,7 +113,7 @@ export async function runRecordAction(
     await markedTransaction({ db, owner, mark, server }, async (marked, tx) => {
         // Another job of this step can be before this one
         if (!(await step.isOpen(tx))) return
-        if (op.type === 'create') await marked.create(collection, given as never)
+        if (op.type === 'create') await createOnce(() => marked.create(collection, given as never))
         else if (op.type === 'update') await marked.update(collection, id, values as never)
         else await marked.delete(collection, id)
         signal.throwIfAborted()

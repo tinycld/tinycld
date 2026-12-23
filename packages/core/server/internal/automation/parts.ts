@@ -50,6 +50,12 @@ export interface ReadContext {
     readonly db: ReadDb
 }
 
+/** `db` has full authority, so give only what this user may see. */
+export interface FilesContext extends ReadContext {
+    /** The owner of a personal rule. Null for a rule of the organization. */
+    readonly ownerId: string | null
+}
+
 export interface FieldsContext extends ReadContext {
     /** Null for a rule of the organization. */
     ownerId: string | null
@@ -159,17 +165,21 @@ export interface AutomationParts {
         string,
         (record: Row, ctx: ReadContext) => string | null | Promise<string | null>
     >
-    /** By collection: the files of a trigger record. It has all the fields of the record, as it is now. */
-    files?: Record<string, (record: Row, ctx: ReadContext) => Promise<TriggerFile[]>>
+    /**
+     * By collection: the files of a trigger record, as it is now. For a personal rule, `record` has no key for a field
+     * that the owner of the rule may not see. For a rule of the organization it has all the fields.
+     */
+    files?: Record<string, (record: Row, ctx: FilesContext) => Promise<TriggerFile[]>>
     /**
      * By collection of the package: the name of a record, in a text of a rule and in `row`. Without it: the first field
      * of `name`, `title`, `label`, `subject`, `display_name`, `email` and `username` that has a text, else the id.
-     * `record` has only the fields that the owner of the rule may see, and `db` has the rules of this user.
+     * `record` has no key for a field that the owner of the rule may not see, and `db` has the rules of this user.
      */
     recordLabels?: Record<string, (record: Row, ctx: ReadContext) => string | Promise<string>>
 }
 
 /** The parts of a trigger whose definition is in core, from the area that has its collection. */
 export interface CoreTriggerParts extends TriggerParts {
-    files?(record: Row, ctx: ReadContext): Promise<TriggerFile[]>
+    /** As `files` of `AutomationParts`. */
+    files?(record: Row, ctx: FilesContext): Promise<TriggerFile[]>
 }

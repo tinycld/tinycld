@@ -15,6 +15,7 @@ export type {
     DynamicField,
     FieldShape,
     FieldsContext,
+    FilesContext,
     ReadContext,
     Role,
     Row,

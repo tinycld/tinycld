@@ -59,6 +59,9 @@ export async function filledParams(
 /** The rule may not use a record that it names. `cause` is the error of the function of a package. */
 export class RecordRefused extends Error {}
 
+/** The action has nothing to do. The run shows the message, and it is no failure. */
+export class SkippedAction extends Error {}
+
 /**
  * Checks each record that a param names. It gives one error for each reason: another one would tell the owner of the
  * rule that a record exists.

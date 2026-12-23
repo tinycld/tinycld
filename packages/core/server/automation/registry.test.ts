@@ -168,6 +168,12 @@ describe('an entry that stops the load', () => {
             ['owner', board, "param 'p' is no relation to users, as the field 'owner' is"],
             ['subject', board, noRelation],
             ['subject', { key: 'p', field: 'board' }, noRelation],
+            // Each reader of the record could then read the secret
+            [
+                'subject',
+                { key: 'p', type: 'text', secret: true },
+                "param 'p' is a secret, and the field 'subject' would show it",
+            ],
             ['tags', text, "no rule can use the json field 'tags'"],
             ['scan', text, "no rule can use the file field 'scan'"],
         ] as [string, ParamDef, string][]) {

@@ -220,6 +220,8 @@ globalThis.provideWidgets = server =>
                     },
                     params: ['title', 'count', 'due', 'done', 'kind'].map(field => ({ key: field, field })),
                 },
+                { id: 'number-part', label: 'Number', kind: 'record-op', collection: 'widgets/parts', op: { type: 'update', target: 'trigger-record', set: { serial: 'taken' } } },
+                { id: 'delete-part', label: 'Delete', kind: 'record-op', collection: 'widgets/parts', op: { type: 'delete', target: 'trigger-record' } },
             ],
         },
         {
@@ -239,6 +241,7 @@ globalThis.provideWidgets = server =>
                         source: { type: 'text' },
                         source_of: { type: 'text' },
                         color: { type: 'text' },
+                        serial: { type: 'text' },
                     },
                 },
                 users: { fields: { name: { type: 'text' } } },
@@ -263,7 +266,7 @@ globalThis.provideWidgets = server =>
                     wantsRule: () => { throw new Error('no config') },
                 },
             },
-            files: { 'widgets/parts': async ({ id, pin }) => [{ field: 'Scan', name: pin + '.pdf', fileId: id }] },
+            files: { 'widgets/parts': async ({ id, pin }, { ownerId }) => [{ field: 'Scan', name: (pin ?? 'hidden') + ' for ' + ownerId, fileId: id }] },
             recordLabels: { 'widgets/parts': ({ title }) => 'part ' + title },
             actions: { stub: { run: makeStub('widgets/parts', (ctx, id) => ({ title: 'by ' + ctx.rule.name, owner: ctx.owner.id })) } },
         }
@@ -337,7 +340,10 @@ export default defineSchema({
             source: text(),
             source_of: text(),
             color: text(),
+            serial: text(),
+            base: relation('parts', { onDelete: 'restrict' }),
         },
+        indexes: [{ fields: ['serial'], unique: true }],
         rules: { read: row => or(eq(row.owner, user.id), eq(row.keeper, user.id)),create: () => and(), update: () => and(), delete: () => and() },
         fieldRules: { pin: { read: () => inList(user.role, ['owner', 'admin']), write: () => and() } },
     }),
@@ -1099,9 +1105,11 @@ describe('a record that a rule names', () => {
         const second = await probe({ op: 'start', request: again })
         const run = (await runsOf(member, id)).find(found => found.id === second)
         expect(run?.results).toEqual([
-            { ref, status: 'error', message: 'There is such a record already.' },
+            { ref, status: 'skipped', message: 'There is such a record already.' },
         ])
         expect(await rows(member, 'core/label_assignments')).toHaveLength(1)
+        // The record has the label, as the rule wants it. So the run does not help to turn the rule off
+        expect((await ruleOf(member, id))?.failed_runs).toBe(0)
     })
 })
 
@@ -1460,6 +1468,8 @@ describe('a feature package', () => {
         ref: 'widgets:make-part',
         params,
     })
+    const resultsOf = async (client: SignedInClient, rule: string) =>
+        (await runsOf(client, rule)).map(({ results }) => results)
     const partsOf = async (client: SignedInClient, source: string) =>
         (await rows(client, 'widgets/parts')).filter(part => part.source === source)
 
@@ -1533,7 +1543,41 @@ describe('a feature package', () => {
         expect(await partsOf(member, source)).toMatchObject([{ title: 'good' }])
     })
 
-    test('an action gets the files of the record, when the owner of the rule can read it', async () => {
+    test('an update that meets a unique index is an error', async () => {
+        const member = await clients.signIn('member')
+        const first = { id: newId(), title: 'first', owner: member.id, serial: 'taken' }
+        await insert(member, 'widgets/parts', first)
+        await settle()
+        const ref = 'widgets:number-part'
+        const id = await makeRule(member, { trigger_ref, actions: [{ uid: 'a', ref, params: {} }] })
+        await addPart(member)
+        const message = 'There is such a record already.'
+        expect(await resultsOf(member, id)).toEqual([[{ ref, status: 'error', message }]])
+        expect((await ruleOf(member, id))?.failed_runs).toBe(1)
+    })
+
+    test('a delete that a relation stops is an error with its own text', async () => {
+        const member = await clients.signIn('member')
+        const trigger_ref = 'widgets:part-changed'
+        const ref = 'widgets:delete-part'
+        const native = stub('delete it', 'b', 'widgets')
+        const actions = [{ uid: 'a', ref, params: {} }, native]
+        const { id: base } = await addPart(member)
+        const user = { id: newId(), title: 'on top', owner: member.id, base }
+        await insert(member, 'widgets/parts', user)
+        const id = await makeRule(member, { trigger_ref, actions })
+        await update(member, 'widgets/parts', base, { title: 'new' })
+        const message = 'Another record uses this record, so it cannot be deleted.'
+        expect(await resultsOf(member, id)).toEqual([
+            [
+                { ref, status: 'error', message },
+                { ref: native.ref, status: 'error', message },
+            ],
+        ])
+        expect((await rows(member, 'widgets/parts')).map(part => part.id)).toContain(base)
+    })
+
+    test('an action gets the files of the record as the owner of the rule sees it', async () => {
         const member = await clients.signIn('member')
         const files = stub('files', 'b', 'widgets')
         const actions = [stub('hold', 'a', 'widgets'), files]
@@ -1554,9 +1598,10 @@ describe('a feature package', () => {
             return id
         }
         const id = await withPart(async () => {})
-        const scans = [{ field: 'Scan', name: '1234.pdf', fileId: id }]
-        expect(await filesOf(personal)).toEqual([scans])
-        expect(await filesOf(org)).toEqual([scans])
+        const scan = (name: string) => [{ field: 'Scan', name, fileId: id }]
+        // A member may not read the pin
+        expect(await filesOf(personal)).toEqual([scan(`hidden for ${member.id}`)])
+        expect(await filesOf(org)).toEqual([scan('1234 for null')])
         await withPart(part => update(member, 'widgets/parts', part, { owner: boss.id }))
         expect(await filesOf(personal)).toEqual([[]])
         await withPart(part => remove(member, 'widgets/parts', part))

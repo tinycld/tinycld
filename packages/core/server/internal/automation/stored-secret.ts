@@ -52,13 +52,27 @@ export async function secretOfAction(
     return secret
 }
 
-/** Takes the secret out of a text, also in the forms that it has in JSON and in a URL. */
+/** The secret as JSON, a URL, a form and a header write it. */
+function formsOf(secret: string): string[] {
+    const written = [secret, secret.trim()].flatMap(value => [
+        value,
+        JSON.stringify(value).slice(1, -1),
+        encodeURIComponent(value.toWellFormed()),
+        new URLSearchParams({ t: value }).toString().slice('t='.length),
+    ])
+    const bytes = Array.from(new TextEncoder().encode(secret), byte => String.fromCharCode(byte))
+    const base64 = btoa(bytes.join(''))
+    const unpadded = base64.replace(/=+$/, '')
+    const base64url = unpadded.replaceAll('+', '-').replaceAll('/', '_')
+    return [...written, base64, unpadded, base64url]
+}
+
+/** Takes the secret out of a text, also in its usual encoded forms. */
 export function withoutText(text: string, secret: string | null): string {
-    if (!secret) return text
-    const forms = [
-        secret,
-        JSON.stringify(secret).slice(1, -1),
-        encodeURIComponent(secret.toWellFormed()),
-    ]
-    return forms.reduce((rest, form) => rest.replaceAll(form, '[secret]'), text)
+    if (secret === null || secret.trim() === '') return text
+    // The longest first: a form can be the start of another one, and the rest of that one would stay
+    const forms = [...new Set(formsOf(secret))].sort((a, b) => b.length - a.length)
+    const patterns = forms.map(form => form.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'))
+    // In one pass, so that a short secret is not found in the text that takes its place
+    return text.replace(new RegExp(patterns.join('|'), 'g'), '[secret]')
 }

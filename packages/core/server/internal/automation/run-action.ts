@@ -6,6 +6,7 @@ import {
     type FoundAction,
     filledParams,
     RecordRefused,
+    SkippedAction,
 } from '@tinycld/core/server/internal/automation/action-params'
 import { ownValue } from '@tinycld/core/server/internal/automation/checks'
 import {
@@ -15,7 +16,7 @@ import {
 } from '@tinycld/core/server/internal/automation/entries'
 import { storedRow } from '@tinycld/core/server/internal/automation/evaluate-rule'
 import { fieldValues } from '@tinycld/core/server/internal/automation/field-values'
-import { markedTransaction } from '@tinycld/core/server/internal/automation/marked-tx'
+import { markedTransaction, RecordInUse } from '@tinycld/core/server/internal/automation/marked-tx'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import type { Actor } from '@tinycld/core/server/internal/automation/owner'
 import type {
@@ -23,7 +24,10 @@ import type {
     Row,
     TriggerFile,
 } from '@tinycld/core/server/internal/automation/parts'
-import { runRecordAction } from '@tinycld/core/server/internal/automation/record-action'
+import {
+    RECORD_EXISTS,
+    runRecordAction,
+} from '@tinycld/core/server/internal/automation/record-action'
 import type { ActionResult, PlannedField } from '@tinycld/core/server/internal/automation/runs'
 import { secretOfAction, withoutText } from '@tinycld/core/server/internal/automation/stored-secret'
 import type { RuleActionItem } from '@tinycld/core/shared/internal/lib/automation/api'
@@ -62,14 +66,13 @@ export interface PlannedStep {
 const ACTION_LIMIT_MS = 8_000
 const MAX_MESSAGE = 500
 
-class SkippedAction extends Error {}
 class ActionTimeLimit extends Error {}
 
 const MESSAGES: Readonly<Record<string, string>> = {
     rule_denied: 'The author of this rule may not do this.',
     not_found: 'The record does not exist, or the author of this rule may not see it.',
     invalid_row: 'The record does not accept these values.',
-    conflict: 'There is such a record already.',
+    conflict: RECORD_EXISTS,
 }
 
 /** What the history shows. The text of an error of the server or of a defect goes only to the log. */
@@ -79,6 +82,7 @@ function messageOf(error: unknown, secret: string | null): string | undefined {
     if (error instanceof RecordRefused) {
         return 'This action cannot use the record that the rule names.'
     }
+    if (error instanceof RecordInUse) return error.message
     const code = 'code' in error ? error.code : undefined
     const known = typeof code === 'string' ? ownValue(MESSAGES, code) : undefined
     if (known !== undefined) return known
@@ -99,13 +103,12 @@ async function filesOf({ trigger, record, rule, owner }: PlannedStep): Promise<T
         ownValue(entry.parts.files, trigger.collection)
     if (give === undefined) return []
     const { db } = entry.parts.server
-    // The function gets the full row, so nothing else asks if this user may see it
-    if (rule.scope === 'personal') {
-        const seen = await db.as(owner).get(trigger.collection as Address, record.id)
-        if (seen === null) return []
-    }
-    const row = await storedRow(entry, trigger.collection, record.id)
-    return row === null ? [] : give(row, { db })
+    const isPersonal = rule.scope === 'personal'
+    // Else a member could send a file, or a name from a field, that the read rules hide from this member
+    const row = isPersonal
+        ? await db.as(owner).get(trigger.collection as Address, record.id)
+        : await storedRow(entry, trigger.collection, record.id)
+    return row === null ? [] : give(row, { db, ownerId: isPersonal ? owner.id : null })
 }
 
 interface Prepared {
