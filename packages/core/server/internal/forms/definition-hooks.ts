@@ -59,10 +59,13 @@ function checkRow(
     return found
 }
 
-/** The definition to store. A refusal names the first problem; the builder shows all of them before it saves. */
-function checkedDefinition(value: unknown, host: FormHostDef): FormDefinition {
+/**
+ * The definition to store. `json` is the JSON text of `value`. A refusal names the first problem; the builder shows all
+ * of them before it saves.
+ */
+function checkedDefinition(value: unknown, json: string, host: FormHostDef): FormDefinition {
     // Before any parse, which takes long for a large value. `Blob` counts the bytes of UTF-8
-    if (new Blob([JSON.stringify(value)]).size > DEFINITION_MAX_BYTES) {
+    if (new Blob([json]).size > DEFINITION_MAX_BYTES) {
         throw reject('definition_too_large', 'The definition is too large.', {
             field: 'definition',
         })
@@ -102,7 +105,11 @@ async function clearOtherDefaults(db: Tx, { id, host }: Form) {
 
 hooks.before('core/forms', 'create', async ({ record, db }) => {
     const host = checkRow(record, 'create')
-    record.definition = checkedDefinition(record.definition, host)
+    record.definition = checkedDefinition(
+        record.definition,
+        JSON.stringify(record.definition),
+        host
+    )
     if (record.is_default) {
         await clearOtherDefaults(db, record)
     } else {
@@ -116,20 +123,21 @@ hooks.before('core/forms', 'create', async ({ record, db }) => {
  * True when the write only takes the default flag from a form, as the write of a new default does. The form itself does
  * not change, so a definition that is not valid now does not stop the new default.
  */
-function isOnlyDefaultCleared(record: Form, old: Form) {
+function isOnlyDefaultCleared(record: Form, old: Form, isSameDefinition: boolean) {
     const fields = ['host', 'name', 'slug', 'archived', 'position'] as const
     return (
         old.is_default &&
         !record.is_default &&
-        fields.every(field => record[field] === old[field]) &&
-        isSameJson(record.definition, old.definition)
+        isSameDefinition &&
+        fields.every(field => record[field] === old[field])
     )
 }
 
-const isSameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-
 hooks.before('core/forms', 'update', async ({ record, old, db }) => {
-    if (isOnlyDefaultCleared(record, old)) return
+    // The JSON text of a large definition takes time, so each one is made once
+    const sent = JSON.stringify(record.definition)
+    const isSameDefinition = sent === JSON.stringify(old.definition)
+    if (isOnlyDefaultCleared(record, old, isSameDefinition)) return
     if (record.host !== old.host) {
         throw reject('host_immutable', 'A form cannot move to another record type.', {
             field: 'host',
@@ -144,10 +152,13 @@ hooks.before('core/forms', 'update', async ({ record, old, db }) => {
     }
     // A stored definition follows the built-ins that its host has now, and this save stores the result. A definition
     // that the write sends is checked as it is
-    const definition = isSameJson(record.definition, old.definition)
+    const definition = isSameDefinition
         ? reconcileDefinition(old.definition, host)
         : record.definition
-    record.definition = checkedDefinition(definition, host)
+    // `reconcileDefinition` gives the old object itself when it changes nothing, and `sent` is its text
+    const isChanged = isSameDefinition && definition !== old.definition
+    const json = isChanged ? JSON.stringify(definition) : sent
+    record.definition = checkedDefinition(definition, json, host)
     if (record.is_default && !old.is_default) await clearOtherDefaults(db, record)
 })
 
