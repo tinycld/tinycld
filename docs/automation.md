@@ -1,5 +1,7 @@
 # Automation: writing triggers and actions for your package
 
+**This describes the old server.** On Ferrobase, a package gives its triggers and actions with `provideAutomation`: see "Registry registration" in `CONVERSION.md`.
+
 How a package plugs into the workflow-rules system: declare **triggers**
 (events users can build rules on) and **actions** (things rules can do) as
 pure data, and core does the rest — the engine listens, evaluates each

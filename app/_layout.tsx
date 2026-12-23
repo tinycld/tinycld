@@ -11,6 +11,7 @@ import { ThemeSync } from '@tinycld/core/client/internal/components/ThemeSync'
 import { ToastRenderer } from '@tinycld/core/client/internal/components/Toast'
 import { AuthGate } from '@tinycld/core/client/internal/components/workspace/AuthGate'
 import { WorkspaceLayout } from '@tinycld/core/client/internal/components/workspace/WorkspaceLayout'
+import { FilePickerSheetHost } from '@tinycld/core/client/internal/file-viewer/FilePickerSheetHost'
 import { acceptLinkToken } from '@tinycld/core/client/internal/lib/accept-link-token'
 import { startErrorReports } from '@tinycld/core/client/internal/lib/error-reports'
 import { acceptServerHandoff } from '@tinycld/core/client/internal/lib/server-handoff'
@@ -56,6 +57,7 @@ function App() {
             <LateLink />
             <RootErrorBoundary view={OverlayErrorNotice}>
                 <ToastRenderer />
+                <FilePickerSheetHost />
                 <ConnectionIndicator />
                 <ShortcutHelp />
                 <CoreShortcuts />

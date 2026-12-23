@@ -46,6 +46,7 @@
             "!ferrobase-slots.ts",
             "!packages/*/server/ferrobase-*",
             "!packages/*/server/tsconfig.json",
+            "!packages/core/server/internal/automation/core-shape.ts",
             "!node_modules",
             "!node_modules/**/*",
             "!**/routes.d.ts",
