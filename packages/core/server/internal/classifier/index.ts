@@ -1,8 +1,8 @@
+import { hooks, reject, type Tx } from 'ferrobase:server'
 import {
     CLASSIFIER_ASSIGN_WHEN_MAX,
     CLASSIFIER_NAME_MAX,
 } from '@tinycld/core/shared/internal/lib/classifier-limits'
-import { hooks, reject, type Tx } from 'ferrobase:server'
 
 interface Option {
     id: string
