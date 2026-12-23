@@ -1,8 +1,10 @@
+@tinycld/core/client/components/AvatarCropper
 @tinycld/core/client/components/LabelBadge
 @tinycld/core/client/components/LabelManagerDialog
 @tinycld/core/client/components/groups/GroupGrantRow
 @tinycld/core/client/components/groups/GroupPicker
 @tinycld/core/client/components/groups/GroupShareSection
+@tinycld/core/client/lib/avatar-upload
 @tinycld/core/client/lib/groups/types
 @tinycld/core/client/lib/groups/use-group-grants
 @tinycld/core/client/lib/groups/use-group-summary

@@ -81,14 +81,18 @@ export interface CropRect {
 
 export const DEFAULT_CROP: CropRect = { x: 0.5, y: 0.5, zoom: 1 }
 
-const MAX_ZOOM = 8
+export const MAX_ZOOM = 8
 
+// The two functions below and `cropToTransform` are worklets: on a device, the crop dialog calls them for each frame of a
+// gesture, away from the JS thread.
 function clampNumber(value: number, min: number, max: number): number {
+    'worklet'
     if (!Number.isFinite(value)) return min
     return Math.min(max, Math.max(min, value))
 }
 
 export function clampCrop(rect: CropRect): CropRect {
+    'worklet'
     return {
         x: clampNumber(rect.x, 0, 1),
         y: clampNumber(rect.y, 0, 1),
@@ -124,6 +128,7 @@ export function cropToTransform(
     rect: CropRect,
     size: number
 ): { width: number; height: number; translateX: number; translateY: number } {
+    'worklet'
     const { x, y, zoom } = clampCrop(rect)
     const scaled = size * zoom
     const overflow = scaled - size

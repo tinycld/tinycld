@@ -155,6 +155,10 @@ The setup line and each mail link go to a page of the server that offers "Open i
 
 Without a value, the page of that link offers only the app. A user with only a browser then cannot set up the server, accept the invite or set a new password from the link.
 
+## Write runtimes of the server
+
+Never start the server with `--write-runtimes 1`: core has `after` hooks, and Ferrobase then does not start. The default is at least 2, also on one CPU core.
+
 ## Open before the switch: security checks
 
 `security.yml` checked the old stack and is not on `v1`. The CI of `v1` has one of its checks, `pnpm audit`. These are open:

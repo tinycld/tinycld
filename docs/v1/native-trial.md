@@ -492,6 +492,48 @@ What is not tested yet:
 - **A file over about 200 MB, on each platform.** Production will permit uploads of many GB (`files.maxUploadMb` goes up to 102,400). On web the app has no size limit of its own: the browser sends the file from the disk, at most 4 at a time. The file storage lane must test a file of more than 4 GB on web: the progress, a cancel, a loss of the network near the end, and a renewal of the token during the upload. After G20 it must do the same on native.
 - **The progress on web has no automatic test in a browser.** The unit tests make the progress events by hand, because `happy-dom` has none. One run by hand in Chromium gave 26 steps in order for 50 MB. The lane 1b adds an e2e test, with its file field.
 
+## The avatar
+
+- **Date:** 2026-12-23. **Commit:** `cd69512c` with the corrections below. **Ferrobase commit:** `b2088dee`.
+- **iOS:** simulator iPhone 17, iOS 26.5, and simulator iPhone SE (3rd generation) for the small screen. **Android:** not run.
+- The debug binary with `ferrobase dev`. A UI test of Xcode made the taps, the drags, the pinch and the turns. The taps of `idb` do not work with Xcode 27.2 (`SimulatorKit is required for HID interactions`).
+- The pictures were made for the run: a grid with numbers, so that a turned or moved picture is easy to see.
+
+| Step | iOS |
+|---|---|
+| Initials, colors, emoji, Remove | works, after a correction (the first tap on an emoji) |
+| The sheet with the library and the camera. Cancel of each | works |
+| An upright photo with EXIF orientation 6, a HEIC, a photo of 48 megapixels | works: upright, stored, and the app stays alive |
+| A panorama of 12000x3000 | opens upright. It was not saved |
+| Pinch, drag, + and − | works: no empty edge, a stop at 1 and at 8 |
+| A drag down in the frame, slow and fast, at zoom 1 and 2.8 | works: the sheet does not close |
+| Save, and Reposition | works: the same part in the circle, in the More drawer and in the frame |
+| Save, leave at once, and come back | works: the new photo shows |
+| Save while the server is stopped | works: a message, and the old photo stays |
+| A transparent PNG | the color of the avatar shows behind it |
+| A transparent WebP | a white ground |
+| A turn of the phone with the dialog open | works, after a correction |
+| iPhone SE, upright and on its side | works: the full dialog shows, and the crop stays |
+| Labels and groups: open, add one, delete it | works |
+
+Broken, and corrected:
+
+- **The link set in the repo was old:** it had no photo picker, so the native build stopped. It has the group `photos` now. The fingerprint of an iOS release binary changes with it.
+- **The copy of the picker stayed in the cache, with the full size of the photo.** The app now deletes it when the picture is ready. After a save, a cancel, a failed save and a leave of the screen, no picture stays.
+- **An open dialog stayed above the next page.** On native, the page below stays mounted. A Dialog and a Sheet now close when the path changes, as a Drawer does.
+- **A turn of the iPhone 17 lost the crop,** because the sheet changes to a centered dialog. Web had the same defect.
+- **After a search, the first tap on an emoji only closed the keyboard.**
+- **The swipe that closes a drawer ran on the JS thread,** with a warning of the gesture library. Its callbacks are worklets now.
+
+Not run, or not known:
+
+- **The photo of a camera.** The simulator has no camera: the question for access and the camera screen show, but no photo comes.
+- **VoiceOver.** The accessibility tree has "Picture in its frame" with its four actions. A person must listen to the spoken texts, do the actions, and find if VoiceOver reaches the page behind the sheet.
+- **The feel of the pinch and the drag.** A script made them. A person must try them on a real phone, also for a delay.
+- Airplane mode: a stopped server took its place.
+- A photo that is ready only after the user went to another page: a unit test proves that it is released. No device run did it.
+- In development, `useLiveQuery` gave a warning one time on the groups screen: 22.9 ms to make the key of the query in one render. The computer had a high load. It was not examined.
+
 ## The file pickers
 
 The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with iOS 26.5. The debug binary used the bundle of `ferrobase dev`. A temporary page called `pickFiles` of `usePickFiles()` and showed each result. A script pressed. **Android was not run.**

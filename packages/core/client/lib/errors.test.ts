@@ -4,6 +4,7 @@ import {
     onErrorNotice,
     showErrorNotice,
 } from '@tinycld/core/client/internal/lib/error-notice'
+import { markFormGone, markFormLive } from '@tinycld/core/client/internal/lib/gone-forms'
 import {
     captureException,
     errorToString,
@@ -73,6 +74,58 @@ test('with rootMessage, the root gets only what no field shows', () => {
     expect(setError.mock.calls).toEqual([
         ['root', { type: 'server', message: 'Only 3 notes a day' }],
     ])
+    expect(notices).toEqual([])
+})
+
+/** A form whose screen went away before the answer. */
+function goneForm(options: Partial<FormErrorHandler> = {}) {
+    const form = setup({ ...options, operation: 'save a note' })
+    markFormGone(form.setError)
+    return form
+}
+
+test('a form that is gone gives each refusal as a message', () => {
+    const title = 'Something went wrong in the form you left'
+    const cases: [unknown, string][] = [
+        [
+            rejected('title_required', 'A note needs a title', 'title'),
+            'Title: A note needs a title',
+        ],
+        [rejected('limit', 'Only 3 notes a day'), 'Only 3 notes a day'],
+        [
+            errorsOfFields({ title: 'Too long', due_date: 'Too early', owner: 'Nobody' }),
+            'Title: Too long\nDue date: Too early\nNobody',
+        ],
+        [rejected('wrong_code', 'Not right', 'recoveryCode'), 'Recovery code: Not right'],
+        // A sign-in form changes nothing, so the text does not say that a change was not saved
+        [new FerrobaseError('offline', 'No connection'), 'The server could not be reached.'],
+    ]
+    const getValues = () => ({ title: '', due_date: '', recoveryCode: '' })
+    for (const rootMessage of [true, false]) {
+        const { setError, notices, handle } = goneForm({ rootMessage, getValues })
+        for (const [error] of cases) handle(error)
+        expect(notices).toEqual(
+            cases.map(([, body]) => ({ title, body, operation: 'save a note' }))
+        )
+        expect(setError).not.toHaveBeenCalled()
+    }
+})
+
+test('a cancel and the end of a session give no message for a form that is gone', () => {
+    const logged = vi.spyOn(console, 'info').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    const { setError, notices, handle } = goneForm({ rootMessage: true })
+    handle(AbortSignal.abort().reason)
+    handle(new FerrobaseError('other_user', ''))
+    expect(notices).toEqual([])
+    expect(setError).not.toHaveBeenCalled()
+})
+
+test('a form that comes back gets its errors again', () => {
+    const { setError, notices, handle } = goneForm()
+    markFormLive(setError)
+    handle(rejected('title_required', 'A note needs a title', 'title'))
+    expect(setError).toHaveBeenCalledTimes(1)
     expect(notices).toEqual([])
 })
 

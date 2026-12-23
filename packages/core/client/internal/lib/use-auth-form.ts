@@ -1,7 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
-import { type DefaultValues, type FieldValues, useForm, useFormState } from 'react-hook-form'
+import { useForm } from '@tinycld/core/client/ui/form/use-form'
+import { type DefaultValues, type FieldValues, useFormState } from 'react-hook-form'
 import type { z } from 'zod'
 
 interface AuthFormOptions<TValues extends FieldValues> {

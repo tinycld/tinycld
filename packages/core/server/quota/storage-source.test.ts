@@ -14,7 +14,7 @@ import {
     update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import { type TestServer, untilPasses } from '@tinycld/core/server/internal/test-server'
 import { STORAGE_LIMIT } from '@tinycld/core/shared/internal/lib/quota/storage-limit'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -295,15 +295,15 @@ async function recount() {
 const burn = (steps: number) => `SELECT count(*) FROM (
     WITH RECURSIVE number(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < ${steps}) SELECT n FROM number
 )`
+/** Statements for a trigger, about three times as long as the limit on a fast machine. Not longer: a busy one needs much more. */
+const PAST_HOOK_LIMIT = burn(4_000_000) // 100 ms
+const PAST_TRANSACTION_LIMIT = burn(40_000_000) // 1 s
 
-/** A statement for a trigger: it takes more than the 1 s of a transaction. */
-const BURN = burn(40_000_000)
-
-/**
- * It takes more than the 100 ms of a hook, and not much more: the client sends the write again, and each time the
- * statement holds the only writer. On a busy machine, `BURN` then takes all the time of a test.
- */
-const BURN_OF_HOOK = burn(8_000_000)
+/** The bytes of each counter, read with no wait. */
+const countedBytes = () =>
+    withDatabase(database => database.prepare('SELECT bytes FROM core_storage_usage').all()).map(
+        row => row.bytes
+    )
 
 /** The counters that a recount corrected and stored. */
 const correctedCounters = () =>
@@ -598,19 +598,20 @@ describe('the recount', () => {
 
     test('a write that did not end in time leaves no file and no bytes, and counts one time when it is sent again', async () => {
         await addFile(a, 1)
-        const slow = fileOf(a, 7777)
-        await withTrigger('NEW.bytes - OLD.bytes = 7777', BURN_OF_HOOK, async () => {
-            // The client does not send the first write again after the second one is stored
-            const writes = await Promise.allSettled([insert(a, FILES, slow), addFile(a, 2)])
-            expect(writes).toMatchObject([
-                { status: 'rejected', reason: { code: 'hook_timeout' } },
-                { status: 'fulfilled' },
-            ])
+        let write: Promise<string> | undefined
+        await withTrigger('NEW.bytes - OLD.bytes = 7777', PAST_HOOK_LIMIT, async () => {
+            write = settled(addFile(a, 7777))
+            await untilPasses(() =>
+                expect(testLog().join()).toContain('a hook did not end in time; its batch fails')
+            )
+            // The client sends the write again 1 s after the refusal. It cannot do so between here and the end of the
+            // trigger, because no step there waits.
+            expect(stored()).toEqual({ '': 1, [a.id]: 1 })
+            expect(countedBytes()).toEqual([1, 1])
         })
-        expect(await counters()).toEqual({ '': 3, [a.id]: 3 })
+        expect(await write).toBe('fulfilled')
+        expect(await counters()).toEqual({ '': 7778, [a.id]: 7778 })
         expect(stored()).toEqual(await counters())
-        await insert(a, FILES, slow)
-        expect(await counters()).toEqual({ '': 7780, [a.id]: 7780 })
     })
 
     // The parts are transactions of their own, and the total is the last one
@@ -618,7 +619,11 @@ describe('the recount', () => {
         ['is refused', "SELECT RAISE(ABORT, 'no total')", /no total/],
         // The server does not stop the statement at the 1 s of the transaction, so on a slow machine the 10 s of the
         // run can come first
-        ['does not end in time', BURN, /in time|the transaction has ended|timeout: call/],
+        [
+            'does not end in time',
+            PAST_TRANSACTION_LIMIT,
+            /in time|the transaction has ended|timeout: call/,
+        ],
     ])('keeps the corrected owners when the total %s, and does the total again', async (_case, body, error) => {
         await addFile(a, 8)
         setCounters(1)
@@ -665,10 +670,6 @@ describe('the recount', () => {
     test('runs each day at 04:10 UTC', async () => {
         await addFile(a, 8)
         setCounters(1)
-        const bytes = () =>
-            withDatabase(database =>
-                database.prepare('SELECT bytes FROM core_storage_usage').all()
-            ).map(row => row.bytes)
         const now = await server.clock.advance(0)
         const today = Math.floor(now / DAY) * DAY + 250 * MINUTE
         const next = today - now > 2 * MINUTE ? today : today + DAY
@@ -678,10 +679,10 @@ describe('the recount', () => {
         // A run that the clock went over on the way to the next day is another run
         setCounters(1)
         await server.jobs.idle()
-        expect(bytes()).toEqual([1, 1])
+        expect(countedBytes()).toEqual([1, 1])
         await server.clock.advance(MINUTE)
         await recountsEndWell()
-        expect(bytes()).toEqual([8, 8])
+        expect(countedBytes()).toEqual([8, 8])
     })
 })
 
