@@ -1,6 +1,6 @@
 import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
 import type { EditorResult } from '@tinycld/core/client/lib/editor/types'
-import type { SurfaceId } from '@tinycld/core/client/lib/editor/warm/warm-editor-store'
+import type { SurfaceId } from './warm-editor-store'
 
 /** `displaced`: another surface takes the editor. `unmounted`: the surface goes away, or shows another record. */
 export type LeaveReason = 'displaced' | 'unmounted'

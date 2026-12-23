@@ -35,7 +35,10 @@ function StoredPicture({ src, ...props }: PictureProps) {
     return <Picture {...props} src={url} onError={renew} />
 }
 
-const AltText = ({ alt }: { alt: string }) => <span style={{ lineHeight: 'normal' }}>{alt}</span>
+/** Also with no text of its own, so that the reader knows that a picture is there. */
+const AltText = ({ alt }: { alt: string }) => (
+    <span style={{ lineHeight: 'normal' }}>{alt.trim() || 'Picture'}</span>
+)
 
 function Picture({ alt, ...props }: PictureProps) {
     return (

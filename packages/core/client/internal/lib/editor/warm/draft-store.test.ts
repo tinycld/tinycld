@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createDraftStore, dropSurfaceDraft, subscribeToDrafts } from './draft-store'
-import { keepUnsavedText, unsavedTextOf } from './unsaved-text-store'
+import { holdText, markUnsaved, textsToShow } from './kept-texts'
 
 // `user-change.test.ts` has the change of the user
 describe('draft store', () => {
@@ -48,10 +48,12 @@ describe('draft store', () => {
         const drafts = createDraftStore()
         drafts.stash('reply:1', 'one')
         drafts.stash('reply:2', 'two')
-        keepUnsavedText(null, 'reply:1', '<p>one</p>')
+        const html = Promise.resolve('<p>one</p>')
+        markUnsaved(holdText({ owner: null, surfaceId: 'reply:1', html, isSent: false }))
+        expect(textsToShow('reply:1')).toHaveLength(1)
         dropSurfaceDraft('reply:1')
         expect(drafts.take('reply:1')).toBeNull()
-        expect(unsavedTextOf('reply:1')).toBeNull()
+        expect(textsToShow('reply:1')).toHaveLength(0)
         expect(drafts.take('reply:2')).toBe('two')
     })
 })

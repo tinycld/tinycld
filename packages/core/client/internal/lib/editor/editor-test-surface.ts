@@ -1,4 +1,4 @@
-import { waitFor } from '@testing-library/react'
+import { act, waitFor } from '@testing-library/react'
 import type { LazyEditorHandle } from '@tinycld/core/client/components/editor/LazyEditor'
 import {
     type LazyEditorProps,
@@ -6,9 +6,11 @@ import {
     useLazyEditor,
 } from '@tinycld/core/client/components/editor/LazyEditor'
 import type { Editor } from '@tiptap/core'
-import { createElement } from 'react'
+import { createElement, type ReactNode } from 'react'
 import { Text, View } from 'react-native'
 import { expect } from 'vitest'
+import { useDraft } from './warm/draft-store'
+import { EditorSingletonProvider, useDraftStore } from './warm/editor-singleton'
 
 /** What a test reads and drives of one surface. */
 export interface Probe {
@@ -38,6 +40,38 @@ export function TestSurface({ probe, ...props }: SurfaceProps) {
     probe.handle = handle
     return createElement(View, { testID: props.surfaceId }, body)
 }
+
+/** For `beforeAll`: the first load of the editor library can take longer than the wait of a test. */
+export const loadEditor = () => import('./warm/BootedEditor')
+
+export const page = (...surfaces: ReactNode[]) =>
+    createElement(EditorSingletonProvider, null, ...surfaces)
+
+export const surface = (props: SurfaceProps) =>
+    createElement(TestSurface, { key: props.surfaceId, ...props })
+
+/** A reply box: it keeps its text as a draft, and it never sends by itself. */
+export function ReplyBox(props: SurfaceProps) {
+    const drafts = useDraftStore()
+    const draft = useDraft(props.surfaceId) ?? ''
+    return createElement(TestSurface, {
+        startOpen: true,
+        stayOpenOnCommit: true,
+        value: draft,
+        onRelease: (text: string) => drafts?.stash(props.surfaceId, text),
+        ...props,
+        onCommit: (text: string) => {
+            drafts?.clear(props.surfaceId)
+            return props.onCommit?.(text)
+        },
+    })
+}
+
+/** Puts a text after the last character, as if the user typed it. */
+export const typeAtEnd = (editor: Editor, text: string) =>
+    act(() => {
+        editor.commands.insertContentAt(editor.state.doc.content.size - 1, text)
+    })
 
 /** The Tiptap editor on the page. Tiptap puts it on the element. */
 export function liveEditor(root: ParentNode = document): Editor | null {

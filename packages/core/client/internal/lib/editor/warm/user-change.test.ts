@@ -6,6 +6,7 @@ import {
     lookupLabel,
     setMentionLabels,
 } from '@tinycld/core/client/internal/lib/editor/rich/mention-node'
+import { onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { currentDb } from '@tinycld/core/client/lib/data'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession } from '@tinycld/core/client/lib/session'
@@ -15,7 +16,7 @@ import { h } from '../../../../../../../tests/element'
 import { editorOf, liveEditor, newProbe, TestSurface } from '../editor-test-surface'
 import { createDraftStore } from './draft-store'
 import { EditorSingletonProvider } from './editor-singleton'
-import { keepUnsavedText, unsavedTextOf } from './unsaved-text-store'
+import { holdText, markUnsaved, textsToShow } from './kept-texts'
 
 const OWNER = 'user@tinycld.org'
 const MEMBER = 'collaborator@tinycld.org'
@@ -49,17 +50,93 @@ test('the draft of one user is gone for the next user', async () => {
     const drafts = createDraftStore()
     const owner = currentDb()?.key ?? null
     expect(owner).not.toBeNull()
-    drafts.stash('note:1', 'half a sentence')
-    keepUnsavedText(owner, 'note:1', '<p>half</p>')
+    const keep = () => {
+        const html = Promise.resolve('<p>half</p>')
+        drafts.stash('note:1', 'half a sentence')
+        markUnsaved(holdText({ owner, surfaceId: 'note:1', html, isSent: false }))
+    }
+    keep()
+    expect(textsToShow('note:1')).toHaveLength(1)
     await changeUser()
     expect(createDraftStore().take('note:1')).toBeNull()
-    expect(unsavedTextOf('note:1')).toBeNull()
+    expect(textsToShow('note:1')).toHaveLength(0)
 
     // A screen of the first user goes away after the change, and its read of the editor comes later still
-    drafts.stash('note:1', 'half a sentence')
-    keepUnsavedText(owner, 'note:1', '<p>half</p>')
+    keep()
     expect(createDraftStore().take('note:1')).toBeNull()
-    expect(unsavedTextOf('note:1')).toBeNull()
+    expect(textsToShow('note:1')).toHaveLength(0)
+})
+
+test.each([
+    { commitOnDisplace: true },
+    { onRelease: true },
+])('an edit that a change of the user ends calls nothing: %j', async ({
+    commitOnDisplace = false,
+    onRelease = false,
+}) => {
+    const probe = newProbe()
+    const calls = vi.fn()
+    const stopNotices = onErrorNotice(calls)
+    render(
+        h(
+            EditorSingletonProvider,
+            null,
+            h(TestSurface, {
+                surfaceId: 'note:1',
+                probe,
+                value: 'one',
+                commitOnDisplace,
+                onCommit: calls,
+                onCancel: calls,
+                onRelease: onRelease ? calls : undefined,
+            })
+        )
+    )
+    act(() => probe.handle?.edit())
+    const editor = await editorOf('note:1', 'one')
+    act(() => {
+        editor.commands.insertContentAt(4, ' secret')
+    })
+    await act(async () => {
+        await changeUser()
+    })
+    await waitFor(() => expect(editor.isDestroyed).toBe(true))
+    await act(async () => {})
+    stopNotices()
+    expect(calls).not.toHaveBeenCalled()
+    expect(textsToShow('note:1')).toHaveLength(0)
+})
+
+test('a save that fails after the change of the user gives no message and keeps no text', async () => {
+    const probe = newProbe()
+    const { promise, reject } = Promise.withResolvers<void>()
+    const notice = vi.fn()
+    const stopNotices = onErrorNotice(notice)
+    render(
+        h(
+            EditorSingletonProvider,
+            null,
+            h(TestSurface, {
+                surfaceId: 'note:1',
+                probe,
+                value: 'one',
+                onCommit: () => promise,
+            })
+        )
+    )
+    act(() => probe.handle?.edit())
+    const editor = await editorOf('note:1', 'one')
+    act(() => {
+        editor.commands.insertContentAt(4, ' secret')
+    })
+    await act(async () => probe.handle?.submit())
+    await act(async () => {
+        await changeUser()
+    })
+    await act(async () => reject(new Error('no')))
+    stopNotices()
+    expect(notice).not.toHaveBeenCalled()
+    expect(textsToShow('note:1')).toHaveLength(0)
 })
 
 test('the editor keeps nothing of the user before', async () => {

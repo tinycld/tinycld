@@ -44,13 +44,13 @@ test('a new generation has its own text and no undo history', () => {
     expect(editor().getText()).toBe('beta')
 })
 
-test('the events of the old editor go to the old surface', () => {
+test.each(['onFocus', 'onBlur'] as const)('%s of the old editor goes to the old surface', event => {
     const first = vi.fn()
     const second = vi.fn()
-    const { rerender } = render(h(Host, { generation: 0, onBlur: first }))
+    const { rerender } = render(h(Host, { generation: 0, [event]: first }))
     const old = editor()
-    rerender(h(Host, { generation: 1, onBlur: second }))
-    old.options.onBlur({ editor: old } as never)
+    rerender(h(Host, { generation: 1, [event]: second }))
+    old.options[event]({ editor: old } as never)
     expect(first).toHaveBeenCalledOnce()
     expect(second).not.toHaveBeenCalled()
 })

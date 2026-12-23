@@ -1,12 +1,22 @@
 import { isNoOpEdit } from '@tinycld/core/client/internal/lib/editor/commit-policy'
 import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
 import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import { isHandled } from '@tinycld/core/client/internal/lib/handled-errors'
 import { currentDb } from '@tinycld/core/client/lib/data'
 import type { EditorHandle } from '@tinycld/core/client/lib/editor/types'
-import type { SurfaceId } from '@tinycld/core/client/lib/editor/warm/warm-editor-store'
 import { log } from '@tinycld/core/client/lib/logger'
+import {
+    dropOlder,
+    holdText,
+    type KeptText,
+    markUnsaved,
+    refusedTextsOf,
+    releaseText,
+    takeTexts,
+    textsToShow,
+} from './kept-texts'
 import type { LeaveReason, WarmEditorLease } from './types'
-import { dropUnsavedText, keepUnsavedText, unsavedTextOf } from './unsaved-text-store'
+import type { SurfaceId } from './warm-editor-store'
 
 type Point = { x: number; y: number }
 
@@ -20,36 +30,69 @@ export interface SessionRules {
     startOpen: boolean
     openAt?: Point
     stayOpenOnCommit: boolean
-    onCommit: (content: string) => void
+    onCommit: ((content: string) => void) | ((content: string) => Promise<unknown>)
     onCancel?: () => void
     onRelease?: (content: string) => void
 }
 
 /** One edit, from the press to the save. */
 interface Session {
-    /** The user who types. A late text must not reach the next one. */
+    /** The user who types. Nothing of the edit reaches the next one. */
     owner: string | null
-    /** The saved text at the start. An update of the record in the meantime does not change what counts as an edit. */
-    baseline: string
-    /** A save runs, or the session ended. A second save then does nothing. */
+    /** The saved text at the start, as the caller gave it. */
+    value: string
+    /**
+     * The same text as the editor writes it. Only this one can be compared with what the editor gives back: `* x` comes
+     * back as `- x`. Null until the editor is there.
+     */
+    saved: Promise<string> | null
+    /** The kept texts that it shows in place of the saved one, and how the editor writes them. */
+    kept: KeptText[]
+    shown: Promise<string> | null
+    /** Where the user pressed. */
+    at?: Point
+    /** A save runs, or the edit ended. A second save then does nothing. */
     isSettled: boolean
-    /** The text of a surface that lost the editor while its save ran, for the case that the save fails. */
-    rescue: Promise<string> | null
 }
 
 interface Save {
     rules: SessionRules
     session: Session
     editor: EditorHandle
-    text: Promise<string>
+    /** The text, the saved one and the shown one. */
+    reads: Promise<[string, string, string | null]>
+    kept: KeptText
 }
 
 export type EditorSession = ReturnType<typeof createEditorSession>
+
+const ownerNow = () => currentDb()?.key ?? null
+
+/** The value of the surface is a text that nobody sent yet, and not a record. */
+const isDraft = ({ onRelease, commitOnDisplace }: SessionRules) =>
+    onRelease !== undefined && !commitOnDisplace
 
 async function readText(editor: EditorHandle, format: 'markdown' | 'html'): Promise<string> {
     if (format === 'html') return editor.getHTML()
     if (!editor.getMarkdown) throw new Error('the editor has no Markdown')
     return editor.getMarkdown()
+}
+
+async function isEmpty(editor: EditorHandle): Promise<boolean> {
+    const [text, html] = await Promise.all([editor.getText(), editor.getHTML()])
+    return text.trim() === '' && !html.includes('<img')
+}
+
+const noFailure = (read: Promise<unknown>) => {
+    // Another read of the same editor tells about the failure
+    read.catch(() => {})
+}
+
+/** Each callback and each message is for the user who typed. */
+function isOtherUser({ owner }: Session, surfaceId: SurfaceId): boolean {
+    if (owner === ownerNow()) return false
+    log.info('core.editor.lazy', 'the user changed during an edit or its save', { surfaceId })
+    return true
 }
 
 /**
@@ -62,129 +105,235 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
     let session: Session | null = null
     /** The editor, only while this surface has it. */
     let editor: EditorHandle | null = null
-    let pressed: Point | undefined
     let isFocused = false
-    let focusedGeneration: number | null = null
     /** For which editor and record a surface with `startOpen` began its edit. */
     let startedWith: WarmEditorLease['acquire'] | null = null
 
-    const ownerNow = () => currentDb()?.key ?? null
-
     /** The state after the surface lost the editor or gave it back. */
-    function forgetEditor() {
+    function forgetEditor(isTold: boolean) {
         editor = null
-        focusedGeneration = null
         if (!isFocused) return
         isFocused = false
         // The editor goes to another surface before the browser says that it lost the focus
-        rules.editorOptions.onBlur?.()
+        if (isTold) rules.editorOptions.onBlur?.()
     }
 
     function open(at?: Point) {
-        pressed = at
         if (editor) {
             editor.focus(at ?? 'end')
+            void fillEmptyBox()
             return
         }
-        const { surfaceId, value, contentFormat } = rules
-        session ??= { owner: ownerNow(), baseline: value, isSettled: false, rescue: null }
-        const unsaved = unsavedTextOf(surfaceId)
-        lease.acquire(
-            unsaved === null
-                ? { initialContent: value, contentFormat }
-                : { initialContent: unsaved, contentFormat: 'html' }
-        )
+        const { surfaceId, value, contentFormat, editorOptions } = rules
+        const hasDraft = isDraft(rules) && value.trim() !== ''
+        session ??= {
+            owner: ownerNow(),
+            value,
+            saved: null,
+            // A shared document has its text from the server
+            kept: editorOptions.collab ? [] : textsToShow(surfaceId, hasDraft),
+            shown: null,
+            isSettled: false,
+        }
+        session.at = at
+        // Always the saved text, also when a kept one takes its place: the editor must write both to compare them
+        lease.acquire({ initialContent: session.value, contentFormat })
         onOpenChange(true)
+    }
+
+    /** The editor is there for the first time in this edit. */
+    async function begin(own: Session, from: EditorHandle) {
+        own.saved = readText(from, rules.contentFormat).catch(() => own.value)
+        from.focus(own.at ?? 'end')
+        try {
+            await from.getHTML()
+        } catch {
+            // The editor library can replace the first editor that it made, and then this one is gone
+            own.saved = null
+            if (session === own && editor && editor !== from) void begin(own, editor)
+            return
+        }
+        await Promise.all(own.kept.map(({ isRead }) => isRead))
+        if (session === own && editor) showKept(own, editor)
+    }
+
+    function showKept(own: Session, from: EditorHandle) {
+        const html = own.kept.map(text => text.html ?? '').join('')
+        if (html === '') return
+        from.setContent(html)
+        own.shown = readText(from, rules.contentFormat)
+        noFailure(own.shown)
+        takeTexts(own.kept)
+        from.focus(own.at ?? 'end')
+    }
+
+    /** Puts a message that did not go out back in its box. A text that the user typed since then stays. */
+    async function fillEmptyBox() {
+        const own = session
+        const from = editor
+        const refused = refusedTextsOf(rules.surfaceId)
+        if (!own || !from || own.isSettled || refused.length === 0) return
+        try {
+            if (!(await isEmpty(from))) return
+        } catch {
+            // The editor is gone, and the text waits for the next edit
+            return
+        }
+        if (session !== own || editor !== from || own.isSettled) return
+        Object.assign(own, { kept: refused, at: undefined })
+        showKept(own, from)
     }
 
     function end() {
         session = null
-        forgetEditor()
+        forgetEditor(true)
         lease.release()
         if (!rules.startOpen) onOpenChange(false)
+    }
+
+    /** Reads the text in this call: the editor can be gone after it. */
+    function startSave(own: Session, from: EditorHandle, isSent: boolean): Save {
+        const text = readText(from, rules.contentFormat)
+        const saved = own.saved ?? Promise.resolve(own.value)
+        const reads = Promise.all([text, saved, own.shown?.catch(() => null) ?? null])
+        noFailure(reads)
+        const kept = holdText({
+            owner: own.owner,
+            surfaceId: rules.surfaceId,
+            html: from.getHTML(),
+            isSent,
+        })
+        return { rules, session: own, editor: from, reads, kept }
+    }
+
+    /** The text is the saved one, or one that another save takes care of. */
+    function isUnchanged(own: Session, text: string, saved: string, shown: string | null) {
+        if (isNoOpEdit(text, saved)) return true
+        const isSafe = own.kept.every(({ state }) => state !== 'unsaved')
+        return isSafe && shown !== null && isNoOpEdit(text, shown)
     }
 
     /** The surface did not lose the editor since the save began. */
     const isStillHere = (save: Save) => session === save.session && editor === save.editor
 
-    function noteFailure(error: unknown, save: Save) {
-        log.error('core.editor.lazy.save', error, { surfaceId: save.rules.surfaceId })
+    function noteFailure(error: unknown, { rules: { surfaceId } }: Save, isInEditor: boolean) {
+        // A mutation of core has its own message
+        if (isHandled(error)) return
+        log.error('core.editor.lazy.save', error, { surfaceId })
         showErrorNotice({
             title: 'Your text is not saved',
-            body: isStillHere(save)
+            body: isInEditor
                 ? 'It is still in the editor. Copy it, or try to save it again.'
                 : 'Open it again to see your text, and then try to save it.',
             operation: 'core.editor.lazy.save',
         })
     }
 
-    async function commit(save: Save, skipsNoOp: boolean) {
-        const { rules: of, session: own, text } = save
+    /** The edit ended already, so the text must come back when the server refuses it. */
+    async function followSave(result: Promise<unknown>, save: Save) {
         try {
-            const content = (await text).trim()
-            const isCancel = skipsNoOp && isNoOpEdit(content, own.baseline)
-            if (!isCancel) of.onCommit(content)
-            // Another user can be there now, with a text of the same surface
-            if (own.owner === ownerNow()) dropUnsavedText(of.surfaceId)
-            return isCancel ? 'cancelled' : 'saved'
+            await result
+            releaseText(save.kept)
         } catch (error) {
-            noteFailure(error, save)
-            return 'failed'
+            if (isOtherUser(save.session, save.rules.surfaceId)) {
+                releaseText(save.kept)
+                return
+            }
+            markUnsaved(save.kept)
+            noteFailure(error, save, false)
+            if (save.rules.surfaceId === rules.surfaceId) void fillEmptyBox()
         }
     }
 
-    async function keep({ surfaceId }: SessionRules, { owner }: Session, html: Promise<string>) {
-        try {
-            keepUnsavedText(owner, surfaceId, await html)
-        } catch (error) {
-            log.error('core.editor.lazy.keep', error, { surfaceId })
+    /** Throws what `onCommit` throws in its call. */
+    function commit(save: Save, text: string) {
+        const result = save.rules.onCommit(text.trim())
+        dropOlder(save.kept)
+        if (result) void followSave(result, save)
+        else releaseText(save.kept)
+    }
+
+    /** True when the edit ended with no change. */
+    async function submitText(save: Save): Promise<boolean> {
+        const { rules: of, session: own, kept } = save
+        const [text, saved, shown] = await save.reads
+        if (isOtherUser(own, of.surfaceId)) {
+            releaseText(kept)
+            return false
         }
+        // A caller with no `onCancel` hears of an unchanged text too, but it must not replace a newer record
+        const isSkipped =
+            !isDraft(of) &&
+            (of.onCancel !== undefined || of.value !== own.value) &&
+            isUnchanged(own, text, saved, shown)
+        if (isSkipped) releaseText(kept)
+        else commit(save, text)
+        return isSkipped
     }
 
     async function submitWith(save: Save) {
-        const { rules: of, session: own, editor: from } = save
+        const { rules: of, session: own, editor: from, kept } = save
         own.isSettled = true
-        const result = await commit(save, of.onCancel !== undefined)
-        if (result === 'failed') {
+        let isSkipped: boolean
+        try {
+            isSkipped = await submitText(save)
+        } catch (error) {
             own.isSettled = false
-            if (own.rescue) await keep(of, own, own.rescue)
+            const isInEditor = isStillHere(save)
+            if (isInEditor) releaseText(kept)
+            else markUnsaved(kept)
+            if (!isOtherUser(own, of.surfaceId)) noteFailure(error, save, isInEditor)
             return
         }
         // Another surface took the editor in the meantime, or `onCommit` closed this one
-        if (!isStillHere(save)) return
-        if (result === 'saved' && of.stayOpenOnCommit) {
+        if (!isStillHere(save) || own.owner !== ownerNow()) return
+        if (!isSkipped && of.stayOpenOnCommit) {
             from.clear()
-            own.baseline = ''
-            own.isSettled = false
+            Object.assign(own, { value: rules.value, kept: [], shown: null, isSettled: false })
+            own.saved = Promise.resolve('')
             return
         }
         end()
-        if (result === 'cancelled') of.onCancel?.()
+        if (isSkipped) of.onCancel?.()
     }
 
     /** The surface loses the editor with a text that nobody saved. */
-    async function saveOnLeave(save: Save, html: Promise<string>, reason: LeaveReason) {
-        const { rules: of, session: own, text } = save
-        if (of.commitOnDisplace) {
-            // The user did not ask for this save, so an unchanged text never replaces a newer one of another person
-            const result = await commit(save, true)
-            if (result === 'failed') await keep(of, own, html)
-            // The owner of a surface that goes away knows that the edit ended, and can show another one already
-            if (result === 'cancelled' && reason === 'displaced') of.onCancel?.()
-            return
-        }
-        // A shared document has each character already
-        if (of.editorOptions.collab && !of.onRelease) return
+    async function saveOnLeave(save: Save, reason: LeaveReason) {
+        const { rules: of, session: own, kept } = save
+        const { surfaceId, commitOnDisplace, onRelease } = of
         try {
-            const content = await text
-            of.onRelease?.(content)
-            const isKept = !of.onRelease && !isNoOpEdit(content, own.baseline)
-            if (isKept) await keep(of, own, html)
-            else if (own.owner === ownerNow()) dropUnsavedText(of.surfaceId)
+            const [text, saved, shown] = await save.reads
+            if (isOtherUser(own, surfaceId)) {
+                releaseText(kept)
+                return
+            }
+            if (isUnchanged(own, text, saved, shown)) {
+                releaseText(kept)
+                // The owner of a surface that goes away knows that the edit ended, and can show another one already
+                if (commitOnDisplace && reason === 'displaced') of.onCancel?.()
+            } else if (commitOnDisplace) commit(save, text)
+            else if (onRelease) {
+                onRelease(text)
+                releaseText(kept)
+            } else {
+                dropOlder(kept)
+                markUnsaved(kept)
+            }
         } catch (error) {
-            log.error('core.editor.lazy.release', error, { surfaceId: of.surfaceId })
-            await keep(of, own, html)
+            markUnsaved(kept)
+            if (isOtherUser(own, surfaceId)) return
+            if (commitOnDisplace) noteFailure(error, save, false)
+            else log.error('core.editor.lazy.release', error, { surfaceId })
         }
+    }
+
+    function leaveWith(own: Session, from: EditorHandle, reason: LeaveReason) {
+        const { surfaceId, commitOnDisplace, onRelease, editorOptions } = rules
+        // `submit` took the text already
+        if (own.isSettled || isOtherUser(own, surfaceId)) return
+        // A shared document has each character already
+        if (editorOptions.collab && !onRelease && !commitOnDisplace) return
+        void saveOnLeave(startSave(own, from, false), reason)
     }
 
     return {
@@ -198,11 +347,7 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
                 startedWith = lease.acquire
                 open(rules.openAt)
             }
-            if (!editor || focusedGeneration === nextLease.generation) return
-            // One time for each start: the editor puts the caret back itself when it is built again
-            focusedGeneration = nextLease.generation
-            editor.focus(pressed ?? 'end')
-            pressed = undefined
+            if (session && editor && session.saved === null) void begin(session, editor)
         },
         open,
         submit() {
@@ -214,34 +359,22 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
                 })
                 return
             }
-            const text = readText(editor, rules.contentFormat)
-            void submitWith({ rules, session, editor, text })
+            const isSent = rules.stayOpenOnCommit || isDraft(rules)
+            void submitWith(startSave(session, editor, isSent))
         },
         cancel() {
-            const { onCancel, surfaceId } = rules
-            dropUnsavedText(surfaceId)
+            const { onCancel } = rules
+            for (const text of session?.kept ?? []) if (text.state === 'unsaved') releaseText(text)
             end()
             onCancel?.()
         },
         /** The surface still has the editor in this call, and not after it. So each read of the text begins here. */
         leave(reason: LeaveReason) {
             const own = session
-            const from = editor
-            if (own && from) {
-                const html = from.getHTML()
-                // Most of the time nobody needs it, and then nobody waits for its error
-                html.catch(() => {})
-                if (own.isSettled) own.rescue = html
-                else {
-                    const text = readText(from, rules.contentFormat)
-                    void saveOnLeave({ rules, session: own, editor: from, text }, html, reason)
-                }
-            }
-            // A box that stays open and keeps a draft continues the same edit when it gets the editor back
-            const continues = reason === 'displaced' && rules.startOpen && rules.onRelease
-            if (!continues || own?.isSettled) session = null
+            if (own && editor) leaveWith(own, editor, reason)
+            session = null
             if (reason === 'unmounted') startedWith = null
-            forgetEditor()
+            forgetEditor(own?.owner === ownerNow())
             if (!rules.startOpen) onOpenChange(false)
         },
         noteFocus(hasFocus: boolean) {

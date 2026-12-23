@@ -60,12 +60,24 @@ test('the caret in a link is enough to change the whole link', async () => {
     expect(await last().editor.getMarkdown?.()).toBe('a [link](https://two.example) b')
 })
 
-test('a shared document has the text, and the handle does not write in it', async () => {
+// The Markdown writer of Tiptap damages this one
+test('a read gives a code span with a backtick back', async () => {
+    const markdown = 'a `` b`c `` d'
+    render(h(Host, { initialContent: markdown, contentFormat: 'markdown' }))
+    expect(await last().editor.getMarkdown?.()).toBe(markdown)
+})
+
+test.each([
+    ['html', '<p>one</p>'],
+    ['markdown', 'one'],
+] as const)('a shared document has the text, and not the %s of the page', async (contentFormat, initialContent) => {
     const collab = { document: new Y.Doc(), field: 'note:1' }
-    render(h(Host, { collab, initialContent: '<p>one</p>' }))
+    render(h(Host, { collab, initialContent, contentFormat }))
     expect(liveEditor()?.view.dom.getAttribute('data-collab-ready')).toBe('true')
     act(() => last().editor.setContent('<p>two</p>'))
     expect(await last().editor.getText()).toBe('')
+    // The library corrects a first text itself, but only after it had it for a moment
+    expect(liveEditor()?.options.content || null).toBeNull()
 
     cleanup()
     render(h(Host, { initialContent: '<p>one</p>' }))

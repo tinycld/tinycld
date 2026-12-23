@@ -2,28 +2,29 @@
 import { act, cleanup, render } from '@testing-library/react'
 import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
 import type { EditorResult } from '@tinycld/core/client/lib/editor/types'
-import { createWarmEditorStore } from '@tinycld/core/client/lib/editor/warm/warm-editor-store'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../../../../tests/element'
+import { createBuiltEditorStore } from './built-editor'
 import { createSurfaceOptions } from './surface-options'
 import type { WarmEditorLease } from './types'
 import { useWarmEditor } from './use-warm-editor'
+import { createWarmEditorStore } from './warm-editor-store'
 
 // The moments between two renders are the subject here, and a real editor passes them too fast
 function createHost() {
     const store = createWarmEditorStore()
     store.setReady(true)
-    const host = {
+    const built = createBuiltEditorStore()
+    const result = {} as EditorResult
+    return {
         store,
         options: createSurfaceOptions(),
-        result: {} as EditorResult,
+        built,
+        result,
         declareNeed: vi.fn(),
-        isLate: false,
-        get resultGeneration() {
-            return host.isLate ? store.generation() - 1 : store.generation()
-        },
+        /** What the editor does one render after the holder changed. */
+        build: () => built.set({ result, generation: store.generation() }),
     }
-    return host
 }
 
 let host = createHost()
@@ -60,6 +61,7 @@ test('the holder waits until the editor is loaded', () => {
     host.store.setReady(false)
     render(surfaces({ id: 'a' }))
     act(() => leases.a.acquire())
+    act(host.build)
     expect(host.declareNeed).toHaveBeenCalledOnce()
     expect(leases.a).toMatchObject({ holder: 'a', ready: false, result: null })
     act(() => host.store.setReady(true))
@@ -67,20 +69,21 @@ test('the holder waits until the editor is loaded', () => {
 })
 
 test('the holder does not get the editor of the last holder', () => {
-    const { rerender } = render(surfaces({ id: 'a' }))
-    host.isLate = true
+    render(surfaces({ id: 'a' }))
+    act(host.build)
     act(() => leases.a.acquire())
     expect(leases.a.result).toBeNull()
-    host.isLate = false
-    rerender(surfaces({ id: 'a' }))
+    act(host.build)
     expect(leases.a.result).toBe(host.result)
 })
 
 test('one surface has the editor, and the old one hears of the change while it still has it', () => {
     render(surfaces({ id: 'a' }, { id: 'b' }))
     act(() => leases.a.acquire())
+    act(host.build)
     expect([leases.a.result, leases.b.result]).toEqual([host.result, null])
     act(() => leases.b.acquire())
+    act(host.build)
     expect([leases.a.result, leases.b.result]).toEqual([null, host.result])
     expect(onLeave.mock.calls).toEqual([['a', 'displaced', 'a']])
 })
@@ -126,6 +129,37 @@ test('the editor gets the options of each render, and the text of the start', ()
     rerender(surfaces({ id: 'a', options: { initialContent: 'two', editable: false } }))
     expect(listener).toHaveBeenCalledOnce()
     expect(host.options.current()).toMatchObject({ initialContent: 'kept', editable: false })
+})
+
+test('a second acquire of the holder does not start again', () => {
+    render(surfaces({ id: 'a' }))
+    act(() => leases.a.acquire({ initialContent: 'first' }))
+    const { generation } = leases.a
+    act(() => leases.a.acquire({ initialContent: 'second' }))
+    expect(host.options.current().initialContent).toBe('first')
+    expect(leases.a.generation).toBe(generation)
+})
+
+// The effect of a surface that starts open runs again for another `acquire`
+test('`acquire` stays the same function while the editor and the options change', () => {
+    const { rerender } = render(surfaces({ id: 'a' }))
+    const { acquire, release } = leases.a
+    act(() => acquire())
+    act(host.build)
+    rerender(surfaces({ id: 'a', options: { placeholder: 'new' } }))
+    expect(leases.a.acquire).toBe(acquire)
+    expect(leases.a.release).toBe(release)
+})
+
+test('a late event of the old holder does not reach the new one', () => {
+    const [ofA, ofB] = [vi.fn(), vi.fn()]
+    render(surfaces({ id: 'a', options: { onFocus: ofA } }, { id: 'b', options: { onFocus: ofB } }))
+    act(() => leases.a.acquire())
+    const { onFocus } = host.options.current()
+    act(() => leases.b.acquire())
+    onFocus?.()
+    expect(ofA).toHaveBeenCalledOnce()
+    expect(ofB).not.toHaveBeenCalled()
 })
 
 test('a surface without the editor does not change its options', () => {

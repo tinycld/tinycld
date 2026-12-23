@@ -1,11 +1,8 @@
 import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
-import type {
-    SurfaceId,
-    WarmSnapshot,
-} from '@tinycld/core/client/lib/editor/warm/warm-editor-store'
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useEditorSingleton } from './editor-singleton'
 import type { EditorStart, LeaveReason, WarmEditorLease } from './types'
+import type { SurfaceId, WarmSnapshot } from './warm-editor-store'
 
 const NOBODY: WarmSnapshot = { holder: null, generation: 0, ready: false }
 const noSubscription = () => () => {}
@@ -23,8 +20,6 @@ export function useWarmEditor(
     onLeave?: (reason: LeaveReason) => void
 ): WarmEditorLease {
     const singleton = useEditorSingleton()
-    // The parts that stay the same while the editor changes. An `acquire` that changed with the editor would run the
-    // effects that call it again, without an end.
     const store = singleton?.store
     const surfaceOptions = singleton?.options
     const declareNeed = singleton?.declareNeed
@@ -66,16 +61,20 @@ export function useWarmEditor(
         store?.subscribe ?? noSubscription,
         store?.getSnapshot ?? nobody
     )
+    // Null for each other surface, so that a key press does not render them
+    const built = useSyncExternalStore(singleton?.built.subscribe ?? noSubscription, () =>
+        store?.holder() === surfaceId ? (singleton?.built.get() ?? null) : null
+    )
     // The surface is the holder one render before the editor is built for it. Until then the editor is the one of the
     // last holder, with its text.
-    const isBuilt = ready && singleton?.resultGeneration === generation
+    const isBuilt = ready && built?.generation === generation
     return {
         isWarm: singleton !== null,
         ready,
         holder,
         acquire,
         release,
-        result: holder === surfaceId && isBuilt ? singleton.result : null,
+        result: holder === surfaceId && isBuilt ? built.result : null,
         generation,
     }
 }

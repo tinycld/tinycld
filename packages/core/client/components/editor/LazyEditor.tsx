@@ -1,8 +1,8 @@
 import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
 import { createEditorSession } from '@tinycld/core/client/internal/lib/editor/warm/editor-session'
 import { useWarmEditor } from '@tinycld/core/client/internal/lib/editor/warm/use-warm-editor'
+import type { SurfaceId } from '@tinycld/core/client/internal/lib/editor/warm/warm-editor-store'
 import type { EditorCommands, EditorToolbarState } from '@tinycld/core/client/lib/editor/types'
-import type { SurfaceId } from '@tinycld/core/client/lib/editor/warm/warm-editor-store'
 import {
     type ComponentType,
     forwardRef,
@@ -12,7 +12,7 @@ import {
     useMemo,
     useState,
 } from 'react'
-import { Pressable } from 'react-native'
+import { type GestureResponderEvent, Platform, Pressable, Text, View } from 'react-native'
 
 /** The part of a press event that has its place. */
 export interface PressPoint {
@@ -54,7 +54,7 @@ export interface LazyEditorHandle {
      */
     edit: (at?: { x: number; y: number }) => void
     submit: () => void
-    /** Drops the text and ends the edit, as Escape does. */
+    /** Drops the text and ends the edit. Escape does it too, unless `onEscape` of `editorOptions` returns true. */
     cancel: () => void
     /** The surface has an editor to type in, now and not at the last render. */
     isEditing: () => boolean
@@ -86,14 +86,20 @@ export interface LazyEditorProps {
      * Without it, `onRelease` gets the text.
      */
     commitOnDisplace?: boolean
-    /** Gets the text to save. It throws when it cannot take the text, and the edit then goes on. */
-    onCommit: (content: string) => void
+    /**
+     * Gets the text to save. When it throws, the edit goes on.
+     *
+     * Give back the promise of the save (`mutateAsync` of `useMutation`): the edit ends at once, and when the server
+     * refuses the text, it comes back at the next edit. Nobody can bring the text back when this returns nothing. A
+     * mutation of core has its own message for the user. Each other failure gets one here.
+     */
+    onCommit: ((content: string) => void) | ((content: string) => Promise<unknown>)
     /** The user dropped the edit, or changed nothing. */
     onCancel?: () => void
     /**
-     * Gets the text of an edit that ends with no save: a reply that someone began. Keep it (`useDraftStore`) and give it
-     * back as `value`. Without this and without `commitOnDisplace`, the surface itself keeps the text until it opens
-     * again.
+     * Gets the changed text of an edit that ends with no save: a reply that someone began. Keep it (`useDraftStore`) and
+     * give it back as `value`. An empty text means that the user emptied the draft. Without this and without
+     * `commitOnDisplace`, the surface itself keeps the text until it opens again.
      */
     onRelease?: (content: string) => void
     /**
@@ -109,6 +115,7 @@ export interface LazyEditorProps {
     /** A row above the surface, in the place that the caller gives it. Only `useLazyEditor` returns it. */
     renderHeader?: (state: LazyEditorHeaderState) => ReactNode
     testID?: string
+    /** What the text is, such as "Description". It names the editor, and the button that starts the edit. */
     accessibilityLabel?: string
 }
 
@@ -135,6 +142,7 @@ export function useLazyEditor(props: LazyEditorProps): LazyEditorRenderSlots {
     const lease = useWarmEditor(
         surfaceId,
         {
+            accessibilityLabel: props.accessibilityLabel,
             ...editorOptions,
             contentFormat,
             initialContent: value,
@@ -146,6 +154,10 @@ export function useLazyEditor(props: LazyEditorProps): LazyEditorRenderSlots {
             onBlur: () => {
                 session.noteFocus(false)
                 editorOptions.onBlur?.()
+            },
+            onEscape: () => {
+                if (!editorOptions.onEscape?.()) session.cancel()
+                return true
             },
             onSubmitShortcut: () => {
                 editorOptions.onSubmitShortcut?.()
@@ -198,22 +210,57 @@ interface ReadViewProps
     onEdit: LazyEditorHandle['edit']
 }
 
-function ReadView({
-    readView,
-    canEdit,
-    onEdit,
-    testID,
-    accessibilityLabel = 'Edit',
-}: ReadViewProps) {
+/** On the web a link of the text is an element of its own in the press target, and a press on it only follows it. */
+const isOnLink = (event: GestureResponderEvent) => {
+    const target: unknown = event.target
+    return Platform.OS === 'web' && target instanceof Element && target.closest('a[href]') !== null
+}
+
+/**
+ * The text is not in the button: a screen reader reads a button as one label, without the text and its links. So a press
+ * on the text is only for a pointer, and the button beside it is for all others.
+ */
+function ReadView({ readView, canEdit, onEdit, testID, accessibilityLabel }: ReadViewProps) {
     if (!canEdit) return <>{readView}</>
     return (
+        <View>
+            <Pressable
+                testID={testID}
+                accessible={false}
+                focusable={false}
+                tabIndex={-1}
+                onPress={event => {
+                    if (!isOnLink(event)) onEdit(pressPoint(event))
+                }}
+            >
+                {readView}
+            </Pressable>
+            <EditButton
+                label={accessibilityLabel ? `Edit: ${accessibilityLabel}` : 'Edit'}
+                onEdit={onEdit}
+            />
+        </View>
+    )
+}
+
+/** Shows only with the focus of the keyboard. A pointer passes through it to the text, also when it shows. */
+function EditButton({ label, onEdit }: { label: string; onEdit: LazyEditorHandle['edit'] }) {
+    return (
         <Pressable
-            testID={testID}
-            onPress={event => onEdit(pressPoint(event))}
             accessibilityRole="button"
-            accessibilityLabel={accessibilityLabel}
+            accessibilityLabel={label}
+            // On native a screen reader cannot press what a finger cannot, so it calls the action
+            accessibilityActions={ACTIVATE}
+            onAccessibilityAction={() => onEdit()}
+            onPress={() => onEdit()}
+            pointerEvents="none"
+            className="absolute right-0 top-0 rounded-md border border-transparent px-2 py-0.5 web:outline-none web:focus-visible:border-border web:focus-visible:bg-background web:focus-visible:ring-2 web:focus-visible:ring-ring group"
         >
-            {readView}
+            <Text className="text-xs text-transparent web:group-focus-visible:text-foreground">
+                Edit
+            </Text>
         </Pressable>
     )
 }
+
+const ACTIVATE = [{ name: 'activate' }]

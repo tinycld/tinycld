@@ -11,7 +11,7 @@
 @tinycld/core/client/lib/editor/rich/triggers
 @tinycld/core/client/lib/editor/types
 @tinycld/core/client/lib/editor/warm
-@tinycld/core/client/lib/editor/warm/warm-editor-store
+@tinycld/core/client/lib/editor/warm  @tinycld/core/lib/editor/warm/warm-editor-store
 @tinycld/core/client/lib/editor/webview-editor-commands
 @tinycld/core/client/lib/realtime/types
 @tinycld/core/client/lib/realtime/use-remote-awareness

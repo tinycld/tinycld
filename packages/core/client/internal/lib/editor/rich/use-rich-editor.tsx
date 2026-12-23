@@ -19,6 +19,7 @@ import {
     scopeEditorStyles,
 } from './editor-content-styles'
 import { getEditorMarkdown } from './editor-markdown'
+import { EscapeKey } from './escape-key'
 import { buildRichEditorExtensions } from './extensions'
 import { extractImageFilesFromDrop, extractImageFilesFromPaste } from './extract-image-files'
 import { useLinkShortcutListeners } from './link-shortcut-listeners'
@@ -92,6 +93,10 @@ function firstContentOf(live: Live) {
     live.caret = { from, to, isFocused: live.isFocused }
     return mentionsAsText(live.state.doc.toJSON())
 }
+
+/** An editor has no visible label of its own, and its placeholder is not one. */
+const nameOf = ({ accessibilityLabel }: UseRichEditorOptions): Record<string, string> =>
+    accessibilityLabel ? { 'aria-label': accessibilityLabel } : {}
 
 function dropImages(live: Live, view: EditorView, event: DragEvent): boolean {
     const { onImageDrop } = live.options
@@ -171,7 +176,10 @@ export function useRichEditor(options: UseRichEditorOptions = {}): EditorResult 
                     ? { ...live.options.collab, document: sharedDocument, field }
                     : undefined,
         })
-        return { live, extensions }
+        const escapeKey = EscapeKey.configure({
+            onEscape: () => live.options.onEscape?.() ?? false,
+        })
+        return { live, extensions: [...extensions, escapeKey] }
     }, [
         live,
         placeholder,
@@ -212,9 +220,12 @@ export function useRichEditor(options: UseRichEditorOptions = {}): EditorResult 
             editorProps: {
                 // For a test or a style sheet: the editor is bound to a shared document. An editor is bound from the
                 // moment it is on the page, so "false" means a text of its own.
-                attributes: { 'data-collab-ready': sharedDocument && field ? 'true' : 'false' },
-                handleKeyDown: (_view, event) =>
-                    event.key === 'Escape' && (live.options.onEscape?.() ?? false),
+                attributes: {
+                    'data-collab-ready': sharedDocument && field ? 'true' : 'false',
+                    role: 'textbox',
+                    'aria-multiline': 'true',
+                    ...nameOf(options),
+                },
                 handleDrop: (view, event) => dropImages(live, view, event),
                 handlePaste: (view, event) => pasteImages(live, view, event),
             },

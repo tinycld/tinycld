@@ -5,6 +5,7 @@ import {
     useMutation as useTanStackMutation,
 } from '@tanstack/react-query'
 import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import { noteHandled } from '@tinycld/core/client/internal/lib/handled-errors'
 import { type Db, writeBatch } from '@tinycld/core/client/lib/data'
 import { useDb } from '@tinycld/core/client/lib/data-context'
 import {
@@ -117,6 +118,16 @@ async function ofUser<TData>(db: Db | null, work: () => Promise<TData>): Promise
     throw sessionEnded()
 }
 
+/** The work of a hook. Its `onError` tells the user, so a caller of `mutateAsync` in core must not do it again. */
+async function told<TData>(db: Db | null, work: () => Promise<TData>): Promise<TData> {
+    try {
+        return await ofUser(db, work)
+    } catch (error) {
+        noteHandled(error)
+        throw error
+    }
+}
+
 /** Makes an async function of a generator function that yields transactions. */
 export function mutation<TData = void, TVariables = void>(
     genFn: (variables: TVariables) => MutationGenerator<TData>
@@ -178,7 +189,7 @@ export function useMutation<TData = unknown, TError = Error, TVariables = void>(
     return useTanStackMutation<TData, TError, TVariables>({
         ...options,
         onError: options.onError ?? reportMutationError(options.mutationKey),
-        mutationFn: variables => ofUser(db, () => run(mutationFn, variables)),
+        mutationFn: variables => told(db, () => run(mutationFn, variables)),
     })
 }
 
@@ -229,7 +240,7 @@ export function useStagedMutation<TData = unknown, TError = Error, TVariables = 
             stagedCalls.delete(context)
             // It is not pending when a failed write to one of its rows took it back. `settled` gives the errors.
             if (transaction.state === 'pending') transaction.commit().catch(() => {})
-            await ofUser(db, () => settled(transaction))
+            await told(db, () => settled(transaction))
             return data as TData
         },
     })

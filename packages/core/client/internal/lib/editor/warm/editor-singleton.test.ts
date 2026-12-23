@@ -68,8 +68,13 @@ test('a failed load has a message only for a surface that waits, and the next ne
     expect(notices).toHaveLength(0)
 
     singleton?.store.acquire('note:1')
-    await act(async () => singleton?.declareNeed())
+    await act(async () => {
+        // The section and the surface ask at the same time
+        singleton?.declareNeed()
+        singleton?.declareNeed()
+    })
     expect(notices).toHaveLength(1)
+    expect(notices[0].action?.label).toBe('Reload')
     logged.mockRestore()
 
     counts.isOffline = false

@@ -3,19 +3,17 @@ import { act, cleanup, render } from '@testing-library/react'
 import {
     editorOf,
     liveEditor,
+    loadEditor,
     newProbe,
+    page,
+    ReplyBox,
     type SurfaceProps,
+    surface,
     TestSurface,
 } from '@tinycld/core/client/internal/lib/editor/editor-test-surface'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
-import {
-    dropSurfaceDraft,
-    EditorSingletonProvider,
-    useDraft,
-    useDraftStore,
-} from '@tinycld/core/client/lib/editor/warm'
-import type { ReactNode } from 'react'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 
 // Each test uses the real shared editor. What it proves is that no typed character goes away, or goes to the record of
@@ -26,6 +24,8 @@ const PRIVATE_USE_COUNT = 0x1900
 const UNWRITABLE = Array.from({ length: PRIVATE_USE_COUNT }, (_, i) =>
     String.fromCharCode(0xe000 + i)
 ).join('')
+
+beforeAll(loadEditor)
 
 let notices: ErrorNotice[] = []
 let stopNotices = () => {}
@@ -45,23 +45,6 @@ afterEach(async () => {
     logged.mockRestore()
     for (const id of ['note:a', 'note:b', 'note:c', 'reply:a']) dropSurfaceDraft(id)
 })
-
-const page = (...surfaces: ReactNode[]) => h(EditorSingletonProvider, null, ...surfaces)
-
-const surface = (props: SurfaceProps) => h(TestSurface, { key: props.surfaceId, ...props })
-
-/** A reply box: it keeps its text as a draft, and it never sends by itself. */
-function ReplyBox(props: SurfaceProps) {
-    const drafts = useDraftStore()
-    const draft = useDraft(props.surfaceId) ?? ''
-    return h(TestSurface, {
-        startOpen: true,
-        stayOpenOnCommit: true,
-        value: draft,
-        onRelease: (text: string) => drafts?.stash(props.surfaceId, text),
-        ...props,
-    })
-}
 
 describe('another surface takes the editor', () => {
     test('an edit of a record is saved, to its own record', async () => {
