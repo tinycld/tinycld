@@ -15,7 +15,7 @@ One native debug binary for each platform, with the libraries that `native-modul
 - 2026-12-22: the script ran to its end with `--device` on both platforms: build, install and start.
 - **The Android emulator reaches a server of this computer through `adb reverse tcp:<port> tcp:<port>`**, at `http://127.0.0.1:<port>`. The app refuses `http://10.0.2.2`, because it is not a loopback address.
 - **The debug binary asks for its bundle on port 8081.** For another port on Android, use the same port number on the device and on the computer: `ferrobase dev` answers 403 to a request with another port in `Host`, and the app shows `Unable to load script`.
-- **Order of the commands:** stop `ferrobase dev` before a native build, and start it again after the build. The native build writes files into the app directory, and `ferrobase dev` shows an error screen that cannot be closed (G40). An edit of another file in the app directory that the app does not use, such as a `.md` file, does the same. The native bundle stays broken until `ferrobase dev` starts again.
+- **Order of the commands:** stop `ferrobase dev` before a native build, and start it again after the build. The native build writes tens of thousands of files into the app directory. `ferrobase dev` reads them and gives no answer for more than 11 minutes (G40, at `b2088dee`), so the app shows `No script URL provided`. A save of another file that the app does not use, such as a `.md` file, does nothing.
 - **The shell needs its own background and safe area.** The start route draws no background, so on Android the launch image stays visible behind the text. On both platforms, the status bar covers the text. The shell of core must draw both.
 - One shows a warning in development: `The ONE_SERVER_URL environment variable is not set`. One uses the address of the development server in its place.
 - Android 17 asks for access to nearby devices at the first start. The debug binary works without it on the emulator.
@@ -43,8 +43,8 @@ One native debug binary for each platform, with the libraries that `native-modul
 | `react-native-worklets` 0.14.1, `react-native-reanimated` 4.8.1 | works | works | works | works: a worklet of the app gives its value, a view turns, and `withTiming` moves a view to its end value | works: `withTiming` moves a view to its end value |
 | `react-native-gesture-handler` 3.5.0 | works | works | works | works since `9ac16922` (G43): the callbacks run on the UI thread. See "Gestures" | works, the same |
 | `react-native-drax` (fork) | works since `27adc964` (G52): see "Drag and drop on the web" | works | works | works since `9ac16922` (G43): a drag sorts the rows of `SortableList` | works, the same |
-| `react-native-marked` 8.3.2 | works | works | works | **fails:** `property is not configurable` (G41) | **fails:** the same |
-| `FlatList` of `react-native` 0.88.0 | works | works | works | **fails:** `property is not configurable` (G41), also in a release bundle | **fails:** the same, also in a release bundle |
+| `react-native-marked` 8.3.2 | builds, and **fails when it shows** at `b2088dee`: `_interopRequireDefault is not a function` (G79), in `dev` and in a production build | works | works | works since `b2088dee` (G41): title, bold text, link and list | works, the same |
+| `FlatList` and `SectionList` of `react-native` 0.88.0 | works | works | works | works since `b2088dee` (G41): the rows show. A release bundle was not run again | works, the same |
 | `react-native-safe-area-context`, not listed in `package.json` | works | works | works | works since `9ac16922` (G42), inside `Stack`: the build takes the copy of One. In your code, import from `one` | the same |
 | `@gluestack-ui/core` 5.0.15, `@gluestack-ui/utils` 5.0.6 | works since `4f345674` (G37): the button builds and shows. Others: not run | works | works | works: button. Others: not run | works: button. Others: not run |
 | `@sentry/react-native` 8.34.0 | works | works since `27adc964` (G39) | the same | works since `27adc964` (G39), in development and in a plain bundle: see "Error reports" | the same |
@@ -150,7 +150,7 @@ Three repairs were necessary, two for native and one for web:
 | The links `verify` and `email-change` show "The app cannot open this link" | works, with `verify` | works, with `email-change` |
 | A live query (the theme of the user) with no alias of `@tanstack/db`: it reads, writes and survives a start | works | works |
 
-- **In `ferrobase dev`, the setup line and each mail link give 404, and an admin can make no reset link and change no user (G74).** Until G74 merges, open `/a/setup#token=…`, `/a/accept-invite#token=…` or `/a/reset-password#token=…` with the token of the link, or use `ferrobase serve`.
+- **The setup line and an invite link of `ferrobase dev` open the app since `b2088dee` (G74).** Run on both devices: the page of the server answered 200, and the address of its "Open in the app" opened the setup page and the invite page. "Continue in the browser" shows only when the operator set the template of the link.
 
 ## Error reports
 

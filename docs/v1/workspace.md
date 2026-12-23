@@ -187,13 +187,12 @@ xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhos
 `ferrobase-version.json`:
 
 ```json
-{ "commit": "27adc964a28e0fc9bdf57f19eafb205eba8521bf" }
+{ "commit": "b2088dee47c0c228fa3be7511341ab5f9d185fba" }
 ```
 
 - A lane that needs a newer Ferrobase changes this file in a PR of the `tinycld` repo.
 - After a change of the pin, run `node scripts/get-ferrobase.mjs`, then `../ferrobase/ferrobase ota patch --app .`, then `pnpm install`. The second command writes the patch of One in `patches/`. After a new version of One, run the last two. `pnpm run check` fails when the installed One does not have the patch.
-- Ferrobase has no upgrade path for its data directory. After a change of the pin, a start can stop with the text `this data directory was made by an older Ferrobase`. Then delete `$L/data` and start again. The change from `9d72e487` to `4f345674` does this: the built-in schema got the name `ferrobase`. The changes from `4f345674` to `9ac16922` and from `9ac16922` to `27adc964` do not: the new binary opened the old directory of a test server.
-- After a change of the pin, look at `tests/e2e/harness/seed-anchor.ts`. It imports `src/connection.ts` of the client, which is not a public path, because Node has no public way to read a row. When `@ferrobase/client/testing` or the test server gives one, use it and remove the import. An error in `pnpm run check` or `pnpm run e2e` that names `connection` can come from this import.
+- Ferrobase has no upgrade path for its data directory. After a change of the pin, a start can stop with the text `this data directory was made by an older Ferrobase`. Then delete `$L/data` and start again. The change from `9d72e487` to `4f345674` does this: the built-in schema got the name `ferrobase`. The changes from `4f345674` to `9ac16922` and from `9ac16922` to `27adc964` do not: the new binary opened the old directory of a test server. The change from `27adc964` to `b2088dee` does not either, but start `ferrobase dev` or `serve` one time first: it does the migration of the built-in schema. Before that, `ferrobase seed` alone stops with `seed_migrations_pending`.
 - After a change of the pin that brings React Native 0.89, check an underline on Android. Make a temporary route with an underlined text and a state that changes after the first render. The line must stay after the change. Then correct "Underlined text on Android" in `native-trial.md` and delete the route.
 - `ferrobase seed` needs the public URL. Set `FERROBASE_HTTP_PUBLIC_URL=http://127.0.0.1:<port>` for the command: it has no flag for it.
 - `scripts/get-ferrobase.mjs` reads the pin and fills `<lane>/ferrobase/` from a cache of the user, `~/.cache/tinycld-ferrobase/<commit>/`. When the cache does not have the commit, the script fills the cache first. CI uses the same script.
@@ -340,7 +339,7 @@ The lists in `packages/core/exports/` have the texts of the public modules of co
 
 `scripts/import-texts-testing.txt` has the texts of the area `testing` (`e2e-helpers`, `playwright-config` and `vitest-config`) and `server/lib/load-env`, which a script of `contacts` uses. Only Node loads these files. `pnpm run check` loads each one in its tool, with `prove-imports.mjs --testing`.
 
-**The proof checks that each path loads. It does not check the names that a feature imports from it.** On 2026-12-22, a script outside the repo compared the names in the feature repos with the files here. These were missing: `SidebarSlot` (G32), `serverFetch` and `setResolvedAddress` (replaced, see `CONVERSION.md`), `useSafeAreaInsets` of `lib/use-safe-area` (use `useDeviceInsets` of the same file), `urlFromState` of `lib/use-url` (it is in `lib/url-from-state`), `ORG_INFO_QUERY_KEY` of `lib/use-org-info` (`books` uses it; lane 1g adds it), and helpers of e2e specs: `publishForm` and `visitAnonymously` (lane 1b), `downloadReport`, `cellOf` and `hubRow` (lane 1c), and others of the reports and the forms. The type check of a feature in `packages/` finds each one.
+**The proof checks that each path loads. It does not check the names that a feature imports from it.** On 2026-12-22, a script outside the repo compared the names in the feature repos with the files here. These were missing: `serverFetch` and `setResolvedAddress` (replaced, see `CONVERSION.md`), `useSafeAreaInsets` of `lib/use-safe-area` (use `useDeviceInsets` of the same file), `urlFromState` of `lib/use-url` (it is in `lib/url-from-state`), `ORG_INFO_QUERY_KEY` of `lib/use-org-info` (`books` uses it; lane 1g adds it), and helpers of e2e specs: `publishForm` and `visitAnonymously` (lane 1b), `downloadReport`, `cellOf` and `hubRow` (lane 1c), and others of the reports and the forms. The type check of a feature in `packages/` finds each one.
 
 A lane that moves an area adds the texts of that area: see "Add a file" in `core-layout.md`. To prove that each old text of the features has a new one, or a reason with a lane, set `REPOS` to the directory that holds the clones of the feature repos:
 
@@ -398,4 +397,4 @@ So a local package outside the app directory is accepted. It needs no gap row. I
 - **Before the first lane:** nothing. The `v1` branch is on the remote of `tinycld` and of the nine feature repos (2026-12-21).
 - **Base lane:** `ferrobase-version.json`, `scripts/get-ferrobase.mjs`, `scripts/lane.mjs`, `.gitignore`, `pnpm-workspace.yaml`, the v1 workflows, and `CLAUDE.md`, the rules file of v1. The change of the `detached-dev` skill waits for the switch.
 - **Each lane** ("this file" is `CLAUDE.md`): A lane that changes a rule, a command or a path changes this file in the same PR. A lane that finds a new kind of change writes the recipe in `CONVERSION.md`.
-- **Each package lane:** put `server/ferrobase-env.d.ts`, `server/ferrobase-fields.ts` and `server/tsconfig.json` in the `.gitignore` of the repo. `ferrobase types` writes all three.
+- **Each package lane:** put `server/ferrobase-env.d.ts`, `server/ferrobase-fields.ts`, `server/tsconfig.json` and `ferrobase-slots.ts` in the `.gitignore` of the repo. `ferrobase types` writes all four.

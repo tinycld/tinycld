@@ -159,7 +159,8 @@ const { data, isLoadingError, isCrashed } = useLiveQuery(q =>
 | `relations`, `alwaysFetchRelations` | `orders.fetchRelations('author')` in `q.from(...)` |
 | `isError` of a live query | `isLoadingError \|\| isCrashed` |
 | A new start after an error | See "A crashed collection" below |
-| `collectionByName`, `insertByName` | Gone. A collection whose name is data waits for G32 |
+| `collectionByName(name)` | `useCollectionByName('widgets/orders')` of `@ferrobase/client/react`, for a collection whose name is data. A collection of core has no package in its address: `'settings'`. An unknown address gives `undefined`. The rules of the collection apply |
+| `insertByName` | `insert` of that collection |
 | A live query on a page with no user (`/p/...`) | Gone. The page reads from a public route |
 | `accept`, `evict` and `reload` of `server-rows` | Nothing. A write of the server reaches each live query through the socket |
 
@@ -245,8 +246,6 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 
 - This example compiles, but it did not run, because of G25.
 - The update rule lets only the author close an order. A real screen shows a button only to a user whom the rule permits.
-- `FlatList` and `SectionList` of React Native fail on iOS and Android until G41. `docs/v1/native-trial.md` has the lists that work.
-
 ## Route and link
 
 **Where a page goes.** Move `tinycld/<name>/screens/<path>.tsx` to `packages/<name>/routes/<path>.tsx`, with a default export. No route file in the app names it. A settings screen goes in `packages/<name>/settings/`, and `client.settings` of the manifest names it. The app shows it at `/a/settings/<name>/<id>`.
@@ -317,12 +316,66 @@ export default function WidgetsLayout() {
 - **An `import()` in an event handler has no recovery.** One loads the page again when the file of a route is gone after a release, and an error boundary sees only an error of a render. So a handler catches the error of its own `import()` and shows it. The old `lib/use-chunk-load-recovery` is gone.
 - On a phone, the sidebar is a drawer. Open it with `setDrawerOpen(true)` of `useWorkspaceStore`. A press on a `SidebarItem` closes it.
 - Until G56, the settings page shows the link to each settings screen of a package to each role, also to a member and a guest. The old app showed the screens of the organization only to an owner or an admin. A screen that writes `settings` must read the role with `useCurrentRole` of `@tinycld/core/client/lib/use-current-role` and show a text to the others. The rules of the collection protect the data.
-- The provider, the event source and the setup step of the old manifest wait for G32.
+- The provider, the event source and the setup step of the old manifest become entries of a client slot. The lane that owns the part of core declares the slot: see "Client slot".
 - A package with a `nav` entry must have `routes/index.tsx`.
 - The frame remembers the last page of each package, and the rail goes back to it. When a record is gone, call `clearLastPackageHref('<name>')` of `useWorkspaceStore`.
 - A page has a safe area only at the edges that the frame touches. Do not add the inset of the status bar again.
 - The names of icons in `nav` are in `packages/core/client/internal/components/workspace/package-icon-map.ts`. For a name that is not there, the rail shows a question mark: add the icon to the map.
 - This example compiles. It did not run in a feature, because of G25. The same parts ran in a temporary page of the app, on web, iOS and Android.
+
+## Client slot
+
+A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
+
+**Use a slot of core.** Core has six, one for each place in a sidebar. `SidebarSlot` draws the entries:
+
+| Old | New |
+|---|---|
+| `<SidebarSlot target="calendar" slot="sidebar.after-calendars" />` | `<SidebarSlot name="core.sidebarAfterCalendars" />` |
+| `sidebar.after-labels` of `mail` | `core.sidebarAfterLabels` |
+| `sidebar.after-navigation`, `sidebar.after-new`, `sidebar.after-reports` of `books` | `core.sidebarAfterNavigation`, `core.sidebarAfterNew`, `core.sidebarAfterReports` |
+| `sidebar.after-tree` of `drive` | `core.sidebarAfterTree` |
+
+**Give an entry.** The module has the part as its default export, with no props:
+
+```ts
+// manifest.ts
+client: { slots: { 'core.sidebarAfterTree': 'client/tree-part' } },
+```
+
+- The path has no extension. `{ module: 'client/tree-part', order: 5 }` gives a place in the list. A list of 1 to 16 entries is also permitted.
+- The entries are in the order of `order`, then of the package, then of the manifest.
+- Each entry is a file of its own, which loads when the slot shows. So data that the owner needs before that goes in the default export of a small module: an entry has only `slot`, `package`, `order` and `load`.
+- An edit of an entry shows in `ferrobase dev` with no new load of the page.
+
+**Declare a slot.** The type is an exported type of a public file, because the generated file of each giver imports it:
+
+```ts
+// manifest.ts
+client: { slotTypes: { setupSteps: 'client/lib/setup/types#SetupStep' } },
+```
+
+```ts
+import { slot } from 'ferrobase:packages'
+
+const steps = slot('core.setupSteps') // [] when no package gives one
+const step = (await steps[0]?.load())?.default // SetupStep | undefined
+```
+
+- Make a `lazy` component one time for each entry, as `SidebarSlot.tsx` does. A new one in each render mounts again.
+- A slot name is camelCase, and a package can declare 64.
+- Only client code can read slots.
+- The old terms gate of an entry is not here: the lane that brings the terms of a package back (1g) decides where it goes.
+
+**Generated files.** `ferrobase types` writes `packages/<name>/ferrobase-slots.ts`, and `tsc` then compares the type of each entry with the type of the slot. The file of core is committed. The file of a feature depends on the peers that are present, so put `ferrobase-slots.ts` in the `.gitignore` of its repo, as the other generated type files. Git also ignores the file in the root of the app. `pnpm run check` fails when a file that git keeps is not current.
+
+| Error | Cause |
+|---|---|
+| `slot_not_a_peer` | The owner of the slot is not in `peerVersions` |
+| `slot_unknown` | The owner is present and does not declare this slot. When an optional peer is not present, its entries are left out with no error |
+| `slot_entry_missing` | The path of the entry has no file |
+| `slot_type_missing` | The path of the type has no file |
+| `does not satisfy the expected type` of `tsc`, in `ferrobase-slots.ts` | The default export has the wrong type |
 
 ## Mutation
 
@@ -423,14 +476,19 @@ resetOnUserChange(useDraftStore)
 - With `throwIfAnon: false`, `isInitializing` is true while the app does not know yet if a user is signed in. Do not redirect then. `problem` tells why: `unreachable` or `storage`.
 - For the role on a screen, use `useCurrentRole()`. It is live. Wait for its `isReady` before a redirect.
 - The sign-in takes an email only, until G9.
+- **A deleted user keeps the row in `users`.** Each signed-in user reads its `id`, `name` and `deleted`. The email and the username are null, and the role is `''`.
+    - Each list that offers persons (members, a person to assign, a mention, a share) leaves them out: `.where(({ user }) => eq(user.deleted, false))`.
+    - The author of an old record shows by the kept name. Do not add `deleted` to that query.
+    - A rule permits roles by name (`owner`, `admin`, `member`). Never write "not `guest`": `''` is not `guest` either.
+    - Server code cannot delete a row of `users` (`user_delete_refused`). Use the admin API.
+    - The rows of your package that have a relation to the user stay, also with `onDelete: 'cascade'`, and no hook runs (G78).
 - Do your clean-up for a user when the id of the user changes, not only at a press of "Sign out". Another tab can sign the user out, and another user can sign in with no sign-out before.
 - **Other servers.** The user switches with `useSavedServers()`: `servers`, `activeOrigin`, `switchTo(origin)`, `remove(address)`. `connectToServer(address)` saves a typed address and goes to it.
 - On web, a page saves the server that the user came from with no question. The owner decided this (2026-12-22) and accepts the risk: see `acceptServerHandoff` in `packages/core/client/internal/lib/server-handoff.ts`. Do not add a question.
 - A web page cannot send a request to another server: the page policy refuses it. So `probeServer` is only for native.
 - The app refuses plain `http` to another machine. An Android emulator reaches a local server at `http://127.0.0.1:<port>`, after `adb reverse tcp:<port> tcp:<port>`.
 - **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password` and `/a/setup`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
-- **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET` and `FERROBASE_AUTH_URLS_SETUP`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `packages/core/client/internal/lib/link-token.ts` has the list. A new page for a link needs a row there. In `ferrobase dev`, the page `/api/auth/open/<name>` gives 404 until G74 merges: open `/a/setup#token=…`, `/a/accept-invite#token=…` or `/a/reset-password#token=…` with the token of the link, or use `ferrobase serve`.
-
+- **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET` and `FERROBASE_AUTH_URLS_SETUP`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `packages/core/client/internal/lib/link-token.ts` has the list. A new page for a link needs a row there.
 ## Language of the server code
 
 Server code is TypeScript. When a measured hot path is too slow, the fix is first a generic feature of Ferrobase. Rust beside core (a second package, `core-native`) is the last choice: only for a measured hot path, only for code that is not generic, and only with the owner's approval for each use. Reason: a Rust package is compiled into the server binary, so a change needs a new binary and a restart. While core has no Rust, app updates stay fast.
@@ -547,7 +605,7 @@ No recipe yet. The first lane that needs it writes it.
 
 ## Registry registration
 
-No recipe yet. The registries wait for G5, G32 and G35. The first lane that needs it writes it.
+No recipe yet. The registries of server code wait for G5 and G35. The first lane that needs it writes it. For client code, use a client slot: see "Client slot".
 
 ## Seed
 
@@ -591,57 +649,46 @@ export default defineSeed(async ctx => {
 
 ## Seed dates
 
-> **This recipe is for the present `lib/seed/`, and it will change.** Ferrobase builds dates into its seed context: `ctx.clock.day`, `ctx.clock.at('+1d10m')`, `ctx.clock.dayAt(...)`, the setting `seed.utcOffsetMinutes`, and a public module for specs. The PR that raises the pin to that version replaces `lib/seed/` and writes this recipe again.
->
-> These decisions of the owner stay the same after that change:
->
-> - Most seeded dates are relative to the anchor, so the seed data stays fresh. Some fixed dates are permitted where they help tests.
-> - The anchor becomes the UTC date of the clock of the seed.
-> - A seeded moment becomes an interval from the midnight of the anchor (`-1d`, `+10m`, `+1d10m`), rounded to the minute. An offset from UTC in minutes is stored with it. The default is 0.
-> - When a demo runs its seed again, the dated rows are written again from the day of that run.
+The clock of the seed has one day, the **anchor**: `ctx.clock.day`. It is the UTC day of the run, because `package.json` has `ferrobase.seed.clock: "today"`. It is the same for each package of the run.
 
-The anchor is one day. The first seed of a database stores it, and each later run keeps it.
+- Most seeded dates are relative to the anchor, so the seed data stays fresh. Some fixed dates are permitted where they help tests.
+- When a seed runs again on a later day, the dated rows get the dates of that day.
+- The seed of core writes no dated row, so it is no example.
 
-**1. The manifest.** `core` must be a peer. Without it, your seed can run before the seed of core, and `seedAnchorOf` throws.
+**1. The data,** in `packages/<name>/lib/seed-data.ts`. The seed, the unit test and the specs read it.
 
 ```ts
-peerVersions: { ferrobase: '>=0.0.1 <1', core: '>=1.0.0 <2' },
-```
-
-**2. The data,** in `packages/<name>/lib/seed-data.ts`. The seed, the unit test and the specs read it.
-
-```ts
-import type { SeedDate } from '../../../lib/seed/seed-dates'
+import type { DaySpec, SeedInterval } from '@ferrobase/client/seed'
 
 interface SeedOrder {
     title: string
-    due: SeedDate
-    sent: SeedDate
+    due: DaySpec
+    sent: { day: DaySpec; time: SeedInterval }
 }
 
 export const ORDERS = {
     late: {
         title: 'Blue widgets',
         due: { days: -10 },
-        sent: { months: -2, day: 5, hour: 12 },
+        sent: { day: { months: -2, day: 5 }, time: '+12h' },
     },
     current: {
         title: 'Red widgets',
         due: { months: 0, day: 'end' },
-        sent: { days: -1, hour: 12 },
+        sent: { day: { days: -1 }, time: '+9h30m' },
     },
 } satisfies Record<string, SeedOrder>
 ```
 
-| Descriptor | Day |
+| `DaySpec` | Day |
 |---|---|
 | `{ days: -10 }` | 10 days before the anchor |
-| `{ months: -1, day: 5 }`, `{ months: 0, day: 'end' }` | A day of a month near the anchor. `day` is 1 to 28, or `'end'` |
-| `{ years: -2, month: 8, day: 15 }` | A day of the calendar in another year. 29 February is refused |
+| `{ months: -1, day: 5 }`, `{ months: 0, day: 'end' }` | A day of a month near the anchor. `day` is 1 to 31 or `'end'`. A day after the end of the month becomes its last day. Without `day`, it is the day of the anchor |
+| `{ years: -2, month: 8, day: 15 }` | A day of the calendar in another year. `month` and `day` are those of the anchor when you leave them out |
 
-`hour` and `minute` are optional in each. Do not mix the forms.
+Do not mix the forms.
 
-**3. The seed,** `packages/<name>/seed.ts`. These are the two dated fields in `schema.ts`:
+**2. The seed,** `packages/<name>/seed.ts`. These are the two dated fields in `schema.ts`:
 
 ```ts
 due: text({ required: true }),
@@ -650,22 +697,19 @@ sent_at: date(),
 
 ```ts
 import { defineSeed } from '@ferrobase/client/seed'
-import { seedAnchorOf } from '../../lib/seed/seed-anchor'
-import { seedDay, seedInstant } from '../../lib/seed/seed-dates'
 import { ORDERS } from './lib/seed-data'
 
 export default defineSeed(async ctx => {
-    // A server that nobody has set up. It has no anchor.
+    // A server that nobody has set up
     if (ctx.env === 'firstrun') return
-    const anchor = await seedAnchorOf(ctx)
     const owner = await ctx.users.get('user@tinycld.org')
     if (owner === null) throw new Error('The seed of core makes user@tinycld.org')
     for (const [key, { title, due, sent }] of Object.entries(ORDERS)) {
         await ctx.put('widgets/orders', {
             id: ctx.id(`order-${key}`),
             title,
-            due: seedDay(due, anchor),
-            sent_at: seedInstant(sent, anchor),
+            due: ctx.clock.dayAt(due),
+            sent_at: ctx.clock.at(sent.time, ctx.clock.dayAt(sent.day)),
             status: 'open',
             author: owner.id,
         })
@@ -673,32 +717,40 @@ export default defineSeed(async ctx => {
 })
 ```
 
-- `seedDay` gives `YYYY-MM-DD`, for a `text` field that holds a day. Use it for each due date, document date and all-day event.
-- `seedInstant` gives milliseconds since 1970 UTC, for a `date` field. Use it only for a moment, such as the time of a message.
-- `hour` is the UTC hour: server code runs on UTC, also on a machine with another time zone. A screen shows the hour of the zone of the browser.
-- Never call `new Date()`, `Date.now()` or `new Date(year, month, day)` in a seed. The first two give the clock of the seed, which can be another day than the anchor. The third does not follow the anchor.
-- A row at `{ days: 0, hour: 15 }` can be in the future when the seed runs. If the row must be older than what a spec makes, use `{ days: -1 }` or earlier.
+`core` must be a peer in the manifest (`core: '>=1.0.0 <2'`). Without it, your seed can run before the seed of core, and the owner is missing.
 
-**4. The unit test,** `packages/<name>/lib/seed-data.test.ts`. It tests each relation that the rows need, on each kind of day:
+- `dayAt(spec)` gives `YYYY-MM-DD`, for a `text` field that holds a day. Use it for each due date, document date and all-day event.
+- `at(interval)` gives milliseconds since 1970 UTC, for a `date` field. It counts from the midnight of the anchor, or of the day in the second argument. Use it only for a moment, such as the time of a message.
+- An interval is a sign and then days, hours and minutes in this order: `-1d`, `+10m`, `+1d10m`. **A minus counts all parts back:** `-1d12h` is 36 hours before midnight, so it is noon of the day before yesterday. Noon of yesterday is `-12h`.
+- Midnight is that of UTC. `seed.utcOffsetMinutes` moves it, and the default is 0. A screen shows the hour of the zone of the browser.
+- A bad interval or day stops the seed with `invalid_seed_date`.
+- Never call `new Date()` or `Date.now()` in a seed. They start at 12:00 UTC of the anchor and move at each read.
+- `at('+15h')` can be in the future when the seed runs. If the row must be older than what a spec makes, use `-12h` or earlier.
+
+**3. The unit test,** `packages/<name>/lib/seed-data.test.ts`. It tests each relation that the rows need, on each kind of day. In Node, `at` and `dayAt` take the anchor as the last argument:
 
 ```ts
+import { type DaySpec, dayAt } from '@ferrobase/client/seed'
 import { describe, expect, test } from 'vitest'
-import { type SeedDate, seedDay } from '../../../lib/seed/seed-dates'
 import { ORDERS } from './seed-data'
+
+const START = { day: '2027-01-01', utcOffsetMinutes: 0 }
 
 /** The first, the 15th and the last day of each month of 2027 and 2028, and 29 February 2028. */
 const ANCHORS = [
     '2028-02-29',
     ...Array.from({ length: 24 }, (_, months) =>
-        ([1, 15, 'end'] as const).map(day => seedDay({ months, day }, '2027-01-01'))
+        ([1, 15, 'end'] as const).map(day => dayAt({ months, day }, START))
     ).flat(),
 ]
 
 describe.each(ANCHORS)('the orders at the anchor %s', anchor => {
-    const day = (date: SeedDate) => seedDay(date, anchor)
+    const day = (spec: DaySpec) => dayAt(spec, { day: anchor, utcOffsetMinutes: 0 })
 
     test('each order is sent before it is due', () => {
-        for (const { sent, due } of Object.values(ORDERS)) expect(day(sent) < day(due)).toBe(true)
+        for (const { sent, due } of Object.values(ORDERS)) {
+            expect(day(sent.day) < day(due)).toBe(true)
+        }
     })
 
     test('one order is late, and one is due this month', () => {
@@ -709,41 +761,40 @@ describe.each(ANCHORS)('the orders at the anchor %s', anchor => {
 })
 ```
 
-**5. A spec,** `packages/<name>/tests/orders.spec.ts`. This example compiles, but it did not run, because no feature has a screen on `v1` yet:
+**4. A spec,** `packages/<name>/tests/orders.spec.ts`. This example compiles, but it did not run, because no feature has a screen on `v1` yet:
 
 ```ts
-import { seedDay } from '../../../lib/seed/seed-dates'
-import { expect, login, seedAnchor, test } from '@tinycld/core/e2e-helpers'
+import { dayAt } from '@ferrobase/client/seed'
+import { expect, login, test } from '@tinycld/core/e2e-helpers'
 import { ORDERS } from '../lib/seed-data'
 
-test('the late order shows its day', async ({ page, server }) => {
+test('the late order shows its day', async ({ page, server, seedClock }) => {
     await login(page, { startAt: `${server.url}/widgets` })
     const row = page.getByTestId('order-row').filter({ hasText: ORDERS.late.title })
-    await expect(row).toContainText(seedDay(ORDERS.late.due, seedAnchor()))
+    await expect(row).toContainText(dayAt(ORDERS.late.due, seedClock))
 })
 ```
 
 - `login(page, { startAt })` signs in at a page of the feature and waits for the frame of the shell. It works at 1280 and at 390 px.
-- Call `seedAnchor()` in the test, not at the top of the file. It is the anchor of the server of the worker. For a server of `startSecondServer()`, use `await readSeedAnchor(server)`.
-- Compare days, not instants.
+- The fixture `seedClock` has the anchor of the server of the worker. A server of `startSecondServer()` has its own in `second.seed`.
+- For a moment, use `at(interval, seedClock)`. Compare days and not moments when you can.
 
 **When a fixed date is right:** the test is about that date (a leap day, a change of the clocks, a tax year, a file that is parsed), the date is a birthday, or no default view selects or sorts the row by date.
 
 **When a fixed date is wrong:** the row must be "open", "late", "this month" or "recent", or a screen selects or sorts by the date when it opens.
 
-**Rows that a spec makes itself** and reads only through a period that it types can have fixed days in the reserved years: 2019 for the rows, 2018 for ranges that must be empty, 2017 for a close date and its rows. So no row of a seed is older than `{ years: -6, month: 1, day: 1 }`, and no default view reaches those years. A row that a spec reads in a view relative to today is an offset too: `seedDay({ days: -5 }, seedAnchor())`.
+**Rows that a spec makes itself** and reads only through a period that it types can have fixed days in the reserved years: 2019 for the rows, 2018 for ranges that must be empty, 2017 for a close date and its rows. So no row of a seed is older than `{ years: -6, month: 1, day: 1 }`, and no default view reaches those years. A row that a spec reads in a view relative to today is an offset too: `dayAt({ days: -5 }, seedClock)`.
 
 **The far run.** Run the specs of your package also with an anchor about three months away:
 
 ```sh
-TINYCLD_SEED_ANCHOR=2027-03-01 pnpm run e2e --skip-build <files…>
+FERROBASE_SEED_CLOCK=2027-03-01 pnpm run e2e --skip-build <files…>
 ```
 
 - A failure shows a date that a seed or a spec fixed, or a screen that compares with the clock.
 - Core seeds no dated row, so this run proves little today. **The first lane with dated rows must run it, and says so in its PR.**
-- When the harness says that the seed has another anchor, remove `.ferrobase/cache/seed` and run again.
 
-**The clocks.** In e2e, the server and the browser have the real time. In a default run, the anchor can be one day before or after their day. In a far run, "late" for the server and "late" for the anchor are different. Do not write a spec that needs both. For the browser, `page.clock` can set the time. The clock of a server can only go forward: see "e2e helper".
+**The clocks.** In e2e, the server and the browser have the real time. In a default run, the anchor can be one day before their day, when the run passes midnight UTC. In a far run, "late" for the server and "late" for the anchor are different. Do not write a spec that needs both. For the browser, `page.clock` can set the time. The clock of a server can only go forward: see "e2e helper".
 
 ## e2e helper
 
@@ -823,7 +874,7 @@ test.describe('on a phone', () => {
 })
 ```
 
-**Rows.** They come from the `seed.ts` of your package. For rows that other specs must not see, use a seed environment: `test.use({ seedEnv: 'test-<word>' })` at the top of the file. The subject of a test goes through the UI. A setup that is not the subject and is too long for the UI goes in the seed. Dates are relative to the anchor: `seedDay({ days: -5 }, seedAnchor())`, see "Seed dates".
+**Rows.** They come from the `seed.ts` of your package. For rows that other specs must not see, use a seed environment: `test.use({ seedEnv: 'test-<word>' })` at the top of the file. The subject of a test goes through the UI. A setup that is not the subject and is too long for the UI goes in the seed. Dates are relative to the anchor: `dayAt({ days: -5 }, seedClock)`, see "Seed dates".
 
 **A server of its own.** For a test that changes state that all users share, or that needs two servers:
 
@@ -898,7 +949,7 @@ These examples compile. They did not run as a screen, for the reasons in "List s
 image: file({ required: true, types: ['image/*'], maxBytes: 5_000_000 }),
 ```
 
-**2. The choice of a file.** `FileField` waits for G32. Until then, write two files with the same export. The native build takes the one with `.native`.
+**2. The choice of a file.** `FileField` comes with lane 1b. Until then, write two files with the same export. The native build takes the one with `.native`.
 
 `lib/pick-photo.ts`, for web:
 
@@ -1175,8 +1226,6 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 
 ## UI kit
 
-- `SidebarSlot` of `components/sidebar-primitives` waits for G32. Until then, leave the slot out of the sidebar of the feature. The old component also drew nothing when no package gave it an entry.
-
 | Old | New |
 |---|---|
 | `Image` of `expo-image` | `Image` of `@tinycld/core/client/components/Image`: `source` → `url`, `contentFit` → `fit`, `recyclingKey` and `cachePolicy` → `cacheKey`. `transition` and `contentPosition` have no match |
@@ -1185,7 +1234,8 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `ui/bottom-drawer` | `Sheet` of `@tinycld/core/client/ui/sheet` |
 | `useThemePreference()` | It gives `{ preference, resolved, setPreference }`, and works only below `DataProvider`. Before the sign-in, use `useResolvedTheme('system')` |
 | `NavigationThemeProvider` | It needs the prop `resolved` |
-| `FileField`, `RelationRecordPicker`, `use-labelled-records` | Not moved. They wait for G32 |
+| `SidebarSlot` | The same component with the prop `name`: see "Client slot" |
+| `FileField`, `RelationRecordPicker`, `use-labelled-records` | Not moved. Lane 1b moves them. The names of collections that they need are there: see `useCollectionByName` |
 
 **Pictures**
 
@@ -1267,7 +1317,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
 | Clean-up of the push registration at a sign-out | Lane 1e |
-| The updates of the native app: `connectUpdates`, and a message for each state of `@ferrobase/client/updates`. After a bad update the app goes back to the bundle before, which opens and is usable offline. **Check this:** the trial in `docs/v1/native-trial.md` saw the records as empty then. The server refuses its sync as stale (4005) until the operator runs `ferrobase ota rollback` or publishes a new release. This is intended. After 24 h the device tries the bad release one more time. The message "reload or update the app" is wrong on that device. Ferrobase builds a state for it: see "Next pin raise" in `FERROBASE-GAPS.md`, and "A bad update" in `docs/v1/native-trial.md` | Lane 1g (versions and updates) |
+| The updates of the native app: `connectUpdates`, and a message for each state of `@ferrobase/client/updates`. After a bad update the app goes back to the bundle before, which opens and is usable offline. **Check this:** the trial in `docs/v1/native-trial.md` saw the records as empty then. The server refuses its sync as stale (4005) until the operator runs `ferrobase ota rollback` or publishes a new release. This is intended. After 24 h the device tries the bad release one more time. The message "reload or update the app" is wrong on that device. The state is in the pin: `{ status: 'refused', reason: 'bad_update', stale: true }`. Then show "This update failed on this device. Wait until the server withdraws it." It must not show as "offline", and it must not load the app again and again. For the stale socket, call `checkAfterStale()` of `@ferrobase/client/updates` in `onStale`. See "A bad update" in `docs/v1/native-trial.md` | Lane 1g (versions and updates) |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
 | The pages for the links "verify an email" and "change an email". Today the native app shows `/a/unsupported-link` for them, and does not use the token. With the two pages: change their rows in `PAGES_OF_THE_SERVER` and add them to `LINK_PAGES` (`packages/core/client/internal/lib/link-token.ts`), and remove `app/a/unsupported-link.tsx`. Then the operator sets `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE` too | Lane 1a |
 | The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It already shows only to an owner or an admin (`isAdmin`): keep that check, and use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |
@@ -1286,7 +1336,9 @@ Work that is decided but not done. The PR that closes an item removes it here.
 The mail package of Ferrobase (`mailproto`) has these rules from `92881167` on:
 
 - Each mailbox shares one state between its members: seen, flags, labels, folders, Sent, snooze and mute.
-- A draft is private to its author until it is sent.
+- A draft is shared too. Each member who can write reads and changes every draft of the mailbox. A `reader` reads them.
+- A state row with `thread` null is a draft.
+- The draft of a person who leaves stays in the mailbox, and it counts in the quota.
 - A guest reads nothing of a mailbox.
 - For a member with the role `reader`, an IMAP `SELECT` acts as `EXAMINE`: it changes nothing.
 - A group address does not change.

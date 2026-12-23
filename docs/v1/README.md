@@ -31,14 +31,14 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 |---|---|---|---|---|---|
 | Base | `approutes`, `emoji`, `pb_migrations` | `settings`, `user_preferences`, `users` | `ui`, `data`, `shell` (the frame, sign-in, navigation), `lib`, `testing`, the upload part of `files`, and from `org` only `components/Avatar`, `components/AvatarStack`, `lib/avatar` and `lib/use-avatar-url` (Plan 1, Task 20) | `static.go` (public config) | G3, G9, G25, G33. Interim in Plan 1: G20, G22, G23, G26, G27, G28 |
 | 1a org | `audit`, `offboard`, `pkgaccess`, `usernames` | `audit_logs`, `demo_leads`, `label_assignments`, `labels`, `oauth_clients`, `oauth_grants`, `org_pkg_access`, `passkeys` | `org` (without the logo and the name of the organization, and without the four avatar paths of the base lane) | `account_delete.go`, `admin_offboard.go`, `audit.go`, `demo.go`, `demo_lead.go`, `demo_start.go`, `users_guard.go` | G3, G5, G6, G7, G10, G17, G18, G19, G26, G27, G35 |
-| 1b forms | `forms`, `webforms` | `form_publications`, `form_submission_files`, `form_submissions`, `forms` | `forms` | - | G5, G11, G19, G20, G25, G32, G33 |
-| 1c reports | `reports` | `report_shares`, `reports` | `reports` | - | G5, G13, G14, G25, G27, G32, G33, G35 |
+| 1b forms | `forms`, `webforms` | `form_publications`, `form_submission_files`, `form_submissions`, `forms` | `forms` | - | G5, G11, G19, G20, G25, G33 |
+| 1c reports | `reports` | `report_shares`, `reports` | `reports` | - | G5, G13, G14, G25, G27, G33, G35 |
 | 1d automation | `automation`, `classifier`, `webhookin` | `automation_catalog`, `classifications`, `classifier_labels`, `classifier_usage`, `rule_runs`, `rules`, `webhook_deliveries` | `automation` | - | G5, G14, G35 |
-| 1e notify and editor | `blankfile`, `html`, `htmldiff`, `markdown`, `notify`, `versionhooks` | `comment_mentions`, `notifications`, `push_subscriptions` | `notify`, `editor`, `comments` | - | G5, G8, G22, G32 |
-| 1f search and sharing | `addressbook`, `quota`, `search`, `sharelink`, `sharequota` | - | `search`, `sharing`, `files` (the viewer, download and print) | `seats_endpoint.go`, `storage_usage.go` | G5, G10, G19, G21, G25, G31 (the limit part of `sharequota`), G32, G33, G35 |
-| 1g settings and help | `branding`, `pkgterms` | `autoupgrade_state`, `org_branding`, `pkg_terms`, `pkg_terms_decisions` | `help`, `shell` (the settings and setup screens), the logo and the name of the organization, and the commands of core for the command line | `cli_downloads.go`, `org_info.go`, `org_name.go`, `setup_wizard_state.go` | G15, G16, G25, G27, G30, G32, G33, G34 |
+| 1e notify and editor | `blankfile`, `html`, `htmldiff`, `markdown`, `notify`, `versionhooks` | `comment_mentions`, `notifications`, `push_subscriptions` | `notify`, `editor`, `comments` | - | G5, G8, G22 |
+| 1f search and sharing | `addressbook`, `quota`, `search`, `sharelink`, `sharequota` | - | `search`, `sharing`, `files` (the viewer, download and print) | `seats_endpoint.go`, `storage_usage.go` | G5, G10, G19, G21, G25, G31 (the limit part of `sharequota`), G33, G35 |
+| 1g settings and help | `branding`, `pkgterms` | `autoupgrade_state`, `org_branding`, `pkg_terms`, `pkg_terms_decisions` | `help`, `shell` (the settings and setup screens), the logo and the name of the organization, and the commands of core for the command line | `cli_downloads.go`, `org_info.go`, `org_name.go`, `setup_wizard_state.go` | G15, G16, G25, G27, G30, G33, G34, and G79 for `react-native-marked` on web |
 
-**Merged for native and the client,** all in the pin `27adc964` (device runs: `native-trial.md`):
+**Merged for native and the client,** all in the pin `b2088dee` (device runs: `native-trial.md`):
 
 | Gap | Merged at | What the app does now |
 |---|---|---|
@@ -54,6 +54,9 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 | G53: the answer of a refused upload | `19d354b2` | `uploadFile` reads the limit of the server and refuses a larger file before it sends it |
 | G54: server code runs on UTC | `edffd40e` | The day of a seed is the UTC day |
 | G55: the setup lock is for each client address | `d3df5485` | Nothing changed |
+| G32: client slots, and a collection by its address | in `b2088dee` | `SidebarSlot` of core has six slots. See "Client slot" in `CONVERSION.md` |
+| Dates in the seed context | `97a93e8e` | `lib/seed/` is gone. See "Seed dates" in `CONVERSION.md` |
+| G41: class fields with only a type | `a5cb0eb8` | `FlatList` and `SectionList` can be used on native |
 
 `confirmMfaEnrol` also gives the recovery codes when the device cannot save the sign-in (`08e87114`). The app shows them, and asks the user to sign in again.
 

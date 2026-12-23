@@ -3,8 +3,8 @@
 //   node scripts/native-debug.mjs <ios|android> [--device <id>]
 // With two or more running devices, give the id: a simulator UDID, or a serial of `adb devices`.
 // The binary holds no JavaScript: it loads the bundle from `ferrobase dev --port 8081 --native <ios|android>`.
-// Stop `ferrobase dev` during this build, and start it after: it tries to compile the native files that the build
-// writes, and the app then shows an error screen that cannot be closed (G40).
+// Stop `ferrobase dev` during this build, and start it after: it reads each native file that the build writes, and
+// gives no answer for many minutes, so the app finds no bundle (G40).
 // iOS needs Xcode and CocoaPods. Android needs JAVA_HOME (a JDK 17) and ANDROID_HOME.
 import './node-version.mjs'
 import { spawnSync } from 'node:child_process'
