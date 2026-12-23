@@ -592,6 +592,162 @@ describe('the persons of a write', () => {
     })
 })
 
+describe('what a client cannot set', () => {
+    // `twice` is computed over the rows of the host, so no write of a client can compute it
+    const served = formOf({
+        fields: [
+            field('twice', 'Twice', 'computed', { expression: { mul: [{ var: 'total' }, 2] } }),
+            field('body', 'Body', 'markdown', { collaborative: true }),
+            field('size', 'Size', 'number'),
+        ],
+    })
+    const without = formOf({ fields: [field('size', 'Size', 'number')] })
+    const old = { fields: { twice: 8, body: 'room', size: 1 } }
+
+    interface Write {
+        definition: FormDefinition
+        oldForm?: FormDefinition | null
+        siblings?: (FormDefinition | null)[]
+        fields: Row | null
+        stored?: Row | null
+    }
+    const write = ({ definition, oldForm, siblings = [], fields, stored = old }: Write) =>
+        checkHostRecord({
+            host,
+            definition,
+            siblings: async () => siblings,
+            record: { fields },
+            old: stored,
+            client: { oldForm: oldForm === undefined ? definition : oldForm },
+        })
+
+    test('a value of the server in the old form, when the write changes the form', async () => {
+        const checked = await write({
+            definition: without,
+            oldForm: served,
+            fields: { twice: 999, body: 'stale', size: 2 },
+        })
+        expect(checked.errors).toEqual({})
+        expect(checked.record.fields).toEqual({ twice: 8, body: 'room', size: 2 })
+    })
+
+    test('a value that only another form has as a value of the server', async () => {
+        const checked = await write({
+            definition: without,
+            siblings: [served],
+            fields: { twice: 999, body: 'stale', size: 2 },
+        })
+        expect(checked.record.fields).toEqual({ twice: 8, body: 'room', size: 2 })
+    })
+
+    test('and it goes away when none is stored, also at a create', async () => {
+        for (const stored of [{ fields: { size: 1 } }, null]) {
+            const checked = await write({
+                definition: without,
+                siblings: [served],
+                stored,
+                fields: { twice: 999, body: 'stale', size: 2 },
+            })
+            expect(checked.errors).toEqual({})
+            expect(checked.record.fields).toEqual({ size: 2 })
+        }
+    })
+
+    test('a value that becomes collaborative in the new form', async () => {
+        const plainBody = formOf({ fields: [field('body', 'Body', 'markdown')] })
+        const change = { definition: served, oldForm: plainBody }
+        expect(
+            (await write({ ...change, stored: { fields: {} }, fields: { body: 'late' } })).record
+                .fields
+        ).toEqual({})
+        expect(
+            (await write({ ...change, stored: { fields: { body: 'a' } }, fields: { body: 'b' } }))
+                .record.fields
+        ).toEqual({ body: 'a' })
+    })
+
+    test('a stored value that the form does not have stays when the write leaves it out', async () => {
+        for (const fields of [{}, null]) {
+            const checked = await write({ definition: without, fields })
+            expect(checked.errors).toEqual({})
+            // `size` is of the form, so the write can leave it out
+            expect(checked.record.fields).toEqual({ twice: 8, body: 'room' })
+        }
+    })
+
+    test('the server can set each value', async () => {
+        const checked = await check({ definition: without, siblings: [served], old, record: {} })
+        expect(checked.record.fields).toBeUndefined()
+        const set = await check({
+            definition: without,
+            siblings: [served],
+            old,
+            record: { fields: { twice: 999 } },
+        })
+        expect(set.record.fields).toEqual({ twice: 999 })
+    })
+
+    test('another form that cannot be read refuses only a key that no form has', async () => {
+        const found = await write({
+            definition: without,
+            siblings: [null, served],
+            fields: { twice: 999, size: 1 },
+        })
+        expect(found.errors).toEqual({})
+        expect(found.isUnreadable).toBe(false)
+        const lost = await write({
+            definition: without,
+            siblings: [null, served],
+            fields: { ghost: 1 },
+        })
+        expect(lost.isUnreadable).toBe(true)
+        expect(lost.errors).toEqual({ 'fields.ghost': 'The form of this record cannot be read.' })
+    })
+})
+
+describe('the rows of a table and the persons of one write', () => {
+    const form = formOf({
+        fields: [
+            field('items', 'Items', 'table', { columns: [column('qty', 'Qty', 'number')] }),
+            field('who', 'Who', 'user'),
+            field('helpers', 'Helpers', 'user', { multiple: true }),
+        ],
+    })
+    const twice = [
+        { id: 'a', qty: 1 },
+        { id: 'a', qty: 2 },
+    ]
+
+    test('a row id that occurs two times is refused', async () => {
+        const errors = await errorsOf({ definition: form, record: { fields: { items: twice } } })
+        expect(errors).toEqual({ 'fields.items': 'Items has two rows with the same id' })
+    })
+
+    test('a stored value that already has one can change', async () => {
+        const old = { fields: { items: twice } }
+        const items = [...twice, { id: 'b', qty: 3 }]
+        expect(await errorsOf({ definition: form, old, record: { fields: { items } } })).toEqual({})
+    })
+
+    const ids = (count: number) => Array.from({ length: count }, (_, at) => `u${at}`)
+
+    test('each new id is there one time', async () => {
+        const fields = { who: 'a', helpers: ['b', 'b', 'a'] }
+        expect((await check({ definition: form, record: { fields } })).people).toEqual([
+            { key: 'fields.who', label: 'Who', ids: ['a'] },
+            { key: 'fields.helpers', label: 'Helpers', ids: ['b', 'a'] },
+        ])
+    })
+
+    test('a write adds at most 100 persons', async () => {
+        const run = (fields: Row) => errorsOf({ definition: form, record: { fields } })
+        expect(await run({ who: 'u0', helpers: ids(100) })).toEqual({})
+        expect(await run({ who: 'x', helpers: ids(100) })).toEqual({
+            'fields.helpers': 'Helpers: one save can add at most 100 persons',
+        })
+    })
+})
+
 describe('the problem of a row of a host table', () => {
     const problem = (row: Row) => hostRowProblem(host, 'lines', row)
 

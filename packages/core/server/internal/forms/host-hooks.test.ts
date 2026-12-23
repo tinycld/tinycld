@@ -93,9 +93,9 @@ jobs.define('probe-update', async ({ payload, db }) => {
 rpc.define('core.probeUpdate', async (payload) => {
     await jobs.enqueue('probe-update', payload)
 })
-// What no write can store: a definition that a version of the app cannot read
-rpc.define('core.probeBreak', async ({ id }, ctx) => {
-    await ctx.admin.db.sql\`UPDATE core_forms SET definition = '"broken"' WHERE id = \${id}\`
+// What no write can store: a definition from before an update of the package, or one that cannot be read
+rpc.define('core.probeStore', async ({ id, definition }, ctx) => {
+    await ctx.admin.db.sql\`UPDATE core_forms SET definition = \${definition} WHERE id = \${id}\`
 })
 rpc.define('core.probeRead', async ({ form, record }, ctx) => ({
     form: await publicFormDefinition(ctx.admin.db, form),
@@ -223,6 +223,9 @@ async function leave({ id, connection }: SignedInClient) {
     expect(answer.ok, await answer.text()).toBe(true)
 }
 
+const store = (id: string, value: unknown) =>
+    call('core.probeStore', { id, definition: JSON.stringify(value) })
+
 const refused = (reason: string, fieldName: string) => ({ reason, field: fieldName })
 
 let form: string
@@ -305,7 +308,7 @@ describe('the text of an editor room', () => {
     test('a client write on a record with a form that cannot be read is refused', async () => {
         const broken = await createForm()
         const id = await create({ form: broken, fields: { body: 'first' } })
-        await call('core.probeBreak', { id: broken })
+        await store(broken, 'broken')
         const sets: Row[] = [{ fields: { body: 'over' } }, { name: 'x' }, { form }]
         for (const set of sets) {
             await expect(change(id, set)).rejects.toMatchObject(refused('unreadable_form', 'form'))
@@ -314,6 +317,106 @@ describe('the text of an editor room', () => {
         // The code of the package can move the record to a form that can be read
         await serverChange(id, { form })
         await change(id, { name: 'x' })
+        // While a form cannot be read, a key that no other form has can be one of it
+        await expect(change(id, { fields: { ghost: 1 } })).rejects.toMatchObject(
+            refused('unreadable_form', 'form')
+        )
+        await change(id, { fields: { size: 4 } })
+        await store(broken, definition)
+        await expect(change(id, { fields: { ghost: 1 } })).rejects.toMatchObject(
+            refused('invalid_record', 'fields.ghost')
+        )
+    })
+})
+
+describe('a value of the server and another form', () => {
+    const plain = { ...definition, fields: [...builtins, field('size', 'number')] }
+
+    test('a client cannot set it with a change of the form, or without', async () => {
+        const other = await createForm({ definition: plain })
+        const id = await create({ form, fields: { body: 'room' } })
+        await serverChange(id, { fields: { body: 'room', twice: 1600 } })
+        await change(id, { form: other, fields: { body: 'stale', twice: 999, size: 1 } })
+        const kept = { body: 'room', twice: 1600, size: 1 }
+        expect((await widgetOf(id))?.fields).toEqual(kept)
+        await change(id, { fields: { body: 'stale', twice: 999, size: 1 } })
+        expect((await widgetOf(id))?.fields).toEqual(kept)
+        // The form does not have these keys, so the write can leave them out
+        await change(id, { fields: null })
+        expect((await widgetOf(id))?.fields).toEqual({ body: 'room', twice: 1600 })
+        const fresh = await create({ form: other, fields: { body: 'late', twice: 9 } })
+        expect((await widgetOf(fresh))?.fields).toEqual({})
+    })
+})
+
+describe('a form from before an update of the package', () => {
+    // `price` is a built-in that the package removed; `name` and `total` are built-ins that it added
+    const stale = {
+        ...definition,
+        fields: [
+            field('price', 'builtin'),
+            field('lines', 'builtin'),
+            field('cost', 'number'),
+            field('margin', 'computed', {
+                decimals: 0,
+                expression: { sub: [{ var: 'price' }, { var: 'cost' }] },
+            }),
+            field('why', 'text'),
+        ],
+        rules: [
+            {
+                key: 'reads_price',
+                match: 'all',
+                when: [{ field: 'price', op: 'is_empty' }],
+                actions: [{ action: 'require', field: 'why' }],
+            },
+        ],
+    }
+    const staleForm = async () => {
+        const id = await createForm()
+        await store(id, stale)
+        return id
+    }
+
+    test('follows the built-ins of the host at each write', async () => {
+        const old = await staleForm()
+        await expect(create({ form: old, name: '' })).rejects.toMatchObject(
+            refused('invalid_record', 'name')
+        )
+        const made = await create({ form: old, total: 5, fields: { cost: 3 } })
+        expect((await widgetOf(made))?.total).toBe(0)
+
+        // The record has its `margin` from before the update
+        const amounts = [...builtins, field('cost', 'number'), field('margin', 'number')]
+        const updated = await createForm({ definition: { ...definition, fields: amounts } })
+        const id = await create({ form: updated, fields: { cost: 3, margin: 7 } })
+        await serverChange(id, { total: 800 })
+        await store(updated, stale)
+        await change(id, { name: 'renamed', total: 1 })
+        expect(await widgetOf(id)).toMatchObject({
+            name: 'renamed',
+            total: 800,
+            fields: { cost: 3, margin: 7 },
+        })
+    })
+
+    test('is what a package reads', async () => {
+        const old = await staleForm()
+        const answer = (await call('core.probeRead', { form: old, record: newId() })) as {
+            form: { definition: { fields: { key: string }[]; rules: unknown[] } }
+        }
+        const { fields, rules } = answer.form.definition
+        expect(fields.map(f => f.key)).toEqual(['lines', 'cost', 'why', 'name', 'total'])
+        expect(rules).toEqual([])
+    })
+
+    test('and so does a form that only another record uses', async () => {
+        await staleForm()
+        const id = await create({ form })
+        // `margin` went with `price`, so no form has it
+        await expect(change(id, { fields: { margin: 1 } })).rejects.toMatchObject(
+            refused('invalid_record', 'fields.margin')
+        )
     })
 })
 

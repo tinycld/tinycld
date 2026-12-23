@@ -28,8 +28,8 @@ function collect(def: FormDefinition, host: FormHostDef | undefined) {
     return { nodes, tables, hostTables }
 }
 
-function fillRow(columns: TableColumn[], row: unknown): unknown {
-    if (typeof row !== 'object' || row === null || Array.isArray(row)) return row
+/** Fills the computed cells of a row. The order of the columns is of the table, so it is made one time. */
+function rowFiller(columns: TableColumn[]) {
     const nodes = new Map<string, Node>()
     const deps = new Map<string, string[]>()
     for (const c of columns) {
@@ -38,13 +38,16 @@ function fillRow(columns: TableColumn[], row: unknown): unknown {
         deps.set(c.key, exprRefs(c.expression).vars)
     }
     const ordered = orderNodes(deps)
-    if ('cycle' in ordered) return row
-    const out: Record<string, unknown> = { ...row }
-    for (const key of ordered.order) {
-        const node = nodes.get(key)
-        if (node) out[key] = roundHalfAway(evalCompute(node.expr, out), node.decimals)
+    return (row: unknown): unknown => {
+        if (typeof row !== 'object' || row === null || Array.isArray(row)) return row
+        if ('cycle' in ordered) return row
+        const out: Record<string, unknown> = { ...row }
+        for (const key of ordered.order) {
+            const node = nodes.get(key)
+            if (node) out[key] = roundHalfAway(evalCompute(node.expr, out), node.decimals)
+        }
+        return out
     }
-    return out
 }
 
 /**
@@ -65,7 +68,7 @@ export function computeValues(
     const out: FormValues = { ...values }
     for (const [key, columns] of tables) {
         const rows = out[key]
-        if (Array.isArray(rows)) out[key] = rows.map(r => fillRow(columns, r))
+        if (Array.isArray(rows)) out[key] = rows.map(rowFiller(columns))
     }
     const refs = new Map([...nodes].map(([key, node]) => [key, exprRefs(node.expr)] as const))
     const deps = new Map([...refs].map(([key, r]) => [key, r.vars] as const))

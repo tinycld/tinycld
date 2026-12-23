@@ -22,6 +22,8 @@ function addedBuiltins(
     host: FormHostDef
 ): FormField[] {
     const present = new Set(fields.map(f => f.key))
+    // The default form parses the layout of the host, and the server reads stored forms in a hook with little time
+    if (host.builtin.every(b => present.has(b.key))) return []
     const page = pages[0]?.key ?? 'main'
     return defaultDefinitionFor(host)
         .fields.filter(f => !present.has(f.key))
