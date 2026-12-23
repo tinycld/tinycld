@@ -35,23 +35,28 @@ export async function enqueueWithdraw(
     }
 }
 
-/** Each page is a transaction of its own, so another write waits for one page at most. */
+/**
+ * Each page is a transaction of its own, so another write waits for one page at most. The read is in it: the delete of a
+ * row that another write removed in the meantime would make the job fail. A clock that goes back leaves a row here.
+ */
 export async function withdraw(
     { record, userIds, until }: WithdrawPayload,
-    db: Pick<Db, 'find' | 'batch'>
+    db: Pick<Db, 'transaction'>
 ): Promise<void> {
-    for (;;) {
-        const rows = await db.find('core/notifications', {
-            where: {
-                record_collection: { _eq: record.collection },
-                record_id: { _eq: record.id },
-                created_at: { _lte: until },
-                ...(userIds !== null && { user: { _in: userIds } }),
-            },
-            limit: PAGE,
+    const deletePage = () =>
+        db.transaction(async tx => {
+            const rows = await tx.find('core/notifications', {
+                where: {
+                    record_collection: { _eq: record.collection },
+                    record_id: { _eq: record.id },
+                    created_at: { _lte: until },
+                    ...(userIds !== null && { user: { _in: userIds } }),
+                },
+                limit: PAGE,
+            })
+            if (rows.length === 0) return 0
+            await tx.batch(rows.map(({ id }) => ({ delete: 'core/notifications', id })))
+            return rows.length
         })
-        if (rows.length === 0) return
-        await db.batch(rows.map(({ id }) => ({ delete: 'core/notifications', id })))
-        if (rows.length < PAGE) return
-    }
+    while ((await deletePage()) === PAGE);
 }

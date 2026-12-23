@@ -27,7 +27,7 @@ The time to deliver a notification, in the Go code and in the TypeScript code. T
 
 ## The push of a crowd
 
-The server sends to 16 devices at one time, and with the default setting to at most 600 devices in a minute. When the pushes of a crowd start together, the last ones wait for the others and pass the limit of 8 s of core. Core does not send such a push again, because the first one can still reach the device. So the pushes of each group of 40 users start one second after those of the group before.
+The server sends to 16 devices at one time, and with the default setting to at most 600 devices in a minute. When the pushes of a crowd start together, the last ones wait for the others and pass the limit of 8 s of core. Core does not send such a push again, because the first one can still reach the device. One that still waits for its turn is probably lost: this is from the code, not from a test. So the pushes of each group of 40 users start one second after those of the group before.
 
 With the default setting, pushes to 1,000 devices need more than one minute, also without this delay.
 

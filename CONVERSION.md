@@ -1000,7 +1000,7 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 
 **4. Withdraw.** Call `withdrawNotifications(record, userIds)` in the transaction that takes the access away, and with no `userIds` when the record is deleted.
 
-- It only puts a job in the transaction, so the write does not fail when the record has thousands of notifications.
+- It only puts a job in the transaction, so the write does not fail when the record has thousands of notifications. Each call is one job, and the hook has 100 ms: delete many records in parts of at most 200.
 - Until the job ends, the user still sees the row, with its title, in the list of notifications. This is normally less than a second. The link opens a page that the user cannot read. When the server stops before the job, the row goes away after the start.
 - For a kind with the access `record`, no new row and no push come after the commit: core asks `canRead` again, and it must say no by then. A push that the device has stays there.
 - For a kind `self` or `administrators`, core does not ask about the record. A notification that waits for its delivery at the time of the withdraw still comes. When its title must not show after the delete, use the access `record`.
@@ -1009,7 +1009,7 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 
 - It waits up to one hour when the server sends more than `push.sendsPerMinute` allows. After one hour, also after a stop of the server, it does not go out.
 - A push that failed on all devices of a user is sent again a few times, as a job that fails. When one device has it, it is not sent again.
-- When the push service gives no answer in 8 s, it is not sent again: the first one can still reach the device.
+- When a push has no answer in 8 s, it is not sent again: the first one can still reach the device. It can also be lost, because the server sends to only 16 devices at one time.
 - The pushes of a call to many users start in groups of 40, one second apart.
 
 | Old | New |

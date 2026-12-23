@@ -565,6 +565,21 @@ describe('withdraw', () => {
         expect(await titlesOf(stranger)).not.toContain('One of many')
     })
 
+    test('two withdraws of one record at one time do not fail', async () => {
+        const note = await makeNote('Two times', stranger)
+        await post('widgets/many', { user: stranger.id, note: note.id, count: 2000 })
+        const record = { collection: 'widgets/notes', id: note.id }
+        const payload = { record, userIds: null, until: Date.now() }
+        const logBefore = serverLog().length
+        await Promise.all([
+            enqueue('widgets.notify.withdraw', payload),
+            enqueue('widgets.notify.withdraw', payload),
+        ])
+        await jobsDone()
+        expect(await titlesOf(stranger)).not.toContain('One of many')
+        expect(serverLog().slice(logBefore)).not.toContain('job_attempt_failed')
+    })
+
     test('the row of a later job stays', async () => {
         const note = await makeNote('Back again', reader)
         const until = Date.now()
