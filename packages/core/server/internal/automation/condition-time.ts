@@ -4,22 +4,35 @@
 // Each answer of the server, such as that of a read of `db`, starts this second again. An `await` of a value that is
 // there already does not.
 
+import { TooSlowError } from '@tinycld/core/shared/internal/lib/automation/evaluate'
+
 /**
  * For the conditions of one rule on one record. `evaluate` reads the owner of the rule before them, so each rule of an
  * event has its own second.
  */
 export const RULE_TIME = 500
+/**
+ * For the conditions of all the personal rules of one person on one event. The job of the event has a limit too, and
+ * the rules of one person must not use the time of all the others.
+ */
+export const OWNER_TIME = 1_000
 /** For the conditions of one dry run, on all its records. */
 export const DRY_RUN_TIME = 800
 
+/** Runs an evaluation in a time. `isLate` says when it must stop. */
+export type ConditionTime = <T>(evaluate: (isLate: () => boolean) => T) => T
+
 /**
- * Counts the time of the evaluations only, and not that of the reads between them. `Date.now()` also moves during a
- * search. On a test server it is the time of the system plus the time that `server.clock` was moved, so only a test that
- * moves the clock during an evaluation makes it late.
+ * Counts the time of the evaluations only, and not that of the reads between them. When the time is used, it starts no
+ * evaluation and throws a `TooSlowError`.
+ *
+ * `Date.now()` also moves during a search. On a test server it is the time of the system plus the time that
+ * `server.clock` was moved, so only a test that moves the clock during an evaluation makes it late.
  */
-export function conditionTime(limit: number) {
+export function conditionTime(limit: number): ConditionTime {
     let used = 0
-    return <T>(evaluate: (isLate: () => boolean) => T): T => {
+    return evaluate => {
+        if (used >= limit) throw new TooSlowError()
         const start = Date.now()
         try {
             return evaluate(() => used + Date.now() - start >= limit)

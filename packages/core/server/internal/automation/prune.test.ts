@@ -264,6 +264,31 @@ describe('the time of a job', () => {
         vi.restoreAllMocks()
     })
 
+    // Else the rest of a rule would wait for the next day, and the log would name a wrong cause
+    test('a prune that cannot make the new job fails, and passes no rule', async () => {
+        let now = 0
+        vi.spyOn(Date, 'now').mockImplementation(() => now)
+        const batch = vi.fn(async () => {
+            now += 6_000
+        })
+        // No old delivery, and each rule has full batches
+        const find = async (collection: string, { limit }: Query) =>
+            collection === 'core/webhook_deliveries'
+                ? []
+                : Array.from({ length: limit }, (_, index) => ({ id: `${index}` }))
+        const db = {
+            find: async () => [{ id: 'r1' }, { id: 'r2' }],
+            aggregate: async () => ['r1', 'r2'].map(id => ({ group: [id], values: { runs: 900 } })),
+            transaction: (work: (tx: object) => unknown) => work({ find, batch }),
+        }
+        const enqueue = vi.fn().mockRejectedValue(new Error('the disk is full'))
+        const server = { jobs: { enqueue }, log: { error: vi.fn() } }
+        await expect(prune({}, db as never, server as never)).rejects.toThrow('the disk is full')
+        expect(batch).toHaveBeenCalledTimes(1)
+        expect(server.log.error).not.toHaveBeenCalled()
+        vi.restoreAllMocks()
+    })
+
     test('a prune with more to do goes on in a new job', async () => {
         let now = 0
         vi.spyOn(Date, 'now').mockImplementation(() => now)

@@ -73,14 +73,20 @@ provideAutomation(
 globalThis.provideWidgets = server =>
     provideAutomation(
         'widgets',
-        { triggers: [{ id: 'part-added', label: 'A part', collection: 'widgets/parts', on: 'create', fields: ['title', 'pin'] }] },
+        {
+            triggers: [
+                { id: 'part-added', label: 'A part', collection: 'widgets/parts', on: 'create', fields: ['title', 'pin'] },
+                { id: 'part-shared', label: 'Shared', collection: 'widgets/parts', on: 'create', fields: ['title'] },
+            ],
+        },
         {
             server,
             schema: {
-                'widgets/parts': { fields: { title: text, pin: { ...text, hasReadRule: true }, owner: { type: 'relation', target: 'users' } } },
+                'widgets/parts': { fields: { title: text, pin: { ...text, hasReadRule: true }, owner: { type: 'relation', target: 'users' }, keeper: { type: 'relation', target: 'users' } } },
                 users: { fields: { name: text } },
             },
             triggers: {
+                'part-shared': { ownerFields: ['keeper'], owners: ({ owner, keeper }) => [owner, keeper] },
                 'part-added': {
                     accepts({ title }) {
                         if (title === 'broken') throw new Error('broken')
@@ -508,13 +514,14 @@ describe('conditions that take too long', () => {
         const member = await clients.signIn('member')
         const ofPart = { trigger_ref: 'widgets:part-added' }
         const slow: string[] = []
-        for (const failures of [0, 0, 19]) {
+        for (const failures of [0, 19]) {
             const id = await makeRule(member, { ...ofPart, conditions: SLOW, position: 1 })
             await probe({ op: 'failures', id, value: failures })
             slow.push(id)
         }
         const normal = { ...ofPart, conditions: when('title', 'contains', 'a€a') }
-        const personal = await makeRule(member, { ...normal, position: 2 })
+        // Before the slow ones, which use the time of the person
+        const personal = await makeRule(member, { ...normal, position: 0 })
         const ofOrg = await makeRule(by.admin, { ...normal, scope: 'org' })
 
         const part = { id: newId(), title: SLOW_TEXT, owner: member.id }
@@ -529,7 +536,6 @@ describe('conditions that take too long', () => {
         const states = slow.map(id => rules.find(rule => rule.id === id))
         expect(states).toMatchObject([
             { enabled: true, failed_runs: 1 },
-            { enabled: true, failed_runs: 1 },
             { enabled: false, failed_runs: 20 },
         ])
 
@@ -538,6 +544,33 @@ describe('conditions that take too long', () => {
         expect(await newRun(member, first, again)).toMatchObject(TOO_LONG)
         const now = (await rows(member, 'core/rules')).find(({ id }) => id === first)
         expect(now?.failed_runs).toBe(2)
+    })
+
+    // With 500 ms for each rule and no more, the job would pass the limit of a call, and no rule would have a run
+    test('of one person take no time from the organization and from another person', async () => {
+        const [member, keeper] = [await clients.signIn('member'), await clients.signIn('member')]
+        const shared = { trigger_ref: 'widgets:part-shared' }
+        const slow: string[] = []
+        for (let made = 0; made < 25; made++) {
+            slow.push(await makeRule(member, { ...shared, conditions: SLOW, position: 1 }))
+        }
+        const normal = { ...shared, conditions: when('title', 'contains', 'a€a') }
+        const ofOrg = await makeRule(by.admin, { ...normal, scope: 'org' })
+        // These come after the slow ones
+        const ownNormal = await makeRule(member, { ...normal, position: 2 })
+        const ofKeeper = await makeRule(keeper, { ...normal, position: 3 })
+
+        const part = { id: newId(), title: SLOW_TEXT, owner: member.id, keeper: keeper.id }
+        await insert(member, 'widgets/parts', part)
+        const works = { matched: true, results: [OK], error: null }
+        expect(await runsOf(by.admin, ofOrg)).toMatchObject([works])
+        expect(await runsOf(keeper, ofKeeper)).toMatchObject([works])
+        const all = (await rows(member, 'core/rule_runs')) as Run[]
+        const rules = await rows(member, 'core/rules')
+        for (const id of [...slow, ownNormal]) {
+            expect(all.filter(({ rule }) => rule === id)).toMatchObject([TOO_LONG])
+            expect(rules.find(rule => rule.id === id)).toMatchObject({ failed_runs: 1 })
+        }
     })
 
     test('end the dry run with a text for the person', async () => {

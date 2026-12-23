@@ -1,6 +1,11 @@
 // The job that starts the rules of a trigger for the changes of a hook.
 
 import type { Db, Tx } from 'ferrobase:server'
+import {
+    type ConditionTime,
+    conditionTime,
+    OWNER_TIME,
+} from '@tinycld/core/server/internal/automation/condition-time'
 import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import {
     countSlowRun,
@@ -21,6 +26,7 @@ import {
 } from '@tinycld/core/server/internal/automation/on-changes'
 import type { Row } from '@tinycld/core/server/internal/automation/parts'
 import {
+    JOB_TIME,
     type Rule,
     STEP_JOB,
     type StepPayload,
@@ -66,9 +72,13 @@ async function dispatchChange(
 
     const runs: { rule: Rule; run: Evaluated }[] = []
     const stoppedOwners = new Set<string>()
+    const timeOfOwner = new Map<string, ConditionTime>()
     for (const rule of rules) {
-        if (rule.scope === 'personal' && stoppedOwners.has(rule.owner)) continue
-        const run = await evaluate(rule, subject, db, server)
+        const isPersonal = rule.scope === 'personal'
+        if (isPersonal && stoppedOwners.has(rule.owner)) continue
+        const sharedTime = timeOfOwner.get(rule.owner) ?? conditionTime(OWNER_TIME)
+        if (isPersonal) timeOfOwner.set(rule.owner, sharedTime)
+        const run = await evaluate(rule, subject, db, server, isPersonal ? sharedTime : undefined)
         if (run === null) continue
         runs.push({ rule, run })
         if (run.plan === null || !rule.stop_processing) continue
@@ -124,8 +134,32 @@ async function split(
     }
 }
 
+/**
+ * True when the job has no more time: a new job then has the changes from `index` on.
+ *
+ * Each answer has a key, also a "no". A job that runs again can be slower or faster than before. With the same answers
+ * it stops at the same change, so no change is in two jobs.
+ */
+function handOver(
+    payload: DispatchPayload,
+    changes: readonly EventChange[],
+    index: number,
+    isLate: boolean,
+    db: Db,
+    { jobs }: EngineServer
+) {
+    const handRest = async () => {
+        if (!isLate) return false
+        const rest = JSON.stringify(changes.slice(index))
+        await jobs.enqueue(DISPATCH_JOB, { ...payload, changes: rest })
+        return true
+    }
+    return db.transaction(handRest, { key: `hand-over-before-${index}` })
+}
+
 /** The job that starts the rules of a trigger for some changes. It is safe to run again. */
 export async function dispatch(payload: DispatchPayload, db: Db, server: EngineServer) {
+    const end = Date.now() + JOB_TIME
     const { triggerRef, depth, sourceRule } = payload
     const trigger = findTrigger(triggerRef)
     if (trigger === undefined) return
@@ -143,6 +177,9 @@ export async function dispatch(payload: DispatchPayload, db: Db, server: EngineS
 
     let failure: { error: unknown } | undefined
     for (const [index, change] of changes.entries()) {
+        // Each job starts one change at least, so the jobs come to an end
+        const isLate = Date.now() >= end
+        if (index > 0 && (await handOver(payload, changes, index, isLate, db, server))) break
         try {
             await dispatchChange(change, index, trigger, rules, depth, db, server)
         } catch (error) {

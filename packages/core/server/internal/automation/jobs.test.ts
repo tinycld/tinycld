@@ -1,7 +1,7 @@
 import type { Db } from 'ferrobase:server'
 import type { TriggerParts } from '@tinycld/core/server/automation/registry'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
-import { expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 const RULE = {
     id: 'r',
@@ -52,7 +52,18 @@ async function prepare(parts: TriggerParts = {}, stored: object | null = null) {
         create: async () => run,
         update,
     }
-    const db = { ...tx, transaction: (body: (given: typeof tx) => unknown) => body(tx) }
+    // As in a job that runs again: a transaction whose key has an answer does not run
+    const answers = new Map<string, unknown>()
+    const transaction = async (
+        body: (given: typeof tx) => unknown,
+        { key }: { key?: string } = {}
+    ) => {
+        if (key !== undefined && answers.has(key)) return answers.get(key)
+        const answer = await body(tx)
+        if (key !== undefined) answers.set(key, answer)
+        return answer
+    }
+    const db = { ...tx, transaction }
     const log = { warn: vi.fn(), error: vi.fn() }
     const engine = { log, jobs: { enqueue: vi.fn() } } as unknown as EngineServer
     const server = { ...engine, checkOffRule: vi.fn() }
@@ -116,6 +127,64 @@ test('a dispatch of many changes makes jobs of 50', async () => {
             { ...payload, changes: JSON.stringify(changes.slice(start, start + 50)) },
         ])
     )
+})
+
+describe('a dispatch with no more time', () => {
+    const changes = ['c0', 'c1', 'c2', 'c3', 'c4'].map(id => ({
+        id,
+        collection: 'stub/cards',
+        operation: 'create' as const,
+        snapshot: { title: 'a' },
+        changed: [],
+    }))
+    const base = { triggerRef: 'stub:card-added', depth: 2, sourceRule: 'other' }
+    const payload = { ...base, changes: JSON.stringify(changes) }
+
+    /** One change takes `time.each`. */
+    async function start(failing = '') {
+        let now = 0
+        vi.spyOn(Date, 'now').mockImplementation(() => now)
+        const time = { each: 3_000 }
+        const seen: string[] = []
+        const accepts = ({ id }: { id: string }) => {
+            now += time.each
+            seen.push(id)
+            if (id === failing) throw new Error('not now')
+            return false
+        }
+        const { dispatch, db, server } = await prepare({ accepts }, { id: 'c' })
+        const { enqueue } = server.jobs
+        return { run: () => dispatch(payload, db, server), seen, time, enqueue: vi.mocked(enqueue) }
+    }
+    const rest = ['automation-dispatch', { ...base, changes: JSON.stringify(changes.slice(2)) }]
+
+    afterEach(() => {
+        vi.restoreAllMocks()
+    })
+
+    test('hands the changes that it did not start to a new job', async () => {
+        const { run, seen, enqueue } = await start()
+        await run()
+        expect(seen).toEqual(['c0', 'c1'])
+        expect(enqueue.mock.calls).toEqual([rest])
+    })
+
+    test.each([0, 3_000, 6_000])('starts no change twice when it runs again: %i ms', async each => {
+        const { run, seen, time, enqueue } = await start('c0')
+        await expect(run()).rejects.toThrow('not now')
+        time.each = each
+        await expect(run()).rejects.toThrow('not now')
+        expect(new Set(seen)).toEqual(new Set(['c0', 'c1']))
+        expect(enqueue.mock.calls).toEqual([rest])
+    })
+
+    test('fails when the new job cannot be made', async () => {
+        const { run, enqueue } = await start()
+        enqueue.mockRejectedValueOnce(new Error('the disk is full'))
+        await expect(run()).rejects.toThrow('the disk is full')
+        await run()
+        expect(enqueue).toHaveBeenLastCalledWith(...rest)
+    })
 })
 
 test('the log gets the name and the code of an error of a package, and not its text', async () => {

@@ -156,14 +156,17 @@ export async function prune(
         )
         for (const { id } of rules) {
             if (long.has(id)) {
+                let hasMoreRuns = false
                 try {
-                    if (await pruneAllRuns(db, id, isLate)) return void (await goOn())
+                    hasMoreRuns = await pruneAllRuns(db, id, isLate)
                 } catch (error) {
                     log.error('automation.prune', 'old runs of a rule could not be deleted', {
                         ruleId: id,
                         error: String(error),
                     })
                 }
+                // Not in the `try`: when there is no new job, this one must fail and run again
+                if (hasMoreRuns) return void (await goOn())
             }
             done = id
             // After each rule: a rule with less than a full batch takes a transaction too

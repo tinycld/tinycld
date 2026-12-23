@@ -7,7 +7,11 @@ import {
     type NamedField,
     ownerFieldOf,
 } from '@tinycld/core/server/internal/automation/checks'
-import { conditionTime, RULE_TIME } from '@tinycld/core/server/internal/automation/condition-time'
+import {
+    type ConditionTime,
+    conditionTime,
+    RULE_TIME,
+} from '@tinycld/core/server/internal/automation/condition-time'
 import type { Entry, findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { countEnd } from '@tinycld/core/server/internal/automation/failed-runs'
@@ -147,12 +151,16 @@ export const ended = (values: Partial<Evaluated>): Evaluated => ({
     ...values,
 })
 
-/** What the rule does with the subject. Null when the rule is not about it: then there is no run. */
+/**
+ * What the rule does with the subject. Null when the rule is not about it: then there is no run. `sharedTime` is the
+ * time that the rule has together with others.
+ */
 export async function evaluate(
     rule: Rule,
     subject: Subject,
     db: ReadDb,
-    { log }: EngineServer
+    { log }: EngineServer,
+    sharedTime?: ConditionTime
 ): Promise<Evaluated | null> {
     const { trigger, record, owners, depth, evenIfOff } = subject
     const isPersonal = rule.scope === 'personal'
@@ -199,11 +207,17 @@ export async function evaluate(
     const conditions = conditionsAstSchema.safeParse(rule.conditions ?? NO_CONDITIONS)
     if (!conditions.success) return ended({ error: BAD_CONDITIONS, summary })
     const values = record && new Map(fields.map(field => [field.key, field]))
-    try {
-        const isMatch = conditionTime(RULE_TIME)(isLate =>
-            evaluateConditions(conditions.data, values, Date.now(), isLate)
+    const isMatch = (isSharedLate = () => false) =>
+        conditionTime(RULE_TIME)(isLate =>
+            evaluateConditions(
+                conditions.data,
+                values,
+                Date.now(),
+                () => isLate() || isSharedLate()
+            )
         )
-        if (!isMatch) return ended({ summary })
+    try {
+        if (!(sharedTime ? sharedTime(isMatch) : isMatch())) return ended({ summary })
     } catch (error) {
         if (!(error instanceof TooSlowError)) throw error
         return ended({ error: TOO_LONG, summary, isTooSlow: true })
