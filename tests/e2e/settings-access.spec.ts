@@ -1,5 +1,4 @@
-// The settings page of each role, at both sizes. No screen of core is for an owner or an admin yet, so the refusal of a
-// screen has no case here.
+// The settings page of each role, at both sizes. The refusal of a screen is in `groups.spec.ts`.
 import { expect, test } from './harness/test'
 import { login, loginAs, openSettings, openSettingsItem, PHONE } from './helpers'
 

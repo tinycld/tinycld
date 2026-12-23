@@ -10,7 +10,7 @@ export const loginSchema = z.object({
     password: z.string().min(1, 'Enter your password'),
 })
 
-const emailSchema = z.string().trim().pipe(z.email('Enter a valid email address'))
+export const emailSchema = z.string().trim().pipe(z.email('Enter a valid email address'))
 
 export const resetRequestSchema = z.object({ email: emailSchema })
 

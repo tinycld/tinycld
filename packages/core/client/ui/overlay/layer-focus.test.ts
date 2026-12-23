@@ -87,6 +87,39 @@ describe('the focus on open', () => {
     })
 })
 
+describe('Tab', () => {
+    /** A layer with two buttons, and the focus on `focused`. The result is true when the browser moves the focus itself. */
+    function pressTab(focused: 'surface' | 'row' | 'last', shiftKey: boolean) {
+        const { container } = openLayer()
+        container.id = 'surface'
+        container.tabIndex = -1
+        container.insertAdjacentHTML('beforeend', '<button id="last">Last</button>')
+        byId(focused).focus()
+        const press = { key: 'Tab', shiftKey, bubbles: true, cancelable: true }
+        return byId(focused).dispatchEvent(new KeyboardEvent('keydown', press))
+    }
+
+    it('at the last element goes to the first', () => {
+        expect(pressTab('last', false)).toBe(false)
+        expect(document.activeElement).toBe(byId('row'))
+    })
+
+    it('with Shift at the first element goes to the last', () => {
+        expect(pressTab('row', true)).toBe(false)
+        expect(document.activeElement).toBe(byId('last'))
+    })
+
+    // A click on plain text in the layer gives the focus to the surface
+    it('with Shift on the surface goes to the last', () => {
+        expect(pressTab('surface', true)).toBe(false)
+        expect(document.activeElement).toBe(byId('last'))
+    })
+
+    it('stays with the browser everywhere else', () => {
+        expect(pressTab('row', false)).toBe(true)
+    })
+})
+
 describe('the focus on close', () => {
     it('goes back to the opener one frame later', async () => {
         const { close } = openLayer()
