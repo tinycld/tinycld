@@ -127,8 +127,11 @@ export function evalCompute(expr: ComputeExpr, scope: Record<string, unknown>): 
         return d === 0 ? 0 : evalCompute(expr.div[0], scope) / d
     }
     if ('round' in expr) return roundHalfAway(evalCompute(expr.round[0], scope), expr.round[1])
-    if ('min' in expr) return Math.min(...expr.min.map(e => evalCompute(e, scope)))
-    if ('max' in expr) return Math.max(...expr.max.map(e => evalCompute(e, scope)))
+    // Not spread into the call: a formula can have more values than a call takes arguments
+    if ('min' in expr)
+        return expr.min.reduce<number>((m, e) => Math.min(m, evalCompute(e, scope)), Infinity)
+    if ('max' in expr)
+        return expr.max.reduce<number>((m, e) => Math.max(m, evalCompute(e, scope)), -Infinity)
     if ('sumOf' in expr) {
         const column = expr.sumOf[1]
         return rowsOf(scope[expr.sumOf[0].var]).reduce((s, r) => s + num(r[column]), 0)
@@ -144,20 +147,25 @@ export function evalCompute(expr: ComputeExpr, scope: Record<string, unknown>): 
 export function orderNodes(deps: Map<string, string[]>): { order: string[] } | { cycle: string[] } {
     const order: string[] = []
     const state = new Map<string, 'visiting' | 'done'>()
-    const found: { cycle: string[] | null } = { cycle: null }
-    const visit = (key: string, stack: string[]) => {
-        if (found.cycle) return
-        const s = state.get(key)
-        if (s === 'done') return
-        if (s === 'visiting') {
-            found.cycle = [...stack.slice(stack.indexOf(key)), key]
-            return
-        }
+    // A stack of its own: a chain of formulas can be longer than the call stack is deep
+    const stack: { key: string; next: number }[] = []
+    const enter = (key: string) => {
         state.set(key, 'visiting')
-        for (const d of deps.get(key) ?? []) if (deps.has(d)) visit(d, [...stack, key])
-        state.set(key, 'done')
-        order.push(key)
+        stack.push({ key, next: 0 })
     }
-    for (const key of [...deps.keys()].sort()) visit(key, [])
-    return found.cycle ? { cycle: found.cycle } : { order }
+    for (const start of [...deps.keys()].sort()) {
+        if (!state.has(start)) enter(start)
+        for (let top = stack.at(-1); top; top = stack.at(-1)) {
+            const dependency = deps.get(top.key)?.[top.next++]
+            if (dependency === undefined) {
+                stack.pop()
+                state.set(top.key, 'done')
+                order.push(top.key)
+            } else if (state.get(dependency) === 'visiting') {
+                const keys = stack.map(frame => frame.key)
+                return { cycle: [...keys.slice(keys.indexOf(dependency)), dependency] }
+            } else if (deps.has(dependency) && !state.has(dependency)) enter(dependency)
+        }
+    }
+    return { order }
 }

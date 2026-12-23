@@ -136,6 +136,20 @@ describe('orderNodes', () => {
         expect(r).toEqual({ order: ['a'] })
     })
 
+    it('orders a chain that is longer than the stack is deep', () => {
+        const deps = new Map<string, string[]>()
+        for (let i = 0; i < 50_000; i++) deps.set(`n${i}`, i === 49_999 ? [] : [`n${i + 1}`])
+        const r = orderNodes(deps)
+        if (!('order' in r)) throw new Error('expected an order')
+        expect([r.order[0], r.order.at(-1)]).toEqual(['n49999', 'n0'])
+    })
+
+    it.each(['min', 'max'] as const)('takes the %s of more values than a call takes', op => {
+        const many = Array.from({ length: 200_000 }, (_, i) => i)
+        const expected = op === 'min' ? 0 : 199_999
+        expect(evalCompute({ [op]: many } as ComputeExpr, {})).toBe(expected)
+    })
+
     it('names a cycle, including a self reference', () => {
         const two = orderNodes(
             new Map([

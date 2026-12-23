@@ -141,6 +141,86 @@ describe('reconcileDefinition', () => {
         expect(reconcileDefinition(definition, custom).rules).toEqual([])
     })
 
+    it('removes each custom formula that reads what is gone, also through another formula', () => {
+        const table = (key: string, columns: unknown[]) => ({
+            key,
+            kind: 'table',
+            page: 'main',
+            label: key,
+            columns,
+        })
+        const computed = (key: string, expression: unknown) => ({
+            key,
+            kind: 'computed',
+            page: 'main',
+            label: key,
+            expression,
+        })
+        const column = (key: string, expression?: unknown) =>
+            expression === undefined
+                ? { key, kind: 'number', label: key }
+                : { key, kind: 'computed', label: key, expression }
+        // A column reads only its siblings, so a column that reads a gone built-in is from a stored form that was wrong
+        const partly = definitionOf({
+            fields: [ref('name'), table('lines', [column('qty')])],
+        })
+        const lines = table('lines', [column('qty'), column('net', { var: 'notes' })])
+        const stale = table('stale', [column('a', { var: 'notes' }), column('b', { var: 'a' })])
+        const before = {
+            ...partly,
+            fields: [
+                ...partly.fields.slice(0, 1),
+                ref('notes'),
+                lines,
+                stale,
+                computed('direct', { mul: [{ var: 'notes' }, 2] }),
+                computed('through', { add: [{ var: 'direct' }, 1] }),
+                computed('twice', { var: 'through' }),
+                computed('of_table', { count: [{ var: 'stale' }] }),
+                computed('of_column', { sumOf: [{ var: 'lines' }, 'net'] }),
+                computed('kept', { sumOf: [{ var: 'lines' }, 'qty'] }),
+            ],
+            rules: [
+                rule('reads', 'twice', 'is_empty', [hide('name')]),
+                rule('targets', 'kept', 'is_empty', [hide('through'), hide('kept')]),
+            ],
+            defaults: { through: 1, kept: 2 },
+            submit: { required: ['direct', 'kept'] },
+        } as unknown as FormDefinition
+        const copy = structuredClone(before)
+        const onlyName = hostOf([text('name')])
+
+        const next = reconcileDefinition(before, onlyName)
+
+        expect(next.fields.map(f => f.key)).toEqual(['name', 'lines', 'kept'])
+        expect(next.fields[1]).toMatchObject({ columns: [{ key: 'qty' }] })
+        expect(next.rules.map(r => [r.key, r.actions.length])).toEqual([['targets', 1]])
+        expect(next.defaults).toEqual({ kept: 2 })
+        expect(next.submit.required).toEqual(['kept'])
+        expect(definitionSchema.safeParse(next).success).toBe(true)
+        expect(definitionProblems(next, onlyName).problems).toEqual({})
+        expect(reconcileDefinition(next, onlyName)).toBe(next)
+        expect(before).toEqual(copy)
+    })
+
+    it('keeps a formula that reads a name that was never a field, so the check can name it', () => {
+        const definition = definitionOf({ fields: [ref('name')] })
+        const typo = {
+            ...definition,
+            fields: [
+                ...definition.fields,
+                {
+                    key: 'total',
+                    kind: 'computed',
+                    page: 'main',
+                    label: 'T',
+                    expression: { var: 'nmae' },
+                },
+            ],
+        } as FormDefinition
+        expect(reconcileDefinition(typo, hostOf([text('name')]))).toBe(typo)
+    })
+
     it('adds a built-in on the first page, full width, with the help text and narrow width of the layout', () => {
         const laidOut = hostOf([text('name'), text('owner', { required: true }), text('due')], {
             pages: [

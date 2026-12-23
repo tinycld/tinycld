@@ -1,4 +1,5 @@
 import { type ComputeExpr, exprRefs, orderNodes } from './expression'
+import { listNames } from './messages'
 
 /** What validation needs to know about a table column. */
 export interface ComputeColumn {
@@ -35,6 +36,7 @@ function columnIssues(field: ComputeField, path: (string | number)[]): ComputeIs
             issues.push({ path: at, message: `duplicate column key ${c.key}` })
         kinds.set(c.key, c.kind)
     })
+    const hint = `Columns: ${listNames([...kinds.keys()])}`
     const deps = new Map<string, string[]>()
     columns.forEach((c, i) => {
         if (c.kind !== 'computed' || c.expression === undefined) return
@@ -44,7 +46,7 @@ function columnIssues(field: ComputeField, path: (string | number)[]): ComputeIs
             issues.push({ path: at, message: 'a column formula cannot sum or count a table' })
         for (const v of refs.vars) {
             const kind = kinds.get(v)
-            if (kind === undefined) issues.push({ path: at, message: `unknown column ${v}` })
+            if (kind === undefined) issues.push({ path: at, message: `unknown column ${v}`, hint })
             else if (!NUMERIC_KINDS.has(kind))
                 issues.push({
                     path: at,
@@ -58,10 +60,15 @@ function columnIssues(field: ComputeField, path: (string | number)[]): ComputeIs
         const index = columns.findIndex(c => c.key === ordered.cycle[0])
         issues.push({
             path: [...path, 'columns', index, 'expression'],
-            message: `formula cycle: ${ordered.cycle.join(' → ')}`,
+            message: cycleMessage(ordered.cycle),
         })
     }
     return issues
+}
+
+function cycleMessage(cycle: string[]): string {
+    const path = cycle.length > 20 ? [...cycle.slice(0, 20), '…'] : cycle
+    return `formula cycle: ${path.join(' → ')}`
 }
 
 /**
@@ -72,10 +79,19 @@ function columnIssues(field: ComputeField, path: (string | number)[]): ComputeIs
 export function computedIssues(fields: ComputeField[], base: (string | number)[]): ComputeIssue[] {
     const issues: ComputeIssue[] = []
     const byKey = new Map(fields.map(f => [f.key, f]))
-    const hint = `Fields: ${[...byKey.keys()].filter(Boolean).sort().join(', ') || 'none'}`
+    const hint = `Fields: ${listNames([...byKey.keys()].filter(Boolean).sort())}`
+    // Built one time for each table, however many formulas read it
+    const columnHints = new Map<ComputeField, string>()
+    const columnHint = (table: ComputeField) => {
+        const known =
+            columnHints.get(table) ?? `Columns: ${listNames((table.columns ?? []).map(c => c.key))}`
+        columnHints.set(table, known)
+        return known
+    }
     const deps = new Map<string, string[]>()
     fields.forEach((f, i) => {
-        if (f.kind === 'table') issues.push(...columnIssues(f, [...base, i]))
+        if (f.kind === 'table')
+            for (const issue of columnIssues(f, [...base, i])) issues.push(issue)
         if (f.kind !== 'computed' || f.expression === undefined) return
         const at = [...base, i, 'expression']
         const refs = exprRefs(f.expression)
@@ -100,7 +116,12 @@ export function computedIssues(fields: ComputeField[], base: (string | number)[]
             }
             if (a.column === undefined || !target.columns) continue
             const column = target.columns.find(c => c.key === a.column)
-            if (!column) issues.push({ path: at, message: `unknown column ${a.column}` })
+            if (!column)
+                issues.push({
+                    path: at,
+                    message: `unknown column ${a.column}`,
+                    hint: columnHint(target),
+                })
             else if (!SUMMABLE_COLUMN_KINDS.has(column.kind))
                 issues.push({ path: at, message: `column ${a.column} is not numeric` })
         }
@@ -111,7 +132,7 @@ export function computedIssues(fields: ComputeField[], base: (string | number)[]
         const index = fields.findIndex(f => f.key === ordered.cycle[0])
         issues.push({
             path: [...base, index, 'expression'],
-            message: `formula cycle: ${ordered.cycle.join(' → ')}`,
+            message: cycleMessage(ordered.cycle),
         })
     }
     return issues

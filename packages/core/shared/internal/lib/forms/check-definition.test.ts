@@ -371,4 +371,138 @@ describe('definitionProblems', () => {
         expect(Object.keys(problems).length).toBeGreaterThan(0)
         for (const key of Object.keys(problems)) expect(key).toMatch(/^definition(\.|$)/)
     })
+
+    const many = <T>(item: (index: number) => T) =>
+        Array.from({ length: 200_000 }, (_, index) => item(index))
+    const hole = () => new Array(1)
+    const table = (columns: unknown) => definitionWith([custom('t', { kind: 'table', columns })])
+    const computedOf = (expression: unknown) =>
+        definitionWith([custom('t', { kind: 'computed', expression })])
+
+    it.each([
+        ['200,000 bad references', computedOf({ add: many(() => ({ var: 'ghost' })) })],
+        ['200,000 different references', computedOf({ add: many(i => ({ var: `g${i}` })) })],
+        ['200,000 bad fields', { version: 1, pages: [main], fields: many(() => null) }],
+        ['200,000 bad columns', table(many(() => null))],
+        ['200,000 equal columns', table(many(() => ({ key: 'c', kind: 'number', label: 'C' })))],
+        ['200,000 bad conditions', definitionWith([], { rules: [{ when: many(() => null) }] })],
+        ['200,000 bad submit keys', definitionWith([], { submit: { required: many(() => 'g') } })],
+        ['a hole in the fields', { ...definitionWith(), fields: hole() }],
+        ['a hole in the pages', { ...definitionWith(), pages: hole() }],
+        ['a hole in the rules', definitionWith([], { rules: hole() })],
+        [
+            'a hole in the conditions and actions',
+            definitionWith([], { rules: [{ key: 'r', when: hole(), actions: hole() }] }),
+        ],
+        ['a hole in the columns', table(hole())],
+        [
+            'a hole in the options',
+            definitionWith([custom('s', { kind: 'select', options: hole() })]),
+        ],
+        ['a hole in the submit list', definitionWith([], { submit: { required: hole() } })],
+    ])('gives a short list of problems for %s', (_name, raw) => {
+        const { definition, problems } = definitionProblems(raw, widgetHost)
+        expect(definition).toBeNull()
+        expect(Object.keys(problems).length).toBeGreaterThan(0)
+        expect(JSON.stringify(problems).length).toBeLessThan(20_000)
+    })
+
+    it.each([
+        ['200,000 bad references', computedOf({ add: many(() => ({ var: 'ghost' })) })],
+        ['a hole in the fields', { ...definitionWith(), fields: hole() }],
+        ['a hole in the columns', table(hole())],
+        ['a hole in the submit list', definitionWith([], { submit: { required: hole() } })],
+    ])('refuses with the schema, and does not throw, for %s', (_name, raw) => {
+        expect(definitionSchema.safeParse(raw).success).toBe(false)
+    })
+
+    it('gives problems and does not throw for a number that JSON cannot write', () => {
+        const got = problemsOf({ ...definitionWith(), version: 1n, rules: [{ key: 2n }] })
+        expect(got['definition.version']).toContain('1n')
+    })
+
+    it('lists 20 problems of one kind, and counts the others', () => {
+        const got = problemsOf(
+            definitionWith([], { submit: { required: Array.from({ length: 50 }, () => 'ghost') } })
+        )
+        expect(Object.keys(got).filter(k => k.startsWith('definition.submit'))).toHaveLength(20)
+        expect(got.definition).toBe('30 more problems are not listed')
+    })
+
+    it('cuts a long value and a long list of names', () => {
+        const fields = Array.from({ length: 100 }, (_, i) => custom(`f${i}`))
+        const got = problemsOf(
+            definitionWith([...fields, custom('x'.repeat(10_000))], {
+                submit: { required: ['ghost'] },
+            })
+        )
+        const key = got[`definition.fields.${at + 100}.key`] ?? ''
+        expect(key.length).toBeLessThan(200)
+        expect(got['definition.submit.required.0']).toMatch(/and \d+ more$/)
+        expect(got['definition.submit.required.0']?.length).toBeLessThan(300)
+    })
+
+    it('says that a missing value is missing', () => {
+        const got = problemsOf({
+            pages: [main],
+            fields: [...builtins(), { key: 'a', page: 'main' }],
+            rules: [{ key: 'r', when: [{ op: 'is_empty' }], actions: [{}] }],
+        })
+        for (const path of [
+            'definition.version',
+            `definition.fields.${at}.kind`,
+            'definition.rules.0.when.0.field',
+            'definition.rules.0.actions.0.action',
+        ]) {
+            expect(got[path]).toContain('is missing')
+            expect(got[path]).not.toContain('undefined')
+        }
+        expect(problemsOf(definitionWith([custom('a', { label: undefined })]))).toEqual({
+            [`definition.fields.${at}.label`]: 'is missing',
+        })
+    })
+
+    it('refuses null where a list with a default goes', () => {
+        const got = problemsOf(definitionWith([], { submit: { required: null } }))
+        expect(Object.keys(got)).toEqual(['definition.submit.required'])
+    })
+
+    it.each(['show', 'hide'])('names the wrong target of %s', action => {
+        const of = (target: Record<string, unknown>) =>
+            problemsOf(definitionWith([], ruleWith(nameEmpty, { action, ...target })))
+        const path = 'definition.rules.0.actions.0'
+        const field = of({ field: 'Bad' })
+        expect(Object.keys(field)).toEqual([`${path}.field`])
+        expect(field[`${path}.field`]).toContain('"Bad"')
+        expect(field[`${path}.field`]).toContain('Fields: ')
+        expect(field[`${path}.field`]).toContain('due')
+        const page = of({ page: 7 })
+        expect(Object.keys(page)).toEqual([`${path}.page`])
+        expect(page[`${path}.page`]).toContain('Pages: main')
+        for (const target of [{}, { field: 'name', page: 'main' }])
+            expect(of(target)[path]).toContain('one field or one page')
+    })
+
+    it('lists the columns for an unknown column', () => {
+        const columns = [
+            { key: 'qty', kind: 'number', label: 'Q' },
+            {
+                key: 'twice',
+                kind: 'computed',
+                label: 'T',
+                expression: { mul: [{ var: 'qtx' }, 2] },
+            },
+        ]
+        const got = problemsOf(
+            definitionWith([
+                custom('lines', { kind: 'table', columns }),
+                custom('sum', {
+                    kind: 'computed',
+                    expression: { sumOf: [{ var: 'lines' }, 'qtz'] },
+                }),
+            ])
+        )
+        expect(got[`definition.fields.${at}.columns.1.expression`]).toContain('Columns: qty, twice')
+        expect(got[`definition.fields.${at + 1}.expression`]).toContain('Columns: qty, twice')
+    })
 })
