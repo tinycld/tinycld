@@ -1,3 +1,6 @@
+import { globSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { connect, newId, type Row } from '@ferrobase/client'
 import {
     type Client,
@@ -9,6 +12,7 @@ import {
     testClients,
     update,
 } from '@tinycld/core/server/internal/schema-client'
+import { type FileServer, startFileServer } from '@tinycld/core/server/internal/test-files'
 import {
     startCoreServer,
     syncUrl,
@@ -30,6 +34,34 @@ async function upload(client: SignedInClient, type: string, body: BodyInit): Pro
     expect(answer.ok, `upload: ${answer.status}`).toBe(true)
     return ((await answer.json()) as { id: string }).id
 }
+
+describe('a wrong value that is stored already', () => {
+    let files: FileServer
+    let clients: ReturnType<typeof testClients>
+    let owner: SignedInClient
+
+    beforeAll(async () => {
+        files = await startFileServer()
+        clients = testClients(files.server)
+        owner = await clients.signIn('owner')
+        // No write of the app can store it
+        const [path] = globSync(join(files.directory, '*/db/data.sqlite'))
+        const database = new DatabaseSync(path)
+        database.exec(`UPDATE "core_org_branding" SET brand_color = 'teal'`)
+        database.close()
+    })
+
+    afterAll(async () => {
+        clients?.close()
+        await files?.stop()
+    })
+
+    test('does not stop a change of another value', async () => {
+        await update(owner, 'core/org_branding', ORG_ROW_ID, { name: 'Harbor' })
+        const [row] = await rows(owner, 'core/org_branding')
+        expect(row).toMatchObject({ name: 'Harbor', brand_color: 'teal' })
+    })
+})
 
 // No client deletes the row, so each role that creates it needs a server of its own
 describe.each(['owner', 'admin'] as const)('the branding, which an %s creates', role => {
@@ -97,8 +129,23 @@ describe.each(['owner', 'admin'] as const)('the branding, which an %s creates', 
             name: 'Harbor Dental',
             brand_color: '#1e40af',
         })
-        // The crop belongs to the logo
-        await update(manager, 'core/org_branding', ORG_ROW_ID, { logo: null })
+    })
+
+    test('the crop goes with its logo', async () => {
+        const patch = (values: Row) => update(manager, 'core/org_branding', ORG_ROW_ID, values)
+        const { logo, logo_crop } = await stored(manager)
+        expect(logo).not.toBeNull()
+        expect(logo_crop).not.toBeNull()
+        await patch({ name: 'Harbor' })
+        expect(await stored(manager)).toMatchObject({ name: 'Harbor', logo, logo_crop })
+
+        const crop = '{"x":1,"y":1,"zoom":3}'
+        await patch({ logo_crop: crop })
+        expect(await stored(manager)).toMatchObject({ logo, logo_crop: crop })
+
+        await patch({ logo: null })
+        expect(await stored(manager)).toMatchObject({ logo: null, logo_crop: null })
+        await patch({ logo_crop: crop })
         expect(await stored(manager)).toMatchObject({ logo: null, logo_crop: null })
     })
 

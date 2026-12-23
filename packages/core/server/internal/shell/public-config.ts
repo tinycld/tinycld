@@ -1,5 +1,5 @@
-import { config, type Db, files, kv, log, routes } from 'ferrobase:server'
-import { readBrandingRow, withLogo } from '@tinycld/core/server/internal/branding/read'
+import { config, type Db, kv, log, routes } from 'ferrobase:server'
+import { readBrandingRow } from '@tinycld/core/server/internal/branding/read'
 import {
     httpsAddressSchema,
     type PublicConfig,
@@ -38,18 +38,12 @@ async function linkSetting(key: 'privacyUrl' | 'sourceUrl'): Promise<string | nu
 /** The name and the logo of the organization. A failure gives null values, because the app must open without them. */
 async function orgOf(db: Db): Promise<PublicConfig['org']> {
     const row = await readBrandingRow({ db, log })
-    const logo = row?.logo ?? null
-    const isShown = logo !== null && (await withLogo({ files, log }, logo, closeLogo)) !== null
     return {
         name: row?.name ?? null,
-        logoUrl: isShown ? `/api/files/${logo}` : null,
-        logoCrop: isShown ? (row?.logo_crop ?? null) : null,
+        // It does not open the file: each visitor asks this route
+        logoUrl: row?.logo ? `/api/files/${row.logo}` : null,
+        logoCrop: row?.logo_crop ?? null,
     }
-}
-
-async function closeLogo(_type: string, body: ReadableStream<Uint8Array>): Promise<true> {
-    await body.cancel()
-    return true
 }
 
 // What the app needs before a user signs in. The native app also asks it before it accepts an address that a user typed.

@@ -1,11 +1,13 @@
 import { hooks, reject } from 'ferrobase:server'
-import { BrandingError, normalizeBranding } from '@tinycld/core/shared/internal/lib/branding'
+import {
+    BrandingError,
+    type BrandingRow,
+    normalizeBranding,
+} from '@tinycld/core/shared/internal/lib/branding'
 
-type Row = Parameters<typeof normalizeBranding>[0]
-
-function normalize(record: Row): void {
+function normalize(record: BrandingRow, old?: BrandingRow): void {
     try {
-        Object.assign(record, normalizeBranding(record))
+        Object.assign(record, normalizeBranding(record, old))
     } catch (error) {
         if (!(error instanceof BrandingError)) throw error
         throw reject(error.code, error.message, { field: error.field })
@@ -13,4 +15,4 @@ function normalize(record: Row): void {
 }
 
 hooks.before('core/org_branding', 'create', ({ record }) => normalize(record))
-hooks.before('core/org_branding', 'update', ({ record }) => normalize(record))
+hooks.before('core/org_branding', 'update', ({ record, old }) => normalize(record, old))

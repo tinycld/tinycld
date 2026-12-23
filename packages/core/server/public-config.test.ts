@@ -163,12 +163,12 @@ describe('the organization', () => {
         return found
     }
 
-    /** A state that no write of the app can make. */
-    function changeDatabase(text: string) {
+    /** Makes each read of the row fail. */
+    function renameTable() {
         const [path] = globSync(join(directory, '*/db/data.sqlite'))
         const database = new DatabaseSync(path)
         try {
-            database.exec(text)
+            database.exec('ALTER TABLE core_org_branding RENAME TO gone')
         } finally {
             database.close()
         }
@@ -208,15 +208,8 @@ describe('the organization', () => {
         expect((await server.fetch(String(found.logoUrl))).status).toBe(200)
     })
 
-    test('a stored logo of a wrong type is no logo, and gives one line in the log', async () => {
-        changeDatabase("UPDATE _files SET type = 'image/svg+xml'")
-        expect(await org()).toEqual({ ...NONE, name: 'Harbor Dental' })
-        const lines = () => linesOf(directory, 'core.branding', 'logo_refused')
-        await vi.waitFor(() => expect(lines()).toHaveLength(1))
-    })
-
     test('a row that cannot be read gives null values and one line in the log', async () => {
-        changeDatabase('ALTER TABLE core_org_branding RENAME TO gone')
+        renameTable()
         expect(await org()).toEqual(NONE)
         const lines = () => linesOf(directory, 'core.branding', 'branding_unreadable')
         await vi.waitFor(() => expect(lines()).toHaveLength(1))

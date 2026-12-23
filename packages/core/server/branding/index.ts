@@ -1,12 +1,18 @@
+import type { files, log, ReadDb } from 'ferrobase:server'
+import { LOG_CONTEXT, readBrandingRow } from '@tinycld/core/server/internal/branding/read'
 import {
-    type BrandingServer,
-    readBrandingRow,
-    withLogo,
-} from '@tinycld/core/server/internal/branding/read'
-import type { LogoType } from '@tinycld/core/shared/internal/lib/logo-file'
-import { DEFAULT_BRAND_COLOR } from '@tinycld/core/shared/lib/branding'
+    LOGO_MAX_BYTES,
+    type LogoType,
+    logoTypeOf,
+} from '@tinycld/core/shared/internal/lib/logo-file'
+import { DEFAULT_BRAND_COLOR, isValidColor } from '@tinycld/core/shared/lib/branding'
 
-export type { BrandingServer }
+/** The parts of `ferrobase:server` that a read of the branding uses. */
+export interface BrandingServer {
+    db: Pick<ReadDb, 'get'>
+    files: Pick<typeof files, 'get'>
+    log: typeof log
+}
 
 export interface Logo {
     logo: Uint8Array | null
@@ -27,23 +33,38 @@ export interface Branding extends Logo {
  */
 export async function loadBranding(server: BrandingServer): Promise<Branding> {
     const row = await readBrandingRow(server)
+    const color = row?.brand_color ?? ''
     return {
         name: row?.name ?? '',
         ...(await readLogo(server, row?.logo ?? null)),
-        color: row?.brand_color ?? DEFAULT_BRAND_COLOR,
+        // A document can put it in its style, so a text that is no color must not go there
+        color: isValidColor(color) ? color.toLowerCase() : DEFAULT_BRAND_COLOR,
     }
 }
 
-/** The bytes of a stored logo, for a package with a logo of its own too. Null, as in `loadBranding`, for no logo. */
+/**
+ * The bytes of a stored logo, for a package with a logo of its own too. Null for no file, and null with one line in the
+ * log for a file that is gone, that cannot be read, that is too large or that is no logo.
+ */
 export async function readLogo(
-    server: Pick<BrandingServer, 'files' | 'log'>,
+    { files, log }: Pick<BrandingServer, 'files' | 'log'>,
     fileId: string | null
 ): Promise<Logo> {
     const none = { logo: null, logoType: null }
     if (fileId === null) return none
-    const found = await withLogo(server, fileId, async (logoType, body) => ({
-        logo: new Uint8Array(await new Response(body).arrayBuffer()),
-        logoType,
-    }))
-    return found ?? none
+    try {
+        const { file, body } = await files.get(fileId)
+        const { type, size } = file
+        if (size > LOGO_MAX_BYTES) await body.cancel()
+        else {
+            const logo = new Uint8Array(await new Response(body).arrayBuffer())
+            // Not `type`: for bytes that the server does not know, it is what the client said, and the schema takes it
+            const logoType = logoTypeOf(logo)
+            if (logoType !== null) return { logo, logoType }
+        }
+        log.warn(LOG_CONTEXT, 'logo_refused', { file: fileId, type, size })
+    } catch (error) {
+        log.warn(LOG_CONTEXT, 'logo_unreadable', { file: fileId, error: String(error) })
+    }
+    return none
 }
