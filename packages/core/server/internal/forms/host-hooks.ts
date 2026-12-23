@@ -18,7 +18,7 @@ export interface HostHookDeps {
 
 interface HookContext {
     record: Row
-    /** Null for a write with full authority. */
+    /** The person who caused the write. Null for a write that no person caused, such as one of a job or a seed. */
     user: { readonly id: string } | null
     db: Tx
 }
@@ -39,9 +39,13 @@ async function definitionOf(db: Tx, host: FormHostDef, id: unknown) {
  * The hooks that check each write of the collection of `host`, and compute its values:
  * `hooks.before(address, 'create', formHostHooks({ reject, log }, host).create)`, and the same for `update`.
  *
- * A write with a `user` is checked as a write of a client, so it cannot set a value of the server. Server code that
- * writes for a user has that `user` too, also through `ctx.admin.db` and in a hook of the user's write. So a package
- * writes such a value from a job or from an `after` hook, which have no `user`.
+ * A computed built-in column over rows, or one that reads such a column, has no guard here: the collection of the host
+ * must have `fieldRules: { <column>: { write: () => or() } }`, or a client can set it.
+ *
+ * A write with a `user` is checked as a write of a client, so it cannot set a value of the server in the JSON column or
+ * the text of an editor room. Server code that writes for a user has that `user` too, also through `ctx.admin.db` and
+ * in a hook of the user's write. So a package writes such a value from a job or from an `after` hook, which have no
+ * `user`, or changes `record` in a `before` hook that it registers after these, which nothing checks (G86).
  */
 export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef): HostHooks {
     const { formColumn } = host

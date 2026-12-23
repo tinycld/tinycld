@@ -1,0 +1,166 @@
+// @vitest-environment happy-dom
+import { act, renderHook, waitFor } from '@testing-library/react'
+import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import { asFormHost, gizmos } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
+import { widgetHost } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
+import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
+import { defaultDefinitionFor, hostDefSchema } from '@tinycld/core/shared/lib/forms/host'
+import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
+import type { HostSchemas } from '@tinycld/core/shared/lib/forms/values'
+import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
+import type { FormChoices } from './form-choices'
+import { useCreateFromChoices } from './use-form-create'
+
+const plain = { id: 'f1', definition: defaultDefinitionFor(widgetHost) }
+const bug = {
+    id: 'f2',
+    definition: definitionSchema.parse({
+        ...defaultDefinitionFor(widgetHost),
+        fields: [
+            ...defaultDefinitionFor(widgetHost).fields,
+            {
+                key: 'severity',
+                kind: 'select',
+                page: 'main',
+                label: 'Severity',
+                options: [{ value: 'low', label: 'Low' }],
+            },
+        ],
+        defaults: { severity: 'low', due: { addDays: [{ today: [] }, 21] } },
+    }),
+}
+
+const loaded: FormChoices = { forms: [plain, bug], defaultForm: plain, isReady: true }
+const loading: FormChoices = { forms: [], defaultForm: undefined, isReady: false }
+
+const ctx = { today: '2026-01-10', userId: 'me' }
+
+function renderCreate(
+    formId: string | undefined,
+    initial?: FormValues,
+    host: FormHost = gizmos,
+    choices: FormChoices = loaded,
+    schemas?: HostSchemas
+) {
+    return renderHook(
+        (now: FormChoices) => useCreateFromChoices(now, host, formId, ctx, initial, schemas),
+        { initialProps: choices }
+    )
+}
+
+describe('useFormCreate', () => {
+    it('seeds defaults for the chosen form and splits on submit', async () => {
+        const { result } = renderCreate('f2')
+        expect(result.current.form.getValues('severity')).toBe('low')
+        expect(result.current.form.getValues('due')).toBe('2026-01-31')
+        act(() => result.current.form.setValue('name', 'W'))
+        const split = await result.current.submit()
+        expect(split).toEqual({
+            columns: { name: 'W', due: '2026-01-31' },
+            fields: { severity: 'low' },
+            rows: {},
+            tables: {},
+        })
+    })
+    it('returns null and sets errors when required fields are empty', async () => {
+        const { result } = renderCreate('f2')
+        const split = await result.current.submit()
+        expect(split).toBeNull()
+        expect(result.current.form.getFieldState('name').error).toBeTruthy()
+    })
+    it('switchForm keeps shared keys and re-applies defaults for the rest', () => {
+        const { result } = renderCreate('f1')
+        act(() => result.current.form.setValue('name', 'Keep me'))
+        act(() => result.current.switchForm('f2'))
+        expect(result.current.formId).toBe('f2')
+        expect(result.current.form.getValues('name')).toBe('Keep me')
+        expect(result.current.form.getValues('severity')).toBe('low')
+    })
+    it('seeds defaults when the forms resolve after first render', () => {
+        const { result, rerender } = renderCreate('f2', undefined, gizmos, loading)
+        expect(result.current.form.getValues('severity')).toBeUndefined()
+        rerender(loaded)
+        expect(result.current.form.getValues('severity')).toBe('low')
+    })
+    it('lays initial values over the defaults, once, and keeps them across a form switch', async () => {
+        const { result } = renderCreate(undefined, { name: 'Typed first' })
+        await waitFor(() => expect(result.current.isReady).toBe(true))
+        expect(result.current.form.getValues('name')).toBe('Typed first')
+        act(() => result.current.switchForm(bug.id))
+        expect(result.current.form.getValues('name')).toBe('Typed first')
+    })
+})
+
+const noInput = ['user', 'richtext', 'markdown', 'file'] as const
+const withNoInput = {
+    id: 'f3',
+    definition: definitionSchema.parse({
+        ...defaultDefinitionFor(widgetHost),
+        fields: [
+            ...defaultDefinitionFor(widgetHost).fields,
+            ...noInput.map(kind => ({ key: `a_${kind}`, kind, page: 'main', label: kind })),
+        ],
+        defaults: { a_user: 'u1', a_richtext: '<p>x</p>', a_markdown: '# x' },
+    }),
+}
+
+describe('useFormCreate, a kind whose input is not available yet', () => {
+    it('submits its default and its starting value', async () => {
+        const choices = { forms: [withNoInput], defaultForm: withNoInput, isReady: true }
+        const { result } = renderCreate(undefined, { a_file: 'x.pdf' }, gizmos, choices)
+        await waitFor(() => expect(result.current.isReady).toBe(true))
+        act(() => result.current.form.setValue('name', 'W'))
+        const split = await result.current.submit()
+        expect(split?.fields).toEqual({
+            a_user: 'u1',
+            a_richtext: '<p>x</p>',
+            a_markdown: '# x',
+            a_file: 'x.pdf',
+        })
+    })
+})
+
+const gadgetHostDef = hostDefSchema.parse({
+    key: 'gizmos:gadget',
+    label: 'Gadget',
+    collection: 'gizmos/gadgets',
+    formColumn: 'form',
+    fieldsColumn: 'fields',
+    columns: ['title', 'amount', 'label'],
+    builtin: [
+        { key: 'title', label: 'Title', kind: 'text', storage: 'column', required: true },
+        {
+            key: 'amount',
+            label: 'Amount',
+            kind: 'custom',
+            storage: 'column',
+            component: 'AmountField',
+        },
+        { key: 'label', label: 'Label', kind: 'text', storage: 'column', component: 'AmountField' },
+    ],
+})
+const gadget = asFormHost(gadgetHostDef)
+const gadgetForm = { id: 'g-form', definition: defaultDefinitionFor(gadgetHostDef) }
+const gadgetChoices: FormChoices = { forms: [gadgetForm], defaultForm: gadgetForm, isReady: true }
+const schemas: HostSchemas = { AmountField: z.number().min(0, 'Use 0 or more') }
+
+describe('useFormCreate, host component schemas', () => {
+    async function submitWith(amount: number) {
+        const { result } = renderCreate(undefined, { amount }, gadget, gadgetChoices, schemas)
+        await waitFor(() => expect(result.current.isReady).toBe(true))
+        act(() => result.current.form.setValue('title', 'T'))
+        let split: Awaited<ReturnType<typeof result.current.submit>> | undefined
+        await act(async () => {
+            split = await result.current.submit()
+        })
+        return { split, form: result.current.form }
+    }
+    it('refuses the submit with the message of the component schema', async () => {
+        const refused = await submitWith(-1)
+        expect(refused.split).toBeNull()
+        expect(refused.form.getFieldState('amount').error?.message).toBe('Use 0 or more')
+        const accepted = await submitWith(2)
+        expect(accepted.split?.columns.amount).toBe(2)
+    })
+})
