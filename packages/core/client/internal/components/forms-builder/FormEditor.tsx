@@ -222,8 +222,9 @@ function NotFound() {
 export function FormEditor({ formId }: { formId: string }) {
     const { row, isReady } = useFormRow(formId)
     const host = useFormHost(row?.host)
-    if (!isReady) return null
-    if (!row || !host) return <NotFound />
+    // A row that is there stays on the screen also while its query is not ready. On a phone, a screen that two others
+    // cover loses its queries, and they start again at the return: to drop the editor then would lose the draft
+    if (!row || !host) return isReady ? <NotFound /> : null
     return <LoadedEditor key={formId} row={row} host={host} />
 }
 
