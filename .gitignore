@@ -44,6 +44,7 @@ docs/superpowers/
 # its slots, packages/core/ferrobase-slots.ts, does not, so git keeps it.
 .ferrobase/
 /ferrobase-slots.ts
+/ferrobase-installed.json
 packages/core/server/ferrobase-env.d.ts
 packages/core/server/ferrobase-fields.ts
 packages/core/server/tsconfig.json

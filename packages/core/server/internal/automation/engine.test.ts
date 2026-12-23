@@ -1,7 +1,6 @@
 import { cpSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
-import { startServer } from '@ferrobase/client/testing'
 import type { ActionResult, RunPlan } from '@tinycld/core/server/internal/automation/runs'
 import {
     insert,
@@ -13,9 +12,10 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { type TestServer, untilPasses } from '@tinycld/core/server/internal/test-server'
+import { startSettling } from '@tinycld/core/server/internal/test-settle'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
-// `core:notify` has no function yet, and a package cannot import core before G25 closes. So the server code of core in
+// `core:notify` has no function yet, and a package cannot import the engine, which is internal. So the server code of core in
 // the copy of the app registers fictional packages. `gadgets` has the objects of core. `widgets` is a real package, and
 // gives its own objects through a global, because the packages of an app share the globals.
 const PROBE = `
@@ -387,6 +387,7 @@ hooks.beforeCommit('widgets/parts', ({ changes }) => {
 
 let app: ScratchApp
 let server: TestServer
+let settle: () => Promise<void>
 let clients: ReturnType<typeof testClients>
 let boss: SignedInClient
 
@@ -403,7 +404,7 @@ beforeAll(async () => {
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
-    server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    ;({ server, settle } = await startSettling(app))
     clients = testClients(server)
     boss = await clients.signIn('owner')
 })
@@ -455,11 +456,6 @@ type Run = Row & {
     results: ActionResult[]
     run_plan: RunPlan | null
     trigger_summary: Row
-}
-
-async function settle() {
-    await server.hooks.settled()
-    await server.jobs.idle()
 }
 
 /** Waits until the action `hold` or `wait` runs. */

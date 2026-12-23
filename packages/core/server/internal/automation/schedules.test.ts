@@ -1,7 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
-import { startServer } from '@ferrobase/client/testing'
 import {
     runDueRules,
     type SchedulesPayload,
@@ -15,6 +14,7 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import { startSettling } from '@tinycld/core/server/internal/test-settle'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // Only server code can put a rule in a state that no save gives, and only it has the jobs
@@ -48,6 +48,7 @@ const DAY = 24 * 60 * MINUTE
 
 let app: ScratchApp
 let server: TestServer
+let settle: () => Promise<void>
 let clients: ReturnType<typeof testClients>
 
 beforeAll(async () => {
@@ -56,7 +57,7 @@ beforeAll(async () => {
     const entry = join(app.dir, 'packages/core/server/index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
-    server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    ;({ server, settle } = await startSettling(app))
     clients = testClients(server)
 })
 
@@ -65,11 +66,6 @@ afterAll(async () => {
     await server?.stop()
     app?.remove()
 })
-
-async function settle() {
-    await server.hooks.settled()
-    await server.jobs.idle()
-}
 
 /** The next 08:00 UTC of the clock of the server. */
 async function nextEight() {

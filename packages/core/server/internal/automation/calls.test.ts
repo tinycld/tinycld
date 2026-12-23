@@ -1,7 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
-import { startServer } from '@ferrobase/client/testing'
 import {
     insert,
     type Role,
@@ -18,10 +17,11 @@ import {
     type ScratchApp,
 } from '@tinycld/core/server/internal/scratch-app'
 import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import { startSettling } from '@tinycld/core/server/internal/test-settle'
 import type { DryRunResponse } from '@tinycld/core/shared/internal/lib/automation/api'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
-// A package cannot import core before G25 closes. So the server code of core in the copy of the app registers fictional
+// A package cannot import the engine, which is internal. So the server code of core in the copy of the app registers fictional
 // packages. `gadgets` has the objects of core. `widgets` is a real package, and gives its own objects through a global,
 // because the packages of an app share the globals.
 const PROBE = `
@@ -144,6 +144,7 @@ globalThis.provideWidgets({ db, hooks, rpc })
 
 let app: ScratchApp
 let server: TestServer
+let settle: () => Promise<void>
 let clients: ReturnType<typeof testClients>
 let by: Record<Role, SignedInClient>
 
@@ -155,7 +156,7 @@ beforeAll(async () => {
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
     allowSql(app)
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
-    server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    ;({ server, settle } = await startSettling(app))
     clients = testClients(server)
     by = {
         owner: await clients.signIn('owner'),
@@ -213,8 +214,7 @@ async function runsNow(client: SignedInClient, ruleId: string) {
 }
 /** The runs of the rule when nothing is at work any more. */
 async function runsOf(client: SignedInClient, ruleId: string) {
-    await server.hooks.settled()
-    await server.jobs.idle()
+    await settle()
     return runsNow(client, ruleId)
 }
 /** The run that the call starts, at its end. */
@@ -366,8 +366,7 @@ describe('run again', () => {
         const labelOwner = role === 'guest' ? by.member : by[role]
         const ids = await rulesFor(role, ON_LABEL)
         const label = await addLabel(labelOwner)
-        await server.hooks.settled()
-        await server.jobs.idle()
+        await settle()
         for (const [index, id] of ids.entries()) {
             expect(await seenOf(retry(by[role], id, label)), String(index)).toEqual(expected[index])
         }
@@ -603,8 +602,7 @@ describe('the dry run', () => {
         ]
         await addLabel(by.admin, 'dry good of the admin')
         const last = await addLabel(by.member, 'dry good too')
-        await server.hooks.settled()
-        await server.jobs.idle()
+        await settle()
         const runs = await probe({ op: 'count' })
         const all = await dryRun(by.member, {
             trigger,
@@ -624,7 +622,7 @@ describe('the dry run', () => {
         ])
         const byTotal = { trigger, conditions: when('fields.total', 'gt', 10) }
         expect((await dryRun(by.member, byTotal)).matches).toHaveLength(total)
-        await server.jobs.idle()
+        await settle()
         expect(await probe({ op: 'count' })).toBe(runs)
     })
 

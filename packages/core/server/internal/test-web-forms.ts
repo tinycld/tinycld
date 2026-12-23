@@ -37,8 +37,9 @@ const burn = ms => {
 hooks.before('core/form_submissions', 'delete', async ({ record }) => {
     const { client_id } = record
     if (client_id.startsWith('stuck')) throw reject('probe_failure', 'The probe keeps this row.')
-    // More than the 100 ms of the hook: the server gives \`hook_timeout\`
-    if (client_id.startsWith('heavy') && (await kv.get('probe:heavy'))) burn(150)
+    // The server ends it with \`hook_timeout\` at the 100 ms of the hook. They are CPU time: work for a fixed time of the
+    // clock can pass on a busy machine, so this has no end of its own
+    if (client_id.startsWith('heavy') && (await kv.get('probe:heavy'))) for (;;);
     if (!client_id.startsWith('slow')) return
     const slow = await kv.get('probe:slow')
     if (slow === null) return
