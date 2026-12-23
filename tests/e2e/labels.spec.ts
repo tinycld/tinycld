@@ -1,6 +1,7 @@
 // The labels of the settings. The hooks that put a label on a record have no screen in core: `use-labels.test.ts` has them.
 import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
+import { holdWrites } from './held-writes'
 import { login, loginAs, openSettingsItem, PHONE, signInAsCollaborator } from './helpers'
 
 const row = (page: Page, name: string) => page.getByTestId(`label-row-${name}`)
@@ -101,37 +102,8 @@ test('the keyboard saves and cancels, and the focus goes back', async ({ page, n
     await expect(button(page, 'New label')).toBeFocused()
 })
 
-/**
- * Holds each write of the page until `refuse` answers it. No rule refuses what this screen offers, and no package of
- * core keeps a label from its delete.
- */
-async function holdWrites(page: Page) {
-    const held: ((code: string) => void)[] = []
-    let isHolding = false
-    await page.routeWebSocket('**/ws', socket => {
-        const server = socket.connectToServer()
-        socket.onMessage(message => {
-            const { t, id } = JSON.parse(String(message))
-            if (!isHolding || t !== 'write') {
-                server.send(message)
-                return
-            }
-            held.push(code =>
-                socket.send(JSON.stringify({ t: 'error', id, code, message: 'text of the server' }))
-            )
-        })
-    })
-    return {
-        start: () => {
-            isHolding = true
-        },
-        async refuse(code: string) {
-            await expect.poll(() => held.length).toBe(1)
-            held.pop()?.(code)
-        },
-    }
-}
-
+// The next two answer the writes in place of the server: no rule refuses what this screen offers, and no package of core
+// keeps a label from its delete.
 test('a save on its way keeps its dialog open, and a refusal shows there', async ({
     page,
     newMember,

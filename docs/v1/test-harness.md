@@ -138,7 +138,7 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1a org | `avatar`, `change-password`, `demo-lead`, `invite-flow`, `member-lifecycle`, `admin-sign-in-help`, `security-mfa`, `signup-flow` | The screens of the lane. A case that reads a mail: G27 |
 | 1a org | `password-reveal` (the form that changes the password), `login-return-to` (`/a/settings/profile`), `document-title` (the title of a settings screen), `admin-role-access` (what a member sees) | The settings screens |
 | 1b forms | `forms-builder`, `forms-table`, `web-forms`, `web-forms-phone-layout`, `web-forms-rules`, `web-forms-select`, `web-forms-widths` | The screens of the lane, and the fixture package of the forms |
-| 1c reports | Each `reports-…` spec, `sheet-swipe-refuse`, `sheet-in-drawer` | The screens of the lane, and the fixture package `salesstub`. The part of `sheet-in-drawer` with the drawer of a group needs the groups of 1a |
+| 1c reports | Each `reports-…` spec, `sheet-swipe-refuse`, `sheet-in-drawer` | The screens of the lane, and the fixture package `salesstub`. The part of `sheet-in-drawer` with the drawer of a group is done: `tests/e2e/groups.spec.ts` |
 | 1d automation | `rules`, `menu-pointer-focus`, `ai-classification-admin` | The screens of the lane |
 | 1e notify and editor | `notify-registry` | The registry (G5) |
 | 1f search and sharing | `search-palette` | The search, and its fixture packages |

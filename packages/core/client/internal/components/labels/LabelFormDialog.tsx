@@ -2,6 +2,7 @@ import {
     type LabelValues,
     labelSchema,
 } from '@tinycld/core/client/internal/components/labels/label-schema'
+import { Refusal } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { useLabelMutations } from '@tinycld/core/client/lib/labels/use-label-mutations'
 import type { Label } from '@tinycld/core/client/lib/labels/use-labels'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
@@ -14,7 +15,6 @@ import {
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
 import {
     type Control,
-    FormErrorSummary,
     TextInput,
     Toggle,
     useController,
@@ -91,13 +91,6 @@ function useLabelForm({ onClose, label }: Pick<LabelFormDialogProps, 'onClose' |
     })
     const refusal = formState.errors.root?.message
     return { control, refusal, isSaving, save: () => void save() }
-}
-
-/** The answer of the server that belongs to no field. Each field shows its own error. */
-function Refusal({ message }: { message: string | undefined }) {
-    if (message === undefined) return null
-    const errors = { root: { type: 'server', message } }
-    return <FormErrorSummary errors={errors} title={null} variant="destructive" isEnabled />
 }
 
 function ColorField({ control }: { control: Control<LabelValues> }) {

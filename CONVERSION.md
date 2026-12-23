@@ -135,6 +135,40 @@ rules: { read: row => eq(row.user, user.id) }
 - Test each role and each action, also the ones that deny. Assert the `code` of the refusal: `unknown_collection` is a refusal too.
 - In a rule test of core, use the helpers of `@tinycld/core/server/internal/schema-client`. They take the address of a collection, such as `core/settings` or `users`.
 
+**Access of a user or a group.** One table has the grants: `user` or `group_id` is set, and the other one is null. The old code also wrote a row for each member of a group. Do not make these rows: the rule finds the members with `through`.
+
+```ts
+const { group_members } = ferrobaseTables
+
+const accessFields = {
+    part: relation('parts', { required: true, onDelete: 'cascade' }),
+    user: relation('users', { onDelete: 'cascade' }),
+    group_id: relation('user_groups', { onDelete: 'cascade' }),
+    role: enumOf(['editor', 'viewer'], { required: true }),
+}
+
+// The read rule of `parts`
+read: row =>
+    or(
+        eq(row.owner, user.id),
+        exists(part_access, access => and(eq(access.part, row.id), eq(access.user, user.id))),
+        exists(part_access, access => eq(access.part, row.id), {
+            through: [
+                group_members,
+                (member, access) =>
+                    and(eq(member.group_id, access.group_id), eq(member.user, user.id)),
+            ],
+        })
+    ),
+```
+
+- A rule can have 8 `exists`. One with `through` counts as 2.
+- Make two unique indexes, `['part', 'user']` and `['part', 'group_id']`. Then a second grant is a `conflict`.
+- When the rules of two collections name each other, give one of them a type: `const parts: CollectionDefinition<typeof partFields> = collection({ … })`. Else TypeScript cannot find the types.
+- The full schema is `packages/core/client/internal/lib/groups/access-schema.fixture.ts`, with its test `packages/core/client/lib/groups/use-group-grants.test.ts`.
+- For the screen, use `useGroupGrants` of `@tinycld/core/client/lib/groups/use-group-grants` and `GroupShareSection` of `@tinycld/core/client/components/groups/GroupShareSection`. `isForResource` is now a condition of the query, such as `grant => eq(grant.part, partId)`. Each failure shows a message.
+- A guest can read a grant, but not the name or the members of a group.
+
 ## pbtsdb query to the Ferrobase adapter
 
 ```tsx
@@ -379,15 +413,16 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 - The add button is above the list. "Edit" and "Delete" are buttons in the row, and their names have the name of the row (`Edit label Urgent`). A user who may not change a row gets no button.
 - A dialog makes or changes a row. Give the dialog a new `key` for each open: the form then starts from the saved row. Give the form `rootMessage: true`, and show the root error in the dialog.
 - Do not close a form while it saves: its `onClose` does nothing while the mutation is pending (`LabelFormDialog`). A refusal shows only in the form, so a form that is gone gives a failed save with no word to the user. The cancel button of the footer is disabled then, but Escape, the X and the backdrop also call `onClose`.
-- A user can close a `ConfirmDialog` before the answer, and open another dialog. So the end of a delete closes only the dialog that asked for it (`useDialogs` in `LabelManagerPanel.tsx`).
+- A user can close a `ConfirmDialog` before the answer, and open another dialog. So the end of a delete closes only the dialog that asked for it (`useDialogs` in `client/internal/components/settings/use-dialogs.ts`).
 - A delete asks with `ConfirmDialog`. The button that opened it goes away with the row, so give `onRestoreFocus`. It moves the focus to the delete button of the row when a refusal gave the row back, else to the add button.
 - Keep the row of the last dialog in the state after the close. On a phone the dialog is a sheet, which still shows the row and reads `onRestoreFocus` while it slides out.
 - A refusal that says that the server has the result already is a success: `not_found` for a delete, `conflict` for a row that must be there one time. `useStagedMutation` has `isDoneBy` for it.
 - An icon button is 44 px on a phone. `hitSlop` has no effect in a browser.
-- The message of `rule_denied` and `conflict` is a text for a developer. Give the error your own text before you show it (`explained` in `client/lib/labels/use-label-mutations.ts`).
+- The message of `rule_denied` and `conflict` is a text for a developer. Give the error your own text before you show it (`explained` in `client/internal/lib/refusals.ts`).
 - For a role that can open the screen but may not read the rows, show one sentence in place of the list.
+- When a row has a list of its own, such as the members of a group, a press on the row opens a `Drawer` (`GroupDrawer.tsx` in `packages/core/client/internal/components/settings/groups/`, with the spec `tests/e2e/groups.spec.ts`). Take the row of the drawer from the live query, so that the drawer closes when another user deletes the row. Put the dialogs of the drawer inside its `DrawerContent`: on a phone, the drawer covers a sheet that is outside it. Give `onRestoreFocus` also to the drawer.
 
-**A delete of a row that no live query holds.** `delete` needs the row in the store. Hold it with a `createLiveQueryCollection` until the delete ends (`deleteFound` in the same file). `queryOnce` lets the row go too early. Give the load a time limit (`inTime`): a write ends after 60 seconds with no server, and a load does not.
+**A delete of a row that no live query holds.** `delete` needs the row in the store. Hold it with a `createLiveQueryCollection` until the delete ends (`deleteFound` in `client/lib/labels/use-label-mutations.ts`). `queryOnce` lets the row go too early. Give the load a time limit (`inTime`): a write ends after 60 seconds with no server, and a load does not.
 
 ## Client slot
 

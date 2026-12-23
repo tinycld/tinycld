@@ -1,53 +1,42 @@
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import {
     LabelDot,
     LabelFormDialog,
 } from '@tinycld/core/client/internal/components/labels/LabelFormDialog'
+import {
+    ListMessage,
+    RowAction,
+} from '@tinycld/core/client/internal/components/settings/list-parts'
+import {
+    type OpenedDialog,
+    useDialogs,
+} from '@tinycld/core/client/internal/components/settings/use-dialogs'
 import { useLabelMutations } from '@tinycld/core/client/lib/labels/use-label-mutations'
 import {
     type Label,
     useCanManageLabel,
     useLabels,
 } from '@tinycld/core/client/lib/labels/use-labels'
-import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
-import { type LucideIcon, Pencil, Plus, Trash2 } from 'lucide-react-native'
-import { type Ref, useRef, useState } from 'react'
-import { Pressable, Text, View, type ViewInstance } from 'react-native'
+import { Pencil, Plus, Trash2 } from 'lucide-react-native'
+import { type Ref, useRef } from 'react'
+import { Text, View, type ViewInstance } from 'react-native'
 
 /** The labels of the signed-in user, with the dialogs that make and change them. It brings no scroll view. */
 export function LabelManagerPanel() {
     const { isReady, isGuest } = useCurrentRole()
     if (!isReady) return null
     // The rules give a guest no label, so a guest would see an empty list and a button that always fails
-    if (isGuest) return <Message text="A guest cannot use labels." />
+    if (isGuest) return <ListMessage text="A guest cannot use labels." />
     return <LabelManager />
 }
 
-interface OpenedDialog {
-    /** Another one for each open. */
-    id: number
-    isOpen: boolean
-    kind: 'create' | 'edit' | 'delete'
-    label?: Label
-}
-
-function useDialogs() {
-    // All but `isOpen` stays after the close: on a phone, the dialog still shows it while it slides out
-    const [dialog, setDialog] = useState<OpenedDialog>({ id: 0, isOpen: false, kind: 'create' })
-    const open = (kind: OpenedDialog['kind'], label?: Label) =>
-        setDialog(({ id }) => ({ id: id + 1, isOpen: true, kind, label }))
-    // The answer to a slow delete can come when the user closed its dialog and opened another one
-    const close = () =>
-        setDialog(current => (current.id === dialog.id ? { ...current, isOpen: false } : current))
-    return { dialog, open, close }
-}
+type DialogKind = 'create' | 'edit' | 'delete'
 
 function LabelManager() {
     const { labels, isReady, isError } = useLabels()
-    const { dialog, open, close } = useDialogs()
+    const { dialog, open, close } = useDialogs<DialogKind, Label>('create')
     const newButton = useRef<ViewInstance>(null)
     const deleteButton = useRef<ViewInstance>(null)
     // The delete takes the row away, with the button that opened the dialog. A refusal brings a new row and button
@@ -72,7 +61,7 @@ function LabelManager() {
                 onEdit={label => open('edit', label)}
                 onDelete={label => open('delete', label)}
                 deleteButton={deleteButton}
-                deletedId={dialog.label?.id}
+                deletedId={dialog.row?.id}
             />
             <LabelDialog
                 key={dialog.id}
@@ -85,13 +74,13 @@ function LabelManager() {
 }
 
 interface LabelDialogProps {
-    dialog: OpenedDialog
+    dialog: OpenedDialog<DialogKind, Label>
     onClose: () => void
     focusAfterDelete: () => void
 }
 
 function LabelDialog({ dialog, onClose, focusAfterDelete }: LabelDialogProps) {
-    const { isOpen, kind, label } = dialog
+    const { isOpen, kind, row: label } = dialog
     if (kind === 'delete' && label) {
         return (
             <DeleteLabelDialog
@@ -120,9 +109,9 @@ interface LabelListProps {
 function LabelList(props: LabelListProps) {
     const { labels, isReady, isError, onEdit, onDelete, deleteButton, deletedId } = props
     const canManage = useCanManageLabel()
-    if (isError) return <Message text="The labels did not load." />
+    if (isError) return <ListMessage text="The labels did not load." />
     if (!isReady) return null
-    if (labels.length === 0) return <Message text="No labels yet" />
+    if (labels.length === 0) return <ListMessage text="No labels yet" />
     const rows = labels.map((label, index) => (
         <LabelRow
             key={label.id}
@@ -188,31 +177,6 @@ function RowActions({ isVisible, name, onEdit, onDelete, deleteButton }: RowActi
     )
 }
 
-interface RowActionProps {
-    ref?: Ref<ViewInstance>
-    label: string
-    icon: LucideIcon
-    onPress: () => void
-}
-
-function RowAction({ ref, label, icon: Icon, onPress }: RowActionProps) {
-    const color = useThemeColor('muted-foreground')
-    // 44 px for a finger. `hitSlop` has no effect in a browser
-    const padding = useBreakpoint() === 'mobile' ? 'p-3.5' : 'p-2.5'
-    return (
-        <Pressable
-            ref={ref}
-            accessibilityRole="button"
-            accessibilityLabel={label}
-            onPress={onPress}
-            hitSlop={{ top: 4, bottom: 4 }}
-            className={`rounded-md ${padding} hover:bg-foreground/10 web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring`}
-        >
-            <Icon size={16} color={color} />
-        </Pressable>
-    )
-}
-
 interface DeleteLabelDialogProps {
     isOpen: boolean
     label: Label
@@ -242,7 +206,3 @@ const deleteMessage = ({ name, user }: Label) =>
     user === null
         ? `Delete “${name}”? It goes away from the items of all users.`
         : `Delete “${name}”? It goes away from all your items.`
-
-function Message({ text }: { text: string }) {
-    return <Text className="py-6 text-center text-base text-muted-foreground">{text}</Text>
-}

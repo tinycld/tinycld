@@ -3,15 +3,19 @@ import { useFerrobase, usePackage } from '@ferrobase/client/react'
 import { and, createLiveQueryCollection, eq, type Transaction } from '@tanstack/db'
 import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import {
-    errorToString,
+    explained,
+    hasCode,
+    isGone,
+    type RefusalTexts,
+    saved,
+    showRefusal,
+    textOfUse,
+} from '@tinycld/core/client/internal/lib/refusals'
+import {
     type FormErrorHandler,
     handleMutationErrorsWithForm,
 } from '@tinycld/core/client/lib/errors'
-import {
-    performMutations,
-    useMutation,
-    useStagedMutation,
-} from '@tinycld/core/client/lib/mutations'
+import { useMutation, useStagedMutation } from '@tinycld/core/client/lib/mutations'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import schema from '@tinycld/core/schema'
@@ -31,7 +35,7 @@ interface AssignmentTarget {
 
 type Operation = 'create' | 'update' | 'delete' | 'assign' | 'unassign'
 
-const TEXTS: Record<Operation, Record<string, string>> = {
+const TEXTS: Record<Operation, RefusalTexts> = {
     create: {
         rule_denied: 'You cannot make this label.',
         conflict: 'The label was not saved. Try again.',
@@ -45,42 +49,6 @@ const TEXTS: Record<Operation, Record<string, string>> = {
     assign: { rule_denied: 'You cannot use this label.' },
     unassign: { rule_denied: 'You cannot change the labels of this item.' },
 }
-
-/** The error with a text that a person understands. The message of a rule or an index is a text for a developer. */
-function explained(error: unknown, operation: Operation): unknown {
-    if (!(error instanceof FerrobaseError)) return error
-    const { code, field, reason } = error
-    const text = TEXTS[operation][code]
-    return text === undefined ? error : new FerrobaseError(code, text, undefined, { field, reason })
-}
-
-const hasCode = (code: string) => (error: unknown) =>
-    error instanceof FerrobaseError && error.code === code
-
-const isGone = hasCode('not_found')
-
-/** What a user can do about a label that a package keeps from its delete, or null for another error. */
-function textOfUse(error: unknown): string | null {
-    // The relation of a package: its message is for a developer
-    if (hasCode('conflict')(error)) {
-        return 'Remove it from the places that need it, then try again.'
-    }
-    // The hook of a package, which wrote its message for the user
-    return hasCode('rejected')(error) ? errorToString(error) : null
-}
-
-const NO_FORM: FormErrorHandler = { setError: () => {}, getValues: () => ({}) }
-
-const saved = (transaction: Transaction) =>
-    performMutations(function* () {
-        yield transaction
-    })
-
-/** A row that is gone is what a delete wants. */
-const unlessGone = (work: Promise<void>) =>
-    work.catch(error => {
-        if (!isGone(error)) throw error
-    })
 
 interface FoundRows {
     toArrayWhenReady(): Promise<{ id: string; $hasPendingWrites: boolean }[]>
@@ -96,7 +64,7 @@ async function deleteFound(found: FoundRows, remove: (ids: string[]) => Transact
         const rows = await inTime(found.toArrayWhenReady())
         // A row that is not saved yet is of a later call, which waits for its turn
         const ids = rows.filter(row => !row.$hasPendingWrites).map(({ id }) => id)
-        if (ids.length > 0) await saved(remove(ids))
+        if (ids.length > 0) await saved(remove(ids), isGone)
     } finally {
         await found.cleanup()
     }
@@ -136,12 +104,13 @@ export function useLabelMutations<T extends FieldValues = FieldValues>(form?: Fo
             return
         }
         const isOfForm = operation === 'create' || operation === 'update'
+        const texts = TEXTS[operation]
+        if (!form || !isOfForm) {
+            showRefusal(`labels.${operation}`, texts)(error)
+            return
+        }
         const options = { operation: `labels.${operation}`, collection: 'core/labels' }
-        const show =
-            form && isOfForm
-                ? handleMutationErrorsWithForm({ ...form, ...options })
-                : handleMutationErrorsWithForm({ ...NO_FORM, ...options })
-        show(explained(error, operation))
+        handleMutationErrorsWithForm({ ...form, ...options })(explained(error, texts))
     }
 
     const createLabel = useMutation({
@@ -179,9 +148,7 @@ export function useLabelMutations<T extends FieldValues = FieldValues>(form?: Fo
     const deleteLabel = useMutation({
         mutationFn: (id: string) => {
             const remove = (ids: string[]) => labels.delete(ids)
-            return unlessGone(
-                labels.has(id) ? saved(remove([id])) : deleteFound(findLabel(id), remove)
-            )
+            return labels.has(id) ? saved(remove([id]), isGone) : deleteFound(findLabel(id), remove)
         },
         onError: showError('delete'),
     })
@@ -245,7 +212,7 @@ export function useLabelMutations<T extends FieldValues = FieldValues>(form?: Fo
         onSuccess: async (isDeleted, target) => {
             if (isDeleted) return
             const remove = (ids: string[]) => assignments.delete(ids)
-            await unlessGone(deleteFound(findAssignment(target), remove))
+            await deleteFound(findAssignment(target), remove)
         },
         onError: showError('unassign'),
     })

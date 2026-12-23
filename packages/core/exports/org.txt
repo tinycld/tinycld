@@ -1,5 +1,11 @@
 @tinycld/core/client/components/LabelBadge
 @tinycld/core/client/components/LabelManagerDialog
+@tinycld/core/client/components/groups/GroupGrantRow
+@tinycld/core/client/components/groups/GroupPicker
+@tinycld/core/client/components/groups/GroupShareSection
+@tinycld/core/client/lib/groups/types
+@tinycld/core/client/lib/groups/use-group-grants
+@tinycld/core/client/lib/groups/use-group-summary
 @tinycld/core/client/lib/labels/use-label-mutations  @tinycld/core/ui/hooks/useLabelMutations
 @tinycld/core/client/lib/labels/use-labels  @tinycld/core/ui/hooks/useLabels
 @tinycld/core/client/lib/use-persons
