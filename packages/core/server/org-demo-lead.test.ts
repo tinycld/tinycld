@@ -94,7 +94,21 @@ test('a reason with half of a character does not break the route', async () => {
     expect((await leadsOf('gus@example.test')).map(lead => lead.reason)).toEqual(['a\ufffd b'])
 })
 
+test('the control characters of a reason go away, and the lines stay', async () => {
+    const reasons = [
+        ['kim@example.test', 'a\u0000b\u001b[1m\u0085c\r\nd\te', 'ab[1mc\nd\te'],
+        ['lee@example.test', '\u0000\u0000', null],
+        // They do not count in the length
+        ['max@example.test', `${'\u0000'.repeat(500)}${'a'.repeat(2_000)}`, 'a'.repeat(2_000)],
+    ] as const
+    for (const [email, reason, stored] of reasons) {
+        expect((await send({ email, reason })).status).toBe(204)
+        expect((await leadsOf(email)).map(lead => lead.reason)).toEqual([stored])
+    }
+})
+
 test.each([
+    ['an email with a NUL character', { email: 'a\u0000b@example.test' }],
     ['no email', { source: 'intro_modal' }],
     ['an empty email', { email: ' ' }],
     ['a text that is no email', { email: 'not-an-email' }],

@@ -11,9 +11,14 @@ const USER_AGENT_LENGTH = 500
 /** The longest address that mail can use. */
 const EMAIL_LENGTH = 254
 
-/** The first `length` characters. Half of a surrogate pair at the cut goes away, and each other half becomes U+FFFD. */
-const cut = (text: string, length: number) =>
+/**
+ * The first `length` characters of a text that a visitor wrote. The database refuses a NUL character, and no other
+ * control character than a tab or a line break is of use. Half of a surrogate pair at the cut goes away, and each other
+ * half becomes U+FFFD.
+ */
+const clean = (text: string, length: number) =>
     text
+        .replace(/[^\P{Cc}\t\n]/gu, '')
         .slice(0, length)
         .replace(/[\ud800-\udbff]$/, '')
         .toWellFormed()
@@ -54,9 +59,9 @@ routes.post(
         const userAgent = request.headers.get('user-agent')
         await db.create('core/demo_leads', {
             email: lead.email,
-            reason: lead.reason ? cut(lead.reason, REASON_LENGTH) : null,
+            reason: clean(lead.reason ?? '', REASON_LENGTH) || null,
             source: lead.source,
-            user_agent: userAgent && cut(userAgent, USER_AGENT_LENGTH),
+            user_agent: clean(userAgent ?? '', USER_AGENT_LENGTH) || null,
             created: Date.now(),
         })
         return new Response(null, { status: 204 })

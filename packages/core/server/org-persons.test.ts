@@ -1,19 +1,33 @@
+import { globSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { ChannelMessage } from '@ferrobase/client'
 import type { Rpc } from '@tinycld/core/ferrobase-rpc'
-import { type Client, rows, testClients } from '@tinycld/core/server/internal/schema-client'
+import {
+    type Client,
+    rows,
+    type SignedInClient,
+    testClients,
+} from '@tinycld/core/server/internal/schema-client'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 
 type Persons = Rpc['core.persons']['result']
 
+// The server keeps its data here, with the mails that it does not send
+const temporary = mkdtempSync(join(tmpdir(), 'tinycld-persons-'))
+
 let server: TestServer
 let clients: ReturnType<typeof testClients>
-let owner: Client
+let owner: SignedInClient
 let admin: Client
 let member: Client
 let guest: Client
 
 beforeAll(async () => {
+    vi.stubEnv('TMPDIR', temporary)
     server = await startCoreServer()
+    vi.unstubAllEnvs()
     clients = testClients(server)
     owner = await clients.signIn('owner')
     admin = await clients.signIn('admin')
@@ -24,6 +38,7 @@ beforeAll(async () => {
 afterAll(async () => {
     clients?.close()
     await server?.stop()
+    rmSync(temporary, { recursive: true, force: true })
 })
 
 const personsFor = async ({ connection }: Client) =>
@@ -31,15 +46,18 @@ const personsFor = async ({ connection }: Client) =>
 
 const idsFor = async (caller: Client) => (await personsFor(caller)).map(({ id }) => id)
 
-async function changeUser({ id }: Client, method: 'PATCH' | 'DELETE', set?: object) {
-    const manager = await server.signIn({ role: 'owner' })
-    const answer = await manager.fetch(`/api/auth/admin/users/${id}`, {
+async function request(fetch: TestServer['fetch'], method: string, path: string, body?: object) {
+    const answer = await fetch(path, {
         method,
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(set),
+        body: JSON.stringify(body),
     })
     expect(answer.ok, await answer.text()).toBe(true)
 }
+
+// No sign-in here: a new user is a change of `users` too
+const changeUser = ({ id }: Client, method: 'PATCH' | 'DELETE', set?: object) =>
+    request(owner.fetch, method, `/api/auth/admin/users/${id}`, set)
 
 /** The rows of `users` as an owner reads them: with each email. */
 async function accounts() {
@@ -99,4 +117,77 @@ test('a user who is deleted is not in the list, and the row in users stays', asy
     for (const caller of [owner, member, guest]) {
         expect(await idsFor(caller)).not.toContain(user.id)
     }
+})
+
+/** The signals that a client gets from now on. */
+async function signalsOf({ connection }: Client) {
+    const signals: ChannelMessage[] = []
+    await new Promise<void>((resolve, reject) => {
+        const channel = connection.channel('core.personsChanged', null, {
+            onMessage: message => signals.push(message),
+            onReady: resolve,
+            onClose: reject,
+        })
+        onTestFinished(() => channel.close())
+    })
+    return signals
+}
+
+/** Changes the email of a user as the user does it: with the link of a mail to the new address. */
+async function changeEmail(user: SignedInClient, email: string) {
+    await request(user.fetch, 'POST', '/api/auth/email/change/request', { email })
+    const token = await vi.waitFor(() => {
+        const [file = ''] = globSync('*/captured-mail.jsonl', { cwd: temporary })
+        const mails = readFileSync(join(temporary, file), 'utf8').trim().split('\n')
+        const mail = mails.map(line => JSON.parse(line)).find(({ to }) => to === email)
+        expect(mail).toBeDefined()
+        return String(mail.link).split('#token=')[1]
+    })
+    await request(server.fetch, 'POST', '/api/auth/email/change/confirm', { token })
+}
+
+test('each change of a user gives a signal with no data to a member and to a guest', async () => {
+    const heard = [await signalsOf(member), await signalsOf(guest)]
+    let user: SignedInClient | undefined
+    const changed = () => user ?? expect.fail('no user')
+    const steps: [string, () => Promise<unknown>][] = [
+        [
+            'a new user',
+            async () => {
+                user = await clients.signIn('member')
+            },
+        ],
+        ['the email', () => changeEmail(changed(), 'ann.new@example.test')],
+        ['the name', () => changeUser(changed(), 'PATCH', { name: 'Ann' })],
+        ['the role', () => changeUser(changed(), 'PATCH', { role: 'guest' })],
+        ['disabled', () => changeUser(changed(), 'PATCH', { disabled: true })],
+        ['deleted', () => changeUser(changed(), 'DELETE')],
+    ]
+    for (const [name, change] of steps) {
+        const before = heard.map(signals => signals.length)
+        await change()
+        await vi.waitFor(() => {
+            for (const [index, signals] of heard.entries()) {
+                expect(signals.length, name).toBeGreaterThan(before[index] ?? 0)
+            }
+        })
+    }
+    for (const { data, from } of heard.flat()) {
+        expect({ data, from }).toEqual({ data: null, from: null })
+    }
+})
+
+test('no client sends the signal', async () => {
+    const heard = await signalsOf(guest)
+    const refused = await new Promise(resolve => {
+        const channel = owner.connection.channel('core.personsChanged', null, {
+            onMessage() {},
+            onReady: () => void channel.publish(null),
+            onPublishError: resolve,
+            onClose: resolve,
+        })
+        onTestFinished(() => channel.close())
+    })
+    expect(refused).toMatchObject({ code: 'not_allowed' })
+    expect(heard).toEqual([])
 })

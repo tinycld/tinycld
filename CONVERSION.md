@@ -603,6 +603,8 @@ const { persons, isReady, isError, retry } = usePersons()
 - A person has `id`, `name`, `email` and `isGuest`. The list has each user who is not disabled or deleted, also guests and the signed-in user. The picker leaves out the ones that do not fit, for example a guest who cannot take over work.
 - A guest gets the names, and `null` for each email. `email` is also null for a user with no email, so the search must take null.
 - Show `isError` with `retry`. An empty list does not mean that there are no persons.
+- The list is read again a short time after each change of a user: the server sends a signal with no data on the channel `core.personsChanged`. A live query of `users` cannot do this, because a member gets no event when the role, the email or the state of another user changes.
+- The answer can have 1 MiB, which is about 8,000 to 9,000 persons. Above it, `isError` is true.
 - To show the name of one person (an author, an assignee), read `users` with `useRecord` or `materialize()`. A person who left is not in `persons`.
 
 ## Avatar
@@ -810,7 +812,7 @@ guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/ord
 - `packageAccessOf(ctx.admin.db, ctx.user, 'widgets')` gives the level itself. It is `none` for a user who is disabled or deleted, and for a role that is not known.
 - Both need only the `id` of the user, and read the role from `users`. So the role that you give to `db.as` does not change the level.
 - With `ctx.db`, they find only the level of the caller. For another user the level is `none`, unless the caller is an owner or an admin.
-- **Large writes.** The guard reads two rows for each record. On a very busy development machine, a client write of 1,000 records took about 1 s. All guards of one write of a client can take 5 s. `tx.as(user)` in a `db.transaction` runs the guards in the transaction, which can take only 1 s: there, 1,000 records took about 0.7 s, and 2,000 failed with `hook_timeout`. So write at most 500 records in one transaction.
+- **Large writes.** The guard reads two rows for each record. On a very busy development machine, a client write of 1,000 records took about 1 s. All guards of one write of a client can take 5 s. `tx.as(user)` in a `db.transaction` runs the guards in the transaction, which can take only 1 s: there, 200 records took 0.2 to 0.3 s and 500 took 0.4 to 0.8 s. 1,000 took about 0.7 s in one run, and failed with `hook_timeout` in another. So write at most 200 records in one transaction, as for a collection with a log.
 
 | Old | New |
 |---|---|

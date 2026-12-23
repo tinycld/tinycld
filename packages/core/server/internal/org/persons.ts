@@ -1,4 +1,4 @@
-import { rpc } from 'ferrobase:server'
+import { channels, hooks, rpc } from 'ferrobase:server'
 
 export interface Person {
     id: string
@@ -11,7 +11,12 @@ export interface Person {
 
 const SEES_EMAILS: ReadonlySet<string> = new Set(['owner', 'admin', 'member'])
 
-/** The persons that a picker offers: each user who is not disabled. A deleted user is always disabled too. */
+/**
+ * The persons that a picker offers: each user who is not disabled. A deleted user is always disabled too.
+ *
+ * An answer of more than 1 MiB is refused (`result_too_large`). A person takes about 75 bytes, and the bytes of the name
+ * and the email. So the limit is about 9,000 persons with short names, and fewer with long ones.
+ */
 export const persons = rpc.define(
     'core.persons',
     async (_args: null, ctx): Promise<Person[]> => {
@@ -31,3 +36,14 @@ export const persons = rpc.define(
     },
     { scope: 'read' }
 )
+
+// Tells the clients to call `core.persons` again. They cannot see the change in `users`: a member gets no event when the
+// role, the email or the state of another user changes. The signal has no data, so each signed-in user may get it.
+const CHANGED = 'core.personsChanged'
+channels.define(CHANGED, { subscribe: 'signedIn' })
+
+const signal = () => channels.publish(CHANGED, null)
+// The writes of auth run these hooks too. A deleted user keeps the row, so that is an update.
+hooks.after('users', 'create', signal)
+hooks.after('users', 'update', signal)
+hooks.after('users', 'delete', signal)
