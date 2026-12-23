@@ -12,8 +12,8 @@ import {
     update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import type { TestServer } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { type TestServer, untilPasses } from '@tinycld/core/server/internal/test-server'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 // `core:notify` has no function yet, and a package cannot import core before G25 closes. So the server code of core in
 // the copy of the app registers fictional packages. `gadgets` has the objects of core. `widgets` is a real package, and
@@ -22,12 +22,19 @@ const PROBE = `
 import { db, hooks, jobs, kv, newId, reject, rpc } from 'ferrobase:server'
 import { provideAutomation } from '@tinycld/core/server/automation/registry'
 import { startRun } from '@tinycld/core/server/internal/automation/engine'
+import { markWrite } from '@tinycld/core/server/internal/automation/on-changes'
 
 const stub = {
     id: 'stub',
     label: 'A stub',
     kind: 'native',
-    params: [{ key: 'do', type: 'text' }, { key: 'token', type: 'text', secret: true }],
+    params: [
+        { key: 'do', type: 'text' },
+        { key: 'token', type: 'text', secret: true },
+        { key: 'text', type: 'text' },
+        { key: 'md', type: 'text', markdown: true },
+        { key: 'to', type: 'text', recipient: true },
+    ],
 }
 
 async function list(key, value) {
@@ -50,6 +57,9 @@ function makeStub(address, valuesOf) {
                 await tx.delete(trigger.collection, record.id)
             }))
             case 'recolor': return void (await ctx.write(tx => tx.update(address, record.id, { color: 'c' + Date.now() })))
+            case 'delete it': return void (await ctx.write(tx => tx.delete(trigger.collection, record.id)))
+            case 'new name': return void (await ctx.write(tx => tx.update(address, record.id, { name: newId() })))
+            case 'new emoji': return void (await ctx.write(tx => tx.update('users', owner.id, { avatar_emoji: newId() })))
             case 'rename two times': return void (await ctx.write(async tx => {
                 await tx.update(address, record.id, { name: 'x' })
                 await tx.update(address, record.id, { name: 'y' })
@@ -61,7 +71,11 @@ function makeStub(address, valuesOf) {
             case 'refuse': throw reject('no', 'It is refused.')
             case 'defect': return null.missing
             case 'skip': return ctx.skip('Not necessary.')
-            case 'files': return ctx.files()
+            case 'files': return list('files', { rule: rule.id, files: await ctx.files() })
+            case 'row': return list('row', { rule: rule.id, row: await ctx.row() })
+            case 'tell secret': throw new Error('Refused: ' + params.token + '\\nand ' + params.token)
+            case 'log secret': throw new TypeError('no ' + params.token)
+            case 'skip secret': return ctx.skip('Not for ' + params.token)
             case 'add': return void (await add())
             case 'foreign': return void (await ctx.write(tx => tx.update('core/labels', '0616C696365000000000000000', { name: 'x' })))
             case 'add and end': { await add(); for (;;) {} }
@@ -95,12 +109,29 @@ provideAutomation(
             { id: 'label-changed', label: 'Changed', collection: 'core/labels', on: 'update', watch: ['name'], fields: ['name'] },
             { id: 'label-gone', label: 'Gone', collection: 'core/labels', on: 'delete', fields: ['name'] },
             { id: 'person-added', label: 'A person', collection: 'users', on: 'create', fields: ['name', 'username', 'email', 'role'] },
-            { id: 'person-emoji', label: 'An emoji', collection: 'users', on: 'update', watch: ['avatar_emoji'], fields: ['name'] },
         ],
-        actions: [stub],
+        actions: [
+            stub,
+            {
+                id: 'pick',
+                label: 'Pick',
+                kind: 'native',
+                params: [{ key: 'label', type: 'relation', relationTarget: 'core/labels', relationMatch: { color: 'red' } }],
+            },
+            {
+                id: 'rename-label',
+                label: 'Rename',
+                kind: 'record-op',
+                collection: 'core/labels',
+                op: { type: 'update', target: 'trigger-record', set: { name: { param: 'name' } } },
+                params: [{ key: 'name', field: 'name' }],
+            },
+            { id: 'delete-label', label: 'Delete', kind: 'record-op', collection: 'core/labels', op: { type: 'delete', target: 'trigger-record' } },
+        ],
     },
     {
-        server: { hooks, db, rpc },
+        // The name of a function starts with the package of its objects
+        server: { hooks, db, rpc: { define: (_name, run, options) => rpc.define('core.gadgetsDryRun', run, options) } },
         schema: {
             'core/labels': labels,
             users: {
@@ -130,37 +161,127 @@ provideAutomation(
                 },
             },
             'person-added': { owners: async () => (await kv.get('owners')) ?? [] },
-            'person-emoji': { owners: ({ id }) => [id] },
         },
-        actions: { stub: { run: makeStub('core/labels', (ctx, id) => ({ name: 'by ' + ctx.rule.name, color: 'red', scope: 'personal', user: ctx.owner.id })) } },
+        actions: {
+            stub: { run: makeStub('core/labels', (ctx, id) => ({ name: 'by ' + ctx.rule.name, color: 'red', scope: 'personal', user: ctx.owner.id })) },
+            pick: {
+                run: ({ params }) => list('picked', params.label),
+                mayUseRecord: {
+                    async label(id, ctx) {
+                        const { name } = await ctx.db.get('core/labels', id)
+                        if (name === 'breaks') throw new Error('This label breaks.')
+                        return name !== 'not for rules'
+                    },
+                },
+            },
+        },
     }
 )
+
+// The hook of \`users\` of the engine, which widgets binds. A server gives no way to run a hook again
+let runHook
+const hooksThatRepeat = hooks => ({
+    beforeCommit: (...args) => hooks.beforeCommit(...args),
+    after(collection, on, run) {
+        runHook = run
+        hooks.after(collection, on, async ({ record, old, user, seq, db }) => {
+            const event = { record, old, user, seq }
+            const how = await kv.get('how the hook runs')
+            if (how === 'later' && record.avatar_emoji === 'by a rule') return void (await kv.set('held event', event))
+            if (how === 'stops first') {
+                const transaction = body => db.transaction(async tx => {
+                    await body(tx)
+                    throw new Error('the server stops')
+                })
+                await run({ ...event, db: { find: (...args) => db.find(...args), transaction } }).catch(error => kv.set('stopped', error.message))
+            }
+            await run({ ...event, db })
+            if (how === 'two times') await run({ ...event, db })
+        })
+    },
+})
+jobs.define('probe-held-event', async ({ db }) => runHook({ ...(await kv.get('held event')), db }))
 
 globalThis.provideWidgets = server =>
     provideAutomation(
         'widgets',
         {
             triggers: [
+                { id: 'person-emoji', label: 'An emoji', collection: 'users', on: 'update', watch: ['avatar_emoji'], fields: ['name'] },
+                { id: 'person-emoji-too', label: 'Too', collection: 'users', on: 'update', watch: ['avatar_emoji'], fields: ['name'] },
                 { id: 'part-added', label: 'A part', collection: 'widgets/parts', on: 'create', fields: ['title', 'pin'] },
                 { id: 'part-gone', label: 'No part', collection: 'widgets/parts', on: 'delete', fields: ['title', 'pin'] },
                 { id: 'part-changed', label: 'A change', collection: 'widgets/parts', on: 'update', watch: ['title', 'pin'], fields: ['title', 'pin'] },
                 { id: 'part-of-many', label: 'Many', collection: 'widgets/parts', on: 'create', fields: ['title'] },
+                { id: 'part-kept', label: 'Kept', collection: 'widgets/parts', on: 'update', watch: ['title'], fields: ['title'] },
+                {
+                    id: 'part-linked',
+                    label: 'Linked',
+                    collection: 'widgets/parts',
+                    on: 'create',
+                    fields: [{ key: 'title', label: 'Title', markdown: true }, 'pin', 'parent', 'keeper', 'count', 'due', 'done'],
+                },
             ],
-            actions: [stub],
+            actions: [
+                stub,
+                {
+                    id: 'make-part',
+                    label: 'Make',
+                    kind: 'record-op',
+                    collection: 'widgets/parts',
+                    op: {
+                        type: 'create',
+                        set: {
+                            title: { param: 'title' },
+                            count: { param: 'count' },
+                            due: { param: 'due' },
+                            done: { param: 'done' },
+                            kind: { param: 'kind' },
+                            owner: { context: 'owner' },
+                            source: { context: 'record-id' },
+                            source_of: { context: 'collection' },
+                            color: 'blue',
+                        },
+                    },
+                    params: ['title', 'count', 'due', 'done', 'kind'].map(field => ({ key: field, field })),
+                },
+                { id: 'number-part', label: 'Number', kind: 'record-op', collection: 'widgets/parts', op: { type: 'update', target: 'trigger-record', set: { serial: 'taken' } } },
+                { id: 'delete-part', label: 'Delete', kind: 'record-op', collection: 'widgets/parts', op: { type: 'delete', target: 'trigger-record' } },
+            ],
         },
         {
-            server,
+            server: { ...server, hooks: hooksThatRepeat(server.hooks) },
             schema: {
                 'widgets/parts': {
                     fields: {
                         title: { type: 'text' },
                         pin: { type: 'text', hasReadRule: true },
                         owner: { type: 'relation', target: 'users' },
+                        keeper: { type: 'relation', target: 'users' },
+                        parent: { type: 'relation', target: 'widgets/parts' },
+                        count: { type: 'number' },
+                        due: { type: 'date' },
+                        done: { type: 'boolean' },
+                        kind: { type: 'select', options: ['small', 'large'] },
+                        source: { type: 'text' },
+                        source_of: { type: 'text' },
+                        color: { type: 'text' },
+                        serial: { type: 'text' },
                     },
                 },
-                users: { fields: { name: { type: 'text' } } },
+                users: { fields: { name: { type: 'text' }, avatar_emoji: { type: 'text', hasReadRule: true } } },
             },
             triggers: {
+                'person-emoji': { owners: ({ id }) => [id] },
+                'person-emoji-too': { owners: ({ id }) => [id] },
+                'part-kept': {
+                    async accepts({ title }) {
+                        if (title === 'kept, fails one time' && (await kv.set('failed-kept', true, { ifAbsent: true }))) throw new Error('not now')
+                        return true
+                    },
+                    ownerFields: ['keeper'],
+                    owners: ({ keeper }) => [keeper],
+                },
                 'part-changed': {
                     async accepts({ title }) {
                         if (title === 'fails one time' && (await kv.set('failed-part', true, { ifAbsent: true }))) throw new Error('not now')
@@ -172,6 +293,8 @@ globalThis.provideWidgets = server =>
                     wantsRule: () => { throw new Error('no config') },
                 },
             },
+            files: { 'widgets/parts': async ({ id, pin }, { ownerId }) => [{ field: 'Scan', name: (pin ?? 'hidden') + ' for ' + ownerId, fileId: id }] },
+            recordLabels: { 'widgets/parts': ({ title }) => 'part ' + title },
             actions: { stub: { run: makeStub('widgets/parts', (ctx, id) => ({ title: 'by ' + ctx.rule.name, owner: ctx.owner.id })) } },
         }
     )
@@ -197,30 +320,69 @@ jobs.define('probe-update',async ({ payload: { collection, id, set }, db }) => {
     await db.update(collection, id, set)
 })
 
+jobs.define('probe-again', async ({ payload: { id, user, isThere }, db }) => {
+    if (isThere) await db.delete('core/labels', id)
+    await db.create('core/labels', { id, name: 'again', color: 'red', scope: 'personal', user })
+})
+
+// The write of a rule follows at once, before the \`after\` hook of the first write
+jobs.define('probe-overtaken', async ({ payload: { id, ruleId }, db }) => {
+    await db.update('users', id, { avatar_emoji: 'of the server' })
+    await db.transaction(async tx => {
+        const row = await tx.update('users', id, { avatar_emoji: 'of a rule' })
+        await markWrite(kv, { collection: 'users', id, version: row._version }, { ruleId, depth: 0 })
+    })
+})
+
 rpc.define('core.probeEngine', async ({ op, key, value, names, user, request, collection, id, set }, ctx) => {
     if (op === 'many') return jobs.enqueue('probe-many', { user, count: value })
     if (op === 'update') return jobs.enqueue('probe-update', { collection, id, set })
+    if (op === 'again') return jobs.enqueue('probe-again', { id, user, isThere: value })
+    if (op === 'held event') return jobs.enqueue('probe-held-event', {})
+    if (op === 'overtaken') return jobs.enqueue('probe-overtaken', { id, ruleId: value })
     if (op === 'get') return kv.get(key)
     if (op === 'set') return kv.set(key, value)
     if (op === 'delete') return kv.delete(key)
     if (op === 'write') return jobs.enqueue('probe-write', { names, user })
     if (op === 'start') return ctx.admin.db.transaction(tx => startRun(tx, request))
+    if (op === 'forget') return ctx.admin.db.transaction(async tx => {
+        for (const row of await tx.find('core/rule_secrets', { where: { rule: { _eq: id } } })) await tx.delete('core/rule_secrets', row.id)
+    })
     if (op === 'secret') return (await ctx.admin.db.find('core/rule_secrets')).length
 })
 `
 const WIDGETS_SCHEMA = `
-import { and, collection, defineSchema, eq, inList, relation, text, user } from '@ferrobase/client/schema'
+import { and, bool, collection, date, defineSchema, enumOf, eq, inList, int, or, relation, text, user } from '@ferrobase/client/schema'
 export default defineSchema({
     parts: collection({
-        fields: { title: text(), pin: text(), owner: relation('users') },
-        rules: { read: row => eq(row.owner, user.id), create: () => and(), update: () => and(), delete: () => and() },
+        fields: {
+            title: text(),
+            pin: text(),
+            owner: relation('users'),
+            keeper: relation('users'),
+            parent: relation('parts'),
+            count: int({ default: 7 }),
+            due: date(),
+            done: bool(),
+            kind: enumOf(['small', 'large']),
+            source: text(),
+            source_of: text(),
+            color: text(),
+            serial: text(),
+            base: relation('parts', { onDelete: 'restrict' }),
+        },
+        indexes: [{ fields: ['serial'], unique: true }],
+        rules: { read: row => or(eq(row.owner, user.id), eq(row.keeper, user.id)),create: () => and(), update: () => and(), delete: () => and() },
         fieldRules: { pin: { read: () => inList(user.role, ['owner', 'admin']), write: () => and() } },
     }),
 })
 `
 const WIDGETS_SERVER = `
-import { db, hooks, rpc } from 'ferrobase:server'
+import { db, hooks, reject, rpc } from 'ferrobase:server'
 globalThis.provideWidgets({ db, hooks, rpc })
+hooks.beforeCommit('widgets/parts', ({ changes }) => {
+    if (changes.some(({ record }) => record?.title === 'refused')) throw reject('refused', 'No such part.')
+})
 `
 
 let app: ScratchApp
@@ -255,6 +417,12 @@ afterAll(async () => {
 const probe = (args: Record<string, unknown>) =>
     boss.connection.call('core.probeEngine', args) as Promise<unknown>
 const stored = async (key: string) => ((await probe({ op: 'get', key })) ?? []) as Row[]
+
+// The stub actions add to this list, and one value of `kv` holds at most 64 KiB: over the whole file the list comes
+// near that size, and then an action fails
+beforeEach(async () => {
+    await probe({ op: 'delete', key: 'seen' })
+})
 
 const NO_CONDITIONS = { match: 'all', groups: [] }
 const stub = (what: string, uid = 'a', pkg = 'gadgets') => ({
@@ -293,6 +461,10 @@ async function settle() {
     await server.hooks.settled()
     await server.jobs.idle()
 }
+
+/** Waits until the action `hold` or `wait` runs. */
+const untilHeld = () =>
+    untilPasses(async () => expect(await probe({ op: 'get', key: 'held' })).toBe(true))
 
 async function runsOf(client: SignedInClient, ruleId: string) {
     await settle()
@@ -562,9 +734,7 @@ async function whileHeld(client: SignedInClient, during: () => Promise<unknown>)
     await probe({ op: 'delete', key: 'held' })
     await probe({ op: 'delete', key: 'released' })
     await addLabel(client)
-    await vi.waitFor(async () => expect(await probe({ op: 'get', key: 'held' })).toBe(true), {
-        timeout: 5_000,
-    })
+    await untilHeld()
     await during()
     await probe({ op: 'set', key: 'released', value: true })
     await settle()
@@ -597,9 +767,7 @@ describe('what a rule sees', () => {
         await settle()
         for (const key of ['seen', 'held', 'released']) await probe({ op: 'delete', key })
         const added = await server.signIn({ role: 'member' })
-        await vi.waitFor(async () => expect(await probe({ op: 'get', key: 'held' })).toBe(true), {
-            timeout: 5_000,
-        })
+        await untilHeld()
         // The run waits, so its plan is in the row that the member reads
         const planned = ((await rows(member, 'core/rule_runs')) as Run[]).find(
             ({ rule }) => rule === all
@@ -645,7 +813,7 @@ describe('what a rule sees', () => {
         expect(seen[0]?.run_plan?.actions).toHaveLength(2)
         const runs = await runsOf(member, id)
         expect(runs[0]?.results).toHaveLength(2)
-        expect(JSON.stringify([seen, runs, await stored('seen')])).not.toContain('top-secret')
+        expect(JSON.stringify([seen, runs])).not.toContain('top-secret')
     })
 })
 
@@ -668,7 +836,8 @@ describe('a run', () => {
             { ref, status: 'error', message: 'It is refused.' },
             { ref, status: 'error', message: 'The action failed.' },
             { ref, status: 'skipped', message: 'Not necessary.' },
-            { ref, status: 'error', message: 'files is not built' },
+            // The trigger has no files
+            OK,
             {
                 ref,
                 status: 'error',
@@ -717,9 +886,7 @@ describe('a run', () => {
         const id = await makeRule(member, { actions: [stub('wait'), stub('nothing', 'b')] })
         await probe({ op: 'delete', key: 'held' })
         await addLabel(member)
-        await vi.waitFor(async () => expect(await probe({ op: 'get', key: 'held' })).toBe(true), {
-            timeout: 5_000,
-        })
+        await untilHeld()
         await server.clock.advance(8_000)
         expect(await runsOf(member, id)).toMatchObject([
             { results: [{ status: 'error', message: 'The action took too long.' }, OK] },
@@ -756,6 +923,280 @@ describe('a run', () => {
         expect(await names()).toEqual(['first', 'last'])
         await server.clock.advance(10_000)
         expect(await names()).toEqual(['fails one time', 'first', 'last'])
+    })
+})
+
+/** The params that the actions of the rule got. */
+async function paramsOf(ruleId: string) {
+    const seen = (await stored('seen')).filter(({ rule }) => (rule as Row).id === ruleId)
+    return seen.map(({ params }) => params as Record<string, string>)
+}
+
+describe('the params of an action', () => {
+    const withText = (values: Record<string, string>, pkg = 'gadgets') => ({
+        ...stub('nothing', 'a', pkg),
+        params: { do: 'nothing', ...values },
+    })
+
+    test('have the values of the record, of the fields that the rule sees', async () => {
+        const member = await clients.signIn('member')
+        const text =
+            '{{name}}, {{ user }}, {{fields.total}}, [{{color}}], [{{gone}}], {{ no field }}'
+        const to = '{{name}}'
+        const id = await makeRule(member, { actions: [withText({ text, to, md: '**{{name}}**' })] })
+        await addLabel(member, 'a@x.test, b@x.test ![x](y)')
+        const [run] = await runsOf(member, id)
+        expect(run?.results).toEqual([OK])
+        // The user has no name yet, so the next field that names a record is the one
+        const { name, email } =
+            (await rows(member, 'users')).find(({ id }) => id === member.id) ?? {}
+        expect([name, email]).toEqual(['', expect.stringContaining('@')])
+        expect(await paramsOf(id)).toEqual([
+            {
+                do: 'nothing',
+                text: `a@x.test, b@x.test ![x](y), ${email}, 12, [], [], {{ no field }}`,
+                // One text: the action decides if it is one address
+                to: 'a@x.test, b@x.test ![x](y)',
+                md: '**a@x\\.test, b@x\\.test \\!\\[x\\]\\(y\\)**',
+            },
+        ])
+    })
+
+    test('have an empty text for each placeholder of a run with no record', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, {
+            trigger_ref: 'core:manual',
+            actions: [withText({ text: 'Hello {{name}}!' })],
+        })
+        await probe({ op: 'start', request: { ruleId: id, record: null, depth: 0 } })
+        await settle()
+        expect(await paramsOf(id)).toMatchObject([{ text: 'Hello !' }])
+    })
+
+    test('have the name of a related record only when the owner of the rule can read it', async () => {
+        const [member, other] = [await clients.signIn('member'), await clients.signIn('member')]
+        const text = '[{{parent}}] {{pin}}|{{count}}|{{due}}|{{done}}'
+        const id = await makeRule(member, {
+            trigger_ref: 'widgets:part-linked',
+            actions: [
+                withText({ text, md: '{{title}} {{parent}}' }, 'widgets'),
+                stub('row', 'b', 'widgets'),
+            ],
+        })
+        const add = async (client: SignedInClient, values: Row) => {
+            const part = { id: newId(), title: 'bolt', owner: client.id, ...values } as const
+            await insert(client, 'widgets/parts', part)
+            return part.id
+        }
+        const [mine, foreign] = [
+            await add(member, { title: 'a_box' }),
+            await add(other, { title: 'secret box' }),
+        ]
+        await runsOf(member, id)
+        await probe({ op: 'delete', key: 'seen' })
+        await probe({ op: 'delete', key: 'row' })
+        const due = Date.UTC(2026, 7, 11)
+        await add(member, { title: '*x*', parent: mine, count: 3, due, done: true })
+        await runsOf(member, id)
+        await add(member, { parent: foreign, due: due + 1500 })
+        await runsOf(member, id)
+        const texts = (await paramsOf(id)).filter(params => params.text !== undefined)
+        expect(texts).toMatchObject([
+            // The title holds markdown, and a name does not
+            { text: '[part a_box] |3|2026-08-11|true', md: '*x* part a\\_box' },
+            { text: '[] |7|2026-08-11T00:00:01.500Z|', md: 'bolt ' },
+        ])
+        const cells = (await stored('row')).map(({ row }) => row)
+        expect(cells[0]).toEqual([
+            { label: 'Title', type: 'text', value: '*x*' },
+            { label: 'Parent', type: 'relation', value: 'part a_box' },
+            { label: 'Keeper', type: 'relation', value: null },
+            { label: 'Count', type: 'number', value: 3 },
+            { label: 'Due', type: 'date', value: due },
+            { label: 'Done', type: 'boolean', value: true },
+        ])
+        expect(cells[1]).toContainEqual({ label: 'Parent', type: 'relation', value: null })
+        expect(JSON.stringify(await runsOf(member, id))).not.toContain('secret box')
+    })
+
+    test('have the secret, and no text of the action shows it', async () => {
+        const member = await clients.signIn('member')
+        const token = 'top {{name}} "secret"'
+        const whats = ['nothing', 'tell secret', 'log secret', 'skip secret']
+        const id = await makeRule(member, {
+            actions: whats.map((what, index) => ({
+                ...stub(what, `u${index}`),
+                params: { do: what, token },
+            })),
+        })
+        await addLabel(member)
+        const [run] = await runsOf(member, id)
+        expect((await paramsOf(id)).map(params => params.token)).toEqual(Array(4).fill(token))
+        const ref = 'gadgets:stub'
+        expect(run?.results).toEqual([
+            OK,
+            { ref, status: 'error', message: 'Refused: [secret]' },
+            { ref, status: 'error', message: 'The action failed.' },
+            { ref, status: 'skipped', message: 'Not for [secret]' },
+        ])
+    })
+
+    test('have no secret when the rule changed or lost it', async () => {
+        const member = await clients.signIn('member')
+        const action = (values = {}) => ({
+            ...stub('nothing', 'b'),
+            params: { do: 'nothing', token: 'top-secret', ...values },
+        })
+        const resultWith = async (during: (id: string) => Promise<unknown>) => {
+            const id = await makeRule(member, { actions: [stub('hold'), action()] })
+            await whileHeld(member, () => during(id))
+            const [run] = await runsOf(member, id)
+            const [, params] = await paramsOf(id)
+            await remove(member, 'core/rules', id)
+            return { result: run?.results[1], params }
+        }
+        const changed = { status: 'error', message: 'This rule changed during the run.' }
+        const edit = (actions: ReturnType<typeof stub>[]) => (id: string) =>
+            update(member, 'core/rules', id, { actions })
+        const saved = action({ text: 'new', token: '__saved__' })
+        expect(await resultWith(edit([stub('hold'), saved]))).toMatchObject({ result: changed })
+        expect(await resultWith(edit([stub('hold')]))).toMatchObject({ result: changed })
+        const missing = {
+            status: 'error',
+            message: 'The signing secret of this action is missing. Enter it again.',
+        }
+        const forget = (id: string) => probe({ op: 'forget', id })
+        expect(await resultWith(forget)).toMatchObject({ result: missing })
+        // The secret is the one of now
+        const newSecret = edit([stub('hold'), action({ token: 'newer' })])
+        expect(await resultWith(newSecret)).toMatchObject({
+            result: OK,
+            params: { token: 'newer' },
+        })
+        // Another change of the rule does not count
+        const rename = (id: string) => update(member, 'core/rules', id, { name: 'new' })
+        expect(await resultWith(rename)).toMatchObject({ result: OK })
+    })
+})
+
+describe('a record that a rule names', () => {
+    const NOT_USABLE = 'This action cannot use the record that the rule names.'
+    const act = (ref: string, params: { label: string }) => ({ uid: 'a', ref, params })
+
+    async function resultOf(client: SignedInClient, action: ReturnType<typeof act>) {
+        // The labels from before are events too, and they must not find the new rule
+        await settle()
+        const id = await makeRule(client, { actions: [action] })
+        await addLabel(client)
+        const [run, ...more] = await runsOf(client, id)
+        expect(more).toEqual([])
+        await remove(client, 'core/rules', id)
+        return run?.results[0]
+    }
+
+    test('has one text for each reason why the rule may not use it', async () => {
+        const [member, other] = [await clients.signIn('member'), await clients.signIn('member')]
+        const blue = { ...label(member), color: 'blue' }
+        await insert(member, 'core/labels', blue)
+        const ids = {
+            unknown: '0616C696365000000000000000',
+            'no id': 'x',
+            template: '{{name}}',
+            'of another member': (await addLabel(other)).id,
+            'no match': blue.id,
+            'mayUseRecord says no': (await addLabel(member, 'not for rules')).id,
+            'mayUseRecord fails': (await addLabel(member, 'breaks')).id,
+        }
+        const ref = 'gadgets:pick'
+        for (const [reason, id] of Object.entries(ids)) {
+            const result = await resultOf(member, act(ref, { label: id }))
+            expect(result, reason).toEqual({ ref, status: 'error', message: NOT_USABLE })
+        }
+        const good = await addLabel(member)
+        expect(await resultOf(member, act(ref, { label: good.id }))).toEqual({ ref, status: 'ok' })
+        expect(await stored('picked')).toEqual([good.id])
+    })
+
+    test('`core:apply-label` gives the record a label, as the owner of the rule', async () => {
+        const [member, other] = [await clients.signIn('member'), await clients.signIn('member')]
+        const ref = 'core:apply-label'
+        const [mine, foreign] = [await addLabel(member), await addLabel(other)]
+        const refused = { ref, status: 'error', message: NOT_USABLE }
+        const unknown = '0616C696365000000000000000'
+        expect(await resultOf(member, act(ref, { label: foreign.id }))).toEqual(refused)
+        expect(await resultOf(member, act(ref, { label: unknown }))).toEqual(refused)
+        expect(await rows(member, 'core/label_assignments')).toEqual([])
+
+        const id = await makeRule(member, { actions: [act(ref, { label: mine.id })] })
+        const row = await addLabel(member)
+        expect(await runsOf(member, id)).toMatchObject([{ results: [{ ref, status: 'ok' }] }])
+        expect(await rows(member, 'core/label_assignments')).toMatchObject([
+            { label: mine.id, record_id: row.id, collection: 'core/labels', user: member.id },
+        ])
+        const again = { ruleId: id, record: { collection: 'core/labels', id: row.id }, depth: 0 }
+        const second = await probe({ op: 'start', request: again })
+        const run = (await runsOf(member, id)).find(found => found.id === second)
+        expect(run?.results).toEqual([
+            { ref, status: 'skipped', message: 'There is such a record already.' },
+        ])
+        expect(await rows(member, 'core/label_assignments')).toHaveLength(1)
+        // The record has the label, as the rule wants it. So the run does not help to turn the rule off
+        expect((await ruleOf(member, id))?.failed_runs).toBe(0)
+    })
+})
+
+describe('an action on the record of the trigger', () => {
+    const rename = (name: string, uid = 'a') => ({
+        uid,
+        ref: 'gadgets:rename-label',
+        params: { name },
+    })
+    const remover = { uid: 'd', ref: 'gadgets:delete-label', params: {} }
+
+    test('updates and deletes it, and does not start its own rule', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, {
+            trigger_ref: 'gadgets:label-changed',
+            actions: [rename('{{name}}!')],
+        })
+        const row = await addLabel(member)
+        await update(member, 'core/labels', row.id, { name: 'new' })
+        expect(await runsOf(member, id)).toHaveLength(1)
+        expect(await rows(member, 'core/labels')).toMatchObject([{ id: row.id, name: 'new!' }])
+        await remove(member, 'core/rules', id)
+
+        await makeRule(member, { actions: [remover] })
+        await addLabel(member)
+        await settle()
+        expect(await rows(member, 'core/labels')).toHaveLength(1)
+    })
+
+    test('ends with an error when the record is gone, or when there is none', async () => {
+        const member = await clients.signIn('member')
+        const actions = [rename('x'), remover]
+        const gone = await makeRule(member, { trigger_ref: 'gadgets:label-gone', actions })
+        const row = await addLabel(member)
+        await remove(member, 'core/labels', row.id)
+        const message = 'The record does not exist, or the author of this rule may not see it.'
+        const [run] = await runsOf(member, gone)
+        expect(run?.results).toMatchObject([{ message }, { message }])
+
+        const byHand = await makeRule(member, { trigger_ref: 'core:manual', actions })
+        await probe({ op: 'start', request: { ruleId: byHand, record: null, depth: 0 } })
+        const none = {
+            status: 'error',
+            message: 'This action needs a record, and this run has none.',
+        }
+        expect((await runsOf(member, byHand))[0]?.results).toMatchObject([none, none])
+
+        const other = await makeRule(member, { trigger_ref: 'widgets:part-added', actions })
+        const part = { id: newId(), title: 'bolt', owner: member.id }
+        await insert(member, 'widgets/parts', part)
+        const wrong = {
+            status: 'error',
+            message: 'This action is not for the records of this trigger.',
+        }
+        expect((await runsOf(member, other))[0]?.results).toMatchObject([wrong, wrong])
     })
 })
 
@@ -799,7 +1240,8 @@ describe('a rule that fails', () => {
         const member = await clients.signIn('member')
         const id = await makeRule(member, { actions: [stub('fail')] })
         // One job for each write, so the runs do not wait for one another
-        await Promise.all(Array.from({ length: 6 }, () => addLabel(member)))
+        const writes = await Promise.allSettled(Array.from({ length: 6 }, () => addLabel(member)))
+        expect(writes).toMatchObject(Array(6).fill({ status: 'fulfilled' }))
         expect(await runsOf(member, id)).toHaveLength(6)
         expect((await ruleOf(member, id))?.failed_runs).toBe(6)
     })
@@ -904,7 +1346,7 @@ describe('the chain', () => {
     test.each(['paint me', 'my emoji'])('of `users` is the same: %s', async what => {
         const member = await clients.signIn('member')
         const id = await makeRule(member, {
-            trigger_ref: 'gadgets:person-emoji',
+            trigger_ref: 'widgets:person-emoji',
             actions: [stub(what)],
         })
         for (const [index, avatar_emoji] of ['b', 'c'].entries()) {
@@ -915,11 +1357,125 @@ describe('the chain', () => {
         }
     })
 
+    test('a record that is made again after a rule deleted it is a new event', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, { actions: [stub('delete it')] })
+        const row = await addLabel(member)
+        expect(await runsOf(member, id)).toHaveLength(1)
+        await probe({ op: 'again', id: row.id, user: member.id, value: false })
+        expect(await runsOf(member, id)).toHaveLength(2)
+        expect(await rows(member, 'core/labels')).toEqual([])
+    })
+
+    test('a record that a rule made, and that is made again, is a new event', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, { actions: [stub('add')] })
+        await addLabel(member)
+        expect(await runsOf(member, id)).toHaveLength(1)
+        const made = (await rows(member, 'core/labels')).find(({ name }) => name === 'by rule')
+        await probe({ op: 'again', id: made?.id, user: member.id, value: true })
+        expect(await runsOf(member, id)).toHaveLength(2)
+    })
+
+    test('a write of a rule does not take the earlier write of the same user', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, { trigger_ref: 'widgets:person-emoji' })
+        for (const count of [1, 2, 3]) {
+            await probe({ op: 'overtaken', id: member.id, value: id })
+            await settle()
+            // The rule does not start itself, so only the write of the server gives a run
+            expect(await runsOf(member, id)).toHaveLength(count)
+        }
+    })
+
+    test.each([
+        ['gadgets:label-changed', 'new name'],
+        ['widgets:person-emoji', 'new emoji'],
+    ])('two rules that write the same record stop at depth 3: %s', async (trigger_ref, what) => {
+        const member = await clients.signIn('member')
+        const values = { trigger_ref, actions: [stub(what)] }
+        const ids = [await makeRule(member, values), await makeRule(member, values)]
+        const row = await addLabel(member)
+        if (trigger_ref === 'gadgets:label-changed') {
+            await update(member, 'core/labels', row.id, { name: 'new' })
+        } else {
+            const set = { avatar_emoji: 'new' }
+            await probe({ op: 'update', collection: 'users', id: member.id, set })
+        }
+        // Each write of `users` starts its jobs only after its commit
+        for (let step = 0; step < 5; step++) await settle()
+        for (const id of ids) expect(await runsOf(member, id)).toHaveLength(4)
+    })
+
     test('a job that is no rule starts the rules at depth 0', async () => {
         const member = await clients.signIn('member')
         const id = await makeRule(member)
         await probe({ op: 'write', names: ['a', 'b'], user: member.id })
         expect(await runsOf(member, id)).toHaveLength(2)
+    })
+})
+
+describe('the hook of `users` that runs again', () => {
+    const runsAs = (how: string) => probe({ op: 'set', key: 'how the hook runs', value: how })
+    const setEmoji = (id: string, avatar_emoji: string) =>
+        probe({ op: 'update', collection: 'users', id, set: { avatar_emoji } })
+
+    afterEach(async () => {
+        for (const key of ['how the hook runs', 'stopped', 'held event']) {
+            await probe({ op: 'delete', key })
+        }
+    })
+
+    /** One rule for each of the two triggers of the change. */
+    async function twoRules() {
+        const member = await clients.signIn('member')
+        const ids: string[] = []
+        for (const id of ['person-emoji', 'person-emoji-too']) {
+            ids.push(await makeRule(member, { trigger_ref: `widgets:${id}` }))
+        }
+        const counts = async () => {
+            await settle()
+            return Promise.all(ids.map(async id => (await runsOf(member, id)).length))
+        }
+        return { member, counts }
+    }
+
+    test('starts each rule one time for each change', async () => {
+        const { member, counts } = await twoRules()
+        await runsAs('two times')
+        await setEmoji(member.id, 'b')
+        expect(await counts()).toEqual([1, 1])
+        const writes = await Promise.allSettled(['c', 'd'].map(emoji => setEmoji(member.id, emoji)))
+        expect(writes).toMatchObject(Array(2).fill({ status: 'fulfilled' }))
+        expect(await counts()).toEqual([3, 3])
+    })
+
+    test('starts each rule one time after a stop in its work', async () => {
+        const { member, counts } = await twoRules()
+        await runsAs('stops first')
+        await setEmoji(member.id, 'b')
+        expect(await counts()).toEqual([1, 1])
+        expect(await probe({ op: 'get', key: 'stopped' })).toBe('the server stops')
+    })
+
+    test('finds the mark of the rule an hour later', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, {
+            trigger_ref: 'widgets:person-emoji',
+            actions: [stub('my emoji')],
+        })
+        await runsAs('later')
+        await setEmoji(member.id, 'b')
+        await settle()
+        expect(await runsOf(member, id)).toMatchObject([{ results: [OK] }])
+        expect(await probe({ op: 'get', key: 'held event' })).toMatchObject({
+            record: { avatar_emoji: 'by a rule' },
+        })
+        await server.clock.advance(60 * 60 * 1000)
+        await probe({ op: 'held event' })
+        await settle()
+        // A rule does not start itself
+        expect(await runsOf(member, id)).toHaveLength(1)
     })
 })
 
@@ -960,16 +1516,16 @@ describe('startRun', () => {
         await update(member, 'core/labels', row.id, { name: 'good' })
         expect(await start(member, id, { record })).toMatchObject({ matched: true, results: [OK] })
 
-        const gone = await start(member, id, { record: { ...record, id: newId() } })
-        const error = 'The record does not exist any more.'
-        expect(gone).toMatchObject({ error, results: [] })
+        // One text, so that no run tells a member that a foreign record exists
         const foreign = await addLabel(await clients.signIn('member'))
-        const refused = await start(member, id, { record: { ...record, id: foreign.id } })
-        expect(refused).toMatchObject({
-            error: 'This rule does not run for this record.',
-            results: [],
-            trigger_summary: {},
-        })
+        for (const other of [newId(), foreign.id]) {
+            const refused = await start(member, id, { record: { ...record, id: other } })
+            expect(refused).toMatchObject({
+                error: 'The record is gone, or this rule does not run for it.',
+                results: [],
+                trigger_summary: {},
+            })
+        }
     })
 })
 
@@ -1004,6 +1560,149 @@ describe('a feature package', () => {
         expect(await runsOf(member, mine)).toHaveLength(1)
     })
 
+    const makePart = (params: Record<string, string>, uid = 'a') => ({
+        uid,
+        ref: 'widgets:make-part',
+        params,
+    })
+    const resultsOf = async (client: SignedInClient, rule: string) =>
+        (await runsOf(client, rule)).map(({ results }) => results)
+    const partsOf = async (client: SignedInClient, source: string) =>
+        (await rows(client, 'widgets/parts')).filter(part => part.source === source)
+
+    test('a record action writes the values in the type of each field', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, {
+            trigger_ref,
+            actions: [
+                makePart({
+                    title: 'of {{title}}',
+                    count: '3',
+                    due: '2026-08-11',
+                    done: 'true',
+                    kind: 'large',
+                }),
+                makePart({ title: '' }, 'b'),
+                makePart({ count: 'x{{title}}' }, 'c'),
+                makePart({ due: '{{title}}' }, 'd'),
+                makePart({ done: '{{title}}' }, 'e'),
+                makePart({ kind: '{{title}}' }, 'f'),
+                makePart({ count: '1.5{{gone}}' }, 'g'),
+            ],
+        })
+        const { id: source } = await addPart(member)
+        const [run] = await runsOf(member, id)
+        const ref = 'widgets:make-part'
+        const error = (message: string) => ({ ref, status: 'error', message })
+        expect(run?.results).toEqual([
+            { ref, status: 'ok' },
+            { ref, status: 'ok' },
+            error('The value of "Count" is no number.'),
+            error('The value of "Due" is no date.'),
+            error('The value of "Done" is neither true nor false.'),
+            error('The value of "Kind" is not in the list.'),
+            error('The record does not accept these values.'),
+        ])
+        const made = await partsOf(member, source)
+        const shared = { owner: member.id, source_of: 'widgets/parts', color: 'blue' }
+        expect(made).toHaveLength(2)
+        expect(made).toContainEqual(
+            expect.objectContaining({
+                ...shared,
+                title: 'of bolt',
+                count: 3,
+                due: Date.UTC(2026, 7, 11),
+                done: true,
+                kind: 'large',
+            })
+        )
+        // A value that the rule does not give leaves the default of the field
+        expect(made).toContainEqual(
+            expect.objectContaining({ ...shared, title: '', count: 7, due: null })
+        )
+    })
+
+    test('the record of the package and the result of core are one transaction', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, {
+            trigger_ref,
+            actions: [makePart({ title: 'refused' }), makePart({ title: 'good' }, 'b')],
+        })
+        const { id: source } = await addPart(member)
+        const [run] = await runsOf(member, id)
+        const ref = 'widgets:make-part'
+        // The hook runs after the result was written, so the refusal takes back the result too
+        expect(run?.results).toEqual([
+            { ref, status: 'error', message: 'No such part.' },
+            { ref, status: 'ok' },
+        ])
+        expect(run?.finished_at).toEqual(expect.any(Number))
+        expect(await partsOf(member, source)).toMatchObject([{ title: 'good' }])
+    })
+
+    test('an update that meets a unique index is an error', async () => {
+        const member = await clients.signIn('member')
+        const first = { id: newId(), title: 'first', owner: member.id, serial: 'taken' }
+        await insert(member, 'widgets/parts', first)
+        await settle()
+        const ref = 'widgets:number-part'
+        const id = await makeRule(member, { trigger_ref, actions: [{ uid: 'a', ref, params: {} }] })
+        await addPart(member)
+        const message = 'There is such a record already.'
+        expect(await resultsOf(member, id)).toEqual([[{ ref, status: 'error', message }]])
+        expect((await ruleOf(member, id))?.failed_runs).toBe(1)
+    })
+
+    test('a delete that a relation stops is an error with its own text', async () => {
+        const member = await clients.signIn('member')
+        const trigger_ref = 'widgets:part-changed'
+        const ref = 'widgets:delete-part'
+        const native = stub('delete it', 'b', 'widgets')
+        const actions = [{ uid: 'a', ref, params: {} }, native]
+        const { id: base } = await addPart(member)
+        const user = { id: newId(), title: 'on top', owner: member.id, base }
+        await insert(member, 'widgets/parts', user)
+        const id = await makeRule(member, { trigger_ref, actions })
+        await update(member, 'widgets/parts', base, { title: 'new' })
+        const message = 'Another record uses this record, so it cannot be deleted.'
+        expect(await resultsOf(member, id)).toEqual([
+            [
+                { ref, status: 'error', message },
+                { ref: native.ref, status: 'error', message },
+            ],
+        ])
+        expect((await rows(member, 'widgets/parts')).map(part => part.id)).toContain(base)
+    })
+
+    test('an action gets the files of the record as the owner of the rule sees it', async () => {
+        const member = await clients.signIn('member')
+        const files = stub('files', 'b', 'widgets')
+        const actions = [stub('hold', 'a', 'widgets'), files]
+        const personal = await makeRule(member, { trigger_ref, actions })
+        const org = await makeRule(boss, { trigger_ref, scope: 'org', actions: [files] })
+        const filesOf = async (rule: string) =>
+            (await stored('files')).filter(found => found.rule === rule).map(({ files }) => files)
+        const withPart = async (during: (id: string) => Promise<unknown>) => {
+            for (const key of ['held', 'released', 'files']) await probe({ op: 'delete', key })
+            const { id } = await addPart(member)
+            await untilHeld()
+            await during(id)
+            await probe({ op: 'set', key: 'released', value: true })
+            await settle()
+            return id
+        }
+        const id = await withPart(async () => {})
+        const scan = (name: string) => [{ field: 'Scan', name, fileId: id }]
+        // A member may not read the pin
+        expect(await filesOf(personal)).toEqual([scan(`hidden for ${member.id}`)])
+        expect(await filesOf(org)).toEqual([scan('1234 for null')])
+        await withPart(part => update(member, 'widgets/parts', part, { owner: boss.id }))
+        expect(await filesOf(personal)).toEqual([[]])
+        await withPart(part => remove(member, 'widgets/parts', part))
+        expect(await filesOf(personal)).toEqual([[]])
+        await remove(boss, 'core/rules', org)
+    })
+
     test('a personal rule on a deleted record gets no field with a read rule', async () => {
         const member = await clients.signIn('member')
         const id = await makeRule(member, { trigger_ref: 'widgets:part-gone' })
@@ -1024,6 +1723,20 @@ describe('a feature package', () => {
         await server.clock.advance(10_000)
         expect(await runsOf(second, id)).toEqual([])
         await update(second, 'widgets/parts', part.id, { title: 'new' })
+        expect(await runsOf(second, id)).toMatchObject([{ trigger_summary: { title: 'new' } }])
+    })
+
+    test('a new owner that a function of the package finds gets no event from before', async () => {
+        const [first, second] = [await clients.signIn('member'), await clients.signIn('member')]
+        const id = await makeRule(second, { trigger_ref: 'widgets:part-kept' })
+        const part = { id: newId(), title: 'bolt', owner: first.id, keeper: first.id }
+        await insert(first, 'widgets/parts', part)
+        await update(first, 'widgets/parts', part.id, { title: 'kept, fails one time' })
+        await settle()
+        await update(first, 'widgets/parts', part.id, { keeper: second.id })
+        await server.clock.advance(10_000)
+        expect(await runsOf(second, id)).toEqual([])
+        await update(first, 'widgets/parts', part.id, { title: 'new' })
         expect(await runsOf(second, id)).toMatchObject([{ trigger_summary: { title: 'new' } }])
     })
 

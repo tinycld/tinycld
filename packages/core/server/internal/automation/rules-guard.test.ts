@@ -10,10 +10,15 @@ import {
     testClients,
     update,
 } from '@tinycld/core/server/internal/schema-client'
-import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    addPage,
+    allowSql,
+    makeScratchApp,
+    type ScratchApp,
+} from '@tinycld/core/server/internal/scratch-app'
+import { type TestServer, untilPasses } from '@tinycld/core/server/internal/test-server'
 import { nextRun, parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // No client reads a secret, a package cannot import core before G25 closes, and only raw SQL makes a rule of a
 // package that is not installed. So the server code of core in the copy of the app does these, and registers a
@@ -21,7 +26,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 const PROBE = `
 import { db, hooks, jobs, reject, rpc } from 'ferrobase:server'
 import { provideAutomation, provideRuleCheck } from '@tinycld/core/server/automation/registry'
-import { ruleSecret } from '@tinycld/core/server/internal/automation/secrets'
+import { ruleSecret } from '@tinycld/core/server/internal/automation/stored-secret'
 
 provideAutomation(
     'gadgets',
@@ -60,7 +65,8 @@ provideAutomation(
         ],
     },
     {
-        server: { hooks, db, rpc },
+        // The name of a function starts with the package of its objects
+        server: { hooks, db, rpc: { define: (_name, run, options) => rpc.define('core.gadgetsDryRun', run, options) } },
         schema: {
             'core/labels': {
                 fields: {
@@ -117,13 +123,7 @@ beforeAll(async () => {
     const entry = join(app.dir, 'packages/core/server/index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
-    // For the raw writes of the probe
-    const manifest = join(app.dir, 'packages/core/manifest.ts')
-    const withSql = readFileSync(manifest, 'utf8').replace(
-        "server: 'server/index.ts',",
-        "server: 'server/index.ts',\n    capabilities: { sql: true },"
-    )
-    writeFileSync(manifest, withSql)
+    allowSql(app)
     server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
     clients = testClients(server)
     adminA = await clients.signIn('admin')
@@ -192,7 +192,7 @@ async function read(id: string, client = adminA) {
 /** A write with no user. It runs in a job. */
 async function serverChange(id: string, set: Row, seen: Row = set) {
     await probe({ op: 'job', id, set })
-    await vi.waitFor(async () => expect(await read(id)).toMatchObject(seen), { timeout: 10_000 })
+    await untilPasses(async () => expect(await read(id)).toMatchObject(seen))
 }
 
 const refused = (reason: string, field: string) => ({ code: 'rejected', reason, field })

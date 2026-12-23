@@ -2,6 +2,7 @@ import type {
     ActionContext,
     AutomationParts,
     SchemaShape,
+    TriggerParts,
 } from '@tinycld/core/server/automation/registry'
 import type {
     ActionDef,
@@ -34,7 +35,8 @@ const schema: SchemaShape = {
 
 function fakeServer() {
     const hooks = { beforeCommit: vi.fn(), after: vi.fn() }
-    return { hooks, server: { hooks } as unknown as AutomationParts['server'] }
+    const rpc = { define: vi.fn() }
+    return { hooks, rpc, server: { hooks, rpc } as unknown as AutomationParts['server'] }
 }
 const parts: AutomationParts = { server: fakeServer().server, schema }
 
@@ -167,6 +169,12 @@ describe('an entry that stops the load', () => {
             ['owner', board, "param 'p' is no relation to users, as the field 'owner' is"],
             ['subject', board, noRelation],
             ['subject', { key: 'p', field: 'board' }, noRelation],
+            // Each reader of the record could then read the secret
+            [
+                'subject',
+                { key: 'p', type: 'text', secret: true },
+                "param 'p' is a secret, and the field 'subject' would show it",
+            ],
             ['tags', text, "no rule can use the json field 'tags'"],
             ['scan', text, "no rule can use the file field 'scan'"],
         ] as [string, ParamDef, string][]) {
@@ -226,6 +234,37 @@ describe('an entry that stops the load', () => {
         ] as const) {
             expect(() => provide(definitions, given)).toThrow(message)
         }
+    })
+
+    test('owner fields that the schema does not have, or with no function that reads them', () => {
+        const given = (trigger: TriggerParts) => ({
+            ...parts,
+            triggers: { 'card-added': trigger },
+        })
+        const owners = () => []
+        expect(() => provide(triggers({}), given({ owners, ownerFields: ['gone'] }))).toThrow(
+            /trigger 'card-added': 'stub\/cards' has no field 'gone'/
+        )
+        expect(() => provide(triggers({}), given({ ownerFields: ['board'] }))).toThrow(
+            /trigger 'card-added': ownerFields has no owners function/
+        )
+        expect(() =>
+            provide(triggers({}), given({ owners, ownerFields: ['board', 'tags'] }))
+        ).not.toThrow()
+    })
+
+    test('names for the records of an unknown collection, or of another package', () => {
+        const given = (address: string) => ({
+            ...parts,
+            recordLabels: { [address]: () => 'A name' },
+        })
+        expect(() => provide(triggers({}), given('stub/gone'))).toThrow(
+            /recordLabels: the schema has no collection 'stub\/gone'/
+        )
+        expect(() => provide(triggers({}), given('users'))).toThrow(
+            /recordLabels: 'users' is of another package/
+        )
+        expect(() => provide(triggers({}), given('stub/boards'))).not.toThrow()
     })
 
     test('a trigger that names what the schema does not have', () => {
@@ -313,6 +352,16 @@ describe('an entry that stops the load', () => {
         registry.catalog()
         expect(() => provide(triggers({}))).toThrow(/stub: .*while the server code loads/)
     })
+})
+
+test('each package with a trigger has a function that tests the conditions of a rule', () => {
+    const { rpc, server } = fakeServer()
+    const given = { ...parts, server }
+    provide(triggers({}, { id: 'card-came' }), given)
+    registry.provideAutomation('other', { actions: [] }, given)
+    expect(rpc.define.mock.calls.map(([name, , options]) => [name, options])).toEqual([
+        ['stub.automationDryRun', { scope: 'read' }],
+    ])
 })
 
 describe('the hooks', () => {

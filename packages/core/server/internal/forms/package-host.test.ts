@@ -10,7 +10,12 @@ import {
     testClients,
     update,
 } from '@tinycld/core/server/internal/schema-client'
-import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import {
+    addPage,
+    allowSql,
+    makeScratchApp,
+    type ScratchApp,
+} from '@tinycld/core/server/internal/scratch-app'
 import type { TestServer } from '@tinycld/core/server/internal/test-server'
 import { CUSTOM_KINDS } from '@tinycld/core/shared/lib/forms/definition'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -57,13 +62,7 @@ beforeAll(async () => {
     const entry = join(app.dir, 'packages/core/server/index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
-    // For the raw writes of the probe
-    const manifest = join(app.dir, 'packages/core/manifest.ts')
-    const withSql = readFileSync(manifest, 'utf8').replace(
-        "server: 'server/index.ts',",
-        "server: 'server/index.ts',\n    capabilities: { sql: true },"
-    )
-    writeFileSync(manifest, withSql)
+    allowSql(app)
     server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
     clients = testClients(server)
     owner = await clients.signIn('owner')

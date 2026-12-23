@@ -101,19 +101,26 @@ function checkParts(record: Rule, old: Rule | null) {
 }
 
 /**
- * A rule acts with the rights of its owner, so nobody gives one away. Who changes what a rule of the organization does
- * becomes its owner. An admin who saves one whose owner may not run it any more also does, with each change.
+ * The owner of a rule of the organization after a user saves it. It is the one place that decides it.
+ *
+ * Who changes what the rule does becomes its owner. An admin who saves one whose owner may not run it any more also
+ * does, with each change.
  */
-async function setOwner(record: Rule, old: Rule, user: Caller, db: Tx) {
-    record.owner = old.owner
-    if (old.scope !== 'org') return
+async function ownerOfOrgRule(record: Rule, old: Rule, user: Caller, db: Tx): Promise<string> {
     const now = { ...old, trigger_config: configOf(old), conditions: conditionsOf(old) }
     const isChanged = WHAT_IT_DOES.some(field => !isSame(record[field], now[field]))
     const mayTakeOver = async () =>
         'id' in (await ruleActor(db, { scope: 'org', owner: user.id })) &&
         'refused' in (await ruleActor(db, { scope: 'org', owner: old.owner }))
-    if (isChanged || (await mayTakeOver())) record.owner = user.id
+    return isChanged || (await mayTakeOver()) ? user.id : old.owner
 }
+
+/**
+ * The stored actions whose secret stays when a user sends the mark in its place, by `uid`. It is the one place that
+ * decides it. They all keep it, also when the save gives the rule another owner. With an action left out, the user must
+ * enter its secret again.
+ */
+const actionsWithKeptSecret = (old: Rule | null) => actionsByUid(old)
 
 function nextTime({ enabled, trigger_ref, trigger_config }: Rule) {
     if (!enabled || trigger_ref !== SCHEDULE) return null
@@ -145,11 +152,16 @@ function setState(record: Rule, old: Rule | null, isOfUser: boolean) {
 async function save(record: Rule, old: Rule | null, user: Caller | null, db: Tx) {
     checkParts(record, old)
     // Before the secrets are taken out: a new secret is a change of what the rule does
-    if (user !== null && old !== null) await setOwner(record, old, user, db)
+    if (user !== null && old !== null) {
+        // A rule acts with the rights of its owner, so nobody gives one away
+        const isOfOrg = old.scope === 'org'
+        record.owner = isOfOrg ? await ownerOfOrgRule(record, old, user, db) : old.owner
+    }
     setState(record, old, user !== null)
     if (old && isSame(record.actions, old.actions)) return
     // `checkParts` gave the actions their stored form
-    await takeSecrets(db, record.id, record.actions as RuleActionItem[], actionsByUid(old))
+    const actions = record.actions as RuleActionItem[]
+    await takeSecrets(db, record.id, actions, actionsWithKeptSecret(old))
 }
 
 hooks.before('core/rules', 'create', async ({ record, user, db }) => {

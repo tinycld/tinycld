@@ -4,32 +4,18 @@ import { reject, type Tx } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { ownValue } from '@tinycld/core/server/internal/automation/checks'
 import { secretParamOf } from '@tinycld/core/server/internal/automation/entries'
+import { ruleSecret, secretRow } from '@tinycld/core/server/internal/automation/stored-secret'
 import { type RuleActionItem, SAVED_SECRET } from '@tinycld/core/shared/internal/lib/automation/api'
 
-const ofRule = (ruleId: string) => ({ rule: { _eq: ruleId } })
-
-async function rowOf(tx: Tx, ruleId: string, actionUid: string) {
-    const [row] = await tx.find('core/rule_secrets', {
-        where: { _and: [ofRule(ruleId), { action_uid: { _eq: actionUid } }] },
-        limit: 1,
-    })
-    return row
-}
-
-/** The secret of an action of a rule, or null. `tx` needs full authority. */
-export async function ruleSecret(tx: Tx, ruleId: string, actionUid: string) {
-    return (await rowOf(tx, ruleId, actionUid))?.value ?? null
-}
-
 async function storeSecret(tx: Tx, ruleId: string, actionUid: string, value: string) {
-    const row = await rowOf(tx, ruleId, actionUid)
+    const row = await secretRow(tx, ruleId, actionUid)
     if (row) await tx.update('core/rule_secrets', row.id, { value })
     else await tx.create('core/rule_secrets', { rule: ruleId, action_uid: actionUid, value })
 }
 
 /** Deletes the secrets of the rule, but those of the actions in `keep`. */
 export async function deleteSecrets(tx: Tx, ruleId: string, keep: ReadonlySet<string> = new Set()) {
-    const rows = await tx.find('core/rule_secrets', { where: ofRule(ruleId) })
+    const rows = await tx.find('core/rule_secrets', { where: { rule: { _eq: ruleId } } })
     for (const row of rows) {
         if (!keep.has(row.action_uid)) await tx.delete('core/rule_secrets', row.id)
     }

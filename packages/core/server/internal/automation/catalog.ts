@@ -1,13 +1,13 @@
 import {
     exposedFields,
     fieldOf,
+    NAME_FIELDS,
     type NamedField,
-    ownValue,
     readableFieldOf,
     targetOf,
 } from '@tinycld/core/server/internal/automation/checks'
 import { CORE_SHAPE } from '@tinycld/core/server/internal/automation/core-shape'
-import { allEntries, type Entry } from '@tinycld/core/server/internal/automation/entries'
+import { allEntries, canRun, type Entry } from '@tinycld/core/server/internal/automation/entries'
 import type { SchemaShape } from '@tinycld/core/server/internal/automation/parts'
 import type {
     CatalogAction,
@@ -18,8 +18,6 @@ import type {
 } from '@tinycld/core/shared/internal/lib/automation/api'
 import { humanizeFieldKey, qualifyRef } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import type { ActionDef, ParamDef, TriggerDef } from '@tinycld/core/shared/lib/automation/types'
-
-const NAME_FIELDS = ['name', 'title', 'label', 'subject', 'display_name', 'email', 'username']
 
 /** What a picker of the collection shows: a text that each reader of the record sees. */
 function targetValues(schema: SchemaShape, address: string) {
@@ -105,12 +103,12 @@ function catalogParam(schema: SchemaShape, action: ActionDef, param: ParamDef): 
     }
 }
 
-function catalogAction({ pkg, parts }: Entry, action: ActionDef): CatalogAction {
+function catalogAction(entry: Entry, action: ActionDef): CatalogAction {
+    const { pkg, parts } = entry
     const params = (action.params ?? []).map(param => catalogParam(parts.schema, action, param))
     const shared = { ref: qualifyRef(pkg, action.id), pkg, label: action.label, params }
     if (action.kind === 'native') {
-        const available = ownValue(parts.actions, action.id)?.run !== undefined
-        return { ...shared, kind: action.kind, available }
+        return { ...shared, kind: action.kind, available: canRun(entry, action.id) }
     }
     return {
         ...shared,
