@@ -1325,6 +1325,49 @@ provideAutomation('widgets', definitions, {
 - **Each action of a rule has a `uid`.** It names the secret of the action, so a new action never takes the `uid` of another one.
 - **An area of core** that has the collection of a trigger in the definitions of core gives its parts with `provideTriggerParts('core:<id>', parts)`, imported from `@tinycld/core/server/internal/automation`. Until then, a trigger in `waiting` is not in the catalog.
 
+**The webhooks of an outside server.** A package gives a source with `provideWebhookSource`, a registry of form (b). Core has the route `POST /api/core/webhooks/<name>`, the check of the signature, the limit and the job. The old address was `/api/webhooks/<name>`, so the operator must enter the new one at the sender. The old call:
+
+```go
+webhookin.Register("acme-orders", webhookin.Source{
+    Secret:          func(app core.App, r *http.Request) (string, error) { return acmeSecret(app) },
+    SignatureHeader: "X-Acme-Signature-256",
+    EventHeader:     "X-Acme-Event",
+    DeliveryID:      func(r *http.Request) string { return r.Header.Get("X-Acme-Delivery") },
+    Handle:          handleAcmeDelivery,
+})
+```
+
+The new call, in `packages/widgets/server/webhooks.ts`. The manifest has `secrets: { acmeWebhook: { description: '…' } }`:
+
+```ts
+import { db, secrets } from 'ferrobase:server'
+import { provideWebhookSource } from '@tinycld/core/server/webhooks/registry'
+import { z } from 'zod'
+
+const closedOrder = z.object({ order: z.string() })
+
+provideWebhookSource('acme-orders', {
+    secret: () => secrets.get('acmeWebhook'),
+    signatureHeader: 'X-Acme-Signature-256',
+    eventHeader: 'X-Acme-Event',
+    deliveryId: headers => headers.get('X-Acme-Delivery'),
+    // Safe to repeat without the `id`: a second run writes the same value
+    async handle({ event, body }) {
+        if (event !== 'order.closed') return
+        const { order } = closedOrder.parse(JSON.parse(body))
+        await db.update('widgets/orders', order, { status: 'closed' })
+    },
+})
+```
+
+- **The signature** is `sha256=<hex>`, the HMAC-SHA-256 of the bytes of the body. A sender that signs in another way, or not at all, cannot use this registry: give it a public route of the package.
+- **Each delivery needs an id.** The old code took a delivery with none and never knew a repeat. Now the answer is 400.
+- **The sender gets its answer before `handle` runs.** The old code gave a 500 when `Handle` failed, and then took the repeat of the sender as a duplicate, so the delivery was lost. Now the job runs `handle` again, at most 12 times in 3.4 hours. Then core writes one error to the log and deletes the body.
+- **`handle` can run two times for one delivery,** so it must be safe to repeat, with `id` as the key. One run has 8 s. As in each job, give a `db.transaction` that only some runs make a `key` of its own.
+- **An error of `handle`** goes to the log with its name and its `code` only, because its text can have a part of the body.
+- **The answers:** 404 for an unknown source, 413 for a body over 1 MiB, 403 for a bad signature and also for a source with no secret, 429 after 300 signed deliveries of the source in a minute, 400 for no id and for a body that is not UTF-8 text. A repeat gets 200 with `duplicate: true`.
+- **These stop the load:** a second source with the same name (the old code took the last one), a name with other characters than letters, digits and `-`, a header with a wrong name, `Authorization` or `Cookie` as a header (no route sees them), and a call after the load.
+
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
 1. `entries.ts` has the list, and `checks.ts` finds what is wrong with an entry. They do not reach `ferrobase:server`, because the public file imports them. Each start of the server code fills the list again, so it is not state that a call leaves for the next one.

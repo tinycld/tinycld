@@ -158,21 +158,25 @@ describe('the prune', () => {
 
     test('runs each day, and deletes each delivery older than 7 days', async () => {
         const now = await server.clock.advance(0)
-        const delivery = (name: string, received_at: number) => ({
+        const delivery = (name: string, received_at: number, body: string | null = null) => ({
             source: 'widgets',
             delivery_id: name,
             received_at,
+            body,
         })
         await add('core/webhook_deliveries', [
             ...Array.from({ length: 250 }, (_, index) => delivery(`old-${index}`, now - 8 * DAY)),
             delivery('young', now - 5 * DAY),
+            // The server was off for a week, and the job has still to run
+            delivery('waiting', now - 8 * DAY, ''),
+            delivery('lost', now - 31 * DAY, 'x'),
         ])
         const at = now - (now % DAY) + DAY + 3 * HOUR + 17 * 60_000
         await server.clock.advance(at - now)
         boss = undefined
         await server.jobs.idle()
         const left = await find('core/webhook_deliveries', { source: { _eq: 'widgets' } })
-        expect(left.map(row => row.delivery_id)).toEqual(['young'])
+        expect(left.map(row => row.delivery_id).sort()).toEqual(['waiting', 'young'])
     })
 })
 

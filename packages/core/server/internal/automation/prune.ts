@@ -10,6 +10,11 @@ const KEPT_RUNS = 200
 const BATCH = 100
 const DAY = 24 * 60 * 60 * 1000
 const DELIVERY_AGE = 7 * DAY
+/**
+ * A delivery with a body waits for its job, for hours at most while the server runs. A server that was off for a week
+ * must still do it. After this time its job is gone, such as when the server stopped in the last run.
+ */
+const LOST_DELIVERY_AGE = 30 * DAY
 
 export interface PrunePayload {
     /** The runs of each rule up to this id are done. */
@@ -23,8 +28,15 @@ export interface PrunePayload {
 function pruneDeliveries(db: Db, batch: number) {
     return db.transaction(
         async tx => {
+            const now = Date.now()
             const old = await tx.find('core/webhook_deliveries', {
-                where: { received_at: { _lt: Date.now() - DELIVERY_AGE } },
+                where: {
+                    received_at: { _lt: now - DELIVERY_AGE },
+                    _or: [
+                        { body: { _is_null: true } },
+                        { received_at: { _lt: now - LOST_DELIVERY_AGE } },
+                    ],
+                },
                 orderBy: [{ field: 'received_at', direction: 'asc' }],
                 limit: BATCH,
             })
