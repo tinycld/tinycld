@@ -1,6 +1,6 @@
 import { globSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { startServer } from '@ferrobase/client/testing'
 import {
@@ -9,6 +9,7 @@ import {
     testClients,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { linesOf, logOf, serverWithLog } from '@tinycld/core/server/internal/server-log'
 import {
     startCoreServer,
     type TestServer,
@@ -32,23 +33,6 @@ const DEFAULTS = {
     sourceUrl: null,
     org: { name: 'Test Organization', logoUrl: null, logoCrop: null },
 }
-
-/** The harness does not give the log of a server, so this program writes it to a file and then is the server. */
-function serverWithLog(directory: string): string {
-    const real = process.env.FERROBASE_BIN ?? resolve('../ferrobase/ferrobase')
-    const program = join(directory, 'ferrobase')
-    const text = `#!/bin/sh\nexec "${real}" "$@" 2>>"${logFile(directory)}"\n`
-    writeFileSync(program, text, { mode: 0o755 })
-    return program
-}
-
-const logFile = (directory: string) => join(directory, 'server.log')
-
-/** The lines of this `context` in the log that have `text`. */
-const linesOf = (directory: string, context: string, text: string) =>
-    readFileSync(logFile(directory), 'utf8')
-        .split('\n')
-        .filter(line => line.includes(context) && line.includes(text))
 
 /** The settings of a test server come from the environment of the process that starts it. */
 async function withSettings(
@@ -143,7 +127,7 @@ describe('with addresses that the app refuses', () => {
             expect(linesOf(directory, 'core.public-config', 'privacyUrl')).toHaveLength(1)
             expect(linesOf(directory, 'core.public-config', 'sourceUrl')).toHaveLength(1)
         })
-        expect(readFileSync(logFile(directory), 'utf8')).not.toContain(PASSWORD)
+        expect(logOf(directory)).not.toContain(PASSWORD)
         // The mark of the line is in the database, so the search looks at the correct files
         expect(filesWith('public-config.refused:')).not.toEqual([])
         expect(filesWith(PASSWORD)).toEqual([])

@@ -389,7 +389,7 @@ describe('useStagedMutation', () => {
         await expect(write.mock.results[0].value).rejects.toMatchObject({ code: 'unknown_outcome' })
         expect(settingsOf().size).toBe(0)
         expect(notices).toEqual([])
-    })
+    }, 5_000)
 })
 
 describe('the hooks that read', () => {
