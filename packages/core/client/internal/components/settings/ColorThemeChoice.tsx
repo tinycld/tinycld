@@ -1,3 +1,4 @@
+import { PreferenceFailure } from '@tinycld/core/client/internal/components/settings/PreferenceFailure'
 import { COLOR_THEMES } from '@tinycld/core/client/internal/lib/color-themes'
 import { useColorTheme } from '@tinycld/core/client/internal/lib/use-color-theme'
 import { useThemePreference } from '@tinycld/core/client/internal/lib/use-theme-preference'
@@ -8,7 +9,7 @@ import { Pressable, Text, View } from 'react-native'
 
 /** The accent color of the signed-in user, on each device. */
 export function ColorThemeChoice() {
-    const { colorTheme, setColorTheme, isReady } = useColorTheme()
+    const { colorTheme, setColorTheme, isReady, isError, retry } = useColorTheme()
     const { resolved } = useThemePreference()
     const swatches = COLOR_THEMES.map(({ slug, label, swatch, swatchDark }) => (
         <Swatch
@@ -22,13 +23,16 @@ export function ColorThemeChoice() {
         />
     ))
     return (
-        <View
-            accessibilityRole="radiogroup"
-            accessibilityLabel="Accent color"
-            className="flex-row flex-wrap gap-4 p-4"
-        >
-            {swatches}
-        </View>
+        <>
+            <PreferenceFailure testID="color-theme-failure" isVisible={isError} onRetry={retry} />
+            <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel="Accent color"
+                className="flex-row flex-wrap gap-4 p-4"
+            >
+                {swatches}
+            </View>
+        </>
     )
 }
 

@@ -19,10 +19,10 @@ declare global {
     interface Window {
         /** Each text of the page that names the member. */
         __textsOfMember?: string[]
-        /** The number of times that the page of another user than the owner showed the choice of the owner. */
+        /** The number of times that the choice of the owner showed after the frame of the owner was gone. */
         __leaks?: number
-        /** The choice `Dark` on the page of the owner. */
-        __darkOfOwner?: Element | null
+        /** The frame of the app while the owner is signed in. */
+        __frameOfOwner?: Element | null
     }
 }
 
@@ -61,16 +61,16 @@ test('a record shows in the other tab, and no other user sees it', async ({
         }).observe(document.body, { subtree: true, childList: true, characterData: true })
     }, email)
     await first.evaluate(() => {
-        const find = () => document.querySelector('[data-testid="theme-dark"]')
-        window.__darkOfOwner = find()
+        const frame = () => document.querySelector('[data-testid="app-frame"]')
+        const frameOfOwner = frame()
+        window.__frameOfOwner = frameOfOwner
         window.__leaks = 0
         new MutationObserver(() => {
-            // Another user gets a new page, so the choice of the owner can only show in another element
-            const dark = find()
-            const isOther = dark !== null && dark !== window.__darkOfOwner
-            if (isOther && dark.getAttribute('aria-checked') === 'true') {
-                window.__leaks = (window.__leaks ?? 0) + 1
-            }
+            // Each user gets a new frame. From the moment that the one of the owner is gone, no choice `Dark` can be
+            // checked: not a new one, and not the one of the owner, if its page stays.
+            if (frame() === frameOfOwner) return
+            const checked = '[data-testid="theme-dark"][aria-checked="true"]'
+            if (document.querySelector(checked)) window.__leaks = (window.__leaks ?? 0) + 1
         }).observe(document.body, {
             subtree: true,
             childList: true,
@@ -87,7 +87,7 @@ test('a record shows in the other tab, and no other user sees it', async ({
     expect(texts.filter(text => text.includes('user@tinycld.org'))).toEqual([])
 
     await expect(theme(first, 'system')).toBeChecked()
-    expect(await first.evaluate(() => window.__darkOfOwner?.isConnected)).toBe(false)
+    expect(await first.evaluate(() => window.__frameOfOwner?.isConnected)).toBe(false)
     expect(await first.evaluate(() => window.__leaks)).toBe(0)
     await theme(first, 'light').click()
     await expect(theme(first, 'light')).toBeChecked()

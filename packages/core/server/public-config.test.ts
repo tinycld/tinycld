@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { startServer } from '@ferrobase/client/testing'
@@ -70,7 +70,9 @@ describe('with the settings of the operator', () => {
     })
 })
 
-describe('with addresses that are not https', () => {
+const PASSWORD = 'secret-of-the-operator'
+
+describe('with addresses that the app refuses', () => {
     let server: TestServer
     let directory: string
     const logFile = () => join(directory, 'server.log')
@@ -84,12 +86,22 @@ describe('with addresses that are not https', () => {
         return program
     }
 
+    /** The files of the server that have `text`, such as its database. */
+    const filesWith = (text: string) =>
+        readdirSync(directory, { recursive: true, withFileTypes: true })
+            .filter(entry => entry.isFile())
+            .map(entry => join(entry.parentPath, entry.name))
+            .filter(file => readFileSync(file).includes(text))
+
     beforeAll(async () => {
         directory = mkdtempSync(join(tmpdir(), 'tinycld-public-config-'))
         const settings = {
             FERROBASE_BIN: serverWithLog(),
-            FERROBASE_PKG_CORE_PRIVACY_URL: 'http://legal.example.com/privacy',
-            FERROBASE_PKG_CORE_SOURCE_URL: 'javascript:alert(1)//https://code.example.com',
+            // The data of the server goes there too
+            TMPDIR: directory,
+            FERROBASE_PKG_CORE_PRIVACY_URL: `https://name:${PASSWORD}@legal.example.com/privacy`,
+            // Longer than a key of the store can be
+            FERROBASE_PKG_CORE_SOURCE_URL: `http://code.example.com/${'a'.repeat(5_000)}`,
         }
         server = await withSettings(settings, () => startCoreServer())
     })
@@ -110,6 +122,10 @@ describe('with addresses that are not https', () => {
             expect(linesOf('privacyUrl')).toHaveLength(1)
             expect(linesOf('sourceUrl')).toHaveLength(1)
         })
+        expect(readFileSync(logFile(), 'utf8')).not.toContain(PASSWORD)
+        // The mark of the line is in the database, so the search looks at the correct files
+        expect(filesWith('public-config.refused:')).not.toEqual([])
+        expect(filesWith(PASSWORD)).toEqual([])
     })
 })
 

@@ -25,6 +25,8 @@ const hostOf = (url: string) => new URL(url).host
 const servers = (page: Page) => page.getByTestId('saved-servers')
 const serverRow = (page: Page, url: string) =>
     servers(page).getByRole('button', { name: hostOf(url), exact: true })
+const currentRow = (page: Page, url: string) =>
+    servers(page).getByRole('button', { name: `${hostOf(url)} (current server)`, exact: true })
 const removeButton = (page: Page, url: string) =>
     servers(page).getByRole('button', { name: `Remove ${hostOf(url)}`, exact: true })
 
@@ -72,8 +74,7 @@ for (const { layout, options } of LAYOUTS) {
             const second = (await startSecondServer()).url.replace('127.0.0.1', 'localhost')
             await login(page)
             await openSettingsItem(page, 'Servers')
-            await expect(serverRow(page, server.url)).toBeVisible()
-            await expect(serverRow(page, server.url)).toBeDisabled()
+            await expect(currentRow(page, server.url)).toBeDisabled()
             // A web page is always on its own server
             await expect(removeButton(page, server.url)).toHaveCount(0)
             // What a browser does, and not the promise of the native app
@@ -88,16 +89,23 @@ for (const { layout, options } of LAYOUTS) {
 
             // The new server lists the one that the user came from
             await openSettingsItem(page, 'Servers')
-            await expect(serverRow(page, second)).toBeDisabled()
+            await expect(currentRow(page, second)).toBeDisabled()
             await serverRow(page, server.url).click()
             await expect(shellUser(page)).toHaveText(TEST_USER_EMAIL)
             expect(new URL(page.url()).host).toBe(hostOf(server.url))
 
             await openSettingsItem(page, 'Servers')
             await expect(serverRow(page, second)).toBeEnabled()
+            const question = page.getByTestId('confirm-dialog-body')
             await removeButton(page, second).click()
+            await expect(question).toContainText(`This removes ${hostOf(second)} from your list`)
+            await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+            await expect(question).toHaveCount(0)
+            await expect(serverRow(page, second)).toBeVisible()
+            await removeButton(page, second).click()
+            await page.getByRole('button', { name: 'Remove', exact: true }).click()
             await expect(serverRow(page, second)).toHaveCount(0)
-            await expect(serverRow(page, server.url)).toBeVisible()
+            await expect(currentRow(page, server.url)).toBeVisible()
         })
 
         test('Disconnect signs the user out and shows the page of the servers', async ({
@@ -112,6 +120,35 @@ for (const { layout, options } of LAYOUTS) {
         })
     })
 }
+
+test('a choice that did not load says so, and loads after another try', async ({ page }) => {
+    let isRefused = true
+    await page.routeWebSocket('**/ws', socket => {
+        const server = socket.connectToServer()
+        socket.onMessage(message => {
+            const frame = JSON.parse(String(message))
+            const isTheme = frame.t === 'sub' && JSON.stringify(frame.where)?.includes('"theme"')
+            if (!isRefused || !isTheme) {
+                server.send(message)
+                return
+            }
+            // In place of the server: no rule of it refuses this read
+            socket.send(
+                JSON.stringify({ t: 'error', id: frame.id, code: 'forbidden', message: 'no' })
+            )
+        })
+    })
+    await login(page, { startAt: '/a/settings/appearance' })
+    const failure = page.getByTestId('theme-failure')
+    await expect(failure).toContainText('This setting did not load.')
+    await expect(page.getByTestId('theme-dark')).toBeDisabled()
+    await expect(page.getByTestId('color-theme-failure')).toHaveCount(0)
+
+    isRefused = false
+    await failure.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByTestId('theme-dark')).toBeEnabled()
+    await expect(failure).toHaveCount(0)
+})
 
 declare global {
     interface Window {

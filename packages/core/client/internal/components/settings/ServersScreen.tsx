@@ -1,3 +1,7 @@
+import {
+    RemoveServerConfirm,
+    useServerRemoval,
+} from '@tinycld/core/client/internal/components/connect/RemoveServerConfirm'
 import { SavedServerList } from '@tinycld/core/client/internal/components/connect/SavedServerList'
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
@@ -39,12 +43,14 @@ export function ServersScreen() {
 }
 
 function Servers() {
+    const removal = useServerRemoval()
     return (
         <View className="gap-4">
             <Text testID="servers-intro" className="text-sm text-muted-foreground">
                 {screenCopy().intro}
             </Text>
-            <SavedServerList canOpenCurrent={false} />
+            <SavedServerList canOpenCurrent={false} onRemove={removal.request} />
+            <RemoveServerConfirm removal={removal} />
             <Button
                 testID="settings-add-server"
                 variant="outline"

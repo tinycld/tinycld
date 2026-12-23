@@ -2,7 +2,8 @@ import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 
 /**
  * An address that the app can open for a user. A pattern and not `URL`, whose parser on native accepts wrong texts. It
- * refuses a user name before the host, which can look like the host.
+ * refuses each other scheme, a user name before the host (it can look like the host), and a host that is not ASCII or is
+ * an IPv6 address. A name with other letters has an ASCII form (`xn--…`).
  */
 export const httpsAddressSchema = z
     .string()

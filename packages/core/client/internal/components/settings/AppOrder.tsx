@@ -1,4 +1,5 @@
 import { SortableDragHandle, SortableList } from '@tinycld/core/client/components/SortableList'
+import { PreferenceFailure } from '@tinycld/core/client/internal/components/settings/PreferenceFailure'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
 import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
 import { mergeOrder } from '@tinycld/core/client/internal/lib/package-order'
@@ -11,11 +12,12 @@ import { useMemo } from 'react'
 import { Text, View } from 'react-native'
 
 const keyOf = (entry: NavPackage) => entry.package
+const labelOf = (entry: NavPackage) => entry.label
 
 /** The order of the apps in the rail and the tab bar. With fewer than two apps there is nothing to put in order. */
 export function AppOrder() {
     const packages = useSortedPackages()
-    const { names, setNames, isReady } = useSavedPackageOrder()
+    const { names, setNames, isReady, isError, retry } = useSavedPackageOrder()
     const data = useMemo(() => [...packages], [packages])
     if (packages.length < 2) return null
     return (
@@ -23,9 +25,11 @@ export function AppOrder() {
             <Text className="px-4 pt-3.5 text-sm text-muted-foreground">
                 Drag an app to change its place in the sidebar and in the tab bar of a phone.
             </Text>
+            <PreferenceFailure testID="app-order-failure" isVisible={isError} onRetry={retry} />
             <SortableList
                 data={data}
                 keyExtractor={keyOf}
+                labelOf={labelOf}
                 onReorder={order => setNames(mergeOrder(names, order.map(keyOf)))}
                 renderItem={({ item }) => <AppRow entry={item} isDisabled={!isReady} />}
             />
@@ -39,7 +43,11 @@ function AppRow({ entry, isDisabled }: { entry: NavPackage; isDisabled: boolean 
     const Icon = getIcon(entry.icon)
     return (
         <View className="flex-row items-center gap-3 bg-surface px-4 py-3.5">
-            <SortableDragHandle testID={`app-order-${entry.package}`} disabled={isDisabled} />
+            <SortableDragHandle
+                testID={`app-order-${entry.package}`}
+                label={entry.label}
+                disabled={isDisabled}
+            />
             <Icon size={20} color={color} />
             <Text className="flex-1 text-base text-foreground">{entry.label}</Text>
         </View>

@@ -1,26 +1,17 @@
 import { ChangeServerLink } from '@tinycld/core/client/internal/components/ChangeServerLink'
 import { PreAuthCard } from '@tinycld/core/client/internal/components/connect/PreAuthCard'
 import { SkeletonLayout } from '@tinycld/core/client/internal/components/workspace/SkeletonLayout'
+import { useIsAfter } from '@tinycld/core/client/internal/lib/use-is-after'
 import { useServerHost } from '@tinycld/core/client/internal/lib/use-server-address'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
-import { useEffect, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
 
 // A host that takes a request and never answers holds the start for the 30 seconds of one request
 const SLOW_START_MS = 3_000
 
-function useIsSlow(): boolean {
-    const [isSlow, setIsSlow] = useState(false)
-    useEffect(() => {
-        const timer = setTimeout(() => setIsSlow(true), SLOW_START_MS)
-        return () => clearTimeout(timer)
-    }, [])
-    return isSlow
-}
-
 /** While the server tells who the user is. */
 export function StartingScreen() {
-    const isSlow = useIsSlow()
+    const isSlow = useIsAfter(SLOW_START_MS)
     return (
         <View className="flex-1" testID="starting" aria-busy>
             <SkeletonLayout />

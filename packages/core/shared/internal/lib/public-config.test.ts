@@ -29,6 +29,8 @@ describe('httpsAddressSchema', () => {
             'https:///privacy',
             // The name before the `@` looks like the host
             'https://tinycld.org@other.example/privacy',
+            'https://[2001:db8::1]/privacy',
+            'https://bücher.example/privacy',
             'tinycld://a/connect',
         ]
         expect(others.filter(isAccepted)).toEqual([])

@@ -10,16 +10,21 @@ function setting(key: 'sentryDsn' | 'environment' | 'privacyUrl' | 'sourceUrl'):
     return typeof value === 'string' && value !== '' ? value : null
 }
 
+async function hashOf(text: string): Promise<string> {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+const REFUSED =
+    'the setting has no effect: it must be an https address with an ASCII host name and no user name'
+
 /** One line for each wrong value. The store keeps the mark, because a route has no memory between two calls. */
 async function warnOnce(key: string, value: string): Promise<void> {
-    const mark = `public-config.not-https:${key}:${value.slice(0, 200)}`
+    // A hash, and no value in the line: the value can have a password
+    const mark = `public-config.refused:${key}:${await hashOf(value)}`
     // Without the mark the line comes again, which is better than no answer for the visitor
     const isNew = await kv.set(mark, true, { ifAbsent: true }).catch(() => true)
-    if (isNew) {
-        log.warn('core.public-config', 'the setting is not an https address, so it has no effect', {
-            setting: key,
-        })
-    }
+    if (isNew) log.warn('core.public-config', REFUSED, { setting: key })
 }
 
 async function linkSetting(key: 'privacyUrl' | 'sourceUrl'): Promise<string | null> {

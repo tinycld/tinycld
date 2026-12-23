@@ -23,7 +23,7 @@ In the mobile app, you do not sign in again. In a browser, the other server open
 
 ## To remove a server
 
-Open **Settings**, select **Servers**, then select the cross beside the server. In a wide window, you can also open the user menu and select **Remove server**.
+Open **Settings**, select **Servers**, then select the cross beside the server and confirm. In a wide window, you can also open the user menu and select **Remove server**.
 
 In the mobile app, this signs you out of that server on this device. In a browser, it only removes the server from the list. Your account on the server does not change.
 
