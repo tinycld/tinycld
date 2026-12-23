@@ -872,6 +872,11 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 | `return e.Next()` | Nothing. A `guard` or a `before` hook that returns a value fails the write with `server_error`: give an arrow function a body in `{ }` |
 | A map or a mutex in the package | A row, or `kv`. No state in a variable of the module: the next call can run in another runtime |
 
+**An `after` hook must be safe to run again.** At the pin it runs one time, and a run of more than 10 s is lost with a line in the log. A later Ferrobase runs it again until it succeeds. So a second run for the same commit must not make a second entry, notification, message or counter step. Do not move the work to a job for this reason. There are two ways:
+
+- **A key:** give `auditEvent` the `key` `${record.id}:${seq}`, with the `seq` of the context. It is the same in each run for a commit, and no client can choose it.
+- **A unique index** on a column with such a key. The insert decides, not a read before it, because two runs can be at the same time. Catch only the error with the code `conflict` and the `field` of that column. Example: `auditEvent` in `packages/core/server/audit/index.ts`.
+
 **Check stored data in `before`, not in `guard`.** A `guard` runs before the transaction, so another write can change the row after the check. Its `old` is null when the user cannot read the row. It does not run for a write with full authority.
 
 **Who is `user`?** It is the person who caused the write, not the authority of the write:
@@ -919,10 +924,11 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
 - A name in `redact` or `label` that is no field of the collection fails each write of a user with `server_error`. A wrong name from `redactRecord` fails only the writes of the records for which it returns that name. The server log has the name. So test one write of each collection in the log, and one of a record for each name that `redactRecord` can return.
 - When only some records have a secret, use `redactRecord: record => ['value']`. An update hides the fields that it gives for the old or the new record.
 - `label` is the field that names the record, or a list of fields, joined with `:`. Without it, the first of `name`, `title`, `label` and `address` that has a value is used. Give `[]` when that field is a relation: the entry would show an id. The label never shows a redacted field.
-- A write with no user (see the table above) gives no entry. When a person must see it in the log, call `auditEvent` with a `db` of full authority. Use it also for an event that is no change of a record, with a verb of your own:
+- A write with no user (see the table above) gives no entry. When a person must see it in the log, call `auditEvent` with a `db` of full authority. Use it also for an event that is no change of a record, with a verb of your own. `key` is required: a second call with the same key, verb and record writes nothing. In an `after` hook it is `${record.id}:${seq}`, and in a job `job.id`. Never use a value that a client can choose, such as a date field: a client could then stop an entry. Put no secret in it. `null` says that your code does not run again, as in a route or a function:
 
   ```ts
   await auditEvent(db, {
+      key: `${order.id}:${seq}`,
       verb: 'exported',
       resourceType: 'widgets/orders',
       resourceId: order.id,
@@ -932,13 +938,14 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
   })
   ```
 
-- **`auditEvent` in a job** can give two entries when the job runs again. Put it in one `db.transaction` with the change that it tells of, give it the `tx`, and give the transaction a key of its own (see "Jobs" above). Then there is one entry:
+- **`auditEvent` in a job** that also makes the change: put both in one `db.transaction`, give `auditEvent` the `tx`, and give the transaction a key of its own (see "Jobs" above). Then there is no change without its entry, and a run again skips both:
 
   ```ts
   await db.transaction(
       async tx => {
           await tx.update('widgets/orders', order.id, { status: 'closed' })
           await auditEvent(tx, {
+              key: job.id,
               verb: 'closed',
               resourceType: 'widgets/orders',
               resourceId: order.id,
