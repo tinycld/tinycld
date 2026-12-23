@@ -1,0 +1,15 @@
+// The type of a row. It is not in `core-settings-links.ts`, which imports the lists: that would be a cycle.
+import type { LucideIcon } from 'lucide-react-native'
+
+/** A screen of core on the settings page. */
+export interface CoreSettingsLink {
+    /** The id that `CoreSettingsScreen` of the screen has. Its prefix gives the audience. */
+    id: string
+    /** The address below `/a/settings/`, such as `profile`. */
+    path: string
+    label: string
+    icon: LucideIcon
+    group: 'Account' | 'This device' | 'Organization' | 'System' | 'About'
+    /** For a screen that is not there on each platform or server. It is no hook. */
+    isVisible?: () => boolean
+}
