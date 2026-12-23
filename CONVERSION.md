@@ -588,6 +588,8 @@ export default { url: 'https://github.com/tinycld/widgets', template: 'bug.yml' 
 | `lib/help/tokens.ts` of core, with `{{mail-host}}` | `client.helpTokens` of the package that has the value. With no value, `{{mail-host}}` gave the host of the server. It now gives `your-mail-host` |
 | `useHelpGroupForPackage(pkgSlug)` | Core only: `useHelpGroups().find(group => group.name === name)` |
 | `parseHelpTopicId(id)` | `helpLinkTarget(href)` of `@ferrobase/client/packages` gives the id of a `help://` link, or null. The two parts of an id are `name` of the group and `topic` of the topic |
+| `MarkdownRenderer` of `@tinycld/core/components/help/MarkdownRenderer` | `@tinycld/core/client/components/MarkdownRenderer`, with the same props, on native only until G79. With no `onLinkPress`, a link to a topic or to a page of the server opens in the app, and a file below `/api/` or a link with `#token=` opens outside. A text that costs too much to parse shows as plain text. Only `https:`, `http:` and `mailto:` open outside, and no longer `tel:` or another scheme |
+| `openHelpLink` of the same file | `@tinycld/core/client/lib/help/open-help` |
 | `repository: { url, issueTemplate }` of the manifest | The slot `core.issueAddress`, `{ url, template }` |
 | `help: { directory: 'help' }` of the manifest | Nothing: `help/` is the default |
 
@@ -736,7 +738,8 @@ return author ? <Avatar user={author} size={24} /> : null
 | `name`, `email`, `colorKey={user.id}`, `emoji`, `color={user.avatar_color}` and `avatar={useAvatarUrl(user)}` of `Avatar` | `user={user}`, the row of `users`. The component gets the picture itself |
 | A person with no account | `user={{ name, email }}` |
 | `color` for a person who only looks at a page | The same. It is only for a color that is not of the user |
-| `avatar={{ fileUrl, crop }}` for a logo, or for a file that is not saved yet | `AvatarCircle` of the same file, with `picture={{ url, crop }}` |
+| `OrgLogo` for the organization | The same, from `@tinycld/core/client/components/OrgLogo`, with `org={useOrgInfo().org}` |
+| `avatar={{ fileUrl, crop }}` for another logo, or for a file that is not saved yet | `AvatarCircle` of the same file, with `picture={{ url, crop }}` |
 | An item of `AvatarStack`: `{ key, name, color, colorKey }` | `{ key, user: { id, name }, color }` |
 | `avatarColor(key)`, a hex color | The name of a color, from `AVATAR_COLORS`. The class is `bg-avatar-<name>` |
 | `softAvatarColors(key)` | `palette="soft"`, or the classes `bg-avatar-<name>-soft` and `text-avatar-<name>-soft-foreground` |
@@ -2044,6 +2047,12 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 - `useAnimatedStyle`, `useAnimatedProps`, `useDerivedValue`, `useAnimatedScrollHandler` and `useAnimatedReaction` have no dependency array. Remove the array of the old code: the native app shows a warning for it in development, and lint refuses it. The builds and the unit tests run the worklets transform, which finds the values that the hook reads.
 - Drag and drop works on web, iOS and Android. This applies to `SortableList` and to each direct use of `react-native-drax`. The PR that adds the first screen with a `SortableList` adds an e2e test of the drag: `page.mouse` on the handle, in small steps.
 - `SortableList` needs `DraxProvider` and `GestureHandlerRootView` above it.
+- **A row of `SortableList` moves with a drag, a keyboard and a screen reader.** Give `labelOf`, the name of a row, and put `<SortableDragHandle/>` in `renderItem`. The handle takes the name from the list, so it has no `label`. It brings two buttons, "Move Shop up" and "Move Shop down", and on native the same two actions for a screen reader. After a step the focus stays on the item, and a screen reader says "Shop, position 2 of 5".
+    - Put the handle at the start of the row. Drax measures the grab from the handle and not from the row, so with a handle at the end the dragged copy is beside the list, and the drop changes nothing.
+    - The buttons use 88 px of a phone. Do not hide the handle to get the place back: the row then has no way to move.
+    - `disabled` of the handle also disables the buttons and the actions. Use it while the order loads. Do not use it during a save: the button with the focus becomes disabled, and the focus is lost. A row for which `isDraggable` is false has no buttons. Another row can go across it, by a drag and by a step.
+    - `onReorder` gets the full new array for each step, and the next step starts from that array. Save each one, and do one of these. Change `data` at once, and change it back when the save fails: an optimistic write does this. Or return the promise of the save: when it rejects, the list drops the order. Show the error yourself.
+    - If you can, change `data` at once. A drag starts from `data`, so an order that still waits for its save is lost when the user drags a row.
 - A callback of a gesture runs on the UI thread. Do not write `runOnJS(true)`. Call JS with `runOnJS(fn)()`.
 - `useSwipeToDismiss` gives an empty style while it is disabled. Do not read a value from it.
 
@@ -2071,8 +2080,8 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `PickMenu` | Lane 1d |
 | `PromptDialog` | Lane 1a |
 | The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
+| `SortableList` in a browser: the drag, and the steps by keyboard | Lane 1g, with the fixture packages (G25). `sortable-list.test.ts` has the steps, the focus and the text for a screen reader, without the browser and with a stub of Drax |
 | The form inputs of `@tinycld/core/client/ui/form` | Lane 1b, with the e2e of the public form page, which is the first screen with all inputs. The form kit (`client/ui/forms`) has unit tests of its hooks only |
-| `SortableList` | The first lane with a list that a user sorts |
 
 ## Text editor
 
@@ -2187,11 +2196,14 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | One emoji normalizer in place of two copies with the same text: `lib/emoji/` and `packages/core/shared/lib/emoji/` | After G50 |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
+| `MarkdownRenderer` on web, with its e2e spec. Today it throws there, so no screen shows it on web | The PR that raises the pin to a commit with G79. See "Next pin raise" in `FERROBASE-GAPS.md` |
+| `MarkdownRenderer` on Android. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
 | Clean-up of the push registration at a sign-out | Lane 1e |
-| The updates of the native app: `connectUpdates`, and a message for each state of `@ferrobase/client/updates`. After a bad update the app goes back to the bundle before, which opens and is usable offline. **Check this:** the trial in `docs/v1/native-trial.md` saw the records as empty then. The server refuses its sync as stale (4005) until the operator runs `ferrobase ota rollback` or publishes a new release. This is intended. After 24 h the device tries the bad release one more time. The message "reload or update the app" is wrong on that device. The state is in the pin: `{ status: 'refused', reason: 'bad_update', stale: true }`. Then show "This update failed on this device. Wait until the server withdraws it." It must not show as "offline", and it must not load the app again and again. For the stale socket, call `checkAfterStale()` of `@ferrobase/client/updates` in `onStale`. See "A bad update" in `docs/v1/native-trial.md` | Lane 1g (versions and updates) |
+| The updates of the native app on Android: the trial of a good update, a bad update and `ferrobase ota rollback`, and the hand checks of the settings. The steps are in "The updates of the app" in `docs/v1/native-trial.md`. On iOS they ran | The next native run on Android |
+| **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once | Open: the owner decides |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
 | The pages for the links "verify an email" and "change an email". Today the native app shows `/a/unsupported-link` for them, and does not use the token. With the two pages: change their rows in `PAGES_OF_THE_SERVER` and add them to `LINK_PAGES` (`packages/core/client/internal/lib/link-token.ts`), and remove `app/a/unsupported-link.tsx`. Then the operator sets `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE` too | Lane 1a |
 | The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It shows only to an owner or an admin (`isAdmin`): `CoreSettingsScreen id="storage"` does this check, so the content needs none. Use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |

@@ -6,7 +6,7 @@ test('signing in from a deep link lands on the attempted route', async ({ page }
 
     await expect(appShell(page)).toBeVisible()
     // The title comes from the page itself. The address is there before the page is.
-    await expect(page).toHaveTitle(/Settings$/, { timeout: 20_000 })
+    await expect(page).toHaveTitle('TinyCld: Test Organization — Settings', { timeout: 20_000 })
     await expect(page).toHaveURL(/\/a\/settings(?:[/?]|$)/)
 })
 
