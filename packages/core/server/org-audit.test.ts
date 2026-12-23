@@ -89,7 +89,6 @@ describe('the collections of core', () => {
     })
 
     test('a label, a setting, a group and the rows of a user give entries', async () => {
-        const label = await insert(owner, 'core/labels', shared())
         const group = { id: newId(), name: 'Designers', description: '' }
         const cases: [Client, string, Row & { id: string }, string | null][] = [
             [owner, 'core/labels', { ...shared(), name: 'Later' }, 'Later'],
@@ -100,18 +99,6 @@ describe('the collections of core', () => {
                 owner,
                 'core/org_pkg_access',
                 { id: newId(), user: member.id, pkg: 'widgets', access: 'none' },
-                null,
-            ],
-            [
-                member,
-                'core/label_assignments',
-                {
-                    id: newId(),
-                    label: label.id,
-                    user: member.id,
-                    collection: 'widgets/parts',
-                    record_id: newId(),
-                },
                 null,
             ],
         ]
@@ -128,20 +115,36 @@ describe('the collections of core', () => {
         }
     })
 
-    test('the delete of a label gives an entry for each assignment that goes with it', async () => {
-        const label = await insert(owner, 'core/labels', shared())
-        const values = {
-            label: label.id,
-            user: member.id,
-            collection: 'widgets/parts',
-            record_id: newId(),
-        }
-        const row = await insert(member, 'core/label_assignments', { id: newId(), ...values })
-        await remove(owner, 'core/labels', label.id)
+    test('the delete of a group gives an entry for each member that goes with it', async () => {
+        const group = { id: newId(), name: 'Drivers', description: '' }
+        await insert(owner, 'user_groups', group)
+        const values = { group_id: group.id, user: member.id }
+        const row = await insert(owner, 'group_members', { id: newId(), ...values })
+        await remove(owner, 'user_groups', group.id)
         expect(await entryOf(owner, row.id, 'deleted')).toMatchObject({
             actor: owner.id,
             snapshot: values,
         })
+    })
+
+    test('a label on a record gives no entry, and the delete of the label gives its own', async () => {
+        const label = await insert(owner, 'core/labels', shared())
+        const assignment = () => ({
+            id: newId(),
+            label: label.id,
+            user: member.id,
+            collection: 'widgets/parts',
+            record_id: newId(),
+        })
+        const removed = await insert(member, 'core/label_assignments', assignment())
+        await remove(member, 'core/label_assignments', removed.id)
+        const deletedWithLabel = await insert(member, 'core/label_assignments', assignment())
+        await remove(owner, 'core/labels', label.id)
+        // The entry of the last write is there, so an entry of an earlier one would be there too
+        expect(await entryOf(owner, label.id, 'deleted')).toMatchObject({ actor: owner.id })
+        for (const { id } of [removed, deletedWithLabel]) {
+            expect(await entriesOf(owner, id)).toEqual([])
+        }
     })
 
     test('a setting whose app or name tells of a secret does not show its value', async () => {
