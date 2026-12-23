@@ -1,17 +1,22 @@
-// The web half of `useLeaveGuard`. It does not use `useBlocker` of `one`: on web that hears the browser's Back after
-// the router has left the screen, restores each move as a Back of one step, and after Discard changes the address of an
-// in-app move without the move.
+// The web half of `useLeaveGuard`. `useBlocker` of `one` only holds the moves of links here. Its other parts are not
+// used: it hears the browser's Back after `one` has left the screen, restores each move as a Back of one step, and its
+// `proceed` changes the address without the move.
 import { type NavigationAction, useNavigation, usePreventRemove } from '@react-navigation/native'
-import { useFocusEffect } from 'one'
+import { type Href, router, useBlocker, useFocusEffect } from 'one'
 import { useCallback, useEffect, useState } from 'react'
 
-/** A move that waits for the answer: one of the app, or one of the browser by `delta` entries, negative for Back. */
-type Move = { kind: 'action'; action: NavigationAction } | { kind: 'browser'; delta: number }
+/**
+ * A move that waits for the answer: one that removes the editor, one of a link to another address, or one of the browser
+ * by `delta` entries, negative for Back.
+ */
+type Move =
+    | { kind: 'action'; action: NavigationAction }
+    | { kind: 'link'; href: string }
+    | { kind: 'browser'; delta: number }
 
 /**
- * Asks before a dirty editor is left: a move inside the app that removes it, the browser's Back and Forward, a reload
- * and a closed tab. A move that keeps the editor mounted with its draft asks nothing. `isConfirming` is true while a
- * move waits for the answer; `discard` makes the move and `cancel` drops it.
+ * Asks before a dirty editor is left: a link, a move that removes it, the browser's Back and Forward, a reload and a
+ * closed tab. `isConfirming` is true while a move waits for the answer; `discard` makes the move and `cancel` drops it.
  */
 export function useLeaveGuard(isDirty: boolean) {
     // The move that waits, and whether the user let it go: local UI state
@@ -20,6 +25,16 @@ export function useLeaveGuard(isDirty: boolean) {
     const navigation = useNavigation()
     const guarding = isDirty && leaving === null
 
+    // A link and `router.push` or `replace` keep the editor in the history but unmount it, so no removal is seen
+    const blocker = useBlocker(() => guarding && !isBrowserMove())
+    const link =
+        blocker.state === 'blocked' && isElsewhere(blocker.location) ? blocker.location : null
+    const move: Move | null = held ?? (link === null ? null : { kind: 'link', href: link })
+    // A write of the present address is no move. `useBlocker` has dropped it, and only `reset` lets it see the next one
+    useEffect(() => {
+        if (blocker.state === 'blocked' && link === null) blocker.reset()
+    }, [blocker, link])
+
     usePreventRemove(guarding, ({ data }) => setHeld({ kind: 'action', action: data.action }))
     useBrowserGuard(guarding, navigation, setHeld)
     // The move goes after the render that turned the guard off, or the guard would hold it again. This effect must stay
@@ -27,6 +42,8 @@ export function useLeaveGuard(isDirty: boolean) {
     useEffect(() => {
         if (leaving === null) return
         if (leaving.kind === 'browser') window.history.go(leaving.delta)
+        // A held `replace` goes as a push: `one` does not say which of the two it held
+        else if (leaving.kind === 'link') router.push(leaving.href as Href)
         // The `source` as held, also when it is absent: the dispatch of a screen adds the key of its own route, which
         // the navigator above does not know, so it would do nothing
         else navigation.dispatch({ ...leaving.action, source: leaving.action.source })
@@ -35,13 +52,27 @@ export function useLeaveGuard(isDirty: boolean) {
     useFocusEffect(useCallback(() => setLeaving(null), []))
 
     return {
-        isConfirming: held !== null,
-        cancel: () => setHeld(null),
+        isConfirming: move !== null,
+        cancel: () => {
+            blocker.reset?.()
+            setHeld(null)
+        },
         discard: () => {
-            setLeaving(held)
+            blocker.reset?.()
+            setLeaving(move)
             setHeld(null)
         },
     }
+}
+
+// `useBlocker` hears `popstate` too, and answers each one with a step forward, also the one that the guard below holds:
+// the two then move the history to and fro without end. `window.event` is the only way to say which call it is
+function isBrowserMove() {
+    return window.event?.type === 'popstate'
+}
+
+function isElsewhere(href: string) {
+    return new URL(href, window.location.href).href !== window.location.href
 }
 
 // A browser with no Navigation API cannot say where a move went: there Back and Forward ask nothing
@@ -57,7 +88,7 @@ function useBrowserGuard(
         // The steps of a move that the guard now takes back
         let restoring: number | null = null
 
-        // A capture listener at the target runs before each other listener, also before the older one of the router
+        // A capture listener at the target runs before the other listeners, also before the older ones of `one`
         const onPopState = (event: PopStateEvent) => {
             if (restoring !== null) {
                 event.stopImmediatePropagation()

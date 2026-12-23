@@ -2,7 +2,15 @@
 // test adds the fields that it needs.
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
-import { clearSession, login, loginAs, openSettings, PHONE, signInAsCollaborator } from './helpers'
+import {
+    clearSession,
+    login,
+    loginAs,
+    openSettings,
+    PHONE,
+    signInAsCollaborator,
+    signOut,
+} from './helpers'
 import {
     addField,
     answerPrompt,
@@ -571,22 +579,73 @@ for (const viewport of VIEWPORTS) {
     })
 }
 
-test('asks before a link of the app leaves a dirty form', async ({ page }) => {
+// The app of core has no packages, so no package item is in the rail or in the More drawer
+const LINKS = [
+    {
+        name: 'the settings item',
+        viewport: VIEWPORTS[0],
+        press: (page: Page) => pressSettings(page, false),
+    },
+    {
+        name: 'the home item',
+        viewport: VIEWPORTS[0],
+        press: (page: Page) => page.getByTestId('nav-home').click(),
+    },
+    {
+        name: 'Settings in the More drawer',
+        viewport: VIEWPORTS[1],
+        press: (page: Page) => pressSettings(page, true),
+    },
+]
+
+for (const link of LINKS) {
+    test(`asks before ${link.name} leaves a dirty form`, async ({ page }) => {
+        await page.setViewportSize(link.viewport.size)
+        await login(page)
+        await openFormsSettings(page)
+        await createForm(page, uniqueName('Guard link'))
+        const editorUrl = page.url()
+        const { question, cancel, discard, draft } = leaveDialog(page)
+        await makeDirty(page, 'Draft note', link.viewport.name === 'phone')
+
+        await link.press(page)
+        await expect(question).toBeVisible()
+        await cancel.click()
+        await expect(question).toBeHidden()
+        await expect(page).toHaveURL(editorUrl)
+        await expect(draft).toBeVisible()
+        await link.press(page)
+        await discard.click()
+        // The home of an app with no packages sends on to the settings
+        await expect(page.getByTestId('settings-index')).toBeVisible()
+    })
+}
+
+test('a dirty form that stays on the screen asks nothing', async ({ page }) => {
     await login(page)
     await openFormsSettings(page)
-    await createForm(page, uniqueName('Guard link'))
+    await createForm(page, uniqueName('Guard stays'))
     const editorUrl = page.url()
-    const { question, cancel, discard, draft } = leaveDialog(page)
+    const { question, draft } = leaveDialog(page)
     await makeDirty(page, 'Draft note', false)
 
-    await pressSettings(page, false)
-    await expect(question).toBeVisible()
-    await cancel.click()
-    await expect(page).toHaveURL(editorUrl)
+    await page.getByTestId('form-tab-rules').click()
+    await page.getByTestId('form-tab-fields').click()
+    await page.getByTestId('form-preview').click()
+    await expect(page.getByTestId('form-preview-dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('form-preview-dialog')).toBeHidden()
     await expect(draft).toBeVisible()
-    await pressSettings(page, false)
-    await discard.click()
-    await expect(page.getByTestId('settings-index')).toBeVisible()
+    await expect(page).toHaveURL(editorUrl)
+    await expect(question).toHaveCount(0)
+})
+
+test('signs out from a dirty form', async ({ page }) => {
+    await login(page)
+    await openFormsSettings(page)
+    await createForm(page, uniqueName('Guard sign out'))
+    await makeDirty(page, 'Draft note', false)
+    await signOut(page)
 })
 
 test('a form that another admin adds shows in the list', async ({ page, newMember, browser }) => {
