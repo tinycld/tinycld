@@ -4,7 +4,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { coreTexts, missingTexts, rewriteCoreImports } from './rewrite-core-imports.mjs'
+import {
+    applyChanges,
+    coreTexts,
+    missingTexts,
+    rewriteCoreImports,
+} from './rewrite-core-imports.mjs'
 
 const texts = new Map([
     ['@tinycld/core/lib/dates', '@tinycld/core/shared/lib/dates'],
@@ -56,6 +61,16 @@ const becomes = [
         "jest.mock('@tinycld/core/client/lib/auth')",
     ],
     [
+        'a mock with the import of its type, which is after the callee and before the argument',
+        "vi.importActual<typeof import('@tinycld/core/lib/auth')>('@tinycld/core/lib/auth')",
+        "vi.importActual<typeof import('@tinycld/core/client/lib/auth')>('@tinycld/core/client/lib/auth')",
+    ],
+    [
+        'a mock with a factory that imports',
+        "vi.mock('@tinycld/core/lib/auth', () => import('@tinycld/core/lib/dates'))",
+        "vi.mock('@tinycld/core/client/lib/auth', () => import('@tinycld/core/shared/lib/dates'))",
+    ],
+    [
         'a file with a `.web` version',
         "import { Image } from '@tinycld/core/components/Image'",
         "import { Image } from '@tinycld/core/client/components/Image'",
@@ -66,6 +81,17 @@ for (const [name, before, after] of becomes) {
         assert.deepEqual(rewritten(before), { source: after, unknown: [] })
     })
 }
+
+test('changes in any order give the same result, and two that overlap are an error', () => {
+    const changes = [
+        { start: 4, end: 5, text: 'long' },
+        { start: 0, end: 1, text: 'x' },
+    ]
+    assert.equal(applyChanges('a b c', changes), 'x b long')
+    assert.equal(applyChanges('a b c', changes.toReversed()), 'x b long')
+    const overlapping = [...changes, { start: 3, end: 5, text: 'y' }]
+    assert.throws(() => applyChanges('a b c', overlapping), /Two changes overlap at 4/)
+})
 
 test('leaves a new text, the text of another package, a comment and other strings', () => {
     const source = [

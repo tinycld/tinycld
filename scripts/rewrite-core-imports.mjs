@@ -57,7 +57,8 @@ export function moduleTexts(source) {
         ts.forEachChild(node, visit)
     }
     visit(source)
-    return found
+    // In `vi.importActual<typeof import('x')>('x')` the visit finds the argument before the type
+    return found.sort((a, b) => a.getStart() - b.getStart())
 }
 
 // `import()`, `require()`, and each function of `vi` and `jest`: `mock`, `doMock`, `importActual` and others
@@ -72,14 +73,32 @@ export function parse(source, file) {
     return ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
 }
 
+/** `source` with the `text` of each change in place of its characters from `start` to `end`. */
+export function applyChanges(source, changes) {
+    let result = ''
+    let at = 0
+    for (const { start, end, text } of changes.toSorted((a, b) => a.start - b.start)) {
+        if (start < at) throw new Error(`Two changes overlap at ${start}`)
+        result += source.slice(at, start) + text
+        at = end
+    }
+    return result + source.slice(at)
+}
+
 /** `source` with `textOf(text, node)` in place of each text that names a module. No answer keeps the text. */
 export function replaceModuleTexts(source, file, textOf) {
-    let result = source
-    // From the end, so the positions of the others stay
-    for (const node of moduleTexts(parse(source, file)).reverse()) {
-        const text = textOf(node.text, node)
-        if (text === undefined || text === node.text) continue
-        result = `${result.slice(0, node.getStart() + 1)}${text}${result.slice(node.end - 1)}`
+    const changes = []
+    const expected = []
+    for (const node of moduleTexts(parse(source, file))) {
+        const text = textOf(node.text, node) ?? node.text
+        expected.push(text)
+        if (text === node.text) continue
+        changes.push({ start: node.getStart() + 1, end: node.end - 1, text })
+    }
+    const result = applyChanges(source, changes)
+    const actual = moduleTexts(parse(result, file)).map(node => node.text)
+    if (actual.join('\n') !== expected.join('\n')) {
+        throw new Error('The new source does not have the new import texts')
     }
     return result
 }
@@ -90,7 +109,7 @@ export function rewriteCoreImports(source, file, texts) {
         if (!text.startsWith(CORE) || NEW_TEXT.test(text)) return
         if (texts.has(text)) return texts.get(text)
         const { line } = node.getSourceFile().getLineAndCharacterOfPosition(node.getStart())
-        unknown.unshift({ line: line + 1, text })
+        unknown.push({ line: line + 1, text })
     })
     return { source: result, unknown }
 }
