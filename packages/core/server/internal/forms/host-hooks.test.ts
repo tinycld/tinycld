@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import {
+    denied,
     insert,
     rows,
     type SignedInClient,
@@ -16,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 // A package cannot import a file of core before G25 closes, so the server code of core in the copy of the app is the
 // package `formsstub` here: its collections are in the schema of core, and it binds the hooks to them.
 const SCHEMA = `
-import { and, collection, file, int, json, relation, text } from '@ferrobase/client/schema'
+import { and, collection, file, int, json, or, relation, text } from '@ferrobase/client/schema'
 
 const signedIn = { read: () => and(), create: () => and(), update: () => and() }
 
@@ -27,6 +28,15 @@ export const formsstub = {
             total: int({ required: true, default: 0 }),
             form: relation('forms', { onDelete: 'restrict' }),
             fields: json<Record<string, unknown>>(),
+        },
+        // The guard of a computed column over rows: \`formHostHooks\` does not have one
+        fieldRules: { total: { write: () => or() } },
+        rules: signedIn,
+    }),
+    formsstub_lines: collection({
+        fields: {
+            widget: relation('formsstub_widgets', { required: true, onDelete: 'cascade' }),
+            amount: int(),
         },
         rules: signedIn,
     }),
@@ -85,6 +95,15 @@ const host = provideFormHost({
 const widget = formHostHooks({ reject, log }, host)
 hooks.before('core/formsstub_widgets', 'create', widget.create)
 hooks.before('core/formsstub_widgets', 'update', widget.update)
+
+// The total of the rows, in the write of the user who writes a row
+hooks.beforeCommit('core/formsstub_lines', async ({ changes, db }) => {
+    for (const { record } of changes) {
+        const lines = await db.find('core/formsstub_lines', { where: { widget: { _eq: record.widget } } })
+        const total = lines.reduce((sum, line) => sum + line.amount, 0)
+        await db.update('core/formsstub_widgets', record.widget, { total })
+    }
+})
 
 // A write with no user. A write of a function has its caller as \`user\`, also through \`ctx.admin.db\`
 jobs.define('probe-update', async ({ payload, db }) => {
@@ -383,7 +402,7 @@ describe('a form from before an update of the package', () => {
         await expect(create({ form: old, name: '' })).rejects.toMatchObject(
             refused('invalid_record', 'name')
         )
-        const made = await create({ form: old, total: 5, fields: { cost: 3 } })
+        const made = await create({ form: old, fields: { cost: 3 } })
         expect((await widgetOf(made))?.total).toBe(0)
 
         // The record has its `margin` from before the update
@@ -392,7 +411,7 @@ describe('a form from before an update of the package', () => {
         const id = await create({ form: updated, fields: { cost: 3, margin: 7 } })
         await serverChange(id, { total: 800 })
         await store(updated, stale)
-        await change(id, { name: 'renamed', total: 1 })
+        await change(id, { name: 'renamed' })
         expect(await widgetOf(id)).toMatchObject({
             name: 'renamed',
             total: 800,
@@ -421,18 +440,27 @@ describe('a form from before an update of the package', () => {
 })
 
 describe('a computed value over the rows of the host', () => {
-    test('a client cannot set it, and the server can', async () => {
-        const id = await create({ form, total: 5, fields: { twice: 9 } })
-        const made = await widgetOf(id)
-        expect(made?.total).toBe(0)
-        expect(made?.fields).not.toHaveProperty('twice')
-        await serverChange(id, { total: 800, fields: { twice: 1600 } })
-        await change(id, { name: 'renamed', total: 1, fields: { twice: 3 } })
-        expect(await widgetOf(id)).toMatchObject({
-            name: 'renamed',
-            total: 800,
-            fields: { twice: 1600 },
-        })
+    test('of a custom field: a client cannot set it, and a job can', async () => {
+        const id = await create({ form, fields: { twice: 9 } })
+        expect((await widgetOf(id))?.fields).not.toHaveProperty('twice')
+        await serverChange(id, { fields: { twice: 1600 } })
+        await change(id, { name: 'renamed', fields: { twice: 3 } })
+        expect(await widgetOf(id)).toMatchObject({ name: 'renamed', fields: { twice: 1600 } })
+    })
+
+    test('of a column: the field rule refuses a client', async () => {
+        await expect(create({ form, total: 5 })).rejects.toMatchObject(denied)
+        const id = await create({ form })
+        await expect(change(id, { total: 1 })).rejects.toMatchObject(denied)
+        expect((await widgetOf(id))?.total).toBe(0)
+    })
+
+    test('of a column: a beforeCommit hook on the rows writes it in the write of a user', async () => {
+        const id = await create({ form })
+        await insert(member, 'core/formsstub_lines', { id: newId(), widget: id, amount: 800 })
+        expect((await widgetOf(id))?.total).toBe(800)
+        await change(id, { name: 'renamed' })
+        expect(await widgetOf(id)).toMatchObject({ name: 'renamed', total: 800 })
     })
 })
 

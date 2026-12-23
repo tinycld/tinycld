@@ -764,11 +764,11 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 |---|---|
 | Of a client | The user |
 | Of a function or a route that a user calls, through `ctx.db` | The user |
-| The same, through `ctx.admin.db` | The user. The comment in `server.d.ts` says `null`, and is wrong. After the pin `b2088dee`, a new field `authority` tells such a write (G86) |
+| The same, through `ctx.admin.db` | The user. The comment in `server.d.ts` says `null`, and is wrong. A new field `origin` of the context comes after the pin `b2088dee` (G86) |
 | Of a `before` or `beforeCommit` hook, in the write of a user | The user |
 | Of a job or an `after` hook, also through `db.as(user)` | `null` |
 
-- So `user !== null` also stops a write of your own function through `ctx.admin.db`. Only a `guard` does not run for such a write.
+- So `user !== null` also stops a write of your own function through `ctx.admin.db`. Only a `guard` does not run for such a write. For a column that no client writes, use a field write rule, not a hook: see "Computed field".
 - **One change for each record.** In `beforeCommit`, several changes of one record in a transaction are one change, from the first `old` to the last `record`. A create and a delete of the same record give none.
 - **A cascade.** A row that goes with its parent (`onDelete: 'cascade'`) is in `beforeCommit` and `after`, but no `before` hook runs for it. The same is true for a row that loses its relation (`onDelete: 'setNull'`): it is an update. Put a cascade that you write yourself in `beforeCommit` too.
 - **Raw SQL** runs no hook.
@@ -833,6 +833,80 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
 - **A write of many records.** Write at most 200 records of a collection with a log in one write. All `beforeCommit` hooks of the collection share the 100 ms, also those of your package. On a development machine (Apple Silicon, 14 cores, under load) the log alone took about 40 ms for 500 inserts and 55 ms for 500 updates. It is not measured on a slow server. See "Limits" for what happens above the limit.
 - Rows that a cascade deletes count too. For a parent that can have more than 200, delete the children first, in parts.
 - `audit.RegisterCollections` with many names is one call for each collection.
+
+## Computed field
+
+A column that only server code writes, such as a total. It needs a field write rule that no user passes, and no guard hook. Test: `packages/core/server/field-rule.test.ts`.
+
+`packages/widgets/schema.ts`:
+
+```ts
+import { and, collection, defineSchema, int, or, relation, text } from '@ferrobase/client/schema'
+
+const signedIn = { read: () => and(), create: () => and(), update: () => and(), delete: () => and() }
+
+export default defineSchema({
+    orders: collection({
+        fields: { title: text({ required: true }), total: int({ required: true, default: 0 }) },
+        // `or()` of nothing is false, so no user passes it
+        fieldRules: { total: { write: () => or() } },
+        rules: signedIn,
+    }),
+    order_lines: collection({
+        fields: {
+            parent: relation('orders', { required: true, onDelete: 'cascade' }),
+            amount: int({ required: true, default: 0 }),
+        },
+        rules: signedIn,
+    }),
+})
+```
+
+The hook that fills it, in `packages/widgets/server/index.ts`:
+
+```ts
+import { eq } from '@ferrobase/client/filter'
+import { hooks } from 'ferrobase:server'
+import { fields } from './ferrobase-fields.ts'
+
+const line = fields['widgets/order_lines']
+
+hooks.beforeCommit('widgets/order_lines', async ({ changes, db }) => {
+    // A line that moves changes the total of two orders
+    const parents = new Set<string>()
+    for (const { record, old } of changes) {
+        if (record !== null) parents.add(record.parent)
+        if (old !== null) parents.add(old.parent)
+    }
+    for (const parent of parents) {
+        // The lines of a deleted order go with it
+        if ((await db.get('widgets/orders', parent)) === null) continue
+        const lines = await db.find('widgets/order_lines', { where: eq(line.parent, parent) })
+        const total = lines.reduce((sum, { amount }) => sum + amount, 0)
+        await db.update('widgets/orders', parent, { total })
+    }
+})
+```
+
+- Register this hook before a `beforeCommit` hook of `widgets/orders`, such as `auditCollection`: see **Order** in "Go hook to TS hook".
+- A value from the columns of the same record needs no second collection: a `before` hook sets `record.<column>`, for `create` and for `update`.
+
+**Who can write the column:**
+
+| Write | Changes the column |
+|---|---|
+| Of a client, of `db.as(user)`, or through `ctx.db` of a function or a route | No: `rule_denied` |
+| Through `ctx.admin.db` | Yes |
+| A change of `record` in a `before` hook, also in the write of a client | Yes |
+| Through the `db` of a `before` or `beforeCommit` hook, also in the write of a user | Yes |
+| Through the `db` of a job or an `after` hook | Yes |
+
+**What the client gets:**
+
+- The column is in each row that the user reads. Leave it out of an insert: a field with a default, or one that can be null, can be left out.
+- The rule refuses a change of the value only. A write that sends the present value passes, and so does a create that sends the default. But a client that sends back an old value after the server changed it gets `rule_denied`. So send only the fields that the user changed, never the computed column.
+
+**A form host** needs this rule for each computed built-in column over rows, and for each computed column that reads one (a balance from the total): `formHostHooks` does not protect or compute such a column. It does keep a computed key of the JSON column, which a field rule cannot name, so only a job or an `after` hook writes that key in the work of a user (G86).
 
 ## Go route to route or RPC
 

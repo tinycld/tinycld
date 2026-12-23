@@ -683,6 +683,30 @@ describe('what a client cannot set', () => {
         }
     })
 
+    // Its guard is the field rule of the package, which runs before the hook
+    test('a computed column over rows is as written, and a new record starts at 0', async () => {
+        const checked = await checkHostRecord({
+            host,
+            definition: without,
+            siblings: async () => [],
+            record: { total: 800 },
+            old: { total: 8 },
+            client: { oldForm: without },
+        })
+        expect(checked.record.total).toBe(800)
+        for (const record of [{}, { total: null }]) {
+            const made = await checkHostRecord({
+                host,
+                definition: without,
+                siblings: async () => [],
+                record,
+                old: null,
+                client: { oldForm: null },
+            })
+            expect(made.record.total).toBe(0)
+        }
+    })
+
     test('the server can set each value', async () => {
         const checked = await check({ definition: without, siblings: [served], old, record: {} })
         expect(checked.record.fields).toBeUndefined()
