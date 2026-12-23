@@ -83,9 +83,10 @@ export interface FormRendererProps {
     schemaRef?: MutableRefObject<FormSchema>
     /**
      * `all` (default): the error summary lists every error after a submit.
-     * `root`: it lists only the no-field (server) error, whenever one exists,
-     * for a host that shows field errors inline only and saves edits without a
-     * submit. See submitSummary.
+     * `root`: it lists only what no cell shows (the no-field error, and the
+     * server's error of a hidden field), whenever one exists, for a host that
+     * shows field errors inline only and saves edits without a submit. See
+     * submitSummary.
      */
     summary?: SubmitSummaryKind
     /** Create mode with no session (a public form): file fields hold picked files until submit. */
@@ -263,16 +264,17 @@ function DesignPage({ page, isTitleVisible, ...props }: PageProps & { isTitleVis
 
 function SubmitErrors({
     form,
+    definition,
+    state,
     summary = 'all',
     attempted = false,
-}: {
-    form: UseFormReturn<FormValues>
-    summary?: SubmitSummaryKind
+}: BodyProps & {
     /** A wizard Next that failed counts as an attempt, before any submit. */
     attempted?: boolean
 }) {
     const { errors, isSubmitted } = form.formState
-    const shown = submitSummary({ errors, isSubmitted, attempted }, summary)
+    const hiddenKeys = definition.fields.map(f => f.key).filter(key => !state.fields[key]?.visible)
+    const shown = submitSummary({ errors, isSubmitted, attempted, hiddenKeys }, summary)
     // The messages name the field by its label already ("Name is required"), so the key is noise.
     return (
         <FormErrorSummary
@@ -289,7 +291,7 @@ function DesignSections(props: BodyProps) {
     const pages = props.definition.pages
     return (
         <>
-            <SubmitErrors form={props.form} summary={props.summary} />
+            <SubmitErrors {...props} />
             {pages.map(page => (
                 <DesignPage
                     key={page.key}
@@ -399,13 +401,13 @@ function pageRowElement(
  * entry, which would shift the indexes.
  */
 function sectionRows(props: BodyProps): { rows: ReactElement[]; pinnedIndexes: number[] } {
-    const { definition, state, form } = props
+    const { definition, state } = props
     const pages = definition.pages.filter(p => state.pages[p.key]?.visible)
     // Measured inside the row padding: the width the cells see is the content width.
     const rows: ReactElement[] = [
         <Row key="errors" className={props.scroll?.rowClassName}>
             <View onLayout={props.onContainerLayout}>
-                <SubmitErrors form={form} summary={props.summary} />
+                <SubmitErrors {...props} />
             </View>
         </Row>,
     ]
@@ -502,7 +504,7 @@ function Wizard(props: BodyProps) {
     return (
         <View>
             <WizardSteps pages={w.pages} index={w.index} />
-            <SubmitErrors form={props.form} summary={props.summary} attempted={w.attemptedNext} />
+            <SubmitErrors {...props} attempted={w.attemptedNext} />
             <PageFields {...props} page={w.page} onSubmitEditing={w.next} />
             <WizardFooter
                 isFirst={w.index === 0}

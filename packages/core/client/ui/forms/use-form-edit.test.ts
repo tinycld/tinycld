@@ -147,6 +147,31 @@ describe('useFormEdit', () => {
         expect(split).toBeNull()
         expect(result.current.form.getFieldState('count').error).toBeTruthy()
     })
+    it('counts a total over a hidden wrong number with the stored number', async () => {
+        const count = { key: 'count', kind: 'number', page: 'main', label: 'Count', hidden: true }
+        const double = {
+            key: 'double',
+            kind: 'computed',
+            page: 'main',
+            label: 'Double',
+            expression: { mul: [{ var: 'count' }, 2] },
+        }
+        const definition = definitionSchema.parse({
+            ...defaultDefinitionFor(widgetHost),
+            fields: [...defaultDefinitionFor(widgetHost).fields, count, double],
+        })
+        const form = { id: 'f2', definition }
+        const choices = { forms: [form], defaultForm: form, isReady: true }
+        const stored = { ...record, fields: { count: 2, double: 4 } }
+        const { result } = renderHook(() => useWidgetEdit(host, stored, ctx, choices))
+        act(() => {
+            result.current.form.setValue('count', '1.2,5', { shouldDirty: true })
+            result.current.form.setValue('name', 'M', { shouldDirty: true })
+        })
+        const split = await result.current.patch()
+        expect(split?.columns).toEqual({ name: 'M' })
+        expect(split?.fields).toEqual({})
+    })
     it('keeps a key the form does not declare in the returned fields', async () => {
         const withOrphan = { ...record, fields: { severity: 'low', count: 2, legacy: 'kept' } }
         const { result } = renderHook(() => useWidgetEdit(host, withOrphan, ctx))

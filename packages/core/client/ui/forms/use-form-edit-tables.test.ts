@@ -5,6 +5,7 @@ import {
     orderDefinition,
     orderFormHost,
 } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
+import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import type { EvalContext } from '@tinycld/core/shared/lib/forms/logic'
 import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
 import { describe, expect, it } from 'vitest'
@@ -153,6 +154,85 @@ describe('useFormEdit with a host table', () => {
         const sent = { item: 'gear', qty: 3, rate: 3, amount: 6, id: 'r1' }
         act(() => result.current.form.setValue('lines', [a, b, added], { shouldDirty: true }))
         act(() => result.current.markSaved({ lines: [a, b, sent] }))
+        expect(result.current.form.getFieldState('lines').isDirty).toBe(true)
+    })
+
+    it('a cell that the user changes during the write stays dirty', async () => {
+        const { result } = renderHook(() => useOrderEdit(orderFormHost, record, ctx, {}, tables))
+        act(() => result.current.form.setValue(qtyOf(0), 3, { shouldDirty: true }))
+        let patch: Awaited<ReturnType<typeof result.current.patch>> | undefined
+        await act(async () => {
+            patch = await result.current.patch()
+        })
+        act(() => result.current.form.setValue(qtyOf(0), 4, { shouldDirty: true }))
+        act(() => {
+            if (patch) result.current.markSaved(patch.written)
+        })
+        expect(patch?.written).toEqual({ lines: [{ ...a, qty: 3 }, b] })
+        expect(result.current.form.getFieldState('lines').isDirty).toBe(true)
+    })
+})
+
+describe('useFormEdit with a table that a rule hides', () => {
+    const hideRule = {
+        key: 'r',
+        when: [{ field: 'name', op: 'eq', value: 'Hide' }],
+        actions: [{ action: 'hide', field: 'lines' }],
+    }
+    const definition = definitionSchema.parse({ ...orderDefinition, rules: [hideRule] })
+    const form = { id: 'o1', definition }
+    const choices = { forms: [form], defaultForm: form, isReady: true }
+    const hidden = { ...record, name: 'Hide' }
+    const c = { id: 'c', item: 'nut', qty: 5, rate: 1, amount: 5 }
+
+    async function patchOf(lines: TableRow[]) {
+        const { result } = renderHook(() =>
+            useEditFromChoices(choices, orderFormHost, hidden, ctx, {}, tables)
+        )
+        act(() => result.current.form.setValue('lines', lines, { shouldDirty: true }))
+        const patch = async () => {
+            let sent: Awaited<ReturnType<typeof result.current.patch>> = null
+            await act(async () => {
+                sent = await result.current.patch()
+            })
+            return sent as Awaited<ReturnType<typeof result.current.patch>>
+        }
+        return { result, patch }
+    }
+
+    it('a wrong number keeps its stored cell, and the other edits of the table are sent', async () => {
+        const typed = { ...a, qty: '12 kg' }
+        const { result, patch } = await patchOf([typed, { ...b, qty: 2 }])
+        const sent = await patch()
+        expect(sent?.tableWrites.lines).toEqual({
+            insert: [],
+            update: [{ row: { ...b, qty: 2, amount: 12 }, position: 1 }],
+            remove: [],
+        })
+        // The rule shows the table again, so the user gets the error of the cell
+        act(() => {
+            if (sent) result.current.markSaved(sent.written)
+        })
+        act(() => result.current.form.setValue('name', 'Show', { shouldDirty: true }))
+        expect(await patch()).toBeNull()
+        expect(result.current.form.getFieldState('lines.0.qty').error?.message).toBe(
+            'Enter a number'
+        )
+    })
+
+    it('a removed and a new row beside a wrong number are sent', async () => {
+        const { patch } = await patchOf([{ ...a, qty: '12 kg' }, c])
+        expect((await patch())?.tableWrites.lines).toEqual({
+            insert: [{ row: c, position: 1 }],
+            update: [],
+            remove: ['b'],
+        })
+    })
+
+    it('a table with nothing but a wrong number is not sent', async () => {
+        const { result, patch } = await patchOf([{ ...a, qty: '12 kg' }, b])
+        const sent = await patch()
+        expect([sent?.tables, sent?.tableWrites, sent?.written]).toEqual([{}, {}, {}])
         expect(result.current.form.getFieldState('lines').isDirty).toBe(true)
     })
 })

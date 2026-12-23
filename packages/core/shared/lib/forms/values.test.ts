@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { definitionSchema } from './definition'
 import { defaultDefinitionFor, hostDefSchema } from './host'
-import { evaluate } from './logic'
+import { evaluate, type FormValues } from './logic'
 import {
     buildSchema,
     type HostSchemas,
@@ -363,16 +363,44 @@ describe('withoutHiddenWrongNumbers', () => {
     }
     const row = (qty: unknown) => ({ name: 'n', lines: [{ id: 'r1', qty }] })
 
-    it.each([
-        { name: 'n', count: '1.2,5' },
-        { name: 'n', count: 11 },
-        row('12 kg'),
-        row(11),
-    ])('leaves out the field of %j only while it is hidden', values => {
-        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values)).toEqual({
-            name: 'n',
-        })
+    it.each(['1.2,5', 11])('leaves out the number field with %j only while it is hidden', count => {
+        const values = { name: 'n', count }
+        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values)).toEqual({ name: 'n' })
         expect(withoutHiddenWrongNumbers(form, widgetHost, shown, values)).toEqual(values)
+    })
+    it.each(['12 kg', 11])('takes only the cell with %j out of a hidden table', qty => {
+        const good = { id: 'r2', qty: 4 }
+        const values = { lines: [{ id: 'r1', qty, note: 'x' }, good] }
+        const clean = (stored?: FormValues) =>
+            withoutHiddenWrongNumbers(form, widgetHost, hidden, values, stored).lines
+        expect(clean()).toEqual([{ id: 'r1', qty: null, note: 'x' }, good])
+        expect(clean({ lines: [{ id: 'r1', qty: 3 }] })).toEqual([
+            { id: 'r1', qty: 3, note: 'x' },
+            good,
+        ])
+        // The stored cell of another row is not the one of this row
+        expect(clean({ lines: [{ id: 'r9', qty: 3 }] })).toEqual([
+            { id: 'r1', qty: null, note: 'x' },
+            good,
+        ])
+        expect(withoutHiddenWrongNumbers(form, widgetHost, shown, values)).toEqual(values)
+    })
+    it('keeps a stored number that is above a limit that an admin made lower', () => {
+        const values = {
+            count: 40,
+            lines: [
+                { id: 'r1', qty: 40 },
+                { id: 'r2', qty: 41 },
+            ],
+        }
+        const stored = { count: 40, lines: [{ id: 'r1', qty: 40 }] }
+        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values, stored)).toEqual({
+            count: 40,
+            lines: [
+                { id: 'r1', qty: 40 },
+                { id: 'r2', qty: null },
+            ],
+        })
     })
     it.each([
         { count: 5 },

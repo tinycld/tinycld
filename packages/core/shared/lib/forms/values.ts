@@ -391,38 +391,66 @@ export function computedKeysOf(def: FormDefinition, host: FormHostDef): string[]
     return def.fields.filter(f => resolveKind(host, f).kind === 'computed').map(f => f.key)
 }
 
-/** True when a number input holds a text that is no number, or a number outside its limits. */
-function hasWrongNumber(host: FormHostDef, field: FormField, value: unknown): boolean {
-    if (resolveKind(host, field).kind === 'number') {
-        return !schemaFor(host, field, false).safeParse(value).success
-    }
-    const numbers = (tableColumnsOf(host, field) ?? [])
+/**
+ * True for a text that is no number, or a number outside the limits. The server does not check a value that stays as it
+ * was, so a stored one is not wrong, also when the limits changed later.
+ */
+function isWrongNumber(schema: ZodTypeAny, value: unknown, stored: unknown): boolean {
+    return value !== stored && !schema.safeParse(value).success
+}
+
+/** `rows` with the stored cell, or null, in place of each wrong number. The same array when no number is wrong. */
+function withoutWrongCells(
+    columns: readonly TableColumn[],
+    rows: TableRow[],
+    stored: unknown
+): TableRow[] {
+    const numbers = columns
         .filter(column => column.kind === 'number')
         .map(column => ({
             key: column.key,
             schema: columnSchemaFor({ ...column, required: false }),
         }))
-    if (!Array.isArray(value)) return false
-    return (value as TableRow[]).some(row =>
-        numbers.some(({ key, schema }) => !schema.safeParse(row[key]).success)
+    const storedRows = new Map(
+        (Array.isArray(stored) ? (stored as TableRow[]) : []).map(row => [row.id, row] as const)
     )
+    const cleaned = rows.map(row => {
+        const old = storedRows.get(row.id)
+        const wrong = numbers.filter(({ key, schema }) =>
+            isWrongNumber(schema, row[key], old?.[key])
+        )
+        if (wrong.length === 0) return row
+        return { ...row, ...Object.fromEntries(wrong.map(({ key }) => [key, old?.[key] ?? null])) }
+    })
+    return cleaned.some((row, index) => row !== rows[index]) ? cleaned : rows
 }
 
 /**
- * The values without each hidden field that has a wrong number. The schema does not check a hidden field, but the
- * server does: it would refuse the whole record for a field that the user cannot see. On an update, the stored value
- * stays.
+ * The values without the wrong numbers of the hidden fields. The schema does not check a hidden field, but the server
+ * does: it would refuse the whole record for a number that the user cannot see. A number field is left out, so on an
+ * update its stored value stays. In a table only the wrong cell goes: each other cell and each row is still sent.
  */
 export function withoutHiddenWrongNumbers(
     def: FormDefinition,
     host: FormHostDef,
     state: FormState,
-    values: FormValues
+    values: FormValues,
+    /** The values of the record before the edit; none for a new record. */
+    stored: FormValues = {}
 ): FormValues {
     const out: FormValues = { ...values }
     for (const f of def.fields) {
-        const isVisible = state.fields[f.key]?.visible
-        if (!isVisible && hasWrongNumber(host, f, values[f.key])) delete out[f.key]
+        if (state.fields[f.key]?.visible) continue
+        const value = values[f.key]
+        const columns = tableColumnsOf(host, f)
+        if (columns && Array.isArray(value)) {
+            out[f.key] = withoutWrongCells(columns, value as TableRow[], stored[f.key])
+        } else if (
+            resolveKind(host, f).kind === 'number' &&
+            isWrongNumber(schemaFor(host, f, false), value, stored[f.key])
+        ) {
+            delete out[f.key]
+        }
     }
     return out
 }

@@ -75,6 +75,20 @@ function withSortedKeys(value: unknown): unknown {
 const sameValue = (a: unknown, b: unknown) =>
     JSON.stringify(withSortedKeys(a)) === JSON.stringify(withSortedKeys(b))
 
+/**
+ * react-hook-form changes a cell in the row that `getValues` gave. A copy keeps the values that were sent, so a cell
+ * that the user changes during the write stays dirty.
+ */
+function withCopiedRows(def: FormDefinition, host: FormHostDef, values: FormValues): FormValues {
+    const out: FormValues = { ...values }
+    for (const f of def.fields) {
+        const rows = out[f.key]
+        if (tableColumnsOf(host, f) && Array.isArray(rows))
+            out[f.key] = (rows as TableRow[]).map(row => ({ ...row }))
+    }
+    return out
+}
+
 function tableWritesOf(
     def: FormDefinition,
     host: FormHostDef,
@@ -161,15 +175,20 @@ export function useEditFromChoices(
 
     const patch = async (): Promise<PatchResult | null> => {
         if (!definition) return null
-        const typed = form.getValues()
+        const typed = withCopiedRows(definition, host, form.getValues())
         const state = evaluate(definition, prepareValues(definition, host, typed), context)
-        const sent = withoutHiddenWrongNumbers(definition, host, state, typed)
-        const current = prepareValues(definition, host, sent)
+        const sent = withoutHiddenWrongNumbers(definition, host, state, typed, values)
+        // The stored value stands in for a field that is not sent, so a total over it stays right
+        const current = prepareValues(definition, host, { ...values, ...sent })
+        const saved = prepareValues(definition, host, values)
         schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema)
-        // A field that is not sent stays dirty: when the rule shows it again, the user gets its error
+        // A field that is not sent stays dirty: when the rule shows it again, the user gets its error. So does a table
+        // with a wrong cell, and it is sent only while its other cells or rows changed: else each save would send it.
+        const hasChange = (key: string) =>
+            sent[key] === typed[key] || !sameValue(current[key], saved[key])
         const dirtyKeys = definition.fields
             .map(f => f.key)
-            .filter(key => key in sent && form.getFieldState(key).isDirty)
+            .filter(key => key in sent && form.getFieldState(key).isDirty && hasChange(key))
         // Only the dirty keys are validated: a field an admin tightened later must not
         // block an unrelated edit.
         const ok = await form.trigger(dirtyKeys)
@@ -178,7 +197,7 @@ export function useEditFromChoices(
         const written: FormValues = {}
         for (const key of dirtyKeys) {
             changed[key] = current[key]
-            written[key] = form.getValues(key)
+            written[key] = sent[key]
         }
         // A total moves when the rows under it do; it is never dirty itself. One that
         // reads rows not passed in kept its stored value, so it is not written.
