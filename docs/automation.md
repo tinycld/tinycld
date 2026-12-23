@@ -219,7 +219,10 @@ address.
   email is skipped. When the function throws, or when the record is gone, the
   email is not sent. A package whose collection has mail that a machine can
   write gives such a function, so that a rule does not answer it.
-- A rule sends at most 20 emails in one hour. The next one is skipped.
+- A rule sends at most 20 emails in one hour. All the personal rules of one
+  person together send at most 60. The next one is skipped. A rule that is
+  deleted and made again does not start a new hour for the person. A rule of
+  the organization has only its own limit.
 - **An email of a rule has no `Auto-Submitted` header until G14 closes,**
   because `mail.send` takes no headers. So the automatic reply of another
   server can answer it, and can start the rule again. Until then, the limit of
@@ -245,18 +248,26 @@ address.
   HMAC of the bytes of the body. The receiver calculates it again and compares.
   The secret is nowhere else in the request.
 - The address starts with `https://` or `http://`, and has no user name. A
-  placeholder can be in the path or the query, and not in the host. A value is
-  not escaped, so it can add a part to the path or the query.
-- The server refuses a private address, also when a name has one. It follows no
-  redirect. Each failure of the network has the text "The address did not
+  placeholder can be in the path, the query or the fragment, and not in the
+  host. Each value is escaped with `encodeURIComponent`, so it cannot add a part
+  to the address.
+- The server refuses a private address, also when a name has one. The exception
+  is a range that the operator opens with `fetch.allowCidr`: each member can
+  then post to the addresses in it with a rule. The server follows no redirect.
+  Each failure of the network has the text "The address did not
   answer.", and a status outside 2xx is an error with its number. The history
   never shows the answer.
-- A rule posts at most 60 times in one hour. The next one is skipped.
+- A rule posts at most 60 times in one hour. All the personal rules of one
+  person together post at most 300 times. The next one is skipped. A rule of the
+  organization has only its own limit.
 
 **Each of the two sends one time at most.** When the server stops during the
 send, nobody knows if the message left. So the run shows "The server stopped
 during this action. It was not repeated.", and the rule goes on with its next
 action.
+
+**A demo account must send nothing outside.** The two actions do not check this
+yet. Each one gets the check when G10 closes.
 
 ## Record-level authorization
 

@@ -3,6 +3,7 @@
 import type { Address, Db, Tx } from 'ferrobase:server'
 import {
     checkRecords,
+    type Escapes,
     type FoundAction,
     filledParams,
     RecordRefused,
@@ -74,6 +75,8 @@ export interface CoreSend {
     tooLate: string
     /** By param: the check of its text when a person saves the rule. The text still has its placeholders. */
     checks?: Readonly<Record<string, z.ZodType<string>>>
+    /** By param: what makes a value safe before it takes the place of its placeholder. */
+    escapes?: Escapes
 }
 
 // A job has 10 s, and the result must still be written
@@ -188,7 +191,13 @@ async function perform(
     const { entry, action } = found
     const values = fieldValues(step)
     const triggerRef = step.trigger.ref
-    const params = await filledParams(found, step.action.params, { triggerRef, values, secret })
+    const send = ownValue(entry.sends, action.id)
+    const params = await filledParams(found, step.action.params, {
+        triggerRef,
+        values,
+        secret,
+        escapes: send?.escapes,
+    })
     const ctx = makeActionContext(step, entry, { params, values, signal })
     await checkRecords(found, ctx)
     if (action.kind === 'record-op') {
@@ -196,7 +205,6 @@ async function perform(
     } else {
         // Reading the params can take all the time, and then the run has its result
         signal.throwIfAborted()
-        const send = ownValue(entry.sends, action.id)
         if (send) await send.run(step, { params, signal })
         else await ownValue(entry.parts.actions, action.id)?.run?.(ctx)
     }

@@ -12,13 +12,15 @@ import { renderTemplate } from '@tinycld/core/shared/internal/lib/automation/tem
 import type { ParamDef } from '@tinycld/core/shared/lib/automation/types'
 
 export type FoundAction = NonNullable<ReturnType<typeof findAction>>
+export type Escapes = Readonly<Record<string, (value: string) => string>>
 type FieldValues = ReturnType<typeof fieldValues>
 
 async function rendered(
     text: string,
     param: ParamDef,
     values: FieldValues,
-    isMarkdownField: (key: string) => boolean
+    isMarkdownField: (key: string) => boolean,
+    escapeValue: (value: string) => string = value => value
 ) {
     // A name is a read of the database, and `renderTemplate` cannot wait
     const keys = new Set<string>()
@@ -27,7 +29,7 @@ async function rendered(
         return ''
     })
     const texts = new Map<string, string>()
-    for (const key of keys) texts.set(key, await values.text(key))
+    for (const key of keys) texts.set(key, escapeValue(await values.text(key)))
     const markdown = 'markdown' in param && param.markdown === true
     return renderTemplate(text, key => texts.get(key) ?? '', { markdown, isMarkdownField })
 }
@@ -40,9 +42,11 @@ export async function filledParams(
         triggerRef,
         values,
         secret,
-    }: { triggerRef: string; values: FieldValues; secret: string | null }
+        escapes,
+    }: { triggerRef: string; values: FieldValues; secret: string | null; escapes?: Escapes }
 ): Promise<Record<string, string>> {
     const ofMarkdown = markdownFields(triggerRef)
+    const isMarkdown = (key: string) => ofMarkdown.has(key)
     const params: Record<string, string> = {}
     for (const param of action.params ?? []) {
         const value = ownValue(given, param.key)
@@ -51,7 +55,10 @@ export async function filledParams(
         if ('secret' in param && param.secret) params[param.key] = secret ?? ''
         // The id is as the user picked it: else a value of the trigger record could choose another record
         else if (targetOf(entry.parts.schema, action, param) !== undefined) params[param.key] = text
-        else params[param.key] = await rendered(text, param, values, key => ofMarkdown.has(key))
+        else {
+            const escapeValue = ownValue(escapes, param.key)
+            params[param.key] = await rendered(text, param, values, isMarkdown, escapeValue)
+        }
     }
     return params
 }

@@ -16,7 +16,7 @@ import { type Connection, newId, type Row } from '@ferrobase/client'
 import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
 import { type Client, insert, remove, rows } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import { connectAs } from '@tinycld/core/server/internal/test-server'
+import { connectAs, untilPasses } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // `widgets` is a real package with a field that a member may not read. It gives its own objects through a global, because
@@ -53,8 +53,9 @@ globalThis.provideWidgets = server =>
         }
     )
 
-rpc.define('core.probeOutgoing', async ({ op, key, id }, ctx) => {
+rpc.define('core.probeOutgoing', async ({ op, key, id, count }, ctx) => {
     if (op === 'get') return kv.get(key)
+    if (op === 'fill') return kv.set(key, Array(count).fill(Date.now()))
     if (op === 'forget') return ctx.admin.db.transaction(async tx => {
         for (const row of await tx.find('core/rule_secrets', { where: { rule: { _eq: id } } })) await tx.delete('core/rule_secrets', row.id)
     })
@@ -291,12 +292,12 @@ async function serve(
         await closed
     }
     endings.push(stop)
-    let errors = ''
-    child.stderr.on('data', chunk => {
-        errors = `${errors}${chunk}`.slice(-8192)
-    })
+    const lines: string[] = []
+    createInterface({ input: child.stderr }).on('line', line => lines.push(line))
     const url = await new Promise<string>((resolve, reject) => {
-        child.once('close', code => reject(new Error(`serve ended with ${code}\n${errors}`)))
+        child.once('close', code => {
+            reject(new Error(`serve ended with ${code}\n${lines.slice(-50).join('\n')}`))
+        })
         createInterface({ input: child.stdout }).on('line', line => {
             const event = JSON.parse(line)
             if (event.event === 'ready') resolve(event.url)
@@ -331,7 +332,7 @@ async function serve(
         return connect(id)
     }
 
-    return { signIn, connect, stop }
+    return { signIn, connect, stop, log: () => lines }
 }
 
 describe('on a server that reaches the test servers', () => {
@@ -486,6 +487,47 @@ describe('on a server that reaches the test servers', () => {
             // Each rule has its own limit
             expect(await run(member, emailTo('other@x.test'))).toMatchObject({ status: 'ok' })
         })
+
+        test('all the rules of a person send 60 in one hour, also when they are made again', async () => {
+            const overLimit = {
+                ref: 'core:send-email',
+                status: 'skipped',
+                message: 'Your rules reached their limit of 60 emails an hour.',
+            }
+            const rules: { id: string }[] = []
+            for (let count = 0; count < 4; count++) {
+                rules.push(await makeRule(member, emailTo('person@x.test')))
+            }
+            await fire(
+                member,
+                Array.from({ length: 16 }, () => part(member))
+            )
+            const results: ActionResult[] = []
+            for (const { id } of rules) results.push(...(await resultsOf(member, id, 16)))
+            expect(results.filter(({ status }) => status === 'ok')).toHaveLength(60)
+            expect(results.filter(({ status }) => status !== 'ok')).toEqual(
+                Array(4).fill(overLimit)
+            )
+            for (const { id } of rules) await remove(member, 'core/rules', id)
+            expect(await run(member, emailTo('person@x.test'))).toEqual(overLimit)
+
+            // The limit is of this person only, and a rule of the organization has only its own
+            const other = await signIn()
+            expect(await run(other, emailTo('ada@x.test'))).toMatchObject({ status: 'ok' })
+            await probe(boss, { op: 'fill', key: `budget:email:person:${boss.id}`, count: 60 })
+            expect(await run(boss, emailTo('ada@x.test'))).toEqual(overLimit)
+            expect(await run(boss, emailTo('ada@x.test'), {}, { scope: 'org' })).toMatchObject({
+                status: 'ok',
+            })
+            await probe(boss, { op: 'fill', key: `budget:email:person:${boss.id}`, count: 0 })
+        })
+
+        test('a rule with no recipient is not saved', async () => {
+            await expect(makeRule(member, emailTo(' '))).rejects.toMatchObject({
+                reason: 'param_required',
+                field: 'actions.0.params.to',
+            })
+        })
     })
 
     describe('core:post-webhook', () => {
@@ -563,7 +605,16 @@ describe('on a server that reaches the test servers', () => {
         test('a value can be in the path, and it never changes the host', async () => {
             const action = webhookTo(`${hook.url}/{{title}}`)
             expect(await run(member, action, { title: '@evil.test/ü' })).toEqual(OK)
-            expect(lastPost()?.path).toBe('/@evil.test/%C3%BC')
+            expect(lastPost()?.path).toBe('/%40evil.test%2F%C3%BC')
+        })
+
+        test('a value cannot add a part to the path or the query', async () => {
+            const action = webhookTo(`${hook.url}/a/{{title}}/b?name={{title}}&c=1#{{title}}`)
+            expect(await run(member, action, { title: '../x?y=1&z#q %2F' })).toEqual(OK)
+            const value = '..%2Fx%3Fy%3D1%26z%23q%20%252F'
+            expect(lastPost()?.path).toBe(`/a/${value}/b?name=${value}&c=1`)
+            // The body has the value as it is
+            expect(lastPost()?.body).toMatchObject({ record: { title: '../x?y=1&z#q %2F' } })
         })
 
         test('a rule with a bad address is not saved', async () => {
@@ -583,10 +634,10 @@ describe('on a server that reaches the test servers', () => {
             }
         })
 
-        test('a run with no address is an error', async () => {
-            expect(await run(member, webhookTo(''))).toMatchObject({
-                status: 'error',
-                message: 'The web address of this action is not correct.',
+        test('a rule with no address is not saved', async () => {
+            await expect(makeRule(member, webhookTo(''))).rejects.toMatchObject({
+                reason: 'param_required',
+                field: 'actions.0.params.url',
             })
         })
 
@@ -665,21 +716,40 @@ describe('on a server that reaches the test servers', () => {
             ])
             expect(target.requests).toHaveLength(60)
         })
+
+        test('all the rules of a person post 300 in one hour', async () => {
+            await probe(boss, { op: 'fill', key: `budget:webhook:person:${member.id}`, count: 299 })
+            const before = hook.requests.length
+            expect(await run(member, webhookTo(hook.url))).toEqual(OK)
+            expect(await run(member, webhookTo(hook.url))).toEqual({
+                ref: 'core:post-webhook',
+                status: 'skipped',
+                message: 'Your rules reached their limit of 300 webhook posts an hour.',
+            })
+            expect(hook.requests).toHaveLength(before + 1)
+        })
     })
 })
 
 describe('on a server with no open range and a small limit of mails', () => {
     let signIn: Awaited<ReturnType<typeof serve>>['signIn']
+    let log: Awaited<ReturnType<typeof serve>>['log']
     let smtp: Awaited<ReturnType<typeof smtpServer>>
 
     beforeAll(async () => {
         smtp = await smtpServer()
-        ;({ signIn } = await serve(mailTo(smtp, 1)))
+        ;({ signIn, log } = await serve(mailTo(smtp, 1)))
     })
 
     test('a webhook does not reach a private address', async () => {
         const hook = await httpServer()
         const member = await signIn()
+        // A network failure has the same text, so only the log shows that the server did not try
+        const refusals = () =>
+            log().filter(
+                line => line.includes('automation.webhook') && line.includes('egress_refused')
+            )
+        let count = 0
         for (const url of [
             'http://169.254.169.254/latest',
             hook.url,
@@ -696,6 +766,8 @@ describe('on a server with no open range and a small limit of mails', () => {
                 status: 'error',
                 message: 'The address did not answer.',
             })
+            count += 1
+            await untilPasses(() => expect(refusals(), url).toHaveLength(count))
         }
         expect(hook.requests).toEqual([])
     })
@@ -713,8 +785,10 @@ describe('on a server with no open range and a small limit of mails', () => {
             message: 'The server sends too many emails now, so this one was not sent.',
         })
         expect(smtp.messages).toHaveLength(1)
-        const budget = await probe(member, { op: 'get', key: `budget:email:${id}` })
-        expect(budget).toHaveLength(1)
+        for (const key of [`rule:${id}`, `person:${member.id}`]) {
+            const budget = await probe(member, { op: 'get', key: `budget:email:${key}` })
+            expect(budget, key).toHaveLength(1)
+        }
     })
 })
 

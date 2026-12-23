@@ -109,7 +109,7 @@ describe('core.automationCatalog', () => {
                 ref: 'core:post-webhook',
                 label: 'Post to a webhook',
                 params: [
-                    param('url', 'URL'),
+                    param('url', 'URL', { required: true }),
                     param('secret', 'Signing secret (optional)', { secret: true, template: false }),
                 ],
             },
@@ -117,7 +117,11 @@ describe('core.automationCatalog', () => {
                 ...native,
                 ref: 'core:send-email',
                 label: 'Send an email',
-                params: [param('to', 'To'), param('subject', 'Subject'), param('body', 'Body')],
+                params: [
+                    param('to', 'To', { required: true }),
+                    param('subject', 'Subject'),
+                    param('body', 'Body'),
+                ],
             },
         ])
     })

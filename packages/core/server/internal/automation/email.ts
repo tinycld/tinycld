@@ -16,8 +16,8 @@ import { emailAddress } from '@tinycld/core/shared/internal/lib/automation/outgo
 
 const BUDGET: Budget = {
     name: 'email',
-    limit: 20,
-    reached: 'This rule reached its limit of 20 emails an hour.',
+    ofRule: { count: 20, reached: 'This rule reached its limit of 20 emails an hour.' },
+    ofPerson: { count: 60, reached: 'Your rules reached their limit of 60 emails an hour.' },
 }
 
 // The limits of `mail.send`

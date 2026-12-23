@@ -18,7 +18,8 @@ export default defineManifest({
     description: 'Accounts, settings, the UI kit and the shared parts of TinyCld',
     peerVersions: { ferrobase: '>=0.0.1 <1' },
     server: 'server/index.ts',
-    // A person enters the address of a webhook in a rule. The server still refuses each private address
+    // A person enters the address of a webhook in a rule. The server still refuses each private address, but not one in a
+    // range of `fetch.allowCidr`: each member can then post to that range
     capabilities: { fetch: ['*'] },
     client: {
         slotTypes: { ...sidebarSlots, issueAddress: 'client/lib/help/types#IssueAddress' },

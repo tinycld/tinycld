@@ -7,8 +7,11 @@ import { webhookAddress } from '@tinycld/core/shared/internal/lib/automation/out
 
 const BUDGET: Budget = {
     name: 'webhook',
-    limit: 60,
-    reached: 'This rule reached its limit of 60 webhook posts an hour.',
+    ofRule: { count: 60, reached: 'This rule reached its limit of 60 webhook posts an hour.' },
+    ofPerson: {
+        count: 300,
+        reached: 'Your rules reached their limit of 300 webhook posts an hour.',
+    },
 }
 
 // One text for each failure of the network. Another one for a refused private address would show a person which addresses
@@ -58,8 +61,12 @@ async function post(url: string, init: RequestInit, { rule, server }: PlannedSte
 export const postWebhook: CoreSend = {
     tooLate: NO_ANSWER,
     checks: { url: webhookAddress },
+    // A value is data of another person. It stays one part of the path, the query or the fragment
+    escapes: { url: value => encodeURIComponent(value.toWellFormed()) },
     async run(step, { params, signal }) {
         const url = addressOf(step.action.params.url, params.url ?? '')
+        // Owed: here a webhook of a rule of the demo user is skipped, with `isDemoUser` of `server/demo` (G10). Before
+        // the claim, so that it takes no place in the hour.
         const body = new TextEncoder().encode(JSON.stringify(bodyOf(step)))
         const headers: Record<string, string> = {
             'Content-Type': 'application/json',
