@@ -1,7 +1,7 @@
 // One build of the app for a run of Vitest. Without `prebuilt`, each start of a test server builds the whole app,
 // which takes seconds of several cores. The first test file that needs a server builds, and the others wait.
 import { execFile } from 'node:child_process'
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -21,7 +21,7 @@ export async function serverBuild(directory: string, binary: string): Promise<st
     const failed = join(directory, 'failed')
     const done = () => existsSync(built) || existsSync(failed)
 
-    if (claimBuild(claim)) await build(directory, binary, built, failed)
+    if (claimBuild(claim)) await publishBuild(directory, binary, built, failed)
     while (!done()) {
         const owner = Number(readFileSync(claim, 'utf8'))
         // The build can end between the two checks
@@ -54,21 +54,31 @@ function isRunning(pid: number): boolean {
     }
 }
 
-// Each result gets its name with a rename, so a waiter never reads a part of it
-function build(directory: string, binary: string, built: string, failed: string): Promise<void> {
+// Each result gets its name with a rename, so a waiter never reads a part of it. A failure goes to the waiters
+// too. When even that write throws, the caller gets the error, and the waiters see the end of its process.
+async function publishBuild(directory: string, binary: string, built: string, failed: string) {
     const partial = join(directory, 'partial')
+    try {
+        await build(directory, binary, partial)
+        renameSync(partial, built)
+    } catch (error) {
+        const text = join(directory, 'failed-text')
+        writeFileSync(text, `the build of the app failed\n${(error as Error).message}`)
+        renameSync(text, failed)
+    }
+}
+
+function build(directory: string, binary: string, out: string): Promise<void> {
     // Not minified, as the build that a test server makes itself
-    const args = ['build', '--app', app, '--out', partial, '--no-minify']
-    return new Promise(done => {
-        execFile(binary, args, { maxBuffer: 256 * 1024 * 1024 }, (error, stdout) => {
-            if (error) {
-                const text = join(directory, 'failed-text')
-                writeFileSync(text, `the build of the app failed\n${error.message}\n${stdout}`)
-                renameSync(text, failed)
-            } else {
-                renameSync(partial, built)
-            }
-            done()
+    const args = ['build', '--app', app, '--out', out, '--no-minify']
+    const pid = join(directory, 'build-pid')
+    return new Promise((done, fail) => {
+        const child = execFile(binary, args, { maxBuffer: 256 * 1024 * 1024 }, (error, stdout) => {
+            rmSync(pid, { force: true })
+            if (error) fail(new Error(`${error.message}\n${stdout}`))
+            else done()
         })
+        // For the end of the run: a build that lives longer than the run makes the directory again
+        writeFileSync(pid, String(child.pid))
     })
 }

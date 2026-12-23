@@ -26,6 +26,13 @@ describe('the shared build of the server tests', () => {
         expect(readFileSync(runs, 'utf8')).toBe('run\n')
     })
 
+    // The binary makes no output, so the rename of the build throws
+    test('a build whose result cannot be published fails each waiter', async () => {
+        writeFileSync(binary, '#!/bin/sh\nexit 0\n')
+        const waiters = [1, 2].map(() => serverBuild(directory, binary))
+        for (const waiter of waiters) await expect(waiter).rejects.toThrow('ENOENT')
+    })
+
     test('a waiter fails when the process of the build ended with no result', async () => {
         // No process has this id: it is over the limit of the system
         writeFileSync(join(directory, 'claim'), '999999999')
