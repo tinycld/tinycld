@@ -1,0 +1,414 @@
+// @vitest-environment happy-dom
+// The page of the test has another origin than the test server:
+// @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
+import { log } from '@tinycld/core/client/lib/logger'
+import { setActiveServer } from '@tinycld/core/client/lib/servers'
+import { currentSession } from '@tinycld/core/client/lib/session'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    afterAll,
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    onTestFinished,
+    test,
+    vi,
+} from 'vitest'
+import * as Y from 'yjs'
+import { h } from '../../../../../../../tests/element'
+import {
+    editorOf,
+    loadEditor,
+    newProbe,
+    type Probe,
+    page,
+    ReplyBox,
+    replaceText,
+    type SurfaceProps,
+    surface,
+    typeAtEnd,
+} from '../editor-test-surface'
+
+// The copy of an open edit on the device: when it is written, when it goes away, and what the next start shows.
+
+const OWNER = 'user@tinycld.org'
+const MEMBER = 'collaborator@tinycld.org'
+const PASSWORD = 'TestUser1234!'
+
+// A web page has only the server of its own address, and the page of the test has none
+vi.mock('@tinycld/core/client/internal/lib/page-origin', () => ({ pageOrigin: () => null }))
+
+let server: TestServer
+let probe: Probe
+
+beforeAll(loadEditor)
+beforeAll(async () => {
+    server = await startCoreServer()
+})
+afterAll(() => server?.stop())
+
+beforeEach(async () => {
+    localStorage.clear()
+    setActiveServer(server.url)
+    await signIn(OWNER)
+    probe = newProbe()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(async () => {
+    cleanup()
+    await act(async () => {})
+    dropSurfaceDraft('note:a')
+    dropSurfaceDraft('reply:a')
+    setActiveServer(null)
+    vi.restoreAllMocks()
+})
+
+const signIn = (email: string) => currentSession()?.signIn(email, PASSWORD)
+
+/** Each stored value that has a text of the user. */
+const stored = () =>
+    Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at) ?? '')
+        .filter(key => key.startsWith('tinycld_draft '))
+        .map(key => ({ key, text: JSON.parse(localStorage.getItem(key) ?? '{}').text }))
+const storedTexts = () => stored().map(({ text }) => text)
+
+const hidePage = () => act(() => void window.dispatchEvent(new Event('pagehide')))
+
+/** The page stops with no cleanup, and starts again. The session of the user stays, as after a real reload. */
+async function reload() {
+    hidePage()
+    const device = Object.entries({ ...localStorage })
+    cleanup()
+    await act(async () => {})
+    act(() => setActiveServer(null))
+    localStorage.clear()
+    for (const [key, value] of device) localStorage.setItem(key, value)
+    act(() => setActiveServer(server.url))
+    probe = newProbe()
+}
+
+const note = (props: Partial<SurfaceProps> = {}) =>
+    page(surface({ surfaceId: 'note:a', probe, value: 'one', ...props }))
+const reply = (props: Partial<SurfaceProps> = {}) =>
+    page(h(ReplyBox, { surfaceId: 'reply:a', probe, ...props }))
+
+/** An open edit of a record with a text that is not saved. */
+async function editNote(props: Partial<SurfaceProps> = {}, more = ' more') {
+    const view = render(note(props))
+    act(() => probe.handle?.edit())
+    const editor = await editorOf('note:a', props.value ?? 'one')
+    typeAtEnd(editor, more)
+    return { ...view, editor }
+}
+
+const row = () => screen.queryByTestId('editor-draft')
+const press = (testID: string) => act(async () => void fireEvent.click(screen.getByTestId(testID)))
+
+describe('a record after a reload', () => {
+    test('shows the saved text with a row, and Continue gives the text back', async () => {
+        await editNote()
+        expect(stored()).toHaveLength(0)
+        await reload()
+        expect(storedTexts()).toEqual(['one more'])
+
+        const save = vi.fn(async () => {})
+        render(note({ onCommit: save, accessibilityLabel: 'Description' }))
+        expect(row()?.textContent).toContain('You have text that is not saved.')
+        expect(probe.handle?.isEditing()).toBe(false)
+        expect(screen.getByRole('button', { name: 'Discard: Description' })).toBeTruthy()
+        await press('editor-draft-continue')
+        await editorOf('note:a', 'one more')
+        expect(row()).toBeNull()
+
+        await act(async () => probe.handle?.submit())
+        expect(save).toHaveBeenCalledExactlyOnceWith('one more')
+        await waitFor(() => expect(stored()).toHaveLength(0))
+        expect(row()).toBeNull()
+    })
+
+    test('a second reload in the edit that goes on keeps the text', async () => {
+        await editNote()
+        await reload()
+        const view = render(note())
+        act(() => probe.handle?.edit())
+        await editorOf('note:a', 'one more')
+        await reload()
+        view.unmount()
+        render(note())
+        expect(row()).not.toBeNull()
+    })
+
+    test('Discard removes the text', async () => {
+        await editNote()
+        await reload()
+        render(note())
+        await press('editor-draft-discard')
+        expect(row()).toBeNull()
+        expect(stored()).toHaveLength(0)
+    })
+
+    test('who cannot edit gets no row', async () => {
+        await editNote()
+        await reload()
+        render(note({ canEdit: false }))
+        expect(row()).toBeNull()
+        expect(stored()).toHaveLength(1)
+    })
+})
+
+describe('the copy goes away', () => {
+    test('with the end of the save, and not with its start', async () => {
+        const { promise, resolve } = Promise.withResolvers<void>()
+        await editNote({ onCommit: () => promise })
+        await act(async () => probe.handle?.submit())
+        expect(storedTexts()).toEqual(['one more'])
+        expect(row()).toBeNull()
+        await act(async () => resolve())
+        expect(stored()).toHaveLength(0)
+    })
+
+    test('not with a save that the server refuses', async () => {
+        await editNote({ onCommit: () => Promise.reject(new Error('no')) })
+        await act(async () => probe.handle?.submit())
+        await waitFor(() => expect(row()).not.toBeNull())
+        expect(storedTexts()).toEqual(['one more'])
+        await reload()
+        render(note())
+        expect(row()).not.toBeNull()
+    })
+
+    test('not with a reload while the save runs', async () => {
+        await editNote({ onCommit: () => new Promise(() => {}) })
+        await act(async () => probe.handle?.submit())
+        await reload()
+        render(note())
+        expect(row()).not.toBeNull()
+    })
+
+    test('with Escape, and nothing puts it back later', async () => {
+        await editNote()
+        hidePage()
+        expect(stored()).toHaveLength(1)
+        await act(async () => probe.handle?.cancel())
+        hidePage()
+        expect(stored()).toHaveLength(0)
+        expect(row()).toBeNull()
+    })
+
+    test('with the first text again', async () => {
+        const { editor } = await editNote()
+        hidePage()
+        replaceText(editor, 'one')
+        hidePage()
+        expect(stored()).toHaveLength(0)
+    })
+
+    test('with a surface that went away for good, also from an open edit', async () => {
+        const release = vi.fn()
+        const box = { startOpen: true, onRelease: release, value: '' }
+        const { rerender } = render(note(box))
+        typeAtEnd(await editorOf('note:a', ''), 'half')
+        hidePage()
+        expect(stored()).toHaveLength(1)
+        act(() => dropSurfaceDraft('note:a'))
+        hidePage()
+        await act(async () => rerender(page()))
+        expect(stored()).toHaveLength(0)
+        expect(release).not.toHaveBeenCalled()
+    })
+})
+
+test('the open edit of a deleted record saves and stores nothing at its end', async () => {
+    const save = vi.fn(() => Promise.reject(new Error('gone')))
+    const { rerender } = await editNote({ onCommit: save, commitOnDisplace: true })
+    act(() => dropSurfaceDraft('note:a'))
+    await act(async () => rerender(page()))
+    expect(save).not.toHaveBeenCalled()
+    expect(stored()).toHaveLength(0)
+})
+
+test('a text that `onCommit` throws back is in the edit and on the device', async () => {
+    await editNote({
+        onCommit: () => {
+            throw new Error('no')
+        },
+    })
+    await act(async () => probe.handle?.submit())
+    await editorOf('note:a', 'one more')
+    await waitFor(() => expect(storedTexts()).toEqual(['one more']))
+})
+
+describe('a record that changed in the meantime', () => {
+    test('has another row, which stays in the edit, and the saved text can take the place', async () => {
+        await editNote()
+        await reload()
+        const cancel = vi.fn()
+        render(note({ value: 'two', onCancel: cancel }))
+        expect(row()?.textContent).toContain('This text changed after you wrote yours.')
+        await press('editor-draft-continue')
+        await editorOf('note:a', 'one more')
+        await waitFor(() => expect(row()?.textContent).toContain('it replaces the new text'))
+        await press('editor-draft-use-saved')
+        expect(cancel).toHaveBeenCalledOnce()
+        expect(row()).toBeNull()
+        expect(stored()).toHaveLength(0)
+    })
+
+    test('to the text of the draft: no row, and no copy', async () => {
+        await editNote()
+        await reload()
+        render(note({ value: 'one more' }))
+        await waitFor(() => expect(stored()).toHaveLength(0))
+        expect(row()).toBeNull()
+    })
+
+    test('only to another spelling of the same text did not change', async () => {
+        // The editor writes it as `*x*`
+        render(note({ value: '_x_' }))
+        act(() => probe.handle?.edit())
+        typeAtEnd(await editorOf('note:a', 'x'), ' more')
+        await reload()
+        render(note({ value: '*x*' }))
+        expect(row()?.textContent).toContain('You have text that is not saved.')
+    })
+})
+
+describe('a reply box', () => {
+    test('shows its text again in the box, with no row', async () => {
+        render(reply())
+        typeAtEnd(await editorOf('reply:a', ''), 'half')
+        await reload()
+        expect(storedTexts()).toEqual(['half'])
+        render(reply())
+        const editor = await editorOf('reply:a', 'half')
+        expect(row()).toBeNull()
+        replaceText(editor, '')
+        hidePage()
+        expect(stored()).toHaveLength(0)
+    })
+
+    test('a message whose answer did not come is there again, and one that went out is not', async () => {
+        render(reply({ onCommit: () => new Promise(() => {}) }))
+        typeAtEnd(await editorOf('reply:a', ''), 'first')
+        await act(async () => probe.handle?.submit())
+        expect(storedTexts()).toEqual(['first'])
+        await reload()
+
+        render(reply({ onCommit: async () => {} }))
+        await editorOf('reply:a', 'first')
+        await waitFor(() => expect(stored().map(({ key }) => key)).toHaveLength(1))
+        await act(async () => probe.handle?.submit())
+        await waitFor(() => expect(stored()).toHaveLength(0))
+        typeAtEnd(await editorOf('reply:a', ''), 'second')
+        await reload()
+        render(reply())
+        await editorOf('reply:a', 'second')
+    })
+})
+
+describe('the user', () => {
+    test('a sign-out removes the texts, and the open edit puts nothing back', async () => {
+        await editNote()
+        hidePage()
+        expect(stored()).toHaveLength(1)
+        await act(async () => void (await signIn(MEMBER)))
+        hidePage()
+        expect(stored()).toHaveLength(0)
+        cleanup()
+        probe = newProbe()
+        render(note())
+        expect(row()).toBeNull()
+
+        await act(async () => void (await signIn(OWNER)))
+        expect(row()).toBeNull()
+        expect(JSON.stringify({ ...localStorage })).not.toContain('one more')
+    })
+
+    test('a new connection of the same person gives the text back', async () => {
+        await editNote()
+        await act(async () => {
+            setActiveServer(null)
+            setActiveServer(server.url)
+        })
+        await waitFor(() => expect(row()).not.toBeNull())
+        await press('editor-draft-continue')
+        await editorOf('note:a', 'one more')
+    })
+
+    test('a sign-out with no editor on the page removes them too', async () => {
+        await editNote()
+        await reload()
+        expect(stored()).toHaveLength(1)
+        await act(async () => void (await currentSession()?.auth.signOut()))
+        expect(stored()).toHaveLength(0)
+    })
+})
+
+describe('two tabs', () => {
+    const otherTab = (key: string, newValue: string | null) => {
+        if (newValue === null) localStorage.removeItem(key)
+        else localStorage.setItem(key, newValue)
+        act(() => void window.dispatchEvent(new StorageEvent('storage', { key, newValue })))
+    }
+
+    test('a save in the other tab removes the row here', async () => {
+        await editNote()
+        await reload()
+        render(note())
+        expect(row()).not.toBeNull()
+        const [{ key }] = stored()
+        const value = localStorage.getItem(key)
+        otherTab(key, null)
+        expect(row()).toBeNull()
+        otherTab(key, value)
+        expect(row()).not.toBeNull()
+    })
+
+    test('an open edit keeps its text and stores it again at the next change', async () => {
+        const { editor } = await editNote()
+        hidePage()
+        otherTab(stored()[0].key, null)
+        expect(editor.getText()).toBe('one more')
+        hidePage()
+        expect(stored()).toHaveLength(0)
+        typeAtEnd(editor, '!')
+        hidePage()
+        expect(storedTexts()).toEqual(['one more!'])
+    })
+})
+
+test('a shared document has no copy', async () => {
+    const collab = { document: new Y.Doc(), field: 'note:1' }
+    render(note({ value: '', editorOptions: { collab } }))
+    act(() => probe.handle?.edit())
+    typeAtEnd(await editorOf('note:a', ''), 'half')
+    hidePage()
+    expect(stored()).toHaveLength(0)
+})
+
+test('a device that takes no text gives one line in the log, without the text', async () => {
+    const warned = vi.spyOn(log, 'warn').mockImplementation(() => {})
+    const { editor } = await editNote()
+    const device = localStorage
+    onTestFinished(() => void vi.unstubAllGlobals())
+    vi.stubGlobal('localStorage', {
+        length: device.length,
+        key: (at: number) => device.key(at),
+        getItem: (key: string) => device.getItem(key),
+        removeItem: (key: string) => device.removeItem(key),
+        setItem: () => {
+            throw new DOMException('one more', 'QuotaExceededError')
+        },
+    })
+    hidePage()
+    typeAtEnd(editor, '!')
+    hidePage()
+    expect(editor.getText()).toBe('one more!')
+    const lines = warned.mock.calls.filter(call => JSON.stringify(call).includes('editor.draft'))
+    expect(lines).toHaveLength(1)
+    expect(JSON.stringify(lines)).not.toContain('one more')
+})

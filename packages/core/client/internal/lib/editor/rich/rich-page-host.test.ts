@@ -121,6 +121,32 @@ describe('the text', () => {
         expect(await texts).toEqual(['**a** bc', '<p><strong>a</strong> bc</p>', 'a bc'])
     })
 
+    test('in the call is the last one that the page sent, and a listener hears of each', async () => {
+        const handle = host.handleOf(1, false)
+        expect(handle.readNow('markdown')).toBeNull()
+        show(surface(1, '**a** b'))
+        await pass()
+        const changed = vi.fn()
+        const stop = handle.onChange(changed)
+        type('c')
+        await pass(250)
+        expect(changed).toHaveBeenCalledOnce()
+        const now = { html: '<p><strong>a</strong> bc</p>', text: '**a** bc' }
+        expect(handle.readNow('markdown')).toEqual(now)
+
+        // It is there with the answer, and not a moment later
+        const read = handle.replaceStart('<p>x</p>', 'markdown').then(() => handle.readNow('html'))
+        await pass()
+        expect(await read).toEqual({ html: '<p>xc</p>', text: '<p>xc</p>' })
+        stop()
+        changed.mockClear()
+        type('d')
+        await pass(250)
+        expect(changed).not.toHaveBeenCalled()
+        crash()
+        expect(handle.readNow('html')?.text).toBe('<p>xcd</p>')
+    })
+
     test('a read and a set that come too early wait for the editor', async () => {
         const handle = host.handleOf(1, false)
         handle.setContent('<p>x</p>')

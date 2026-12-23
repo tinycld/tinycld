@@ -7,7 +7,7 @@ order: 61
 
 The mobile app gets its new versions from your server. It looks for one when you start it, when you change to another server, and from time to time when you come back to it. You do not have to do anything for this.
 
-A new version that arrives while the app starts opens at once. One that arrives later waits, and a notice at the top of the app tells you. When the server itself changes to a new version while you use the app, the app starts again at once with that version. Text that you did not save is then lost.
+A new version that arrives while the app starts opens at once. One that arrives later waits, and a notice at the top of the app tells you. When the server itself changes to a new version while you use the app, the app starts again at once with that version. Text that you typed in a form and did not save is then lost. Text in the text editor comes back: see [Write in the text editor](help://core:text-editor).
 
 - **A new version is ready.** Save your work, then select **Restart**. The app also takes the new version the next time that you start it. If the notice also says that the app cannot load or save your data, copy the text that you need before you restart.
 - **This update failed on this device.** The app continues with the version that worked before. Wait until your server has a version that works. The administrator of your server can help. Leave the app and open it again to check.

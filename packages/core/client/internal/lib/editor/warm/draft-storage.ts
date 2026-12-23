@@ -1,0 +1,232 @@
+import type { SurfaceId } from './warm-editor-store'
+
+/** The storage of the device: `localStorage` on the web, `One.Storage` on native. */
+export interface KeyValues {
+    keys(): string[]
+    getItem(key: string): string | null
+    setItem(key: string, value: string): void
+    removeItem(key: string): void
+}
+
+/** The user of one server. Two servers can have a user with the same id. */
+export interface DraftOwner {
+    url: string
+    userId: string
+}
+
+/**
+ * `text`: the edit of a record. `reply`: the text in a box that nobody sent yet. `sent`: a message that went out, and
+ * the server did not take it yet. A box can have more than one of these.
+ */
+export type DraftKind = 'text' | 'reply' | 'sent'
+
+export interface DraftPlace {
+    kind: DraftKind
+    surfaceId: SurfaceId
+    /** One edit. The end of an edit must not remove the text of a newer one. */
+    id: string
+}
+
+/** The saved text when the edit began. */
+export interface Began {
+    /** As the caller gave it. */
+    value: string
+    /** As the editor writes the same text: `* x` comes back as `- x`. Null when the editor did not say it. */
+    written: string | null
+}
+
+export interface DeviceDraft extends DraftPlace {
+    html: string
+    /** In the format of the surface. Null when that format cannot hold the text. */
+    text: string | null
+    began: Began
+    /** The time of the write, in milliseconds. */
+    at: number
+}
+
+// Raise it when the form of a stored draft changes: a value of another form is removed
+const FORM = 1
+const PREFIX = 'tinycld_draft '
+const USER_PREFIX = 'tinycld_draft_user '
+const LONGEST_LIFE_MS = 30 * 24 * 60 * 60 * 1000
+
+// In characters. A browser gives about 5 million of them to all parts of the app together.
+export const MAX_DRAFT_LENGTH = 200 * 1024
+export const MAX_TOTAL_LENGTH = 2 * 1024 * 1024
+
+const ownerPrefix = ({ url, userId }: DraftOwner) => `${PREFIX}${url} ${userId} `
+
+// Only a message has its id in the key: of each other kind, a surface has one entry
+const keyOf = (owner: DraftOwner, { kind, id, surfaceId }: DraftPlace) =>
+    `${ownerPrefix(owner)}${kind} ${kind === 'sent' ? id : '-'} ${surfaceId}`
+
+const isText = (value: unknown): value is string => typeof value === 'string'
+const isTextOrNull = (value: unknown): value is string | null => value === null || isText(value)
+
+function parse(raw: string): Omit<DeviceDraft, 'kind' | 'surfaceId'> | null {
+    let value: unknown
+    try {
+        value = JSON.parse(raw)
+    } catch {
+        return null
+    }
+    if (typeof value !== 'object' || value === null) return null
+    const { form, id, html, text, value: before, written, at } = value as Record<string, unknown>
+    const isKnown =
+        form === FORM &&
+        isText(id) &&
+        isText(html) &&
+        isTextOrNull(text) &&
+        isText(before) &&
+        isTextOrNull(written) &&
+        typeof at === 'number'
+    return isKnown ? { id, html, text, began: { value: before, written }, at } : null
+}
+
+function write({ id, html, text, began: { value, written }, at }: DeviceDraft): string {
+    return JSON.stringify({ form: FORM, id, html, text, value, written, at })
+}
+
+const isOld = (at: number) => Date.now() - at > LONGEST_LIFE_MS
+
+export type DraftStorage = ReturnType<typeof createDraftStorage>
+
+/**
+ * The texts that are not saved, on this device. Each draft has a key of its own, so two tabs of a browser do not write
+ * over the drafts of each other.
+ *
+ * A key beside them names the user of each server. A tab that did not hear of a sign-out yet reads it before each write,
+ * so it puts nothing back.
+ *
+ * `onFailure` gets the name of a failure, one time until a write works again. Never the error itself: its message can
+ * have the text of the user in it.
+ */
+export function createDraftStorage(open: () => KeyValues, onFailure: (name: string) => void) {
+    let isFailing = false
+
+    function fail(name: string) {
+        if (!isFailing) onFailure(name)
+        isFailing = true
+    }
+
+    function guarded<T>(work: (store: KeyValues) => T, otherwise: T): T {
+        try {
+            return work(open())
+        } catch (error) {
+            fail(error instanceof Error ? error.name : 'unknown')
+            return otherwise
+        }
+    }
+
+    const keysOf = (store: KeyValues, prefix: string) =>
+        store.keys().filter(key => key.startsWith(prefix))
+
+    const isUser = (store: KeyValues, { url, userId }: DraftOwner) =>
+        store.getItem(`${USER_PREFIX}${url}`) === userId
+
+    function placeOf(owner: DraftOwner, key: string): DraftPlace | null {
+        const prefix = ownerPrefix(owner)
+        if (!key.startsWith(prefix)) return null
+        const [, kind, id, surfaceId] =
+            /^(text|reply|sent) (\S+) ([\s\S]*)$/.exec(key.slice(prefix.length)) ?? []
+        return kind ? { kind: kind as DraftKind, id, surfaceId } : null
+    }
+
+    function readKey(store: KeyValues, owner: DraftOwner, key: string): DeviceDraft | null {
+        const place = placeOf(owner, key)
+        const draft = place && parse(store.getItem(key) ?? '')
+        return draft && !isOld(draft.at) ? { ...draft, ...place, id: draft.id } : null
+    }
+
+    /** Removes the oldest drafts until `length` more characters fit. */
+    function makeRoom(store: KeyValues, owner: DraftOwner, ownKey: string, length: number) {
+        const others = keysOf(store, ownerPrefix(owner))
+            .filter(key => key !== ownKey)
+            .map(key => ({ key, raw: store.getItem(key) ?? '' }))
+        let total = others.reduce((sum, { raw }) => sum + raw.length, length)
+        if (total <= MAX_TOTAL_LENGTH) return
+        const byAge = others
+            .map(other => ({ ...other, at: parse(other.raw)?.at ?? 0 }))
+            .sort((a, b) => a.at - b.at)
+        for (const { key, raw } of byAge) {
+            if (total <= MAX_TOTAL_LENGTH) return
+            store.removeItem(key)
+            total -= raw.length
+        }
+    }
+
+    return {
+        /** The user of a server, or null when nobody is signed in there. The drafts of each other user go away. */
+        setUser(url: string, userId: string | null): void {
+            guarded(store => {
+                const userKey = `${USER_PREFIX}${url}`
+                // First the name of the user, so that no other tab writes between the two steps
+                if (userId === null) store.removeItem(userKey)
+                const kept = userId === null ? null : ownerPrefix({ url, userId })
+                for (const key of keysOf(store, `${PREFIX}${url} `)) {
+                    if (kept === null || !key.startsWith(kept)) store.removeItem(key)
+                }
+                if (userId !== null && store.getItem(userKey) !== userId) {
+                    store.setItem(userKey, userId)
+                }
+            }, undefined)
+        },
+        /** False when the device did not take the draft. The draft before it stays then. */
+        write(owner: DraftOwner, draft: DeviceDraft): boolean {
+            return guarded(store => {
+                if (!isUser(store, owner)) return false
+                const raw = write(draft)
+                if (draft.html.length > MAX_DRAFT_LENGTH || raw.length > MAX_TOTAL_LENGTH) {
+                    fail('too long')
+                    return false
+                }
+                const key = keyOf(owner, draft)
+                makeRoom(store, owner, key, raw.length)
+                store.setItem(key, raw)
+                isFailing = false
+                return true
+            }, false)
+        },
+        /** Oldest first. */
+        list(owner: DraftOwner): DeviceDraft[] {
+            return guarded<DeviceDraft[]>(store => {
+                if (!isUser(store, owner)) return []
+                return keysOf(store, ownerPrefix(owner))
+                    .flatMap(key => readKey(store, owner, key) ?? [])
+                    .sort((a, b) => a.at - b.at)
+            }, [])
+        },
+        /** The id of the edit whose text is there, or null. */
+        idAt(owner: DraftOwner, place: DraftPlace): string | null {
+            return guarded(store => readKey(store, owner, keyOf(owner, place))?.id ?? null, null)
+        },
+        /** Removes the text of this edit. The text of another edit of the same surface stays. */
+        remove(owner: DraftOwner, place: DraftPlace): void {
+            guarded(store => {
+                const key = keyOf(owner, place)
+                if (parse(store.getItem(key) ?? '')?.id === place.id) store.removeItem(key)
+            }, undefined)
+        },
+        /** Removes each draft of a surface, or only those of one kind. */
+        removeSurface(owner: DraftOwner, surfaceId: SurfaceId, kind?: DraftKind): void {
+            guarded(store => {
+                for (const key of keysOf(store, ownerPrefix(owner))) {
+                    const place = placeOf(owner, key)
+                    if (place?.surfaceId !== surfaceId) continue
+                    if (kind === undefined || place.kind === kind) store.removeItem(key)
+                }
+            }, undefined)
+        },
+        /** For the start of the app: removes what is too old and what nobody can read, of each user. */
+        clean(): void {
+            guarded(store => {
+                for (const key of keysOf(store, PREFIX)) {
+                    const draft = parse(store.getItem(key) ?? '')
+                    if (!draft || isOld(draft.at)) store.removeItem(key)
+                }
+            }, undefined)
+        },
+        /** The draft that a key of the storage belongs to, or null when it is none of this user. */
+        placeOf,
+    }
+}

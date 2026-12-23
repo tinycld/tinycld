@@ -1,22 +1,38 @@
-import { currentDb } from '@tinycld/core/client/lib/data'
+import { newId } from '@ferrobase/client'
+import { isNoOpEdit } from '@tinycld/core/client/internal/lib/editor/commit-policy'
+import { currentDb, subscribeDb } from '@tinycld/core/client/lib/data'
 import { create } from '@tinycld/core/client/lib/store'
 import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
+import { deviceDrafts, draftOwnerNow, onDraftOfOtherTab, openEdits } from './device-drafts'
+import type { Began, DeviceDraft, DraftPlace } from './draft-storage'
 import type { SurfaceId } from './warm-editor-store'
 
 /**
  * A text that left the editor and is not known to be safe yet. The surface shows it again when it opens. It is HTML,
  * because a text that cannot be written as Markdown is one of the reasons for a failed save.
+ *
+ * The device has a copy (`device-drafts.ts`), from which these come back after a reload.
  */
 export interface KeptText {
+    /** Of the edit. The copy on the device has it too. */
+    readonly id: string
     readonly surfaceId: SurfaceId
     /** Null until the read of the editor ends, and when the read failed. */
     html: string | null
+    /** The same text in the format of the surface. Null until it is known, and when the format cannot hold it. */
+    text: string | null
     /** The end of the read. It never fails. */
     isRead: Promise<void>
     /** `busy`: a read or a save runs. `unsaved`: it failed, or nobody took the text. `done`: the text is safe. */
     state: 'busy' | 'unsaved' | 'done'
     /** A message that went out. While it is busy, its box is empty for the next one. */
     readonly isSent: boolean
+    /** It came from the device: the page or the app stopped before the text was saved, or another tab has it. */
+    readonly isFromDevice: boolean
+    /** Of a document that the server has at each character. The device stores nothing of it. */
+    readonly isShared: boolean
+    /** The saved text when the edit began. */
+    readonly began: Began
     /** The value of the surface when the text left the editor. */
     readonly valueBefore: string
     /** The text as `onCommit` got it, or null when it did not run. */
@@ -30,25 +46,123 @@ interface NewKeptText {
     html: Promise<string>
     isSent: boolean
     value: string
+    isShared?: boolean
+    id?: string
+    began?: Began
 }
 
 const useKeptTexts = create<{ texts: readonly KeptText[] }>()(() => ({ texts: [] }))
 resetOnUserChange(useKeptTexts)
 
+const textsNow = () => useKeptTexts.getState().texts
+const textsOf = (surfaceId: SurfaceId) => textsNow().filter(text => text.surfaceId === surfaceId)
+
 const keepOnly = (isKept: (text: KeptText) => boolean) =>
     useKeptTexts.setState(({ texts }) => ({ texts: texts.filter(isKept) }))
+
+const placeOf = ({ id, surfaceId, isSent }: KeptText): DraftPlace => ({
+    kind: isSent ? 'sent' : 'text',
+    surfaceId,
+    id,
+})
+
+const fromDevice = ({ kind, surfaceId, id, html, text, began }: DeviceDraft): KeptText => ({
+    id,
+    surfaceId,
+    html,
+    text,
+    isRead: Promise.resolve(),
+    state: 'unsaved',
+    isSent: kind === 'sent',
+    isFromDevice: true,
+    isShared: false,
+    began,
+    valueBefore: began.value,
+    committed: null,
+})
+
+/**
+ * Takes over what the device has for a surface, or for all. For each text with a copy in memory, the one in memory
+ * stays: it is as new, and a save of it can run.
+ */
+export function loadKeptTexts(surfaceId?: SurfaceId): void {
+    const isMeant = (one: { surfaceId: SurfaceId }) =>
+        surfaceId === undefined || one.surfaceId === surfaceId
+    const owner = draftOwnerNow()
+    const stored = owner ? deviceDrafts.list(owner) : []
+    const loaded = stored.filter(draft => draft.kind !== 'reply' && isMeant(draft)).map(fromDevice)
+    const own = textsNow().filter(text => !text.isFromDevice || !isMeant(text))
+    const isNew = ({ id }: KeptText) => !openEdits.has(id) && own.every(text => text.id !== id)
+    // The newest of a surface is the last one, and the ones of this page are newer
+    useKeptTexts.setState({ texts: [...loaded.filter(isNew), ...own] })
+}
+
+subscribeDb(() => loadKeptTexts())
+loadKeptTexts()
+onDraftOfOtherTab(({ kind, surfaceId }) => {
+    if (kind !== 'reply') loadKeptTexts(surfaceId)
+})
+
+/** An edit of this page wrote its text over the one that another tab stored for the same record. */
+export function forgetOverwritten(surfaceId: SurfaceId): void {
+    const isOther = (text: KeptText) =>
+        text.surfaceId === surfaceId && text.isFromDevice && !text.isSent
+    if (textsNow().some(isOther)) keepOnly(text => !isOther(text))
+}
+
+/**
+ * Writes a text to the device, for a page that stops. Not a text that the surface dropped in the meantime. False when
+ * the device does not have it.
+ */
+export function storeKeptText(text: KeptText): boolean {
+    const { html, began, isShared } = text
+    const owner = draftOwnerNow()
+    if (!owner || html === null || isShared || !textsNow().includes(text)) return false
+    const at = Date.now()
+    return deviceDrafts.write(owner, { ...placeOf(text), html, text: text.text, began, at })
+}
+
+/**
+ * Writes the texts of a surface that the device does not have: it lost them to a newer edit, which is over now, or it
+ * has only what the user typed until a moment before.
+ */
+export function restoreStored(surfaceId: SurfaceId): void {
+    const owner = draftOwnerNow()
+    if (!owner) return
+    const texts = textsOf(surfaceId)
+    const last = texts.findLast(({ isSent }) => !isSent)
+    for (const text of texts) {
+        if (!text.isSent && text !== last) continue
+        const storedId = deviceDrafts.idAt(owner, placeOf(text))
+        const isOlder = storedId === text.id && !text.isFromDevice
+        if (storedId === null || isOlder) storeKeptText(text)
+    }
+}
+
+/** An open edit has these texts now, and stored them as its own. */
+export function removeStored(texts: readonly KeptText[]): void {
+    const owner = draftOwnerNow()
+    if (!owner) return
+    for (const text of texts) deviceDrafts.remove(owner, placeOf(text))
+}
 
 /**
  * Keeps a text from the moment at which it leaves the editor. It is synchronous, because another surface with the same
  * id can open in the same step. End it with `releaseText` or `markUnsaved`.
  */
-export function holdText({ owner, surfaceId, html, isSent, value }: NewKeptText): KeptText {
+export function holdText(options: NewKeptText): KeptText {
+    const { owner, surfaceId, html, isSent, value } = options
     const text: KeptText = {
+        id: options.id ?? newId(),
         surfaceId,
         html: null,
+        text: null,
         isRead: Promise.resolve(),
         state: 'busy',
         isSent,
+        isFromDevice: false,
+        isShared: options.isShared ?? false,
+        began: options.began ?? { value, written: null },
         valueBefore: value,
         committed: null,
     }
@@ -57,7 +171,7 @@ export function holdText({ owner, surfaceId, html, isSent, value }: NewKeptText)
             text.html = read
         },
         // Who asked for the read has the error too, and tells the user
-        () => releaseText(text)
+        () => forgetText(text)
     )
     if ((currentDb()?.key ?? null) === owner) {
         useKeptTexts.setState(({ texts }) => ({ texts: [...texts, text] }))
@@ -65,15 +179,27 @@ export function holdText({ owner, surfaceId, html, isSent, value }: NewKeptText)
     return text
 }
 
-/** The text is saved, or the user dropped it. */
-export function releaseText(text: KeptText): void {
+/** Forgets a text in memory only: the copy on the device is still of its user. */
+export function forgetText(text: KeptText): void {
     text.state = 'done'
     keepOnly(other => other !== text)
 }
 
+/** The text is saved, or the user dropped it. */
+export function releaseText(text: KeptText): void {
+    removeStored([text])
+    text.state = 'done'
+    // By id: after a new connection, a copy of the same text can be here
+    keepOnly(({ id }) => id !== text.id)
+}
+
 /** The text stays until the surface shows it. */
 export function markUnsaved(text: KeptText): void {
-    if (text.state === 'busy') text.state = 'unsaved'
+    if (text.state !== 'busy') return
+    text.state = 'unsaved'
+    // The row of the surface shows it now
+    useKeptTexts.setState(({ texts }) => ({ texts: [...texts] }))
+    restoreStored(text.surfaceId)
 }
 
 /**
@@ -89,7 +215,7 @@ export function takeTexts(shown: readonly KeptText[]): void {
     keepOnly(text => text.state === 'busy' || !shown.includes(text))
 }
 
-/** The user dropped the edit that showed these texts. They are older than each text that is here. */
+/** The user dropped the edit that showed these texts, or it did not show them. They are older than each text here. */
 export function putBackTexts(shown: readonly KeptText[]): void {
     useKeptTexts.setState(({ texts }) => ({
         texts: [...shown.filter(text => !texts.includes(text)), ...texts],
@@ -103,23 +229,57 @@ const isOlderThan = (value: string, { state, committed, valueBefore }: KeptText)
     value !== valueBefore &&
     value.trim() !== committed.trim()
 
+const refusedIn = (texts: readonly KeptText[], surfaceId: SurfaceId) =>
+    texts.filter(text => text.surfaceId === surfaceId && text.isSent && text.state === 'unsaved')
+
 /** The messages of a box that did not go out. */
-export const refusedTextsOf = (surfaceId: SurfaceId): KeptText[] =>
-    useKeptTexts
-        .getState()
-        .texts.filter(
-            text => text.surfaceId === surfaceId && text.isSent && text.state === 'unsaved'
-        )
+export const refusedTextsOf = (surfaceId: SurfaceId): KeptText[] => refusedIn(textsNow(), surfaceId)
 
 /** What a surface shows when it opens, in place of `value`. `hasDraft`: `value` is a newer text that nobody sent. */
-export function textsToShow(surfaceId: SurfaceId, value: string, hasDraft = false): KeptText[] {
-    const last = useKeptTexts
-        .getState()
-        .texts.findLast(
-            text => text.surfaceId === surfaceId && !text.isSent && !isOlderThan(value, text)
-        )
+export function textsToShow(
+    surfaceId: SurfaceId,
+    value: string,
+    hasDraft = false,
+    texts = textsNow()
+): KeptText[] {
+    const last = texts.findLast(
+        text => text.surfaceId === surfaceId && !text.isSent && !isOlderThan(value, text)
+    )
     if (last) return [last]
-    return hasDraft ? [] : refusedTextsOf(surfaceId)
+    return hasDraft ? [] : refusedIn(texts, surfaceId)
+}
+
+const isSaved = (value: string, { isSent, text }: KeptText) =>
+    !isSent && text !== null && isNoOpEdit(text, value)
+
+/** The texts for the row "You have text that is not saved". None while a save of the surface runs. */
+export function useUnsavedTexts(surfaceId: SurfaceId, value: string): KeptText[] {
+    const texts = useKeptTexts(state => state.texts)
+    if (texts.some(text => text.surfaceId === surfaceId && text.state === 'busy')) return []
+    return textsToShow(surfaceId, value, false, texts).filter(text => !isSaved(value, text))
+}
+
+/**
+ * Removes a text of the device that the record has already: the save ended well, and the page did not hear of it. Not a
+ * text of this page: the record shows the text of a save before the server took it.
+ */
+export function dropSavedTexts(surfaceId: SurfaceId, value: string): void {
+    const texts = textsOf(surfaceId)
+    if (texts.some(({ state }) => state === 'busy')) return
+    for (const text of texts) {
+        if (text.isFromDevice && isSaved(value, text)) releaseText(text)
+    }
+}
+
+/** The saved text is another one than at the start of the edit, so a save of that edit would replace it. */
+export const hasChangedSince = (value: string, { value: before, written }: Began): boolean =>
+    !isNoOpEdit(value, before) && (written === null || !isNoOpEdit(value, written))
+
+/** The user dropped the texts that a surface did not save. A save that runs goes on. */
+export function discardUnsaved(surfaceId: SurfaceId): void {
+    for (const text of textsOf(surfaceId)) {
+        if (text.state === 'unsaved') releaseText(text)
+    }
 }
 
 /** Forgets each text of a surface, also one whose save never ends. */

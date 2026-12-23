@@ -1,5 +1,15 @@
+import { DraftRow } from '@tinycld/core/client/internal/components/editor/DraftRow'
 import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
-import { createEditorSession } from '@tinycld/core/client/internal/lib/editor/warm/editor-session'
+import type { Began } from '@tinycld/core/client/internal/lib/editor/warm/draft-storage'
+import {
+    createEditorSession,
+    type EditorSession,
+} from '@tinycld/core/client/internal/lib/editor/warm/editor-session'
+import {
+    discardUnsaved,
+    hasChangedSince,
+    useUnsavedTexts,
+} from '@tinycld/core/client/internal/lib/editor/warm/kept-texts'
 import { useWarmEditor } from '@tinycld/core/client/internal/lib/editor/warm/use-warm-editor'
 import type { SurfaceId } from '@tinycld/core/client/internal/lib/editor/warm/warm-editor-store'
 import type { EditorCommands, EditorToolbarState } from '@tinycld/core/client/lib/editor/types'
@@ -68,6 +78,11 @@ export interface LazyEditorRenderSlots {
     header: ReactNode
     /** The read view, or the editor. */
     body: ReactNode
+    /**
+     * The row "You have text that is not saved" of a record, or null. Show it below `body`: without it, the user does not
+     * hear of a text that a reload interrupted.
+     */
+    draftNotice: ReactNode
     handle: LazyEditorHandle
 }
 
@@ -133,21 +148,70 @@ export interface LazyEditorProps {
  * each edit ends with a save, a cancel of the user, or a text that is kept. On native, the keys of about 200 ms are lost
  * while the editor goes from one surface to another, because the keyboard has no text to write to (G22).
  *
+ * The device has a copy of the text of an open edit. After a reload, a record shows its saved text with a row below it,
+ * and a reply box shows the text itself.
+ *
  * It does not know the format of the text. `readView` shows it, and `contentFormat` says how to read it.
  */
 export const LazyEditor = forwardRef<LazyEditorHandle, LazyEditorProps>(
     function LazyEditor(props, ref) {
-        const { body, handle } = useLazyEditor(props)
+        const { body, draftNotice, handle } = useLazyEditor(props)
         useImperativeHandle(ref, () => handle, [handle])
-        return <>{body}</>
+        return (
+            <>
+                {body}
+                {draftNotice}
+            </>
+        )
     }
 )
+
+interface DraftNoticeOf {
+    props: LazyEditorProps
+    session: EditorSession
+    isOpen: boolean
+    /** The start of the open edit, when it goes on with a text of before. */
+    continued: Began | null
+}
+
+function useDraftNotice({ props, session, isOpen, continued }: DraftNoticeOf): ReactNode {
+    const { surfaceId, value, canEdit, editorOptions, accessibilityLabel: name } = props
+    const unsaved = useUnsavedTexts(surfaceId, value)
+    // A box shows its draft in the box
+    const isReply = props.onRelease !== undefined && !props.commitOnDisplace
+    if (!canEdit || isReply || editorOptions.collab) return null
+
+    if (isOpen) {
+        if (!continued || !hasChangedSince(value, continued)) return null
+        const takeSaved = {
+            label: 'Use the saved text',
+            testID: 'editor-draft-use-saved',
+            onPress: session.takeSaved,
+        }
+        return <DraftRow name={name} hasChanged actions={[takeSaved]} />
+    }
+    const text = unsaved.at(-1)
+    if (!text) return null
+    const actions = [
+        { label: 'Continue', testID: 'editor-draft-continue', onPress: () => session.open() },
+        {
+            label: 'Discard',
+            testID: 'editor-draft-discard',
+            onPress: () => discardUnsaved(surfaceId),
+        },
+    ]
+    return (
+        <DraftRow name={name} hasChanged={hasChangedSince(value, text.began)} actions={actions} />
+    )
+}
 
 /** `LazyEditor` for a caller that puts the header and the text in different parents, for example a header that sticks. */
 export function useLazyEditor(props: LazyEditorProps): LazyEditorRenderSlots {
     const { surfaceId, value, contentFormat, editorOptions, startOpen = false } = props
     const [isOpen, setIsOpen] = useState(startOpen)
-    const [session] = useState(() => createEditorSession(setIsOpen))
+    const [continued, setContinued] = useState<Began | null>(null)
+    const [session] = useState(() => createEditorSession(setIsOpen, setContinued))
+    const draftNotice = useDraftNotice({ props, session, isOpen, continued })
 
     const lease = useWarmEditor(
         surfaceId,
@@ -211,6 +275,7 @@ export function useLazyEditor(props: LazyEditorProps): LazyEditorRenderSlots {
         // Also while nobody edits: the row keeps its height, so the text does not move when the toolbar comes
         header: props.renderHeader?.({ isEditing: slots !== null, slots }) ?? null,
         body: slots ? props.renderEditor(slots) : <ReadView {...props} onEdit={session.open} />,
+        draftNotice,
         handle,
     }
 }

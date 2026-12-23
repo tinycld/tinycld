@@ -2355,7 +2355,7 @@ onCommit={text => {
 }}
 ```
 
-- **Clear the draft** in `onCommit`, before the save, and in `onCancel`, as above. A cancel does not call `onRelease`, so without `onCancel` the text that the user dropped shows again. Call `dropSurfaceDraft(surfaceId)` only when the record is deleted, and never in `onCommit`: it also removes a text whose save still runs, and a refused text then does not come back. A sign-out drops each draft and each text that is not saved.
+- **Clear the draft** in `onCommit`, before the save, and in `onCancel`, as above. A cancel does not call `onRelease`, so without `onCancel` the text that the user dropped shows again. Call `dropSurfaceDraft(surfaceId)` only when the record is deleted, and never in `onCommit`: it also removes a text whose save still runs, and a refused text then does not come back. An open edit of that surface saves nothing at its end. A sign-out drops each draft and each text that is not saved, also the copies on the device.
 - **Escape** drops what the user typed in this edit. A text that the server refused before stays for the next edit. The open list of a trigger closes first, and so does a dialog around the editor. Return true from `editorOptions.onEscape` to keep the edit open.
 - **The toolbar must not move the text.** When the text moves at the start of the edit, the caret does not go where the user pressed. Put the toolbar below the text, or use `renderHeader` of `useLazyEditor` with a row that has the same height in both states. Give the read view the font size and the line height of the editor: `editorScaleFor`.
 - **`accessibilityLabel`** names the editor and the button that starts the edit.
@@ -2366,6 +2366,17 @@ onCommit={text => {
 | `onCommit` that returns nothing | It returns the promise of `mutateAsync` |
 | `useWarmEditor`, `useEditorSingleton`, `EditorSingletonProvider` | `LazyEditor` or `useLazyEditor`. The root of the app has the provider |
 | The role `button` on the read view | The button `Edit: <name>` beside the text |
+| `header`, `body` and `handle` of `useLazyEditor` | The same, and `draftNotice` for the place below `body` |
+
+**A text that is not saved** comes back after a reload of the page and after a new start of the app. The surface does this itself:
+
+- The device gets a copy 1 s after the last change, 5 s after the first one at the latest, and when the user leaves the page or the app. The copy goes away when the server took the save, when the user cancels, and at a sign-out. After 30 days it goes too.
+- **A record** shows its saved text and, below it, the row "You have text that is not saved." with "Continue" and "Discard". When the saved text changed in the meantime, the row says that, and it stays in the edit with "Use the saved text". `LazyEditor` shows the row. **A caller of `useLazyEditor` must show it:** it is `draftNotice`, and its place is below `body`.
+- **A reply** has no row: `useDraft` gives the text back.
+- **The copy belongs to `surfaceId`.** So the id must be the same after a reload. An id from `useId` or `newId()` never finds its text again.
+- A save that the page did not see the end of counts as not saved. A message can then go out two times, if the user sends it again.
+- A shared document (`collab`) has no copy, because the server has each character. A text of more than 200 KB has none, and all copies of a user together have 2 MB: the oldest go first. During an impersonation there are none.
+- A test finds the row and its buttons with `editor-draft`, `editor-draft-continue`, `editor-draft-discard` and `editor-draft-use-saved`.
 
 **On native**, the editor is a web view that moves from surface to surface. The code of a surface is the same.
 
@@ -2398,8 +2409,6 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 - Give the way to draw a stored file with `imageNodeView`, or with `addNodeView` of the node. Without it, the address of a stored file loads no picture.
 - Read the Markdown with `getEditorMarkdown(editor)` of the same module, and not with `editor.getMarkdown()`: that one changes some texts.
 - An image does not keep a link or a mark around it: `[![a](/b)](/c)` and `**![a](/b)**` load as an image only, and the next save writes `![a](/b)`. The image of core does the same.
-
-**Not there yet:** on the web, a reload of the page drops an open edit.
 
 ## Date and number fields
 
@@ -2444,7 +2453,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Clean-up of the push registration at a sign-out | Lane 1e |
 | A demo user gets the notification in the app, but no push. Today a demo user gets the push too, because core has no function that knows a demo user. The place is `sendOne` in `packages/core/server/internal/notify/push.ts` | Lane 1e, after `isDemoUser` of lane 1a |
 | The updates of the native app on Android: the trial of a good update, a bad update and `ferrobase ota rollback`, and the hand checks of the settings. The steps are in "The updates of the app" in `docs/v1/native-trial.md`. On iOS they ran | The next native run on Android |
-| **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once | Open: the owner decides |
+| **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and what a form has and did not save is lost. A text of the text editor comes back (see "Text editor"). Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once | Open: the owner decides |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
 | The pages for the links "verify an email" and "change an email". Today the native app shows `/a/unsupported-link` for them, and does not use the token. With the two pages: change their rows in `PAGES_OF_THE_SERVER` and add them to `LINK_PAGES` (`packages/core/client/internal/lib/link-token.ts`), and remove `app/a/unsupported-link.tsx`. Then the operator sets `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE` too | Lane 1a |
 | The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It shows only to an owner or an admin (`isAdmin`): `CoreSettingsScreen id="storage"` does this check, so the content needs none. Use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |

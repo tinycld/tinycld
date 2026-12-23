@@ -24,7 +24,7 @@ export type SurfaceProps = Partial<LazyEditorProps> & { surfaceId: string; probe
 
 /** A surface with real parts: the shared editor, its lease and the rules of `useLazyEditor`. */
 export function TestSurface({ probe, ...props }: SurfaceProps) {
-    const { body, handle } = useLazyEditor({
+    const { body, draftNotice, handle } = useLazyEditor({
         readView: createElement(Text, null, `read ${props.surfaceId}`),
         value: '',
         contentFormat: 'markdown',
@@ -38,7 +38,7 @@ export function TestSurface({ probe, ...props }: SurfaceProps) {
         ...props,
     })
     probe.handle = handle
-    return createElement(View, { testID: props.surfaceId }, body)
+    return createElement(View, { testID: props.surfaceId }, body, draftNotice)
 }
 
 /** For `beforeAll`: the first load of the editor library can take longer than the wait of a test. */

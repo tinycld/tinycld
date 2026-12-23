@@ -102,6 +102,7 @@ export function createRichPageHost(options: RichPageHostOptions) {
     let mounted: number | null = null
     /** By generation. An old one stays until the page has a newer editor: its surface can still read it. */
     const lastTexts = new Map<number, LastText>()
+    const textListeners = new Set<(generation: number) => void>()
     let sentConfig = ''
     /** For each trigger, the names that the page has: the list itself, and its text. A list can be long. */
     const sentItems = new Map<string, { items: TriggerItem[]; names: string }>()
@@ -314,6 +315,7 @@ export function createRichPageHost(options: RichPageHostOptions) {
             const message = decode(lastTextSchema, payload)
             if (!message || !relays.has(message.generation)) return
             lastTexts.set(message.generation, message)
+            for (const listener of [...textListeners]) listener(message.generation)
             answerImages()
         } else if (type === APP_IMAGE_WANTED) {
             const message = decode(imageWantedSchema, payload)
@@ -476,6 +478,20 @@ export function createRichPageHost(options: RichPageHostOptions) {
                     const result = decode(replaceResultSchema, answer)
                     if (!result) throw new Error('the editor gave no text')
                     return result
+                },
+                readNow(format) {
+                    const written = lastTexts.get(generation)?.written
+                    if (!written || written.html === null) return null
+                    return { html: written.html, text: written[format] }
+                },
+                onChange(listener) {
+                    const onText = (changed: number) => {
+                        if (changed === generation) listener()
+                    }
+                    textListeners.add(onText)
+                    return () => {
+                        textListeners.delete(onText)
+                    }
                 },
             }
         },

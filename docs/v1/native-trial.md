@@ -416,6 +416,25 @@ G22 stays open. The interim of the app: 50 ms after the move, call `requestFocus
 
 **Not run:** the action `Edit: <name>` with a screen reader, an image with a signed address, a document that two users edit, a release binary, and a real phone.
 
+**A second run, on iOS only**, on the same date and simulator, with the copy of the text on the device. Maestro typed the text. Not run on Android.
+
+| Test | Result on iOS |
+|---|---|
+| The first press opens the keyboard, and the text arrives | yes |
+| The process of the app is stopped in an open edit, and the app starts again | the saved text shows with the row "You have text that is not saved.", and "Continue" gives the text back with the keyboard open |
+| A key, then at once the home screen, then the process is stopped | the last key is in the text |
+| Three texts that are not saved: two records and a reply | each is there after the start |
+| A sign-out in an open edit, and a sign-in as another user, then as the first one | no text and no row |
+| A save, and a new start of the app | the saved text, and no row |
+| Type in note 1, move to note 2, type, and move back | all texts are there |
+| Text after "Apply" of the link dialog | goes into the link |
+| A Reply button moves the editor while the keyboard is open | the text arrives in the reply |
+| A sheet opens over the edit and closes again | the editor does not move, the keyboard stays, and the text arrives |
+| The phone turns to the wide layout and back | the editor does not move, and the text arrives |
+| The page of a feature with an image node in the line | the image is in the line, the text arrives, and the Markdown is `one ![Cat](…) two` |
+
+**`One.Storage` removes a value later from its file.** `removeItem` adds a line to `storage.log`, and the old bytes stay in the file of the app until the storage writes the file again, when it is full. After the sign-out, no function of the app gave the texts back, but their bytes were still in the file. Other apps cannot read it.
+
 **For the code of the editor on Android:**
 
 - Android does not open the keyboard for a page in which the user did not press before. The first press is on the read view, so a hidden text input takes the focus first and opens the keyboard.

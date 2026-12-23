@@ -12,6 +12,12 @@ export interface TextsToSave {
     html: Promise<string>
 }
 
+export interface TextNow {
+    html: string
+    /** Null when the format cannot hold the text. */
+    text: string | null
+}
+
 /**
  * What an edit does with the text of the editor. The user can type at each moment, and on native an answer of the editor
  * comes later. So each function is one step in the editor, and no key press is lost between two steps.
@@ -34,6 +40,13 @@ export interface RichEditorHandle extends EditorHandle {
      * null when Markdown cannot hold it. The caret is behind the typed text, or else at the end.
      */
     replaceStart(html: string, format: EditorContentFormat): Promise<Replaced>
+    /**
+     * The text of now, in the call: the app can stop after it. On native it is the last text that the page sent, which can
+     * be 200 ms old. Null when there is none, and for a shared document. It does not change the start.
+     */
+    readNow(format: EditorContentFormat): TextNow | null
+    /** Calls `listener` after each change of the text. The result ends it. */
+    onChange(listener: () => void): () => void
 }
 
 export interface RichEditorResult extends EditorResult {

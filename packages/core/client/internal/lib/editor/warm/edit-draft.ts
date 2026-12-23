@@ -1,0 +1,161 @@
+import { newId } from '@ferrobase/client'
+import { isNoOpEdit } from '@tinycld/core/client/internal/lib/editor/commit-policy'
+import type { RichEditorHandle } from '@tinycld/core/client/internal/lib/editor/rich/handle'
+import { onAppHide } from '@tinycld/core/client/internal/lib/on-app-hide'
+import { deviceDrafts, draftOwnerNow, onSurfaceDrop, openEdits } from './device-drafts'
+import type { Began, DraftKind } from './draft-storage'
+import { createDraftTimer } from './draft-timer'
+import { forgetOverwritten } from './kept-texts'
+import type { SurfaceId } from './warm-editor-store'
+
+interface EditOf {
+    surfaceId: SurfaceId
+    format: 'markdown' | 'html'
+    /** The text of a box that nobody sent yet, and not the edit of a record. */
+    isReply: boolean
+    /** The saved text at the start. */
+    value: string
+}
+
+interface EditStart {
+    /** The saved text as the editor writes it. */
+    written: string
+    /** The first text of the editor. Null when the device does not have it, so that the next write stores it. */
+    shown: string | null
+    /** The saved text as the caller gives it, when it is not the one of the start of the edit. */
+    value?: string
+}
+
+const hasNoText = (html: string) =>
+    !/<(img|hr)\b/.test(html) && html.replace(/<[^>]*>/g, '').trim() === ''
+
+export type EditDraft = ReturnType<typeof createEditDraft>
+
+/**
+ * Keeps the text of one open edit on the device, for the case that the page or the app stops. The edit itself and the
+ * texts that left the editor (`kept-texts.ts`) have the text in memory.
+ */
+export function createEditDraft({ surfaceId, format, isReply, value: firstValue }: EditOf) {
+    const owner = draftOwnerNow()
+    const kind: DraftKind = isReply ? 'reply' : 'text'
+    let id: string = newId()
+    let value = firstValue
+    let began: Began = { value, written: null }
+    let handle: RichEditorHandle | null = null
+    /** Null while the editor does not show the text of the edit: what it has then is no text to store. */
+    let saved: string | null = null
+    /** The text that needs no write. */
+    let known: string | null = null
+    let isDropped = false
+    let stopFollowing = () => {}
+
+    openEdits.add(id)
+    const place = () => ({ kind, surfaceId, id })
+    const timer = createDraftTimer(() => {
+        write()
+    })
+    const stopHide = onAppHide(timer.flush)
+    const stopDrop = onSurfaceDrop(dropped => {
+        if (dropped !== surfaceId) return
+        isDropped = true
+        stop()
+    })
+
+    function setId(next: string) {
+        openEdits.delete(id)
+        id = next
+        openEdits.add(id)
+    }
+
+    /** False when the device does not have the text of now. */
+    function write(): boolean {
+        if (owner === null || saved === null || isDropped) return false
+        const now = handle?.readNow(format)
+        if (!now) return false
+        const { html, text } = now
+        if (text !== null && text === known) return true
+        const isNothing = isReply ? hasNoText(html) : text !== null && isNoOpEdit(text, saved)
+        // A box shows its draft as a text of its format, and that format cannot hold this one
+        if (isReply && !isNothing && text === null) return false
+        known = text
+        if (isNothing) {
+            remove()
+            return true
+        }
+        const at = Date.now()
+        const isStored = deviceDrafts.write(owner, { ...place(), html, text, began, at })
+        if (isStored && !isReply) forgetOverwritten(surfaceId)
+        return isStored
+    }
+
+    function remove() {
+        if (owner === null) return
+        if (isReply) deviceDrafts.removeSurface(owner, surfaceId, 'reply')
+        else deviceDrafts.remove(owner, place())
+    }
+
+    function pause() {
+        timer.stop()
+        saved = null
+    }
+
+    function stop() {
+        pause()
+        openEdits.delete(id)
+        stopFollowing()
+        stopHide()
+    }
+
+    return {
+        /** The id of the text in this edit. A text that leaves the editor keeps it. */
+        id: () => id,
+        began: () => began,
+        /** The surface went away for good, so its text goes nowhere. */
+        isDropped: () => isDropped,
+        /** The editor of this edit. On native and after a rebuild it can be another one. */
+        follow(next: RichEditorHandle) {
+            if (handle === next || isDropped) return
+            stopFollowing()
+            handle = next
+            stopFollowing = next.onChange(timer.change)
+        },
+        /** The editor shows the text of the edit, so each change from now on is of the user. */
+        start(from: EditStart) {
+            if (isDropped) return
+            const { written, shown } = from
+            value = from.value ?? value
+            saved = written
+            known = shown
+            // A record with another spelling of the same text did not change
+            const isSame = began.written === null || isNoOpEdit(began.written, written)
+            if (isSame) began = { value, written }
+            // What the user typed in the meantime
+            timer.change()
+        },
+        /** The edit goes on with a text that the device has. */
+        continueWith(text: { id: string; began: Began }) {
+            setId(text.id)
+            began = text.began
+        },
+        /** The next text of a box that stays open is another edit. */
+        startNext(nextValue: string) {
+            setId(newId())
+            value = nextValue
+            began = { value, written: null }
+        },
+        /** False when the device does not have the text of now. */
+        writeNow(): boolean {
+            timer.stop()
+            return write()
+        },
+        /** A save has the text now. `start` ends it. */
+        pause,
+        remove,
+        /** The surface has the editor no more. `isDropped` still follows the surface until `end`. */
+        stop,
+        end() {
+            stop()
+            stopDrop()
+        },
+    }
+}
