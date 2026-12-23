@@ -1,5 +1,7 @@
 import { createHmac } from 'node:crypto'
+import { once } from 'node:events'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
@@ -199,6 +201,11 @@ describe('a signed delivery', () => {
         expect(await ofId(handled('hub'), 'id', id)).toMatchObject([{ event: '' }])
     })
 
+    test('can have its signature in upper case', async () => {
+        const signature = sign('x').replace(/[0-9a-f]{64}$/, hex => hex.toUpperCase())
+        expect(await post('probe', 'x', { signature })).toEqual(OK)
+    })
+
     test('needs no session, and comes from each origin with each content type', async () => {
         const headers = {
             Origin: 'https://provider.test',
@@ -227,6 +234,10 @@ describe('a signed delivery', () => {
         expect(await post('widgets', 'for widgets')).toEqual(REFUSED)
     })
 })
+
+/** The log has the values of a line as JSON in a text, so each quote has a backslash. */
+const refusalLines = (source: string, cause: string) =>
+    linesOf(logs, 'webhooks.receive', cause, `source\\":\\"${source}\\"`)
 
 describe('a refusal', () => {
     test('of an unknown source is a 404', async () => {
@@ -261,10 +272,44 @@ describe('a refusal', () => {
                 expect(await post(source, body, { signature }), source).toEqual(REFUSED)
             }
             expect(await stored(source)).toEqual([])
-            expect(linesOf(logs, 'webhooks.receive', 'has no secret', source)).toHaveLength(3)
         }
         const starts = (await handled('probe')).map(row => row.start)
         expect(starts).not.toContain(body)
+    })
+
+    test('comes for two headers with a correct signature', async () => {
+        const signature = sign('x')
+        const sender = request(`${server.url}/api/core/webhooks/probe`, {
+            method: 'POST',
+            // `fetch` would send them as one line
+            headers: {
+                'X-Probe-Delivery': newId(),
+                'X-TinyCld-Signature-256': [signature, signature],
+            },
+        })
+        sender.end('x')
+        const [answer] = await once(sender, 'response')
+        answer.resume()
+        expect(answer.statusCode).toBe(403)
+    })
+
+    test.each([
+        ['no-secret', 'has no secret'],
+        ['empty-secret', 'has no secret'],
+        ['broken-secret', 'has no secret'],
+        ['probe', 'signature is not correct'],
+    ])('of %s writes one line in an hour: "%s"', async (source, cause) => {
+        await server.clock.advance(HOUR)
+        const lines = () => refusalLines(source, cause)
+        const before = lines().length
+        const send = () => post(source, 'x', { signature: null })
+        // At one time, so that more than one of them finds no mark of a line
+        expect(await Promise.all(Array.from({ length: 10 }, send))).toEqual(Array(10).fill(REFUSED))
+        expect(await send()).toEqual(REFUSED)
+        expect(lines()).toHaveLength(before + 1)
+        await server.clock.advance(HOUR)
+        expect(await send()).toEqual(REFUSED)
+        expect(lines()).toHaveLength(before + 2)
     })
 
     test('comes for a body over 1 MiB, and not for one of 1 MiB', async () => {
@@ -304,10 +349,16 @@ describe('a refusal', () => {
         }
         // A repeat counts too
         expect(await post('probe', 'x', { id })).toEqual(DUPLICATE)
-        expect(await post('probe', 'x')).toMatchObject({
-            status: 429,
-            json: { error: { code: 'too_many_requests' } },
-        })
+        // The sender can drop these, so the operator must see it: one line for all of them
+        const lines = () => refusalLines('probe', 'too many')
+        expect(lines()).toEqual([])
+        for (let count = 0; count < 3; count++) {
+            expect(await post('probe', 'x')).toMatchObject({
+                status: 429,
+                json: { error: { code: 'too_many_requests' } },
+            })
+        }
+        expect(lines()).toHaveLength(1)
         const headers = { 'X-Hub-Signature-256': sign('x') }
         expect(await post('hub', 'x', { headers })).toEqual(OK)
         await server.clock.advance(MINUTE)

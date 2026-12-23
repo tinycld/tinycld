@@ -620,6 +620,8 @@ describe('on a server that reaches the test servers', () => {
             ['/a/.{{title}}/b', '.'],
             ['/a/%2e{{title}}/b', '.'],
             ['/a/{{title}}{{title}}/b', '.'],
+            ['/a/%2E{{title}}/b', '.'],
+            ['/a/%2E/{{title}}/b', '..'],
         ])('the path %s with the value %s is not sent', async (path, title) => {
             const before = hook.requests.length
             expect(await run(member, webhookTo(`${hook.url}${path}`), { title })).toEqual({
@@ -638,6 +640,10 @@ describe('on a server that reaches the test servers', () => {
             ['/a?b=/{{title}}/c', '..', '/a?b=/../c'],
             // The dots of the rule itself
             ['/a/../{{title}}', 'b', '/b'],
+            ['/a/%2E/{{title}}', 'b.c', '/a/b.c'],
+            ['/a/%2e/{{title}}', 'b.c', '/a/b.c'],
+            ['/a/%2E%2e/{{title}}', 'b.c', '/b.c'],
+            ['/a/%25{{title}}', '.', '/a/%25.'],
         ])('the path %s with the value %s is %s', async (path, title, sent) => {
             expect(await run(member, webhookTo(`${hook.url}${path}`), { title })).toEqual(OK)
             expect(lastPost()?.path).toBe(sent)
@@ -658,6 +664,19 @@ describe('on a server that reaches the test servers', () => {
             ]) {
                 await expect(makeRule(member, webhookTo(url)), url).rejects.toMatchObject(refusal)
             }
+        })
+
+        // With the value `2e`, the first one would be `/a/%2e%2e/b`, which is `/b`
+        test.each([
+            '/a/%{{title}}%{{title}}/b',
+            '/a/%2{{title}}%2{{title}}/b',
+        ])('a rule whose value could complete an escape is not saved: %s', async path => {
+            const saved = makeRule(member, webhookTo(`${hook.url}${path}`))
+            await expect(saved).rejects.toMatchObject({
+                reason: 'invalid_url',
+                message: 'In a web address, write the sign % as %25.',
+                field: 'actions.0.params.url',
+            })
         })
 
         test('a rule with no address is not saved', async () => {

@@ -250,7 +250,7 @@ address.
 - The address starts with `https://` or `http://`, and has no user name. A
   placeholder can be in the path, the query or the fragment, and not in the
   host. Each value is escaped with `encodeURIComponent`, so it cannot add a part
-  to the address.
+  to the address. The sign `%` of the rule itself must be `%25`.
 - The server refuses a private address, also when a name has one. The exception
   is a range that the operator opens with `fetch.allowCidr`: each member can
   then post to the addresses in it with a rule. The server follows no redirect.

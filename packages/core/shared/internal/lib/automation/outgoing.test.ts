@@ -39,6 +39,7 @@ describe('webhookAddress', () => {
         'https://example.test/a/{{fields.name}}/b?c={{ name }}',
         'https://[2001:db8::1]:8443/x',
         'HTTPS://example.test/',
+        'https://example.test/%2E%c3%BC/%25{{name}}',
     ])('takes %s', value => {
         expect(accepts(webhookAddress, value)).toBe(true)
     })
@@ -61,6 +62,10 @@ describe('webhookAddress', () => {
         ['a line end in the host', 'https://example\n.test/'],
         ['a port that is none', 'https://example.test:99999/'],
         ['a host that is none', 'https://a%2Fb/'],
+        ['a % before a placeholder', 'https://example.test/%{{name}}'],
+        ['a % and one digit before a placeholder', 'https://example.test/%2{{name}}'],
+        ['a % at the end', 'https://example.test/?a=50%'],
+        ['a % before other letters', 'https://example.test/%zz'],
     ])('refuses %s', (_name, value) => {
         expect(accepts(webhookAddress, value)).toBe(false)
     })

@@ -1,5 +1,5 @@
 // One delivery of an outside server. The order of the checks is a contract: a sender with no correct signature learns
-// only whether the source exists, and it changes nothing.
+// only whether the source exists, and it changes nothing but the mark of a line in the log, one time in an hour.
 
 import { type Db, jobs, kv, log } from 'ferrobase:server'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
@@ -17,6 +17,25 @@ const SIGNATURE = /^sha256=([0-9a-f]{64})$/i
 const refuse = (status: number, code: string, message: string) =>
     Response.json({ error: { code, message } }, { status })
 
+const LOG_PERIOD_MS = 60 * 60_000
+const REFUSALS = {
+    'no-secret': 'a delivery was refused: its source has no secret',
+    signature: 'a delivery was refused: its signature is not correct',
+    limit: 'a delivery was refused: its source sent too many in a minute',
+}
+
+/**
+ * Tells the operator why deliveries do not arrive, one time in an hour for each source and cause. Anyone can cause a
+ * refusal, so a line for each would let a sender with no signature fill the log.
+ */
+async function logRefusal(source: string, cause: keyof typeof REFUSALS, details: object = {}) {
+    const key = `webhook-refused:${source}:${cause}`
+    // The read comes first, so that a flood writes nothing
+    if ((await kv.get(key)) !== null) return
+    if (!(await kv.set(key, true, { ifAbsent: true, ttl: LOG_PERIOD_MS }))) return
+    log.warn('webhooks.receive', REFUSALS[cause], { source, ...details })
+}
+
 /** The answer is the same as for a bad signature, so only the log tells the operator that the secret is missing. */
 async function secretOf(name: string, source: WebhookSource): Promise<string | null> {
     let problem = {}
@@ -26,10 +45,7 @@ async function secretOf(name: string, source: WebhookSource): Promise<string | n
     } catch (error) {
         problem = kindOfError(error)
     }
-    log.warn('webhooks.receive', 'a delivery was refused: its source has no secret', {
-        source: name,
-        ...problem,
-    })
+    await logRefusal(name, 'no-secret', problem)
     return null
 }
 
@@ -94,11 +110,14 @@ export async function receive(request: Request, name: string, db: Db): Promise<R
 
     const secret = await secretOf(name, source)
     const signature = request.headers.get(source.signatureHeader ?? DEFAULT_SIGNATURE_HEADER)
-    if (secret === null || !(await isSigned(body, secret, signature))) {
+    const isCorrect = secret !== null && (await isSigned(body, secret, signature))
+    if (!isCorrect) {
+        if (secret !== null) await logRefusal(name, 'signature')
         return refuse(403, 'invalid_signature', 'The signature is not correct.')
     }
 
     if (!(await allowRequest({ db, kv }, DELIVERY_LIMIT, name))) {
+        await logRefusal(name, 'limit')
         return tooManyRequests(DELIVERY_LIMIT.windowMs)
     }
 

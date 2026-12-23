@@ -18,16 +18,19 @@ const BUDGET: Budget = {
 // the network of the server has.
 const NO_ANSWER = 'The address did not answer.'
 
-/** The dot of a value, so that it differs from a dot of the rule. */
-const VALUE_DOT = '%2E'
+/** The dot of a value. `webhookAddress` refuses this text in a rule, and no escaped value has it. */
+const VALUE_DOT = '%.'
+const ESCAPED_DOT = '%2E'
 
 /**
  * Whether the path has the same parts as with a letter in place of each dot of a value. A URL drops a part that is `.` or `..`,
  * also when its dots are encoded, and `..` drops the part before it too. So no escape keeps such a value in the path.
  */
 function keepsPath(address: string) {
-    const withLetters = (text: string) => text.replaceAll(VALUE_DOT, 'x')
-    return withLetters(new URL(address).pathname) === new URL(withLetters(address)).pathname
+    // The rule can have escaped dots of its own. After this, each escaped dot is one of a value
+    const marked = address.replaceAll(/%2e/gi, '.').replaceAll(VALUE_DOT, ESCAPED_DOT)
+    const withLetters = (text: string) => text.replaceAll(ESCAPED_DOT, 'x')
+    return withLetters(new URL(marked).pathname) === new URL(withLetters(marked)).pathname
 }
 
 /** `filled` has the values of the record. The check is on the text of the rule, where the host must be fixed. */
