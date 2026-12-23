@@ -24,12 +24,13 @@ export interface UseRemoteAwarenessOptions<T> {
     equals: (a: T, b: T) => boolean
 }
 
+const NO_ENTRIES: never[] = []
+
 // useRemoteAwareness returns the list of *other* clients' awareness
 // states, parsed to T. Excludes the local client. Re-renders only
 // when the parsed list actually changes (under the supplied equals).
 //
-// Generic over T so each consumer (sheets presence, mail thread
-// indicator, calendar drag-cursor, …) keeps its own state shape and
+// Generic over T so each consumer keeps its own state shape and
 // validator.
 export function useRemoteAwareness<T>(
     awareness: Awareness | null,
@@ -49,7 +50,8 @@ export function useRemoteAwareness<T>(
 
     const snapshotRef = useRef<RemoteAwarenessEntry<T>[]>([])
     const getSnapshot = useCallback((): RemoteAwarenessEntry<T>[] => {
-        if (awareness == null) return snapshotRef.current
+        // Not the last list: those clients are not in a room that is gone
+        if (awareness == null) return NO_ENTRIES
         const states = awareness.getStates()
         const localID = awareness.clientID
         const next: RemoteAwarenessEntry<T>[] = []

@@ -1,22 +1,26 @@
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import type { Shortcut } from '@tinycld/core/client/lib/shortcuts/types'
+import { useRegisterShortcuts } from '@tinycld/core/client/lib/shortcuts/use-register'
+import {
+    useCallback,
+    useEffect,
+    useEffectEvent,
+    useMemo,
+    useRef,
+    useSyncExternalStore,
+} from 'react'
 import { Platform } from 'react-native'
 import * as Y from 'yjs'
-import type { Shortcut } from '../shortcuts/types'
-import { useRegisterShortcuts } from '../shortcuts/use-register'
-import { LOCAL_ORIGIN } from './client'
+
+// A change of the user of this client. A writer gives it to `doc.transact`, so that undo takes back only those changes.
+export const LOCAL_ORIGIN: unique symbol = Symbol('realtime:local')
+
+// From the constructor of yjs, because its types are invariant: an own list of types refuses a `Y.Map<unknown>[]`
+type UndoScope = Extract<ConstructorParameters<typeof Y.UndoManager>[0], unknown[]>
 
 export interface UseYUndoManagerOptions {
-    // The set of Y types to scope undo to. Most callers pass the
-    // top-level Y.Maps that hold their app's mutable state — e.g.
-    // sheets passes [doc.getMap('cells'), doc.getMap('sheets')].
-    //
-    // `AbstractType<any>` mirrors Y.UndoManager's own upstream constructor
-    // signature and is load-bearing: yjs's type hierarchy is invariant, so a
-    // caller passing `Y.Map<unknown>[]` (from doc.getMap()) is NOT assignable
-    // to `AbstractType<unknown>[]`. `any` is the only shape that accepts every
-    // Y type subclass here, exactly as upstream yjs declares it.
-    // biome-ignore lint/suspicious/noExplicitAny: mirrors yjs's invariant AbstractType<any> constructor signature; unknown rejects legitimate Y.Map callers (see calc's useUndoManager).
-    scope: () => Y.AbstractType<any>[]
+    // The Y types that undo works on: most callers give the top-level maps that hold their data. The hook calls it only
+    // when it builds a manager, so a new function on each render keeps the undo stack.
+    scope: () => UndoScope
 
     // captureTimeout groups successive edits made within this many
     // milliseconds into one undo step. Default 500 — typing a cell
@@ -32,11 +36,11 @@ export interface UndoManagerState {
 }
 
 // Whether undo/redo may fire while a text field has focus. Not on web: the
-// keys are global and the sheet that registers them stays registered after
+// keys are global and the screen that registers them stays registered after
 // the user leaves it (`freezeOnBlur`), and web shortcuts read a key typed in a
-// field before the field does. Taking ⌘Z there would undo the hidden sheet and
-// cancel the field's own undo in every package. A web field has always kept its
-// own undo; iOS keeps firing the doc's undo from a native field, as before.
+// field before the field does. Taking ⌘Z there would undo the hidden document and
+// cancel the field's own undo on every screen. So a web field keeps its own
+// undo; iOS fires the document's undo also from a native field.
 const UNDO_IN_INPUTS = Platform.OS !== 'web'
 
 // Frozen empty snapshot for SSR / no-doc cases. Module-level so
@@ -68,14 +72,12 @@ export function computeNextSnapshot(
 // scoped over the supplied Y types AND surfaces { canUndo, canRedo,
 // undo, redo } so callers can render toolbar buttons backed by the
 // same manager instance the keyboard shortcuts drive. The UndoManager
-// only captures LOCAL_ORIGIN updates from the realtime client layer's
-// sentinel — REMOTE_ORIGIN and SYNC_ORIGIN updates are excluded so
-// undoing my edits never reverts a peer's edits, and the initial
-// sync state transfer doesn't show up as a single giant undo step.
+// only captures LOCAL_ORIGIN updates: the updates of the room have
+// another origin, so undoing my edits never reverts a peer's edits, and
+// the first sync doesn't show up as a single giant undo step.
 //
 // Consumers must wrap their own writes in `doc.transact(fn,
-// LOCAL_ORIGIN)` for the captures to work; see use-y-cell.ts in calc
-// for the canonical pattern.
+// LOCAL_ORIGIN)` for the captures to work.
 //
 // Shortcuts register through the shared shortcut registry (powered by
 // tinykeys via ShortcutsProvider) with `scope: 'global'`, so no caller
@@ -102,19 +104,20 @@ export function useYUndoManager(
     // needs to re-read the snapshot against the new manager).
     const subscribersRef = useRef<Set<() => void>>(new Set())
 
-    // biome-ignore lint/correctness/useExhaustiveDependencies: scope is intentionally captured by closure on first mount; remounting on every render would tear down and recreate the UndoManager (and its undo stack) constantly.
+    // Not a dependency of the effect: a new function must not build the manager again and lose its stack
+    const readScope = useEffectEvent(scope)
+
     useEffect(() => {
         if (doc == null) return
 
-        const targets = scope()
+        const targets = readScope()
         if (targets.length === 0) return
 
         const manager = new Y.UndoManager(targets, {
             captureTimeout: captureTimeoutMs,
             // Allowlist: only LOCAL_ORIGIN updates produce undo
-            // entries. Anything else (REMOTE_ORIGIN, SYNC_ORIGIN, or
-            // any unknown origin some other library introduces) is
-            // excluded by virtue of not being in the set.
+            // entries. Any other origin is excluded by virtue of not
+            // being in the set.
             trackedOrigins: new Set<unknown>([LOCAL_ORIGIN]),
         })
         managerRef.current = manager
