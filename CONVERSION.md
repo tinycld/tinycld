@@ -1275,7 +1275,13 @@ files: collection({
 | 500,000 | 60 to 182 ms | 92 to 501 ms | 0.2 to 3.0 s |
 | 1,000,000 | 115 to 575 ms | 188 to 331 ms | 0.3 to 1.9 s |
 
-The total was not measured above 1,000,000 rows. The 1 s starts when the transaction has the writer, so the wait for it does not count. When one part fails, the job logs the error `quota.recount` with the part, the attempt and the cause, and the job runs again. The `reason` of the cause names the limit: `db_transaction` is the 1 s, and `record` is the 100 ms of the hook of core on `core/storage_usage`. At `b2088dee` this hook limit is wall time, and it includes a new load of the server code after the time-out of another write, so a busy server can fail a quick recount. After five runs that failed, the job is `failed`, and the log has the error `job_failed` (`ferrobase logs --data <dir> --level error`). The counters that no part corrected then stay as the writes made them, until the recount of the next day.
+The total was not measured above 1,000,000 rows. When a run fails, the job runs again, five times at most:
+
+- **The limits.** One part has 1 s, from the time when its transaction has the writer. The full run has 10 s, and this time includes each wait for the writer and for a runtime.
+- **A part that fails** logs the error `quota.recount` with the part, the attempt and the cause. The `reason` of the cause names the limit: `db_transaction` is the 1 s, and `record` is the 100 ms of the hook of core on `core/storage_usage`. At `b2088dee` this hook limit is wall time, and it can include the rest of a new load of the server code after the time-out of another write. So a busy server can fail a quick recount.
+- **A run that the server cuts** (the 10 s, the memory limit, the end of a runtime) cannot log its cause. The cause is in `job_attempt_failed`, a warning. The next run starts with the error `quota.recount`, which says that the run before it did not end well.
+- **After the fifth failure** the job is `failed`, and the log has the error `job_failed`. When the server stops during the fifth run, the job is also `failed`, but the log has only an `info` line. The counters that no part corrected stay as the writes made them, until the recount of the next day.
+- **To see each failure**, use the level `warn`: `ferrobase logs --data <dir> --level warn --grep recount`. It finds the lines of the job and those of the server.
 
 - **A test that sends writes in parallel** waits for each one, also after a refusal (`Promise.allSettled`). `Promise.all` ends at the first refusal, and the other writes then land in the next test.
 

@@ -60,6 +60,31 @@ test('a recount of a few users has one transaction for them and one for the tota
     expect(keys).toEqual(['storage-recount-owners-', 'storage-recount-total'])
 })
 
+// A run that the server cuts at its limit runs no `catch`, so only the next run can tell
+test.each([
+    ['the first run of a recount logs no error', 1, []],
+    [
+        'a later run first logs that the run before it failed',
+        3,
+        [
+            [
+                'quota.recount',
+                'the run before this one of the recount of the storage did not end well',
+                { package: 'widgets', attempt: 3 },
+            ],
+        ],
+    ],
+])('%s', async (_case, attempt, lines) => {
+    const { define, error } = register([files])
+    const seen: unknown[] = []
+    const transaction = <T>() => {
+        seen.push([...error.mock.calls])
+        return Promise.resolve({ corrections: [], last: null, length: 0 } as T)
+    }
+    await define.mock.calls[0]?.[1]({ db: { transaction }, job: { attempt } })
+    expect(seen).toEqual([lines, lines])
+})
+
 test('a recount that fails logs the part and the cause, and fails the job', async () => {
     const { define, error } = register([files])
     const cause = Object.assign(new Error('the transaction has ended'), {
@@ -73,7 +98,7 @@ test('a recount that fails logs the part and the cause, and fails the job', asyn
     const run = define.mock.calls[0]?.[1]({ db: { transaction }, job: { attempt: 2 } })
     // The job system runs it again only when the job fails
     await expect(run).rejects.toBe(cause)
-    expect(error.mock.calls).toEqual([
+    expect(error.mock.calls.slice(1)).toEqual([
         [
             'quota.recount',
             'a recount of the storage failed',

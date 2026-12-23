@@ -2,6 +2,7 @@ import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { setImmediate } from 'node:timers/promises'
 import { newId } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import {
@@ -128,11 +129,23 @@ function withDatabase<T>(run: (database: DatabaseSync) => T): T {
     }
 }
 
+const serverLog = () => readFileSync(join(directory, 'server.log'), 'utf8')
+
+/** The server binary with its log in a file: `startServer` does not give the log. */
+function loggedBinary(): string {
+    const path = join(directory, 'server.sh')
+    const log = join(directory, 'server.log')
+    writeFileSync(path, `#!/bin/sh\nexec '${app.binary}' "$@" 2>>'${log}'\n`, { mode: 0o755 })
+    return path
+}
+
 async function start(orgLimit: number) {
     vi.stubEnv('TMPDIR', directory)
     vi.stubEnv('FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES', String(orgLimit))
     try {
-        server = await startServer({ app: app.dir, env: 'test', binary: app.binary })
+        server = await startServer({ app: app.dir, env: 'test', binary: loggedBinary() })
+    } catch (error) {
+        throw new Error(`the server did not start:\n${serverLog()}`, { cause: error })
     } finally {
         vi.unstubAllEnvs()
     }
@@ -166,7 +179,9 @@ afterAll(async () => {
 // Each test starts with no file, no counter and no limit of a user. It is one transaction: a write between two of the
 // deletes would keep its file and lose its bytes. A test must wait for each write that it sends, also after a refusal: a
 // write that lands later adds its file to the next test.
-beforeEach(() =>
+let logStart = 0
+beforeEach(() => {
+    logStart = serverLog().length
     withDatabase(database =>
         database.exec(`
             BEGIN IMMEDIATE;
@@ -176,7 +191,7 @@ beforeEach(() =>
             COMMIT;
         `)
     )
-)
+})
 
 const setUserLimit = (value: number) =>
     insert(owner, 'core/settings', { id: newId(), ...STORAGE_LIMIT, value })
@@ -220,25 +235,65 @@ const stored = () =>
         )
     })
 
-/** The recounts that failed. A job that ended well has no row. */
-const failedRecounts = () =>
+/** The recounts that did not end well. A job that ended well has no row. */
+const openRecounts = () =>
     withDatabase(database =>
         database
             .prepare("SELECT state, attempts, error FROM _jobs WHERE name = 'storage-recount'")
             .all()
     )
 
-/** Runs a recount, and fails with the state and the error of the job when it did not end well. */
-async function recount() {
-    await owner.connection.call('widgets.recount', { times: 1 })
+/** The log line of each run of a recount that failed in this test, also of a job that ran again and passed. */
+const failedRuns = () =>
+    serverLog()
+        .slice(logStart)
+        .split('\n')
+        .filter(line => line.includes('job_attempt_failed') && line.includes('storage-recount'))
+
+/** Waits for the recounts, and fails with the error of each run that failed. */
+async function recountsEndWell() {
     await server.jobs.idle()
-    expect(failedRecounts()).toEqual([])
+    expect(failedRuns()).toEqual([])
+    expect(openRecounts()).toEqual([])
 }
 
-/** A statement for a trigger: it takes seconds, so a transaction or a hook with it always passes its limit. */
-const BURN = `SELECT count(*) FROM (
-    WITH RECURSIVE number(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < 100000000) SELECT n FROM number
+async function recount() {
+    await owner.connection.call('widgets.recount', { times: 1 })
+    await recountsEndWell()
+}
+
+/** A slow statement for a trigger. */
+const burn = (steps: number) => `SELECT count(*) FROM (
+    WITH RECURSIVE number(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < ${steps}) SELECT n FROM number
 )`
+// It takes more than 1 s, so a transaction or a hook with it always passes its limit
+const BURN = burn(20_000_000)
+
+/** The counters that a recount corrected and stored. */
+const correctedCounters = () =>
+    withDatabase(
+        database =>
+            database.prepare('SELECT id FROM core_storage_usage WHERE recounted IS NOT NULL').all()
+                .length
+    )
+
+/** True when the job runs and the writer is held. With no other write, the job holds it. */
+const isRecountOpen = () =>
+    withDatabase(database => {
+        if (!openRecounts().some(({ state }) => state === 'running')) return false
+        database.exec('PRAGMA busy_timeout = 0')
+        try {
+            database.exec('BEGIN IMMEDIATE; ROLLBACK')
+            return false
+        } catch {
+            return true
+        }
+    })
+
+const settled = async (write: Promise<unknown>) => {
+    const [{ status }] = await Promise.allSettled([write])
+    return status
+}
 
 /** `run` with a trigger on the counters: raw SQL is the one way to make a write of the server fail or wait. */
 async function withTrigger(when: string, body: string, run: () => Promise<void>) {
@@ -336,6 +391,8 @@ describe('the counters', () => {
     test('the counter of a user that an admin deletes follows the files', async () => {
         const leaver = await clients.signIn('member')
         const { id } = await addFile(leaver, 5)
+        // The delete ends the session, and an open connection would print that as an error
+        leaver.connection.close()
         const answer = await owner.fetch(`/api/auth/admin/users/${leaver.id}`, {
             method: 'DELETE',
             headers: { 'Content-Type': 'application/json' },
@@ -465,10 +522,6 @@ describe('the recount', () => {
         const sizes = Array.from({ length: 15 }, (_, index) => index + 1)
         // On a busy server a write can be refused, so the rows that are stored are the measure. Each write is waited
         // for, also after a refusal.
-        const settled = async (write: Promise<unknown>) => {
-            const [{ status }] = await Promise.allSettled([write])
-            return status
-        }
         const workOf = (user: SignedInClient, other: SignedInClient) =>
             sizes.map(async size => {
                 const file = fileOf(user, size)
@@ -479,14 +532,43 @@ describe('the recount', () => {
                 if (size % 3 === 0) statuses.push(await settled(remove(user, FILES, file.id)))
                 return statuses
             })
-        const [statuses] = await Promise.all([
-            Promise.all([...workOf(a, b), ...workOf(b, a)]),
-            owner.connection.call('widgets.recount', { times: 2 }),
+        const [ofA, ofB, call] = await Promise.all([
+            Promise.all(workOf(a, b)),
+            Promise.all(workOf(b, a)),
+            settled(owner.connection.call('widgets.recount', { times: 2 })),
         ])
-        await server.jobs.idle()
+        expect(call).toBe('fulfilled')
+        await recountsEndWell()
         // With no write that passed, nothing raced the recounts
-        expect(statuses.flat()).toContain('fulfilled')
-        expect(failedRecounts()).toEqual([])
+        expect(ofA.flat()).toContain('fulfilled')
+        expect(ofB.flat()).toContain('fulfilled')
+        expect(await counters()).toEqual(stored())
+    })
+
+    test('writes that arrive while it holds the writer wait for it, and are not lost', async () => {
+        await addFile(a, 1)
+        await addFile(b, 1)
+        setCounters(1000)
+        // Far below the 1 s of the transaction, which has one such statement for each of the two users
+        const isRecountOfUser = 'NEW.user IS NOT NULL AND NEW.recounted IS NOT OLD.recounted'
+        await withTrigger(isRecountOfUser, burn(500_000), async () => {
+            // The answer of the call can come after the recount, so the test does not wait for it here
+            const call = settled(owner.connection.call('widgets.recount', { times: 1 }))
+            const isOpen = () => expect(isRecountOpen()).toBe(true)
+            await vi.waitFor(isOpen, { interval: 1, timeout: 10_000 })
+            const writes = [a, b].map(user =>
+                Promise.all([2, 3, 4].map(size => settled(addFile(user, size))))
+            )
+            // The messages are sent, and the recount has not stored its sums
+            await setImmediate()
+            expect(correctedCounters()).toBe(0)
+            for (const statuses of await Promise.all(writes)) {
+                expect(statuses).toContain('fulfilled')
+            }
+            expect(await call).toBe('fulfilled')
+            await recountsEndWell()
+        })
+        expect(correctedCounters()).toBeGreaterThan(0)
         expect(await counters()).toEqual(stored())
     })
 
@@ -510,22 +592,26 @@ describe('the recount', () => {
     // The parts are transactions of their own, and the total is the last one
     test.each([
         ['is refused', "SELECT RAISE(ABORT, 'no total')", /no total/],
-        ['does not end in time', BURN, /in time|the transaction has ended/],
+        // The server does not stop the statement at the 1 s of the transaction, so on a slow machine the 10 s of the
+        // run can come first
+        ['does not end in time', BURN, /in time|the transaction has ended|timeout: call/],
     ])('keeps the corrected owners when the total %s, and does the total again', async (_case, body, error) => {
         await addFile(a, 8)
         setCounters(1)
         await withTrigger('NEW.user IS NULL', body, async () => {
             await owner.connection.call('widgets.recount', { times: 1 })
             await server.jobs.idle()
-            expect(failedRecounts()).toEqual([
+            expect(openRecounts()).toEqual([
                 { state: 'waiting', attempts: 1, error: expect.stringMatching(error) },
             ])
+            expect(failedRuns()).toHaveLength(1)
             expect(await counters()).toEqual({ '': 1, [a.id]: 8 })
         })
         // The second run of a job comes 10 s after the first
         await server.clock.advance(11_000)
         await server.jobs.idle()
-        expect(failedRecounts()).toEqual([])
+        expect(openRecounts()).toEqual([])
+        expect(failedRuns()).toHaveLength(1)
         expect(await counters()).toEqual({ '': 8, [a.id]: 8 })
     })
 
@@ -570,8 +656,7 @@ describe('the recount', () => {
         await server.jobs.idle()
         expect(bytes()).toEqual([1, 1])
         await server.clock.advance(MINUTE)
-        await server.jobs.idle()
-        expect(failedRecounts()).toEqual([])
+        await recountsEndWell()
         expect(bytes()).toEqual([8, 8])
     })
 })

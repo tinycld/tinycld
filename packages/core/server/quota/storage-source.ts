@@ -94,6 +94,14 @@ export function registerStorageSources(
         })
     }
     own.jobs.define(RECOUNT, async ({ db, job }) => {
+        // The server cuts a run at its limits of time and memory, and then the `catch` below does not run
+        if (job.attempt > 1) {
+            own.log.error(
+                'quota.recount',
+                'the run before this one of the recount of the storage did not end well',
+                { package: pkg, attempt: job.attempt }
+            )
+        }
         // With a key of its own, a job that runs again skips each part that is done
         const runPart = async <T>(key: string, run: (tx: RecountDb) => Promise<T>) => {
             try {
