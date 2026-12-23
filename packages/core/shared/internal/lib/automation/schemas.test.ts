@@ -70,21 +70,27 @@ describe('conditionsAstSchema', () => {
 describe('ruleActionsSchema', () => {
     it('accepts an ordered action list with qualified refs', () => {
         const ok = [
-            { ref: 'gizmos:move-to-folder', params: { folder: 'abc123def456ghi' } },
-            { ref: 'core:apply-label', params: { label: 'abc123def456ghi' } },
+            { uid: 'a', ref: 'gizmos:move-to-folder', params: { folder: 'abc123def456ghi' } },
+            { uid: 'b', ref: 'core:apply-label', params: { label: 'abc123def456ghi' } },
         ]
-        expect(ruleActionsSchema.safeParse(ok).success).toBe(true)
+        expect(ruleActionsSchema.parse(ok)).toEqual(ok)
     })
 
     it('rejects an unqualified ref and an empty list', () => {
-        expect(ruleActionsSchema.safeParse([{ ref: 'move-to-folder', params: {} }]).success).toBe(
-            false
-        )
+        const unqualified = [{ uid: 'a', ref: 'move-to-folder', params: {} }]
+        expect(ruleActionsSchema.safeParse(unqualified).success).toBe(false)
         expect(ruleActionsSchema.safeParse([]).success).toBe(false)
     })
 
+    it('rejects an action with no uid', () => {
+        for (const uid of [undefined, '']) {
+            const action = { uid, ref: 'core:notify', params: {} }
+            expect(ruleActionsSchema.safeParse([action]).success).toBe(false)
+        }
+    })
+
     it('defaults params to an empty object', () => {
-        const parsed = ruleActionsSchema.parse([{ ref: 'core:notify' }])
+        const parsed = ruleActionsSchema.parse([{ uid: 'a', ref: 'core:notify' }])
         expect(parsed[0].params).toEqual({})
     })
 })

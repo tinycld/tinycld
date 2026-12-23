@@ -98,6 +98,25 @@ describe('loading content that contains mentions', () => {
         expect(editor.getMarkdown().trim()).toBe('no mentions here')
     })
 
+    it('makes a mention of a token in the initial content at once', () => {
+        let updates = 0
+        const editor = new Editor({
+            element: document.createElement('div'),
+            extensions: makeEditor().options.extensions,
+            content: 'Hi [[@u1|Ada]] and [[@u2|Grace]]',
+            contentType: 'markdown',
+            onUpdate: () => {
+                updates++
+            },
+        })
+        openEditors.push(editor)
+        expect(editor.getText()).toBe('Hi @Ada and @Grace')
+        expect(editor.getMarkdown()).toBe('Hi [[@u1|Ada]] and [[@u2|Grace]]')
+        // Nobody edited the text, so nothing must save it.
+        expect(updates).toBe(0)
+        expect(editor.can().undo()).toBe(false)
+    })
+
     // A token in code is text that someone shows, not a mention of someone. A node there also cuts the code in two.
     it.each([
         '```\nwrite [[@u1|Ada]] here\n```',
