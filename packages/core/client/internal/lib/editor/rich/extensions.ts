@@ -5,16 +5,16 @@ import {
 import type { Extensions, NodeViewRenderer } from '@tiptap/core'
 import Collaboration from '@tiptap/extension-collaboration'
 import CollaborationCaret from '@tiptap/extension-collaboration-caret'
-import { Image } from '@tiptap/extension-image'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import Placeholder from '@tiptap/extension-placeholder'
-import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
+import { TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import { CharacterCount } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
 import StarterKit from '@tiptap/starter-kit'
 import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
 import { LinkShortcut } from './link-shortcut'
+import { MarkdownImage, MarkdownTable, SpaceReference } from './markdown-readers'
 import { MentionNode, setMentionLabels } from './mention-node'
 import { SubmitShortcut } from './submit-shortcut'
 
@@ -107,11 +107,12 @@ export function buildRichEditorExtensions(
         }),
         TaskList,
         TaskItem.configure({ nested: true }),
-        Table,
+        MarkdownTable,
         TableRow,
         TableHeader,
         TableCell,
-        imageNodeView ? Image.extend({ addNodeView: () => imageNodeView }) : Image,
+        SpaceReference,
+        imageNodeView ? MarkdownImage.extend({ addNodeView: () => imageNodeView }) : MarkdownImage,
         Placeholder.configure({ placeholder: placeholder ?? '' }),
         Markdown.configure({ markedOptions: { gfm: true } }),
     ]

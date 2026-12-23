@@ -1,11 +1,12 @@
 import { mergeAttributes, Node, nodeInputRule } from '@tiptap/core'
-import { Plugin, PluginKey } from '@tiptap/pm/state'
-
-/** The attributes a mention node carries. */
-interface MentionAttrs {
-    userId: string
-    name: string | null
-}
+import type { NodeType } from '@tiptap/pm/model'
+import { type EditorState, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
+import {
+    type MentionAttrs,
+    readMentionToken,
+    serializeMentionToken,
+    TOKEN_PATTERN,
+} from './mention-token'
 
 // The `[[@<userId>|<name>]]` mention token, as an editor node.
 //
@@ -122,26 +123,32 @@ export function resetMentionLabels(): void {
     rosters.clear()
 }
 
-/**
- * Matches the token in markdown being parsed INTO the editor.
- *
- * The wire format is `[[@<userId>|<name>]]`, and the name half is OPTIONAL so
- * the bare `[[@id]]` parses too.
- *
- * Carrying the name is what keeps a mention readable when the id cannot be
- * resolved: the person left, or the roster has not arrived yet. The id
- * stays the identity — it drives notifications and survives a rename — and the
- * name is only a fallback for display, so a stale one is corrected the moment
- * the live roster answers.
- *
- * The name may not contain `]` or `|`, which is what keeps the token
- * unambiguous; the writer percent-encodes them (see escapeMentionName).
- *
- * Accepts the backslash-escaped spelling too. The editor serializes through
- * markdown, where `[` is syntax, so a stored token round-trips as `\[\[@id\]\]`
- * — matching only the bare form would leave escaped tokens as visible text.
- */
-const TOKEN_PATTERN = /\\?\[\\?\[@([A-Za-z0-9_-]+)(?:\|([^\]|]*))?\\?\]\\?\]/
+/** The change that makes a node of each token in the text, or `null` if there is none. */
+function replaceTokens(state: EditorState, type: NodeType): Transaction | null {
+    const replacements: { from: number; to: number; attrs: MentionAttrs }[] = []
+    state.doc.descendants((node, pos, parent) => {
+        if (!node.isText || !node.text) return
+        // A token in code is text that someone shows. A node
+        // there also cuts the code in two.
+        const isInCode = parent?.type.spec.code || node.marks.some(mark => mark.type.spec.code)
+        if (isInCode) return
+        for (const match of node.text.matchAll(new RegExp(TOKEN_PATTERN.source, 'g'))) {
+            const from = pos + match.index
+            replacements.push({ from, to: from + match[0].length, attrs: readMentionToken(match) })
+        }
+    })
+    if (replacements.length === 0) return null
+
+    const { tr } = state
+    // Applied back-to-front so each replacement's positions are
+    // still valid — an earlier one would shift everything after it.
+    for (const { from, to, attrs } of replacements.reverse()) {
+        tr.replaceWith(from, to, type.create(attrs))
+    }
+    // Not an edit the user made: keeping it out of the undo
+    // stack stops their first undo being spent on our rewrite.
+    return tr.setMeta('addToHistory', false)
+}
 
 export const MentionNode = Node.create<MentionNodeOptions>({
     name: 'tinycldMention',
@@ -208,6 +215,21 @@ export const MentionNode = Node.create<MentionNodeOptions>({
     },
 
     /**
+     * Make nodes of the tokens in the INITIAL content. The plugin below sees
+     * only changes, and the first content is no change. `mount` comes directly
+     * after the view exists, before anyone can type.
+     *
+     * With `preventUpdate`, because nobody edited the text: an update would
+     * save it.
+     */
+    onBeforeCreate() {
+        this.editor.on('mount', ({ editor }) => {
+            const transaction = replaceTokens(editor.state, this.type)
+            if (transaction) editor.view.dispatch(transaction.setMeta('preventUpdate', true))
+        })
+    },
+
+    /**
      * Redraw this editor's mentions when the roster changes.
      *
      * A no-op transaction is enough: ProseMirror re-renders the nodes it
@@ -240,10 +262,7 @@ export const MentionNode = Node.create<MentionNodeOptions>({
             nodeInputRule({
                 find: new RegExp(`${TOKEN_PATTERN.source}$`),
                 type: this.type,
-                getAttributes: match => ({
-                    userId: match[1],
-                    name: unescapeMentionName(match[2]),
-                }),
+                getAttributes: readMentionToken,
             }),
         ]
     },
@@ -270,42 +289,8 @@ export const MentionNode = Node.create<MentionNodeOptions>({
         return [
             new Plugin({
                 key: new PluginKey(`${this.name}_textToNode`),
-                appendTransaction(_transactions, _oldState, newState) {
-                    const replacements: { from: number; to: number; attrs: MentionAttrs }[] = []
-                    newState.doc.descendants((node, pos, parent) => {
-                        if (!node.isText || !node.text) return
-                        // A token in code is text that someone shows. A node
-                        // there also cuts the code in two.
-                        const isInCode =
-                            parent?.type.spec.code || node.marks.some(mark => mark.type.spec.code)
-                        if (isInCode) return
-                        const pattern = new RegExp(TOKEN_PATTERN.source, 'g')
-                        let match = pattern.exec(node.text)
-                        while (match !== null) {
-                            replacements.push({
-                                from: pos + match.index,
-                                to: pos + match.index + match[0].length,
-                                attrs: {
-                                    userId: match[1],
-                                    name: unescapeMentionName(match[2]),
-                                },
-                            })
-                            match = pattern.exec(node.text)
-                        }
-                    })
-                    if (replacements.length === 0) return null
-
-                    const tr = newState.tr
-                    // Applied back-to-front so each replacement's positions are
-                    // still valid — an earlier one would shift everything after it.
-                    for (let i = replacements.length - 1; i >= 0; i--) {
-                        const { from, to, attrs } = replacements[i]
-                        tr.replaceWith(from, to, type.create(attrs))
-                    }
-                    // Not an edit the user made: keeping it out of the undo
-                    // stack stops their first undo being spent on our rewrite.
-                    return tr.setMeta('addToHistory', false)
-                },
+                appendTransaction: (_transactions, _oldState, newState) =>
+                    replaceTokens(newState, type),
             }),
         ]
     },
@@ -328,37 +313,3 @@ export const MentionNode = Node.create<MentionNodeOptions>({
         )
     },
 })
-
-/**
- * Build the stored token for a mention.
- *
- * The name rides along so the mention stays readable when the roster cannot
- * name the id — see TOKEN_PATTERN. It is omitted entirely when unknown, which
- * produces the original `[[@id]]` spelling and keeps the two formats one.
- */
-export function serializeMentionToken(userId: string, name?: string): string {
-    const trimmed = name?.trim()
-    if (!trimmed) return `[[@${userId}]]`
-    return `[[@${userId}|${escapeMentionName(trimmed)}]]`
-}
-
-/**
- * `]` and `|` would end the token early, so they are PERCENT-encoded.
- *
- * Not backslash-escaped, which is the obvious choice and does not survive:
- * markdown owns the backslash, so the parser strips it before the token is ever
- * matched — `a\]b` arrives as `a]b`, the bracket then closes the token, and the
- * rest of the name spills into the document as visible text. Percent-encoding
- * passes through markdown untouched.
- *
- * `%` itself is encoded first so decoding cannot turn a literal `%5D` a user
- * typed into a bracket.
- */
-function escapeMentionName(name: string): string {
-    return name.replace(/%/g, '%25').replace(/\|/g, '%7C').replace(/\]/g, '%5D')
-}
-
-function unescapeMentionName(raw: string | undefined): string | null {
-    if (!raw) return null
-    return raw.replace(/%5D/gi, ']').replace(/%7C/gi, '|').replace(/%25/gi, '%') || null
-}
