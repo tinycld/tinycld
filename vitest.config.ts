@@ -4,11 +4,14 @@ import { configDefaults, defineConfig } from 'vitest/config'
 
 const NATIVE_TESTS = 'packages/*/lib/**/*.native.test.ts'
 
+// Full paths: the config of a feature imports this one, from another directory
+const inApp = (path: string) => resolve(import.meta.dirname, path)
+
 // The web build does the same. The native package has Flow source, which Vitest cannot read.
 const WEB_ALIAS = {
-    'react-native': resolve('tests/react-native-with-class-names.ts'),
+    'react-native': inApp('tests/react-native-with-class-names.ts'),
     // Its default file is CommonJS, and Node reads what that one imports
-    'react-native-svg': resolve('node_modules/react-native-svg/lib/module/index.js'),
+    'react-native-svg': inApp('node_modules/react-native-svg/lib/module/index.js'),
 }
 
 interface TestFiles {
@@ -63,7 +66,7 @@ function project(name: 'web' | 'native', files: TestFiles) {
             execArgv: ['--localstorage-file=:memory:'],
             testTimeout: 30_000,
             hookTimeout: 120_000,
-            setupFiles: ['tests/unit-setup.ts'],
+            setupFiles: [inApp('tests/unit-setup.ts')],
             server: { deps: { inline: UI_LIBRARIES } },
             ...files,
         },
@@ -80,6 +83,8 @@ const include = [
 // The server tests start `ferrobase test-server` (`FERROBASE_BIN`), so their limits are those of the Ferrobase
 // example app. UI behavior has e2e tests and is not here.
 export default defineConfig({
+    // `include` starts here. With the directory of a feature as the root it finds no test, and the run passes.
+    root: import.meta.dirname,
     test: {
         include,
         passWithNoTests: true,

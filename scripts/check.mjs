@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { buildApp } from './build-warnings.mjs'
+import { buildApp, MAPS_DIR } from './build-warnings.mjs'
 import { featureNames } from './core-isolation.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 import { checkLockfile } from './lockfile.mjs'
@@ -119,8 +119,8 @@ function lockfile() {
 
 // The build of the app reads only what a route imports, so a file of core that no route uses yet can be broken there.
 // The CI job `import-proof` also makes the native builds.
-function importTexts() {
-    return run(process.execPath, ['scripts/prove-imports.mjs', '--web', 'scripts/import-texts.txt'])
+function proveImports(mode, file) {
+    return run(process.execPath, ['scripts/prove-imports.mjs', mode, file])
 }
 
 function isolation() {
@@ -152,9 +152,6 @@ if (problem) {
     process.exit(1)
 }
 
-const mapsDir = mkdtempSync(join(tmpdir(), 'tinycld-maps-'))
-process.on('exit', () => rmSync(mapsDir, { recursive: true, force: true }))
-
 const steps = [
     ['ferrobase types', () => ferrobase('types')],
     ['ferrobase package check', () => ferrobase('package', 'check')],
@@ -165,9 +162,13 @@ const steps = [
     ['node --test', () => run(process.execPath, ['--test', 'scripts/**/*.test.mjs'])],
     ['vitest run', () => bin('vitest', ['run', ...scope], { env: { FERROBASE_BIN: FERROBASE } })],
     ['unit tests outside the Vitest directories', strays],
-    ['ferrobase build', () => buildApp(APP_DIR, { sourceMaps: mapsDir })],
-    ['one copy of core', () => coreOutcome(sourcesOf(mapsDir))],
-    ['imports of the features', importTexts],
+    ['ferrobase build', () => buildApp(APP_DIR)],
+    ['one copy of core', () => coreOutcome(sourcesOf(resolve(APP_DIR, MAPS_DIR)))],
+    ['imports of the features', () => proveImports('--web', 'scripts/import-texts.txt')],
+    [
+        'imports of configs and specs',
+        () => proveImports('--testing', 'scripts/import-texts-testing.txt'),
+    ],
     ['playwright test --list', listSpecs],
     ['core isolation', isolation],
     ['lockfile', lockfile],

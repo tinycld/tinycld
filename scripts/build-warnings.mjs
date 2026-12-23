@@ -5,10 +5,13 @@ import { resolve } from 'node:path'
 // The app needs vite.config.ts for the native projects, so this one warning is expected in each build
 const EXPECTED = 'vite_config_ignored'
 
-export function buildApp(appDir, { sourceMaps } = {}) {
+// Beside `../build`, because Ferrobase refuses maps inside it. No server serves them: they hold our source text.
+export const MAPS_DIR = '../build-maps'
+
+/** Each build replaces both directories, so the maps are always those of the files in `../build`. */
+export function buildApp(appDir) {
     const binary = resolve(appDir, '../ferrobase/ferrobase')
-    const maps = sourceMaps === undefined ? [] : ['--source-maps', sourceMaps]
-    const args = ['build', '--app', '.', '--out', '../build', '--json', ...maps]
+    const args = ['build', '--app', '.', '--out', '../build', '--source-maps', MAPS_DIR, '--json']
     const result = spawnSync(binary, args, {
         cwd: appDir,
         // The progress lines of the build are not warnings, and each line that is left is a failure
