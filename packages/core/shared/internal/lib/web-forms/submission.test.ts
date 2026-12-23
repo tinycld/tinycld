@@ -1,18 +1,32 @@
-import { isTooDeep } from '@tinycld/core/shared/internal/lib/web-forms/submission'
-import { expect, test } from 'vitest'
+import { isTooLargeToRead } from '@tinycld/core/shared/internal/lib/web-forms/submission'
+import { describe, expect, test } from 'vitest'
 
 const nested = (depth: number) => '['.repeat(depth) + ']'.repeat(depth)
+const list = (item: string, count: number) => `[${Array.from({ length: count }, () => item)}]`
 
-test('a text is too deep past 16 lists or objects inside each other', () => {
-    expect(isTooDeep(nested(16))).toBe(false)
-    expect(isTooDeep(nested(17))).toBe(true)
-    expect(isTooDeep('{"a":'.repeat(17))).toBe(true)
-    expect(isTooDeep(`[${'[],{},'.repeat(100)}1]`)).toBe(false)
-})
+describe('a text is too large to read', () => {
+    test('past 16 lists or objects inside each other', () => {
+        expect(isTooLargeToRead(nested(16))).toBe(false)
+        expect(isTooLargeToRead(nested(17))).toBe(true)
+        expect(isTooLargeToRead('{"a":'.repeat(17))).toBe(true)
+    })
 
-test('a bracket in a string does not count', () => {
-    const brackets = '['.repeat(100)
-    expect(isTooDeep(JSON.stringify({ a: brackets, [brackets]: `"${brackets}\\` }))).toBe(false)
-    // The string ends here, and what follows counts
-    expect(isTooDeep(`["\\\\",${nested(16)}]`)).toBe(true)
+    test('past 5,000 objects', () => {
+        expect(isTooLargeToRead(list('{}', 5_000))).toBe(false)
+        expect(isTooLargeToRead(list('{}', 5_001))).toBe(true)
+    })
+
+    test('past 20,000 values', () => {
+        // The `[` is one, and each `,` one more
+        expect(isTooLargeToRead(list('1', 20_000))).toBe(false)
+        expect(isTooLargeToRead(list('1', 20_001))).toBe(true)
+        expect(isTooLargeToRead(list('[]', 10_001))).toBe(true)
+    })
+
+    test('but not for what is in a string', () => {
+        const marks = '[{,'.repeat(20_000)
+        expect(isTooLargeToRead(JSON.stringify({ a: marks, [marks]: `"${marks}\\` }))).toBe(false)
+        // The string ends here, and what follows counts
+        expect(isTooLargeToRead(`["\\\\",${nested(16)}]`)).toBe(true)
+    })
 })

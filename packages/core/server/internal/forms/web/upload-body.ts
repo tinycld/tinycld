@@ -9,17 +9,19 @@ import {
 export type BodyFault = 'over_limit' | 'too_slow'
 
 /**
- * The time at which a body that started at `start`, has `read` bytes and sends no more is too slow: after `STALL_MS` of
- * silence, or when its average falls under the least one. The first `SLOW_GRACE_MS` have no least average.
+ * The longest wait for the next part of a body that has `read` bytes after `waited` ms of waits: `STALL_MS` of silence,
+ * or less when its average would fall under the least one. The first `SLOW_GRACE_MS` have no least average.
  */
-export const bodyDeadline = (start: number, now: number, read: number) =>
-    Math.min(now + STALL_MS, start + Math.max(SLOW_GRACE_MS, (read / MIN_BYTES_PER_SECOND) * 1000))
+export function longestWait(waited: number, read: number) {
+    const allowed = Math.max(SLOW_GRACE_MS, (read / MIN_BYTES_PER_SECOND) * 1000)
+    return Math.max(0, Math.min(STALL_MS, allowed - waited))
+}
 
-/** The next part of the body, or null when none came by `deadline`. */
-function readBy(reader: ReadableStreamDefaultReader<Uint8Array>, deadline: number) {
+/** The next part of the body, or null when none came in `ms`. */
+function readWithin(reader: ReadableStreamDefaultReader<Uint8Array>, ms: number) {
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<null>(resolve => {
-        timer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now()))
+        timer = setTimeout(() => resolve(null), ms)
     })
     // A call can have only so many timers at one time, and there is one read for each part
     return Promise.race([reader.read(), late]).finally(() => clearTimeout(timer))
@@ -28,8 +30,9 @@ function readBy(reader: ReadableStreamDefaultReader<Uint8Array>, deadline: numbe
 /** `body`, which fails at the first byte over `limit` or when it is too slow. Its rest is not read. */
 export function watchedBody(body: ReadableStream<Uint8Array>, limit: number) {
     const reader = body.getReader()
-    const start = Date.now()
     let read = 0
+    // Only the waits for the client: the time that the server needs to store is not a fault of the client
+    let waited = 0
     let fault: BodyFault | null = null
     const fail = async (controller: ReadableStreamDefaultController, found: BodyFault) => {
         fault = found
@@ -38,7 +41,9 @@ export function watchedBody(body: ReadableStream<Uint8Array>, limit: number) {
     }
     const stream = new ReadableStream<Uint8Array>({
         async pull(controller) {
-            const next = await readBy(reader, bodyDeadline(start, Date.now(), read))
+            const from = Date.now()
+            const next = await readWithin(reader, longestWait(waited, read))
+            waited += Date.now() - from
             if (next === null) return fail(controller, 'too_slow')
             if (next.done) return controller.close()
             read += next.value.byteLength
