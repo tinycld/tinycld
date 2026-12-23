@@ -342,6 +342,39 @@
 }
 
 /*
+ * The colors of an avatar, by the names of AVATAR_COLORS in shared/lib/avatar.ts.
+ * They are the same in light and dark, so a nested theme scope has nothing to
+ * derive again, and they are not in the block above.
+ */
+@theme {
+    --color-avatar-foreground: #ffffff;
+    --color-avatar-blue: #3b82f6;
+    --color-avatar-blue-soft: #e0f2fe;
+    --color-avatar-blue-soft-foreground: #0369a1;
+    --color-avatar-green: #22c55e;
+    --color-avatar-green-soft: #dcfce7;
+    --color-avatar-green-soft-foreground: #047857;
+    --color-avatar-purple: #a855f7;
+    --color-avatar-purple-soft: #ede9fe;
+    --color-avatar-purple-soft-foreground: #6d28d9;
+    --color-avatar-orange: #f97316;
+    --color-avatar-orange-soft: #ffedd5;
+    --color-avatar-orange-soft-foreground: #c2410c;
+    --color-avatar-pink: #ec4899;
+    --color-avatar-pink-soft: #fce7f3;
+    --color-avatar-pink-soft-foreground: #be185d;
+    --color-avatar-red: #ef4444;
+    --color-avatar-red-soft: #fee2e2;
+    --color-avatar-red-soft-foreground: #b91c1c;
+    --color-avatar-yellow: #eab308;
+    --color-avatar-yellow-soft: #fef3c7;
+    --color-avatar-yellow-soft-foreground: #b45309;
+    --color-avatar-teal: #06b6d4;
+    --color-avatar-teal-soft: #cffafe;
+    --color-avatar-teal-soft-foreground: #0e7490;
+}
+
+/*
  * Re-derive the bridge --color-* variables inside a nested theme scope.
  *
  * @theme static (above) emits these `--color-x: rgb(var(--x))` definitions

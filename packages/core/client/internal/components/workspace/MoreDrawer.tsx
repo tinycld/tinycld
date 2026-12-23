@@ -1,3 +1,4 @@
+import { CurrentUserAvatar } from '@tinycld/core/client/internal/components/workspace/CurrentUserAvatar'
 import {
     DrawerDivider,
     DrawerRow,
@@ -12,7 +13,7 @@ import { type NavPackage, useSortedPackages } from '@tinycld/core/client/lib/pac
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
-import { LogOut, Settings, User, X } from 'lucide-react-native'
+import { LogOut, Settings, X } from 'lucide-react-native'
 import { router } from 'one'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 
@@ -59,12 +60,9 @@ export function MoreDrawer() {
 function DrawerHeader({ onClose }: { onClose: () => void }) {
     const { user } = useAuth()
     const textColor = useThemeColor('rail-text')
-    const activeColor = useThemeColor('rail-active-text')
     return (
         <View className="flex-row items-center gap-3 px-5 pb-3">
-            <View className="h-9 w-9 items-center justify-center rounded-full bg-rail-active-text/15">
-                <User size={18} color={activeColor} />
-            </View>
+            <CurrentUserAvatar size={36} />
             <View className="min-w-0 flex-1">
                 <Text className="text-[17px] font-semibold text-rail-active-text">{user.name}</Text>
                 <Text numberOfLines={1} className="text-xs text-rail-text">

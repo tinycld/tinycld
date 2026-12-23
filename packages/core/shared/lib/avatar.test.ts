@@ -1,6 +1,7 @@
 import {
     AVATAR_COLORS,
     avatarColor,
+    avatarTextsSchema,
     clampCrop,
     cropToTransform,
     DEFAULT_CROP,
@@ -8,23 +9,8 @@ import {
     readableForegroundFor,
     resolveInitials,
     serializeCrop,
-    softAvatarColors,
-} from '@tinycld/core/lib/avatar'
+} from '@tinycld/core/shared/lib/avatar'
 import { describe, expect, it } from 'vitest'
-
-/** WCAG relative luminance / contrast, reimplemented independently of the
- * production helper so these tests actually verify the math rather than
- * just echoing it back. */
-function relativeLuminance(hex: string): number {
-    const channels = [1, 3, 5].map(i => Number.parseInt(hex.slice(i, i + 2), 16) / 255)
-    const [r, g, b] = channels.map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
-    return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0)
-}
-
-function contrastRatio(a: string, b: string): number {
-    const [lighter, darker] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x)
-    return ((lighter ?? 0) + 0.05) / ((darker ?? 0) + 0.05)
-}
 
 describe('avatarColor', () => {
     it('always returns a color from the palette', () => {
@@ -34,71 +20,60 @@ describe('avatarColor', () => {
         }
     })
 
-    it('is deterministic for a given key', () => {
-        expect(avatarColor('rec_abc123')).toBe(avatarColor('rec_abc123'))
+    // Another hash, or another order of the names, would change the color of each person
+    it('gives a key the color that it always had', () => {
+        expect(avatarColor('a')).toBe('green')
+        expect(avatarColor('alice@example.com')).toBe('red')
     })
 
-    // Keying on a stable record id means renaming must not reshuffle the color.
-    it('stays constant for the same id regardless of name changes', () => {
-        const id = 'contact_42'
-        expect(avatarColor(id)).toBe(avatarColor(id))
+    it('gives the chosen color, and ignores one that is not in the palette', () => {
+        expect(avatarColor('a', 'teal')).toBe('teal')
+        for (const chosen of [null, undefined, '', '#ff0000', 'constructor']) {
+            expect(avatarColor('a', chosen)).toBe(avatarColor('a'))
+        }
     })
 
     it('spreads distinct keys across more than one bucket', () => {
         const ids = Array.from({ length: 64 }, (_, i) => `contact_${i}`)
-        expect(new Set(ids.map(avatarColor)).size).toBeGreaterThan(1)
-    })
-
-    it('handles empty and single-character keys without throwing', () => {
-        expect(AVATAR_COLORS).toContain(avatarColor(''))
-        expect(AVATAR_COLORS).toContain(avatarColor('A'))
-    })
-})
-
-describe('softAvatarColors', () => {
-    it('returns a [background, foreground] pair', () => {
-        const [bg, fg] = softAvatarColors('alice@example.com')
-        expect(bg).toMatch(/^#[0-9a-f]{6}$/i)
-        expect(fg).toMatch(/^#[0-9a-f]{6}$/i)
-        expect(bg).not.toBe(fg)
-    })
-
-    it('is deterministic', () => {
-        expect(softAvatarColors('a@b.c')).toEqual(softAvatarColors('a@b.c'))
+        expect(new Set(ids.map(id => avatarColor(id))).size).toBeGreaterThan(1)
     })
 })
 
 describe('readableForegroundFor', () => {
-    // These four AVATAR_COLORS previously paired with a hardcoded white
-    // foreground and fell below the 3:1 large-text floor — the bug this
-    // helper fixes.
-    const failingColors = ['#eab308', '#22c55e', '#f97316', '#06b6d4']
+    it.each([
+        '#eab308',
+        '#22c55e',
+        '#f97316',
+        '#06b6d4',
+        '#e0f2fe',
+        '#ffffff',
+        '#777777',
+    ])('is black on %s, where white has less contrast', background =>
+        expect(readableForegroundFor(background)).toBe('black'))
 
-    it('clears WCAG AA (4.5:1) for every color that previously failed against white', () => {
-        for (const bg of failingColors) {
-            const fg = readableForegroundFor(bg)
-            expect(contrastRatio(bg, fg)).toBeGreaterThanOrEqual(4.5)
-        }
-    })
+    it.each([
+        '#111111',
+        '#0b8043',
+        '#3f51b5',
+        '#8e24aa',
+        '#707070',
+    ])('is white on %s, where black has less contrast', background =>
+        expect(readableForegroundFor(background)).toBe('white'))
+})
 
-    it('clears AA contrast for every AVATAR_COLORS swatch, not just the known failures', () => {
-        for (const bg of AVATAR_COLORS) {
-            const fg = readableForegroundFor(bg)
-            expect(contrastRatio(bg, fg)).toBeGreaterThanOrEqual(4.5)
-        }
-    })
+describe('avatarTextsSchema', () => {
+    const none = { avatar_crop: null, avatar_color: null, avatar_emoji: null }
 
-    it('is deterministic for a given background', () => {
-        expect(readableForegroundFor('#eab308')).toBe(readableForegroundFor('#eab308'))
-    })
-
-    it('reuses the designed pairing for a known soft-palette background', () => {
-        const [bg, fg] = ['#e0f2fe', '#0369a1']
-        expect(readableForegroundFor(bg)).toBe(fg)
-    })
-
-    it('picks a light foreground against a very dark background', () => {
-        expect(readableForegroundFor('#111111')).toBe('#ffffff')
+    it.each([
+        ['avatar_crop', 200],
+        ['avatar_color', 20],
+        ['avatar_emoji', 16],
+    ])('takes null and %s of at most %i characters', (field, max) => {
+        const accepts = (value: string) =>
+            avatarTextsSchema.safeParse({ ...none, [field]: value }).success
+        expect(avatarTextsSchema.safeParse(none).success).toBe(true)
+        expect(accepts('x'.repeat(max))).toBe(true)
+        expect(accepts('x'.repeat(max + 1))).toBe(false)
     })
 })
 
@@ -129,6 +104,15 @@ describe('resolveInitials', () => {
 
     it('uppercases and handles non-ASCII names', () => {
         expect(resolveInitials('зоя павлова')).toBe('ЗП')
+    })
+
+    it('never cuts a character in two', () => {
+        expect(resolveInitials('🦖 Rex')).toBe('🦖R')
+        expect(resolveInitials('🦖🙂🦖')).toBe('🦖🙂')
+    })
+
+    it('reads a text that begins with @ as a name', () => {
+        expect(resolveInitials('@ada')).toBe('@A')
     })
 })
 

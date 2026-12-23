@@ -1,10 +1,11 @@
-import { connect, newId, type Row } from '@ferrobase/client'
+import { connect, FerrobaseError, newId, type Row } from '@ferrobase/client'
 import {
     type Client,
     denied,
     insert,
     remove,
     rows,
+    type SignedInClient,
     taken,
     testClients,
     unseen,
@@ -19,6 +20,13 @@ import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vit
 
 let server: TestServer
 let clients: ReturnType<typeof testClients>
+
+/** The row of one user, as `client` gets it. */
+async function userRow(client: Client, id: string): Promise<Row> {
+    const row = (await rows(client, 'users')).find(user => user.id === id)
+    if (row === undefined) throw new Error(`the server gives no user ${id}`)
+    return row
+}
 
 async function changeUser({ id }: Client, request: { method: string; body?: string }) {
     const manager = await server.signIn({ role: 'owner' })
@@ -40,10 +48,10 @@ const preference = (user: string, name: string) => ({ ...setting(name), user })
 
 const emptyNames: Row[] = [{ app: '' }, { name: '' }]
 
-let owner: Client
-let admin: Client
-let member: Client
-let guest: Client
+let owner: SignedInClient
+let admin: SignedInClient
+let member: SignedInClient
+let guest: SignedInClient
 
 beforeAll(async () => {
     server = await startCoreServer()
@@ -251,12 +259,207 @@ describe('user_preferences', () => {
     })
 })
 
+/** A PNG of one pixel. The server decodes it for the thumbnail, so it must be a true one. */
+const PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64'
+)
+
+/** Stores a file of this user that no record holds yet, and gives its id. */
+async function upload(
+    client: SignedInClient,
+    name: string,
+    type: string,
+    body: BodyInit
+): Promise<string> {
+    const headers = { 'Content-Type': type, 'X-File-Name': name }
+    const answer = await client.fetch('/api/files', { method: 'POST', headers, body })
+    expect(answer.ok).toBe(true)
+    return ((await answer.json()) as { id: string }).id
+}
+
+const uploadPicture = (client: SignedInClient) => upload(client, 'me.png', 'image/png', PNG)
+
+/** The signed URL that the server gives to this user for a file. Undefined when the user may not read it. */
+async function signedUrl(client: SignedInClient, file: string): Promise<string | undefined> {
+    const answer = await client.fetch('/api/files/sign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [file] }),
+    })
+    expect(answer.ok).toBe(true)
+    return ((await answer.json()) as { urls: Record<string, string> }).urls[file]
+}
+
+describe('the avatar of a user', () => {
+    const fields = ['avatar', 'avatar_crop', 'avatar_color', 'avatar_emoji']
+    const texts = ['avatar_crop', 'avatar_color', 'avatar_emoji']
+
+    test('each role but guest reads it, and a guest reads only the own one', async () => {
+        await update(owner, 'users', owner.id, { avatar_color: 'red' })
+        await update(guest, 'users', guest.id, { avatar_color: 'teal' })
+        for (const client of [owner, admin, member]) {
+            for (const { id } of [owner, member, guest]) {
+                expect(Object.keys(await userRow(client, id))).toEqual(
+                    expect.arrayContaining(fields)
+                )
+            }
+            expect((await userRow(client, guest.id)).avatar_color).toBe('teal')
+        }
+        const other = await userRow(guest, owner.id)
+        expect(other.avatar_color).toBeUndefined()
+        for (const field of fields) expect(other).not.toHaveProperty(field)
+        expect((await userRow(guest, guest.id)).avatar_color).toBe('teal')
+        expect(Object.keys(await userRow(guest, guest.id))).toEqual(expect.arrayContaining(fields))
+    })
+
+    test('only the user writes the crop, the color and the emoji', async () => {
+        for (const role of ['owner', 'admin', 'member', 'guest'] as const) {
+            const user = await clients.signIn(role)
+            const own = { avatar_crop: '{"x":0,"y":1,"zoom":2}', avatar_color: 'pink' }
+            await update(user, 'users', user.id, { ...own, avatar_emoji: '🦖' })
+            expect(await userRow(user, user.id)).toMatchObject({ ...own, avatar_emoji: '🦖' })
+        }
+        for (const field of texts) {
+            for (const client of [owner, admin, guest]) {
+                await expect(
+                    update(client, 'users', member.id, { [field]: 'red' })
+                ).rejects.toMatchObject(denied)
+            }
+            await expect(
+                update(member, 'users', owner.id, { [field]: 'red' })
+            ).rejects.toMatchObject(denied)
+            expect(await userRow(member, member.id)).toMatchObject({ [field]: null })
+        }
+    })
+
+    test('the user and a manager set and clear the picture', async () => {
+        const own = await uploadPicture(guest)
+        await update(guest, 'users', guest.id, { avatar: own })
+        expect((await userRow(guest, guest.id)).avatar).toBe(own)
+        await update(guest, 'users', guest.id, { avatar: null })
+
+        const user = await clients.signIn('member')
+        for (const client of [user, owner, admin]) {
+            const file = await uploadPicture(client)
+            await update(client, 'users', user.id, { avatar: file })
+            expect((await userRow(member, user.id)).avatar).toBe(file)
+            await update(client, 'users', user.id, { avatar: null })
+            expect((await userRow(member, user.id)).avatar).toBeNull()
+        }
+        // There is no comparison of roles: an admin removes the picture of an owner
+        const file = await uploadPicture(owner)
+        await update(owner, 'users', owner.id, { avatar: file })
+        await update(admin, 'users', owner.id, { avatar: null })
+        expect((await userRow(owner, owner.id)).avatar).toBeNull()
+
+        for (const client of [member, guest]) {
+            const mine = await uploadPicture(client)
+            await expect(update(client, 'users', user.id, { avatar: mine })).rejects.toMatchObject(
+                denied
+            )
+        }
+    })
+
+    test('it takes only an image, of at most 5 MiB', async () => {
+        const invalid = { code: 'invalid_row' }
+        const text = await upload(member, 'me.png', 'text/plain', 'no picture')
+        await expect(update(member, 'users', member.id, { avatar: text })).rejects.toMatchObject(
+            invalid
+        )
+        const large = Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)])
+        const file = await upload(member, 'me.png', 'image/png', large)
+        await expect(update(member, 'users', member.id, { avatar: file })).rejects.toMatchObject(
+            invalid
+        )
+    })
+
+    test('who reads the field gets the picture and its thumbnail, and a guest gets none', async () => {
+        const user = await clients.signIn('member')
+        const file = await uploadPicture(user)
+        await update(user, 'users', user.id, { avatar: file })
+        for (const client of [user, owner, admin, member]) {
+            const url = new URL((await signedUrl(client, file)) ?? '')
+            // As `<img>` and the image loader of a device: with no token
+            const picture = await fetch(`${server.url}${url.pathname}${url.search}`)
+            expect(picture.headers.get('Content-Type')).toBe('image/png')
+            expect((await fetch(`${server.url}${url.pathname}`)).ok).toBe(false)
+            const thumb = `${server.url}${url.pathname}/thumb/256x256`
+            const small = await fetch(`${thumb}${url.search}`)
+            expect(small.status).toBe(200)
+            expect(small.headers.get('Content-Type')).toBe('image/webp')
+            expect((await fetch(thumb)).ok).toBe(false)
+        }
+        expect(await signedUrl(guest, file)).toBeUndefined()
+        for (const path of ['', '/thumb/256x256']) {
+            expect((await guest.fetch(`/api/files/${file}${path}`)).status).toBe(404)
+        }
+    })
+})
+
 describe('users', () => {
+    test('only the user and a manager read the metadata, and no client writes it', async () => {
+        for (const [client, id] of [
+            [member, member.id],
+            [guest, guest.id],
+            [owner, member.id],
+            [admin, owner.id],
+        ] as const) {
+            expect(await userRow(client, id)).toHaveProperty('metadata', null)
+        }
+        expect(await userRow(member, owner.id)).not.toHaveProperty('metadata')
+        expect(await userRow(guest, owner.id)).not.toHaveProperty('metadata')
+        for (const client of [owner, admin, member, guest]) {
+            for (const id of [client.id, member.id]) {
+                await expect(update(client, 'users', id, { metadata: {} })).rejects.toBeInstanceOf(
+                    FerrobaseError
+                )
+                await expect(
+                    update(client, 'users', id, { metadata: { any: 1 } })
+                ).rejects.toMatchObject(denied)
+            }
+        }
+        expect(await userRow(owner, member.id)).toHaveProperty('metadata', null)
+    })
+
+    // The write rules of the fields of the app must not open the fields of Ferrobase in the same row
+    test('no client writes a field of Ferrobase, also not with a field of the app', async () => {
+        for (const client of [owner, admin, member, guest]) {
+            const builtIn: Row[] = [
+                { role: client === owner ? 'member' : 'owner' },
+                { name: 'Another Name' },
+                { username: 'another' },
+                { email: 'another@example.com' },
+                { email_verified: true },
+                { disabled: true },
+                { superuser: true },
+                { deleted: true },
+            ]
+            const before = await userRow(client, client.id)
+            for (const change of builtIn) {
+                await expect(
+                    update(client, 'users', client.id, change),
+                    JSON.stringify(change)
+                ).rejects.toMatchObject(denied)
+                await expect(
+                    update(client, 'users', client.id, { avatar_color: 'orange', ...change })
+                ).rejects.toMatchObject(denied)
+            }
+            expect(await userRow(client, client.id)).toEqual(before)
+        }
+        await expect(remove(owner, 'users', member.id)).rejects.toMatchObject(denied)
+        const row = { id: newId(), name: 'Made By A Client' }
+        await expect(insert(owner, 'users', row)).rejects.toMatchObject(denied)
+    })
+
     // A list of people leaves the deleted ones out, and an old row still shows the name of its author
-    test('of a deleted user, only the name and the state stay', async () => {
+    // Ferrobase empties only its own fields, and no hook of ours runs (G78): the fields of the app stay.
+    test('of a deleted user, only the name, the avatar, the metadata and the state stay', async () => {
         const leaver = await clients.signIn('member')
         await changeUser(leaver, { method: 'PATCH', body: JSON.stringify({ name: 'Ann Leaver' }) })
-        const before = (await rows(leaver, 'users')).find(row => row.id === leaver.id)
+        const file = await uploadPicture(leaver)
+        await update(leaver, 'users', leaver.id, { avatar: file, avatar_color: 'pink' })
+        const before = await userRow(leaver, leaver.id)
         expect(before).toMatchObject({ name: 'Ann Leaver', deleted: false, role: 'member' })
         await deleteUser(leaver)
         const kept = {
@@ -272,17 +475,23 @@ describe('users', () => {
             username: null,
             role: '',
             superuser: false,
+            metadata: null,
+        }
+        const avatar = {
+            avatar: file,
+            avatar_color: 'pink',
+            avatar_crop: null,
+            avatar_emoji: null,
         }
         // All the fields, so that a new one shows here
         const expected = [
-            [owner, { ...kept, ...emptied }],
-            [admin, { ...kept, ...emptied }],
-            [member, kept],
+            [owner, { ...kept, ...avatar, ...emptied }],
+            [admin, { ...kept, ...avatar, ...emptied }],
+            [member, { ...kept, ...avatar }],
             [guest, kept],
         ] as const
         for (const [client, row] of expected) {
-            const found = (await rows(client, 'users')).find(({ id }) => id === leaver.id)
-            expect(found).toEqual(row)
+            expect(await userRow(client, leaver.id)).toEqual(row)
         }
     })
 })

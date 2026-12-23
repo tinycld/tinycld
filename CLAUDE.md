@@ -107,7 +107,7 @@ This repo names no code outside it that serves more than one organization. This 
 
 All data of a collection goes through live queries and collection writes. Never add a route or a server function to read or write rows that a rule can protect.
 
-- **Get a collection** with `usePackage('<package>').collection(schema.<name>)` from `@ferrobase/client/react`. The schema is the `schema.ts` of the package. For a built-in collection such as `users`, use `useFerrobaseCollection({ collection: ferrobaseSchema.users })` with no package. In a rule (`exists`), use `ferrobaseTables.users`. Both names are from `@ferrobase/client/schema`.
+- **Get a collection** with `usePackage('<package>').collection(schema.<name>)` from `@ferrobase/client/react`. The schema is the `schema.ts` of the package. For `users`, use `useUsers()` from `@tinycld/core/client/lib/use-users`, never `ferrobaseSchema.users`. For another built-in collection, use `useFerrobaseCollection({ collection: ferrobaseSchema.<name> })` with no package. In a rule (`exists`), use `ferrobaseTables.users`, which has only the built-in fields. `ferrobaseSchema` and `ferrobaseTables` are from `@ferrobase/client/schema`.
 - **Read** with `useLiveQuery` from `@tanstack/react-db`. For rows of the signed-in user, use `useMyLiveQuery` from `@tinycld/core/client/lib/use-my-live-query`, which gives `userId`. A page outside the sign-in gate (`/p/...`) has no user, so it cannot use these hooks.
 - **Write the query in the screen.** Make a shared hook only when three or more screens need the same query.
 - **One query for related data.** Never join the results of two `useLiveQuery` calls with a `Map`. Use `materialize()` of `@tanstack/react-db` in the `select`:
@@ -149,7 +149,7 @@ All data of a collection goes through live queries and collection writes. Never 
 - Write the roles that a rule allows, `inList(user.role, ['owner', 'admin', 'member'])`, not the roles that it refuses.
 - `settings` of core holds the values of the organization. Each role but `guest` reads them, only an owner or an admin writes them, and no client deletes one. A value that a member saves goes in `user_preferences` (`useUserPreference`). Do not put a secret in `settings`: each member reads it. Declare it in `secrets` of `manifest.ts`, and read it with `secrets` from `ferrobase:server`.
 - A name of a collection or a field cannot be a SQLite keyword, such as `key`, `order` or `end`. The names to use are in `CONVERSION.md`.
-- `fieldRules` protects one field. When its `read` rule uses another field, that field needs its own `write` rule: without one, a user sets `owner` to their own id and reads the secret. Add a field to `users` with `extendUsers` in a file `users` (TypeScript) in the root of this repo, which does not exist yet. Each such field has a `read` rule, and no client can write it without a `write` rule.
+- `fieldRules` protects one field. When its `read` rule uses another field, that field needs its own `write` rule: without one, a user sets `owner` to their own id and reads the secret. Add a field to `users` in the `extendUsers` of `packages/core/schema/users.ts` (`users.ts` in the root of this repo only exports it), and make the migration with `--package app`. Each such field has a `read` rule, and no client can write it without a `write` rule.
 - A relation field that a back-relation or an include reads by must be the first field of an index. Ferrobase makes no index for a relation.
 - After a change of a field or a collection, generate the migration, read its SQL, and write the types:
   ```sh
