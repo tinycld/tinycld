@@ -23,7 +23,7 @@ test('names each unit test that the Vitest config does not include', t => {
         'packages/fruit/lib/node_modules/dep/dep.test.ts',
         'packages/fruit/.old/list.test.ts',
         'packages/veg/ui/leaf.test.tsx',
-        'lib/seed/days.test.ts',
+        'lib/emoji/faces.test.ts',
         'lib/view.test.tsx',
         'legacy/core/old.test.ts',
         'app/a/index.test.tsx',

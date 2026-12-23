@@ -87,6 +87,19 @@ describe('the environment firstrun', () => {
     })
 })
 
+// The seeds of the packages take their dates from this day. `package.json` sets it: the default of Ferrobase is a day of 2026
+test('the day of the seed is the UTC day of now', async () => {
+    const utcDay = () => new Date().toISOString().slice(0, 10)
+    const before = utcDay()
+    const server = await startCoreServer()
+    try {
+        expect([before, utcDay()]).toContain(server.seed?.day)
+        expect(server.seed?.utcOffsetMinutes).toBe(0)
+    } finally {
+        await server.stop()
+    }
+})
+
 test.each([
     'production',
     'demo',
@@ -108,26 +121,14 @@ describe('a seed of a database that exists', () => {
         rmSync(data, { recursive: true, force: true })
     })
 
-    const ferrobase = (args: string[], input = '', env: Record<string, string> = {}) =>
+    const ferrobase = (args: string[], input = '') =>
         spawnSync(binary, [...args, '--app', app, '--data', data], {
             input,
             encoding: 'utf8',
-            env: { ...process.env, FERROBASE_HTTP_PUBLIC_URL: 'http://127.0.0.1', ...env },
+            env: { ...process.env, FERROBASE_HTTP_PUBLIC_URL: 'http://127.0.0.1' },
         })
 
-    const seed = (env: string, settings?: Record<string, string>) =>
-        ferrobase(['seed', '--env', env], '', settings)
-
-    const seedAt = (requested: string, env = 'dev') =>
-        seed(env, { FERROBASE_PKG_CORE_SEED_ANCHOR: requested })
-
-    /** The anchor that the database holds. The seed names it when it does not take the one of a request. */
-    const storedAnchor = () => {
-        const { status, stderr } = seedAt('2001-01-01')
-        expect(status, stderr).toBe(0)
-        expect(stderr).toContain('the database keeps its anchor, not the requested one')
-        return /anchor\\?":\\?"(\d{4}-\d\d-\d\d)/.exec(stderr)?.[1]
-    }
+    const seed = (env: string) => ferrobase(['seed', '--env', env])
 
     const createPerson = (email: string) => {
         const person = ['--email', email, '--role', 'owner', '--password-stdin']
@@ -153,37 +154,5 @@ describe('a seed of a database that exists', () => {
             const { status, stderr } = seed('dev')
             expect(status, `${step}: ${stderr}`).toBe(0)
         }
-    })
-
-    // These zones are 26 hours apart, so at each time one of them has another day than UTC. The fixed clock of the seed is
-    // at 2026-01-01, so an anchor from that clock fails too.
-    test.each([
-        'Pacific/Kiritimati',
-        'Etc/GMT+12',
-    ])('the anchor of a new one is the UTC day, on a machine in %s', zone => {
-        const utcDay = () => new Date().toISOString().slice(0, 10)
-        const before = utcDay()
-        const { status, stderr } = seed('dev', { TZ: zone, FERROBASE_SEED_CLOCK: 'fixed' })
-        expect(status, stderr).toBe(0)
-        expect([before, utcDay()]).toContain(storedAnchor())
-    })
-
-    test('the anchor of a new one is the requested day, and it stays at each later run', () => {
-        const first = seedAt('2027-03-01')
-        expect(first.status, first.stderr).toBe(0)
-        expect(first.stderr).not.toContain('the database keeps its anchor')
-        expect(storedAnchor()).toBe('2027-03-01')
-        // A run with no request, and one of another environment, which does not own the row
-        for (const env of ['dev', 'test']) {
-            const { status, stderr } = seed(env)
-            expect(status, `${env}: ${stderr}`).toBe(0)
-            expect(storedAnchor()).toBe('2027-03-01')
-        }
-    })
-
-    test('refuses a requested anchor that is not a day', () => {
-        const { status, stderr } = seedAt('2027-02-30')
-        expect(status).toBe(1)
-        expect(stderr).toContain('the seed anchor must be a real YYYY-MM-DD day, not "2027-02-30"')
     })
 })

@@ -5,7 +5,6 @@ import {
     inList,
     json,
     ne,
-    or,
     type RowProxy,
     relation,
     text,
@@ -25,11 +24,6 @@ const notGuest = () => inList(user.role, ['owner', 'admin', 'member'])
 // Only they write the settings of the organization. A value that a member saves goes in `user_preferences`.
 const isOwnerOrAdmin = () => inList(user.role, ['owner', 'admin'])
 
-// The seed, which no rule limits, writes this row. Another anchor would give the next seed other dates.
-// The name is `SEED_ANCHOR` of lib/seed/seed-anchor: a schema can import only files of its own package.
-const notSeedAnchor = (row: Pick<RowProxy<typeof names>, 'app' | 'name'>) =>
-    or(ne(row.app, 'core'), ne(row.name, 'seed.anchor'))
-
 export const shell = {
     settings: collection({
         fields: { ...names, value: json() },
@@ -37,8 +31,8 @@ export const shell = {
         // No client deletes a setting.
         rules: {
             read: notGuest,
-            create: row => and(isOwnerOrAdmin(), hasNames(row), notSeedAnchor(row)),
-            update: row => and(isOwnerOrAdmin(), hasNames(row), notSeedAnchor(row)),
+            create: row => and(isOwnerOrAdmin(), hasNames(row)),
+            update: row => and(isOwnerOrAdmin(), hasNames(row)),
         },
     }),
     user_preferences: collection({

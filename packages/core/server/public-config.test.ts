@@ -77,10 +77,7 @@ describe('with a new setting of core', () => {
         app = makeScratchApp({})
         addSetting(app)
         addPage(app)
-        const settings = {
-            FERROBASE_PKG_CORE_NEW_SETTING: 'private-value',
-            FERROBASE_PKG_CORE_SEED_ANCHOR: '2027-03-01',
-        }
+        const settings = { FERROBASE_PKG_CORE_NEW_SETTING: 'private-value' }
         server = await withSettings(settings, () =>
             startServer({ app: app.dir, env: 'test', binary: app.binary })
         )
