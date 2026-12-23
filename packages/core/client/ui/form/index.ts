@@ -3,11 +3,9 @@ export { z } from '@tinycld/core/shared/internal/lib/zod-config'
 export { confirmTextSchema } from '@tinycld/core/shared/lib/confirm-text-schema'
 export {
     type Control,
-    Controller,
     type FieldErrors,
     type FieldValues,
     type Path,
-    useController,
     useFieldArray,
     useWatch,
 } from 'react-hook-form'
@@ -22,4 +20,4 @@ export { SelectInput, type SelectInputProps } from './SelectInput'
 export { TextAreaInput, type TextAreaInputProps } from './TextAreaInput'
 export { TextInput, type TextInputProps } from './TextInput'
 export { Toggle, type ToggleProps } from './Toggle'
-export { useForm } from './use-form'
+export { Controller, useController, useForm } from './use-form'

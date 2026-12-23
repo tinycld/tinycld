@@ -2,9 +2,10 @@ import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useCoveredInputProps } from '@tinycld/core/client/ui/overlay/covered'
 import { autoFocusDataSet } from '@tinycld/core/client/ui/overlay/focus'
 import type { ComponentType } from 'react'
-import { type Control, type FieldValues, type Path, useController } from 'react-hook-form'
+import type { Control, FieldValues, Path } from 'react-hook-form'
 import type { TextInputProps as RNTextInputProps } from 'react-native'
 import { TextInput as RNTextInput, Text, View, type ViewProps } from 'react-native'
+import { useController } from './use-form'
 
 function LabelRow({
     label,
@@ -94,7 +95,9 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
                 className={`border rounded-lg px-3 py-2.5 text-base text-foreground bg-background ${hasError ? 'border-danger' : 'border-border'}`}
                 style={{ minHeight: numberOfLines * 24 }}
             />
-            {hint && !hasError ? <Text className="text-xs text-muted">{hint}</Text> : null}
+            {hint && !hasError ? (
+                <Text className="text-xs text-muted-foreground">{hint}</Text>
+            ) : null}
             {hasError && !hideError ? (
                 <Text className="text-xs text-danger">{error.message}</Text>
             ) : null}

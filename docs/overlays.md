@@ -49,9 +49,33 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   from inside a field); the Android back button; the backdrop on native. A
   surface opts into or out of each. One press dismisses one layer, the
   topmost.
-- **Navigation.** An open Dialog, Sheet or Drawer calls `onClose` when the path
-  of the address changes. On native a page stays mounted below the next one, so
-  its dialog would stay on the screen of the new page.
+- **Navigation.** An open Dialog, Sheet, Drawer, Popover or Menu asks its owner
+  to close (`onClose`, `onOpenChange(false)`) when the path of the address
+  changes. On native a page stays mounted below the next one, so its dialog
+  would stay on the screen of the new page.
+  - The owner can refuse, as a form does while it saves. The surface then hides,
+    and does not show again when the user comes back. It asks again when the
+    owner renders, so it closes when the save ends. An error of the save that
+    comes in this time shows as a message, not in the hidden form.
+  - A refusal must change nothing. `if (isPending) return` is correct; a refusal
+    that sets state renders the owner, which gives the next question. After 20
+    questions in 200 ms the surface logs an error (`core.overlay.navigate`) and
+    does not ask again.
+  - `onClose` must be safe to call again before `isOpen` is false: an owner that
+    closes later (after an animation or a request) gets more than one call.
+  - A surface opened from the content of a hidden one stays hidden with it.
+  - A surface that a page opens while another page has the focus (the late
+    answer of a save opens the next drawer) does not show. Its owner is asked to
+    close at once, so it does not open when the user comes back. A surface
+    outside of all pages, as in the root layout, opens always.
+  - A Popover or a Menu does not keep its content while it is hidden. Put a form
+    that saves in a Dialog.
+  - When the path itself closes the surface (its `isOpen` is read from the
+    path), `onClose` does not run.
+  - `closesOnNavigate={false}` is for a surface that its route owns: it goes with
+    its route, and its `onClose` may navigate. It is also for one that must stay
+    until the user answers it, on any page. In a hidden surface it hides too,
+    and `onClose` does not run.
 - **The keyboard.** A Dialog or Sheet pushes the `modal` shortcut scope, so
   the screen's own shortcuts (a list's j/k) are muted while it is up. A
   Popover or Menu does NOT: a picker open over a list still yields to `j`,
@@ -213,9 +237,16 @@ On native it can be swiped toward its own edge to dismiss, via
 `useSwipeToDismiss` (`core/client/ui/swipe-dismiss`), which a panel of a feature can
 use too. The hook is anchor-aware, so a drawer on any edge gets the gesture
 from the anchor it already declares. Its thresholds and spring match `Sheet`'s
-so every edge surface settles identically, and `should-dismiss.ts` holds the
-threshold as a pure function because the gesture's `onEnd` is a UI-thread
-worklet and cannot call one.
+so every edge surface settles identically. The gesture's `onEnd` is a worklet: it
+runs on the UI thread, and there it can call only other worklets.
+`shouldDismissSwipe` (`should-dismiss.ts`) has the `'worklet'` mark for this
+reason, so all the gestures and the unit test use the same threshold.
+
+A Drawer closes when the path changes, as the other surfaces do (see
+"Navigation" above). A drawer that its route owns, for example the detail panel
+of a record in the address, passes `closesOnNavigate={false}`. It goes with its
+route, and its `onClose` navigates: a close on the change of the path would
+navigate a second time.
 
 Migrating `Drawer` onto the overlay engine is still open; until then it keeps
 its own Escape handling and its own hard unmount on close.
@@ -227,6 +258,7 @@ its own Escape handling and its own hard unmount on close.
 - `packages/core/client/ui/overlay/overlay-dismiss.test.ts` pins the dismissal
   predicate: inside the surface, inside a nested surface, on the trigger,
   outside.
-- No unit test renders a surface. Every package's e2e suite is the acceptance
-  test; the migration plan
+- `packages/core/client/ui/dialog/dialog-navigation.test.ts` pins what each
+  surface does when the path changes, on web and on native.
+- Every package's e2e suite is the acceptance test; the migration plan
   (`docs/plans/overlay-engine.md`) lists the specs that pin each surface.

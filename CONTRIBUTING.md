@@ -40,6 +40,7 @@ Four plugins in `biome-plugins/` find errors that web and e2e runs do not show:
   ```tsx
   import { useForm, zodResolver, z, TextInput, FormErrorSummary } from '@tinycld/core/client/ui/form'
   ```
+- Do not import `useForm`, `useController` or `Controller` from `react-hook-form`: Biome refuses it. Those of the kit note that the user left the form, so a late refusal of the server shows as a message.
 - Components: `TextInput`, `TextAreaInput`, `NumberInput`, `SelectInput`, `MultiSelectInput`, `RadioInput`, `ButtonGroup`, `Toggle`, `PasswordRevealButton`, `FormErrorSummary`.
 - Each input accepts a generic `control` and type-safe `name` via `Path<T>` — pass the `control` from `useForm()` and field names are autocompleted
 - Define a Zod schema per form, pass it via `zodResolver(schema)` to `useForm()`, and let TypeScript infer the form type from `defaultValues` — do not manually specify the generic

@@ -43,7 +43,7 @@ export function DataTableHeader<F extends string = string>({
                     const Chevron = sortDirection === 'desc' ? ChevronDown : ChevronUp
 
                     const labelText = (
-                        <Text className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                        <Text className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                             {col.label}
                         </Text>
                     )

@@ -2,7 +2,7 @@ import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useCoveredInputProps } from '@tinycld/core/client/ui/overlay/covered'
 import { Minus, Plus } from 'lucide-react-native'
 import { type ReactNode, type Ref, useState } from 'react'
-import { type Control, type FieldValues, type Path, useController } from 'react-hook-form'
+import type { Control, FieldValues, Path } from 'react-hook-form'
 import {
     Platform,
     Pressable,
@@ -15,6 +15,7 @@ import {
 } from 'react-native'
 import { iosInputCenteringStyle } from './ios-input-style'
 import { numberKeyboardType, parseNumberText } from './number-input-text'
+import { useController } from './use-form'
 
 type NumberInputCommonProps = {
     label?: string
@@ -361,7 +362,7 @@ function NumberInputView({
 
 function HintText({ isVisible, text }: { isVisible: boolean; text: string | undefined }) {
     if (!isVisible) return null
-    return <Text className="text-xs text-muted">{text}</Text>
+    return <Text className="text-xs text-muted-foreground">{text}</Text>
 }
 
 function ErrorText({ isVisible, text }: { isVisible: boolean; text: string | undefined }) {

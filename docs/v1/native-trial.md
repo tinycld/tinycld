@@ -376,3 +376,28 @@ Not run, or not known:
 - Airplane mode: a stopped server took its place.
 - A photo that is ready only after the user went to another page: a unit test proves that it is released. No device run did it.
 - In development, `useLiveQuery` gave a warning one time on the groups screen: 22.9 ms to make the key of the query in one render. The computer had a high load. It was not examined.
+
+## The file pickers
+
+The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with iOS 26.5. The debug binary used the bundle of `ferrobase dev`. A temporary page called `pickFiles` of `usePickFiles()` and showed each result. A script pressed. **Android was not run.**
+
+| Step | iOS |
+|---|---|
+| The default sources | the sheet shows three rows and rests on the tab bar |
+| A press beside the sheet, or a swipe down | `[]` |
+| Photo library: one photo, then two photos and a video | the files come in the order of the selection |
+| Photo library with `image/*` | shows no video |
+| Photo library with `multiple: false` | the press on a photo ends the choice, with one file |
+| Documents: one file, also with `multiple: false` | one file, with its own name |
+| Documents with `application/pdf` | opens with no sheet. A text file is gray and a press does not select it |
+| The control to close the library or the documents, or a swipe down on them | `[]` |
+| Camera, permission refused | the toast "Camera access required" and `[]`. The next time there is no question of the system, only the toast |
+| Camera, permission given | the camera opens. Its control to close gives `[]` |
+| A public page (`/p/...`) | the sheet rests at the bottom of the screen, above the home indicator. A press beside it, a swipe and the choice of a photo work |
+| `uploadFile` of two photos, a video and a PDF | each has an id, and the size of the server is the size of the result |
+
+- The sheet stays open below the system picker, and closes after it. A new request after each of these cases works.
+- The library gives a name such as `IMG_<uuid>.png`, and not the name of the photo.
+- The type of the server can be another one than the type of the picker: for one video the picker gave `video/mp4`, and the server found `video/quicktime`.
+- The simulator of Xcode 27.2 opens the screen of the camera, but its shutter did nothing. So a photo from the camera was not tested.
+- Not run: many documents in one choice, a real phone, a tablet, a release bundle.

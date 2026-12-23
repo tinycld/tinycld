@@ -25,6 +25,8 @@ interface LayerScopeProps {
      * and the content's shortcuts must not act (`useLayerActive`).
      */
     isActive?: boolean
+    /** True while the layer is mounted but does not show: the screen has its keys back. */
+    isHidden?: boolean
     children?: ReactNode
 }
 
@@ -46,8 +48,13 @@ interface LayerScopeProps {
  * component the layer renders only while mounted — a hook in an
  * always-mounted menu would hold the modal scope forever.
  */
-export function LayerScope({ onEscape, isActive = true, children }: LayerScopeProps) {
-    const scopeOwner = useShortcutScope('modal')
+export function LayerScope({
+    onEscape,
+    isActive = true,
+    isHidden = false,
+    children,
+}: LayerScopeProps) {
+    const scopeOwner = useShortcutScope('modal', { isOff: isHidden })
     const id = useMemo(() => `overlay.escape.${++instance}`, [])
     const latest = useRef({ onEscape, isActive })
     latest.current = { onEscape, isActive }

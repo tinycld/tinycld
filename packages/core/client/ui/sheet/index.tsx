@@ -9,7 +9,9 @@ import {
     useOverlayLayer,
     wasConsumedByLayerDismissal,
 } from '@tinycld/core/client/ui/overlay'
+import { AbandonedScope, HIDDEN } from '@tinycld/core/client/ui/overlay/abandoned-scope'
 import { useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
+import { useHoldNativeFocusOut } from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { shouldDismissSwipe } from '@tinycld/core/client/ui/swipe-dismiss/should-dismiss'
 import { X } from 'lucide-react-native'
@@ -75,7 +77,10 @@ const SheetPadsBottomInsetContext = createContext(false)
  */
 interface SheetProps {
     isOpen: boolean
+    /** It can refuse, and then it must change nothing. */
     onClose: () => void
+    /** Close when the path changes (the default). See Dialog's `closesOnNavigate`. */
+    closesOnNavigate?: boolean
     children: ReactNode
     /** Renders a title row with a close button. */
     title?: string
@@ -111,6 +116,7 @@ interface SheetProps {
 function SheetRoot({
     isOpen: isOpenProp,
     onClose,
+    closesOnNavigate = true,
     children,
     title,
     label = title,
@@ -125,7 +131,11 @@ function SheetRoot({
     testID,
 }: SheetProps) {
     // A sheet that covered content opens by itself would draw over the cover.
-    const isOpen = useOpenUnlessCovered(isOpenProp)
+    const isKeptOpen = useOpenUnlessCovered(isOpenProp)
+    // An abandoned sheet slides out as a closed one, and its content stays
+    // mounted until the owner closes it.
+    const { isAbandoned, watcher } = useCloseOnNavigate(isKeptOpen, onClose, closesOnNavigate)
+    const isOpen = isKeptOpen && !isAbandoned
     const overlayBg = useThemeColor('overlay-backdrop')
     const surfaceBg = useThemeColor(surface)
     const handleColor = useThemeColor('border')
@@ -222,6 +232,7 @@ function SheetRoot({
         initialFocusRef,
         onRestoreFocus,
     })
+    useHoldNativeFocusOut(isAbandoned, surfaceNode)
 
     const panGesture = Gesture.Pan()
         // A signed offset starts the pan only on a drag away from the edge:
@@ -285,96 +296,97 @@ function SheetRoot({
         ],
     }))
 
-    if (!mounted) return null
+    if (!mounted && !isAbandoned) return <>{watcher}</>
 
     return (
-        <OverlayPortal host={host}>
-            <CloseOnNavigate isOpen={isOpen} onClose={onClose} />
-            <LayerScope onEscape={close} isActive={isOpen}>
-                <View
-                    ref={keyboard.hostRef}
-                    onLayout={keyboard.onHostLayout}
-                    style={StyleSheet.absoluteFill}
-                    pointerEvents={isOpen ? 'auto' : 'none'}
-                >
-                    <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]}>
-                        <Pressable
-                            style={[StyleSheet.absoluteFill, { backgroundColor: overlayBg }]}
-                            // Both guards, exactly as Dialog's backdrop — on the
-                            // mobile breakpoint a Dialog IS a Sheet, so the
-                            // rules-builder case lives here too. `isTopLayer` for a
-                            // press while a menu is still open, and
-                            // `wasConsumedByLayerDismissal` for the click that
-                            // follows the press which closed it.
-                            onPress={event => {
-                                if (!isTopLayer()) return
-                                const native = event?.nativeEvent as
-                                    | { pointerId?: number }
-                                    | undefined
-                                if (wasConsumedByLayerDismissal(native)) return
-                                close()
-                            }}
-                            accessibilityRole="button"
-                            accessibilityLabel="Close"
-                        />
-                    </Animated.View>
-
-                    <GestureDetector gesture={panGesture}>
-                        <Animated.View
-                            ref={setSurfaceNode}
-                            testID={testID}
-                            // A sheet owns the screen like a Dialog (the app
-                            // behind goes inert), so it is announced as a
-                            // modal dialog, named by its title.
-                            role="dialog"
-                            aria-modal
-                            aria-label={label}
-                            accessibilityViewIsModal
-                            tabIndex={-1}
-                            onLayout={e => {
-                                sheetHeight.value = e.nativeEvent.layout.height
-                            }}
-                            className={SIDE_CLASS[side]}
-                            style={[
-                                heightStyle,
-                                {
-                                    backgroundColor: surfaceBg,
-                                    paddingTop,
-                                    paddingBottom,
-                                },
-                                sheetStyle,
-                            ]}
-                        >
-                            <SheetSideContext.Provider value={side}>
-                                <SheetPadsBottomInsetContext.Provider value={padsBottomInset}>
-                                    <Handle
-                                        isVisible={!hideHandle && side === 'bottom'}
-                                        color={handleColor}
-                                    />
-                                    <SheetHeader
-                                        title={title}
-                                        description={description}
-                                        onClose={close}
-                                    />
-                                    {children}
-                                    <Handle
-                                        isVisible={!hideHandle && side === 'top'}
-                                        color={handleColor}
-                                    />
-                                </SheetPadsBottomInsetContext.Provider>
-                            </SheetSideContext.Provider>
+        <>
+            {/* Beside the portal: when the `sheet` host goes away, the portal
+                mounts its content again in the root host, and the watcher would
+                then take the new path as the one of the open. */}
+            {watcher}
+            <OverlayPortal host={host}>
+                <LayerScope onEscape={close} isActive={isOpen} isHidden={!mounted}>
+                    <View
+                        ref={keyboard.hostRef}
+                        onLayout={keyboard.onHostLayout}
+                        style={[StyleSheet.absoluteFill, !mounted && HIDDEN]}
+                        pointerEvents={isOpen ? 'auto' : 'none'}
+                    >
+                        <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]}>
+                            <Pressable
+                                style={[StyleSheet.absoluteFill, { backgroundColor: overlayBg }]}
+                                // Both guards, exactly as Dialog's backdrop — on the
+                                // mobile breakpoint a Dialog IS a Sheet, so the
+                                // rules-builder case lives here too. `isTopLayer` for a
+                                // press while a menu is still open, and
+                                // `wasConsumedByLayerDismissal` for the click that
+                                // follows the press which closed it.
+                                onPress={event => {
+                                    if (!isTopLayer()) return
+                                    const native = event?.nativeEvent as
+                                        | { pointerId?: number }
+                                        | undefined
+                                    if (wasConsumedByLayerDismissal(native)) return
+                                    close()
+                                }}
+                                accessibilityRole="button"
+                                accessibilityLabel="Close"
+                            />
                         </Animated.View>
-                    </GestureDetector>
-                </View>
-            </LayerScope>
-        </OverlayPortal>
-    )
-}
 
-/** Not a hook of the Sheet: each row of a list can have a menu, and its closed Sheet must not read the address. */
-function CloseOnNavigate({ isOpen, onClose }: Pick<SheetProps, 'isOpen' | 'onClose'>) {
-    useCloseOnNavigate(isOpen, onClose)
-    return null
+                        <GestureDetector gesture={panGesture}>
+                            <Animated.View
+                                ref={setSurfaceNode}
+                                testID={testID}
+                                // A sheet owns the screen like a Dialog (the app
+                                // behind goes inert), so it is announced as a
+                                // modal dialog, named by its title.
+                                role="dialog"
+                                aria-modal
+                                aria-label={label}
+                                accessibilityViewIsModal
+                                tabIndex={-1}
+                                onLayout={e => {
+                                    sheetHeight.value = e.nativeEvent.layout.height
+                                }}
+                                className={SIDE_CLASS[side]}
+                                style={[
+                                    heightStyle,
+                                    {
+                                        backgroundColor: surfaceBg,
+                                        paddingTop,
+                                        paddingBottom,
+                                    },
+                                    sheetStyle,
+                                ]}
+                            >
+                                <SheetSideContext.Provider value={side}>
+                                    <SheetPadsBottomInsetContext.Provider value={padsBottomInset}>
+                                        <Handle
+                                            isVisible={!hideHandle && side === 'bottom'}
+                                            color={handleColor}
+                                        />
+                                        <SheetHeader
+                                            title={title}
+                                            description={description}
+                                            onClose={close}
+                                        />
+                                        <AbandonedScope isAbandoned={isAbandoned}>
+                                            {children}
+                                        </AbandonedScope>
+                                        <Handle
+                                            isVisible={!hideHandle && side === 'top'}
+                                            color={handleColor}
+                                        />
+                                    </SheetPadsBottomInsetContext.Provider>
+                                </SheetSideContext.Provider>
+                            </Animated.View>
+                        </GestureDetector>
+                    </View>
+                </LayerScope>
+            </OverlayPortal>
+        </>
+    )
 }
 
 /** The drag pill, drawn at the edge the user pulls away from. */
@@ -423,7 +435,7 @@ function SheetHeader({
 
 function SheetDescription({ text }: { text?: string }) {
     if (!text) return null
-    return <Text className="text-[13px] text-muted">{text}</Text>
+    return <Text className="text-[13px] text-muted-foreground">{text}</Text>
 }
 
 /**

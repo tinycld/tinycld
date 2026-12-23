@@ -20,6 +20,29 @@ const UNREACHED_STATUSES = new Set([502, 504, 521, 522, 523, 524, 530])
 
 export const isUnreachedStatus = (status: number): boolean => UNREACHED_STATUSES.has(status)
 
+/**
+ * The error of a route that answered with an error status. Its message is that of the server, or `fallback` when the
+ * answer has none: the answer of a proxy is a page. `textOf` gives another text for a code whose message is not for the
+ * user.
+ *
+ *     if (!response.ok) throw await refusalOf(response, 'The export failed.')
+ */
+export async function refusalOf(
+    response: Response,
+    fallback: string,
+    textOf?: (code: string, limit: unknown) => string | undefined
+): Promise<Error> {
+    const { status } = response
+    if (isUnreachedStatus(status)) return new ServerUnreachableError(`status ${status}`)
+    const answer: unknown = await response.json().catch(() => null)
+    const error = isRecord(answer) && isRecord(answer.error) ? answer.error : {}
+    const given = typeof error.code === 'string' ? error.code : 'server_error'
+    // A proxy in front of the server can have a limit of its own
+    const code = status === 413 ? 'too_large' : given
+    const message = typeof error.message === 'string' ? error.message : fallback
+    return new FerrobaseError(code, textOf?.(code, error.limit) ?? message)
+}
+
 const MAX_READ_ONLY_RETRIES = 3
 const DEFAULT_RETRY_AFTER_MS = 2_000
 const MAX_RETRY_AFTER_MS = 10_000

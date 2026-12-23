@@ -9,8 +9,12 @@ import {
     type SignedInClient,
     testClients,
 } from '@tinycld/core/server/internal/schema-client'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, expect, onTestFailed, onTestFinished, test, vi } from 'vitest'
+import {
+    startCoreServer,
+    type TestServer,
+    untilPasses,
+} from '@tinycld/core/server/internal/test-server'
+import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 
 type Persons = Rpc['core.persons']['result']
 
@@ -119,104 +123,35 @@ test('a user who is deleted is not in the list, and the row in users stays', asy
     }
 })
 
-/**
- * Waits until `look` gives a value. `follow` calls it at each event, and gives the function that stops this. It has no
- * limit in time: a slow machine is not a lost event. A value that never comes ends the test at its own limit, and the
- * failure then shows `lastSeen`.
- */
-function waitForValue<T>(
-    look: () => T | undefined,
-    follow: (onEvent: () => void) => () => void,
-    lastSeen: () => string
-) {
-    return new Promise<T>((resolve, reject) => {
-        let isWaiting = true
-        const end = () => {
-            isWaiting = false
-            stop()
-        }
-        const onEvent = () => {
-            if (!isWaiting) return
-            try {
-                const value = look()
-                if (value === undefined) return
-                end()
-                resolve(value)
-            } catch (error) {
-                end()
-                reject(error)
-            }
-        }
-        const stop = follow(onEvent)
-        onTestFailed(() => {
-            if (!isWaiting) return
-            end()
-            throw new Error(lastSeen())
-        })
-        onEvent()
-    })
-}
-
 /** The signals that a client gets from now on. */
-async function signalsOf({ connection }: Client, name: string) {
+async function signalsOf({ connection }: Client) {
     const signals: ChannelMessage[] = []
-    let onSignal = () => {}
     await new Promise<void>((resolve, reject) => {
         const channel = connection.channel('core.personsChanged', null, {
-            onMessage(message) {
-                signals.push(message)
-                onSignal()
-            },
+            onMessage: message => signals.push(message),
             onReady: resolve,
             onClose: reject,
         })
         onTestFinished(() => channel.close())
     })
-    const follow = (onEvent: () => void) => {
-        onSignal = onEvent
-        return () => {
-            onSignal = () => {}
-        }
-    }
-    const waitForMoreThan = (count: number, change: string) =>
-        waitForValue(
-            () => (signals.length > count ? signals.length : undefined),
-            follow,
-            () =>
-                `No signal came to the ${name} after the change "${change}". Signals before it: ${count}, now: ${signals.length}`
-        )
-    return { signals, waitForMoreThan }
-}
-
-/** The mails that the server did not send, the oldest first. A last line with no end is not complete yet. */
-function capturedMails(): { to: string; link?: string }[] {
-    const [file] = globSync('*/captured-mail.jsonl', { cwd: temporary })
-    if (file === undefined) return []
-    const lines = readFileSync(join(temporary, file), 'utf8').split('\n').slice(0, -1)
-    return lines.map(line => JSON.parse(line))
-}
-
-// The test server has no event for a mail
-const poll = (onEvent: () => void) => {
-    const timer = setInterval(onEvent, 50)
-    return () => clearInterval(timer)
+    return signals
 }
 
 /** Changes the email of a user as the user does it: with the link of a mail to the new address. */
 async function changeEmail(user: SignedInClient, email: string) {
     await request(user.fetch, 'POST', '/api/auth/email/change/request', { email })
-    const { link } = await waitForValue(
-        () => capturedMails().find(({ to }) => to === email),
-        poll,
-        () =>
-            `No mail came to ${email}. The mails went to: ${JSON.stringify(capturedMails().map(({ to }) => to))}`
-    )
-    const token = String(link).split('#token=')[1]
+    const token = await untilPasses(() => {
+        const [file = ''] = globSync('*/captured-mail.jsonl', { cwd: temporary })
+        const mails = readFileSync(join(temporary, file), 'utf8').trim().split('\n')
+        const mail = mails.map(line => JSON.parse(line)).find(({ to }) => to === email)
+        expect(mail).toBeDefined()
+        return String(mail.link).split('#token=')[1]
+    })
     await request(server.fetch, 'POST', '/api/auth/email/change/confirm', { token })
 }
 
 test('each change of a user gives a signal with no data to a member and to a guest', async () => {
-    const heard = [await signalsOf(member, 'member'), await signalsOf(guest, 'guest')]
+    const heard = [await signalsOf(member), await signalsOf(guest)]
     let user: SignedInClient | undefined
     const changed = () => user ?? expect.fail('no user')
     const steps: [string, () => Promise<unknown>][] = [
@@ -233,19 +168,21 @@ test('each change of a user gives a signal with no data to a member and to a gue
         ['deleted', () => changeUser(changed(), 'DELETE')],
     ]
     for (const [name, change] of steps) {
-        const before = heard.map(({ signals }) => signals.length)
+        const before = heard.map(signals => signals.length)
         await change()
-        await Promise.all(
-            heard.map(({ waitForMoreThan }, index) => waitForMoreThan(before[index] ?? 0, name))
-        )
+        await untilPasses(() => {
+            for (const [index, signals] of heard.entries()) {
+                expect(signals.length, name).toBeGreaterThan(before[index] ?? 0)
+            }
+        })
     }
-    for (const { data, from } of heard.flatMap(({ signals }) => signals)) {
+    for (const { data, from } of heard.flat()) {
         expect({ data, from }).toEqual({ data: null, from: null })
     }
 })
 
 test('no client sends the signal', async () => {
-    const { signals } = await signalsOf(guest, 'guest')
+    const heard = await signalsOf(guest)
     const refused = await new Promise(resolve => {
         const channel = owner.connection.channel('core.personsChanged', null, {
             onMessage() {},
@@ -256,5 +193,5 @@ test('no client sends the signal', async () => {
         onTestFinished(() => channel.close())
     })
     expect(refused).toMatchObject({ code: 'not_allowed' })
-    expect(signals).toEqual([])
+    expect(heard).toEqual([])
 })

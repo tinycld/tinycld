@@ -363,7 +363,7 @@ function addContentStyles() {
 const COLOR_VARIABLES = {
     '--editor-text-color': 'var(--color-foreground)',
     '--editor-placeholder-color': 'var(--color-field-placeholder)',
-    '--editor-primary-color': 'var(--color-primary)',
+    '--editor-primary-color': 'var(--color-link)',
     '--editor-accent-color': 'var(--color-primary)',
     // On the color of a person, as the initials of an avatar
     '--editor-caret-label-color': 'var(--color-avatar-foreground)',

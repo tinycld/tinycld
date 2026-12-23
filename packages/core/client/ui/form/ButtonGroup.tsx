@@ -1,5 +1,6 @@
-import { type Control, type FieldValues, type Path, useController } from 'react-hook-form'
+import type { Control, FieldValues, Path } from 'react-hook-form'
 import { Pressable, Text, View, type ViewProps } from 'react-native'
+import { useController } from './use-form'
 
 export type SelectOption = {
     label: string
@@ -119,7 +120,9 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
                     )
                 })}
             </View>
-            {hint && !hasError ? <Text className="text-xs text-muted">{hint}</Text> : null}
+            {hint && !hasError ? (
+                <Text className="text-xs text-muted-foreground">{hint}</Text>
+            ) : null}
             {hasError && !hideError ? (
                 <Text className="text-xs text-danger">{error.message}</Text>
             ) : null}

@@ -93,7 +93,7 @@ export function EmojiPickerGrid({
 function GridMessage({ text }: { text: string }) {
     return (
         <View style={{ height: GRID_HEIGHT }} className="items-center justify-center">
-            <Text className="text-[13px] text-muted">{text}</Text>
+            <Text className="text-[13px] text-muted-foreground">{text}</Text>
         </View>
     )
 }
@@ -101,7 +101,7 @@ function GridMessage({ text }: { text: string }) {
 function SectionHeader({ category }: { category: string }) {
     return (
         <View style={{ height: SECTION_HEADER_HEIGHT }} className="justify-end px-1 pb-1">
-            <Text className="text-[11px] font-medium uppercase text-muted">
+            <Text className="text-[11px] font-medium uppercase text-muted-foreground">
                 {CATEGORY_LABELS[category] ?? category}
             </Text>
         </View>
