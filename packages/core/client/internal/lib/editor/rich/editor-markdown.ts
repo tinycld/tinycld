@@ -17,7 +17,7 @@
  * 3. Escape the marked lines, and put the spellings back.
  */
 import type { Editor, JSONContent } from '@tiptap/core'
-import { escapeLines, lengthenFences } from './markdown-lines'
+import { escapeLines, lengthenFences, spellEmptyItems } from './markdown-lines'
 import { createPlaceholders, type Placeholders } from './markdown-placeholders'
 import {
     longestBacktickRun,
@@ -37,6 +37,11 @@ interface Place extends Placeholders {
     isInList: boolean
     /** In the first block of a list item. */
     isAtItemStart: boolean
+    isInBulletList: boolean
+    /** The parser reads the first line of a bullet item as a list with letters only if the item has more than it. */
+    isOnlyBlock: boolean
+    /** Directly after a paragraph with text in the item around it. */
+    isAfterText: boolean
 }
 
 const SPELLINGS: Record<string, Record<string, (value: string) => string>> = {
@@ -93,6 +98,8 @@ function hideMention(node: JSONContent, place: Place): JSONContent {
 interface TextPosition {
     isLineStart: boolean
     isBeforeLink: boolean
+    /** The token of a mention ends with a bracket, so a parenthesis after it makes a link. */
+    isAfterMention: boolean
     /** The library reads two pairs of plus signs as an underline. */
     hasUnderlineSyntax: boolean
 }
@@ -108,6 +115,7 @@ function hideText(node: JSONContent, position: TextPosition, indent: RegExp, pla
     if (position.isLineStart) {
         text = text.replace(indent, space => placeholderFor(space === '\t' ? '&#9;' : '&#32;'))
     }
+    if (position.isAfterMention) text = text.replace(/^\(/, () => placeholderFor('\\('))
     if (position.isBeforeLink) text = text.replace(/!$/, () => placeholderFor('\\!'))
     if (position.hasUnderlineSyntax) {
         text = text.replace(/\+{2,}|^\+|\+$/g, run => placeholderFor('\\+').repeat(run.length))
@@ -143,15 +151,18 @@ function hideInline(parent: JSONContent, place: Place): JSONContent[] {
     const nextLineInList = place.isAtItemStart ? markers.nextLineOfItem : markers.nextLineInList
     const nextLine = place.isInList ? nextLineInList : markers.nextLine
     const hasNextLine = nodes.some(node => node.type === 'hardBreak' || node.text?.includes('\n'))
-    const firstOfParagraph =
-        place.isInList && hasNextLine ? markers.nextLineInList : markers.firstLine
+    const isOneLineItem = place.isOnlyBlock && !hasNextLine
+    const isPlainItem = place.isAtItemStart && (!place.isInBulletList || isOneLineItem)
+    const firstOfOther = place.isInList && hasNextLine ? markers.nextLineInList : markers.firstLine
+    const firstOfParagraph = isPlainItem ? markers.firstLineOfItem : firstOfOther
     const firstLine = isHeading ? markers.heading : firstOfParagraph
 
     return nodes.flatMap((node, index) => {
         const isLineStart = index === 0 || nodes[index - 1].type === 'hardBreak'
         const isBeforeLink = hasMark(nodes[index + 1], 'link') && !hasMark(node, 'link')
+        const isAfterMention = nodes[index - 1]?.type === 'tinycldMention'
         const isPlainText = node.type === 'text' && !hasMark(node, 'code')
-        const position = { isLineStart, isBeforeLink, hasUnderlineSyntax }
+        const position = { isLineStart, isBeforeLink, isAfterMention, hasUnderlineSyntax }
         // The serializer moves the spaces at the edge of a marked text out of its marks.
         const indent = isTrimmed || node.marks?.length ? INDENT : CODE_INDENT
         const hidden = isPlainText ? hideText(node, position, indent, place) : hideNode(node, place)
@@ -179,6 +190,24 @@ function hideCodeBlock(node: JSONContent, place: Place): JSONContent {
     }
 }
 
+const isItem = (node: JSONContent) => node.type === 'listItem' || node.type === 'taskItem'
+
+const isBlank = (paragraph: JSONContent) =>
+    withoutLastBreaks(paragraph.content ?? []).every(node => node.text?.trim() === '')
+
+/** An item with no text on its first line gets the markers that `spellEmptyItems` needs. */
+function markEmptyItem(item: JSONContent, place: Place): JSONContent {
+    const [first, ...blocks] = item.content ?? []
+    if (!first || !isBlank(first) || place.isInTable) return item
+    // Each parser of the library needs its own spelling: the one of a task and the one of a number with more blocks
+    // need the space.
+    const isBare = item.type === 'listItem' && (place.isInBulletList || blocks.length === 0)
+    const { emptyLineBefore, noSpaceBefore } = place.markers
+    const text = (place.isAfterText ? emptyLineBefore : '') + (isBare ? noSpaceBefore : '')
+    if (!text) return item
+    return { ...item, content: [{ ...first, content: [{ type: 'text', text }] }, ...blocks] }
+}
+
 function hideNode(node: JSONContent, place: Place): JSONContent {
     if (hasMark(node, 'code')) return hideCodeText(node, place)
     if (node.type === 'tinycldMention' && place.isInTable) return hideMention(node, place)
@@ -189,29 +218,55 @@ function hideNode(node: JSONContent, place: Place): JSONContent {
     if (node.type === 'paragraph' || node.type === 'heading') {
         return { ...hidden, content: hideInline(node, place) }
     }
-    const isItem = node.type === 'listItem' || node.type === 'taskItem'
+    const isInItem = isItem(node)
     const inside = {
         ...place,
         isInTable: place.isInTable || node.type === 'table',
-        isInList: place.isInList || isItem,
+        isInList: place.isInList || isInItem,
+        isInBulletList: isInItem ? place.isInBulletList : node.type === 'bulletList',
+        isOnlyBlock: node.content.length === 1,
     }
-    const content = node.content.map((child, index) =>
-        hideNode(child, { ...inside, isAtItemStart: isItem && index === 0 })
-    )
+    const blocks = isInItem ? (markEmptyItem(node, place).content ?? []) : node.content
+    const content = blocks.map((child, index) => {
+        const before = node.content?.[index - 1]
+        // The checkbox of an empty task is also a text to a parser that knows no tasks.
+        const hasText =
+            before?.type === 'paragraph' && (node.type === 'taskItem' || !isBlank(before))
+        const isFirstInList = isItem(child) && index === 0
+        return hideNode(child, {
+            ...inside,
+            isAtItemStart: isInItem && index === 0,
+            isAfterText: isInItem ? hasText : isFirstInList && place.isAfterText,
+        })
+    })
     return { ...hidden, content }
 }
 
-/** Use this, not `editor.getMarkdown()`, to store or compare the content. */
+/**
+ * Use this, not `editor.getMarkdown()`, to store or compare the content.
+ *
+ * It throws if the editor has no Markdown extension. It also throws if no placeholder is free, because the document
+ * uses too many private use characters or has too many distinct parts to escape. A caller must then keep the text in
+ * the editor and show a message: Markdown with a part missing must not replace the stored text.
+ */
 export function getEditorMarkdown(editor: Editor): string {
     const source = editor.getJSON()
     const manager = editor.markdown
     if (!manager) throw new Error('the editor has no Markdown extension')
     const placeholders = createPlaceholders(source)
     const { markers, restore } = placeholders
-    const start = { isInTable: false, isInList: false, isAtItemStart: false }
+    const start = {
+        isInTable: false,
+        isInList: false,
+        isAtItemStart: false,
+        isInBulletList: false,
+        isOnlyBlock: false,
+        isAfterText: false,
+    }
     const copy = hideNode(source, { ...placeholders, ...start })
     const written = lengthenFences(manager.serialize(copy), markers.longerFence)
-    const markdown = restore(escapeLines(written, markers))
+    const escaped = escapeLines(written, markers)
+    const markdown = restore(spellEmptyItems(escaped, markers))
     // The library writes nothing for a document of spaces, but the markers hide the spaces from it.
     return markdown.trim() === '' ? '' : markdown
 }

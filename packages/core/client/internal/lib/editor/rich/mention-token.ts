@@ -43,8 +43,11 @@ export function serializeMentionToken(userId: string, name?: string): string {
  */
 const NAME_SYNTAX = /[\p{Cc}"#$%&*+/:;<=>?@[\\\]^_`{|}~]/gu
 
-const percentEncode = (character: string) =>
-    `%${character.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`
+/** Only ASCII, as `unescapeMentionName` reads it. The control characters after it have no meaning in Markdown. */
+function percentEncode(character: string): string {
+    const code = character.charCodeAt(0)
+    return code > 0x7f ? character : `%${code.toString(16).toUpperCase().padStart(2, '0')}`
+}
 
 /**
  * PERCENT-encoded, not backslash-escaped, which is the obvious choice and does
@@ -62,7 +65,7 @@ function escapeMentionName(name: string): string {
 
 function unescapeMentionName(raw: string | undefined): string | null {
     if (!raw) return null
-    return raw.replace(/%([\dA-F]{2})/gi, (_match, code: string) =>
+    return raw.replace(/%([0-7][\dA-F])/gi, (_match, code: string) =>
         String.fromCharCode(Number.parseInt(code, 16))
     )
 }

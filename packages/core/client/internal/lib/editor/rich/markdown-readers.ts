@@ -1,6 +1,7 @@
 /** Corrections of what the parser of `@tiptap/markdown` reads, for the Markdown that `getEditorMarkdown` writes. */
-import { Extension, type JSONContent, type MarkdownToken } from '@tiptap/core'
+import { Extension, type MarkdownToken } from '@tiptap/core'
 import { Image } from '@tiptap/extension-image'
+import { ListItem, TaskList } from '@tiptap/extension-list'
 import { Table } from '@tiptap/extension-table'
 import { readCellCode, readImageText } from './markdown-spelling'
 
@@ -38,50 +39,43 @@ const readCell = <Cell extends CellToken>(cell: Cell): Cell => ({
     tokens: cell.tokens.map(withCellCode),
 })
 
-const isBreak = (node: JSONContent | undefined) => node?.type === 'hardBreak'
-
-/**
- * An image is a block, and the library puts it in the paragraph of its cell, where the schema permits none. The line
- * breaks beside it are only the border between the blocks of the cell.
- */
-function splitAtImages(paragraph: JSONContent): JSONContent[] {
-    const content = paragraph.content ?? []
-    if (!content.some(node => node.type === 'image')) return [paragraph]
-
-    const blocks: JSONContent[] = []
-    let inline: JSONContent[] = []
-    function endParagraph(isBeforeImage: boolean) {
-        if (isBeforeImage && isBreak(inline.at(-1))) inline.pop()
-        if (inline.length > 0) blocks.push({ ...paragraph, content: inline })
-        inline = []
-    }
-    for (const [index, node] of content.entries()) {
-        if (node.type === 'image') {
-            endParagraph(true)
-            blocks.push(node)
-        } else if (!isBreak(node) || content[index - 1]?.type !== 'image') {
-            inline.push(node)
-        }
-    }
-    endParagraph(false)
-    return blocks
-}
-
-const splitCellsAtImages = (node: JSONContent): JSONContent => ({
-    ...node,
-    content:
-        node.type === 'tableCell' || node.type === 'tableHeader'
-            ? node.content?.flatMap(splitAtImages)
-            : node.content?.map(splitCellsAtImages),
-})
-
 export const MarkdownTable = Table.extend({
     parseMarkdown: (token, helpers) => {
         const header: CellToken[] = token.header ?? []
         const rows: CellToken[][] = token.rows ?? []
         const cells = { header: header.map(readCell), rows: rows.map(row => row.map(readCell)) }
-        const table = Table.config.parseMarkdown?.({ ...token, ...cells }, helpers) ?? []
-        return Array.isArray(table) || 'mark' in table ? table : splitCellsAtImages(table)
+        return Table.config.parseMarkdown?.({ ...token, ...cells }, helpers) ?? []
+    },
+})
+
+const isTightText = (token: MarkdownToken) => token.type === 'text' && token.tokens !== undefined
+
+/** The library reads a later line of text in a list item as a text with no paragraph, and an image there as text. */
+export const MarkdownListItem = ListItem.extend({
+    parseMarkdown: (token, helpers) => {
+        const { tokens = [] } = token
+        const paragraphs = tokens.map(part =>
+            isTightText(part) ? { ...part, type: 'paragraph' } : part
+        )
+        const isRead = tokens.findLastIndex(isTightText) <= 0
+        const item = isRead ? token : { ...token, tokens: paragraphs }
+        return ListItem.config.parseMarkdown?.(item, helpers) ?? []
+    },
+})
+
+const { markdownTokenizer: taskTokenizer } = TaskList.config
+const EMPTY_TASK_AT_END = /(?:^|\n)[ \t]*[-+*][ \t]+\[[ xX]\]$/
+
+/** The parser of a list removes the last space of an item. An empty task at that place needs it. */
+export const MarkdownTaskList = TaskList.extend({
+    markdownTokenizer: taskTokenizer && {
+        ...taskTokenizer,
+        tokenize: (source, tokens, lexer) =>
+            taskTokenizer.tokenize(
+                EMPTY_TASK_AT_END.test(source) ? `${source} ` : source,
+                tokens,
+                lexer
+            ),
     },
 })
 

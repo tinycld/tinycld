@@ -19,7 +19,8 @@ const LETTERS = /^ {0,3}(?:[ivxlcdm]+|[a-z]{1,2})(?=[.)]\s)/i
 /** The parser ends a list item at such a line, also when it is no heading, as in `#tag`. */
 const HASH = /^ {0,3}(?=#)/
 
-const FIRST_LINE = [HEADING_OR_BULLET, DASHES, NUMBER, LETTERS]
+const FIRST_LINE_OF_ITEM = [HEADING_OR_BULLET, DASHES, NUMBER]
+const FIRST_LINE = [...FIRST_LINE_OF_ITEM, LETTERS]
 const NEXT_LINE = [HEADING_OR_BULLET, DASHES, EQUALS, TABLE_RULE, NUMBER_ONE]
 const NEXT_LINE_IN_LIST = [HASH, ...FIRST_LINE, EQUALS, TABLE_RULE]
 
@@ -46,7 +47,7 @@ const indentInItem = (line: string) => (BLOCK_SYNTAX_INSIDE.test(line) ? `  ${li
  */
 function spellBreaks(markdown: string, markers: Markers): string {
     const next = markers.nextLine + markers.nextLineInList + markers.nextLineOfItem
-    const lineStart = markers.firstLine + next
+    const lineStart = markers.firstLine + markers.firstLineOfItem + next
     const pattern = new RegExp(`([${lineStart} \\t]) {2}(?=\\n[> ]*[${next}])`, 'g')
     return markdown.replace(pattern, '$1\\')
 }
@@ -60,6 +61,7 @@ export function escapeLines(markdown: string, markers: Markers): string {
     const escapeInList = escapeWith(NEXT_LINE_IN_LIST)
     const spell = new Map([
         [markers.firstLine, escapeWith(FIRST_LINE)],
+        [markers.firstLineOfItem, escapeWith(FIRST_LINE_OF_ITEM)],
         [markers.nextLine, escapeWith(NEXT_LINE)],
         [markers.nextLineInList, escapeInList],
         [markers.nextLineOfItem, line => indentInItem(escapeInList(line))],
@@ -70,6 +72,21 @@ export function escapeLines(markdown: string, markers: Markers): string {
         pattern,
         (_match, marker: string, line: string) => spell.get(marker)?.(line) ?? line
     )
+}
+
+/**
+ * A bullet with no text, directly after a line of text, makes a heading of that line. An empty line between them
+ * prevents it. The parser also reads a bullet with only a space after it as text when more lines follow.
+ */
+export function spellEmptyItems(markdown: string, markers: Markers): string {
+    const { emptyLineBefore, noSpaceBefore } = markers
+    const separated = new RegExp(`^([> ]*)([^\\n${emptyLineBefore}]*)${emptyLineBefore}`, 'gm')
+    return markdown
+        .replace(
+            separated,
+            (_match, prefix: string, item: string) => `${prefix.trimEnd()}\n${prefix}${item}`
+        )
+        .replace(new RegExp(` *${noSpaceBefore}`, 'g'), '')
 }
 
 /** The opening fence of a code block is in the copy. The library writes the closing one after the marker. */

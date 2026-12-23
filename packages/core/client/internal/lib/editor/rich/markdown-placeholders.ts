@@ -12,6 +12,12 @@ const LEAD_COUNT = 100
 export interface Markers {
     /** The start of the first line of a paragraph. */
     firstLine: string
+    /** The same, in a list item whose first line the parser never reads as a list with letters. */
+    firstLineOfItem: string
+    /** In an item with no text whose line needs an empty line before it. */
+    emptyLineBefore: string
+    /** In an item with no text that must have no space after its bullet or number. */
+    noSpaceBefore: string
     /** The start of a later line of a paragraph. */
     nextLine: string
     /** A line of a paragraph of many lines in a list item. A parser reads such a line in another way. */
@@ -39,10 +45,20 @@ export function createPlaceholders(source: JSONContent): Placeholders {
         const character = String.fromCharCode(code)
         if (!used.has(character)) free.push(character)
     }
-    const [firstLine, nextLine, nextLineInList, nextLineOfItem, heading, longerFence, ...others] =
-        free
-    const leads = others.slice(0, LEAD_COUNT)
-    const digits = others.slice(LEAD_COUNT)
+    const next = () => free.shift() ?? ''
+    const markers: Markers = {
+        firstLine: next(),
+        firstLineOfItem: next(),
+        emptyLineBefore: next(),
+        noSpaceBefore: next(),
+        nextLine: next(),
+        nextLineInList: next(),
+        nextLineOfItem: next(),
+        heading: next(),
+        longerFence: next(),
+    }
+    const leads = free.slice(0, LEAD_COUNT)
+    const digits = free.slice(LEAD_COUNT)
     if (digits.length < 2) throw new Error('the document uses all private use characters')
 
     const placeholders = new Map<string, string>()
@@ -73,7 +89,7 @@ export function createPlaceholders(source: JSONContent): Placeholders {
     const pattern = new RegExp(`[${leads.join('')}][${digits.join('')}]*`, 'g')
 
     return {
-        markers: { firstLine, nextLine, nextLineInList, nextLineOfItem, heading, longerFence },
+        markers,
         placeholderFor,
         restore: markdown => markdown.replace(pattern, found => spellings.get(found) ?? found),
     }
