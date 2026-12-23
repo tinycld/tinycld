@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { guardProblems } from './package-guards.mjs'
+
+const dir = mkdtempSync(join(tmpdir(), 'tinycld-package-guards-'))
+after(() => rmSync(dir, { recursive: true, force: true }))
+
+const PKGACCESS = new URL('../packages/core/server/pkgaccess/index.ts', import.meta.url)
+let modules = 0
+
+/** The problems of a package `widgets` with two collections, for the text of its server module. */
+function problemsOf(text, collections = ['parts', 'tools']) {
+    modules += 1
+    const entry = join(dir, `widgets-${modules}.mjs`)
+    writeFileSync(
+        entry,
+        `import { hooks, reject, routes, rpc } from 'ferrobase:server/widgets'
+import { guardPackageWrites, requirePackageWrite } from '${PKGACCESS}'
+${text}`
+    )
+    return guardProblems({ name: 'widgets', collections, entry })
+}
+
+const missing = address =>
+    `${address}: a user with read-only access can write in it. Give it to guardPackageWrites, or to unguardedCollections with a reason`
+
+test('each collection in a call is guarded', async () => {
+    const both = `guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/parts', 'widgets/tools'])`
+    assert.deepEqual(await problemsOf(both), [])
+    const two = `guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/parts'])
+guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/tools'])`
+    assert.deepEqual(await problemsOf(two), [])
+})
+
+test('the form of the call has no effect: the code runs', async () => {
+    const computed = `const guard = guardPackageWrites
+const names = ['parts', 'tools'].map(name => 'widgets/' + name)
+guard({ hooks, reject }, 'widgets', names)`
+    assert.deepEqual(await problemsOf(computed), [])
+})
+
+test('a forgotten collection is a problem', async () => {
+    const one = `guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/parts'])`
+    assert.deepEqual(await problemsOf(one), [missing('widgets/tools')])
+})
+
+test('a call in a comment, in a text or in a function that does not run guards nothing', async () => {
+    const all = [missing('widgets/parts'), missing('widgets/tools')]
+    const call = `guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/parts', 'widgets/tools'])`
+    assert.deepEqual(await problemsOf(`// ${call}`), all)
+    assert.deepEqual(await problemsOf(`export const text = "${call}"`), all)
+    assert.deepEqual(await problemsOf(`rpc.define('widgets.x', () => { ${call} })`), all)
+})
+
+test('another guard is not the guard of the access', async () => {
+    const own = operation => `hooks.guard('widgets/parts', '${operation}', async context => {
+    if (context.values.title) await requirePackageWrite({ db: context.db, reject }, context.user, 'widgets')
+})
+hooks.guard('widgets/parts', '${operation}', () => { throw reject('closed', 'No') })`
+    const text = ['create', 'update', 'delete'].map(own).join('\n')
+    assert.deepEqual(await problemsOf(text, ['parts']), [missing('widgets/parts')])
+})
+
+test('a guard of only some operations is a problem', async () => {
+    const text = `for (const operation of ['create', 'update']) {
+    hooks.guard('widgets/parts', operation, ({ user, db }) => requirePackageWrite({ db, reject }, user, 'widgets'))
+}`
+    assert.deepEqual(await problemsOf(text, ['parts']), [missing('widgets/parts')])
+})
+
+test('a guard beside other guards of the same collection counts', async () => {
+    const text = `hooks.guard('widgets/parts', 'create', ({ values }) => { values.title.trim() })
+guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/parts'])
+hooks.before('widgets/parts', 'create', () => {})
+routes.get('/parts', () => new Response())`
+    assert.deepEqual(await problemsOf(text, ['parts']), [])
+})
+
+test('a collection with a reason needs no guard', async () => {
+    const guard = `guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/parts'])`
+    const reason = `export const unguardedCollections = { 'widgets/tools': 'The rules refuse each user.' }`
+    assert.deepEqual(await problemsOf(`${guard}\n${reason}`), [])
+})
+
+test('an exception must be of a collection with no guard, and have a reason', async () => {
+    const text = `guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/parts'])
+export const unguardedCollections = { 'widgets/parts': 'Old', 'widgets/tools': ' ', 'widgets/gone': 'Old' }`
+    assert.deepEqual(await problemsOf(text), [
+        'widgets/parts: it has a guard, so remove it from unguardedCollections',
+        'widgets/tools: unguardedCollections has no reason for it',
+        'widgets/gone: unguardedCollections names it, and the schema does not have it',
+    ])
+})
+
+test('a package with a schema and no server code has no guard', async () => {
+    const problems = await guardProblems({ name: 'widgets', collections: ['parts'] })
+    assert.deepEqual(problems, [missing('widgets/parts')])
+})
+
+test('server code that does not load is an error, and not a pass', async () => {
+    await assert.rejects(problemsOf(`throw new Error('broken')`), /broken/)
+    await assert.rejects(problemsOf(`import 'ferrobase:other'`), /protocol 'ferrobase:'/)
+})

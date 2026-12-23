@@ -909,7 +909,7 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
 
 An owner or an admin sets the level of a user in a package: `full`, `readonly` or `none`. An owner and an admin always have `full`. A member has `full`, and a row of `core/org_pkg_access` can lower it. A guest has `none`, and a row can raise it. Test: `packages/core/server/org-pkgaccess.test.ts`.
 
-**Which package needs it:** each one with collections that a user writes. The old server found the collections by the prefix of their names. Now the package names them, so a collection that you forget has no check. The import of core works after G25:
+**Which package needs it:** each one with collections that a user writes. The old server found the collections by the prefix of their names. Now the package names them. The import of core works after G25:
 
 ```ts
 import { hooks, reject } from 'ferrobase:server'
@@ -918,7 +918,13 @@ import { guardPackageWrites } from '@tinycld/core/server/pkgaccess'
 guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/order_lines'])
 ```
 
-- It refuses a create, an update and a delete with `package_read_only` or `package_no_access`. The rules of the schema decide the reads.
+- **Each collection of the schema is in a call, or is an exception with a reason.** `pnpm run check` runs the guards of the built server code and fails for a collection that a user with read-only access can write in (`scripts/package-guards.mjs`). Export the exceptions from the server entry, beside the call. Only a collection in which no user writes is an exception:
+
+  ```ts
+  export const unguardedCollections = { 'widgets/sync_logs': 'The rules refuse each user. Only a job writes it.' }
+  ```
+
+- `guardPackageWrites` refuses a create, an update and a delete with `package_read_only` or `package_no_access`. The rules of the schema decide the reads.
 - It is a `guard`. So it runs for a write of a client, through `ctx.db` and through `db.as(user)`. It does not run for a write with full authority, nor for a row that goes with its parent.
 - The address of each collection starts with the name of the package. If not, the server does not start.
 - Protocol servers, routes, functions and jobs that write for a user with full authority call `requirePackageWrite` first. It throws the same refusal as the guard:

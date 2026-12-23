@@ -175,7 +175,7 @@ export function findReferences({ files, packages }) {
     return found
 }
 
-function collectionsOf(name) {
+export function collectionsOf(name) {
     if (!existsSync(join(APP_DIR, 'packages', name, 'schema.ts'))) return []
     const schema = execFileSync(FERROBASE, ['schema', 'print', '--app', '.', '--package', name], {
         cwd: APP_DIR,
