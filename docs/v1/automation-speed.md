@@ -1,0 +1,70 @@
+# Speed of automation
+
+Task 16 of lane 1d compares the TypeScript code with these times.
+
+## Result of the Go code
+
+The Go code is on `main` of `tinycld/tinycld`, at commit `f70f5a8d1251ab4c54b8cfb64666ad1244cb9003` (2026-12-15). The run was on 2026-12-23.
+
+| Case | Median of 5 | Lowest | Highest |
+|---|---|---|---|
+| `BenchmarkWriteNoRuleNoHook` (control) | 0.099 ms | 0.094 ms | 0.167 ms |
+| `BenchmarkWriteNoRule` | 0.152 ms | 0.134 ms | 0.185 ms |
+| `BenchmarkDispatch10` | 5.40 ms | 4.98 ms | 6.71 ms |
+| `BenchmarkWebhookDelivery` | 2.45 ms | 2.10 ms | 2.97 ms |
+
+By the two medians, the hook adds 0.052 ms to a write. This difference is smaller than the spread of each of the two cases, so it is not exact.
+
+**The times are not exact.** Other builds used the machine during the run. The load was 152 at the start and 223 at the end (1 minute), for 14 cores. The highest of the 5 counts is 21 % to 68 % above the median. On a quiet machine the times are possibly lower. If a result is near a target, measure the Go code and the TypeScript code again, one directly after the other, on the same machine.
+
+## Machine
+
+- Apple M4 Pro, 14 cores, 48 GB, macOS 27.2.1.
+- Go 1.27.5, `darwin/arm64`.
+
+## Command
+
+In `core/server` of a clone of `main`:
+
+```sh
+GOWORK=off go test -run '^$' -bench 'WriteNoRule|Dispatch10|WebhookDelivery' -benchtime 5s -count 5 ./automation ./webhookin
+```
+
+`-run '^$'` stops the unit tests of the two packages. The benchmark files are `automation/bench_test.go` and `webhookin/bench_test.go`. They are not in a repository.
+
+## The cases
+
+Each case uses a test app of PocketBase with a database on disk and the migrations of core. Each count has a new app. The app has only the hooks that the case names: it has no audit log and no other package.
+
+The first three cases use a collection `tickets` with the fields `title`, `status`, `user` (a relation to `users`), `created` and `updated`. One trigger, `tickets:ticket-created`, starts at the create of a ticket. A write is one `app.Save` of a new ticket, in the process, with no HTTP request and no rule check. The ticket has the title `urgent: disk full`, the status `open` and one user as `user`.
+
+**`BenchmarkWriteNoRuleNoHook`.** One write. No engine runs. This case is the control.
+
+**`BenchmarkWriteNoRule`.** One write. The engine runs, and there is no rule. The time does not wait for the engine: its worker reads the rules of each event while the next write runs. The case checks that the hook ran one time for each write, and that there is no run.
+
+**`BenchmarkDispatch10`.** The time is from the start of one write to the end of the tenth run that it starts. The next write starts after that.
+
+- 10 rules of one owner, who is the user of the ticket: `scope` is `personal`, `order` is 0 to 9, `stop_processing` is false.
+- Each rule has one group of 3 conditions, all of them necessary: `title` contains `urgent`, `status` equals `open`, and `title` contains a third text.
+- The third text is `disk` in one rule (order 4) and is in no title in the other 9. So each rule reads all 3 conditions, and one rule matches.
+- Each rule has one action, `core:notify`, with the title `Got {{title}}`. The user has no device for push messages, so no push goes out.
+- Each run writes one row of `rule_runs`. After 200 rows of a rule, each run also removes the oldest row. 200 events run before the timer starts, so each measured event removes rows.
+- The case checks that each event has 10 runs with no error, one match whose action has the state `ok`, and one new notification.
+
+**`BenchmarkWebhookDelivery`.** One `POST /api/webhooks/acme` over a loopback socket, one at a time, to the HTTP handler of PocketBase with its default middleware.
+
+- The body is JSON of 10,240 bytes. It has one signature, HMAC-SHA256, in `X-TinyCld-Signature-256`.
+- Each request has a new id of delivery. So each request writes one row of `webhook_deliveries` and reads for old rows. No row is old.
+- The handler of the source does nothing.
+- The limit of 300 deliveries in a minute is off: the limiter runs with a window of 1 ns.
+- The case checks the status 200 with `ok`, and one call of the handler and one row for each request.
+
+## Targets for the TypeScript code
+
+| Case | Target | Why |
+|---|---|---|
+| A write with no rule | The hook adds at most 1 ms to the write | The write is in the path of each user |
+| 10 rules (`Dispatch10`) | At most 25 ms | 2 times the Go time (10.8 ms) or 25 ms, the larger one |
+| One delivery | At most 25 ms | 2 times the Go time (4.9 ms) or 25 ms, the larger one |
+
+The reason for the factor: a job starts in a new runtime (about 5 ms), and no user waits for it.

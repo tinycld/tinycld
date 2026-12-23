@@ -7,6 +7,9 @@ import {
     CORE_PKG_SLUG,
 } from '@tinycld/core/shared/internal/lib/automation/core-defs'
 
+// Before the first read of the entries: each hook that they bind calls the engine
+import '@tinycld/core/server/internal/automation/engine'
+
 // An area of core imports it from here, so that the entries of core are there before the call
 export { provideTriggerParts } from '@tinycld/core/server/internal/automation/entries'
 

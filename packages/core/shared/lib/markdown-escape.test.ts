@@ -1,4 +1,5 @@
 import { escapeMarkdown } from '@tinycld/core/shared/lib/markdown-escape'
+import MarkdownIt from 'markdown-it'
 import { describe, expect, it } from 'vitest'
 
 /**
@@ -58,5 +59,34 @@ describe('escapeMarkdown', () => {
 
     it('is a no-op on the empty string', () => {
         expect(escapeMarkdown('')).toBe('')
+    })
+
+    it('keeps line breaks', () => {
+        expect(escapeMarkdown('line one\nline two')).toBe('line one\nline two')
+    })
+
+    it('escapes a colon so an address does not become a link', () => {
+        expect(escapeMarkdown('![x](https://tracker.example/p.png)')).toBe(
+            '\\!\\[x\\]\\(https\\://tracker\\.example/p\\.png\\)'
+        )
+        expect(escapeMarkdown('<img src=x>')).toBe('\\<img src=x\\>')
+    })
+
+    // The renderer makes links from bare addresses and reads HTML: both are on here
+    it.each([
+        '![x](https://tracker.example/p.png)',
+        '[click](javascript:alert(1))',
+        'see https://tracker.example/p.png now',
+        'see www.tracker.example now',
+        'write to a@tracker.example',
+        '<https://tracker.example>',
+        'mailto:a@tracker.example',
+    ])('gives %j back as plain text', text => {
+        const renderer = new MarkdownIt({ html: true, linkify: true })
+        const [open, inline, close, ...rest] = renderer.parse(escapeMarkdown(text), {})
+        expect([open?.type, close?.type, rest]).toEqual(['paragraph_open', 'paragraph_close', []])
+        const parts = inline?.children ?? []
+        expect(parts.map(part => part.type).filter(type => type !== 'text')).toEqual([])
+        expect(parts.map(part => part.content).join('')).toBe(text)
     })
 })
