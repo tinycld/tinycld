@@ -35,6 +35,7 @@ const draft = (surfaceId: string, more: Partial<DeviceDraft> = {}): DeviceDraft 
     text: 'typed',
     began: { value: 'saved', written: 'saved' },
     at: Date.now(),
+    isOlder: false,
     ...more,
 })
 
@@ -160,7 +161,10 @@ test('the start removes what is older than 30 days, and what has another form', 
     expect(onFailure).not.toHaveBeenCalled()
 })
 
-test('a text that is too long is not stored, and no older text stands for it', () => {
+const textsOf = (tab: ReturnType<typeof openTab>) =>
+    tab.list(ada).map(({ surfaceId, text, isOlder }) => [surfaceId, text, isOlder])
+
+test('a text that is too long leaves the copy of before, which is older now', () => {
     const tab = openTab()
     tab.setUser(ada.url, ada.userId)
     tab.write(ada, draft('a'))
@@ -168,19 +172,66 @@ test('a text that is too long is not stored, and no older text stands for it', (
     const html = 'x'.repeat(MAX_DRAFT_LENGTH + 1)
     expect(tab.write(ada, draft('a', { html }))).toBe(false)
     expect(tab.write(ada, draft('a', { html }))).toBe(false)
-    expect(tab.list(ada).map(({ surfaceId }) => surfaceId)).toEqual(['b'])
+    expect(textsOf(openTab())).toEqual([
+        ['a', 'typed', true],
+        ['b', 'typed', false],
+    ])
     expect(onFailure.mock.calls).toEqual([['too long']])
+    expect(tab.write(ada, draft('a', { text: 'shorter' }))).toBe(true)
+    expect(textsOf(tab)).toContainEqual(['a', 'shorter', false])
 })
 
-test('a write that fails leaves no older text of the same edit', () => {
+test('a full storage takes the mark of the older copy, because the mark needs no space', () => {
+    const tab = openTab()
+    tab.setUser(ada.url, ada.userId)
+    // The kind of a reply changes with its text
+    tab.write(ada, draft('a', { kind: 'reply', text: 'older "é"\n' }))
+    // As a browser: it still takes a value that is not longer than the one of before
+    vi.mocked(device.store.setItem).mockImplementation((key, value) => {
+        if (value.length > (device.values.get(key) ?? '').length) {
+            throw new DOMException('full', 'QuotaExceededError')
+        }
+        device.values.set(key, value)
+    })
+    expect(tab.write(ada, draft('a', { text: null, html: 'more'.repeat(50) }))).toBe(false)
+    expect(textsOf(tab)).toEqual([['a', 'older "é"\n', true]])
+})
+
+test('a storage that takes nothing at all keeps the copy, with no mark', () => {
     const tab = openTab()
     tab.setUser(ada.url, ada.userId)
     tab.write(ada, draft('a', { text: 'older' }))
-    vi.mocked(device.store.setItem).mockImplementationOnce(() => {
+    vi.mocked(device.store.setItem).mockImplementation(() => {
         throw new DOMException('full', 'QuotaExceededError')
     })
     expect(tab.write(ada, draft('a'))).toBe(false)
-    expect(tab.list(ada)).toEqual([])
+    expect(textsOf(tab)).toEqual([['a', 'older', false]])
+    expect(onFailure.mock.calls).toEqual([['QuotaExceededError']])
+})
+
+test('a message that the device does not take changes nothing of its box', () => {
+    const tab = openTab()
+    tab.setUser(ada.url, ada.userId)
+    tab.write(ada, draft('a', { kind: 'reply' }))
+    vi.mocked(device.store.setItem).mockImplementationOnce(() => {
+        throw new DOMException('full', 'QuotaExceededError')
+    })
+    expect(tab.write(ada, draft('a', { kind: 'sent', id: 'm1' }))).toBe(false)
+    expect(textsOf(tab)).toEqual([['a', 'typed', false]])
+})
+
+test('a write that fails takes the place of no other draft', () => {
+    const tab = openTab()
+    tab.setUser(ada.url, ada.userId)
+    const html = 'x'.repeat(MAX_DRAFT_LENGTH)
+    const count = Math.floor(MAX_TOTAL_LENGTH / MAX_DRAFT_LENGTH)
+    for (let at = 1; at <= count; at++) tab.write(ada, draft(`surface ${at}`, { html }))
+    const before = tab.list(ada).length
+    vi.mocked(device.store.setItem).mockImplementationOnce(() => {
+        throw new DOMException('full', 'QuotaExceededError')
+    })
+    expect(tab.write(ada, draft('one more', { html }))).toBe(false)
+    expect(tab.list(ada)).toHaveLength(before)
 })
 
 test('a tab that is late writes nothing while another user takes the place', () => {

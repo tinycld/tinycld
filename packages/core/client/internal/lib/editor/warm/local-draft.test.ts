@@ -2,12 +2,12 @@
 // The page of the test has another origin than the test server:
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { tellRestart } from '@tinycld/core/client/internal/lib/app-restart'
 import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
 import { log } from '@tinycld/core/client/lib/logger'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession } from '@tinycld/core/client/lib/session'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import type { Editor } from '@tiptap/core'
 import {
     afterAll,
     afterEach,
@@ -34,6 +34,7 @@ import {
     typeAtEnd,
     UNWRITABLE,
 } from '../editor-test-surface'
+import { MAX_DRAFT_LENGTH } from './draft-storage'
 
 // The copy of an open edit on the device: when it is written, when it goes away, and what the next start shows.
 
@@ -530,10 +531,206 @@ test('a device that takes no text gives one line in the log, without the text', 
     expect(storedTexts()).toEqual(['one more!'])
 })
 
-test('a restart of the app for an update has the last key', async () => {
-    await editNote()
-    act(tellRestart)
-    expect(storedTexts()).toEqual(['one more'])
+describe('a last text that the device does not take', () => {
+    const OLDER = 'You have an older version of text that is not saved.'
+    const LONG = 'x'.repeat(MAX_DRAFT_LENGTH)
+
+    /** The device has `text`, and then the user adds more than it takes. */
+    async function growTooLong(editor: Editor, text: string) {
+        hidePage()
+        expect(storedTexts()).toEqual([text])
+        typeAtEnd(editor, LONG)
+        hidePage()
+        expect(storedTexts()).toEqual([text])
+    }
+
+    test('leaves the older one of a record, and the row says so', async () => {
+        const { editor } = await editNote()
+        await growTooLong(editor, 'one more')
+        await reload()
+
+        render(note())
+        expect(row()?.textContent).toContain(OLDER)
+        await press('editor-draft-continue')
+        const again = await editorOf('note:a', 'one more')
+        expect(row()).toBeNull()
+        typeAtEnd(again, '!')
+        await reload()
+        render(note())
+        expect(row()?.textContent).toContain('You have text that is not saved.')
+        await press('editor-draft-discard')
+        expect(stored()).toHaveLength(0)
+    })
+
+    test('and a shorter text after it is the last one again', async () => {
+        const { editor } = await editNote()
+        await growTooLong(editor, 'one more')
+        replaceText(editor, 'short')
+        await reload()
+        render(note())
+        expect(row()?.textContent).toContain('You have text that is not saved.')
+        await press('editor-draft-continue')
+        await editorOf('note:a', 'short')
+    })
+
+    test('leaves no copy when the server takes it', async () => {
+        const { editor } = await editNote({ onCommit: async () => {} })
+        await growTooLong(editor, 'one more')
+        await act(async () => probe.handle?.submit())
+        await waitFor(() => expect(stored()).toHaveLength(0))
+    })
+
+    test('leaves the older one when `onCommit` throws the last one back', async () => {
+        const { editor } = await editNote({
+            onCommit: () => {
+                throw new Error('no')
+            },
+        })
+        await growTooLong(editor, 'one more')
+        await act(async () => probe.handle?.submit())
+        await act(async () => {})
+        expect(editor.getText()).toBe(`one more${LONG}`)
+        expect(storedTexts()).toEqual(['one more'])
+    })
+
+    test('changes the row here when another tab says so', async () => {
+        await editNote()
+        await reload()
+        render(note())
+        expect(row()?.textContent).toContain('You have text that is not saved.')
+        const [{ key }] = stored()
+        const entry = JSON.parse(localStorage.getItem(key) ?? '')
+        const newValue = JSON.stringify({ ...entry, older: 1 })
+        localStorage.setItem(key, newValue)
+        act(() => void window.dispatchEvent(new StorageEvent('storage', { key, newValue })))
+        expect(row()?.textContent).toContain(OLDER)
+    })
+
+    test('has the row also in a surface that is open from the start', async () => {
+        const { editor } = await editNote()
+        await growTooLong(editor, 'one more')
+        await reload()
+        const cancel = vi.fn()
+        render(note({ startOpen: true, onCancel: cancel }))
+        await editorOf('note:a', 'one more')
+        await waitFor(() => expect(row()?.textContent).toContain(OLDER))
+        await press('editor-draft-discard')
+        expect(cancel).toHaveBeenCalledOnce()
+        expect(row()).toBeNull()
+        expect(stored()).toHaveLength(0)
+    })
+
+    /** A reply box after a reload, whose device has only the older text. */
+    async function lostReply() {
+        render(reply())
+        const editor = await editorOf('reply:a', '')
+        typeAtEnd(editor, 'half')
+        await growTooLong(editor, 'half')
+        // The page stops with no end of the edit: an end would give the text to `onRelease`
+        const device = Object.entries({ ...localStorage })
+        cleanup()
+        await act(async () => {})
+        localStorage.clear()
+        for (const [key, value] of device) localStorage.setItem(key, value)
+        await reload()
+    }
+
+    test('has the row in an open reply box, until the user goes on', async () => {
+        await lostReply()
+        render(reply())
+        const editor = await editorOf('reply:a', 'half')
+        expect(row()?.textContent).toContain(OLDER)
+        await press('editor-draft-continue')
+        expect(row()).toBeNull()
+        expect(editor.getText()).toBe('half')
+    })
+
+    test('has no row in a reply box after the next copy', async () => {
+        await lostReply()
+        render(reply())
+        const editor = await editorOf('reply:a', 'half')
+        typeAtEnd(editor, '!')
+        hidePage()
+        expect(row()).toBeNull()
+        await reload()
+        render(reply())
+        await editorOf('reply:a', 'half!')
+        expect(row()).toBeNull()
+    })
+
+    test('has the row in a closed reply box, and Discard drops the text', async () => {
+        await lostReply()
+        const closed = { startOpen: false, stayOpenOnCommit: false }
+        render(reply(closed))
+        expect(row()?.textContent).toContain(OLDER)
+        await press('editor-draft-discard')
+        expect(row()).toBeNull()
+        expect(stored()).toHaveLength(0)
+    })
+
+    test('drops the text of an open reply box with Discard', async () => {
+        await lostReply()
+        const cancel = vi.fn()
+        render(reply({ onCancel: cancel }))
+        await editorOf('reply:a', 'half')
+        await press('editor-draft-discard')
+        expect(cancel).toHaveBeenCalledOnce()
+        expect(row()).toBeNull()
+        expect(stored()).toHaveLength(0)
+    })
+
+    test('stays as the older one while the message is on its way, and goes away after it', async () => {
+        const answer = Promise.withResolvers<void>()
+        render(reply({ onCommit: () => answer.promise }))
+        const editor = await editorOf('reply:a', '')
+        typeAtEnd(editor, 'half')
+        await growTooLong(editor, 'half')
+        await act(async () => probe.handle?.submit())
+        await editorOf('reply:a', '')
+        expect(storedTexts()).toEqual(['half'])
+        await act(async () => answer.resolve())
+        await waitFor(() => expect(stored()).toHaveLength(0))
+        expect(row()).toBeNull()
+    })
+
+    test('of a message that comes back at once is the draft of the box again', async () => {
+        const device = localStorage
+        onTestFinished(() => void vi.unstubAllGlobals())
+        // There is no room for the message beside its draft
+        vi.stubGlobal('localStorage', {
+            get length() {
+                return device.length
+            },
+            key: (at: number) => device.key(at),
+            getItem: (key: string) => device.getItem(key),
+            removeItem: (key: string) => device.removeItem(key),
+            setItem: (key: string, value: string) => {
+                if (key.includes(' sent ')) throw new DOMException('full', 'QuotaExceededError')
+                device.setItem(key, value)
+            },
+        })
+        const send = () => {
+            throw new Error('no')
+        }
+        render(reply({ onCommit: send }))
+        const editor = await editorOf('reply:a', '')
+        typeAtEnd(editor, 'half')
+        await act(async () => probe.handle?.submit())
+        await act(async () => {})
+        expect(editor.getText()).toBe('half')
+        expect(storedTexts()).toEqual(['half'])
+    })
+
+    test('is there with Markdown when the last one cannot be Markdown', async () => {
+        render(reply())
+        const editor = await editorOf('reply:a', '')
+        typeAtEnd(editor, 'half')
+        hidePage()
+        act(() => void editor.commands.insertContentAt(5, UNWRITABLE))
+        typeAtEnd(editor, LONG)
+        hidePage()
+        expect(storedTexts()).toEqual(['half'])
+    })
 })
 
 test('Discard and "Use the saved text" give the focus to the edit button of the surface', async () => {

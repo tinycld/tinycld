@@ -16,6 +16,8 @@ export interface DraftRowProps {
 
 const TEXTS = {
     unsaved: 'You have text that is not saved.',
+    /** The device did not take what the user typed after it. */
+    older: 'You have an older version of text that is not saved.',
     /** The saved text is another one than when the user began to write. */
     changed:
         'This text changed after you wrote yours. If you save yours, it replaces the new text.',

@@ -1,6 +1,7 @@
 import { DraftRow } from '@tinycld/core/client/internal/components/editor/DraftRow'
 import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
 import type { Began } from '@tinycld/core/client/internal/lib/editor/warm/draft-storage'
+import { clearDraft } from '@tinycld/core/client/internal/lib/editor/warm/draft-store'
 import {
     createEditorSession,
     type EditorSession,
@@ -8,7 +9,10 @@ import {
 import {
     discardUnsaved,
     hasChangedSince,
+    type KeptText,
+    setShowsOlder,
     useHasHiddenMessage,
+    useShowsOlder,
     useUnsavedTexts,
 } from '@tinycld/core/client/internal/lib/editor/warm/kept-texts'
 import { useWarmEditor } from '@tinycld/core/client/internal/lib/editor/warm/use-warm-editor'
@@ -194,6 +198,7 @@ function useDraftNotice(options: DraftNoticeOf): ReactNode {
     const hasDraft = isReply && value.trim() !== ''
     const text = useUnsavedTexts(surfaceId, value, hasDraft).at(-1)
     const hasHiddenMessage = useHasHiddenMessage(surfaceId, hasDraft)
+    const showsOlder = useShowsOlder(surfaceId)
     if (!canEdit || editorOptions.collab) return null
 
     const discard = {
@@ -203,6 +208,25 @@ function useDraftNotice(options: DraftNoticeOf): ReactNode {
             discardUnsaved(surfaceId)
             focusEditButton()
         },
+    }
+    if (showsOlder && (isOpen || (hasDraft && !text))) {
+        const goOn = {
+            label: 'Continue',
+            testID: 'editor-draft-continue',
+            onPress: () => {
+                setShowsOlder(surfaceId, false)
+                session.open()
+            },
+        }
+        const drop = {
+            ...discard,
+            onPress: () => {
+                if (isOpen) session.cancel()
+                clearDraft(surfaceId)
+                focusEditButton()
+            },
+        }
+        return <DraftRow name={name} state="older" actions={[goOn, drop]} />
     }
     if (hasHiddenMessage && !text) {
         return <DraftRow name={name} state="hiddenMessage" actions={[discard]} />
@@ -225,9 +249,15 @@ function useDraftNotice(options: DraftNoticeOf): ReactNode {
         testID: 'editor-draft-continue',
         onPress: () => session.open(),
     }
-    const unsaved = !isReply && hasChangedSince(value, text.began) ? 'changed' : 'unsaved'
-    const state = text.isSent ? 'message' : unsaved
+    const state = stateOf(text, !isReply && hasChangedSince(value, text.began))
     return <DraftRow name={name} state={state} actions={[open, discard]} />
+}
+
+function stateOf({ isSent, isOlder }: KeptText, isChanged: boolean) {
+    if (isSent) return 'message'
+    // Before `changed`, which the open edit tells too
+    if (isOlder) return 'older'
+    return isChanged ? 'changed' : 'unsaved'
 }
 
 /**

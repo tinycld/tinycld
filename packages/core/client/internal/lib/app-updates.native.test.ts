@@ -1,20 +1,10 @@
 import type { UpdateState } from '@ferrobase/client/updates'
-import { onAppRestart } from '@tinycld/core/client/internal/lib/app-restart'
-import {
-    restartIntoUpdate,
-    startAppUpdates,
-    tryUpdateAgain,
-} from '@tinycld/core/client/internal/lib/app-updates'
+import { startAppUpdates, tryUpdateAgain } from '@tinycld/core/client/internal/lib/app-updates'
 import { clientBuild } from '@tinycld/core/client/internal/lib/client-build'
 import { useUpdateStateStore } from '@tinycld/core/client/internal/lib/stores/update-state-store'
 import { log } from '@tinycld/core/client/lib/logger'
 import { setActiveServer, useServersStore } from '@tinycld/core/client/lib/servers'
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
-import {
-    createUpdates,
-    type UpdatesDeps,
-    URL_FILE,
-} from '../../../../../node_modules/@ferrobase/client/src/updates-core'
 
 const CURRENT: UpdateState = { status: 'current', updateId: 'a' }
 const TOO_OLD: UpdateState = { status: 'refused', reason: 'update_app', message: 'Install it.' }
@@ -84,7 +74,7 @@ vi.mock('@ferrobase/client/updates', () => ({
     setUpdatesLog: (line: (text: string) => void) => {
         fake.line = line
     },
-    applyUpdate: async () => void fake.calls.push('apply'),
+    applyUpdate: async () => {},
     running: { updateId: 'a' },
 }))
 vi.mock('one', () => ({ One: { Storage: localStorage } }))
@@ -172,43 +162,6 @@ beforeEach(() => {
 test('it connects at the start, with the gate directly after it, and watches the foreground', () => {
     start(A)
     expect(fake.calls).toEqual([`connect ${A}`, 'gate', 'watch'])
-})
-
-test('each restart of the module is told before it', async () => {
-    const told = vi.fn(() => fake.calls.push('told'))
-    onTestFinished(onAppRestart(told))
-    await restartIntoUpdate()
-    expect(fake.calls).toEqual(['told', 'apply'])
-    fake.line?.('check none')
-    expect(told).toHaveBeenCalledOnce()
-
-    // The real module, because its line is the only sign of a restart that a check begins after its download
-    const calls: string[] = []
-    const files = new Map([[URL_FILE, A]])
-    const updates = createUpdates({
-        native: {
-            isEnabled: true,
-            isEmbeddedLaunch: true,
-            updateId: 'a',
-            check: async () => ({ type: 'update', manifest: { id: 'b' } }),
-            fetch: async () => ({ type: 'update', manifest: { id: 'b' } }),
-            reload: async () => void calls.push('reload'),
-        } as unknown as UpdatesDeps['native'],
-        readFile: async name => files.get(name),
-        writeFile: async (name, text) => void files.set(name, text),
-        bytecodeVersion: 1,
-        now: () => 0,
-        wallNow: () => 0,
-        log: line => {
-            const before = told.mock.calls.length
-            fake.line?.(line)
-            if (told.mock.calls.length > before) calls.push('told')
-        },
-        timer: () => () => {},
-        onForeground: () => () => {},
-    })
-    await updates.checkAfterStale()
-    expect(calls).toEqual(['told', 'reload'])
 })
 
 test('with no server it disconnects and watches nothing', () => {

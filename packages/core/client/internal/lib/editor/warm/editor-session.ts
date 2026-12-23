@@ -24,6 +24,7 @@ import {
     releaseText,
     removeStored,
     restoreStored,
+    setShowsOlder,
     storeKeptText,
     takeTexts,
     textsToShow,
@@ -207,7 +208,10 @@ export function createEditorSession(
         const shown = await showKept(own, editor, own.waiting)
         // The caret is behind what the user typed in the meantime
         if (shown?.hasTyped === false && session === own) editor?.focus(own.at ?? 'end')
-        void startDraft(own, shown)
+        await startDraft(own, shown)
+        // Nobody pressed "Continue" on the row here, so the user does not know that the text is older
+        const isOlder = rules.startOpen && shown !== null && own.waiting.some(text => text.isOlder)
+        if (isOlder && session === own) setShowsOlder(rules.surfaceId, true)
     }
 
     /** From now on the device gets each change. `shown` is the result of `showKept`. */
@@ -236,11 +240,16 @@ export function createEditorSession(
         !isDraft(rules) && texts.length === 1 && !texts[0].isSent
 
     /** The save did not take the text, so it is in the edit again. */
-    async function resumeDraft(own: Session) {
+    async function resumeDraft({ session: own, kept }: Save) {
+        // Not its copies on the device: they stay until the next write works, and those of the box are of this edit again
+        forgetText(kept)
+        kept.boxCopies = []
         const written = await own.saved
-        if (session !== own || own.isSettled || written === null) return
-        own.draft?.start({ written, shown: null })
-        own.draft?.writeNow()
+        const isHere = session === own && !own.isSettled && written !== null
+        if (isHere) own.draft?.start({ written, shown: null })
+        if (isHere && own.draft?.writeNow() === false) return
+        // The edit of a record writes over its copy. A message has a place of its own
+        if (kept.isSent) removeStored([kept])
     }
 
     /** Null when the texts are empty, or when the editor could not show them. */
@@ -312,6 +321,7 @@ export function createEditorSession(
         session?.draft?.end()
         session = null
         onContinue(null)
+        setShowsOlder(rules.surfaceId, false)
         forgetEditor(true)
         lease.release()
         if (!rules.startOpen) onOpenChange(false)
@@ -390,8 +400,9 @@ export function createEditorSession(
     function commit(save: Save, text: string) {
         const committed = text.trim()
         save.kept.committed = committed
-        // The page can stop while the save runs. The text in the box is no draft any more: the message has it.
-        if (storeKeptText(save.kept) && save.kept.isSent) save.session.draft?.remove()
+        if (save.kept.isSent) save.kept.boxCopies = save.session.draft?.copies() ?? []
+        // The page can stop while the save runs
+        storeKeptText(save.kept)
         const result = save.rules.onCommit(committed)
         removeShown(save)
         dropReplaced(textsOf(save.session.start))
@@ -437,9 +448,8 @@ export function createEditorSession(
         } catch (error) {
             own.isSettled = false
             const isInEditor = isStillHere(save)
-            if (isInEditor) releaseText(kept)
+            if (isInEditor) void resumeDraft(save)
             else markUnsaved(kept)
-            void resumeDraft(own)
             if (!isOtherUser(own, of.surfaceId)) noteFailure(error, save, isInEditor)
             return
         }
@@ -453,6 +463,7 @@ export function createEditorSession(
             own.start = { is: 'value' }
             own.draft?.startNext(rules.value)
             onContinue(null)
+            setShowsOlder(of.surfaceId, false)
             // Not before the box is empty: the message would be a draft again
             const next = async () => {
                 await startDraft(own, null)
@@ -591,6 +602,8 @@ export function createEditorSession(
             }
             session = null
             onContinue(null)
+            // A box still has its older text, and so its row
+            if (own && !isDraft(rules)) setShowsOlder(rules.surfaceId, false)
             if (reason === 'unmounted') startedWith = null
             forgetEditor(own?.owner === ownerNow())
             if (!rules.startOpen) onOpenChange(false)

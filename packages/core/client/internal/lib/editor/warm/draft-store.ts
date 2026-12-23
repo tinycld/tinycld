@@ -3,7 +3,7 @@ import { currentDb, subscribeDb } from '@tinycld/core/client/lib/data'
 import { create } from '@tinycld/core/client/lib/store'
 import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
 import { deviceDrafts, draftOwnerNow, dropDeviceDrafts, onDraftOfOtherTab } from './device-drafts'
-import { dropKeptTexts } from './kept-texts'
+import { dropKeptTexts, removeReplyCopy, setShowsOlder } from './kept-texts'
 import type { SurfaceId } from './warm-editor-store'
 
 export interface DraftStore {
@@ -43,13 +43,16 @@ export function loadDraft(surfaceId: SurfaceId): void {
     // The id is not known here, and a box has one draft
     const stored = deviceDrafts.read(owner, { kind: 'reply', surfaceId, id: '' })
     setDraft(surfaceId, stored?.text ?? null)
+    setShowsOlder(surfaceId, stored?.isOlder ?? false)
 }
 
 function loadAll(): void {
     const owner = draftOwnerNow()
     if (!owner) return
-    for (const { kind, surfaceId, text } of deviceDrafts.list(owner)) {
-        if (kind === 'reply') setDraft(surfaceId, text)
+    for (const { kind, surfaceId, text, isOlder } of deviceDrafts.list(owner)) {
+        if (kind !== 'reply') continue
+        setDraft(surfaceId, text)
+        setShowsOlder(surfaceId, isOlder)
     }
 }
 
@@ -59,24 +62,33 @@ onDraftOfOtherTab(({ kind, surfaceId }) => {
     if (kind === 'reply') loadDraft(surfaceId)
 })
 
-function clear(surfaceId: SurfaceId): void {
+export function clearDraft(surfaceId: SurfaceId): void {
     setDraft(surfaceId, null)
+    setShowsOlder(surfaceId, false)
     const owner = draftOwnerNow()
-    if (owner) deviceDrafts.removeSurface(owner, surfaceId, 'reply')
+    if (owner) removeReplyCopy(owner, surfaceId)
 }
 
 function stash(surfaceId: SurfaceId, content: string): void {
     // An empty draft would hide the placeholder
     if (content.trim() === '') {
-        clear(surfaceId)
+        clearDraft(surfaceId)
         return
     }
     setDraft(surfaceId, content)
+    setShowsOlder(surfaceId, false)
     const owner = draftOwnerNow()
     if (!owner) return
-    const began = { value: '', written: null }
-    const place = { kind: 'reply', surfaceId, id: newId() } as const
-    deviceDrafts.write(owner, { ...place, html: '', text: content, began, at: Date.now() })
+    deviceDrafts.write(owner, {
+        kind: 'reply',
+        surfaceId,
+        id: newId(),
+        html: '',
+        text: content,
+        began: { value: '', written: null },
+        at: Date.now(),
+        isOlder: false,
+    })
 }
 
 /**
@@ -85,7 +97,7 @@ function stash(surfaceId: SurfaceId, content: string): void {
  * of `useDraftStore` there.
  */
 export function dropSurfaceDraft(surfaceId: SurfaceId): void {
-    clear(surfaceId)
+    clearDraft(surfaceId)
     dropKeptTexts(surfaceId)
     dropDeviceDrafts(surfaceId)
 }
@@ -110,9 +122,11 @@ export function createDraftStore(): DraftStore {
             if (currentDb()?.key === owner) stash(surfaceId, content)
         },
         take: surfaceId => draftOf(surfaceId) ?? null,
-        clear,
+        clear: clearDraft,
         clearAll() {
-            for (const surfaceId of Object.keys(useDraftState.getState().drafts)) clear(surfaceId)
+            for (const surfaceId of Object.keys(useDraftState.getState().drafts)) {
+                clearDraft(surfaceId)
+            }
         },
     }
 }

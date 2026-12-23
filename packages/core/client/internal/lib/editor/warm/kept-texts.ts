@@ -4,7 +4,7 @@ import { currentDb, subscribeDb } from '@tinycld/core/client/lib/data'
 import { create } from '@tinycld/core/client/lib/store'
 import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
 import { deviceDrafts, draftOwnerNow, onDraftOfOtherTab, openEdits } from './device-drafts'
-import type { Began, DeviceDraft, DraftPlace } from './draft-storage'
+import type { Began, DeviceDraft, DraftOwner, DraftPlace } from './draft-storage'
 import type { SurfaceId } from './warm-editor-store'
 
 /**
@@ -29,6 +29,13 @@ export interface KeptText {
     readonly isSent: boolean
     /** It came from the device: the page or the app stopped before the text was saved, or another tab has it. */
     readonly isFromDevice: boolean
+    /** The user typed more after it, and the device did not take that. */
+    readonly isOlder: boolean
+    /**
+     * Of a message that the device did not take: the copies of its text from the time before it went out. They stay
+     * until the message is safe.
+     */
+    boxCopies: readonly DraftPlace[]
     /** Of a document that the server has at each character. The device stores nothing of it. */
     readonly isShared: boolean
     /** The saved text when the edit began. */
@@ -54,6 +61,22 @@ interface NewKeptText {
 const useKeptTexts = create<{ texts: readonly KeptText[] }>()(() => ({ texts: [] }))
 resetOnUserChange(useKeptTexts)
 
+/** The surfaces that show an older text in the box or in the open editor, and the user did not say yet that it is fine. */
+const useOlderShown = create<{ surfaces: ReadonlySet<SurfaceId> }>()(() => ({
+    surfaces: new Set(),
+}))
+resetOnUserChange(useOlderShown)
+
+export function setShowsOlder(surfaceId: SurfaceId, isShown: boolean): void {
+    const { surfaces } = useOlderShown.getState()
+    if (surfaces.has(surfaceId) === isShown) return
+    const others = [...surfaces].filter(other => other !== surfaceId)
+    useOlderShown.setState({ surfaces: new Set(isShown ? [...others, surfaceId] : others) })
+}
+
+export const useShowsOlder = (surfaceId: SurfaceId): boolean =>
+    useOlderShown(state => state.surfaces.has(surfaceId))
+
 const textsNow = () => useKeptTexts.getState().texts
 const textsOf = (surfaceId: SurfaceId) => textsNow().filter(text => text.surfaceId === surfaceId)
 
@@ -66,20 +89,25 @@ const placeOf = ({ id, surfaceId, isSent }: KeptText): DraftPlace => ({
     id,
 })
 
-const fromDevice = ({ kind, surfaceId, id, html, text, began }: DeviceDraft): KeptText => ({
-    id,
-    surfaceId,
-    html,
-    text,
-    isRead: Promise.resolve(),
-    state: 'unsaved',
-    isSent: kind === 'sent',
-    isFromDevice: true,
-    isShared: false,
-    began,
-    valueBefore: began.value,
-    committed: null,
-})
+const fromDevice = (draft: DeviceDraft): KeptText => {
+    const { kind, surfaceId, id, html, text, began, isOlder } = draft
+    return {
+        id,
+        surfaceId,
+        html,
+        text,
+        isRead: Promise.resolve(),
+        state: 'unsaved',
+        isSent: kind === 'sent',
+        isFromDevice: true,
+        isOlder,
+        boxCopies: [],
+        isShared: false,
+        began,
+        valueBefore: began.value,
+        committed: null,
+    }
+}
 
 /**
  * Takes over what the device has for a surface, or for all. For each text with a copy in memory, the one in memory
@@ -115,7 +143,10 @@ function followOtherTab(place: DraftPlace): void {
         text.isSent === isSent &&
         (!isSent || text.id === place.id)
     const before = texts.filter(isReplaced)
-    const isSame = before.some(({ id, html }) => id === stored?.id && html === stored.html)
+    const isSame = before.some(
+        ({ id, html, isOlder }) =>
+            id === stored?.id && html === stored.html && isOlder === stored.isOlder
+    )
     if (isSame) return
     const others = texts.filter(text => !isReplaced(text))
     const isNew = stored && !openEdits.has(stored.id) && others.every(({ id }) => id !== stored.id)
@@ -139,11 +170,24 @@ export function forgetOverwritten(surfaceId: SurfaceId): void {
  * the device does not have it.
  */
 export function storeKeptText(text: KeptText): boolean {
-    const { html, began, isShared } = text
+    const { html, began, isShared, isOlder } = text
     const owner = draftOwnerNow()
     if (!owner || html === null || isShared || !textsNow().includes(text)) return false
-    const at = Date.now()
-    return deviceDrafts.write(owner, { ...placeOf(text), html, text: text.text, began, at })
+    const draft = { ...placeOf(text), html, text: text.text, began, at: Date.now(), isOlder }
+    if (!deviceDrafts.write(owner, draft)) return false
+    // The message has the text now, so it is no draft of the box any more
+    for (const place of text.boxCopies) deviceDrafts.remove(owner, place)
+    text.boxCopies = []
+    return true
+}
+
+/** Removes the draft of a box, but not one that a message on its way needs, because the device did not take the message. */
+export function removeReplyCopy(owner: DraftOwner, surfaceId: SurfaceId): void {
+    const id = deviceDrafts.read(owner, { kind: 'reply', surfaceId, id: '' })?.id
+    const isNeeded = textsOf(surfaceId).some(({ boxCopies }) =>
+        boxCopies.some(place => place.kind === 'reply' && place.id === id)
+    )
+    if (!isNeeded) deviceDrafts.removeSurface(owner, surfaceId, 'reply')
 }
 
 /**
@@ -167,7 +211,9 @@ export function restoreStored(surfaceId: SurfaceId): void {
 export function removeStored(texts: readonly KeptText[]): void {
     const owner = draftOwnerNow()
     if (!owner) return
-    for (const text of texts) deviceDrafts.remove(owner, placeOf(text))
+    for (const text of texts) {
+        for (const place of [placeOf(text), ...text.boxCopies]) deviceDrafts.remove(owner, place)
+    }
 }
 
 /**
@@ -185,6 +231,8 @@ export function holdText(options: NewKeptText): KeptText {
         state: 'busy',
         isSent,
         isFromDevice: false,
+        isOlder: false,
+        boxCopies: [],
         isShared: options.isShared ?? false,
         began: options.began ?? { value, written: null },
         valueBefore: value,

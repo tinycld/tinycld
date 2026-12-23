@@ -1,12 +1,11 @@
 import { newId } from '@ferrobase/client'
-import { onAppRestart } from '@tinycld/core/client/internal/lib/app-restart'
 import { isNoOpEdit } from '@tinycld/core/client/internal/lib/editor/commit-policy'
 import type { RichEditorHandle } from '@tinycld/core/client/internal/lib/editor/rich/handle'
 import { onAppHide } from '@tinycld/core/client/internal/lib/on-app-hide'
 import { deviceDrafts, draftOwnerNow, onSurfaceDrop, openEdits } from './device-drafts'
-import type { Began } from './draft-storage'
+import type { Began, DraftPlace } from './draft-storage'
 import { createDraftTimer } from './draft-timer'
-import { forgetOverwritten } from './kept-texts'
+import { forgetOverwritten, removeReplyCopy, setShowsOlder } from './kept-texts'
 import type { SurfaceId } from './warm-editor-store'
 
 interface EditOf {
@@ -52,7 +51,6 @@ export function createEditDraft({ surfaceId, format, isReply, value: firstValue 
     openEdits.add(id)
     const timer = createDraftTimer(write)
     const stopHide = onAppHide(timer.flush)
-    const stopRestart = onAppRestart(timer.flush)
     const stopDrop = onSurfaceDrop(dropped => {
         if (dropped !== surfaceId) return
         isDropped = true
@@ -81,19 +79,33 @@ export function createEditDraft({ surfaceId, format, isReply, value: firstValue 
         // A box shows its draft as a text of its format. A text that the format cannot hold comes back as an edit
         const kind = isReply && text !== null ? 'reply' : 'text'
         const at = Date.now()
-        const isStored = deviceDrafts.write(owner, { kind, surfaceId, id, html, text, began, at })
+        const place = { kind, surfaceId, id } as const
+        if (!deviceDrafts.write(owner, { ...place, html, text, began, at, isOlder: false })) {
+            // Only a stored text needs no other write
+            known = null
+            return false
+        }
+        known = text
         if (kind === 'reply') removeKind('text')
         else if (isReply) removeKind('reply')
-        // Only a stored text needs no other write
-        known = isStored ? text : null
-        if (isStored && kind === 'text') forgetOverwritten(surfaceId)
-        return isStored
+        if (kind === 'text') forgetOverwritten(surfaceId)
+        setShowsOlder(surfaceId, false)
+        return true
     }
 
     function removeKind(kind: 'text' | 'reply') {
         if (owner === null) return
-        if (kind === 'reply') deviceDrafts.removeSurface(owner, surfaceId, 'reply')
+        if (kind === 'reply') removeReplyCopy(owner, surfaceId)
         else deviceDrafts.remove(owner, { kind, surfaceId, id })
+    }
+
+    /** What the device has of the box now. */
+    function copies(): DraftPlace[] {
+        if (owner === null) return []
+        // The draft can be of the edit before, which gave its text to the owner of the box
+        const reply = deviceDrafts.read(owner, { kind: 'reply', surfaceId, id })
+        const places: DraftPlace[] = [{ kind: 'text', surfaceId, id }]
+        return reply ? [...places, { kind: 'reply', surfaceId, id: reply.id }] : places
     }
 
     function remove() {
@@ -111,7 +123,6 @@ export function createEditDraft({ surfaceId, format, isReply, value: firstValue 
         openEdits.delete(id)
         stopFollowing()
         stopHide()
-        stopRestart()
     }
 
     return {
@@ -153,6 +164,7 @@ export function createEditDraft({ surfaceId, format, isReply, value: firstValue 
         },
         /** False when the device does not have the text of now. */
         writeNow: timer.run,
+        copies,
         /** A save has the text now. `start` ends it. */
         pause,
         remove,

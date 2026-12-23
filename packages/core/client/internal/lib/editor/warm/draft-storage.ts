@@ -42,10 +42,12 @@ export interface DeviceDraft extends DraftPlace {
     began: Began
     /** The time of the write, in milliseconds. */
     at: number
+    /** The user typed more after it, and the device did not take that. */
+    isOlder: boolean
 }
 
 // Raise it when the form of a stored draft changes: a value of another form is removed
-const FORM = 1
+const FORM = 2
 const PREFIX = 'tinycld_draft '
 const USER_PREFIX = 'tinycld_draft_user '
 const LONGEST_LIFE_MS = 30 * 24 * 60 * 60 * 1000
@@ -73,20 +75,25 @@ function parse(raw: string): Omit<DeviceDraft, 'kind' | 'surfaceId'> | null {
         return null
     }
     if (typeof value !== 'object' || value === null) return null
-    const { form, id, html, text, value: before, written, at } = value as Record<string, unknown>
+    const entry = value as Record<string, unknown>
+    const { form, older, id, html, text, value: before, written, at } = entry
     const isKnown =
         form === FORM &&
+        (older === 0 || older === 1) &&
         isText(id) &&
         isText(html) &&
         isTextOrNull(text) &&
         isText(before) &&
         isTextOrNull(written) &&
         typeof at === 'number'
-    return isKnown ? { id, html, text, began: { value: before, written }, at } : null
+    if (!isKnown) return null
+    return { id, html, text, began: { value: before, written }, at, isOlder: older === 1 }
 }
 
-function write({ id, html, text, began: { value, written }, at }: DeviceDraft): string {
-    return JSON.stringify({ form: FORM, id, html, text, value, written, at })
+function write({ id, html, text, began: { value, written }, at, isOlder }: DeviceDraft): string {
+    // One digit for both: a full `localStorage` still takes a value of the same length
+    const older = isOlder ? 1 : 0
+    return JSON.stringify({ form: FORM, older, id, html, text, value, written, at })
 }
 
 const isOld = (at: number) => Date.now() - at > LONGEST_LIFE_MS
@@ -140,8 +147,23 @@ export function createDraftStorage(open: () => KeyValues, onFailure: (name: stri
         return draft && !isOld(draft.at) ? { ...draft, ...place, id: draft.id } : null
     }
 
-    /** Removes the oldest drafts until `length` more characters fit. */
-    function makeRoom(store: KeyValues, owner: DraftOwner, ownKey: string, length: number) {
+    /** The device did not take the last text of a surface, so what it has of an earlier write is no more the last one. */
+    function markOlder(store: KeyValues, owner: DraftOwner, { surfaceId, id }: DraftPlace) {
+        // Both: the kind of a reply changes with its text
+        for (const kind of ['text', 'reply'] as const) {
+            const key = keyOf(owner, { kind, surfaceId, id })
+            const draft = readKey(store, owner, key)
+            if (!draft || draft.isOlder) continue
+            try {
+                store.setItem(key, write({ ...draft, isOlder: true }))
+            } catch {
+                // The copy with no mark is better than none. The caller tells about the failure
+            }
+        }
+    }
+
+    /** Removes the oldest drafts when all of them are too long, with `length` characters for the one of `ownKey`. */
+    function removeOldest(store: KeyValues, owner: DraftOwner, ownKey: string, length: number) {
         const others = keysOf(store, ownerPrefix(owner))
             .filter(key => key !== ownKey)
             .map(key => ({ key, raw: store.getItem(key) ?? '' }))
@@ -173,26 +195,29 @@ export function createDraftStorage(open: () => KeyValues, onFailure: (name: stri
             }, undefined)
         },
         /**
-         * False when the device did not take the draft. The one before it goes away then: the user would take it for the
-         * last text.
+         * False when the device did not take the draft. The one before it stays then, with a mark that it is older. When
+         * the storage does not take the mark, it stays with none.
          */
         write(owner: DraftOwner, draft: DeviceDraft): boolean {
             return guarded(store => {
                 if (!isUser(store, owner)) return false
                 const key = keyOf(owner, draft)
                 const raw = write(draft)
+                // A message has a place of its own, with nothing older in it
+                const keepOlder = () => draft.kind !== 'sent' && markOlder(store, owner, draft)
                 if (draft.html.length > MAX_DRAFT_LENGTH || raw.length > MAX_TOTAL_LENGTH) {
-                    store.removeItem(key)
+                    keepOlder()
                     fail('too long')
                     return false
                 }
-                makeRoom(store, owner, key, raw.length)
                 try {
                     store.setItem(key, raw)
                 } catch (error) {
-                    store.removeItem(key)
+                    keepOlder()
                     throw error
                 }
+                // Not before the write: one that fails must take the place of no other draft
+                removeOldest(store, owner, key, raw.length)
                 isFailing = false
                 return true
             }, false)
