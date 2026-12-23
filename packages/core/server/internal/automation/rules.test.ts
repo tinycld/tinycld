@@ -83,8 +83,8 @@ const personalRule = (owner: string) => ({
     owner,
     trigger_ref: 'core:manual',
     trigger_config: {},
-    conditions: {},
-    actions: [],
+    conditions: { match: 'all', groups: [] },
+    actions: [{ uid: 'a', ref: 'core:notify', params: { title: 't' } }],
 })
 const orgRule = (owner: string) => ({ ...personalRule(owner), scope: 'org' })
 

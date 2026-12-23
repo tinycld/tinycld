@@ -195,6 +195,10 @@ function actionProblems({ schema, actions }: Given, action: ActionDef, mayWaitFo
     for (const key of Object.keys(given?.mayUseRecord ?? {})) {
         if (!relations.has(key)) problems.push(`has no relation param '${key}'`)
     }
+    // `core/rule_secrets` has one row for each action
+    if (params.filter(param => 'secret' in param && param.secret).length > 1) {
+        problems.push('has more than one secret param')
+    }
     return problems
 }
 

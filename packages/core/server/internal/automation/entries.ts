@@ -1,4 +1,4 @@
-import type { Address } from 'ferrobase:server'
+import type { Address, Tx } from 'ferrobase:server'
 import {
     entryProblems,
     lacksFieldsFunction,
@@ -8,6 +8,7 @@ import {
 import type {
     AutomationParts,
     CoreTriggerParts,
+    Row,
 } from '@tinycld/core/server/internal/automation/parts'
 import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core-defs'
 import { parseRefSafe } from '@tinycld/core/shared/internal/lib/automation/helpers'
@@ -91,6 +92,22 @@ export function provideTriggerParts(ref: string, parts: CoreTriggerParts): void 
     if (core.triggerParts.has(id)) throw new Error(`the trigger '${ref}' has its parts`)
     if (lacksFieldsFunction(trigger, parts)) throw new Error(`'${ref}': ${NO_FIELDS_FUNCTION}`)
     core.triggerParts.set(id, parts)
+}
+
+/** A check of a package on a rule that a user saves. It refuses with `reject`. */
+export type RuleCheck = (rule: Row, db: Tx) => void | Promise<void>
+
+const checks: RuleCheck[] = []
+
+export function addRuleCheck(check: RuleCheck): void {
+    checkLoading('a check of a rule')
+    checks.push(check)
+}
+
+/** The checks of all packages. The first call ends the registration. */
+export function ruleChecks(): readonly RuleCheck[] {
+    isLoaded = true
+    return checks
 }
 
 /** The entries of all packages. The first call ends the registration. */

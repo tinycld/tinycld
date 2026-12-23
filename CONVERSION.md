@@ -1078,7 +1078,7 @@ provideAutomation('widgets', definitions, {
 | `TriggerRow` | `row()` of the context of the action. A date is a number: milliseconds since 1970 UTC |
 | `RecipientParams` | `recipientParams(ref)`. Call it only in a function or a hook: it closes the list, so a call at the top of a file makes the `provide…` call of the next package fail |
 
-- **Today only the catalog and `recipientParams` read the entries.** The engine that starts the rules and calls the parts comes with the next tasks of lane 1d.
+- **Today only the catalog, the checks of a save and `recipientParams` read the entries.** The engine that starts the rules and calls the parts comes with the next tasks of lane 1d.
 - **These stop the load.** The old code showed such an action as not available, or ignored the error.
     - A native action with no `run`, or a record action with one.
     - A relation param with no `mayUseRecord`.
@@ -1092,7 +1092,10 @@ provideAutomation('widgets', definitions, {
 - **The type of a field in `schema` is its type in Ferrobase.** An `enumOf` is a `select`, and a `text` is `text`. You can describe a text field with fixed values as a `select` with `options`, when each value of the field is in the list. Then the builder shows the list. Take the values from the one place that has them, and let the test compare the lists. The example is `role` of `users`: Ferrobase has it as a text, and core gives the values of `auth.roles` in the root `package.json`. The list is of the build: it does not follow a server that sets other roles with `FERROBASE_AUTH_ROLES`. The catalog takes the options of `users.role` from one function, `userRoles` in `catalog.ts`. When `auth.roles()` of `ferrobase:server` is in the pin, it replaces the body of that function, and the list follows the server.
 - **The fields that a rule sees.** A trigger with no `fields` shows each field, but not a json field, a file field or a field with a `read` rule. A trigger that names a field with a `read` rule shows it to each rule that may see the fields of the trigger, whatever the read rule says. So name one only when a rule needs it. To name a json or file field is an error.
 - **A trigger on `users` can lose an event** when the server stops at that moment. The sign-in system makes a user with no `beforeCommit` hook, so core binds an `after` hook there. For each other collection it binds `beforeCommit`.
-- **A param with a secret** has `secret: true`. The catalog tells the client, which does not show the value again. It takes no placeholders, because a key can contain `{{`.
+- **A param with a secret** has `secret: true`. An action has one at most. The catalog tells the client, which does not show the value again. It takes no placeholders, because a key can contain `{{`. The rule holds `SAVED_SECRET` in place of the value, and the value is in `core/rule_secrets`, which no client reads. The engine of core reads it with `ruleSecret` of `server/internal/automation/secrets.ts`.
+- **A check of each rule that a user saves** is `provideRuleCheck((rule, db) => …)` of the same module. An example is a rule that needs proof of work. It runs in the transaction of the write, on the row as it is stored, and it refuses with `reject`. It does not run for a write of a job or of an `after` hook. `db` is the one of core, with full authority. All the checks share the 100 ms of the `beforeCommit` hooks of `core/rules`.
+- **What a save refuses** is in `server/internal/automation/rule-checks.ts`. A save checks only the parts that changed, so a rule of a package that is not installed any more can still be renamed or turned off.
+- **Each action of a rule has a `uid`.** It names the secret of the action, so a new action never takes the `uid` of another one.
 - **An area of core** that has the collection of a trigger in the definitions of core gives its parts with `provideTriggerParts('core:<id>', parts)`, imported from `@tinycld/core/server/internal/automation`. Until then, a trigger in `waiting` is not in the catalog.
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:

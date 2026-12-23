@@ -40,8 +40,8 @@ export async function seedAutomation(ctx: SeedContext) {
             ...rule,
             trigger_ref: 'core:manual',
             trigger_config: {},
-            conditions: {},
-            actions: [],
+            conditions: { match: 'all', groups: [] },
+            actions: [{ uid: 'a1', ref: 'core:notify', params: { title: 'Seeded' } }],
             // The seed must not start a rule
             enabled: false,
         })

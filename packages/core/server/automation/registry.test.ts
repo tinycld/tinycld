@@ -180,6 +180,19 @@ describe('an entry that stops the load', () => {
         expect(() => provide({ actions: [send] })).toThrow(/stub: action 'send' has no run/)
     })
 
+    // A rule stores one secret for each action
+    test('an action with two secret params', () => {
+        const params: TypedParamDef[] = [
+            { key: 'token', type: 'text', secret: true },
+            { key: 'key', type: 'text', secret: true },
+        ]
+        const action: ActionDef = { id: 'sign', label: 'Sign', kind: 'native', params }
+        const given = { ...parts, actions: { sign: { run } } }
+        expect(() => provide({ actions: [action] }, given)).toThrow(
+            /action 'sign' has more than one secret param/
+        )
+    })
+
     test('a relation param with no mayUseRecord, of a field and of its own', () => {
         const message = /param 'board' has no mayUseRecord/
         expect(() => provide({ actions: [move] })).toThrow(message)

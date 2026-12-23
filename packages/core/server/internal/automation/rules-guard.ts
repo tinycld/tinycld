@@ -1,11 +1,167 @@
-import { hooks, reject } from 'ferrobase:server'
+// What the server does when a rule is saved. The rules of the schema and `required` run before these hooks, and never
+// after them, so what a hook sets here is not checked again.
 
-// The rules cannot compare the old row with the new one. The read rule of a run looks at the scope that its rule has
-// now, so a change of the scope would give the old runs to other readers.
-hooks.before('core/rules', 'update', ({ record, old }) => {
+import { hooks, reject, type Tx } from 'ferrobase:server'
+import { isSame } from '@tinycld/core/server/internal/audit/diff'
+import { ruleChecks } from '@tinycld/core/server/internal/automation/entries'
+import {
+    checkAction,
+    checkConditions,
+    checkTrigger,
+    parsed,
+} from '@tinycld/core/server/internal/automation/rule-checks'
+import { deleteSecrets, takeSecrets } from '@tinycld/core/server/internal/automation/secrets'
+import type {
+    ConditionsAst,
+    RuleActionItem,
+} from '@tinycld/core/shared/internal/lib/automation/api'
+import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core-defs'
+import { nextRun, parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
+import { qualifyRef } from '@tinycld/core/shared/internal/lib/automation/helpers'
+import {
+    conditionsAstSchema,
+    ruleActionsSchema,
+    triggerConfigSchema,
+} from '@tinycld/core/shared/internal/lib/automation/schemas'
+import type { TriggerConfig } from '@tinycld/core/shared/lib/automation/types'
+
+const SCHEDULE = qualifyRef(CORE_PKG_SLUG, 'schedule')
+const NO_CONDITIONS: ConditionsAst = { match: 'all', groups: [] }
+/** What a rule does. Who changes it in a rule of the organization answers for it. */
+const WHAT_IT_DOES = [
+    'trigger_ref',
+    'trigger_config',
+    'conditions',
+    'actions',
+    'stop_processing',
+] as const
+
+interface Rule {
+    readonly id: string
+    scope: string
+    owner: string
+    trigger_ref: string
+    trigger_config?: unknown
+    conditions?: unknown
+    actions?: unknown
+    enabled?: boolean | null
+    stop_processing?: boolean | null
+    failed_runs?: number | null
+    next_run_at?: number | null
+}
+
+// One form for "none", so that a write of the other form is no change
+const configOf = (rule: Rule) => rule.trigger_config ?? {}
+const conditionsOf = (rule: Rule) => rule.conditions ?? NO_CONDITIONS
+
+function actionsByUid(rule: Rule | null) {
+    const actions = (Array.isArray(rule?.actions) ? rule.actions : []) as RuleActionItem[]
+    return new Map(actions.map(action => [action.uid, action]))
+}
+
+/**
+ * Checks the parts that changed, and puts each in its stored form. A part that did not change is not checked, so that
+ * a rule of a package that is not installed any more can still be renamed or turned off.
+ */
+function checkParts(record: Rule, old: Rule | null) {
+    let config = configOf(record)
+    if (!old || record.trigger_ref !== old.trigger_ref || !isSame(config, configOf(old))) {
+        const triggerConfig = parsed(triggerConfigSchema, config, 'trigger_config')
+        checkTrigger(record.trigger_ref, triggerConfig)
+        config = triggerConfig
+    }
+    record.trigger_config = config
+
+    let conditions = conditionsOf(record)
+    // Another trigger has other fields
+    const isNewTrigger = !old || record.trigger_ref !== old.trigger_ref
+    if (isNewTrigger || !isSame(conditions, conditionsOf(old))) {
+        const ast = parsed(conditionsAstSchema, conditions, 'conditions')
+        checkConditions(record.trigger_ref, ast)
+        conditions = ast.groups.length === 0 ? NO_CONDITIONS : ast
+    }
+    record.conditions = conditions
+
+    if (old && isSame(record.actions, old.actions)) return
+    const actions = parsed(ruleActionsSchema, record.actions, 'actions')
+    const before = actionsByUid(old)
+    const uids = new Set<string>()
+    for (const [index, action] of actions.entries()) {
+        if (uids.has(action.uid)) {
+            throw reject('duplicate_uid', 'Two actions have the same id.', {
+                field: `actions.${index}.uid`,
+            })
+        }
+        uids.add(action.uid)
+        const stored = before.get(action.uid)
+        if (!isSame(action, stored)) checkAction(action, stored, `actions.${index}`)
+    }
+    record.actions = actions
+}
+
+/** A rule acts with the rights of its owner, so nobody gives one away. */
+function setOwner(record: Rule, old: Rule, userId: string) {
+    const now = { ...old, trigger_config: configOf(old), conditions: conditionsOf(old) }
+    const isChanged = WHAT_IT_DOES.some(field => !isSame(record[field], now[field]))
+    record.owner = old.scope === 'org' && isChanged ? userId : old.owner
+}
+
+function nextTime({ enabled, trigger_ref, trigger_config }: Rule) {
+    if (!enabled || trigger_ref !== SCHEDULE) return null
+    const cron = parseCron((trigger_config as TriggerConfig).cron ?? '')
+    return cron === null ? null : nextRun(cron, Date.now())
+}
+
+/** The fields that only server code sets. */
+function setState(record: Rule, old: Rule | null, isOfUser: boolean) {
+    if (isOfUser) {
+        record.failed_runs = old ? old.failed_runs : 0
+        record.next_run_at = old ? old.next_run_at : null
+    }
+    if (old && !old.enabled && record.enabled && record.failed_runs === old.failed_runs) {
+        record.failed_runs = 0
+    }
+    // Only for these: a new time on a rename would skip a run that is due
+    const isNewSchedule =
+        !old ||
+        record.trigger_ref !== old.trigger_ref ||
+        record.enabled !== old.enabled ||
+        (record.trigger_config as TriggerConfig).cron !== (configOf(old) as TriggerConfig).cron
+    // Server code that gives a time keeps it
+    if (isNewSchedule && (record.next_run_at ?? null) === (old?.next_run_at ?? null)) {
+        record.next_run_at = nextTime(record)
+    }
+}
+
+async function save(record: Rule, old: Rule | null, user: { id: string } | null, db: Tx) {
+    checkParts(record, old)
+    // Before the secrets are taken out: a new secret is a change of what the rule does
+    if (user !== null && old !== null) setOwner(record, old, user.id)
+    setState(record, old, user !== null)
+    if (old && isSame(record.actions, old.actions)) return
+    // `checkParts` gave the actions their stored form
+    await takeSecrets(db, record.id, record.actions as RuleActionItem[], actionsByUid(old))
+}
+
+hooks.before('core/rules', 'create', async ({ record, user, db }) => {
+    await save(record, null, user, db)
+})
+
+hooks.before('core/rules', 'update', async ({ record, old, user, db }) => {
+    // The read rule of a run looks at the scope that its rule has now, so a change of the scope would give the old
+    // runs to other readers
     if (record.scope !== old.scope) {
         throw reject('rule_scope_fixed', 'A rule stays personal or for the organization.', {
             field: 'scope',
         })
+    }
+    await save(record, old, user, db)
+})
+
+// Here, and not in a `before` hook: it has the final row, and also a rule that goes with its owner
+hooks.beforeCommit('core/rules', async ({ changes, user, db }) => {
+    for (const { id, record } of changes) {
+        if (record === null) await deleteSecrets(db, id)
+        else if (user !== null) for (const check of ruleChecks()) await check(record, db)
     }
 })
