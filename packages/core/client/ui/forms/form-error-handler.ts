@@ -1,3 +1,4 @@
+import { isFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
 import {
     belongsToForm,
     errorToString,
@@ -57,9 +58,12 @@ export function formErrorHandler(
             return
         }
         const { root, fields } = mapHostErrors(host, found)
-        if (root) form.setError('root', { type: 'server', message: root })
-        if (Object.keys(fields).length === 0) return
+        const errors = { ...fields }
+        // Nobody sees the root error of a form that the user left, so the delegate gives it as a message
+        if (root && isFormGone(form.setError)) errors[host.formColumn] = root
+        else if (root) form.setError('root', { type: 'server', message: root })
+        if (Object.keys(errors).length === 0) return
         // Re-keyed for the form; a key the form does not know still ends in the toast.
-        delegate({ message: errorToString(error), errors: fields })
+        delegate({ message: errorToString(error), errors })
     }
 }
