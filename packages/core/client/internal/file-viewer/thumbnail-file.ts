@@ -1,0 +1,21 @@
+import type { FilePreviewSource } from '@tinycld/core/client/file-viewer/types'
+
+export interface ThumbnailFile {
+    id: string
+    /** Null when the file is itself a thumbnail. */
+    size: string | null
+}
+
+/** The types that the server makes a thumbnail of. It refuses each other one, such as HEIC and SVG. */
+const TYPES_WITH_THUMBNAIL = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp'])
+
+/** The stored file that shows `source` in a list, or null when an icon must do it. */
+export function thumbnailFileOf(source: FilePreviewSource | null): ThumbnailFile | null {
+    // Only a signed-in user gets a signed address, and a visitor of a shared file has only `url`
+    if (source === null || source.url !== undefined) return null
+    const { fileId, mimeType, thumbnailFileId, thumbnailSize } = source
+    if (thumbnailFileId) return { id: thumbnailFileId, size: null }
+    // Not the full image: a list would load many MB
+    if (!thumbnailSize || !TYPES_WITH_THUMBNAIL.has(mimeType)) return null
+    return { id: fileId, size: thumbnailSize }
+}

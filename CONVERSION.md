@@ -2216,10 +2216,42 @@ return <Image url={url} cacheKey={photo.image} onError={renew} className="size-2
 ```
 
 - `url` is null while there is none that works. The hook asks for a new URL before the old one ends.
-- For a thumbnail, put `/thumb/<size>` before the `?` of the URL. The size is one of `thumbs` of the field.
+- For a thumbnail, use `thumbnailAddress(url, size)` of `@tinycld/core/shared/lib/thumbnail-address`. The size is one of `thumbs` of the field.
 - Never put the URL in the log, in a persisted store or in a record. Who has it can read the file.
 - When an image or a download fails, call `renew()`. It asks for one new URL, and then does nothing for a minute. The minute is that of the file: all the places that show it share it, also one that mounts later. Without this limit, a file that never loads asks without end, because each new URL fails too.
 - `expiresAt` is the time of the server, and the calculation uses the clock of the device. With a wrong clock, a URL can fail before its time. `renew()` repairs that.
+
+**The viewer, the download and the save**
+
+```ts
+import { downloadFile } from '@tinycld/core/client/file-viewer/download'
+import type { FilePreviewSource } from '@tinycld/core/client/file-viewer/types'
+
+const source: FilePreviewSource = {
+    fileId: photo.image,
+    displayName: photo.title,
+    mimeType: photo.type,
+    size: photo.size,
+    thumbnailSize: '200x200',
+    record: { collection: 'photos', id: photo.id },
+}
+await downloadFile(source)
+```
+
+| Old | New |
+|---|---|
+| `collectionId`, `recordId`, `fileName` of a source | `fileId`. For an action such as "Open": `record` |
+| `useAuthedFileURL(source)` | `useFileUrl(source.fileId)` |
+| `useAuthedThumbnailURL(source, size)` | `useThumbnailUrl(source)`, with the size in `thumbnailSize`. It gives null when the file has no picture: show an icon |
+| `triggerBlobDownload`, and a save of bytes | `saveFile({ bytes, fileName, mimeType })` of `@tinycld/core/client/lib/save-file`. There is no `uti`: the extension gives the type |
+| `cleanFilename` | Nothing: a download makes a safe name of each `displayName`. `fileNameFromDisposition` reads the name in an answer |
+| `getFileIcon(category, neutralColor)` | `getFileIcon(category)`. `color` is a token for `useThemeColor` |
+
+- `downloadFile` and `downloadFromUrl` never reject. They show a failure themselves, so do not show one more. `saveFile` rejects, and the mutation of the caller shows the error.
+- For a file that a visitor sees, `url` is the address of the public route. Then nothing asks for a signed URL.
+- On native, a download goes to the disk in parts of 8 MB, and then the share sheet opens. A route that does not know `Range` sends the full file. Then a fast network can put all of it in the memory of the app.
+- On web, the browser takes the name in the answer of the server, which is the name at the upload, and not `displayName`. The bytes of `saveFile` have no answer, so they keep their name.
+- `registerPreview`, `registerShareEditor` and `registerPreviewAction` are for the top of a client module of a package. When two packages give the same type, the last one wins.
 
 **What the file storage lane must measure and test**
 

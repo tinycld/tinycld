@@ -1,6 +1,15 @@
 # The public modules of lane 1f (search, quota and sharing). The format is that of base.txt.
+@tinycld/core/client/file-viewer/download @tinycld/core/file-viewer/file-url
+@tinycld/core/client/file-viewer/file-icons
 @tinycld/core/client/file-viewer/picked-file
+@tinycld/core/client/file-viewer/preview-action-registry
+@tinycld/core/client/file-viewer/registry
+@tinycld/core/client/file-viewer/types
 @tinycld/core/client/file-viewer/use-pick-files
+@tinycld/core/client/file-viewer/use-thumbnail-url @tinycld/core/file-viewer/use-authed-file-url
+@tinycld/core/client/lib/save-file
+@tinycld/core/shared/lib/file-naming @tinycld/core/file-viewer/file-naming
+@tinycld/core/shared/lib/thumbnail-address
 @tinycld/core/server/quota/storage-source
 @tinycld/core/server/sharing/downloads
 @tinycld/core/server/sharing/link

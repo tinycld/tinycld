@@ -359,3 +359,29 @@ The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with
 - The type of the server can be another one than the type of the picker: for one video the picker gave `video/mp4`, and the server found `video/quicktime`.
 - The simulator of Xcode 27.2 opens the screen of the camera, but its shutter did nothing. So a photo from the camera was not tested.
 - Not run: many documents in one choice, a real phone, a tablet, a release bundle.
+
+## Download and save of a file
+
+The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with iOS 26.5. The debug binary used the bundle of `ferrobase dev`. A temporary page called `downloadFile`, `downloadFromUrl` and `saveFile`. A script pressed. **Android was not run.**
+
+| Step | iOS |
+|---|---|
+| An image with the name `Ü 100% #1? photo` | the share sheet shows the name and the type. "Save Image" asks for the permission, and the image is in Photos |
+| A PDF with the name `Q1/Q2 report` | the sheet shows `Q1_Q2 report`. "Save to Files" gives the same bytes |
+| A stored file of 100 MB, the limit of the server | the file on the disk has each byte |
+| 150 MB and 600 MB from a second server | the sheet shows the file |
+| The sheet closed with no choice | no message |
+| A connection that is cut, and a file that is not there | one toast each, and no part of the file stays |
+| Two downloads at once | the second sheet opens after the first one closes |
+| `saveFile` from a row of a menu | the sheet opens after the menu closes |
+| A download of 12 s, with the app in the background after some seconds | the sheet opens when the user comes back |
+
+- **`fetch` of One has no backpressure.** With one request, 600 MB from the same computer raised the highest memory of the app from 698 MB to 1.3 GB. With one request for each 8 MB it went from 676 MB to 725 MB, so `downloadFile` does that.
+- A server that does not know `Range` still gets one request for all, as the route of a share link until G63.
+- iOS can stop an app in the background before a long download ends. The user then sees the toast for a server that could not be reached. This was not tested.
+- In Chromium, the same page gave each file as a download, and the app stayed open. Safari and Firefox were not run.
+- Not run: a server with a bucket, a real phone, a tablet, a release bundle.
+
+## The decimal sign of the region
+
+The date of this run is 2026-12-23, on the same simulator, with the region Germany. `new Intl.NumberFormat().format(1.5)` gives `1,5`, with the device in English and in German. In Settings, Storage, the text `1,5` in the limit gives 1.5. The app has only English, so `Intl` has the locale `en-DE` in both cases.
