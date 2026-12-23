@@ -1,4 +1,4 @@
-import type { Connection } from '@ferrobase/client'
+import { type Connection, FerrobaseError } from '@ferrobase/client'
 import { useFerrobase } from '@ferrobase/client/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { PERSONS_KEY, watchPersons } from '@tinycld/core/client/internal/lib/watch-persons'
@@ -9,6 +9,15 @@ import { useCallback, useEffect } from 'react'
 export type Person = Rpc['core.persons']['result'][number]
 
 const NOBODY: Person[] = []
+
+const TRIES_AGAIN = 3
+/** There are too many persons. A new try gets the same answer. */
+const TOO_MANY = new Set(['result_too_large', 'too_many_rows'])
+
+function shouldTryAgain(failures: number, error: Error): boolean {
+    if (error instanceof FerrobaseError && TOO_MANY.has(error.code)) return false
+    return failures < TRIES_AGAIN
+}
 
 /**
  * The persons that a picker offers: each user who is not disabled or deleted, with the email. A member cannot read the
@@ -24,10 +33,14 @@ export function usePersons() {
     // The app has one type of connection, which knows no function
     const connection = useFerrobase().connection as Connection<Rpc>
     const queryClient = useQueryClient()
-    const { data, isError, refetch } = useQuery({
+    const query = useQuery({
         queryKey: PERSONS_KEY,
         queryFn: () => connection.call('core.persons', null),
+        retry: shouldTryAgain,
     })
+    const { data, refetch } = query
+    // With no data, each new call sets `isError` back to false, so a list that always fails would look like loading
+    const isError = query.isError || (data === undefined && query.errorUpdateCount > 0)
     // The answer of a function is not live
     useEffect(() => watchPersons(connection, queryClient), [connection, queryClient])
 

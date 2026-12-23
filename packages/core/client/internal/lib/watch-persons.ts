@@ -22,6 +22,8 @@ function startWatch(connection: Pick<Connection, 'channel'>, queryClient: QueryC
             // seconds for its next try.
             if (running.fetchFailureCount > 0) await queryClient.cancelQueries(filters)
             else await queryClient.refetchQueries(filters, { cancelRefetch: false })
+            // A picker that opened since then has its own watch
+            if (isStopped) return
         }
         isOld = false
         await queryClient.refetchQueries(filters)

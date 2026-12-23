@@ -179,6 +179,20 @@ describe('the calls', () => {
         expect(channels).toHaveLength(2)
     })
 
+    test('a picker that closed during a call asks for no more calls', async () => {
+        const db = await openAs('member')
+        const { answers, signal } = hold(db)
+        const first = renderPersons(db)
+        signal()
+        await quiet()
+        first.unmount()
+        const { result } = renderPersons(db)
+        await act(async () => answers[0]?.resolve(named('first')))
+        await waitFor(() => expect(result.current.persons).toEqual(named('first')))
+        await quiet()
+        expect(answers).toHaveLength(1)
+    })
+
     test('a subscription that the server refuses does not stop the list', async () => {
         const db = await openAs('member')
         const { answers, channels } = hold(db)
@@ -191,17 +205,25 @@ describe('the calls', () => {
     })
 })
 
-test('a call that fails is an error and no empty list, and retry reads again', async () => {
+test('an answer that is too large is an error at once, and stays one until data comes', async () => {
     const db = await openAs('member')
-    db.queryClient.setDefaultOptions({ queries: { retry: false } })
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const { answers } = hold(db)
+    const { answers, signal } = hold(db)
     const { result } = renderPersons(db)
-    await act(async () => answers[0]?.reject(new FerrobaseError('server_error', 'It failed')))
-    await waitFor(() => expect(result.current.isError).toBe(true))
-    expect(result.current.isReady).toBe(false)
+    const tooLarge = () => new FerrobaseError('result_too_large', 'The answer is too large')
+    const failed = { persons: [], isReady: false, isError: true }
+    await act(async () => answers[0]?.reject(tooLarge()))
+    await waitFor(() => expect(result.current).toMatchObject(failed))
+
+    signal()
+    await waitFor(() => expect(answers).toHaveLength(2))
+    // During the new call, and after it
+    expect(result.current).toMatchObject(failed)
+    await act(async () => answers[1]?.reject(tooLarge()))
+    expect(result.current).toMatchObject(failed)
 
     act(() => result.current.retry())
-    await act(async () => answers[1]?.resolve(named('first')))
+    await act(async () => answers[2]?.resolve(named('first')))
     await waitFor(() => expect(result.current).toMatchObject({ isReady: true, isError: false }))
+    expect(answers).toHaveLength(3)
 })
