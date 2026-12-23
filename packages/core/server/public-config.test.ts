@@ -9,7 +9,11 @@ import {
     testClients,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    startCoreServer,
+    type TestServer,
+    untilPasses,
+} from '@tinycld/core/server/internal/test-server'
 import { ORG_ROW_ID } from '@tinycld/core/shared/internal/lib/org-row'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
@@ -135,7 +139,7 @@ describe('with addresses that the app refuses', () => {
         for (let count = 0; count < 3; count++) {
             expect(await (await server.fetch(PATH)).json()).toEqual(DEFAULTS)
         }
-        await vi.waitFor(() => {
+        await untilPasses(() => {
             expect(linesOf(directory, 'core.public-config', 'privacyUrl')).toHaveLength(1)
             expect(linesOf(directory, 'core.public-config', 'sourceUrl')).toHaveLength(1)
         })
@@ -212,7 +216,7 @@ describe('the organization', () => {
         renameTable()
         expect(await org()).toEqual(NONE)
         const lines = () => linesOf(directory, 'core.branding', 'branding_unreadable')
-        await vi.waitFor(() => expect(lines()).toHaveLength(1))
+        await untilPasses(() => expect(lines()).toHaveLength(1))
     })
 })
 

@@ -5,10 +5,10 @@ import { FerrobaseError, newId } from '@ferrobase/client'
 import { createFerrobaseContext, FerrobaseProvider, usePackage } from '@ferrobase/client/react'
 import { eq, type InitialQueryBuilder } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { act, cleanup, getConfig, renderHook } from '@testing-library/react'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
-import { DbProvider } from '@tinycld/core/client/lib/data-context'
 import { atomic, useMutation, useStagedMutation } from '@tinycld/core/client/lib/mutations'
 import { useConnectivityStore } from '@tinycld/core/client/lib/stores/connectivity-store'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
@@ -18,7 +18,11 @@ import { useUserPreference } from '@tinycld/core/client/lib/use-user-preference'
 import { useServerActionState } from '@tinycld/core/client/lib/use-writes-available'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import schema from '@tinycld/core/schema'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    startCoreServer,
+    type TestServer,
+    untilPasses,
+} from '@tinycld/core/server/internal/test-server'
 import { createElement, type ReactNode } from 'react'
 import {
     afterAll,
@@ -77,15 +81,15 @@ afterEach(() => {
     vi.unstubAllGlobals()
 })
 
-const wrapper = ({ children }: { children: ReactNode }) =>
-    createElement(DbProvider, { db }, children)
-
 /** Waits until `write` was called. */
 async function untilCalled({ mock }: { mock: { calls: unknown[] } }): Promise<void> {
     for (let turn = 0; turn < 100 && mock.calls.length === 0; turn++) await Promise.resolve()
     expect(mock.calls).toHaveLength(1)
 }
-const render = <T>(hook: () => T) => renderHook(hook, { wrapper })
+const render = <T>(hook: () => T) => renderLiveHook(hook, { db })
+
+/** As `until` of `renderLiveHook`, for a condition that is no value of the hook, so no render tells of it. */
+const eventually = (check: () => void) => getConfig().asyncWrapper(() => untilPasses(check))
 
 const settingsOf = () => db.context.collection({ package: 'core', collection: schema.settings })
 const setting = (app: string, name: string) => ({ id: newId(), app, name, value: null })
@@ -130,7 +134,7 @@ describe('useMutation', () => {
 
     test('with no onError, a failure is a message and an error in the log', async () => {
         const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
-        const { result } = render(() =>
+        const { result, until } = render(() =>
             useMutation({
                 mutationKey: ['notes', 'save'],
                 mutationFn: async () => {
@@ -139,7 +143,7 @@ describe('useMutation', () => {
             })
         )
         act(() => result.current.mutate())
-        await waitFor(() => expect(result.current.isError).toBe(true))
+        await until(({ isError }) => expect(isError).toBe(true))
         const operation = 'notes.save'
         const body = 'An unexpected error occurred'
         expect(notices).toEqual([{ title: 'Something went wrong', body, operation }])
@@ -155,9 +159,9 @@ describe('useMutation', () => {
             noticesAtStart.push(notices.length)
             throw new UserError('Your list is full.')
         }
-        const { result } = render(() => useMutation({ retry: 2, retryDelay: 1, mutationFn }))
+        const { result, until } = render(() => useMutation({ retry: 2, retryDelay: 1, mutationFn }))
         act(() => result.current.mutate())
-        await waitFor(() => expect(result.current.isError).toBe(true))
+        await until(({ isError }) => expect(isError).toBe(true))
         expect(noticesAtStart).toEqual([0, 0, 0])
         expect(notices.map(({ body }) => body)).toEqual(['Your list is full.'])
         expect(logged).toHaveBeenCalledTimes(1)
@@ -167,11 +171,11 @@ describe('useMutation', () => {
         const lines = (['info', 'warn', 'error'] as const).map(level =>
             vi.spyOn(console, level).mockImplementation(() => {})
         )
-        const { result } = render(() =>
+        const { result, until } = render(() =>
             useMutation({ mutationFn: () => Promise.reject(AbortSignal.abort().reason) })
         )
         act(() => result.current.mutate())
-        await waitFor(() => expect(result.current.isError).toBe(true))
+        await until(({ isError }) => expect(isError).toBe(true))
         expect(notices).toEqual([])
         for (const line of lines) expect(line).not.toHaveBeenCalled()
     })
@@ -179,11 +183,11 @@ describe('useMutation', () => {
     test('without the network, the message says why, and the log has no error', async () => {
         const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
         useConnectivityStore.setState({ isOnline: false })
-        const { result } = render(() =>
+        const { result, until } = render(() =>
             useMutation({ mutationFn: () => Promise.reject(new TypeError('Failed to fetch')) })
         )
         act(() => result.current.mutate())
-        await waitFor(() => expect(result.current.isError).toBe(true))
+        await until(({ isError }) => expect(isError).toBe(true))
         useConnectivityStore.setState({ isOnline: true })
         expect(notices[0]).toMatchObject({
             title: "Your change wasn't saved",
@@ -198,11 +202,11 @@ describe('useMutation', () => {
         { code: 'unknown_outcome', isSent: true },
     ])('a save that a close ends with $code is no message for the next user', async params => {
         const { status } = db.connection
-        if (params.isSent) await waitFor(() => expect(status()).toBe('open'))
+        if (params.isSent) await eventually(() => expect(status()).toBe('open'))
         else expect(status()).not.toBe('open')
         const write = vi.spyOn(db.connection, 'write')
         const settings = settingsOf()
-        const { result } = render(() =>
+        const { result, until } = render(() =>
             useMutation({
                 mutationFn: function* () {
                     yield settings.insert(setting('closing', params.code))
@@ -213,7 +217,7 @@ describe('useMutation', () => {
         act(() => result.current.mutate())
         await untilCalled(write)
         db.close()
-        await waitFor(() => expect(result.current.isError).toBe(true))
+        await until(({ isError }) => expect(isError).toBe(true))
         await expect(write.mock.results[0].value).rejects.toMatchObject({ code: params.code })
         // The `onError` of a screen can also see that the session ended
         expect(result.current.error).toMatchObject({ code: 'other_user' })
@@ -235,7 +239,7 @@ describe('useMutation', () => {
         })
         const onSuccess = vi.fn()
         const onError = vi.fn()
-        const { result } = render(() => ({
+        const { result, until } = render(() => ({
             save: useMutation({
                 mutationFn: function* () {
                     yield settings.insert(setting('late', 'plain'))
@@ -256,11 +260,11 @@ describe('useMutation', () => {
             result.current.save.mutate()
             result.current.staged.mutate()
         })
-        await waitFor(() => expect(answers).toBe(2))
+        await eventually(() => expect(answers).toBe(2))
         db.close()
         letAnswerIn()
-        await waitFor(() => expect(result.current.save.isPending).toBe(false))
-        await waitFor(() => expect(result.current.staged.isPending).toBe(false))
+        await until(({ save }) => expect(save.isPending).toBe(false))
+        await until(({ staged }) => expect(staged.isPending).toBe(false))
         expect(onSuccess).not.toHaveBeenCalled()
         expect(onError.mock.calls.map(([error]) => error.code)).toEqual([
             'other_user',
@@ -275,7 +279,7 @@ describe('useMutation', () => {
         )
         await act(() => result.current.mutateAsync('secret'))
         unmount()
-        await waitFor(() => expect(db.queryClient.getMutationCache().getAll()).toEqual([]))
+        await eventually(() => expect(db.queryClient.getMutationCache().getAll()).toEqual([]))
     })
 
     test('its own onError replaces the message and the log', async () => {
@@ -285,7 +289,7 @@ describe('useMutation', () => {
             useMutation({ mutationFn: () => Promise.reject(new Error('boom')), onError })
         )
         act(() => result.current.mutate())
-        await waitFor(() => expect(onError).toHaveBeenCalledTimes(1))
+        await eventually(() => expect(onError).toHaveBeenCalledTimes(1))
         expect(notices).toEqual([])
         expect(logged).not.toHaveBeenCalled()
     })
@@ -330,8 +334,8 @@ describe('useStagedMutation', () => {
     }
 
     test('the rows of all calls show at once, and the server gets the calls in order', async () => {
-        const { result } = renderStaged('staged')
-        await waitFor(() => expect(result.current.names).toEqual([]))
+        const { result, until } = renderStaged('staged')
+        await until(({ names }) => expect(names).toEqual([]))
         const write = vi.spyOn(db.connection, 'write')
         let calls: Promise<string>[] = []
         act(() => {
@@ -346,8 +350,8 @@ describe('useStagedMutation', () => {
 
     test('a call that fails takes back its own row, and the next one goes on', async () => {
         const onError = vi.fn()
-        const { result } = renderStaged('staged-failure', onError)
-        await waitFor(() => expect(result.current.names).toEqual([]))
+        const { result, until } = renderStaged('staged-failure', onError)
+        await until(({ names }) => expect(names).toEqual([]))
         let calls: Promise<string>[] = []
         act(() => {
             // The server refuses an empty name
@@ -363,9 +367,9 @@ describe('useStagedMutation', () => {
     })
 
     test('the calls that wait reject when the Db closes, and no message shows', async () => {
-        const { result } = renderStaged('staged-close')
-        await waitFor(() => expect(db.connection.status()).toBe('open'))
-        await waitFor(() => expect(result.current.names).toEqual([]))
+        const { result, until } = renderStaged('staged-close')
+        await eventually(() => expect(db.connection.status()).toBe('open'))
+        await until(({ names }) => expect(names).toEqual([]))
         const write = vi.spyOn(db.connection, 'write')
         isServerSilent = true
         let calls: Promise<unknown>[] = []
@@ -385,7 +389,7 @@ describe('useStagedMutation', () => {
         await expect(write.mock.results[0].value).rejects.toMatchObject({ code: 'unknown_outcome' })
         expect(settingsOf().size).toBe(0)
         expect(notices).toEqual([])
-    }, 5_000)
+    })
 })
 
 describe('the hooks that read', () => {
@@ -396,8 +400,8 @@ describe('the hooks that read', () => {
             settings.insert(setting('mine-too', db.userId))
         }).when('settled')
         for (const isKeyed of [false, true]) {
-            const { result, rerender } = renderHook(
-                ({ app }) =>
+            const { rerender, until } = renderLiveHook(
+                ({ app }: { app: string }) =>
                     useMyLiveQuery(
                         (q, { userId }) =>
                             q
@@ -406,12 +410,13 @@ describe('the hooks that read', () => {
                                 .where(({ row }) => eq(row.app, app)),
                         isKeyed ? { queryKey: ['settings', app] } : undefined
                     ),
-                { wrapper, initialProps: { app: 'mine' } }
+                { db, initialProps: { app: 'mine' } }
             )
-            const apps = () => result.current.data?.map(row => row.app)
-            await waitFor(() => expect(apps()).toEqual(['mine']))
+            const untilApps = (apps: string[]) =>
+                until(({ data }) => expect(data?.map(row => row.app)).toEqual(apps))
+            await untilApps(['mine'])
             rerender({ app: 'mine-too' })
-            await waitFor(() => expect(apps()).toEqual(['mine-too']))
+            await untilApps(['mine-too'])
         }
     })
 
@@ -441,15 +446,15 @@ describe('the hooks that read', () => {
         await atomic(() => {
             settings.insert([first, second])
         }).when('settled')
-        const { result, rerender } = renderHook(({ id }) => useRecord(settings, id), {
-            wrapper,
-            initialProps: { id: '' },
-        })
+        const { result, rerender, until } = renderLiveHook(
+            ({ id }: { id: string }) => useRecord(settings, id),
+            { db, initialProps: { id: '' } }
+        )
         expect(result.current).toEqual({ record: undefined, isLoading: false })
         rerender({ id: first.id })
-        await waitFor(() => expect(result.current.record?.name).toBe('first'))
+        await until(({ record }) => expect(record?.name).toBe('first'))
         rerender({ id: second.id })
-        await waitFor(() => expect(result.current.record?.name).toBe('second'))
+        await until(({ record }) => expect(record?.name).toBe('second'))
         await act(async () => {
             const change = settings.update(second.id, draft => {
                 draft.name = 'changed'
@@ -460,9 +465,9 @@ describe('the hooks that read', () => {
     })
 
     test('useCurrentRole gives the role when it is ready', async () => {
-        const { result } = render(() => useCurrentRole())
+        const { result, until } = render(() => useCurrentRole())
         expect(result.current).toMatchObject({ role: null, isReady: false })
-        await waitFor(() => expect(result.current.isReady).toBe(true))
+        await until(({ isReady }) => expect(isReady).toBe(true))
         expect(result.current).toMatchObject({
             role: 'admin',
             isMember: false,
@@ -476,11 +481,8 @@ describe('the hooks that read', () => {
         const auth = (() => token) as unknown as Parameters<typeof openDb>[0]['auth']
         const memberDb = openDb({ url: server.url, auth }, id)
         onTestFinished(() => memberDb.close())
-        const { result } = renderHook(() => useCurrentRole(), {
-            wrapper: ({ children }: { children: ReactNode }) =>
-                createElement(DbProvider, { db: memberDb }, children),
-        })
-        await waitFor(() => expect(result.current.isReady).toBe(true))
+        const { result, until } = renderLiveHook(() => useCurrentRole(), { db: memberDb })
+        await until(({ isReady }) => expect(isReady).toBe(true))
         expect(result.current).toMatchObject({
             role: 'member',
             isMember: true,
@@ -495,11 +497,11 @@ describe('useUserPreference', () => {
         render(() => useUserPreference<string>('notes', 'view', 'list', options))
 
     test('writes nothing before the read ends, and two quick saves make one row', async () => {
-        const { result } = renderView()
+        const { result, until } = renderView()
         const write = vi.spyOn(db.connection, 'write')
         expect(result.current[2].isReady).toBe(false)
         act(() => result.current[1]('too early'))
-        await waitFor(() => expect(result.current[2].isReady).toBe(true))
+        await until(([, , { isReady }]) => expect(isReady).toBe(true))
         expect(result.current[0]).toBe('list')
         expect(write).not.toHaveBeenCalled()
 
@@ -507,8 +509,8 @@ describe('useUserPreference', () => {
             result.current[1]('grid')
             result.current[1]('tiles')
         })
-        await waitFor(() => expect(result.current[0]).toBe('tiles'))
-        await waitFor(() => expect(write).toHaveBeenCalledTimes(2))
+        await until(([view]) => expect(view).toBe('tiles'))
+        await eventually(() => expect(write).toHaveBeenCalledTimes(2))
         await Promise.all(write.mock.results.map(({ value }) => value))
         expect(write.mock.calls.map(([ops]) => ops[0].op)).toEqual(['insert', 'update'])
         expect(notices).toEqual([])
@@ -517,11 +519,11 @@ describe('useUserPreference', () => {
     test('a save that fails gives the old value back and calls onSaveError', async () => {
         const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
         const onSaveError = vi.fn()
-        const { result } = renderView({ onSaveError })
-        await waitFor(() => expect(result.current[2].isReady).toBe(true))
+        const { result, until } = renderView({ onSaveError })
+        await until(([, , { isReady }]) => expect(isReady).toBe(true))
         vi.spyOn(db.connection, 'write').mockRejectedValue(new Error('refused'))
         act(() => result.current[1]('grid'))
-        await waitFor(() => expect(onSaveError).toHaveBeenCalledTimes(1))
+        await eventually(() => expect(onSaveError).toHaveBeenCalledTimes(1))
         expect(result.current[0]).toBe('list')
         expect(notices).toEqual([])
         expect(logged).toHaveBeenCalledTimes(1)
@@ -529,20 +531,20 @@ describe('useUserPreference', () => {
 
     test('retry also recovers a collection that crashed', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {})
-        const { result } = renderView()
-        await waitFor(() => expect(result.current[2].isReady).toBe(true))
+        const { result, until } = renderView()
+        await until(([, , { isReady }]) => expect(isReady).toBe(true))
         const preferences = db.context.collection({
             package: 'core',
             collection: schema.user_preferences,
         })
         // No public call makes a crash: it is a broken rule of the store itself
         act(() => preferences._lifecycle.crash(new Error('broken')))
-        await waitFor(() => expect(result.current[2].isError).toBe(true))
+        await until(([, , { isError }]) => expect(isError).toBe(true))
         await act(() => result.current[2].retry())
-        await waitFor(() => expect(result.current[2]).toMatchObject({ isReady: true }))
+        await until(([, , { isReady }]) => expect(isReady).toBe(true))
         expect(result.current[2].isError).toBe(false)
         act(() => result.current[1]('grid'))
-        await waitFor(() => expect(result.current[0]).toBe('grid'))
+        await until(([view]) => expect(view).toBe('grid'))
     })
 
     test('a read that fails writes nothing until retry', async () => {
@@ -552,17 +554,17 @@ describe('useUserPreference', () => {
             queueMicrotask(() => onError?.(new FerrobaseError('rule_denied', 'refused')))
             return () => {}
         })
-        const { result } = renderView()
-        await waitFor(() => expect(result.current[2].isError).toBe(true))
+        const { result, until } = renderView()
+        await until(([, , { isError }]) => expect(isError).toBe(true))
         expect(result.current[2].isReady).toBe(false)
         const write = vi.spyOn(db.connection, 'write')
         act(() => result.current[1]('grid'))
         await act(() => result.current[2].retry())
-        await waitFor(() => expect(result.current[2]).toMatchObject({ isReady: true }))
+        await until(([, , { isReady }]) => expect(isReady).toBe(true))
         expect(result.current[2].isError).toBe(false)
         expect(write).not.toHaveBeenCalled()
         act(() => result.current[1]('grid'))
-        await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
+        await eventually(() => expect(write).toHaveBeenCalledTimes(1))
         await act(async () => write.mock.results[0].value)
         expect(result.current[0]).toBe('grid')
     })
