@@ -132,7 +132,7 @@ test('two uploads end when their screen is gone, and the row of the user with it
     const second = photoOf()
     act(() => {
         upload({ photo: first.photo, crop: DEFAULT_CROP })
-        upload({ photo: second.photo, crop: { x: 0, y: 0, zoom: 2 } })
+        upload({ photo: second.photo, crop: { x: 0, y: 0, zoom: 2, aspect: 1.5 } })
     })
     await waitFor(() => expect(uploads.sent).toHaveLength(1))
 
@@ -145,7 +145,7 @@ test('two uploads end when their screen is gone, and the row of the user with it
     expect(notices).toEqual([])
 
     const { result } = renderHook(() => useRecord(useUsers(), userId), { wrapper })
-    const crop = { x: 0, y: 0, zoom: 2 }
+    const crop = { x: 0, y: 0, zoom: 2, aspect: 1.5 }
     await waitFor(() => expect(result.current.record?.avatar_crop).toBe(serializeCrop(crop)))
     expect(result.current.record?.avatar).not.toBe(avatarBefore)
 })

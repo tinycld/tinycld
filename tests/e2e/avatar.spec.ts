@@ -14,10 +14,12 @@ import {
     TEST_COLLABORATOR_PASSWORD,
 } from './helpers'
 import {
+    BAND_COLORS,
     colorsOf,
     drawPicture,
     expectColors,
     type PictureFile,
+    POINTS,
     pickFile,
     turnedByCamera,
 } from './pictures'
@@ -290,16 +292,17 @@ test('a photo of 3000 px is stored with 1024 px, and "Reposition" opens it with 
 }) => {
     await openProfile(page, newMember)
     await uploadPhoto(page, await drawPicture(page, { width: 3000, height: 2000 }))
-    await expect.poll(() => sizeOf(storedPicture(page))).toEqual([256, 256])
+    // Not cut: the crop can show each part of the photo
+    await expect.poll(() => sizeOf(storedPicture(page))).toEqual([384, 256])
 
     await button(page, 'Reposition').click()
-    // The whole picture and not the thumbnail, which the server cut to a square: a crop of that would cut two times
+    // Not the thumbnail, which is too small for a large zoom
     expect(await sizeOf(pictureInFrame(page))).toEqual([1024, 683])
     await zoom(page).fill('3')
     await save(page).click()
     await expect(cropper(page)).toHaveCount(0)
     await expect(button(page, 'Reposition')).toBeFocused()
-    await expect(page.getByTestId('avatar-preview-image')).toHaveCSS('width', '288px')
+    await expect(page.getByTestId('avatar-preview-image')).toHaveCSS('height', '288px')
 
     await page.reload()
     await button(page, 'Reposition').click()
@@ -307,7 +310,7 @@ test('a photo of 3000 px is stored with 1024 px, and "Reposition" opens it with 
     await zoom(page).fill('5')
     await page.getByTestId('avatar-cropper-cancel').click()
     await expect(cropper(page)).toHaveCount(0)
-    await expect(page.getByTestId('avatar-preview-image')).toHaveCSS('width', '288px')
+    await expect(page.getByTestId('avatar-preview-image')).toHaveCSS('height', '288px')
 })
 
 test('a file that is not a picture gives a message', async ({ page, newMember }) => {
@@ -343,6 +346,41 @@ for (const [shape, width, height] of [
         await button(page, 'Reposition').click()
         await expect(pictureInFrame(page)).toBeVisible()
         await expectColors(frame(page), inFrame)
+    })
+}
+
+// Each band is as large as the frame at zoom 1, and the first and the last one are not in the middle square
+for (const [shape, width, height, x, y] of [
+    ['wide', 1600, 400, 150, 0],
+    ['tall', 400, 1600, 0, 150],
+] as const) {
+    test(`the frame reaches the two ends of a ${shape} picture with no zoom`, async ({
+        page,
+        newMember,
+    }) => {
+        await openProfile(page, newMember)
+        const photo = await drawPicture(page, { width, height, fill: 'bands' })
+        await pickFile(uploadButton(page), photo)
+        const [first, , , last] = BAND_COLORS.map(color => POINTS.map(() => color))
+        const dragToEnd = async (direction: number) => {
+            for (let step = 0; step < 8; step++) await drag(page, direction * x, direction * y)
+        }
+        await dragToEnd(1)
+        await expectColors(frame(page), first)
+        await save(page).click()
+        await expect(storedPicture(page)).toBeVisible()
+        await expectColors(preview(page), first)
+        await page.reload()
+        await expect(storedPicture(page)).toBeVisible()
+        await expectColors(preview(page), first)
+
+        await button(page, 'Reposition').click()
+        await expect(pictureInFrame(page)).toBeVisible()
+        await expectColors(frame(page), first)
+        await dragToEnd(-1)
+        await expectColors(frame(page), last)
+        await save(page).click()
+        await expectColors(preview(page), last)
     })
 }
 

@@ -1,6 +1,12 @@
 // What the two files of `reencode-picture` have in common.
 import type { UploadFile } from '@tinycld/core/client/lib/upload-file-types'
 
+/** In pixels, after the turn that the EXIF data asks for. */
+export interface PictureSize {
+    width: number
+    height: number
+}
+
 /** A picture that the app wrote itself, upright and with its longest edge at `MAX_EDGE` at most. */
 export interface ReencodedPicture {
     uri: string
@@ -15,7 +21,7 @@ export interface ReencodedPicture {
 export const MAX_EDGE = 1024
 export const JPEG_QUALITY = 0.85
 
-export function fitWithinMaxEdge(width: number, height: number): { width: number; height: number } {
+export function fitWithinMaxEdge(width: number, height: number): PictureSize {
     const scale = Math.min(1, MAX_EDGE / Math.max(width, height))
     return {
         width: Math.max(1, Math.round(width * scale)),
