@@ -5,26 +5,80 @@ import { expect, test, vi } from 'vitest'
 
 const result = (status: ActionResult['status']): ActionResult => ({ ref: 'gadgets:stub', status })
 
-async function count(rule: { enabled: boolean; failed_runs: number }, results: ActionResult[]) {
-    const update = vi.fn()
+async function count(
+    given: Partial<Rule> & { enabled: boolean; failed_runs: number },
+    results: ActionResult[],
+    owner: object | null = { id: 'ada', role: 'admin' }
+) {
+    const rule = { id: 'r', name: 'My rule', scope: 'personal', owner: 'ada', ...given }
+    const update = vi.fn(async (_collection: string, _id: string, set: object) => ({
+        ...rule,
+        ...set,
+        _version: 7,
+    }))
     const warn = vi.fn()
-    await countFailure({ update } as unknown as Tx, { id: 'r', ...rule } as Rule, results, {
+    const notify = { notifyUsers: vi.fn(), notifyAdministrators: vi.fn() }
+    const tx = { update, get: async () => owner } as unknown as Tx
+    await countFailure(tx, rule as Rule, results, {
         log: { warn },
+        notify,
     } as unknown as Parameters<typeof countFailure>[3])
-    return { changes: update.mock.calls.map(([, , set]) => set), warnings: warn.mock.calls }
+    return {
+        changes: update.mock.calls.map(([, , set]) => set),
+        warnings: warn.mock.calls,
+        toUsers: notify.notifyUsers.mock.calls,
+        toAdministrators: notify.notifyAdministrators.mock.calls,
+    }
 }
 
+const failed = [result('error'), result('error')]
+const LAST = { enabled: true, failed_runs: 19 }
+const none = { changes: [], warnings: [], toUsers: [], toAdministrators: [] }
+const REQUEST = {
+    type: 'automation_disabled',
+    title: 'A rule was turned off',
+    body: '“My rule” failed 20 times in a row and is now off. To turn it on again, go to Settings, Automation.',
+}
+const KEY = { key: 'automation_disabled:r:7' }
+
 test('the 20th failure in a row turns the rule off, and its owner is told one time', async () => {
-    const rule = { enabled: true, failed_runs: 18 }
-    const failed = [result('error'), result('error')]
-    expect(await count(rule, failed)).toEqual({ changes: [{ failed_runs: 19 }], warnings: [] })
-    expect(await count({ ...rule, failed_runs: 19 }, failed)).toEqual({
+    expect(await count({ enabled: true, failed_runs: 18 }, failed)).toEqual({
+        ...none,
+        changes: [{ failed_runs: 19 }],
+    })
+    expect(await count(LAST, failed)).toEqual({
         changes: [{ failed_runs: 20, enabled: false }],
         warnings: [['automation.rule_off', expect.any(String), { ruleId: 'r' }]],
+        toUsers: [[['ada'], REQUEST, KEY]],
+        toAdministrators: [],
     })
     // The runs that were waiting end after it, and count no more
-    const none = { changes: [], warnings: [] }
     expect(await count({ enabled: false, failed_runs: 20 }, failed)).toEqual(none)
+})
+
+test('a rule of the organization tells its owner, or the administrators', async () => {
+    const rule = { ...LAST, scope: 'org' } as const
+    expect(await count(rule, failed)).toMatchObject({
+        toUsers: [[['ada'], REQUEST, KEY]],
+        toAdministrators: [],
+    })
+    for (const owner of [
+        null,
+        { id: 'ada', role: 'member' },
+        { id: 'ada', role: 'admin', disabled: true },
+    ]) {
+        expect(await count(rule, failed, owner)).toMatchObject({
+            toUsers: [],
+            toAdministrators: [[REQUEST, KEY]],
+        })
+    }
+})
+
+test('a long name keeps the text that says what to do', async () => {
+    const { toUsers } = await count({ ...LAST, name: 'n'.repeat(5000) }, failed)
+    const body = String(toUsers[0]?.[1].body)
+    expect(body.length).toBeLessThan(1000)
+    expect(body).toMatch(/^“n+…” failed 20 times .* go to Settings, Automation\.$/)
 })
 
 test.each<ActionResult['status']>([
@@ -32,7 +86,7 @@ test.each<ActionResult['status']>([
     'skipped',
 ])('one action with %s sets the count to 0', async status => {
     const results = [result('error'), result(status)]
-    const { changes } = await count({ enabled: true, failed_runs: 19 }, results)
+    const { changes } = await count(LAST, results)
     expect(changes).toEqual([{ failed_runs: 0 }])
     // A rule that works makes no write of its row at each run
     expect((await count({ enabled: true, failed_runs: 0 }, results)).changes).toEqual([])

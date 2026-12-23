@@ -36,7 +36,10 @@ export interface RunPlan {
 }
 
 export interface StepPayload {
-    /** The runs of one event, in their order. The first one runs now. */
+    /**
+     * The runs that one job started for an event, in their order. The first one runs now. An event with many rules has
+     * more of these lists, and their actions can run at the same time.
+     */
     runIds: string[]
     action: number
 }
@@ -47,6 +50,9 @@ export const RULE_OFF = 'This rule was turned off before the run ended.'
 
 /** A job with many parts hands the rest to a new job after this time. The server stops a job at 10 s. */
 export const JOB_TIME = 5_000
+
+/** The most runs that one transaction writes for an event: a transaction can take 1 s. */
+export const MAX_RUNS = 100
 
 export type Run = Rec<'core/rule_runs'>
 export type Rule = Rec<'core/rules'>

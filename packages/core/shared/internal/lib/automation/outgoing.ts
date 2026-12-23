@@ -30,6 +30,7 @@ function isWebAddress(value: string) {
 
 // A value after such a `%` could complete the escape, and so write a dot that no check of the value sees
 const OPEN_ESCAPE = /%(?![0-9a-f]{2})/i
+export const hasOpenEscape = (address: string) => OPEN_ESCAPE.test(address)
 
 /** The address of a webhook as the rule has it, with its placeholders. */
 export const webhookAddress = z
@@ -39,6 +40,6 @@ export const webhookAddress = z
         abort: true,
         error: 'Enter a web address that starts with https:// or http://. A placeholder can only be after the host.',
     })
-    .refine(value => !OPEN_ESCAPE.test(value), {
+    .refine(value => !hasOpenEscape(value), {
         error: 'In a web address, write the sign % as %25.',
     })
