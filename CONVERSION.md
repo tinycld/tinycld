@@ -593,6 +593,20 @@ export default { url: 'https://github.com/tinycld/widgets', template: 'bug.yml' 
 | `repository: { url, issueTemplate }` of the manifest | The slot `core.issueAddress`, `{ url, template }` |
 | `help: { directory: 'help' }` of the manifest | Nothing: `help/` is the default |
 
+**A Markdown text that costs too much.** `marked` reads the rest of a block again for each mark with no end. So 15 KB of `*a ` took 1.2 s to parse, and a deep list or quote of 5 KB filled the stack. A person can write such a text, and then it stops the app of each reader. `MarkdownRenderer` counts the work first (`packages/core/client/internal/lib/markdown/parse-cost.ts`), and shows the text as plain text when it is over a limit:
+
+| Limit | Value |
+|---|---|
+| Work: the characters that the parser reads, and reads again | 50 million units. One unit is about 1 ns |
+| Lists, quotes and marks in each other | 20 levels |
+| Boxes of tasks, lines with no `>` between lines of a quote, and escaped brackets | 2000 of each |
+| One mark, such as `****` | 999 characters |
+
+- **How it was measured:** in Node 26 on a computer that was busy with other work, with texts of 15, 60 and 200 KB for each method of the tokenizer, and with 12,630 random texts of 40 KB. A refused text took less than about 110 ms. The work was not measured on a phone, which is slower. The time to draw a long text does not count.
+- **What stays Markdown:** 200 KB of prose with bold text, lists, tables, code and quotes.
+- **What a person can meet:** a table with more than about 50,000 cells, or one paragraph with more than about 4000 bold words, links and code spans, shows as plain text.
+- **For an editor that writes Markdown:** its texts have the same limits when `MarkdownRenderer` shows them. Escape a `*`, a `_` and a `[` that the user typed as text, but note that more than 2000 `\[` are over the limit.
+
 ## Mutation
 
 `packages/widgets/hooks/useCreateOrder.ts`:
@@ -2203,7 +2217,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
 | Clean-up of the push registration at a sign-out | Lane 1e |
 | The updates of the native app on Android: the trial of a good update, a bad update and `ferrobase ota rollback`, and the hand checks of the settings. The steps are in "The updates of the app" in `docs/v1/native-trial.md`. On iOS they ran | The next native run on Android |
-| **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once | Open: the owner decides |
+| **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once. Decided by the owner: an open edit of the editor is kept on the device as a local draft. So an update must never delete that draft, in each of the two ways | Open: the owner decides. The local draft: lane 1e |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
 | The pages for the links "verify an email" and "change an email". Today the native app shows `/a/unsupported-link` for them, and does not use the token. With the two pages: change their rows in `PAGES_OF_THE_SERVER` and add them to `LINK_PAGES` (`packages/core/client/internal/lib/link-token.ts`), and remove `app/a/unsupported-link.tsx`. Then the operator sets `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE` too | Lane 1a |
 | The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It shows only to an owner or an admin (`isAdmin`): `CoreSettingsScreen id="storage"` does this check, so the content needs none. Use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |
