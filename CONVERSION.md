@@ -768,7 +768,8 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 - So `user !== null` also stops a write of your own function through `ctx.admin.db`. Only a `guard` does not run for such a write.
 - **One change for each record.** In `beforeCommit`, several changes of one record in a transaction are one change, from the first `old` to the last `record`. A create and a delete of the same record give none.
 - **A cascade.** A row that goes with its parent (`onDelete: 'cascade'`) is in `beforeCommit` and `after`, but no `before` hook runs for it. The same is true for a row that loses its relation (`onDelete: 'setNull'`): it is an update. Put a cascade that you write yourself in `beforeCommit` too.
-- **Raw SQL** runs no hook.
+- **Raw SQL** runs no hook. The rows that go with a user whom a seed removes run none either. When a hook keeps a number that comes from other records, such as a sum, also define a job that computes it again. Do the read and the write in one `db.transaction`, so that no write comes between. Example: `packages/core/server/internal/quota/recount.ts`.
+- **A refusal in a write of a hook.** When your hook writes a record and a `before` hook of that collection refuses it, also a hook of another package, your hook gets the error with its `reason` and `message`. If you do not catch it, the client gets this error. Its `field` is of the other collection, so catch it and call `reject` with the field of your own record. Example: `packages/core/server/quota/storage-source.ts`.
 - **Order.** Hooks of one kind run in the order of their registration, and each `beforeCommit` hook runs one time. When a hook writes to a collection whose `beforeCommit` hook had its turn, the full write fails with `server_error`. So register the hook that writes first. The hooks of core and of your peers come before yours: a `beforeCommit` hook of a feature cannot write to `core/labels` or to another collection that core has in the log. Use a `before` hook or a job for this.
 
 **Limits:**
@@ -969,13 +970,13 @@ No recipe yet. The first lane that needs it writes it.
 
 A Go package called a `Register…` function of core. Now it calls a function of core at the top of its `server/index.ts`, and gives it its own objects of `ferrobase:server`. Core cannot address the collection of a feature, so core acts on it only through these objects. An error in an entry stops the load of the server code, so the author sees it at the first start.
 
-**What works today.** At the pin `b2088dee`, only core gives entries, from its own server code. A feature cannot import core (G25), and a package that is not Rust cannot declare a registry for its peers (G5). Write the entries of a feature at the end of its lane, after G25.
+**What works today.** At the pin `b2088dee`, only core gives entries, from its own server code. A feature cannot import core (G25), and a package that is not Rust cannot declare a registry for its peers (G5). Write the entries of a feature at the end of its lane, after G25. Proven at this pin with a scratch app: when a package gives its own objects to a function in a file outside `packages/`, the hooks, the jobs and the cron of the package work, with no `collection_not_a_peer`. The build refuses the same function in a file of core (`server_cross_package_import`), so a test puts a copy of it in `lib/` (`packages/core/server/quota/storage-source.test.ts`).
 
 **There are two forms.** Use form (a) when core needs no list of the entries.
 
 | Form | Core has | Example |
 |---|---|---|
-| (a) A binder: the function binds hooks, jobs or functions to the objects of the package | No list | `auditCollection({ hooks }, 'widgets/orders', { label: 'title' })`: see "The audit log" in "Go hook to TS hook" |
+| (a) A binder: the function binds hooks, jobs or functions to the objects of the package | No list | `auditCollection({ hooks }, 'widgets/orders', { label: 'title' })`: see "The audit log" in "Go hook to TS hook". `registerStorageSources`: see "Storage limit" |
 | (b) A `provide…` call: it checks the entry, binds its hooks, and adds it to a list of core | A list, which a function of core reads | `provideAutomation`, below |
 
 For client code there is a slot in the manifest: see "Client slot".
@@ -1098,6 +1099,35 @@ provideAutomation('widgets', definitions, {
 - the import text in the feature;
 - the place of the list;
 - the access of core to the collections of the package (G35).
+
+## Storage limit
+
+The organization and each user can have a limit of the bytes that they store. The operator sets the limit of the organization (`FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES`), and a manager sets the limit of each user. A package that stores files, or other data that counts, names its collections in its server entry. After G25:
+
+```ts
+import { cron, hooks, jobs, log, reject } from 'ferrobase:server'
+import { registerStorageSources } from '@tinycld/core/server/quota/storage-source'
+
+registerStorageSources({ cron, hooks, jobs, log, reject }, [
+    { package: 'widgets', collection: 'widgets/files', sizeField: 'size', ownerField: 'owner' },
+    // Shared data has no owner: only the limit of the organization counts it
+    { package: 'widgets', collection: 'widgets/messages', sizeField: 'bytes' },
+])
+```
+
+| Old | New |
+|---|---|
+| `quota.RegisterSources` | `registerStorageSources`, one call for each package with all its sources |
+| `Slug`, `Collection`, `SizeField`, `OwnerField` | `package`, `collection` (an address), `sizeField`, `ownerField` |
+| A sum of all rows at each write | A counter for each package and for each of its users, in `core/storage_usage`. A `beforeCommit` hook of the package writes it in the transaction of the change |
+| The status 413 | The error `rejected` with the reason `storage_full` and the field `sizeField` |
+
+- **The schema.** `sizeField` is an `int`. `ownerField` is a relation to `users`, and the first field of an index: the recount reads by it.
+- **What the user sees.** The write fails, and the form shows the text at `sizeField`: "User storage limit exceeded: 4.0 GB used of 5.0 GB limit, 1.0 GB available but 2.0 GB requested". The text starts with "Organization" when that limit is passed, and that check is the first.
+- **What is refused.** Only a write that makes a counter larger, also one of a job. A delete and an update to a smaller size always pass, so a user over a new, lower limit can make space. A change of the owner counts for the new owner. The changes of one collection in one transaction count together. Those of two collections do not: when one transaction deletes from one and adds to the other, the limit can refuse it.
+- **A changed client can lie about the size** until G60 closes. The size is what the client sends, and a size below 0 counts as 0.
+- **Raw SQL runs no hook,** and the counter does not change. The same is true for the rows that go with a user whom a seed removes. The job `storage-recount` of the package runs each day at 04:10 UTC, corrects the counters, and logs a warning (`quota.recount`) with the difference. After an import with raw SQL, enqueue it: `jobs.enqueue('storage-recount', {})`.
+- **The recount holds the only writer** while it sums, and a transaction ends after 1 s. On a development machine under load, 100,000 rows took 0.1 to 0.5 s, and 500,000 rows did not end in time. The job then fails, and the counters stay as they are.
 
 ## Seed
 

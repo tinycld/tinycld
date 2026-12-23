@@ -67,6 +67,8 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 - Change the label of the field `identifier` from "Email" to "Email or username", and its message in `packages/core/shared/internal/lib/sign-in-schemas.ts` (`loginSchema`).
 - In `tests/e2e/sign-in.spec.ts`, in the test with the text `G9`, expect the app shell in place of the status 401 and the error text. The check of the 401 goes red when a username works, so nobody can forget it.
 
+**Open until G60:** a changed client can lie about the size of a file, so it can pass the storage limit. The server counts the size that the client writes in the record. After G60, a `before` hook of `registerStorageSources` sets the size field from the stored file (`fileField` of the source), and a test sends the size 1 for a file of 1,000 bytes. Lane 1f owns it.
+
 Each gap has one owner lane, which adds it to Ferrobase when the lane ports: see "Owners" in `FERROBASE-GAPS.md`. The Gaps column above lists what a lane waits for, not what it owns.
 
 Order inside the lanes:

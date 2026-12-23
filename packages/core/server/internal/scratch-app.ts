@@ -43,8 +43,17 @@ export interface ScratchApp {
 export function makeScratchApp(files: Record<string, string>): ScratchApp {
     const scratch = mkdtempSync(join(tmpdir(), 'tinycld-scratch-app-'))
     const app = join(scratch, 'app')
-    // Without `tsconfig.json`, `@tinycld/core/...` finds the files of the app itself, through `node_modules`
-    for (const path of ['package.json', 'tsconfig.json', 'lib', 'packages/core']) {
+    const paths = [
+        'package.json',
+        // Without it, `@tinycld/core/...` finds the files of the app itself, through `node_modules`
+        'tsconfig.json',
+        // The fields of `users` that the app adds: `ferrobase-fields.ts` of core has them, and the build compares it
+        'users.ts',
+        'migrations',
+        'lib',
+        'packages/core',
+    ]
+    for (const path of paths) {
         cpSync(join(root, path), join(app, path), { recursive: true })
     }
     symlinkSync(join(root, 'node_modules'), join(app, 'node_modules'))

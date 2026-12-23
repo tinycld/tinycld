@@ -1,0 +1,137 @@
+// The counters of the bytes that a package stores. This code runs with the objects of that package, so it does not
+// reach `ferrobase:server`.
+
+export interface StorageSource {
+    /** The name of the package that calls. */
+    package: string
+    /** The address of a collection of the package. */
+    collection: string
+    /** An `int` field with the bytes of the record. */
+    sizeField: string
+    /** The relation to the user who owns the bytes. Without it the data is shared: only the organization has a limit for it. */
+    ownerField?: string
+}
+
+type Values = Readonly<Record<string, unknown>>
+
+/** `record` is null for a delete, `old` is null for a create. */
+export interface Change {
+    readonly record: Values | null
+    readonly old: Values | null
+}
+
+export interface Counter {
+    readonly id: string
+    readonly entry: string
+    readonly bytes: number
+}
+
+export type CounterWrite =
+    | {
+          readonly create: 'core/storage_usage'
+          readonly record: {
+              entry: string
+              package: string
+              user: string | null
+              bytes: number
+              recounted?: number
+          }
+      }
+    | {
+          readonly update: 'core/storage_usage'
+          readonly id: string
+          readonly set: { bytes: number; recounted?: number }
+      }
+
+/** The part of a `db` with full authority that the counters use. */
+export interface CounterDb {
+    find(
+        collection: 'core/storage_usage',
+        query: { readonly where: { readonly entry: { readonly _in: readonly string[] } } }
+    ): Promise<Counter[]>
+    batch(operations: readonly CounterWrite[]): Promise<void>
+}
+
+export type Warn = (context: string, message: string, extra: Record<string, unknown>) => void
+
+// Ferrobase permits this many values in one filter
+export const MAX_FILTER_VALUES = 100
+
+/** The name of a counter. With no user it is the total of the package. */
+export const entryOf = (pkg: string, user: string | null) => `${pkg}:${user ?? ''}`
+
+export function newCounter(pkg: string, entry: string, bytes: number) {
+    return { entry, package: pkg, user: entry.slice(entryOf(pkg, null).length) || null, bytes }
+}
+
+function fieldOf(row: Values, name: string, { collection }: StorageSource) {
+    // A record has each field of its collection, also a null one. With a wrong name nothing would be counted.
+    if (!Object.hasOwn(row, name)) {
+        throw new Error(`the storage of ${collection} names "${name}", which is no field of it`)
+    }
+    return row[name]
+}
+
+/** The change of each counter for the changes of one collection. The total is first. */
+export function counterChanges(
+    source: StorageSource,
+    changes: readonly Change[]
+): Map<string, number> {
+    const total = entryOf(source.package, null)
+    const counters = new Map([[total, 0]])
+    const add = (entry: string, bytes: number) =>
+        counters.set(entry, (counters.get(entry) ?? 0) + bytes)
+    const count = (row: Values | null, sign: 1 | -1) => {
+        if (row === null) return
+        const size = fieldOf(row, source.sizeField, source)
+        const owner = source.ownerField ? fieldOf(row, source.ownerField, source) : null
+        // With a size below 0, a client could make room for itself
+        const bytes = typeof size === 'number' && size > 0 ? size * sign : 0
+        add(total, bytes)
+        if (typeof owner === 'string') add(entryOf(source.package, owner), bytes)
+    }
+    for (const { record, old } of changes) {
+        count(old, -1)
+        count(record, 1)
+    }
+    return counters
+}
+
+async function readCounters(db: CounterDb, entries: readonly string[]) {
+    const counters = new Map<string, Counter>()
+    for (let start = 0; start < entries.length; start += MAX_FILTER_VALUES) {
+        const _in = entries.slice(start, start + MAX_FILTER_VALUES)
+        const found = await db.find('core/storage_usage', { where: { entry: { _in } } })
+        for (const counter of found) counters.set(counter.entry, counter)
+    }
+    return counters
+}
+
+/** Writes the counters for the changes of one collection. Core refuses the write of a counter that passes its limit. */
+export async function countChanges(
+    db: CounterDb,
+    source: StorageSource,
+    changes: readonly Change[],
+    warn: Warn
+): Promise<void> {
+    const changed = [...counterChanges(source, changes)].filter(([, bytes]) => bytes !== 0)
+    if (changed.length === 0) return
+    const entries = changed.map(([entry]) => entry)
+    const counters = await readCounters(db, entries)
+    const writes = changed.flatMap(([entry, change]): CounterWrite[] => {
+        const counter = counters.get(entry)
+        if (counter === undefined) {
+            // The counter of a user goes away with the user, and a new one would name a user who is gone
+            if (change < 0) return []
+            const record = newCounter(source.package, entry, change)
+            return [{ create: 'core/storage_usage', record }]
+        }
+        const bytes = counter.bytes + change
+        // The recount corrects it
+        if (bytes < 0) warn('quota.count', 'a counter of the storage was too low', { entry, bytes })
+        const set = { bytes: Math.max(0, bytes) }
+        return [{ update: 'core/storage_usage', id: counter.id, set }]
+    })
+    // The total is the first write, so the limit of the organization is the first check
+    await db.batch(writes)
+}

@@ -4,6 +4,7 @@ import {
     isStorageLimit,
     STORAGE_LIMIT,
 } from '@tinycld/core/shared/internal/lib/quota/storage-limit'
+import './check-usage'
 
 interface SettingRow {
     app: string
