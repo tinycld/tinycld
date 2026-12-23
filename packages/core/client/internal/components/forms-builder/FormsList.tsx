@@ -7,8 +7,7 @@ import { useShortcutScope } from '@tinycld/core/client/lib/shortcuts/scopes'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
-import { useFocusEffect } from 'one'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { FormActionsMenu } from './FormActionsMenu'
 import { NewFormDialog } from './NewFormDialog'
@@ -69,35 +68,10 @@ function Row({ form, deleteBlockedBy, onOpen, onAction }: RowProps) {
     )
 }
 
-/**
- * The gesture library sets up a new or changed row on the next frame, and throws "No handler for tag" when the row is
- * dropped before that.
- */
-function gesturesAttached() {
-    return new Promise<void>(resolve => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-    })
-}
-
 function useFormsListActions(hostKey: string, onOpen: (id: string) => void) {
     const admin = useFormAdmin(hostKey)
     // Which dialog is open: local UI state only.
     const [pending, setPending] = useState<Pending>(null)
-    // True from the insert of a new form to the move to its editor: see `isFrozen` of SortableList
-    const [isOpening, setIsOpening] = useState(false)
-    // The list stays below the editor, and the user comes back to it
-    useFocusEffect(useCallback(() => setIsOpening(false), []))
-    const openNew = async (make: () => Promise<string>) => {
-        // The freeze drops the gestures too, so the ones of a list that just showed must be set up first
-        await gesturesAttached()
-        setIsOpening(true)
-        try {
-            onOpen(await make())
-        } catch (error) {
-            setIsOpening(false)
-            throw error
-        }
-    }
     const run = async (fn: () => Promise<unknown>) => {
         try {
             await fn()
@@ -107,20 +81,15 @@ function useFormsListActions(hostKey: string, onOpen: (id: string) => void) {
             // dialog stays open so the user can retry.
         }
     }
-    const create = (name: string) => run(() => openNew(() => admin.create.mutateAsync(name)))
     const act = (form: FormRow, kind: ActionKind) => {
         if (kind === 'rename') setPending({ kind: 'rename', form })
         else if (kind === 'delete') setPending({ kind: 'delete', form })
         else if (kind === 'duplicate')
-            run(() => openNew(() => admin.duplicate.mutateAsync(form.id)))
+            run(async () => onOpen(await admin.duplicate.mutateAsync(form.id)))
         else if (kind === 'default') run(() => admin.setDefault.mutateAsync(form.id))
         else run(() => admin.archive.mutateAsync({ id: form.id, archived: !form.archived }))
     }
-    const open = async (id: string) => {
-        await gesturesAttached()
-        onOpen(id)
-    }
-    return { admin, pending, setPending, run, act, create, open, isOpening }
+    return { admin, pending, setPending, run, act }
 }
 
 /** The host's name over its forms, where the admin picked it from several. */
@@ -139,10 +108,7 @@ const DELETE_MESSAGE =
     'Records using this form must change type first; the server refuses to delete a form in use.'
 
 export function FormsList({ hostKey, onOpen }: FormsListProps) {
-    const { admin, pending, setPending, run, act, create, open, isOpening } = useFormsListActions(
-        hostKey,
-        onOpen
-    )
+    const { admin, pending, setPending, run, act } = useFormsListActions(hostKey, onOpen)
     const scopeOwner = useShortcutScope('list')
     const close = () => setPending(null)
     const deleteBlockedBy = (form: FormRow) => {
@@ -157,7 +123,6 @@ export function FormsList({ hostKey, onOpen }: FormsListProps) {
             <HostHeading hostKey={hostKey} />
             <SortableList
                 data={admin.forms}
-                isFrozen={isOpening}
                 keyExtractor={f => f.id}
                 labelOf={f => f.name}
                 onReorder={rows => run(() => admin.reorder.mutateAsync(rows.map(r => r.id)))}
@@ -165,7 +130,7 @@ export function FormsList({ hostKey, onOpen }: FormsListProps) {
                     <Row
                         form={item}
                         deleteBlockedBy={deleteBlockedBy(item)}
-                        onOpen={() => open(item.id)}
+                        onOpen={() => onOpen(item.id)}
                         onAction={kind => act(item, kind)}
                     />
                 )}
@@ -184,7 +149,7 @@ export function FormsList({ hostKey, onOpen }: FormsListProps) {
                 isOpen={pending?.kind === 'new'}
                 onClose={close}
                 isSubmitting={admin.create.isPending}
-                onCreate={create}
+                onCreate={name => run(async () => onOpen(await admin.create.mutateAsync(name)))}
             />
             <PromptDialog
                 isOpen={renaming !== null}

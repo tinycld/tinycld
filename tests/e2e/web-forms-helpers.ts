@@ -15,8 +15,6 @@ export function watchErrors(page: Page): string[] {
 export async function openFormsSettings(page: Page): Promise<void> {
     await openSettingsItem(page, 'Forms')
     await expect(page.getByTestId('forms-new')).toBeVisible()
-    // The rows come after the button and move it down: a press before that can miss
-    await expect(page.locator('[data-testid^="forms-row-"]').first()).toBeVisible()
 }
 
 export const formRow = (page: Page, name: string): Locator =>

@@ -678,9 +678,24 @@ test('signs out from a dirty form', async ({ page }) => {
     await openFormsSettings(page)
     await createForm(page, uniqueName('Guard sign out'))
     await makeDirty(page, 'Draft note', false)
-    // Collected until here: at a sign-out the Ferrobase client logs its closed WebSocket as an error
-    page.removeAllListeners('console')
     await signOut(page)
+    // At a sign-out the client sends on the socket that it just closed, and the browser logs this line for each send
+    const closed = 'WebSocket is already in CLOSING or CLOSED state.'
+    errors.splice(0, errors.length, ...errors.filter(error => error !== closed))
+})
+
+// The list changes its rows when a form opens. The gesture of a changed row is set up one frame later, and the library
+// failed there when the list was gone by then
+test('presses a row at once after the list shows', async ({ page }) => {
+    await login(page)
+    await openFormsSettings(page)
+    const name = uniqueName('Row at once')
+    await createForm(page, name)
+    for (let round = 0; round < 5; round++) {
+        await page.goBack()
+        await formRow(page, name).locator('[data-testid^="forms-open-"]').click()
+        await expect(page.getByTestId('form-editor')).toBeVisible()
+    }
 })
 
 test('a form that another admin adds shows in the list', async ({ page, newMember, browser }) => {

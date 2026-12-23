@@ -50,18 +50,11 @@ interface SortableListProps<T> {
      * have no buttons. Another row can go across one, by a drag and by a step.
      */
     isDraggable?: (item: T, index: number) => boolean
-    /**
-     * The rows show as they are, at the same size, with no drag and no steps, and the list sets up no gesture. For the
-     * moment before a move to another screen that also changes the rows: the library sets up the gesture of a changed
-     * row one frame later, and fails when the screen dropped it before that.
-     */
-    isFrozen?: boolean
 }
 
 /** What the handle of a row gets from the list. */
 interface SortableRow {
     label: string
-    isFrozen?: boolean
     isFixed: boolean
     place: number
     canMove: Record<Direction, boolean>
@@ -85,7 +78,6 @@ export function SortableList<T>({
     onReorder,
     renderItem,
     isDraggable,
-    isFrozen = false,
 }: SortableListProps<T>) {
     const scrollRef = useRef<ScrollViewInstance>(null)
     const moves = useRowMoves({ data, keyExtractor, labelOf, onReorder, isDraggable })
@@ -106,17 +98,6 @@ export function SortableList<T>({
             canMove: { up: moves.canStep(key, 'up'), down: moves.canStep(key, 'down') },
             step: (direction, onRefused) => moves.step(key, direction, onRefused),
         }
-    }
-
-    if (isFrozen) {
-        // `data`, not `sortable.data`: the hook of Drax follows `data` one render later
-        return data.map((item, index) => (
-            <View key={keyExtractor(item, index)}>
-                <SortableRowContext value={{ ...rowOf(item, index), isFrozen }}>
-                    {renderItem({ item, index })}
-                </SortableRowContext>
-            </View>
-        ))
     }
 
     return (
@@ -199,7 +180,7 @@ export function SortableDragHandle({
         up: useRef<ViewInstance>(null),
         down: useRef<ViewInstance>(null),
     }
-    const isDisabled = disabled || row.isFixed || row.isFrozen === true
+    const isDisabled = disabled || row.isFixed
     const canMove = {
         up: !isDisabled && row.canMove.up,
         down: !isDisabled && row.canMove.down,
