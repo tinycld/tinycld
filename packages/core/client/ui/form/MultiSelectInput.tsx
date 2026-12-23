@@ -1,8 +1,9 @@
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Check } from 'lucide-react-native'
-import { type Control, type FieldValues, type Path, useController } from 'react-hook-form'
+import type { Control, FieldValues, Path } from 'react-hook-form'
 import { Pressable, Text, View, type ViewProps } from 'react-native'
 import type { SelectOption } from './ButtonGroup'
+import { useController } from './use-form'
 
 export type MultiSelectInputProps<T extends FieldValues = Record<string, unknown>> = {
     name: Path<T>

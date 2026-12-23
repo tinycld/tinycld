@@ -1,6 +1,7 @@
 import { Switch } from '@tinycld/core/client/ui/switch'
-import { type Control, type FieldValues, type Path, useController } from 'react-hook-form'
+import type { Control, FieldValues, Path } from 'react-hook-form'
 import { Text, View, type ViewProps } from 'react-native'
+import { useController } from './use-form'
 
 export type ToggleProps<T extends FieldValues = Record<string, unknown>> = {
     name: Path<T>

@@ -2,9 +2,10 @@ import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useCoveredInputProps } from '@tinycld/core/client/ui/overlay/covered'
 import { autoFocusDataSet } from '@tinycld/core/client/ui/overlay/focus'
 import type { ComponentType } from 'react'
-import { type Control, type FieldValues, type Path, useController } from 'react-hook-form'
+import type { Control, FieldValues, Path } from 'react-hook-form'
 import type { TextInputProps as RNTextInputProps } from 'react-native'
 import { TextInput as RNTextInput, Text, View, type ViewProps } from 'react-native'
+import { useController } from './use-form'
 
 function LabelRow({
     label,

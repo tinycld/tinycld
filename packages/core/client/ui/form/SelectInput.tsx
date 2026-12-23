@@ -2,10 +2,11 @@ import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { ChevronDown } from 'lucide-react-native'
 import { Fragment, useCallback, useRef } from 'react'
-import { type Control, type FieldValues, type Path, useController } from 'react-hook-form'
+import type { Control, FieldValues, Path } from 'react-hook-form'
 import { Pressable, Text, View, type ViewInstance, type ViewProps } from 'react-native'
 import type { SelectOption } from './ButtonGroup'
 import { selectSections } from './select-sections'
+import { useController } from './use-form'
 
 export type SelectInputProps<T extends FieldValues = Record<string, unknown>> = {
     name: Path<T>
