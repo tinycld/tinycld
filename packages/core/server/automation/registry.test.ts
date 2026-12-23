@@ -1,11 +1,17 @@
-import type { AutomationParts, SchemaShape } from '@tinycld/core/server/automation/registry'
+import type {
+    ActionContext,
+    AutomationParts,
+    SchemaShape,
+} from '@tinycld/core/server/automation/registry'
 import type {
     ActionDef,
     AutomationDefinitions,
+    FieldType,
+    ParamDef,
     RecordTriggerDefBase,
     TypedParamDef,
 } from '@tinycld/core/shared/lib/automation/types'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest'
 
 const schema: SchemaShape = {
     'stub/boards': { fields: { title: { type: 'text' }, closed: { type: 'boolean' } } },
@@ -43,6 +49,7 @@ const cardAdded = (values: Partial<CardTrigger> = {}): CardTrigger => ({
 const triggers = (...values: Partial<CardTrigger>[]): AutomationDefinitions => ({
     triggers: values.map(cardAdded),
 })
+const known = { key: 'known', label: 'Author is known', type: 'boolean' } as const
 
 const send: ActionDef = {
     id: 'send',
@@ -110,6 +117,63 @@ describe('an entry that stops the load', () => {
             triggers: [{ id: 'x', label: 'X', synthetic: 'manual' }],
         }
         expect(() => provide(synthetic)).toThrow(/only core/)
+    })
+
+    test('a package name that a ref cannot have', () => {
+        for (const pkg of ['a:b', 'Stub', '']) {
+            expect(() => registry.provideAutomation(pkg, triggers({}), parts), pkg).toThrow(
+                `'${pkg}' is no package name`
+            )
+        }
+    })
+
+    test('a record action with a run', () => {
+        const given = { ...parts, actions: { move: { run, mayUseRecord } } }
+        expect(() => provide({ actions: [move] }, given)).toThrow(
+            /action 'move' has a run, and a record action has none/
+        )
+    })
+
+    test('a trigger with extra fields and no function that gives their values', () => {
+        const message = /trigger 'card-added': extraFields has no fields function/
+        expect(() => provide(triggers({ extraFields: [known] }))).toThrow(message)
+        const given = { ...parts, triggers: { 'card-added': { offersField: () => true } } }
+        expect(() => provide(triggers({ extraFields: [known] }), given)).toThrow(message)
+    })
+
+    test('a set that writes a param in a field of another kind', () => {
+        const given = { ...parts, actions: { move: { mayUseRecord } } }
+        const moveWith = (field: string, param: ParamDef): AutomationDefinitions => ({
+            actions: [
+                {
+                    ...move,
+                    op: {
+                        type: 'update',
+                        target: 'trigger-record',
+                        set: { [field]: { param: 'p' } },
+                    },
+                    params: [param],
+                },
+            ],
+        })
+        const text: ParamDef = { key: 'p', type: 'text' }
+        const board: ParamDef = { key: 'p', type: 'relation', relationTarget: 'stub/boards' }
+        const noBoard = "param 'p' is no relation to stub/boards, as the field 'board' is"
+        const noRelation = "param 'p' is a relation, and the field 'subject' is none"
+        for (const [field, param, message] of [
+            ['board', text, noBoard],
+            ['board', { key: 'p', field: 'subject' }, noBoard],
+            ['board', { key: 'p', field: 'owner' }, noBoard],
+            ['owner', board, "param 'p' is no relation to users, as the field 'owner' is"],
+            ['subject', board, noRelation],
+            ['subject', { key: 'p', field: 'board' }, noRelation],
+            ['tags', text, "no rule can use the json field 'tags'"],
+            ['scan', text, "no rule can use the file field 'scan'"],
+        ] as [string, ParamDef, string][]) {
+            expect(() => provide(moveWith(field, param), given), message).toThrow(message)
+        }
+        const mayUse = { ...parts, actions: { move: { mayUseRecord: { p: async () => true } } } }
+        expect(() => provide(moveWith('board', board), mayUse)).not.toThrow()
     })
 
     test('a native action with no run', () => {
@@ -316,24 +380,21 @@ describe('the fields of a trigger in the catalog', () => {
 
     test('the extra fields that the server offers come last', () => {
         const extraFields: CardTrigger['extraFields'] = [
-            { key: 'known', label: 'Author is known', type: 'boolean' },
+            known,
             { key: 'other', label: 'Other', type: 'text' },
         ]
         const definitions = triggers({ fields: ['subject'], extraFields })
-        const offersField = (key: string) => key !== 'other'
-        expect(
-            fieldsOf(definitions, { ...parts, triggers: { 'card-added': { offersField } } })
-        ).toEqual([
+        const ofTrigger = { fields: () => [], offersField: (key: string) => key !== 'other' }
+        expect(fieldsOf(definitions, { ...parts, triggers: { 'card-added': ofTrigger } })).toEqual([
             { key: 'subject', label: 'Subject', type: 'text' },
             { key: 'fields.known', label: 'Author is known', type: 'boolean' },
         ])
     })
 
     test('without offersField each extra field is there', () => {
-        const extraFields: CardTrigger['extraFields'] = [
-            { key: 'other', label: 'Other', type: 'text' },
-        ]
-        expect(fieldsOf(triggers({ fields: ['subject'], extraFields }))).toHaveLength(2)
+        const definitions = triggers({ fields: ['subject'], extraFields: [known] })
+        const given = { ...parts, triggers: { 'card-added': { fields: () => [] } } }
+        expect(fieldsOf(definitions, given)).toHaveLength(2)
     })
 })
 
@@ -374,7 +435,8 @@ describe('an action in the catalog', () => {
                         key: 'token',
                         label: 'Token',
                         field: { key: 'token', label: 'Token', ...text },
-                        template: true,
+                        // A key that contains `{{` must stay as it is
+                        template: false,
                         required: false,
                         secret: true,
                     },
@@ -461,6 +523,18 @@ describe('the entries of core', () => {
         expect(refs()).toEqual(['core:card-added', 'core:manual'])
     })
 
+    test('extra fields need their function when the trigger does not wait any more', () => {
+        const definitions = triggers({ fields: ['subject'], extraFields: [known] })
+        const message = /'(core:)?card-added'.* extraFields has no fields function/
+        expect(() => registry.addEntries('core', definitions, parts, { waiting: [] })).toThrow(
+            message
+        )
+        registry.addEntries('core', definitions, parts, { waiting: ['card-added'] })
+        expect(() => registry.provideTriggerParts('core:card-added', {})).toThrow(message)
+        registry.provideTriggerParts('core:card-added', { fields: () => [] })
+        expect(refs()).toEqual(['core:card-added'])
+    })
+
     test('parts of an unknown trigger, second parts and late parts are errors', () => {
         addCore()
         provide(triggers({}))
@@ -478,6 +552,17 @@ describe('the entries of core', () => {
             /while the server code loads/
         )
     })
+})
+
+// `tsc` checks these: an action writes the cells of a table with the types, and one action can serve many triggers
+test('the context of an action names the trigger, and its row has typed values', () => {
+    expectTypeOf<ActionContext['trigger']>().toEqualTypeOf<{
+        ref: string
+        collection: string | null
+    }>()
+    expectTypeOf<Awaited<ReturnType<ActionContext['row']>>>().toEqualTypeOf<
+        { label: string; type: FieldType; value: string | number | boolean | null }[]
+    >()
 })
 
 describe('the list', () => {

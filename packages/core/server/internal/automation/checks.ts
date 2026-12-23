@@ -2,6 +2,7 @@ import type {
     AutomationParts,
     FieldShape,
     SchemaShape,
+    TriggerParts,
 } from '@tinycld/core/server/internal/automation/parts'
 import { validateDefinitions } from '@tinycld/core/shared/internal/lib/automation/schemas'
 import type {
@@ -9,7 +10,9 @@ import type {
     AutomationDefinitions,
     FieldType,
     ParamDef,
+    RecordOpActionDef,
     RecordTriggerDef,
+    TriggerDef,
     TypedParamDef,
 } from '@tinycld/core/shared/lib/automation/types'
 
@@ -19,6 +22,10 @@ export interface NamedField {
     key: string
     label?: string
     shape: ReadableField
+}
+export interface OfCore {
+    /** The ids of the triggers that no rule can use before `provideTriggerParts` gives their parts. */
+    waiting: readonly string[]
 }
 type Given = Pick<AutomationParts, 'schema' | 'triggers' | 'actions' | 'sendGuards' | 'files'>
 
@@ -88,6 +95,11 @@ function valueProblems(schema: SchemaShape, address: string, keys: readonly stri
     return problems
 }
 
+/** Without the function, the builder offers values that nothing fills. */
+export const lacksFieldsFunction = (trigger: TriggerDef, given: TriggerParts | undefined) =>
+    'extraFields' in trigger && (trigger.extraFields?.length ?? 0) > 0 && !given?.fields
+export const NO_FIELDS_FUNCTION = 'extraFields has no fields function'
+
 function triggerProblems(schema: SchemaShape, trigger: RecordTriggerDef): string[] {
     const { collection, watch = [], ownerField, fields } = trigger
     const missing = collectionProblems(schema, collection)
@@ -124,6 +136,34 @@ function pickerProblems(schema: SchemaShape, param: TypedParamDef): string[] {
     )
 }
 
+/**
+ * The problems of the params that a record action writes. A text in a relation field would let a value of the trigger
+ * record choose the related record, with no `mayUseRecord`.
+ */
+function setProblems(schema: SchemaShape, action: RecordOpActionDef): string[] {
+    if (action.op.type === 'delete') return []
+    const problems: string[] = []
+    for (const [field, value] of Object.entries(action.op.set)) {
+        if (typeof value !== 'object' || !('param' in value)) continue
+        const shape = fieldOf(schema, action.collection, field)
+        const param = action.params?.find(({ key }) => key === value.param)
+        // The checks of the names have these two
+        if (shape === undefined || param === undefined) continue
+        const target = targetOf(schema, action, param)
+        if (!isReadable(shape)) {
+            problems.push(`no rule can use the ${shape.type} field '${field}'`)
+        } else if (shape.type === 'relation') {
+            if (target === shape.target) continue
+            problems.push(
+                `param '${param.key}' is no relation to ${shape.target}, as the field '${field}' is`
+            )
+        } else if (target !== undefined) {
+            problems.push(`param '${param.key}' is a relation, and the field '${field}' is none`)
+        }
+    }
+    return problems
+}
+
 function actionProblems({ schema, actions }: Given, action: ActionDef, mayWaitForRun: boolean) {
     const given = ownValue(actions, action.id)
     const { params = [] } = action
@@ -132,7 +172,11 @@ function actionProblems({ schema, actions }: Given, action: ActionDef, mayWaitFo
         const missing = collectionProblems(schema, action.collection)
         if (missing.length > 0) return missing
         const set = action.op.type === 'delete' ? {} : action.op.set
-        problems.push(...nameProblems(schema, action.collection, Object.keys(set)))
+        problems.push(
+            ...nameProblems(schema, action.collection, Object.keys(set)),
+            ...setProblems(schema, action)
+        )
+        if (given?.run !== undefined) problems.push('has a run, and a record action has none')
     } else if (given?.run === undefined && !mayWaitForRun) {
         problems.push('has no run')
     }
@@ -154,13 +198,14 @@ function actionProblems({ schema, actions }: Given, action: ActionDef, mayWaitFo
     return problems
 }
 
-/** What is wrong with the entries of a package. `isCore` permits what only core gives. */
+/** What is wrong with the entries of a package. Only core gives `ofCore`, which permits what it alone may define. */
 export function entryProblems(
     pkg: string,
     definitions: AutomationDefinitions,
     parts: Given,
-    isCore: boolean
+    ofCore?: OfCore
 ): string[] {
+    const isCore = ofCore !== undefined
     const wrongForm = validateDefinitions(pkg, definitions, { allowSynthetic: isCore })
     // The checks below need definitions of the right form
     if (wrongForm.length > 0) return wrongForm
@@ -171,6 +216,10 @@ export function entryProblems(
     for (const trigger of triggers) {
         if ('synthetic' in trigger) continue
         const found = triggerProblems(schema, trigger)
+        const isWaiting = ofCore?.waiting.includes(trigger.id) ?? false
+        if (!isWaiting && lacksFieldsFunction(trigger, ownValue(parts.triggers, trigger.id))) {
+            found.push(NO_FIELDS_FUNCTION)
+        }
         problems.push(...found.map(problem => `trigger '${trigger.id}': ${problem}`))
     }
     for (const action of actions) {

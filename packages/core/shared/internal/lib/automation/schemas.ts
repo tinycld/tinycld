@@ -7,6 +7,7 @@ import type {
 } from '@tinycld/core/shared/lib/automation/types'
 
 const ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/
+const PKG_RE = /^[a-z0-9-]+$/
 const REF_RE = /^[a-z0-9-]+:[a-z0-9-]+$/
 
 export const conditionSchema = z
@@ -114,6 +115,8 @@ export function validateDefinitions(
     opts: { allowSynthetic?: boolean } = {}
 ): string[] {
     const errors: string[] = []
+    // A ref is `<pkg>:<id>`, and another form of the name gives refs that no rule can hold
+    if (!PKG_RE.test(pkgSlug)) errors.push(`'${pkgSlug}' is no package name ([a-z0-9-])`)
     const triggerIds = new Set<string>()
     for (const t of defs.triggers ?? []) {
         checkId(errors, pkgSlug, 'trigger', t.id, triggerIds)

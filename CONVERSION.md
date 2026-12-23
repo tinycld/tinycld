@@ -990,14 +990,25 @@ provideAutomation('widgets', definitions, {
 | `RegisterRunObserver` | `triggers.<id>.onRun` |
 | `RegisterSendGuard`, `RegisterFilesProvider` | `sendGuards.<address>`, `files.<address>` |
 | `MarkEngineWrite` | `write` of the context of the action |
-| `RecipientParams` | `recipientParams(ref)` |
+| `req.Trigger`, `req.Record.Collection()` | `trigger.ref` and `trigger.collection` of the context of the action. The collection is an address, or null when there is no record |
+| `TriggerRow` | `row()` of the context of the action. A date is a number: milliseconds since 1970 UTC |
+| `RecipientParams` | `recipientParams(ref)`. Call it only in a function or a hook: it closes the list, so a call at the top of a file makes the `provide…` call of the next package fail |
 
 - **Today only the catalog and `recipientParams` read the entries.** The engine that starts the rules and calls the parts comes with the next tasks of lane 1d.
-- **These stop the load:** a native action with no `run`, a relation param with no `mayUseRecord`, parts of a trigger or an action that is not defined, a collection or a field that `schema` does not have, a second call of the package, and a call after the load. The old code showed such an action as not available, or ignored the parts.
+- **These stop the load.** The old code showed such an action as not available, or ignored the error.
+    - A native action with no `run`, or a record action with one.
+    - A relation param with no `mayUseRecord`.
+    - A `set` that writes a param in a relation field, when the param is no relation to the same collection. Also a relation param in a field that is no relation, and a param in a json or file field.
+    - `extraFields` with no `fields` function of the trigger.
+    - Parts of a trigger or an action that is not defined.
+    - A collection or a field that `schema` does not have.
+    - A package name with other characters than `a-z`, `0-9` and `-`.
+    - A second call of the package, and a call after the load.
 - **`schema` is plain data,** because server code cannot import the value of a schema (`server_imports_schema`). Give the fields of each collection that the definitions name, and those of the target of each relation that a rule reads or sets. Mark a field that has a `read` rule with `hasReadRule: true`: core cannot know it. A test must compare the data with `schema.ts`. Core generates its file with such a test: `packages/core/server/internal/automation/core-shape.test.ts`. When `ferrobase-fields.ts` has the kinds, the values and the targets, the file and `schema` go away. This needs an addition to Ferrobase.
+- **The type of a field in `schema` is its type in Ferrobase.** An `enumOf` is a `select`, and a `text` is `text`. You can describe a text field with fixed values as a `select` with `options`, when each value of the field is in the list. Then the builder shows the list. Take the values from the one place that has them, and let the test compare the lists. `role` of `users` stays `text`: the roles are a setting (`auth.roles`), not a part of the schema. So in a rule on `core:user-added` the user types the role.
 - **The fields that a rule sees.** A trigger with no `fields` shows each field, but not a json field, a file field or a field with a `read` rule. A trigger that names a field with a `read` rule shows it to each rule that may see the fields of the trigger, whatever the read rule says. So name one only when a rule needs it. To name a json or file field is an error.
 - **A trigger on `users` can lose an event** when the server stops at that moment. The sign-in system makes a user with no `beforeCommit` hook, so core binds an `after` hook there. For each other collection it binds `beforeCommit`.
-- **A param with a secret** has `secret: true`. The catalog tells the client, which does not show the value again.
+- **A param with a secret** has `secret: true`. The catalog tells the client, which does not show the value again. It takes no placeholders, because a key can contain `{{`.
 - **An area of core** that has the collection of a trigger in the definitions of core gives its parts with `provideTriggerParts('core:<id>', parts)`, imported from `@tinycld/core/server/internal/automation`. Until then, a trigger in `waiting` is not in the catalog.
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:

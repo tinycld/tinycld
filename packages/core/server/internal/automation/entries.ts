@@ -1,5 +1,10 @@
 import type { Address } from 'ferrobase:server'
-import { entryProblems } from '@tinycld/core/server/internal/automation/checks'
+import {
+    entryProblems,
+    lacksFieldsFunction,
+    NO_FIELDS_FUNCTION,
+    type OfCore,
+} from '@tinycld/core/server/internal/automation/checks'
 import type {
     AutomationParts,
     CoreTriggerParts,
@@ -58,11 +63,11 @@ export function addEntries(
     pkg: string,
     definitions: AutomationDefinitions,
     parts: AutomationParts,
-    ofCore?: { waiting: readonly string[] }
+    ofCore?: OfCore
 ): void {
     checkLoading(pkg)
     if (entries.has(pkg)) throw new Error(`automation: ${pkg} is registered`)
-    const problems = entryProblems(pkg, definitions, parts, ofCore !== undefined)
+    const problems = entryProblems(pkg, definitions, parts, ofCore)
     if (problems.length > 0) throw new Error(problems.join('\n'))
     bindHooks(parts.server, definitions)
     entries.set(pkg, {
@@ -79,10 +84,12 @@ export function provideTriggerParts(ref: string, parts: CoreTriggerParts): void 
     checkLoading(ref)
     const { pkg, id } = parseRefSafe(ref)
     const core = pkg === CORE_PKG_SLUG ? entries.get(pkg) : undefined
-    if (!core?.definitions.triggers?.some(trigger => trigger.id === id)) {
+    const trigger = core?.definitions.triggers?.find(found => found.id === id)
+    if (core === undefined || trigger === undefined) {
         throw new Error(`core has no trigger '${ref}'`)
     }
     if (core.triggerParts.has(id)) throw new Error(`the trigger '${ref}' has its parts`)
+    if (lacksFieldsFunction(trigger, parts)) throw new Error(`'${ref}': ${NO_FIELDS_FUNCTION}`)
     core.triggerParts.set(id, parts)
 }
 
@@ -92,7 +99,12 @@ export function allEntries(): readonly Entry[] {
     return [...entries.values()]
 }
 
-/** The keys of the params that say who gets the message of an action. None for an unknown action. */
+/**
+ * The keys of the params that say who gets the message of an action. None for an unknown action.
+ *
+ * Call it only in a function or a hook. It ends the registration, so a call at the top of a file makes the
+ * `provideAutomation` of the next package fail.
+ */
 export function recipientParams(ref: string): string[] {
     const { pkg, id } = parseRefSafe(ref)
     const entry = allEntries().find(found => found.pkg === pkg)

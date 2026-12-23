@@ -104,7 +104,7 @@ describe('core.automationCatalog', () => {
                 label: 'Post to a webhook',
                 params: [
                     param('url', 'URL'),
-                    param('secret', 'Signing secret (optional)', { secret: true }),
+                    param('secret', 'Signing secret (optional)', { secret: true, template: false }),
                 ],
             },
             {

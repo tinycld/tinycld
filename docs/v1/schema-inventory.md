@@ -402,7 +402,7 @@ Query: `@core_areas`, `@core_gone` in `schema-inventory.sql`.
 
 | Area | Collection | v1 name | Table goes away | Triage |
 |---|---|---|---|---|
-| `automation` | `automation_catalog` | `core_automation_catalog` | no | `automation`, TS |
+| `automation` | `automation_catalog` | `core_automation_catalog` | yes | the function `core.automationCatalog` (`automation`, TS) |
 | `automation` | `classifications` | `core_classifications` | no | `classifier`, TS |
 | `automation` | `classifier_labels` | `core_classifier_labels` | no | `classifier`, TS |
 | `automation` | `classifier_usage` | `core_classifier_usage` | no | `classifier`, TS |
@@ -448,14 +448,14 @@ Query: `@core_areas`, `@core_gone` in `schema-inventory.sql`.
 
 "Table goes away":
 
-- `yes`: the Go module is `removed` and Ferrobase keeps the data itself. Do not assign the collection to a lane.
+- `yes`: the Go module is `removed` and Ferrobase keeps the data itself, or a function of core gives the data and needs no table (`automation_catalog`). Do not assign the collection to a lane.
 - `no`: the module is `ts`, or the table is a TinyCld table (`pb_migrations`, `coreserver` files that become TS).
 - `open`: not clear. The module is a Ferrobase addition that is not designed here, or the table is `users`, whose extra fields and rules need work.
 
 | Table goes away | Collections |
 |---|---|
-| yes | 12 |
-| no | 25 |
+| yes | 13 |
+| no | 24 |
 | open | 6 |
 | **Total** | 43 |
 

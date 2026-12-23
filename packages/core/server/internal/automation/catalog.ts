@@ -80,13 +80,15 @@ function catalogParam(schema: SchemaShape, action: ActionDef, param: ParamDef): 
     const label = param.label ?? humanizeFieldKey(param.key)
     const field = paramField(schema, action, param, label)
     const isRequired = 'required' in param && param.required === true
+    const isSecret = 'secret' in param && param.secret === true
     return {
         key: param.key,
         label,
         field,
-        template: field.type === 'text',
+        // A key can contain `{{`, and it must stay as it is
+        template: field.type === 'text' && !isSecret,
         required: isRequired || field.type === 'relation',
-        ...('secret' in param && param.secret && { secret: true }),
+        ...(isSecret && { secret: true }),
     }
 }
 

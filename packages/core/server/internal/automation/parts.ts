@@ -60,6 +60,8 @@ export interface FieldsContext extends ReadContext {
 export interface ActionContext {
     readonly rule: { id: string; name: string; scope: 'personal' | 'org' }
     readonly owner: { id: string; role: Role }
+    /** One action can serve many triggers. `collection` is the address of `record`, or null when there is none. */
+    readonly trigger: { ref: string; collection: string | null }
     /** The placeholders are filled in. */
     readonly params: Readonly<Record<string, string>>
     /** Null for a run by hand or by a schedule. */
@@ -74,8 +76,15 @@ export interface ActionContext {
         run: (tx: UserDb) => Promise<T>
     ): Promise<T>
     files(): Promise<TriggerFile[]>
-    /** The fields of the record that the trigger shows, as texts. */
-    row(): Promise<{ label: string; value: string }[]>
+    /**
+     * The fields of the record that the trigger shows, then the dynamic fields, such as the answers of a form. With no
+     * record there are only the dynamic ones.
+     *
+     * An empty value is null, and so is an answer that is no number in a number field. A date is a number, as in a
+     * record: milliseconds since 1970 UTC, and a day with no time is its midnight in UTC. A relation is the name of
+     * its record, when the owner of the rule may see it.
+     */
+    row(): Promise<{ label: string; type: FieldType; value: string | number | boolean | null }[]>
     /** Ends the action. The run shows the reason, and it is no failure. */
     skip(reason: string): never
 }
@@ -89,7 +98,7 @@ export interface TriggerParts {
     wantsRule?(config: TriggerConfig, record: Row): boolean
     /** The filter of the records that a dry run reads. Null reads none. */
     dryRunWhere?(config: TriggerConfig): Record<string, unknown> | null
-    /** The values of the extra fields, and those that only the rule knows. */
+    /** The values of the extra fields, and those that only the rule knows. A trigger with `extraFields` needs it. */
     fields?(ctx: FieldsContext): DynamicField[] | Promise<DynamicField[]>
     /** Whether this server can fill the extra field. The catalog leaves out the others. */
     offersField?(key: string): boolean
@@ -98,7 +107,7 @@ export interface TriggerParts {
 }
 
 export interface ActionParts {
-    /** A native action needs it. */
+    /** A native action needs it, and a record action has none. */
     run?(ctx: ActionContext): Promise<void>
     /** By relation param: whether the rule may use the record. Each relation param needs one. */
     mayUseRecord?: Record<string, (id: string, ctx: ActionContext) => Promise<boolean>>
