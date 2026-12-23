@@ -1887,6 +1887,84 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | The form inputs of `@tinycld/core/client/ui/form` | Lane 1b |
 | `SortableList` | The first lane with a list that a user sorts |
 
+## Text editor
+
+The app has one rich text editor, and each surface takes it when the user begins to type. A surface is one place with a text, such as the description of a record. Use `LazyEditor`. Call `useEditorNeeded()` in the layout of a section with editors, so that the first press does not wait.
+
+| Name | Import from |
+|---|---|
+| `LazyEditor`, `useLazyEditor`, `LazyEditorSlots`, `pressPoint` | `@tinycld/core/client/components/editor/LazyEditor` |
+| `RichTextToolbar` | `@tinycld/core/client/components/editor/RichTextToolbar` |
+| `useEditorNeeded`, `useDraft`, `useDraftStore`, `dropSurfaceDraft`, `SurfaceId` | `@tinycld/core/client/lib/editor/warm` |
+| `editorScaleFor` | `@tinycld/core/shared/lib/editor/rich/editor-scale` |
+| `useMutation` | `@tinycld/core/client/lib/mutations` |
+
+```tsx
+// The text first, and the toolbar below it
+function BodyEditor({ EditorComponent, commands, toolbarState }: LazyEditorSlots) {
+    return (
+        <View>
+            <EditorComponent />
+            <RichTextToolbar commands={commands} toolbarState={toolbarState} />
+        </View>
+    )
+}
+
+const save = useMutation({
+    mutationFn: function* (body: string) {
+        yield notes.update(note.id, draft => {
+            draft.body = body
+        })
+    },
+})
+
+<LazyEditor
+    surfaceId={`notes:body:${note.id}`}
+    value={note.body}
+    contentFormat="markdown"
+    canEdit={canEdit}
+    commitOnDisplace
+    onCommit={body => save.mutateAsync(body)}
+    accessibilityLabel="Description"
+    editorOptions={{ placeholder: 'Write a description' }}
+    readView={<Body text={note.body} />}
+    renderEditor={slots => <BodyEditor {...slots} />}
+/>
+```
+
+- **`surfaceId`** is one text of one record. Two places on the screen never have the same one, and the same place keeps it after a new mount.
+- **`onCommit`** returns the promise of the save. The edit ends at once. When the server refuses the text, the next edit shows it again. Without the promise, the text is lost then. The error message of `useMutation` is enough: do not show one more.
+- **Return the promise of `mutateAsync`, not the transaction of `notes.update(…)`.** A transaction is not a promise, so the editor does not see its failure. The type of `onCommit` refuses it. The promise must end: a request without a time limit keeps the text in memory.
+- **A record** has `commitOnDisplace`: a press on another surface saves the text.
+- **A reply** never sends by itself. Leave `commitOnDisplace` out, and keep the text as a draft:
+
+```tsx
+const drafts = useDraftStore()
+const draft = useDraft(surfaceId)
+
+value={draft ?? ''}
+onRelease={text => drafts?.stash(surfaceId, text)}
+onCancel={() => drafts?.clear(surfaceId)}
+onCommit={text => {
+    drafts?.clear(surfaceId)
+    return send.mutateAsync(text)
+}}
+```
+
+- **Clear the draft** in `onCommit`, before the save, and in `onCancel`, as above. A cancel does not call `onRelease`, so without `onCancel` the text that the user dropped shows again. Call `dropSurfaceDraft(surfaceId)` only when the record is deleted, and never in `onCommit`: it also removes a text whose save still runs, and a refused text then does not come back. A sign-out drops each draft and each text that is not saved.
+- **Escape** drops what the user typed in this edit. A text that the server refused before stays for the next edit. The open list of a trigger closes first, and so does a dialog around the editor. Return true from `editorOptions.onEscape` to keep the edit open.
+- **The toolbar must not move the text.** When the text moves at the start of the edit, the caret does not go where the user pressed. Put the toolbar below the text, or use `renderHeader` of `useLazyEditor` with a row that has the same height in both states. Give the read view the font size and the line height of the editor: `editorScaleFor`.
+- **`accessibilityLabel`** names the editor and the button that starts the edit.
+- **A test** finds the editor with the role `textbox` and that name. A press on the read view, or the button `Edit: <name>` with the keyboard, starts the edit.
+
+| Old | New |
+|---|---|
+| `onCommit` that returns nothing | It returns the promise of `mutateAsync` |
+| `useWarmEditor`, `useEditorSingleton`, `EditorSingletonProvider` | `LazyEditor` or `useLazyEditor`. The root of the app has the provider |
+| The role `button` on the read view | The button `Edit: <name>` beside the text |
+
+**Not there yet:** on native, the editor does not start and the surface shows its read view. The native task of lane 1e adds it. On the web, a reload of the page drops an open edit.
+
 ## Date and number fields
 
 | Old | New |
