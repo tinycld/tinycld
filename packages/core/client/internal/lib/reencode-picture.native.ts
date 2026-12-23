@@ -15,11 +15,15 @@ import { One } from 'one'
 import { Image } from 'react-native'
 
 /** Takes a file of a picker and deletes it: it is a copy in the cache, with the full size of the photo. */
-export async function reencodePicture(file: UploadFile, type: string): Promise<ReencodedPicture> {
+export async function reencodePicture(
+    file: UploadFile,
+    type: string,
+    maxEdge = MAX_EDGE
+): Promise<ReencodedPicture> {
     const outputType = reencodedType(type)
     const source = uploadFileUri(file)
     try {
-        const uri = await transform(source, outputType)
+        const uri = await transform(source, outputType, maxEdge)
         return {
             uri,
             type: outputType,
@@ -32,7 +36,7 @@ export async function reencodePicture(file: UploadFile, type: string): Promise<R
 }
 
 /** The manipulator turns the picture as its EXIF data says. */
-async function transform(source: string, type: ReencodedType): Promise<string> {
+async function transform(source: string, type: ReencodedType, maxEdge: number): Promise<string> {
     const write = (resize?: { width: number } | { height: number }) =>
         One.ImageManipulator.transform(source, {
             resize,
@@ -43,13 +47,13 @@ async function transform(source: string, type: ReencodedType): Promise<string> {
         })
     // From the header of the file: the manipulator cannot write a large photo again in its full size to measure it
     const { width, height } = await Image.getSize(source)
-    if (Math.max(width, height) <= MAX_EDGE) return (await write()).uri
+    if (Math.max(width, height) <= maxEdge) return (await write()).uri
 
-    const byWidth = { width: MAX_EDGE }
-    const byHeight = { height: MAX_EDGE }
+    const byWidth = { width: maxEdge }
+    const byHeight = { height: maxEdge }
     const [guess, other] = width >= height ? [byWidth, byHeight] : [byHeight, byWidth]
     const result = await write(guess)
-    if (Math.max(result.width, result.height) <= MAX_EDGE) return result.uri
+    if (Math.max(result.width, result.height) <= maxEdge) return result.uri
     // The header has the sides of a photo before its turn, so the guess was the short side
     remove(result.uri)
     return (await write(other)).uri

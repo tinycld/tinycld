@@ -1,6 +1,7 @@
 import { BrandColorSection } from '@tinycld/core/client/internal/components/settings/BrandColorSection'
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
 import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
+import { OrgLogoSection } from '@tinycld/core/client/internal/components/settings/OrgLogoSection'
 import { OrgNameSection } from '@tinycld/core/client/internal/components/settings/OrgNameSection'
 import { useOrgBranding } from '@tinycld/core/client/internal/lib/use-org-branding'
 import { ScrollView, View } from 'react-native'
@@ -32,6 +33,7 @@ function Branding() {
     return (
         <>
             <OrgNameSection stored={branding?.name ?? ''} save={save} />
+            <OrgLogoSection branding={branding} save={save} />
             <BrandColorSection stored={branding?.brand_color ?? ''} save={save} />
         </>
     )

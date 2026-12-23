@@ -280,6 +280,19 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 
 **By hand on Android:** each row of this table. On the Branding page, open the keyboard in the field of the color: can you scroll each color and "Save" above the keyboard? The repair of iOS does nothing there.
 
+**The logo did not run on native.** The e2e spec `tests/e2e/org-branding.spec.ts` covers the web at both sizes. The dialog is the one of "The avatar", so its gestures ran there on iOS. By hand on iOS and Android, as an owner or an admin, in light and dark:
+
+1. Open **Settings**, **Branding**, and touch **Upload logo**. Does the sheet offer the photo library and the documents, and no camera? Cancel each of the two. Nothing changes.
+2. Choose a PNG with transparent parts from the documents. The dialog "Frame your logo" opens, and its frame has round corners and is no circle. Zoom and drag, then **Save**. Does the same part show in the section and in the More drawer? On a tablet, also in the bar at the left.
+3. Sign out. The sign-in page shows the logo with the same part.
+4. **Reposition** opens the full picture with its frame. Turn the phone with the dialog open: the frame stays. Save.
+5. **Upload logo** with a JPEG from the photo library. The new logo takes the place of the old one in the section and in the drawer, with no new start of the app.
+6. Choose a file from the documents that is no picture but has the name `logo.png`. A message shows, and the logo stays.
+7. Stop the server, and save a new logo. A message shows, the old logo stays, and the section shows "Your new logo is not saved." and **Try again**. Start the server and touch **Try again**: the new logo shows.
+8. Save a new logo and open **About** at once. Go back to **Branding**: the new logo shows.
+9. **Remove**: the initials show in the section, in the drawer and on the sign-in page.
+10. Choose a photo of a wide-color camera that is a PNG (16 bits for a color). Does the logo go to the server? If it has more than 2 MB, the message "This logo is larger than 2 MB." shows before the dialog.
+
 ## The shell
 
 - **Date:** 2026-12-22. **Ferrobase commit:** `9ac16922`. **iOS:** simulator iPhone 17, iOS 26.5. **Android:** emulator with API 37. Debug binaries, with the bundle of `ferrobase dev`. A script pressed and typed.

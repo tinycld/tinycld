@@ -1,7 +1,7 @@
 // What the two files of `reencode-picture` have in common.
 import type { UploadFile } from '@tinycld/core/client/lib/upload-file-types'
 
-/** A picture that the app wrote itself, upright and with its longest edge at `MAX_EDGE` at most. */
+/** A picture that the app wrote itself, upright and with a limit for its longest edge. */
 export interface ReencodedPicture {
     uri: string
     type: ReencodedType
@@ -11,12 +11,19 @@ export interface ReencodedPicture {
     release: () => void
 }
 
-/** The longest edge of a stored picture. The app stores the whole picture and not the part in the frame. */
+/**
+ * The longest edge of a stored picture, when the caller gives no other one. The app stores the whole picture and not the
+ * part in the frame.
+ */
 export const MAX_EDGE = 1024
 export const JPEG_QUALITY = 0.85
 
-export function fitWithinMaxEdge(width: number, height: number): { width: number; height: number } {
-    const scale = Math.min(1, MAX_EDGE / Math.max(width, height))
+export function fitWithinMaxEdge(
+    width: number,
+    height: number,
+    maxEdge = MAX_EDGE
+): { width: number; height: number } {
+    const scale = Math.min(1, maxEdge / Math.max(width, height))
     return {
         width: Math.max(1, Math.round(width * scale)),
         height: Math.max(1, Math.round(height * scale)),

@@ -1,9 +1,25 @@
-// Settings → Branding: the name and the color of the organization. A test that saves has a server of its own, because
-// other specs of the worker look at the name.
-import type { Browser, Page } from '@playwright/test'
+// Settings → Branding: the name, the logo and the color of the organization. A test that saves has a server of its own,
+// because other specs of the worker look at the name.
+import type { Browser, Locator, Page } from '@playwright/test'
 import { newMemberOf } from './harness/accounts'
 import { expect, type TestServer, test } from './harness/test'
-import { login, loginAs, openSettingsItem, openUserMenu, PHONE } from './helpers'
+import { holdWrites } from './held-writes'
+import {
+    login,
+    loginAs,
+    openSettingsItem,
+    openUserMenu,
+    PHONE,
+    TEST_USER_EMAIL,
+    TEST_USER_PASSWORD,
+} from './helpers'
+import {
+    countKeptPictures,
+    drawPicture,
+    expectColors,
+    type PictureFile,
+    pickFile,
+} from './pictures'
 
 const nameInput = (page: Page) => page.getByTestId('org-name-input')
 const nameSave = (page: Page) => page.getByTestId('org-name-save')
@@ -221,6 +237,293 @@ test('a branding that did not load says so, and loads after another try', async 
     await failure.getByRole('button', { name: 'Try again' }).click()
     await expect(nameInput(page)).toHaveValue('Test Organization')
     await expect(failure).toHaveCount(0)
+})
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const uploadLogo = (page: Page) => page.getByTestId('avatar-upload')
+const preview = (page: Page) => page.getByTestId('avatar-preview')
+const cropper = (page: Page) => page.getByRole('dialog', { name: 'Frame your logo' })
+const pictureInFrame = (page: Page) => page.getByTestId('avatar-cropper-image').locator('img')
+const saveCrop = (page: Page) => page.getByTestId('avatar-cropper-save')
+const zoom = (page: Page) => page.getByRole('slider', { name: 'Zoom' })
+const toast = (page: Page) => page.getByTestId('toast-card')
+const railLogo = (page: Page) => page.getByTestId('nav-home').getByTestId('org-logo')
+const drawerLogo = (page: Page) => page.getByTestId('more-drawer').getByTestId('org-logo')
+const signInLogo = (page: Page) => page.getByTestId('sign-in-org').getByTestId('org-logo')
+
+const BLUE = Array(5).fill([0, 0, 255])
+const RED = Array(5).fill([255, 0, 0])
+const squareOf = (page: Page, fill: string) => drawPicture(page, { width: 40, height: 40, fill })
+
+/** The uploads of the page, and its writes to the branding. Call it before the page loads the app. */
+function watchLogo(page: Page) {
+    const uploads: string[] = []
+    const writes: string[] = []
+    page.on('request', request => {
+        const isUpload = request.method() === 'POST' && request.url().endsWith('/api/files')
+        if (isUpload) uploads.push(request.headers()['content-type'])
+    })
+    page.on('websocket', socket =>
+        socket.on('framesent', ({ payload }) => {
+            const { t, ops } = JSON.parse(String(payload))
+            const isOfBranding = t === 'write' && ops[0].collection === 'core/org_branding'
+            if (isOfBranding) writes.push(JSON.stringify(ops))
+        })
+    )
+    return { uploads, writes }
+}
+
+async function chooseLogo(page: Page, file: PictureFile): Promise<void> {
+    await pickFile(uploadLogo(page), file)
+    await saveCrop(page).click()
+    await expect(cropper(page)).toHaveCount(0)
+}
+
+/** The picture is loaded. Gives the path of its file, with no signature and no size. */
+async function fileIn(logo: Locator): Promise<string> {
+    const image = logo.locator('img')
+    const loadedWidth = () => image.evaluate((img: HTMLImageElement) => img.naturalWidth)
+    await expect.poll(loadedWidth).toBeGreaterThan(0)
+    const src = (await image.getAttribute('src')) ?? ''
+    return src.replace(/^.*(\/api\/files\/\w+)\/thumb.*$/, '$1')
+}
+
+for (const [size, viewport] of [
+    ['a wide screen', undefined],
+    ['a phone', PHONE],
+] as const) {
+    test(`on ${size}, a new logo shows in the app and to a visitor, and goes away again`, async ({
+        page,
+        browser,
+        startSecondServer,
+    }) => {
+        const server = await startSecondServer()
+        const { uploads, writes } = watchLogo(page)
+        if (viewport) await page.setViewportSize(viewport)
+        await openAsAdmin(page, server)
+        await expect(preview(page)).toHaveText('TO')
+        await expect(button(page, 'Reposition')).toHaveCount(0)
+        await expect(button(page, 'Remove')).toHaveCount(0)
+
+        await chooseLogo(page, await drawPicture(page, { width: 1, height: 1, fill: '#0000ff' }))
+        const stored = await fileIn(preview(page))
+        expect(uploads).toEqual(['image/png'])
+        // One write: with two, a visitor would get the new logo with the old frame
+        expect(writes).toHaveLength(1)
+        expect(writes[0]).toContain('"logo"')
+        expect(writes[0]).toContain('"logo_crop"')
+
+        /** The logo of the frame of the app, which is in the drawer of a phone. */
+        const inShell = async (check: (logo: Locator) => Promise<unknown>) => {
+            if (!viewport) return check(railLogo(page))
+            await openUserMenu(page)
+            await check(drawerLogo(page))
+            await button(page, 'Close menu').click()
+            await expect(page.getByTestId('more-drawer')).toHaveCount(0)
+        }
+        await inShell(async logo => expect(await fileIn(logo)).toBe(stored))
+        const context = await browser.newContext()
+        const visitor = await context.newPage()
+        await visitor.goto(server.url)
+        expect(await fileIn(signInLogo(visitor))).toBe(stored)
+
+        await button(page, 'Reposition').click()
+        await expect(pictureInFrame(page)).toBeVisible()
+        await zoom(page).fill('3')
+        await saveCrop(page).click()
+        await expect(cropper(page)).toHaveCount(0)
+        await expect(page.getByTestId('avatar-preview-image')).toHaveCSS('width', '288px')
+        const shellSize = viewport ? 28 : 32
+        await inShell(logo =>
+            expect(logo.getByTestId('org-logo-image')).toHaveCSS('width', `${3 * shellSize}px`)
+        )
+        expect(uploads).toHaveLength(1)
+        expect(writes).toHaveLength(2)
+        expect(writes[1]).not.toContain('"logo"')
+
+        await button(page, 'Remove').click()
+        await expect(preview(page)).toHaveText('TO')
+        await expect(uploadLogo(page)).toBeFocused()
+        await inShell(logo => expect(logo).toHaveText('TO'))
+        await visitor.reload()
+        await expect(signInLogo(visitor)).toHaveText('TO')
+        await context.close()
+    })
+}
+
+test('a file that is no picture gives a reason and changes nothing', async ({ page }) => {
+    const { uploads, writes } = watchLogo(page)
+    await login(page)
+    await openSettingsItem(page, 'Branding')
+    const file = { name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from('not a picture') }
+    await pickFile(uploadLogo(page), file)
+    await expect(toast(page)).toContainText('We could not read this picture')
+    await expect(cropper(page)).toHaveCount(0)
+    await expect(preview(page)).toHaveText('TO')
+    await expect(uploadLogo(page)).toBeEnabled()
+    expect([...uploads, ...writes]).toEqual([])
+})
+
+test('a large logo is stored with 512 px, and stays transparent', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const { uploads } = watchLogo(page)
+    await openAsAdmin(page, server)
+    await chooseLogo(page, await drawPicture(page, { width: 3000, height: 1500, fill: 'nothing' }))
+    await button(page, 'Reposition').click()
+    const picture = await pictureInFrame(page).evaluate(async (img: HTMLImageElement) => {
+        await img.decode()
+        const canvas = document.createElement('canvas')
+        const context = canvas.getContext('2d')
+        context?.drawImage(img, 0, 0)
+        const alpha = context?.getImageData(5, 5, 1, 1).data[3]
+        return { width: img.naturalWidth, height: img.naturalHeight, alpha }
+    })
+    expect(picture).toEqual({ width: 512, height: 256, alpha: 0 })
+    expect(uploads).toEqual(['image/png'])
+})
+
+test('a new logo shows after one that did not load', async ({ page, startSecondServer }) => {
+    const server = await startSecondServer('test-branding')
+    let failing = ''
+    await page.route(/\/api\/files\/\w+\/thumb\//, route => {
+        // The first file that the page asks for is the logo of the seed
+        const [file] = route
+            .request()
+            .url()
+            .match(/\/api\/files\/\w+/) ?? ['']
+        failing ||= file
+        return file === failing ? route.fulfill({ status: 404 }) : route.continue()
+    })
+    await loginAs(page, TEST_USER_EMAIL, TEST_USER_PASSWORD, { startAt: server.url })
+    await openSettingsItem(page, 'Branding')
+    await expect(preview(page)).toHaveText('TO')
+    await expect(railLogo(page)).toHaveText('TO')
+    await chooseLogo(page, await squareOf(page, '#0000ff'))
+    const stored = await fileIn(preview(page))
+    expect(stored).not.toBe(failing)
+    expect(await fileIn(railLogo(page))).toBe(stored)
+    await expectColors(railLogo(page), BLUE)
+})
+
+test('after a refused save the old logo stays, and "Try again" uploads nothing', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const { uploads } = watchLogo(page)
+    const writes = await holdWrites(page)
+    await openAsAdmin(page, server)
+    await chooseLogo(page, await squareOf(page, '#0000ff'))
+    await expectColors(preview(page), BLUE)
+
+    writes.start()
+    await chooseLogo(page, await squareOf(page, '#ff0000'))
+    await writes.arrived()
+    // Until the save, the server gives no thumbnail of the new file
+    await expectColors(preview(page), BLUE)
+    await expect(page.getByText('Uploading your logo…')).toBeVisible()
+    await expect(button(page, 'Reposition')).toHaveCount(0)
+    await expect(button(page, 'Remove')).toHaveCount(0)
+    await writes.refuse('rule_denied')
+    await expect(toast(page)).toContainText('You cannot change the logo.')
+    await expect(page.getByText('Your new logo is not saved.')).toBeVisible()
+    await expectColors(preview(page), BLUE)
+    await expectColors(railLogo(page), BLUE)
+    expect(uploads).toHaveLength(2)
+
+    writes.stop()
+    await button(page, 'Try again').click()
+    await expectColors(preview(page), RED)
+    await expectColors(railLogo(page), RED)
+    await expect(button(page, 'Try again')).toHaveCount(0)
+    await expect(uploadLogo(page)).toBeFocused()
+    expect(uploads).toHaveLength(2)
+})
+
+test('after a refused upload, "Try again" sends the logo again', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const kept = await countKeptPictures(page)
+    await openAsAdmin(page, server)
+    const before = await kept()
+    await page.route('**/api/files', route =>
+        route.fulfill({ status: 507, json: { error: { code: 'no_space', message: 'text' } } })
+    )
+    const red = await squareOf(page, '#ff0000')
+    await chooseLogo(page, red)
+    await expect(toast(page)).toContainText('The server has no space left for this file.')
+    await expect(preview(page)).toHaveText('TO')
+    // For the next try
+    expect(await kept()).toBe(before + 1)
+    await openSettingsItem(page, 'About')
+    await expect.poll(kept).toBe(before)
+
+    await openSettingsItem(page, 'Branding')
+    await expect(button(page, 'Try again')).toHaveCount(0)
+    await chooseLogo(page, red)
+    await expect(button(page, 'Try again')).toBeVisible()
+    await page.unroute('**/api/files')
+    await button(page, 'Try again').click()
+    await expectColors(preview(page), RED)
+    await expect.poll(kept).toBe(before)
+})
+
+test('of two managers, the frame of one does not move the new logo of the other', async ({
+    page,
+    browser,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const { writes } = watchLogo(page)
+    await openAsAdmin(page, server)
+    await chooseLogo(page, await squareOf(page, '#0000ff'))
+    const first = await fileIn(preview(page))
+    await button(page, 'Reposition').click()
+    await expect(pictureInFrame(page)).toBeVisible()
+    await zoom(page).fill('3')
+
+    const context = await browser.newContext()
+    const other = await context.newPage()
+    await openAsAdmin(other, server)
+    await expectColors(preview(other), BLUE)
+    await chooseLogo(other, await squareOf(other, '#ff0000'))
+    // The preview below the dialog shows when this page has the new logo
+    await expect(async () => expect(await fileIn(preview(page))).not.toBe(first)).toPass()
+
+    await saveCrop(page).click()
+    await expect(toast(page)).toContainText('The new frame was not saved')
+    expect(writes).toHaveLength(1)
+    await expect(page.getByTestId('avatar-preview-image')).toHaveCSS('width', '96px')
+    await expectColors(preview(page), RED)
+    await context.close()
+})
+
+test('a manager can leave the screen while the logo uploads', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    await openAsAdmin(page, server)
+    const held = Promise.withResolvers<void>()
+    await page.route('**/api/files', async route => {
+        await held.promise
+        await route.continue()
+    })
+    const arrived = page.waitForRequest('**/api/files')
+    await chooseLogo(page, await squareOf(page, '#0000ff'))
+    await arrived
+    await openSettingsItem(page, 'About')
+    await expect(preview(page)).toHaveCount(0)
+    held.resolve()
+    await expectColors(railLogo(page), BLUE)
+    await openSettingsItem(page, 'Branding')
+    await expectColors(preview(page), BLUE)
+    await expect(nameInput(page)).toHaveValue('Test Organization')
 })
 
 test.describe('on a phone', () => {

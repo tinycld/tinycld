@@ -74,6 +74,26 @@ export async function pickFile(button: Locator, file: PictureFile): Promise<void
     await chooser.setFiles(file)
 }
 
+/** Gives a function that counts the pictures that the browser keeps for the page. Call it before the page loads the app. */
+export async function countKeptPictures(page: Page): Promise<() => Promise<number>> {
+    await page.addInitScript(() => {
+        const kept = new Set<string>()
+        Object.assign(window, { keptPictures: kept })
+        const { createObjectURL, revokeObjectURL } = URL
+        URL.createObjectURL = source => {
+            const url = createObjectURL.call(URL, source)
+            kept.add(url)
+            return url
+        }
+        URL.revokeObjectURL = url => {
+            kept.delete(url)
+            revokeObjectURL.call(URL, url)
+        }
+    })
+    return () =>
+        page.evaluate(() => (window as unknown as { keptPictures: Set<string> }).keptPictures.size)
+}
+
 type Color = [red: number, green: number, blue: number]
 
 // Inside a circle, away from its edge and from the middle

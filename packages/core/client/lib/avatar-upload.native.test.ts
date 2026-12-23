@@ -92,6 +92,15 @@ test.each([
     expect(device.deleted).toEqual([...others, PICKED])
 })
 
+test.each([
+    ['a guess', { width: 8000, height: 6000, isTurned: false }, [512, 384]],
+    ['a second try', { width: 8000, height: 6000, isTurned: true }, [384, 512]],
+])('a logo fits into its own longest edge after %s', async (_name, picture, [width, height]) => {
+    device.picture = picture
+    const { uri } = await prepareAvatarImage(picked('image/png'), 512)
+    expect(device.written.at(-1)).toMatchObject({ uri, width, height })
+})
+
 test('a PNG stays one, and each other type becomes a JPEG', async () => {
     device.picture = { width: 300, height: 200, isTurned: false }
     const png = await prepareAvatarImage(picked('image/png'))

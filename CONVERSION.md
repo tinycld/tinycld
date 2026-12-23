@@ -768,7 +768,7 @@ return author ? <Avatar user={author} size={24} /> : null
 | `name`, `email`, `colorKey={user.id}`, `emoji`, `color={user.avatar_color}` and `avatar={useAvatarUrl(user)}` of `Avatar` | `user={user}`, the row of `users`. The component gets the picture itself |
 | A person with no account | `user={{ name, email }}` |
 | `color` for a person who only looks at a page | The same. It is only for a color that is not of the user |
-| `OrgLogo` for the organization | The same, from `@tinycld/core/client/components/OrgLogo`, with `org={useOrgInfo().org}` |
+| `OrgLogo` for the organization | The same, from `@tinycld/core/client/components/OrgLogo`, with `org={useOrgInfo().org}`. It is a `squircle` now, as the frame in the settings, and no circle |
 | `avatar={{ fileUrl, crop }}` for another logo, or for a file that is not saved yet | `AvatarCircle` of the same file, with `picture={{ url, crop }}` |
 | An item of `AvatarStack`: `{ key, name, color, colorKey }` | `{ key, user: { id, name }, color }` |
 | `avatarColor(key)`, a hex color | The name of a color, from `AVATAR_COLORS`. The class is `bg-avatar-<name>` |
@@ -783,16 +783,16 @@ return author ? <Avatar user={author} size={24} /> : null
 - The server makes no thumbnail of a HEIC or SVG file, so such a picture shows the initials.
 - **Known cost.** On web, each load of the page and each renewal of the URL (one each hour) gives a new signed address. The cache of the browser then has no match, and each picture loads again. Native has a cache key that stays the same. Each picture also has its own sign request, so a list of 50 persons with a picture sends 50. Measure before the people list of lane 1a.
 
-**The choice and the crop of a photo or a logo.** `AvatarSection.tsx` and `use-avatar-editor.ts` in `packages/core/client/internal/components/settings/profile/` are the example.
+**The choice and the crop of a photo or a logo.** In `packages/core/client/internal/components/settings/`, `profile/AvatarSection.tsx` with `profile/use-avatar-editor.ts` is the example for a photo, and `OrgLogoSection.tsx` with `use-logo-editor.ts` for a logo. `picture/` has what the two share.
 
 | Old | New |
 |---|---|
-| `pickAvatarImage()`, then `downscaleImage(uri)` | `const pickAvatarImage = usePickAvatarImage()` of `@tinycld/core/client/lib/avatar-upload`. Its result is ready for the crop and for the upload: a PNG or a JPEG of at most 1024 px |
+| `pickAvatarImage()`, then `downscaleImage(uri)` | `const pickAvatarImage = usePickAvatarImage()` of `@tinycld/core/client/lib/avatar-upload`. Its result is ready for the crop and for the upload: a PNG or a JPEG of at most 1024 px. For a logo, give `{ sources: ['photoLibrary', 'documents'], maxEdge: 512 }` |
 | An address or a file from another place | `prepareAvatarImage(picked)`, with an entry of `pickFiles` |
 | `AvatarCropper` with its own modal | `AvatarCropper` is the content of a `Dialog`. It brings the footer. `shape="squircle"` is for a logo |
 | The upload in the record | `uploadFile(avatarUploadFile(image, 'avatar'))`, then one write with the file and the crop |
 
-- Call `image.release()` one time, when nothing uses the picture: after a cancel, at the end of the upload, and when the screen goes away with the dialog open. Also when no dialog takes it: the user changed or went to another page while the app read the photo, or a newer photo is there already. `use-photo-pick.ts` beside the example does that.
+- Call `image.release()` one time, when nothing uses the picture: after a cancel, at the end of the upload, and when the screen goes away with the dialog open. Also when no dialog takes it: the user changed or went to another page while the app read the photo, or a newer photo is there already. `picture/use-photo-pick.ts` does that.
 - A large photo needs some seconds. `pickAvatarImage(onPicked)` calls `onPicked` when the user chose the file: show a text from then on, and disable the button.
 - For a new crop of a stored file, keep the id of the file from the opening of the dialog. When the row has another id at the save, write nothing and tell the user.
 - `prepareAvatarImage(picked)` deletes the file of the picker on a device: it is a copy of the full photo in the cache. Do not use `picked` after it.
@@ -800,7 +800,8 @@ return author ? <Avatar user={author} size={24} /> : null
 - Do not set the height of the content of the dialog: `AvatarCropper` measures the room, and puts the controls beside the frame on a low screen.
 - **Write the id of a new file with `{ optimistic: false }`** when the row then shows a thumbnail. The server gives a thumbnail only when the record has the file. An optimistic row asks for it too early, gets a 404, and shows the initials.
 - An update after an upload needs the row in the store, and the user can leave the screen before that. Hold the row with a live query from the press until the write ends, as `holdUser` of `packages/core/client/internal/lib/hold-user.ts` does.
-- A PNG of 1024 px can have 4 MB. When the field permits less, compare `size` of the upload file with `maxBytes` before the upload.
+- A PNG of 1024 px can have 4 MB (measured in Chromium with noise: 4.0 MiB with alpha, 3.4 MiB without). One of 512 px has 1.0 MiB at most. When the field permits less than 4 MB, give a smaller `maxEdge`. Also compare `size` of the upload file with `maxBytes` before the dialog opens, as `withinLogoLimit` of `use-logo-editor.ts` does.
+- When the upload went well and only the save failed, keep the id of the file for the next try. `use-logo-editor.ts` shows "Try again" for that. After `invalid_row`, forget the id: the server deletes a file that no record has after 24 hours.
 
 ## Language of the server code
 
@@ -2223,7 +2224,7 @@ return <Image url={url} cacheKey={photo.image} onError={renew} className="size-2
 - Give a `file` field for large files no small `maxBytes`.
 - After G20: the same on native.
 
-**Owner of an old section:** `legacy/core/components/settings/OrgBrandingSection.tsx` is of lane 1g. For the crop of a photo or a logo, see "Avatar".
+For the crop of a photo or a logo, see "Avatar".
 
 ## Imports of core
 

@@ -8,9 +8,13 @@ import {
 import { type UploadFile, uploadFileUri } from '@tinycld/core/client/lib/upload-file'
 
 /** Reads the picture and writes it again. It rejects for a file that this browser or device cannot read. */
-export async function reencodePicture(file: UploadFile, type: string): Promise<ReencodedPicture> {
+export async function reencodePicture(
+    file: UploadFile,
+    type: string,
+    maxEdge?: number
+): Promise<ReencodedPicture> {
     const outputType = reencodedType(type)
-    const blob = await draw(await load(file), outputType)
+    const blob = await draw(await load(file), outputType, maxEdge)
     const uri = URL.createObjectURL(blob)
     return {
         uri,
@@ -34,12 +38,12 @@ async function load(file: UploadFile): Promise<HTMLImageElement> {
     }
 }
 
-async function draw(image: HTMLImageElement, type: ReencodedType): Promise<Blob> {
+async function draw(image: HTMLImageElement, type: ReencodedType, maxEdge?: number): Promise<Blob> {
     const { naturalWidth, naturalHeight } = image
     // An SVG file can have no size of its own
     if (naturalWidth === 0 || naturalHeight === 0) throw new Error('the picture has no size')
     const canvas = document.createElement('canvas')
-    const { width, height } = fitWithinMaxEdge(naturalWidth, naturalHeight)
+    const { width, height } = fitWithinMaxEdge(naturalWidth, naturalHeight, maxEdge)
     Object.assign(canvas, { width, height })
     const context = canvas.getContext('2d')
     if (context === null) throw new Error('the browser gave no canvas')
