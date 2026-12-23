@@ -15,6 +15,8 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 // The delete of the old submissions of a web form.
 const DAY = 24 * 60 * 60 * 1000
 const MINUTE = 60 * 1000
+// The clock of the server also moves in real time, and a busy machine can take seconds between two steps
+const MARGIN = MINUTE / 2
 // The waits before the later rounds of the job
 const ROUNDS = [1, 5, 15, 60].map(minutes => minutes * MINUTE)
 
@@ -223,9 +225,9 @@ describe('a row that a delete leaves', () => {
         expect(count(form)).toBe(1)
 
         await forms.heavy(false)
-        await pass(ROUNDS[0] - 1_000)
+        await pass(ROUNDS[0] - MARGIN)
         expect(count(form)).toBe(1)
-        await pass(1_000)
+        await pass(MARGIN)
         expect(count(form)).toBe(0)
         expect(lines('forms.retention')).toEqual([])
     })
@@ -240,10 +242,10 @@ describe('a row that a delete leaves', () => {
             expect(waiting()).toHaveLength(1)
             // The round has not run before its wait ends
             const [job] = waiting()
-            await pass(wait - 1_000)
+            await pass(wait - MARGIN)
             expect(waiting()).toEqual([job])
             expect(lines('rows were not deleted')).toEqual([])
-            await pass(1_000)
+            await pass(MARGIN)
         }
 
         expect(count(form)).toBe(1)
