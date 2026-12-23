@@ -1,6 +1,7 @@
 import type { UpdateState } from '@ferrobase/client/updates'
 import { createGrowingPause } from '@tinycld/core/client/internal/lib/growing-pause'
 import { subscribeStale } from '@tinycld/core/client/internal/lib/stale-signal'
+import { useUpdateStateStore } from '@tinycld/core/client/internal/lib/stores/update-state-store'
 import { currentDb, type Db, reopenStaleDb, subscribeDb } from '@tinycld/core/client/lib/data'
 import { AppState } from 'react-native'
 
@@ -10,6 +11,12 @@ const refusedDb = (): Db | null => {
     const db = currentDb()
     return db?.connection.status() === 'stale' ? db : null
 }
+
+/** No answer (null), or one that the network or the server can correct soon. The other refusals need a person. */
+const canChangeByItself = (state: UpdateState | null): boolean =>
+    state === null ||
+    state.status === 'offline' ||
+    (state.status === 'refused' && ['no_update', 'server_error'].includes(state.reason))
 
 /**
  * Brings the connection back after the server refused the version of the app, because such a connection never opens
@@ -68,27 +75,31 @@ export function startStaleRecovery(check: () => Promise<UpdateState>) {
     function attempt(): Promise<void> {
         const db = refusedDb()
         if (isStopped || db === null) return Promise.resolve()
-        if (running?.db !== db) running = { db, end: run(db) }
-        return running.end
+        if (running?.db === db) return running.end
+        const end = run(db)
+        setRunning({ db, end })
+        return end
+    }
+
+    function setRunning(next: typeof running): void {
+        running = next
+        useUpdateStateStore.setState({ isChecking: next !== null })
     }
 
     async function run(db: Db): Promise<void> {
-        const status = await check().then(
-            state => state.status,
-            () => 'offline' as const
-        )
+        const state = await check().catch(() => null)
         // Another user or server has a check of its own
-        if (running?.db !== db) return
-        running = null
-        if (isStopped || refusedDb() !== db) return
-        if (status === 'current') reopen()
-        else if (status === 'offline') tryLater()
+        if (isStopped || running?.db !== db) return
+        setRunning(null)
+        if (refusedDb() !== db) return
+        if (state?.status === 'current') reopen()
+        else if (canChangeByItself(state)) tryLater()
     }
 
     const stopListening = subscribeStale(() => void attempt())
     // Each other `Db` is one of another user or server, or its connection is open
     const stopFollowing = subscribeDb(() => {
-        running = null
+        setRunning(null)
         reset()
     })
     const appState = AppState.addEventListener('change', () => {
@@ -109,6 +120,7 @@ export function startStaleRecovery(check: () => Promise<UpdateState>) {
         },
         stop: () => {
             isStopped = true
+            setRunning(null)
             stopWaiting()
             stopListening()
             stopFollowing()

@@ -36,9 +36,9 @@ describe('updateNotice', () => {
         const state: UpdateState = { status: 'refused', reason, message: 'What to do.' }
         const notice = { ...PLAIN, text: 'What to do.', canClose: true }
         expect(updateNotice(state, false)).toEqual(notice)
-        expect(updateNotice(state, false, reason)).toBeNull()
-        expect(updateNotice(state, false, 'another')).toEqual(notice)
-        expect(updateNotice(state, true, reason)).toEqual({
+        expect(updateNotice(state, false, { closedReason: reason })).toBeNull()
+        expect(updateNotice(state, false, { closedReason: 'another' })).toEqual(notice)
+        expect(updateNotice(state, true, { closedReason: reason })).toEqual({
             ...PLAIN,
             text: 'What to do. Until then, the app cannot load or save your data.',
         })
@@ -56,12 +56,29 @@ describe('updateNotice', () => {
         expect(updateNotice(state, false)).toBeNull()
     })
 
-    it('has no button while the app gets the new version', () => {
+    const GETS_VERSION = {
+        ...PLAIN,
+        text: 'The server has another version of the app. Until this device has it, the app cannot load or save your data.',
+    }
+
+    it('has no button while the first check runs', () => {
         const state: UpdateState = { status: 'offline', code: 'E_UPDATES_GATE', usable: false }
-        expect(updateNotice(state, true)).toEqual({
-            ...PLAIN,
-            text: 'The server has another version of the app. Until this device has it, the app cannot load or save your data.',
-        })
+        expect(updateNotice(state, true)).toEqual(GETS_VERSION)
+    })
+
+    // The state is still the one from before the refusal
+    it.each<UpdateState>([
+        { status: 'current', updateId: 'a' },
+        { status: 'offline', code: 'E_UPDATES_FETCH', usable: true },
+        { status: 'refused', reason: 'no_update', message: 'No app for this device.' },
+    ])('has no button while a check after a refusal runs: %j', state => {
+        expect(updateNotice(state, true, { isChecking: true })).toEqual(GETS_VERSION)
+        expect(updateNotice(state, false, { isChecking: true })).toBeNull()
+    })
+
+    it('keeps the message of a failed update while a check runs', () => {
+        const notice = updateNotice(REFUSED_HERE, true)
+        expect(updateNotice(REFUSED_HERE, true, { isChecking: true })).toEqual(notice)
     })
 
     it('says that the new version did not arrive, and lets the user try again', () => {

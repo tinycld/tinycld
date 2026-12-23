@@ -392,6 +392,43 @@ describe('a connection that the server refused', () => {
         expect(data.reopens).toBe(1)
     })
 
+    test.each([
+        'no_update',
+        'server_error',
+    ] as const)('looks again after the answer %s, which the server can correct', async reason => {
+        vi.spyOn(log, 'warn').mockImplementation(() => {})
+        run()
+        refuse()
+        await endCheck({ status: 'refused', reason, message: 'None.' })
+        await vi.advanceTimersByTimeAsync(3_000)
+        expect(checks()).toBe(2)
+        await endCheck(CURRENT)
+        expect(data.reopens).toBe(1)
+    })
+
+    test('tells the notice while a check runs', async () => {
+        const isChecking = () => useUpdateStateStore.getState().isChecking
+        const stop = run()
+        expect(isChecking()).toBe(false)
+        refuse()
+        expect(isChecking()).toBe(true)
+        await endCheck(FAILED)
+        expect(isChecking()).toBe(false)
+        await vi.advanceTimersByTimeAsync(3_000)
+        expect(isChecking()).toBe(true)
+        // Another user, with an open connection
+        status = setDb(true)
+        expect(isChecking()).toBe(false)
+        // The late end of the old check says nothing about the new one
+        const endOld = fake.checks.at(-1)
+        refuse()
+        endOld?.(FAILED)
+        await turn()
+        expect(isChecking()).toBe(true)
+        stop()
+        expect(isChecking()).toBe(false)
+    })
+
     test('looks again at once when the user asks', async () => {
         run()
         refuse()
