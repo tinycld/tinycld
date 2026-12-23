@@ -3,6 +3,9 @@ const PAGE = /^\/(?:a(?:$|[/?#])|p\/[^?#])/
 const NEVER = /[\p{Control}\\]|^\s|\s$/u
 // A client or a proxy can decode these, also two times, and then the path is another one
 const ENCODED = /%(?:25)*(?:2f|5c)|%(?:25)+2e/i
+/** The message of a push has a limit, and the path cannot be cut. */
+export const MAX_PATH = 1000
+
 const isDots = (segment: string) => /^(?:\.|%2e){1,2}$/i.test(segment)
 
 /** The path when it is a page of the app, or null. A tap opens it, so it must not leave the pages of the app. */

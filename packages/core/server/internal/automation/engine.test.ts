@@ -1460,8 +1460,8 @@ describe('a rule that fails', () => {
         const told = {
             type: 'automation_disabled',
             title: 'A rule was turned off',
-            body: '“Sorter” failed 20 times in a row and is now off. To turn it on again, go to Settings, Automation.',
-            path: null,
+            body: '“Sorter” failed 20 times in a row and is now off. To turn it on again, go to Settings, Rules.',
+            path: `/a/settings/rules?rule=${id}`,
         }
         expect(await notificationsOf(member)).toMatchObject([told])
         await update(member, 'core/rules', id, { enabled: true })

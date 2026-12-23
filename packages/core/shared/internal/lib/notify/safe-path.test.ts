@@ -1,4 +1,4 @@
-import { safePath } from '@tinycld/core/server/internal/notify/safe-path'
+import { safePath } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 import { expect, test } from 'vitest'
 
 test.each([

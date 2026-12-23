@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import { RULES_OF_PERSON } from '@tinycld/core/server/internal/automation/limits'
-import { MAX_PATH } from '@tinycld/core/server/internal/notify/request'
 import {
     insert,
     remove,
@@ -20,6 +19,7 @@ import {
 } from '@tinycld/core/server/internal/scratch-app'
 import { type TestServer, untilPasses } from '@tinycld/core/server/internal/test-server'
 import { nextRun, parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
+import { MAX_PATH } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // No client reads a secret, a package cannot import core before G25 closes, and only raw SQL makes a rule of a

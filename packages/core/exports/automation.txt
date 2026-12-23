@@ -1,5 +1,6 @@
 # Lane 1d: the public modules of automation. The rules are in docs/v1/core-layout.md.
 @tinycld/core/client/components/classifier/TaxonomyEditor
+@tinycld/core/client/lib/automation/form-trigger
 @tinycld/core/client/lib/classifier/taxonomy-schema
 @tinycld/core/client/lib/classifier/use-classifier-available
 @tinycld/core/client/lib/classifier/use-taxonomy
