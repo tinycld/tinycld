@@ -332,7 +332,7 @@ export default function WidgetsLayout() {
 - The names of icons in `nav` are in `packages/core/client/internal/components/workspace/package-icon-map.ts`. For a name that is not there, the rail shows a question mark: add the icon to the map.
 - This example compiles. It did not run in a feature, because of G25. The same parts ran in a temporary page of the app, on web, iOS and Android.
 
-**A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`.
+**A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`. The frame `CoreSettingsScreen` is internal to core: a feature gives its screens in `client.settings` of its manifest. A public way for a feature to use the parts of the frame comes with the fixture packages (G25, G33).
 
 1. The component, below `packages/core/client/internal/components/`. `CoreSettingsScreen` gives the title, the way back and the check of the role. The children bring their own scroll view. `help` takes the id of a help topic, which a later task shows. Hooks of the component that renders `CoreSettingsScreen` run before the check of the role, so put the content in its own component below the frame, with its queries and its `useForm` there.
 
@@ -378,7 +378,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has six, one for each place in a sidebar. `SidebarSlot` draws the entries:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -466,6 +466,80 @@ const step = (await steps[0]?.load())?.default // SetupStep | undefined
 | `slot_entry_missing` | The path of the entry has no file |
 | `slot_type_missing` | The path of the type has no file |
 | `does not satisfy the expected type` of `tsc`, in `ferrobase-slots.ts` | The default export has the wrong type |
+
+## Help topic
+
+**The help viewer is not there yet.** The build reads and checks the topics, and the functions below work: `openHelp` changes the state of the drawer. No drawer, page or search box shows it yet. They come later in lane 1g, with `HelpIcon`.
+
+The files stay in `help/` of the package, one `<id>.md` for each topic. The manifest needs no key for them. An example, `packages/widgets/help/orders.md`:
+
+```markdown
+---
+title: Orders
+summary: Make an order and send it
+tags: [order, "new order"]
+order: 10
+hiddenWhen: pkg.widgets.noOrders
+---
+
+To make an order, press ⌘N. See [Servers](help://core:servers).
+
+The address is `{{server-host}}`, and the shop is at `{{widgets-host}}`.
+
+![The form of an order](images/order.png)
+```
+
+- **Front matter:** `title` and `summary` are necessary. `tags`, `order` and `hiddenWhen` are optional. Each other key stops the build, also the old `keyPrefix`.
+- **`hiddenWhen`** names a `bool` key in `config` of the manifest of the same package: `pkg.<package>.<key>` hides the topic when the value is true, and `!pkg.<package>.<key>` when it is false. The topic is then not in the list and not in the search, and its id finds nothing. Until the server gives the value, the topic shows. Each signed-in user can read the value of the key. This is no access control: the text is in the bundle, which each visitor can read.
+- **A link** names a topic of an installed package, else the build stops. So do not link to a topic of a package that can be absent. Core links only to its own topics. The build does not check a link in code.
+- **A token** is `{{server-host}}`, or one that an installed package declares. Each other `{{name}}` stops the build, also in code. With spaces, `{{ name }}` is plain text: write the placeholders of the rules and the forms in this way. `{{sender_name}}` is plain text too, because the name of a token has no `_`.
+- **A token of the package** is in the manifest. Its value is a `string` key of the `config` of the package. Each signed-in user can read it. A token with no value shows as `your-widgets-host`:
+
+  ```ts
+  config: { publicHost: { type: 'string', description: 'The host of the shop' } },
+  client: { helpTokens: { 'widgets-host': { setting: 'publicHost' } } },
+  ```
+
+- **Images** are below `help/`. The dark version of `images/order.png` is `images/order.dark.png`, and the viewer takes it by itself.
+- `ferrobase package check` does not read the topics. `ferrobase build` does, so `pnpm run check` finds these errors:
+
+| Error | Cause |
+|---|---|
+| `help_topic_invalid` | A key that is not permitted, such as `keyPrefix`, or no `title` or `summary` |
+| `help_link_unknown` | A link to a topic that does not exist, or whose package is not installed |
+| `help_token_unknown` | A token that no installed package declares |
+| `help_token_taken` | Two installed packages declare a token with the same name |
+| `help_condition_unknown` | `hiddenWhen` does not name a `bool` key of its own package |
+| `help_image_invalid` | The path of an image names no file below `help/` |
+
+**Report an issue.** `useReportIssue(name)` gives a function that opens the page for a new issue, with the versions filled in. It is null when the package is not installed, and also for an installed package that has only slots or entries of slots: `usePackages` does not give such a package. A package gives the address of its repository in the slot `core.issueAddress`. It must be an `https` URL. Without a good address, the issue goes to the repository of core:
+
+```ts
+// manifest.ts
+peerVersions: { ferrobase: '>=0.0.1 <1', core: '>=1.0.0 <2' },
+client: { slots: { 'core.issueAddress': 'lib/issue-address' } },
+```
+
+```ts
+// lib/issue-address.ts
+export default { url: 'https://github.com/tinycld/widgets', template: 'bug.yml' }
+```
+
+`template` is the file name of an issue template of the repository. It is optional.
+
+| Old | New |
+|---|---|
+| `@tinycld/core/lib/help/…`: `open-help`, `search-store`, `types`, `use-report-issue` | `@tinycld/core/client/lib/help/…`, with the same names. A feature can import them after G25 |
+| `openHelp('widgets:orders')`, `closeHelp()` | The same |
+| `openHelpPackage(pkgSlug)`, `useReportIssue(pkgSlug)` | The same, with the name of the package |
+| `pkgSlug`, `topicId` and `body` of a `HelpTopic` | `topic` is the part of the id after the `:`. A topic has no body: it is a file of its own, which loads when a reader opens the topic |
+| `packageName` and `pkgSlug` of a `HelpGroup` | `label` and `name` |
+| `keyPrefix: mail.` | `hiddenWhen`, with a `bool` key of the package |
+| `lib/help/tokens.ts` of core, with `{{mail-host}}` | `client.helpTokens` of the package that has the value. With no value, `{{mail-host}}` gave the host of the server. It now gives `your-mail-host` |
+| `useHelpGroupForPackage(pkgSlug)` | Core only: `useHelpGroups().find(group => group.name === name)` |
+| `parseHelpTopicId(id)` | `helpLinkTarget(href)` of `@ferrobase/client/packages` gives the id of a `help://` link, or null. The two parts of an id are `name` of the group and `topic` of the topic |
+| `repository: { url, issueTemplate }` of the manifest | The slot `core.issueAddress`, `{ url, template }` |
+| `help: { directory: 'help' }` of the manifest | Nothing: `help/` is the default |
 
 ## Mutation
 
@@ -617,7 +691,7 @@ Server code is TypeScript. When a measured hot path is too slow, the fix is firs
 
 ## Go hook to TS hook
 
-Examples: `packages/core/server/internal/org/labels.ts` (a check of the old and the new record) and `packages/core/server/audit/index.ts` (the audit log), with their test `packages/core/server/org-audit.test.ts`.
+Examples: `packages/core/server/internal/org/labels.ts` (a check of the old and the new record) and `packages/core/server/audit/index.ts` (the audit log), with their test `packages/core/server/org-audit.test.ts`. `packages/core/server/internal/branding/index.ts` corrects and checks the values of a record: the work is in a pure function in `shared/`, with a unit test of its own, and the hook only calls `reject` with the code, the message and the field of its error.
 
 **Do you need one?** A rule in the schema comes first. A hook is for what a rule cannot do: compare the old record with the new one, change a value, write another record, start work.
 
@@ -893,7 +967,137 @@ No recipe yet. The first lane that needs it writes it.
 
 ## Registry registration
 
-No recipe yet. The registries of server code wait for G5 and G35. The first lane that needs it writes it. For client code, use a client slot: see "Client slot".
+A Go package called a `Register…` function of core. Now it calls a function of core at the top of its `server/index.ts`, and gives it its own objects of `ferrobase:server`. Core cannot address the collection of a feature, so core acts on it only through these objects. An error in an entry stops the load of the server code, so the author sees it at the first start.
+
+**What works today.** At the pin `b2088dee`, only core gives entries, from its own server code. A feature cannot import core (G25), and a package that is not Rust cannot declare a registry for its peers (G5). Write the entries of a feature at the end of its lane, after G25.
+
+**There are two forms.** Use form (a) when core needs no list of the entries.
+
+| Form | Core has | Example |
+|---|---|---|
+| (a) A binder: the function binds hooks, jobs or functions to the objects of the package | No list | `auditCollection({ hooks }, 'widgets/orders', { label: 'title' })`: see "The audit log" in "Go hook to TS hook" |
+| (b) A `provide…` call: it checks the entry, binds its hooks, and adds it to a list of core | A list, which a function of core reads | `provideAutomation`, below |
+
+For client code there is a slot in the manifest: see "Client slot".
+
+**Example of form (b): the triggers and actions of automation.** `packages/widgets/server/automation.ts`. The file `automation.ts` of the old package becomes `definitions`, and `index.ts` has the line `import './automation'`:
+
+```ts
+import { db, hooks, newId, rpc } from 'ferrobase:server'
+import { provideAutomation, type SchemaShape } from '@tinycld/core/server/automation/registry'
+import type { AutomationDefinitions } from '@tinycld/core/shared/lib/automation/types'
+
+const definitions: AutomationDefinitions = {
+    triggers: [
+        {
+            id: 'order-added',
+            label: 'An order is added',
+            collection: 'widgets/orders',
+            on: 'create',
+            fields: ['title', 'status', { key: 'due', label: 'Due date' }],
+        },
+    ],
+    actions: [
+        {
+            id: 'add-line',
+            label: 'Add a line to an order',
+            kind: 'native',
+            params: [
+                { key: 'order', type: 'relation', relationTarget: 'widgets/orders' },
+                { key: 'note', type: 'text', required: true },
+            ],
+        },
+    ],
+}
+
+// Server code cannot import the value of `schema.ts`
+const schema: SchemaShape = {
+    'widgets/orders': {
+        fields: {
+            title: { type: 'text' },
+            due: { type: 'text' },
+            sent_at: { type: 'date' },
+            status: { type: 'select', options: ['open', 'closed'] },
+            author: { type: 'relation', target: 'users' },
+        },
+    },
+}
+
+provideAutomation('widgets', definitions, {
+    server: { hooks, db, rpc },
+    schema,
+    triggers: {
+        'order-added': {
+            accepts: record => record.status === 'open',
+            owners: record => [String(record.author)],
+        },
+    },
+    actions: {
+        'add-line': {
+            async run({ params, write, skip }) {
+                const { order = '', note = '' } = params
+                if (note === '') skip('The note is empty')
+                const id = newId()
+                await write({ collection: 'widgets/order_lines', id }, tx =>
+                    tx.create('widgets/order_lines', { id, order_id: order, note })
+                )
+            },
+            mayUseRecord: {
+                // `ctx.db` has the rules of the owner of the rule
+                order: async (id, ctx) => (await ctx.db.get('widgets/orders', id)) !== null,
+            },
+        },
+    },
+})
+```
+
+| Old | New |
+|---|---|
+| The definitions in `automation.ts`, with the name of a collection | The second argument, with addresses: `widgets/orders`, `core/labels`, `users` |
+| `RegisterAction` | `actions.<id>.run` |
+| `RegisterRelationAuthorizer` | `actions.<id>.mayUseRecord.<param>` |
+| `RegisterTriggerRecordAuthorizer` | Nothing. Write the check in the update or delete rule of the collection |
+| `RegisterTriggerFilter` | `triggers.<id>.accepts` |
+| `RegisterOwnerResolver` | `triggers.<id>.owners` |
+| `RegisterRuleFilter`, `RegisterRuleScope` | `triggers.<id>.wantsRule`, `triggers.<id>.dryRunWhere` |
+| `RegisterFieldsResolver`, `RegisterExtraFieldFilter` | `triggers.<id>.fields`, `triggers.<id>.offersField` |
+| `RegisterRunObserver` | `triggers.<id>.onRun` |
+| `RegisterSendGuard`, `RegisterFilesProvider` | `sendGuards.<address>`, `files.<address>` |
+| `MarkEngineWrite` | `write` of the context of the action |
+| `req.Trigger`, `req.Record.Collection()` | `trigger.ref` and `trigger.collection` of the context of the action. The collection is an address, or null when there is no record |
+| `TriggerRow` | `row()` of the context of the action. A date is a number: milliseconds since 1970 UTC |
+| `RecipientParams` | `recipientParams(ref)`. Call it only in a function or a hook: it closes the list, so a call at the top of a file makes the `provide…` call of the next package fail |
+
+- **Today only the catalog and `recipientParams` read the entries.** The engine that starts the rules and calls the parts comes with the next tasks of lane 1d.
+- **These stop the load.** The old code showed such an action as not available, or ignored the error.
+    - A native action with no `run`, or a record action with one.
+    - A relation param with no `mayUseRecord`.
+    - A `set` that writes a param in a relation field, when the param is no relation to the same collection. Also a relation param in a field that is no relation, and a param in a json or file field.
+    - `extraFields` with no `fields` function of the trigger.
+    - Parts of a trigger or an action that is not defined.
+    - A collection or a field that `schema` does not have.
+    - A package name with other characters than `a-z`, `0-9` and `-`.
+    - A second call of the package, and a call after the load.
+- **`schema` is plain data,** because server code cannot import the value of a schema (`server_imports_schema`). Give the fields of each collection that the definitions name, and those of the target of each relation that a rule reads or sets. Mark a field that has a `read` rule with `hasReadRule: true`: core cannot know it. A test must compare the data with `schema.ts`. Core generates its file with such a test: `packages/core/server/internal/automation/core-shape.test.ts`. When `ferrobase-fields.ts` has the kinds, the values and the targets, the file and `schema` go away. This needs an addition to Ferrobase.
+- **The type of a field in `schema` is its type in Ferrobase.** An `enumOf` is a `select`, and a `text` is `text`. You can describe a text field with fixed values as a `select` with `options`, when each value of the field is in the list. Then the builder shows the list. Take the values from the one place that has them, and let the test compare the lists. The example is `role` of `users`: Ferrobase has it as a text, and core gives the values of `auth.roles` in the root `package.json`. The list is of the build: it does not follow a server that sets other roles with `FERROBASE_AUTH_ROLES`.
+- **The fields that a rule sees.** A trigger with no `fields` shows each field, but not a json field, a file field or a field with a `read` rule. A trigger that names a field with a `read` rule shows it to each rule that may see the fields of the trigger, whatever the read rule says. So name one only when a rule needs it. To name a json or file field is an error.
+- **A trigger on `users` can lose an event** when the server stops at that moment. The sign-in system makes a user with no `beforeCommit` hook, so core binds an `after` hook there. For each other collection it binds `beforeCommit`.
+- **A param with a secret** has `secret: true`. The catalog tells the client, which does not show the value again. It takes no placeholders, because a key can contain `{{`.
+- **An area of core** that has the collection of a trigger in the definitions of core gives its parts with `provideTriggerParts('core:<id>', parts)`, imported from `@tinycld/core/server/internal/automation`. Until then, a trigger in `waiting` is not in the catalog.
+
+**Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
+
+1. `entries.ts` has the list, and `checks.ts` finds what is wrong with an entry. They do not reach `ferrobase:server`, because the public file imports them. Each start of the server code fills the list again, so it is not state that a call leaves for the next one.
+2. `server/<area>/registry.ts` is the public file, with only the functions and the types that a feature uses.
+3. `index.ts` gives the entries of core, with the objects of core.
+4. The first read closes the list. Ferrobase itself refuses `hooks` and `rpc.define` after the load (`unavailable_here`), but an entry with no hook needs this second check.
+
+**Open until the third pin raise.** Two texts of Ferrobase do not agree about the instance of core in which the list is when a feature calls `provide…`. One says that an exported file stays in the chunk of its owner. The other says that it runs in the instance of the importer, and then core does not see the entry. The PR that raises the pin must prove it with a feature package on a server (lane 1d, Task 15). These can change then:
+
+- the `exports` map of `packages/core/package.json`;
+- the import text in the feature;
+- the place of the list;
+- the access of core to the collections of the package (G35).
 
 ## Seed
 
@@ -916,6 +1120,7 @@ Example: `packages/core/seed.ts`, with its test `packages/core/server/seed.test.
 | `firstrun` | No user: a server that nobody has set up |
 | Each other name, also `demo` | Refused: the start stops |
 
+- Core also gives the organization the name `Test Organization`, except in `firstrun` and `test-setup`. `test-setup` has the users and makes no row in `core/org_branding`, for the setup steps. A row that is there stays, with its name.
 - A lane names its own environment `test-<word>`, such as `test-long-lists`. Core does not change. A spec uses it with `test.use({ seedEnv: 'test-long-lists' })` at the top of the file.
 - The seed of a feature returns at once on `firstrun`, because its users are not there. It must not throw on a name that it does not know, because the name can belong to another package. It then makes its normal rows.
 
@@ -1276,42 +1481,21 @@ These examples compile. They did not run as a screen, for the reasons in "List s
 image: file({ required: true, types: ['image/*'], maxBytes: 5_000_000 }),
 ```
 
-**2. The choice of a file.** `FileField` comes with lane 1b. Until then, write two files with the same export. The native build takes the one with `.native`.
-
-`lib/pick-photo.ts`, for web:
+**2. The choice of a file.** `FileField` comes with lane 1b. Until then, use `pickFiles` of `usePickFiles()`. It works on web, iOS and Android:
 
 ```ts
-import type { UploadFile } from '@tinycld/core/client/lib/upload-file'
+import { usePickFiles } from '@tinycld/core/client/file-viewer/use-pick-files'
 
-/** Null when the user cancels. */
-export function pickPhoto(): Promise<UploadFile | null> {
-    return new Promise(resolve => {
-        const input = document.createElement('input')
-        input.type = 'file'
-        input.accept = 'image/*'
-        input.onchange = () => resolve(input.files?.[0] ?? null)
-        input.oncancel = () => resolve(null)
-        input.click()
-    })
-}
+const { pickFiles } = usePickFiles()
+const files = await pickFiles({ sources: ['photoLibrary'], mimeTypes: ['image/*'], multiple: false })
 ```
 
-`lib/pick-photo.native.ts`:
-
-```ts
-import { type UploadFile, uploadFileFromUri } from '@tinycld/core/client/lib/upload-file'
-import { One } from 'one'
-
-/** Null when the user cancels. */
-export async function pickPhoto(): Promise<UploadFile | null> {
-    const { assets } = await One.ImagePicker.launchLibrary({ mediaTypes: 'images' })
-    const photo = assets?.[0]
-    if (photo === undefined) return null
-    return uploadFileFromUri(photo.uri, photo.fileName ?? 'photo', photo.mimeType ?? '')
-}
-```
-
-- For a file that is not a photo, use `One.DocumentPicker.getDocument({ type })`. Its result has `uri`, `name`, `mimeType` and `size`. See the rows `expo-document-picker` and `expo-image-picker` in `docs/v1/native-modules.md`.
+- Each entry has `name`, `type`, `size` and `file`. Give `file` to `uploadFile`. A cancel gives `[]`, and a picker that fails rejects.
+- The default is all the sources (`photoLibrary`, `camera`, `documents`) and many files. Each entry of `mimeTypes` is a MIME type, such as `image/*` or `text/csv`. An extension (`.csv`) works on web only: native rejects it.
+- `mimeTypes` also limits the media kinds of the photo library. With no image type, the camera is not offered.
+- On web, it always opens a file input, so `sources` has no effect.
+- On native, two or more sources open a sheet. The root layout draws it, so it works on each page, also on a public one.
+- Call it from the press of the user, with no request or timer before it: a browser opens a file input only then.
 - **Do not use the pickers of One on the web for an upload.** They give a `blob:` address and not the `File`. The page policy of the server refuses a `fetch` of that address, so `uploadFileFromLocalUri` does not work on web. For an image that the app made on a canvas, keep the `Blob` of `toBlob` and make `new File([blob], name, { type })`.
 
 **3. The zod schema,** `lib/photo-schema.ts`. It checks the type and the size before the upload:
@@ -1339,6 +1523,7 @@ export type PhotoValues = z.infer<typeof photoSchema>
 ```tsx
 import { newId } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
+import { usePickFiles } from '@tinycld/core/client/file-viewer/use-pick-files'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { throttleProgress, type UploadFile } from '@tinycld/core/client/lib/upload-file'
@@ -1348,7 +1533,6 @@ import { FormErrorSummary, TextInput, useForm, useWatch, zodResolver } from '@ti
 import { useRef, useState } from 'react'
 import { Text, View } from 'react-native'
 import { type PhotoValues, photoSchema } from '../lib/photo-schema'
-import { pickPhoto } from '../lib/pick-photo'
 import schema from '../schema'
 
 function usePhotoForm(onSaved: () => void) {
@@ -1364,12 +1548,14 @@ function usePhotoForm(onSaved: () => void) {
     // When the save of the record fails, the next try must not upload the file again
     const uploadedId = useRef<string | null>(null)
 
+    const { pickFiles } = usePickFiles()
     const pick = useMutation({
-        mutationFn: pickPhoto,
-        onSuccess: file => {
-            if (file === null) return
+        mutationFn: () =>
+            pickFiles({ sources: ['photoLibrary'], mimeTypes: ['image/*'], multiple: false }),
+        onSuccess: ([picked]) => {
+            if (picked === undefined) return
             uploadedId.current = null
-            setValue('image', file, { shouldValidate: true })
+            setValue('image', picked.file, { shouldValidate: true })
         },
     })
 

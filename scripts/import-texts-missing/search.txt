@@ -9,14 +9,12 @@
 @tinycld/core/file-viewer/file-icons
 @tinycld/core/file-viewer/file-naming
 @tinycld/core/file-viewer/file-url
-@tinycld/core/file-viewer/picked-file
 @tinycld/core/file-viewer/preview-action-registry
 @tinycld/core/file-viewer/previews/PdfCanvasViewer
 @tinycld/core/file-viewer/registry
 @tinycld/core/file-viewer/types
 @tinycld/core/file-viewer/upload-store
 @tinycld/core/file-viewer/use-authed-file-url
-@tinycld/core/file-viewer/use-pick-files
 @tinycld/core/lib/anon-identity
 @tinycld/core/lib/file-drop/use-file-drop
 @tinycld/core/lib/print

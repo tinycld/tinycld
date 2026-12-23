@@ -26,7 +26,7 @@ async function startOther(startSecondServer: () => Promise<TestServer>): Promise
 /** Adds `other` as a user does, and signs in there as the collaborator. */
 async function addServer(page: Page, other: string) {
     const viewport = page.viewportSize() ?? PHONE
-    // Only the More drawer of a phone has a link to the page of the servers
+    // The More drawer of a phone opens the page of the servers in one step
     await page.setViewportSize(PHONE)
     await openUserMenu(page)
     await page.getByTestId('drawer-add-server').click()

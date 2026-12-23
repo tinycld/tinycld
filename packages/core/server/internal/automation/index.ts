@@ -1,0 +1,34 @@
+import { db, hooks, reject, rpc } from 'ferrobase:server'
+import { catalog } from '@tinycld/core/server/internal/automation/catalog'
+import { CORE_SHAPE } from '@tinycld/core/server/internal/automation/core-shape'
+import { addEntries } from '@tinycld/core/server/internal/automation/entries'
+import {
+    CORE_AUTOMATION,
+    CORE_PKG_SLUG,
+} from '@tinycld/core/shared/internal/lib/automation/core-defs'
+
+// An area of core imports it from here, so that the entries of core are there before the call
+export { provideTriggerParts } from '@tinycld/core/server/internal/automation/entries'
+
+addEntries(
+    CORE_PKG_SLUG,
+    CORE_AUTOMATION,
+    {
+        server: { hooks, db, rpc },
+        schema: CORE_SHAPE,
+        actions: {
+            // The create rule of `core/label_assignments` asks it: a label of all, or an own label of the owner
+            'apply-label': { mayUseRecord: { label: async () => true } },
+        },
+    },
+    { waiting: ['form-submitted'] }
+)
+
+export const automationCatalog = rpc.define(
+    'core.automationCatalog',
+    (_args: null, { user }) => {
+        if (user.role === 'guest') throw reject('forbidden', 'A guest cannot use automation.')
+        return catalog()
+    },
+    { scope: 'read' }
+)
