@@ -58,7 +58,26 @@ const SERVER = `
 import { cron, hooks, jobs, log, reject, rpc } from 'ferrobase:server'
 import { registerStorageSources } from '../../../lib/quota/storage-source'
 
-registerStorageSources({ cron, hooks, jobs, log, reject }, [
+// With { hold: true }, the first part stays open for 400 ms after its sums and its writes. No timer works there.
+const withHold = db => ({
+    transaction: (part, options) =>
+        db.transaction(async tx => {
+            const result = await part(tx)
+            if (options.key === 'storage-recount-owners-') {
+                log.warn('widgets.test', 'the recount is open')
+                const end = Date.now() + 400
+                while (Date.now() < end) {}
+            }
+            return result
+        }, options),
+})
+const recountJobs = {
+    define: (name, run) =>
+        jobs.define(name, ({ db, job, payload }) =>
+            run({ job, db: payload?.hold ? withHold(db) : db })
+        ),
+}
+registerStorageSources({ cron, hooks, jobs: recountJobs, log, reject }, [
     { package: 'widgets', collection: 'widgets/files', sizeField: 'size', ownerField: 'owner' },
     { package: 'widgets', collection: 'widgets/notes', sizeField: 'bytes' },
     { package: 'widgets', collection: 'widgets/drafts', sizeField: 'size', ownerField: 'owner' },
@@ -73,8 +92,8 @@ jobs.define('add', async ({ payload, db }) => {
 rpc.define('widgets.addInJob', async file => {
     await jobs.enqueue('add', file)
 })
-rpc.define('widgets.recount', async ({ times }) => {
-    for (let run = 0; run < times; run += 1) await jobs.enqueue('storage-recount', {})
+rpc.define('widgets.recount', async ({ times, hold = false }) => {
+    for (let run = 0; run < times; run += 1) await jobs.enqueue('storage-recount', { hold })
 })
 `
 
@@ -135,6 +154,8 @@ const serverLog = () => readFileSync(join(directory, 'server.log'), 'utf8')
 function loggedBinary(): string {
     const path = join(directory, 'server.sh')
     const log = join(directory, 'server.log')
+    // Without the file, a script that cannot run would show a file that is missing and not its own error
+    writeFileSync(log, '', { flag: 'a' })
     writeFileSync(path, `#!/bin/sh\nexec '${app.binary}' "$@" 2>>'${log}'\n`, { mode: 0o755 })
     return path
 }
@@ -157,7 +178,11 @@ async function start(orgLimit: number) {
 
 async function stop() {
     clients?.close()
-    await server?.stop()
+    try {
+        await server?.stop()
+    } catch (error) {
+        throw new Error(`the server did not stop in order:\n${serverLog()}`, { cause: error })
+    }
 }
 
 beforeAll(async () => {
@@ -171,9 +196,12 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-    await stop()
-    app?.remove()
-    rmSync(directory, { recursive: true, force: true })
+    try {
+        await stop()
+    } finally {
+        app?.remove()
+        rmSync(directory, { recursive: true, force: true })
+    }
 })
 
 // Each test starts with no file, no counter and no limit of a user. It is one transaction: a write between two of the
@@ -243,12 +271,14 @@ const openRecounts = () =>
             .all()
     )
 
+/** The log lines of the server since the start of this test. */
+const testLog = () => serverLog().slice(logStart).split('\n')
+
 /** The log line of each run of a recount that failed in this test, also of a job that ran again and passed. */
 const failedRuns = () =>
-    serverLog()
-        .slice(logStart)
-        .split('\n')
-        .filter(line => line.includes('job_attempt_failed') && line.includes('storage-recount'))
+    testLog().filter(
+        line => line.includes('job_attempt_failed') && line.includes('storage-recount')
+    )
 
 /** Waits for the recounts, and fails with the error of each run that failed. */
 async function recountsEndWell() {
@@ -262,12 +292,10 @@ async function recount() {
     await recountsEndWell()
 }
 
-/** A slow statement for a trigger. */
-const burn = (steps: number) => `SELECT count(*) FROM (
-    WITH RECURSIVE number(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < ${steps}) SELECT n FROM number
+/** A statement for a trigger: it takes more than 1 s, so a transaction or a hook with it always passes its limit. */
+const BURN = `SELECT count(*) FROM (
+    WITH RECURSIVE number(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < 40000000) SELECT n FROM number
 )`
-// It takes more than 1 s, so a transaction or a hook with it always passes its limit
-const BURN = burn(20_000_000)
 
 /** The counters that a recount corrected and stored. */
 const correctedCounters = () =>
@@ -276,19 +304,6 @@ const correctedCounters = () =>
             database.prepare('SELECT id FROM core_storage_usage WHERE recounted IS NOT NULL').all()
                 .length
     )
-
-/** True when the job runs and the writer is held. With no other write, the job holds it. */
-const isRecountOpen = () =>
-    withDatabase(database => {
-        if (!openRecounts().some(({ state }) => state === 'running')) return false
-        database.exec('PRAGMA busy_timeout = 0')
-        try {
-            database.exec('BEGIN IMMEDIATE; ROLLBACK')
-            return false
-        } catch {
-            return true
-        }
-    })
 
 const settled = async (write: Promise<unknown>) => {
     const [{ status }] = await Promise.allSettled([write])
@@ -545,30 +560,31 @@ describe('the recount', () => {
         expect(await counters()).toEqual(stored())
     })
 
+    // It proves that the part of the users had its sums before the writes were sent, and that it was still open after
+    // that. So a sum that is stored too late would lose the writes. The total is a later part: it can count them or not.
     test('writes that arrive while it holds the writer wait for it, and are not lost', async () => {
         await addFile(a, 1)
         await addFile(b, 1)
         setCounters(1000)
-        // Far below the 1 s of the transaction, which has one such statement for each of the two users
-        const isRecountOfUser = 'NEW.user IS NOT NULL AND NEW.recounted IS NOT OLD.recounted'
-        await withTrigger(isRecountOfUser, burn(500_000), async () => {
-            // The answer of the call can come after the recount, so the test does not wait for it here
-            const call = settled(owner.connection.call('widgets.recount', { times: 1 }))
-            const isOpen = () => expect(isRecountOpen()).toBe(true)
-            await vi.waitFor(isOpen, { interval: 1, timeout: 10_000 })
-            const writes = [a, b].map(user =>
-                Promise.all([2, 3, 4].map(size => settled(addFile(user, size))))
-            )
-            // The messages are sent, and the recount has not stored its sums
-            await setImmediate()
-            expect(correctedCounters()).toBe(0)
-            for (const statuses of await Promise.all(writes)) {
-                expect(statuses).toContain('fulfilled')
-            }
-            expect(await call).toBe('fulfilled')
-            await recountsEndWell()
-        })
-        expect(correctedCounters()).toBeGreaterThan(0)
+        // The answer of the call can come after the recount, so the test does not wait for it here
+        const call = settled(owner.connection.call('widgets.recount', { times: 1, hold: true }))
+        const isOpen = () => expect(testLog().join()).toContain('the recount is open')
+        await vi.waitFor(isOpen, { interval: 1, timeout: 10_000 })
+        const writes = [a, b].map(user =>
+            Promise.all([2, 3, 4].map(size => settled(addFile(user, size))))
+        )
+        // The messages are sent, and the recount has not stored its sums
+        await setImmediate()
+        expect(correctedCounters()).toBe(0)
+        for (const statuses of await Promise.all(writes)) expect(statuses).toContain('fulfilled')
+        expect(await call).toBe('fulfilled')
+        await recountsEndWell()
+        // The first correction in the log is of the two users, with only the first file of each
+        const [ofUsers] = testLog().filter(line => line.includes('the recount corrected counters'))
+        expect(ofUsers.match(/counted\W+\d+/g)?.map(text => text.replace(/\D/g, ''))).toEqual([
+            '1',
+            '1',
+        ])
         expect(await counters()).toEqual(stored())
     })
 

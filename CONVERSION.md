@@ -1275,9 +1275,9 @@ files: collection({
 | 500,000 | 60 to 182 ms | 92 to 501 ms | 0.2 to 3.0 s |
 | 1,000,000 | 115 to 575 ms | 188 to 331 ms | 0.3 to 1.9 s |
 
-The total was not measured above 1,000,000 rows. When a run fails, the job runs again, five times at most:
+The total was not measured above 1,000,000 rows. When a run fails, the job runs again, five runs in all:
 
-- **The limits.** One part has 1 s, from the time when its transaction has the writer. The full run has 10 s, and this time includes each wait for the writer and for a runtime.
+- **The limits.** One part has 1 s, from the time when its transaction has the writer. The server checks this limit between the requests of the transaction and before each write of a batch. It does not stop a sum that runs, so a slow sum can hold the writer for longer than 1 s, and the part fails after it. The full run has 10 s, and this time includes each wait for the writer and for a runtime.
 - **A part that fails** logs the error `quota.recount` with the part, the attempt and the cause. The `reason` of the cause names the limit: `db_transaction` is the 1 s, and `record` is the 100 ms of the hook of core on `core/storage_usage`. At `b2088dee` this hook limit is wall time, and it can include the rest of a new load of the server code after the time-out of another write. So a busy server can fail a quick recount.
 - **A run that the server cuts** (the 10 s, the memory limit, the end of a runtime) cannot log its cause. The cause is in `job_attempt_failed`, a warning. The next run starts with the error `quota.recount`, which says that the run before it did not end well.
 - **After the fifth failure** the job is `failed`, and the log has the error `job_failed`. When the server stops during the fifth run, the job is also `failed`, but the log has only an `info` line. The counters that no part corrected stay as the writes made them, until the recount of the next day.
