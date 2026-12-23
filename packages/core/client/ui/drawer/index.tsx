@@ -1,6 +1,7 @@
 'use client'
 import { createModal as createDrawer } from '@gluestack-ui/core/modal/creator'
 import { ExitAnimationContext } from '@gluestack-ui/core/overlay/creator'
+import { mergeRefs } from '@gluestack-ui/utils/common'
 import type { VariantProps } from '@gluestack-ui/utils/nativewind-utils'
 import { tva, useStyleContext, withStyleContext } from '@gluestack-ui/utils/nativewind-utils'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
@@ -9,6 +10,7 @@ import {
     useCarriedValues,
     withCarriedValues,
 } from '@tinycld/core/client/ui/overlay/carried-contexts'
+import { useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
 import {
     useOverlayLayer,
     wasConsumedByLayerDismissal,
@@ -253,6 +255,11 @@ type IDrawerProps = React.ComponentProps<typeof UIDrawer> &
          * so a close on the URL change would navigate a second time.
          */
         closesOnNavigate?: boolean
+        /**
+         * Moves the focus when an overlay drawer closes, in place of giving it
+         * back to the element that opened it. See `Dialog`.
+         */
+        onRestoreFocus?: () => void
     }
 
 type IDrawerBackdropProps = React.ComponentProps<typeof UIDrawer.Backdrop> &
@@ -307,6 +314,11 @@ function useDrawerLayer(isOpen: boolean, onClose?: () => void) {
     })
 }
 
+// Takes the node of an overlay's content, for the focus. The hook runs in the
+// Drawer, above gluestack's portal: it reads which element opened the drawer
+// before the content mounts and an input in it takes the focus.
+const DrawerContentRefContext = React.createContext<(node: HTMLElement | null) => void>(NOOP)
+
 type BackdropPress = (event?: GestureResponderEvent) => void
 
 // The backdrop's press handler, set by the overlay Drawer inside its portal.
@@ -341,11 +353,18 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
         presentation = 'overlay',
         closesOnNavigate = true,
         closeOnOverlayClick = true,
+        onRestoreFocus,
         ...props
     },
     ref
 ) {
     const isInline = presentation === 'inline'
+    const [contentNode, setContentNode] = React.useState<HTMLElement | null>(null)
+    useLayerFocus({
+        isActive: props.isOpen === true && !isInline,
+        container: contentNode,
+        onRestoreFocus,
+    })
     // Escape belongs to whatever has focus beside an inline panel, which is
     // not modal; only an overlay claims it.
     const { isTopLayer } = useDrawerLayer(props.isOpen === true && !isInline, props.onClose)
@@ -412,9 +431,11 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
         >
             <DrawerCloseContext.Provider value={props.onClose}>
                 <DrawerBackdropPressContext.Provider value={onBackdropPress}>
-                    <DrawerOverlayContext.Provider value>
-                        {withCarriedValues(carriedValues, props.children)}
-                    </DrawerOverlayContext.Provider>
+                    <DrawerContentRefContext.Provider value={setContentNode}>
+                        <DrawerOverlayContext.Provider value>
+                            {withCarriedValues(carriedValues, props.children)}
+                        </DrawerOverlayContext.Provider>
+                    </DrawerContentRefContext.Provider>
                 </DrawerBackdropPressContext.Provider>
             </DrawerCloseContext.Provider>
         </UIDrawer>
@@ -456,6 +477,11 @@ const DrawerContent = React.forwardRef<
     const insets = useDeviceInsets()
     const onClose = useDrawerClose()
     const presentation = React.useContext(DrawerPresentationContext)
+    const setContentNode = React.useContext(DrawerContentRefContext)
+    const mergedRef = React.useMemo(
+        () => mergeRefs([ref, setContentNode as React.Ref<unknown>]),
+        [ref, setContentNode]
+    )
 
     // How far the panel must travel to clear the screen. Measured rather than
     // constant: a side drawer's width is `w-[80%] max-w-[32rem]`, so it depends
@@ -523,7 +549,10 @@ const DrawerContent = React.forwardRef<
     return (
         <GestureDetector gesture={gesture}>
             <UIDrawer.Content
-                ref={ref}
+                ref={mergedRef}
+                // `useLayerFocus` of the Drawer does this. The scope of
+                // gluestack takes the focus back from a Dialog above the drawer.
+                focusScope={false}
                 entering={enteringAnimation}
                 exiting={exitingAnimation}
                 {...props}
