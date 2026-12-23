@@ -536,7 +536,119 @@ Server code is TypeScript. When a measured hot path is too slow, the fix is firs
 
 ## Go hook to TS hook
 
-No recipe yet. The first lane that needs it writes it.
+Examples: `packages/core/server/internal/org/labels.ts` (a check of the old and the new record) and `packages/core/server/audit/index.ts` (the audit log), with their test `packages/core/server/org-audit.test.ts`.
+
+**Do you need one?** A rule in the schema comes first. A hook is for what a rule cannot do: compare the old record with the new one, change a value, write another record, start work.
+
+`packages/widgets/server/index.ts`. The import of core works after G25:
+
+```ts
+import { hooks, jobs, log, reject } from 'ferrobase:server'
+import { auditCollection } from '@tinycld/core/server/audit'
+
+hooks.before('widgets/orders', 'create', ({ record }) => {
+    record.title = record.title.trim()
+    if (record.title === '') {
+        throw reject('title_required', 'An order needs a title.', { field: 'title' })
+    }
+})
+
+// A job and an `after` hook have no user, and they may change a closed order
+hooks.before('widgets/orders', 'update', ({ old, user }) => {
+    if (user !== null && old.status === 'closed') {
+        throw reject('order_closed', 'A closed order cannot change.', { field: 'status' })
+    }
+})
+
+jobs.define<{ order: string }>('order-notice', async ({ payload, db }) => {
+    const order = await db.get('widgets/orders', payload.order)
+    if (order !== null) log.info('widgets.notice', 'a new order', { id: order.id })
+})
+
+hooks.beforeCommit('widgets/orders', async ({ changes }) => {
+    for (const { operation, id } of changes) {
+        if (operation !== 'create') continue
+        await jobs.enqueue('order-notice', { order: id }, { key: `order-notice:${id}` })
+    }
+})
+
+// After the other `beforeCommit` hooks
+auditCollection({ hooks }, 'widgets/orders', { label: 'title' })
+auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
+```
+
+**The four kinds,** in the order in which they run:
+
+| Kind | Runs | It can |
+|---|---|---|
+| `guard` | Before the transaction, for a write of a client or of `db.as(user)`. It sees the values as sent | Refuse. Its `db` only reads, as the user |
+| `before` | In the transaction, for each record, after the rules | Change `record`, refuse, write other records |
+| `beforeCommit` | In the transaction, one time for all changes of one collection | Refuse, write other records, enqueue a job |
+| `after` | After the commit | Slow work, `fetch`, mail. An error goes only to the log |
+
+| Old | New |
+|---|---|
+| `OnRecordCreate`, `OnRecordUpdate`, `OnRecordDelete` | `hooks.before(address, 'create' \| 'update' \| 'delete', …)` |
+| `OnRecordCreateRequest` and the other `…Request` hooks | `hooks.before` that tests `user !== null`, or `hooks.guard` when the check is only about what the client sent |
+| `OnRecordAfterCreateSuccess` and the other `…Success` hooks, when the work can be lost | `hooks.after` |
+| The same, when the work must not be lost | `hooks.beforeCommit` with `jobs.enqueue`. The job exists only when the write commits |
+| `e.Record`, `e.Record.Original()` | `record`, `old` |
+| `e.App` in a transaction | `db` of the context. The imported `db` throws `unavailable_here` in the first three kinds |
+| `validation.Errors` with many fields | One `throw reject('<code>', '<text for the user>', { field })`, for the first field that is wrong |
+| `return e.Next()` | Nothing |
+| A map or a mutex in the package | A row, or `kv`. No state in a variable of the module: the next call can run in another runtime |
+
+**Who is `user`?** It is the person who caused the write, not the authority of the write:
+
+| Write | `user` in a `before` and a `beforeCommit` hook |
+|---|---|
+| Of a client | The user |
+| Of a function or a route that a user calls, also through `ctx.admin.db` | The user |
+| Of a `before` or `beforeCommit` hook, in the write of a user | The user |
+| Of a job or an `after` hook, also through `db.as(user)` | `null` |
+
+- So `user !== null` also stops a write of your own function through `ctx.admin.db`. When the function must pass, use a `guard`: a write with full authority runs none.
+- **A cascade.** A row that goes with its parent (`onDelete: 'cascade'`) is in `beforeCommit` and `after`, but no `before` hook runs for it. Put a cascade that you write yourself in `beforeCommit` too.
+- **Raw SQL** runs no hook.
+- **Order.** Hooks of one kind run in the order of their registration, and each `beforeCommit` hook runs one time. When a hook writes to a collection whose `beforeCommit` hook had its turn, the full write fails with `server_error`. So register the hook that writes first. The hooks of core and of your peers come before yours: a `beforeCommit` hook of a feature cannot write to `core/labels` or to another collection that core has in the log. Use a `before` hook or a job for this.
+
+**Limits:**
+
+| Limit | Value |
+|---|---|
+| The guards of one record | 100 ms |
+| The `before` hooks of one record | 100 ms |
+| All `beforeCommit` hooks of one collection, together | 100 ms |
+| All hooks of one transaction | 5 s |
+| One run of an `after` hook or of a job | 10 s |
+| A write of a hook that starts hooks again | 8 levels |
+| `fetch`, timers, `mail`, `push`, `convert` in the first three kinds | Refused: `unavailable_here` |
+
+The time is wall time, so a busy machine reaches a limit with less work. After `hook_timeout` nothing is saved, and the client sends the write again and again. A write that is always too slow never ends and stops the later ones.
+
+**The audit log.** Each package puts its own collections in the log, as in the example. An owner or an admin reads the log (`core/audit_logs`), and no client writes it.
+
+- Each change by a user gives one entry: `created`, `updated` with the old and the new value of each changed field, or `deleted` with the last values. The entry is in the transaction of the change: with no entry, there is no change. An update that changes no value gives none.
+- **Name each secret field in `redact`,** and each field that has a `read` rule: `auditCollection({ hooks }, 'widgets/parts', { label: 'title', redact: ['token'] })`. The log then shows that the field changed, and `[redacted]` in place of the values. The old code hid a hidden field by itself. The new code cannot: a hook does not know the rules.
+- When only some records have a secret, use `redactRecord: record => ['value']`. An update hides the fields that it gives for the old or the new record.
+- `label` is the field that names the record, or a list of fields, joined with `:`. Without it, the first of `name`, `title`, `label` and `address` that has a value is used. Give `[]` when that field is a relation: the entry would show an id. The label never shows a redacted field.
+- A write with no user (see the table above) gives no entry. When a person must see it in the log, call `auditEvent` with a `db` of full authority. Use it also for an event that is no change of a record, with a verb of your own:
+
+  ```ts
+  await auditEvent(db, {
+      verb: 'exported',
+      resourceType: 'widgets/orders',
+      resourceId: order.id,
+      label: order.title,
+      actor: userId,
+      metadata: { format: 'csv' },
+  })
+  ```
+
+- **A write of many records.** The log of 500 inserts takes about 40 ms of the 100 ms, and of 500 updates about 55 ms (Apple Silicon with 14 cores, under load). Write at most 500 records of a collection with a log at one time. Rows that a cascade deletes count too: for a parent that can have more, delete the children first, in parts.
+- `audit.RegisterCollections` with many names is one call for each collection.
+
+The hooks of this example ran on a test server, and they compile.
 
 ## Go route to route or RPC
 
