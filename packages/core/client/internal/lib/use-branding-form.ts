@@ -22,12 +22,13 @@ export function useBrandingForm(
     schema: z.ZodType<Values, Values>,
     { stored, save }: BrandingSectionProps
 ) {
-    const { control, handleSubmit, setValue, setError, getValues, resetField } = useForm<Values>({
+    const form = useForm<Values>({
         resolver: zodResolver(schema),
         values: { [field]: stored },
         // The row changes back after a refusal, and that must not take the message away
         resetOptions: { keepDirtyValues: true, keepErrors: true },
     })
+    const { control, handleSubmit, setValue, setError, clearErrors, getValues, resetField } = form
     // Not the `formState` of the form: its object changes and the form does not, so compiled code can keep an old one
     const { errors } = useFormState({ control })
     const text = useWatch({ control, name: field }) ?? ''
@@ -57,8 +58,15 @@ export function useBrandingForm(
         canSave,
         /** What no field shows, for a `FormErrorSummary`. */
         rootErrors: { root: { type: 'server', message: errors.root?.message ?? '' } },
-        setText: (value: string) =>
-            setValue(field, value, { shouldDirty: true, shouldValidate: true }),
+        /**
+         * For `onValueChange` of the input: a refusal is about the text before. The form itself never takes away an
+         * error of the root, nor one of the field when the row changed back.
+         */
+        clearRefusal: () => clearErrors(),
+        setText: (value: string) => {
+            clearErrors()
+            setValue(field, value, { shouldDirty: true, shouldValidate: true })
+        },
         // The button disables itself. This also stops the Enter key.
         submit: () => {
             if (canSave) void sendValues()

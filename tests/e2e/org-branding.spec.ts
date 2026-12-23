@@ -95,10 +95,16 @@ test('a color stays after a reload, a swatch fills it, and Use default clears it
     await expect(colorInput(page)).toHaveValue('#1e40af')
     await expect(swatch(page)).toHaveCSS('background-color', 'rgb(30, 64, 175)')
 
-    await page.getByRole('button', { name: 'Red berry', exact: true }).click()
+    const redBerry = page.getByRole('button', { name: 'Red berry', exact: true })
+    const useDefault = page.getByRole('button', { name: 'Use default', exact: true })
+    await redBerry.click()
     await expect(colorInput(page)).toHaveValue('#980000')
-    await page.getByRole('button', { name: 'Use default', exact: true }).click()
+    await expect(redBerry).toHaveAttribute('aria-pressed', 'true')
+    await expect(useDefault).toHaveAttribute('aria-pressed', 'false')
+    await useDefault.click()
     await expect(colorInput(page)).toHaveValue('')
+    await expect(redBerry).toHaveAttribute('aria-pressed', 'false')
+    await expect(useDefault).toHaveAttribute('aria-pressed', 'true')
     await colorSave(page).click()
     await expect(colorInput(other)).toHaveValue('')
     await page.reload()
@@ -183,6 +189,9 @@ for (const [place, field] of [
         await expect(page.getByTestId('org-name-error')).toHaveCount(field ? 0 : 1)
         await expect(nameInput(page)).toHaveValue('Harbor')
         await expect(nameSave(page)).toBeEnabled()
+        // The message is about the text before
+        await nameInput(page).fill('Harbor Dental')
+        await expect(page.getByText('Not this name.', { exact: true })).toHaveCount(0)
     })
 }
 

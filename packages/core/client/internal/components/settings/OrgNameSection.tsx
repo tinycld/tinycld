@@ -10,7 +10,8 @@ import { View } from 'react-native'
 
 /** The name of the organization. */
 export function OrgNameSection(props: BrandingSectionProps) {
-    const { control, canSave, rootErrors, submit } = useBrandingForm('name', orgNameSchema, props)
+    const form = useBrandingForm('name', orgNameSchema, props)
+    const { control, canSave, rootErrors, clearRefusal, submit } = form
     return (
         <SettingsGroup title="Name">
             <View className="p-4">
@@ -26,6 +27,7 @@ export function OrgNameSection(props: BrandingSectionProps) {
                     label="Name of the organization"
                     hint="Shows in the titles of the pages and on the sign-in page."
                     autoCorrect={false}
+                    onValueChange={clearRefusal}
                     onSubmitEditing={submit}
                     testID="org-name-input"
                 />

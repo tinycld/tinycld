@@ -1,3 +1,4 @@
+import { pressedA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Ban } from 'lucide-react-native'
 import { Platform, Pressable, Text, View } from 'react-native'
@@ -59,6 +60,7 @@ export function ColorPickerGrid({
                         onPress={() => onSelect('')}
                         accessibilityLabel={clearLabel}
                         accessibilityRole="button"
+                        {...pressedA11y(!selected)}
                         hitSlop={swatchHitSlop}
                         className="flex-row items-center rounded"
                         style={{ paddingVertical: 6, paddingHorizontal: 4, gap: 8 }}
@@ -78,6 +80,7 @@ export function ColorPickerGrid({
                             onPress={() => onSelect(swatch.hex)}
                             accessibilityLabel={swatch.label}
                             accessibilityRole="button"
+                            {...pressedA11y(isActive)}
                             hitSlop={swatchHitSlop}
                             style={{
                                 width: SWATCH_SIZE,

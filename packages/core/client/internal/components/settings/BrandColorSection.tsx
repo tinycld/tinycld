@@ -31,16 +31,12 @@ export function BrandColorSection(props: BrandingSectionProps) {
                     placeholder={DEFAULT_BRAND_COLOR}
                     autoCapitalize="none"
                     autoCorrect={false}
+                    onValueChange={form.clearRefusal}
                     onSubmitEditing={form.submit}
                     testID="brand-color-input"
                     addon={<Preview color={preview} />}
                 />
-                <ColorPickerGrid
-                    selected={selected}
-                    onSelect={form.setText}
-                    showClear
-                    clearLabel="Use default"
-                />
+                {/* Above the swatches, so that a keyboard user does not pass each of them to save a typed color */}
                 <ServerActionButton
                     testID="brand-color-save"
                     accessibilityLabel="Save the color"
@@ -50,6 +46,12 @@ export function BrandColorSection(props: BrandingSectionProps) {
                 >
                     <ButtonText>Save</ButtonText>
                 </ServerActionButton>
+                <ColorPickerGrid
+                    selected={selected}
+                    onSelect={form.setText}
+                    showClear
+                    clearLabel="Use default"
+                />
             </View>
         </SettingsGroup>
     )

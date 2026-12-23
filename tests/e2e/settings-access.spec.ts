@@ -24,7 +24,7 @@ for (const { layout, viewport } of SIZES) {
             const heading = (name: string) => index.getByRole('heading', { name, exact: true })
             await expect(heading('About')).toBeVisible()
             // Until the role is known, the page has only the groups for each role
-            await expect(index).toHaveAttribute('aria-busy', 'false')
+            await expect(page.getByTestId('settings-role-loading')).toHaveCount(0)
             await expect(heading('Organization')).toHaveCount(role === 'owner' ? 1 : 0)
             if (role !== 'owner') await expect(heading('System')).toHaveCount(0)
 
@@ -44,6 +44,31 @@ for (const { layout, viewport } of SIZES) {
         })
     }
 }
+
+test('the settings page stops its wait for a role that does not load', async ({ page }) => {
+    const held = Promise.withResolvers<void>()
+    await page.routeWebSocket('**/ws', socket => {
+        const server = socket.connectToServer()
+        socket.onMessage(async message => {
+            const { t, id, collection } = JSON.parse(String(message))
+            if (t !== 'sub' || collection !== 'users') {
+                server.send(message)
+                return
+            }
+            await held.promise
+            // In place of the server: no rule of it refuses this read
+            socket.send(JSON.stringify({ t: 'error', id, code: 'forbidden', message: 'no' }))
+        })
+    })
+    await login(page)
+    await openSettings(page)
+    const loading = page.getByTestId('settings-role-loading')
+    await expect(loading).toHaveAttribute('aria-busy', 'true')
+    held.resolve()
+    await expect(loading).toHaveCount(0)
+    await expect(page.getByTestId('settings-link-account-about')).toBeVisible()
+    await expect(page.getByTestId('settings-link-org-branding')).toHaveCount(0)
+})
 
 for (const role of ['member', 'guest'] as const) {
     test(`a ${role} does not open the branding at its address`, async ({ page, newMember }) => {

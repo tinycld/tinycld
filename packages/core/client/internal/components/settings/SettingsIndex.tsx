@@ -17,24 +17,33 @@ import { ScrollView, Text, View } from 'react-native'
 
 /** The settings page: the account, then the screens of core and of the packages that the role can open. */
 export function SettingsIndex() {
-    const { role, isReady } = useCurrentRole()
+    const { role, isReady, isError } = useCurrentRole()
     const sections = settingsSections(role, coreSettingsLinks, usePackages())
     const account = sections.find(section => section.key === 'Account')
     const others = sections.filter(section => section !== account)
     return (
         <SettingsPage>
             <ScrollView contentContainerClassName="p-4">
-                <View
-                    testID="settings-index"
-                    // Until the role is known, the groups for a manager are not there
-                    aria-busy={!isReady}
-                    className="w-full max-w-[640px] gap-6 self-center"
-                >
+                <View testID="settings-index" className="w-full max-w-[640px] gap-6 self-center">
                     <AccountGroup rows={account?.rows ?? []} />
                     <SectionGroups sections={others} />
                 </View>
+                <RoleLoading isVisible={!isReady && !isError} />
             </ScrollView>
         </SettingsPage>
+    )
+}
+
+/** For a screen reader and the specs: until the role is known, the groups for a manager are not there. */
+function RoleLoading({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return (
+        <View
+            testID="settings-role-loading"
+            accessibilityRole="progressbar"
+            accessibilityLabel="Loading more settings"
+            aria-busy
+        />
     )
 }
 
