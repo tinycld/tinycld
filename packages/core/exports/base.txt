@@ -1,7 +1,7 @@
-# What the features import from core. `pnpm run check` and the CI job `import-proof` build each text.
-# To make the list again, see "The list of import texts" in docs/v1/workspace.md. `rewrite-core-imports.mjs` reads it too:
-# the old text of a line is its text without `client/`, `server/` or `shared/`. When more is different, write the old text
-# after the new one.
+# The public modules of core, with the lists beside this file: what a feature may import. Each area has its own list. The
+# files of client/ui/ are public without a line. `pnpm run check` and the CI job `import-proof` build each text.
+# `rewrite-core-imports.mjs` reads the lists too: the old text of a line is its text without `client/`, `server/` or
+# `shared/`. When more is different, write the old text after the new one. The rules are in docs/v1/core-layout.md.
 @tinycld/core/client/components/AppErrorBoundary
 @tinycld/core/client/components/context-menu-press-guard
 @tinycld/core/client/components/ContextMenu
@@ -41,8 +41,10 @@
 @tinycld/core/client/lib/data-context
 @tinycld/core/shared/lib/dates
 @tinycld/core/client/lib/detail-surface
+@tinycld/core/shared/lib/emoji/canonical-forms
 @tinycld/core/shared/lib/emoji/normalize
 @tinycld/core/shared/lib/emoji/parse
+@tinycld/core/shared/lib/emoji/tones
 @tinycld/core/client/lib/errors
 @tinycld/core/shared/lib/format-utils
 @tinycld/core/client/lib/gestures

@@ -1,6 +1,7 @@
 // Rewrites the old import texts of core to the new ones, in each source file of a directory:
 //   node scripts/rewrite-core-imports.mjs <dir>
-// A lane runs it one time on the old code of a feature. The texts are in import-texts.txt and import-texts-testing.txt.
+// A lane runs it one time on the old code of a feature. The texts are in packages/core/exports/ and
+// import-texts-testing.txt.
 // Exit 1: a text has no new one. The output names it, with the lane that brings it back or what replaces it.
 import './node-version.mjs'
 import { existsSync, globSync, readFileSync, writeFileSync } from 'node:fs'
@@ -97,15 +98,15 @@ export function rewriteCoreImports(source, file, texts) {
 function main() {
     const scripts = dirname(fileURLToPath(import.meta.url))
     const read = name => readFileSync(join(scripts, name), 'utf8')
+    const lists = globSync('../packages/core/exports/*.txt', { cwd: scripts })
     const [dir, ...more] = process.argv.slice(2)
     if (!dir || dir.startsWith('-') || more.length > 0) {
         throw new Error('Usage: node scripts/rewrite-core-imports.mjs <dir>')
     }
     if (!existsSync(dir)) throw new Error(`no directory ${dir}`)
-    const texts = new Map([
-        ...coreTexts(read('import-texts.txt')),
-        ...coreTexts(read('import-texts-testing.txt')),
-    ])
+    const texts = new Map(
+        [...lists, 'import-texts-testing.txt'].flatMap(list => [...coreTexts(read(list))])
+    )
     const reasonOf = missingTexts(read('import-texts-missing.txt'))
 
     const files = globSync('**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}', {

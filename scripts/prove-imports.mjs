@@ -1,11 +1,12 @@
 // Proves that a feature can import each text of a list: the real tools build a temporary route that imports them all.
-//   node scripts/prove-imports.mjs [--web | --testing] <file>
-// The file has one import text on each line, and `#` starts a comment line. Exit 0: each text builds for the types, the
-// web, iOS and Android. With `--web`, only for the types and the web: `pnpm run check` does this for import-texts.txt.
+//   node scripts/prove-imports.mjs [--web | --testing] <file or directory>
+// A file has one import text on each line, with an old text after it at times, and `#` starts a comment line. Of a
+// directory it reads each `.txt` file. Exit 0: each text builds for the types, the web, iOS and Android. With `--web`,
+// only for the types and the web: `pnpm run check` does this for packages/core/exports/.
 // With `--testing`, for the files that only Node loads (configs and spec helpers): the types, and the tool of each text.
 import './node-version.mjs'
 import { spawn } from 'node:child_process'
-import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { globSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,7 +21,7 @@ const TEMPORARY = [
     'import-proof-*.playwright.config.ts',
     'tests/e2e/import-proof-*.spec.ts',
 ]
-const USAGE = 'Usage: node scripts/prove-imports.mjs [--web | --testing] <file>'
+const USAGE = 'Usage: node scripts/prove-imports.mjs [--web | --testing] <file or directory>'
 const TSC_ERROR = /^(\S[^(]*)\((\d+),\d+\): error /
 
 export function parseArguments(args) {
@@ -35,13 +36,22 @@ export function parseArguments(args) {
 export function textsOf(content) {
     const texts = content
         .split('\n')
-        .map(line => line.trim())
-        .filter(line => line !== '' && !line.startsWith('#'))
+        .map(line => line.trim().split(/\s+/)[0])
+        .filter(text => text !== '' && !text.startsWith('#'))
     if (texts.length === 0) throw new Error('The file has no import text.')
     // Each text goes into the source of a module
     const wrong = texts.filter(text => !/^[\w@./~-]+$/.test(text))
     if (wrong.length > 0) throw new Error(`Not an import text: ${wrong.join(', ')}`)
+    // The proof builds a route of the shell, which may import these. A feature may not
+    const internal = texts.filter(text => text.includes('/internal/'))
+    if (internal.length > 0) throw new Error(`Internal, not for a feature: ${internal.join(', ')}`)
     return [...new Set(texts)]
+}
+
+function contentOf(path) {
+    if (!statSync(path).isDirectory()) return readFileSync(path, 'utf8')
+    const lists = globSync('*.txt', { cwd: path }).sort()
+    return lists.map(list => readFileSync(join(path, list), 'utf8')).join('\n')
 }
 
 /** The import of text `n` is on line `n`, so the line of an error names the text. */
@@ -258,7 +268,7 @@ async function proveTesting(texts, { write, run }) {
 async function main() {
     const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
     const { file, mode } = parseArguments(process.argv.slice(2))
-    const texts = textsOf(readFileSync(file, 'utf8'))
+    const texts = textsOf(contentOf(file))
     const problem = pinProblem(appDir)
     if (problem) throw new Error(problem)
 

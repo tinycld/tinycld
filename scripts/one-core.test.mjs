@@ -23,8 +23,8 @@ test('a module that comes through the link in node_modules fails', () => {
     ]
     const { status, output } = coreOutcome(outputs)
     assert.equal(status, 'failed')
-    assert.match(output, /node_modules\/@tinycld\/core\/lib\/errors\.ts is in a\.js/)
-    assert.match(output, /node_modules\/@tinycld\/core\/lib\/auth\.ts is in b\.js/)
+    assert.match(output, /node_modules\/@tinycld\/core\/client\/lib\/errors\.ts is in a\.js/)
+    assert.match(output, /node_modules\/@tinycld\/core\/client\/lib\/auth\.ts is in b\.js/)
 })
 
 test('a module that is in the output twice fails, in two files or in one', () => {

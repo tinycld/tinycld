@@ -164,12 +164,13 @@ const steps = [
     ['unit tests outside the Vitest directories', strays],
     ['ferrobase build', () => buildApp(APP_DIR)],
     ['one copy of core', () => coreOutcome(sourcesOf(resolve(APP_DIR, MAPS_DIR)))],
-    ['imports of the features', () => proveImports('--web', 'scripts/import-texts.txt')],
+    ['imports of the features', () => proveImports('--web', 'packages/core/exports')],
     [
         'imports of configs and specs',
         () => proveImports('--testing', 'scripts/import-texts-testing.txt'),
     ],
     ['playwright test --list', listSpecs],
+    ['layout of core', () => run(process.execPath, ['scripts/core-layout.mjs'])],
     ['core isolation', isolation],
     ['lockfile', lockfile],
 ]

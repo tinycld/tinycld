@@ -73,8 +73,14 @@ test('--web makes no native build', async () => {
 
 test('each line of the file is one text, one time, or a comment', () => {
     assert.deepEqual(textsOf('# x\n@x/a\n\n  @x/b/c-d \n@x/a\n'), ['@x/a', '@x/b/c-d'])
+    assert.deepEqual(textsOf('@x/a  @x/old-a\n'), ['@x/a'])
     assert.throws(() => textsOf('# x\n'), /no import text/)
     assert.throws(() => textsOf("@x/a'\n@x/b"), /Not an import text: @x\/a'/)
+})
+
+test('an internal path is refused, because the route of the proof is in the shell', () => {
+    const texts = '@x/core/client/lib/a\n@x/core/client/internal/lib/b\n'
+    assert.throws(() => textsOf(texts), /Internal, .*: @x\/core\/client\/internal\/lib\/b$/)
 })
 
 test('the line of an import in the route is the number of its text', () => {

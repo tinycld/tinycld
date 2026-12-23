@@ -1,6 +1,6 @@
 # The old import texts of core that the features use and that have no new text yet. Each line has a path, which also holds
 # for the paths below it, and the lane that brings it back or what replaces it. `rewrite-core-imports.mjs` prints it.
-# A lane that moves a file adds its new text to import-texts.txt and removes its line here.
+# A lane that moves a file adds its new text to its list in packages/core/exports/ and removes its line here.
 @tinycld/core/components/Avatar  Base lane, Task 20
 @tinycld/core/components/AvatarStack  Base lane, Task 20
 @tinycld/core/components/DropZone  Lane 1f

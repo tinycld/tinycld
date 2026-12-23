@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BOUNDARY =
-    /^export \{ AppErrorBoundary as ErrorBoundary \} from '@tinycld\/core\/components\/AppErrorBoundary'$/m
+    /^export \{ AppErrorBoundary as ErrorBoundary \} from '@tinycld\/core\/client\/components\/AppErrorBoundary'$/m
 
 const ROOT_LAYOUT = 'app/_layout.tsx'
 const read = file => readFileSync(resolve(APP_DIR, file), 'utf8')
