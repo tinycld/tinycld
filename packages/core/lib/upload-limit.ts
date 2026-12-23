@@ -11,8 +11,10 @@ const FITS_EACH_SERVER = 1024 * 1024
 /** The answer is small and comes at once. After this time the upload goes out without it. */
 const MAX_ASK_MS = 10_000
 
-/** The limit of the server of each `Db` in bytes. Null for an answer that failed. */
-const limits = new WeakMap<Db, Promise<number | null>>()
+/** The last limit in bytes that the server of each `Db` gave. */
+const limits = new WeakMap<Db, number>()
+/** The questions with no answer yet. Null for an answer that failed. */
+const questions = new WeakMap<Db, Promise<number | null>>()
 
 async function askLimit(db: Db): Promise<number> {
     const timeLimit = {
@@ -30,19 +32,26 @@ async function askLimit(db: Db): Promise<number> {
     return limit
 }
 
-/** One question for all uploads of a `Db`. A failure is not kept: the next upload asks again. */
-function limitOf(db: Db): Promise<number | null> {
-    const known = limits.get(db)
-    if (known !== undefined) return known
-    const asked = askLimit(db).catch((error: unknown) => {
-        limits.delete(db)
+async function askAndKeep(db: Db): Promise<number | null> {
+    try {
+        const limit = await askLimit(db)
+        limits.set(db, limit)
+        return limit
+    } catch (error) {
         // The upload goes out all the same, and the server still refuses a file that is too large
         if (!db.isClosed && !isUnreached(error))
             log.warn('core.upload.limit', 'no limit', { error })
         return null
-    })
-    limits.set(db, asked)
-    return asked
+    } finally {
+        questions.delete(db)
+    }
+}
+
+/** One question for all uploads of a `Db` that wait at the same time. */
+function currentLimit(db: Db): Promise<number | null> {
+    const question = questions.get(db) ?? askAndKeep(db)
+    questions.set(db, question)
+    return question
 }
 
 /** The limit in bytes when the server would refuse a file of `size`. Null when the file can go out. */
@@ -51,8 +60,9 @@ export async function exceededLimit(
     size: number,
     signal: AbortSignal
 ): Promise<number | null> {
-    if (size <= FITS_EACH_SERVER) return null
+    // Over the last limit the app asks again, because the operator can raise it
+    if (size <= (limits.get(db) ?? FITS_EACH_SERVER)) return null
     // The question is for all uploads, so the abort of one ends only its own wait
-    const limit = await untilAborted(limitOf(db), signal)
+    const limit = await untilAborted(currentLimit(db), signal)
     return limit !== null && size > limit ? limit : null
 }

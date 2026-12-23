@@ -266,7 +266,7 @@ describe('a file over the limit of the server', () => {
         return count
     }
 
-    test('is refused before a byte goes out, and the app asks for the limit one time', async () => {
+    test('is refused before a byte goes out, with one question for uploads at the same time', async () => {
         const count = countRequests()
         const { uploadFile } = files()
         await Promise.all(
@@ -274,10 +274,23 @@ describe('a file over the limit of the server', () => {
                 expect(uploadFile(file)).rejects.toMatchObject(TOO_LARGE)
             )
         )
-        await expect(uploadFile(tooLarge())).rejects.toMatchObject(TOO_LARGE)
         expect(count).toEqual({ limits: 1, uploads: 0 })
         expect(await uploadFile(overOneMib())).toMatchObject({ size: MIB + 1 })
         expect(count).toEqual({ limits: 1, uploads: 1 })
+    })
+
+    test('goes out when the operator raised the limit after the first question', async () => {
+        const limits = [MIB + 1, MIB + 1, 2 * MIB]
+        const count = countRequests(async () => Response.json({ maxUploadBytes: limits.shift() }))
+        const { uploadFile } = files()
+        const larger = () => new File([new Uint8Array(MIB + 2)], 'larger.bin')
+        await uploadFile(overOneMib())
+        await expect(uploadFile(larger())).rejects.toMatchObject({ code: 'too_large' })
+        expect(count).toEqual({ limits: 2, uploads: 1 })
+        expect(await uploadFile(larger())).toMatchObject({ size: MIB + 2 })
+        // The app keeps the new limit
+        await uploadFile(larger())
+        expect(count).toEqual({ limits: 3, uploads: 3 })
     })
 
     // The setting of the server is at least 1 MB
