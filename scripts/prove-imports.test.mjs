@@ -50,25 +50,64 @@ test('the arguments are one file, and one mode', () => {
     for (const args of wrong) assert.throws(() => parseArguments(args), /^Error: Usage/)
 })
 
-test('--web makes no native build', async () => {
-    const commandsOf = async mode => {
-        const commands = []
-        const run = async (command, args) => {
-            const name = command.split('/').at(-1)
-            commands.push([name, args[0], ...args.filter(isPlatform)].join(' '))
-            return { ok: true }
-        }
-        assert.equal(await proveApp(['@x/a'], 'out', { write() {}, run }, mode), true)
-        return commands
-    }
+const CLIENT = '@tinycld/core/client/lib/a'
+const SHARED = '@tinycld/core/shared/lib/b'
+const SERVER = '@tinycld/core/server/fruit/c'
+
+/** Each command of a proof, with the texts of the file that it builds. */
+async function buildsOf(texts, mode) {
+    const files = new Map()
+    const builds = []
     const isPlatform = arg => arg === 'ios' || arg === 'android'
-    const web = ['tsc --noEmit', 'ferrobase build']
+    const write = (file, source) => files.set(file, source)
+    const run = async (command, args) => {
+        const app = args.includes('--app') ? args[args.indexOf('--app') + 1] : '.'
+        const file = app === '.' ? ROUTE : join(app, 'packages/core/server/import-proof.ts')
+        const built = [...files.get(file).matchAll(/ from '([^']+)'/g)].map(([, text]) => text)
+        const name = [command.split('/').at(-1), args[0], ...args.filter(isPlatform)].join(' ')
+        builds.push([app === '.' ? name : `${name}, server code`, built])
+        return { ok: true }
+    }
+    const dirs = { outDir: 'out', serverApp: '/copy' }
+    assert.equal(await proveApp(texts, dirs, { write, run }, mode), true)
+    return builds
+}
+
+test('--web makes no native build', async () => {
+    const commandsOf = async mode => (await buildsOf([CLIENT, SHARED], mode)).map(([name]) => name)
+    const web = ['tsc --noEmit', 'ferrobase build', 'ferrobase build, server code']
     assert.deepEqual(await commandsOf('web'), web)
     assert.deepEqual(await commandsOf('all'), [
         ...web,
         'ferrobase build-native ios',
         'ferrobase build-native android',
     ])
+})
+
+test('each text is built on the side that imports it', async () => {
+    assert.deepEqual(await buildsOf([CLIENT, SERVER, SHARED], 'all'), [
+        ['tsc --noEmit', [CLIENT, SERVER, SHARED]],
+        ['ferrobase build', [CLIENT, SHARED]],
+        ['ferrobase build, server code', [SERVER, SHARED]],
+        ['ferrobase build-native ios', [CLIENT, SHARED]],
+        ['ferrobase build-native android', [CLIENT, SHARED]],
+    ])
+})
+
+test('an error in the server file names its text', async () => {
+    const reports = []
+    const build = async texts =>
+        texts.includes('bad')
+            ? [
+                  {
+                      file: 'packages/core/server/import-proof.ts',
+                      line: texts.indexOf('bad') + 1,
+                      message: 'bad is missing',
+                  },
+              ]
+            : []
+    assert.deepEqual(await provenTexts(['a', 'bad'], build, text => reports.push(text)), ['a'])
+    assert.deepEqual(reports, ['bad is missing'])
 })
 
 test('each line of the file is one text, one time, or a comment', () => {

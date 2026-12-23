@@ -1,5 +1,13 @@
 import { spawnSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+    cpSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
@@ -64,4 +72,14 @@ export function makeScratchApp(files: Record<string, string>): ScratchApp {
 
     const remove = () => rmSync(scratch, { recursive: true, force: true })
     return { dir: app, binary, run, seed, remove }
+}
+
+/** A build and a server also build the web part of the app. The copy has none, and `uniwind` asks for a style sheet. */
+export function addPage(app: ScratchApp): void {
+    const packageFile = join(app.dir, 'package.json')
+    const { dependencies, ...rest } = JSON.parse(readFileSync(packageFile, 'utf8'))
+    delete dependencies.uniwind
+    writeFileSync(packageFile, JSON.stringify({ ...rest, dependencies }))
+    mkdirSync(join(app.dir, 'app'))
+    writeFileSync(join(app.dir, 'app/index.tsx'), 'export default () => null\n')
 }

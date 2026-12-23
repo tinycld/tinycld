@@ -336,7 +336,7 @@ The proof (2026-12-22, Ferrobase `4f345674`) used one probe file for each form: 
 
 ### The list of import texts
 
-The lists in `packages/core/exports/` have the texts of the public modules of core, one file for each area. `base.txt` has the areas `ui`, `shell`, `lib` and `data`. Its texts are what the features import, and the modules that the documents tell them to use. `scripts/prove-imports.mjs` builds a temporary route with all of them, because the build of the app reads only what a route imports. `pnpm run check` runs `tsc` and the web build, and the CI job `import-proof` also makes the iOS and the Android bundles.
+The lists in `packages/core/exports/` have the texts of the public modules of core, one file for each area. `base.txt` has the areas `ui`, `shell`, `lib` and `data`. Its texts are what the features import, and the modules that the documents tell them to use. `scripts/prove-imports.mjs` builds a temporary route with them, because the build of the app reads only what a route imports. The app refuses a text of `server/`, so those texts, and those of `shared/`, are built in the server code of core, in a temporary copy of the app. `pnpm run check` runs `tsc`, the web build and the server build, and the CI job `import-proof` also makes the iOS and the Android bundles.
 
 `scripts/import-texts-testing.txt` has the texts of the area `testing` (`e2e-helpers`, `playwright-config` and `vitest-config`) and `server/lib/load-env`, which a script of `contacts` uses. Only Node loads these files. `pnpm run check` loads each one in its tool, with `prove-imports.mjs --testing`.
 

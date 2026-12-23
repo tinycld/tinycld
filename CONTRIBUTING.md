@@ -105,7 +105,7 @@ The kit is Gluestack UI (headless parts) with Uniwind (Tailwind 4 for React Nati
 
 The import text of a file of core names its side: `@tinycld/core/client/…`, `@tinycld/core/server/…` or `@tinycld/core/shared/…`. Where a new file goes, and what a feature may import: [The layout of core](docs/v1/core-layout.md).
 
-`node scripts/prove-imports.mjs <file or directory>` proves a list of import texts (one on each line) with the type check and with the web, iOS and Android builds. Use `--testing` for texts that only Node loads, and `--web` for the type check and the web build only. `pnpm run check` runs it with `--web` for the lists in `packages/core/exports/`, and the CI job `import-proof` runs all four. See [Imports of core](docs/v1/workspace.md#imports-of-core).
+`node scripts/prove-imports.mjs <file or directory>` proves a list of import texts (one on each line) with the type check and with the web, server, iOS and Android builds. Use `--testing` for texts that only Node loads, and `--web` for no iOS and no Android build. `pnpm run check` runs it with `--web` for the lists in `packages/core/exports/`, and the CI job `import-proof` runs all of them. See [Imports of core](docs/v1/workspace.md#imports-of-core).
 
 ### Buttons that write to the server
 

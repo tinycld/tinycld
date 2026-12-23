@@ -1,7 +1,7 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { startServer } from '@ferrobase/client/testing'
-import { makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
@@ -68,16 +68,6 @@ function addSetting(app: ScratchApp): void {
     )
     expect(added).not.toBe(text)
     writeFileSync(manifest, added)
-}
-
-/** A server also builds the web part of its app. The copy has none, and `uniwind` asks for a style sheet. */
-function addPage(app: ScratchApp): void {
-    const packageFile = join(app.dir, 'package.json')
-    const { dependencies, ...rest } = JSON.parse(readFileSync(packageFile, 'utf8'))
-    delete dependencies.uniwind
-    writeFileSync(packageFile, JSON.stringify({ ...rest, dependencies }))
-    mkdirSync(join(app.dir, 'app'))
-    writeFileSync(join(app.dir, 'app/index.tsx'), 'export default () => null\n')
 }
 
 describe('with a new setting of core', () => {

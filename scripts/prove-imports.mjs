@@ -1,19 +1,34 @@
-// Proves that a feature can import each text of a list: the real tools build a temporary route that imports them all.
+// Proves that a feature can import each text of a list: the real tools build temporary files that import them all.
 //   node scripts/prove-imports.mjs [--web | --testing] <file or directory>
 // A file has one import text on each line, with an old text after it at times, and `#` starts a comment line. Of a
-// directory it reads each `.txt` file. Exit 0: each text builds for the types, the web, iOS and Android. With `--web`,
-// only for the types and the web: `pnpm run check` does this for packages/core/exports/.
+// directory it reads each `.txt` file. Exit 0: each text builds for the types and on its side. A text of `client/` is in
+// a route, for the web, iOS and Android. A text of `server/` is in the server code of core, in a copy of the app: the
+// app refuses it. A text of `shared/` is in both. With `--web`, no iOS and no Android: `pnpm run check` does this for
+// packages/core/exports/.
 // With `--testing`, for the files that only Node loads (configs and spec helpers): the types, and the tool of each text.
 import './node-version.mjs'
 import { spawn } from 'node:child_process'
-import { globSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+    appendFileSync,
+    globSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { addPage, makeScratchApp } from '../packages/core/server/internal/scratch-app.ts'
 import { pinProblem } from './get-ferrobase.mjs'
 
 const FERROBASE = '../ferrobase/ferrobase'
 const ROUTE = 'app/import-proof.tsx'
+// Only in the copy of the app
+const SERVER_FILE = 'packages/core/server/import-proof.ts'
+const SERVER_TEXT = /^@tinycld\/core\/server\//
+const SHARED_TEXT = /^@tinycld\/core\/shared\//
 // The same names are in .gitignore and biome.json
 const TEMPORARY = [
     ROUTE,
@@ -56,15 +71,30 @@ function contentOf(path) {
 
 /** The import of text `n` is on line `n`, so the line of an error names the text. */
 export function routeSource(texts) {
-    const imports = texts.map((text, index) => `import * as m${index} from '${text}'`)
-    const names = texts.map((_, index) => `m${index}`).join(', ')
-    return [
-        ...imports,
+    return sourceOf(texts, names => [
         'export default function ImportProof() {',
         `    return [${names}].map(module => Object.keys(module).join()).join()`,
         '}',
-        '',
-    ].join('\n')
+    ])
+}
+
+/** As `routeSource`. The assignment keeps the modules in the bundle. */
+function serverSource(texts) {
+    return sourceOf(texts, names => [`globalThis.importProof = [${names}]`])
+}
+
+function sourceOf(texts, linesOf) {
+    const imports = texts.map((text, index) => `import * as m${index} from '${text}'`)
+    const names = texts.map((_, index) => `m${index}`).join(', ')
+    return [...imports, ...linesOf(names), ''].join('\n')
+}
+
+/** A copy of the app with one page and the server code of core, which imports `SERVER_FILE`. */
+function makeServerApp() {
+    const app = makeScratchApp({})
+    addPage(app)
+    appendFileSync(join(app.dir, 'packages/core/server/index.ts'), "\nimport './import-proof'\n")
+    return app
 }
 
 /** The temporary file of one text of the area `testing`, and the command that loads it in the tool that uses it. */
@@ -127,12 +157,13 @@ export async function provenTexts(texts, build, report) {
     if (texts.length === 0) return []
     const errors = await build(texts)
     if (errors.length === 0) return texts
-    const named = new Set(
-        errors.filter(({ file }) => file?.endsWith(ROUTE)).map(({ line }) => texts[line - 1])
+    const ofProof = errors.filter(
+        ({ file }) => file?.endsWith(ROUTE) || file?.endsWith(SERVER_FILE)
     )
+    const named = new Set(ofProof.map(({ line }) => texts[line - 1]))
     named.delete(undefined)
     if (named.size > 0) {
-        for (const { file, message } of errors) if (file?.endsWith(ROUTE)) report(message)
+        for (const { message } of ofProof) report(message)
         const rest = texts.filter(text => !named.has(text))
         return provenTexts(rest, build, report)
     }
@@ -166,7 +197,7 @@ export async function withTemporaryFiles(appDir, prove) {
 
     const write = (file, source) => {
         files.add(file)
-        writeFileSync(join(appDir, file), source)
+        writeFileSync(resolve(appDir, file), source)
     }
     const run = (command, args) =>
         new Promise((done, fail) => {
@@ -190,15 +221,15 @@ export async function withTemporaryFiles(appDir, prove) {
     try {
         return await prove({ write, run })
     } finally {
-        for (const file of files) rmSync(join(appDir, file), { force: true })
+        for (const file of files) rmSync(resolve(appDir, file), { force: true })
         for (const signal of signals) process.off(signal, stop)
     }
 }
 
 const TSC = 'node_modules/.bin/tsc'
 
-/** With the mode `web`, no native build. */
-export async function proveApp(texts, outDir, { write, run }, mode) {
+/** `serverApp` is the copy for the texts of the server. With the mode `web`, no native build. */
+export async function proveApp(texts, { outDir, serverApp }, { write, run }, mode) {
     const nativeBuild = platform => [
         'build-native',
         '--app',
@@ -210,28 +241,35 @@ export async function proveApp(texts, outDir, { write, run }, mode) {
         '--plain-js',
         '--json',
     ]
-    const webBuild = ['build', '--app', '.', '--out', join(outDir, 'web'), '--json']
+    const build = (app, out) => ['build', '--app', app, '--out', join(outDir, out), '--json']
     const ferrobase = args => async () => {
         const result = await run(FERROBASE, args)
         return result.ok ? [] : buildErrors(result)
     }
+    const inRoute = built => write(ROUTE, routeSource(built))
+    const inServer = built => write(join(serverApp, SERVER_FILE), serverSource(built))
+    const ofClient = texts.filter(text => !SERVER_TEXT.test(text))
+    const ofServer = texts.filter(text => SERVER_TEXT.test(text) || SHARED_TEXT.test(text))
     const web = [
-        ['tsc --noEmit', () => typeErrors(run)],
-        ['ferrobase build', ferrobase(webBuild)],
+        ['tsc --noEmit', texts, inRoute, () => typeErrors(run)],
+        ['ferrobase build', ofClient, inRoute, ferrobase(build('.', 'web'))],
+        ['ferrobase build, server code', ofServer, inServer, ferrobase(build(serverApp, 'server'))],
     ]
-    const native = [
-        ['ferrobase build-native ios', ferrobase(nativeBuild('ios'))],
-        ['ferrobase build-native android', ferrobase(nativeBuild('android'))],
-    ]
+    const native = ['ios', 'android'].map(platform => [
+        `ferrobase build-native ${platform}`,
+        ofClient,
+        inRoute,
+        ferrobase(nativeBuild(platform)),
+    ])
     let isProven = true
-    for (const [name, errorsOf] of mode === 'web' ? web : [...web, ...native]) {
-        const build = async built => {
-            write(ROUTE, routeSource(built))
+    for (const [name, all, writeFile, errorsOf] of mode === 'web' ? web : [...web, ...native]) {
+        const errorsWith = async built => {
+            writeFile(built)
             return errorsOf()
         }
-        const proven = await provenTexts(texts, build, message => console.log(message))
-        console.log(`${name}: ${proven.length} of ${texts.length}`)
-        if (proven.length !== texts.length) isProven = false
+        const proven = await provenTexts(all, errorsWith, message => console.log(message))
+        console.log(`${name}: ${proven.length} of ${all.length}`)
+        if (proven.length !== all.length) isProven = false
     }
     return isProven
 }
@@ -273,12 +311,15 @@ async function main() {
     if (problem) throw new Error(problem)
 
     const outDir = mkdtempSync(join(tmpdir(), 'tinycld-import-proof-'))
+    const serverApp = mode === 'testing' ? undefined : makeServerApp()
     try {
+        const dirs = { outDir, serverApp: serverApp?.dir }
         const isProven = await withTemporaryFiles(appDir, tools =>
-            mode === 'testing' ? proveTesting(texts, tools) : proveApp(texts, outDir, tools, mode)
+            mode === 'testing' ? proveTesting(texts, tools) : proveApp(texts, dirs, tools, mode)
         )
         if (!isProven) process.exitCode = 1
     } finally {
+        serverApp?.remove()
         rmSync(outDir, { recursive: true, force: true })
     }
 }
