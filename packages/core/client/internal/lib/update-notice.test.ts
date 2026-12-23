@@ -71,14 +71,14 @@ describe('updateNotice', () => {
         { status: 'current', updateId: 'a' },
         { status: 'offline', code: 'E_UPDATES_FETCH', usable: true },
         { status: 'refused', reason: 'no_update', message: 'No app for this device.' },
-    ])('has no button while a check after a refusal runs: %j', state => {
-        expect(updateNotice(state, true, { isChecking: true })).toEqual(GETS_VERSION)
-        expect(updateNotice(state, false, { isChecking: true })).toBeNull()
+    ])('has no button while the first check after a refusal runs: %j', state => {
+        expect(updateNotice(state, true, { isFirstCheck: true })).toEqual(GETS_VERSION)
+        expect(updateNotice(state, false, { isFirstCheck: true })).toBeNull()
     })
 
     it('keeps the message of a failed update while a check runs', () => {
         const notice = updateNotice(REFUSED_HERE, true)
-        expect(updateNotice(REFUSED_HERE, true, { isChecking: true })).toEqual(notice)
+        expect(updateNotice(REFUSED_HERE, true, { isFirstCheck: true })).toEqual(notice)
     })
 
     it('says that the new version did not arrive, and lets the user try again', () => {

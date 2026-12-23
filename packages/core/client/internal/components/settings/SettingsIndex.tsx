@@ -34,7 +34,10 @@ export function SettingsIndex() {
     )
 }
 
-/** For a screen reader and the specs: until the role is known, the groups for a manager are not there. */
+/**
+ * For the specs, and for a screen reader on the web only: until the role is known, the groups for a manager are not there.
+ * On native a screen reader says nothing about it.
+ */
 function RoleLoading({ isVisible }: { isVisible: boolean }) {
     if (!isVisible) return null
     return (

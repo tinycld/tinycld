@@ -6,15 +6,15 @@ interface UpdateStateStore {
     state: UpdateState | null
     /** The user closed the notice about this reason of a refusal. Another start of the app shows it again. */
     closedReason: string | null
-    /** A check after a refused connection runs. Only `stale-recovery.ts` writes it. */
-    isChecking: boolean
+    /** The first check after a refused connection runs, and not a later one. Only `stale-recovery.ts` writes it. */
+    isFirstCheck: boolean
     closeNotice: () => void
 }
 
 export const useUpdateStateStore = create<UpdateStateStore>()(set => ({
     state: null,
     closedReason: null,
-    isChecking: false,
+    isFirstCheck: false,
     closeNotice: () =>
         set(({ state }) => ({ closedReason: state?.status === 'refused' ? state.reason : null })),
 }))

@@ -31,6 +31,8 @@ export function startStaleRecovery(check: () => Promise<UpdateState>) {
     let isWaitingForFront = false
     let mayReopen = true
     let running: { db: Db; end: Promise<void> } | null = null
+    /** A check of this refused connection ended. */
+    let hasResult = false
     let isStopped = false
 
     function stopWaiting(): void {
@@ -83,13 +85,14 @@ export function startStaleRecovery(check: () => Promise<UpdateState>) {
 
     function setRunning(next: typeof running): void {
         running = next
-        useUpdateStateStore.setState({ isChecking: next !== null })
+        useUpdateStateStore.setState({ isFirstCheck: next !== null && !hasResult })
     }
 
     async function run(db: Db): Promise<void> {
         const state = await check().catch(() => null)
         // Another user or server has a check of its own
         if (isStopped || running?.db !== db) return
+        hasResult = true
         setRunning(null)
         if (refusedDb() !== db) return
         if (state?.status === 'current') reopen()
@@ -99,6 +102,7 @@ export function startStaleRecovery(check: () => Promise<UpdateState>) {
     const stopListening = subscribeStale(() => void attempt())
     // Each other `Db` is one of another user or server, or its connection is open
     const stopFollowing = subscribeDb(() => {
+        hasResult = false
         setRunning(null)
         reset()
     })

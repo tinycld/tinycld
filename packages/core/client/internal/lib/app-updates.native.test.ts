@@ -406,27 +406,46 @@ describe('a connection that the server refused', () => {
         expect(data.reopens).toBe(1)
     })
 
-    test('tells the notice while a check runs', async () => {
-        const isChecking = () => useUpdateStateStore.getState().isChecking
+    test('tells the notice of the first check only, so its text stays during the later ones', async () => {
+        const isFirstCheck = () => useUpdateStateStore.getState().isFirstCheck
         const stop = run()
-        expect(isChecking()).toBe(false)
+        expect(isFirstCheck()).toBe(false)
         refuse()
-        expect(isChecking()).toBe(true)
+        expect(isFirstCheck()).toBe(true)
         await endCheck(FAILED)
-        expect(isChecking()).toBe(false)
+        expect(isFirstCheck()).toBe(false)
         await vi.advanceTimersByTimeAsync(3_000)
-        expect(isChecking()).toBe(true)
+        expect(checks()).toBe(2)
+        expect(isFirstCheck()).toBe(false)
+        await endCheck(CURRENT)
+        // The connection that must take the place of the first one is refused too
+        refuse()
+        expect(checks()).toBe(3)
+        expect(isFirstCheck()).toBe(false)
         // Another user, with an open connection
         status = setDb(true)
-        expect(isChecking()).toBe(false)
         // The late end of the old check says nothing about the new one
         const endOld = fake.checks.at(-1)
         refuse()
         endOld?.(FAILED)
         await turn()
-        expect(isChecking()).toBe(true)
+        expect(isFirstCheck()).toBe(true)
         stop()
-        expect(isChecking()).toBe(false)
+        expect(isFirstCheck()).toBe(false)
+    })
+
+    test('a press during a check waits for that check', async () => {
+        run()
+        refuse()
+        await endCheck(FAILED)
+        await vi.advanceTimersByTimeAsync(3_000)
+        const isDone = vi.fn()
+        void tryUpdateAgain().then(isDone)
+        await turn()
+        expect(checks()).toBe(2)
+        expect(isDone).not.toHaveBeenCalled()
+        await endCheck(FAILED)
+        expect(isDone).toHaveBeenCalled()
     })
 
     test('looks again at once when the user asks', async () => {

@@ -13,8 +13,8 @@ export interface UpdateNotice {
 interface NoticeOptions {
     /** The refusal whose notice the user closed. */
     closedReason?: string | null
-    /** The app asks the server which version it wants, after the server refused this one. */
-    isChecking?: boolean
+    /** The app asks for the first time which version the server wants, after the server refused this one. */
+    isFirstCheck?: boolean
 }
 
 const PLAIN = { action: null, canClose: false, isSyncRefused: false } as const
@@ -22,7 +22,7 @@ const PLAIN = { action: null, canClose: false, isSyncRefused: false } as const
 // The app keeps no records on the device, so after a start its lists are empty
 const NO_DATA = 'the app cannot load or save your data.'
 
-/** The first check still runs. */
+/** The check at the start of the app still runs. */
 const RUNNING_CODES = ['E_UPDATES_GATE', 'E_UPDATES_NOT_CHECKED']
 
 /**
@@ -32,7 +32,7 @@ const RUNNING_CODES = ['E_UPDATES_GATE', 'E_UPDATES_NOT_CHECKED']
 export function updateNotice(
     state: UpdateState | null,
     isStale: boolean,
-    { closedReason = null, isChecking = false }: NoticeOptions = {}
+    { closedReason = null, isFirstCheck = false }: NoticeOptions = {}
 ): UpdateNotice | null {
     if (state === null || state.status === 'disabled') return null
     if (state.status === 'staged') {
@@ -47,13 +47,15 @@ export function updateNotice(
         if (state.reason === closedReason) return null
         return { ...PLAIN, text: state.message, canClose: true }
     }
-    return isStale ? staleNotice(state, isChecking) : null
+    return isStale ? staleNotice(state, isFirstCheck) : null
 }
 
-function staleNotice(state: UpdateState, isChecking: boolean): UpdateNotice {
-    const isFirstCheck = state.status === 'offline' && RUNNING_CODES.includes(state.code)
-    // During a check the state is the one from before it, so it does not say why the server refused the app
-    if (isChecking || isFirstCheck) {
+function staleNotice(state: UpdateState, isFirstCheck: boolean): UpdateNotice {
+    const isStartCheck = state.status === 'offline' && RUNNING_CODES.includes(state.code)
+    // Until the first check ends, the state is the one from before the refusal, so it does not say why the server
+    // refused the app. During a later check it is the last result, and the notice stays as it is: each other text would
+    // take the button away, and a screen reader would read it each time.
+    if (isFirstCheck || isStartCheck) {
         const text = `The server has another version of the app. Until this device has it, ${NO_DATA}`
         return { ...PLAIN, text }
     }

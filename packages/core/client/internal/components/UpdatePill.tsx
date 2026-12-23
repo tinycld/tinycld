@@ -44,8 +44,7 @@ function RestartButton({ isVisible }: { isVisible: boolean }) {
 
 function TryAgainButton({ isVisible }: { isVisible: boolean }) {
     const retry = useMutation({ mutationFn: tryUpdateAgain })
-    // A check hides the button, but the user who pressed it must see that it works
-    if (!isVisible && !retry.isPending) return null
+    if (!isVisible) return null
     return (
         <TextButton
             testID="update-try-again"
