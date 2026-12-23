@@ -56,7 +56,7 @@ CREATE TEMP VIEW area (collection, area, gone, triage) AS
 VALUES
     ('app_passwords', 'org', 'yes', 'Ferrobase app passwords (`authfactor`, removed)'),
     ('audit_logs', 'org', 'no', '`audit`, TS'),
-    ('automation_catalog', 'automation', 'no', '`automation`, TS'),
+    ('automation_catalog', 'automation', 'yes', 'the function `core.automationCatalog` (`automation`, TS)'),
     ('autoupgrade_state', 'org', 'open', '`autoupgrade`, Ferrobase addition; the choice screen stays'),
     ('backups', 'shell', 'yes', 'Ferrobase backups (`backup`, removed)'),
     ('classifications', 'automation', 'no', '`classifier`, TS'),

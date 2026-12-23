@@ -1,6 +1,10 @@
+import {
+    conditionsAstSchema,
+    ruleActionsSchema,
+    validateDefinitions,
+} from '@tinycld/core/shared/internal/lib/automation/schemas'
+import type { AutomationDefinitions } from '@tinycld/core/shared/lib/automation/types'
 import { describe, expect, it } from 'vitest'
-import { conditionsAstSchema, ruleActionsSchema, validateDefinitions } from '../schemas'
-import type { AutomationDefinitions } from '../types'
 
 const validAst = {
     match: 'all',
