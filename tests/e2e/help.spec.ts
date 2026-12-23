@@ -287,6 +287,28 @@ test('the first key after the shortcut reaches the search', async ({ page }) => 
     await expect(searchField(page)).toHaveValue('servers')
 })
 
+// On a busy computer the sizes of the rows came after the key, and the list did not scroll
+test('the list scrolls to a row that a key selected before the sizes were known', async ({
+    page,
+}) => {
+    await page.setViewportSize(PHONE)
+    await page.addInitScript(() => {
+        const Observer = window.ResizeObserver
+        window.ResizeObserver = class extends Observer {
+            constructor(callback: ResizeObserverCallback) {
+                super((...args) => window.setTimeout(callback, 1_000, ...args))
+            }
+        }
+    })
+    await login(page, { landed: startPage(page) })
+    await page.keyboard.press(SEARCH_KEYS)
+    const options = search(page).getByRole('option')
+    await expect(options.first()).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('ArrowUp')
+    await expect(options.last()).toHaveAttribute('aria-selected', 'true')
+    await expect(options.last()).toBeInViewport({ ratio: 0.9 })
+})
+
 test('the keys of an input method stay with it', async ({ page }) => {
     await login(page, { landed: startPage(page) })
     await page.keyboard.press(SEARCH_KEYS)

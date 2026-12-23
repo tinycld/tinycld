@@ -109,6 +109,8 @@ for (const [answer, org, shown] of [
             await expect(page.getByText(shown, { exact: true })).toBeVisible({ timeout: 100 })
         }).toPass()
         expect(await submit.boundingBox()).toEqual(before)
+        // A later try of the app can still wait for its answer, which is gone when the test ends
+        await page.unrouteAll({ behavior: 'wait' })
     })
 }
 
