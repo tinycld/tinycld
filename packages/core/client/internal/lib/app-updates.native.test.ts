@@ -17,6 +17,8 @@ const fake = vi.hoisted(() => ({
     gates: [] as ((state: unknown) => void)[],
     disconnects: [] as (() => void)[],
     listeners: new Set<(state: unknown) => void>(),
+    /** The last state of the module. */
+    last: undefined as unknown,
     line: undefined as ((line: string) => void) | undefined,
 }))
 
@@ -37,6 +39,7 @@ vi.mock('@ferrobase/client/updates', () => ({
         fake.listeners.add(listener)
         return () => fake.listeners.delete(listener)
     },
+    updateState: () => fake.last,
     watchForeground: () => {
         fake.calls.push('watch')
         return () => fake.calls.push('unwatch')
@@ -57,6 +60,7 @@ const B = 'https://b.example.com'
 const shown = () => useUpdateStateStore.getState().state
 const turn = () => new Promise<void>(resolve => setTimeout(resolve))
 const emit = (state: UpdateState) => {
+    fake.last = state
     for (const listener of fake.listeners) listener(state)
 }
 
@@ -112,6 +116,7 @@ test('a quick switch there and back ends with the first server', async () => {
     setActiveServer(A)
     const connects = fake.calls.filter(call => call.startsWith('connect'))
     expect(connects).toEqual([`connect ${A}`, `connect ${B}`, `connect ${A}`])
+    fake.last = CURRENT
     fake.gates[2]?.(CURRENT)
     fake.gates[1]?.(TOO_OLD)
     fake.gates[0]?.(TOO_OLD)
@@ -129,6 +134,21 @@ test('a server that comes while the app disconnects waits for the end of that', 
     fake.disconnects[0]?.()
     await turn()
     expect(fake.calls.slice(5)).toEqual([`connect ${A}`, 'gate', 'watch'])
+})
+
+test('the end of the check at the start does not hide a newer state', async () => {
+    start(A)
+    // The server closes the connection during the check, so the module gives "wait" before the gate ends
+    const wait: UpdateState = {
+        status: 'refused',
+        reason: 'bad_update',
+        message: 'Wait.',
+        stale: true,
+    }
+    emit(wait)
+    fake.gates[0]?.({ status: 'offline', code: 'E_UPDATES_BAD_UPDATE', usable: true })
+    await turn()
+    expect(shown()).toEqual(wait)
 })
 
 test('the connection opens again when the server names the version that runs', () => {

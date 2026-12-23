@@ -19,7 +19,7 @@ describe('updateNotice', () => {
 
     it('tells the user to wait when the update of the server failed on this device', () => {
         expect(updateNotice(REFUSED_HERE, true)).toEqual({
-            text: `${REFUSED_HERE.message} Until then, changes do not sync.`,
+            text: `${REFUSED_HERE.message} Until then, the app cannot load or save your data.`,
             canRestart: false,
             isSyncRefused: true,
         })
@@ -51,7 +51,7 @@ describe('updateNotice', () => {
     it('tells that nothing syncs when the server refuses this version and the update is not there', () => {
         const state: UpdateState = { status: 'offline', code: 'E_UPDATES_FETCH', usable: false }
         expect(updateNotice(state, true)).toEqual({
-            text: 'The server has another version of the app. Changes do not sync until this device has it.',
+            text: 'The server has another version of the app. Until this device has it, the app cannot load or save your data.',
             canRestart: false,
             isSyncRefused: false,
         })

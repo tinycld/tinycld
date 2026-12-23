@@ -21,7 +21,8 @@ export function updateNotice(state: UpdateState | null, isStale: boolean): Updat
         return { text: 'A new version is ready.', canRestart: true, isSyncRefused: false }
     }
     if (state.status === 'refused' && state.stale) {
-        const text = `${state.message} Until then, changes do not sync.`
+        // The app keeps no records on the device, so after a start its lists are empty
+        const text = `${state.message} Until then, the app cannot load or save your data.`
         return { text, canRestart: false, isSyncRefused: true }
     }
     if (state.status === 'refused' && ['bad_update', 'update_app'].includes(state.reason)) {
@@ -29,7 +30,7 @@ export function updateNotice(state: UpdateState | null, isStale: boolean): Updat
     }
     if (!isStale) return null
     return plain(
-        'The server has another version of the app. Changes do not sync until this device has it.'
+        'The server has another version of the app. Until this device has it, the app cannot load or save your data.'
     )
 }
 

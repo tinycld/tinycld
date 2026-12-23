@@ -6,6 +6,7 @@ import {
     startGate,
     subscribe,
     type UpdateState,
+    updateState,
     watchForeground,
 } from '@ferrobase/client/updates'
 import { useUpdateStateStore } from '@tinycld/core/client/internal/lib/stores/update-state-store'
@@ -68,9 +69,10 @@ export function startAppUpdates(): () => void {
         // With no wait: the module starts an update at once only while the gate is open. It waits for the same check as
         // the call before, so its failure is in the log already.
         startGate().then(
-            // Here too, because the module tells its listeners nothing when two servers give the same state
-            state => {
-                if (isCurrent()) show(state)
+            // Here too, because the module tells its listeners nothing when two servers give the same state. The state of
+            // the module, not the result of the gate: a close of the connection during the check gives a newer one.
+            () => {
+                if (isCurrent()) show(updateState())
             },
             () => {}
         )
