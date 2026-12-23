@@ -1,8 +1,10 @@
 // The `test` of each spec: it gives each worker a Ferrobase test server of its own, so a spec cannot change the
 // data of a spec in another worker. Specs in one worker share the database of its server.
+import { writeFile } from 'node:fs/promises'
 import { type SeedStart, startServer, type TestServer } from '@ferrobase/client/testing'
 import { test as base } from '@playwright/test'
 import { type NewMember, type NewMemberRole, newMemberOf } from './accounts'
+import { watchFrozenPages } from './frozen-page'
 
 export { expect } from '@playwright/test'
 export type { TestServer }
@@ -48,6 +50,16 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     ],
     baseURL: async ({ server }, use) => {
         await use(server.url)
+    },
+    context: async ({ context }, use, testInfo) => {
+        const frozenPages = watchFrozenPages(context)
+        await use(context)
+        if (testInfo.status === testInfo.expectedStatus) return
+        const texts = await frozenPages()
+        if (texts.length === 0) return
+        const path = testInfo.outputPath('frozen-page.txt')
+        await writeFile(path, texts.join('\n\n'))
+        await testInfo.attach('frozen-page', { path, contentType: 'text/plain' })
     },
     newMember: async ({ server }, use) => {
         await use(role => newMemberOf(server, role))

@@ -27,6 +27,7 @@ This document lists each part of the test harness of today and gives its replace
 5. **The helpers are in `@tinycld/core/e2e-helpers`,** with the same names. The recipe "e2e helper" in `CONVERSION.md` shows how to use them. So a ported spec keeps its imports of the helpers. One import changes in each spec: `test` and `expect` come from the harness (`@tinycld/core/e2e-helpers`; in core, `tests/e2e/harness/test.ts`), not from `@playwright/test`, because only a fixture can give the address of the server of a worker (Plan 1, Task 5). Playwright reads them through Node, not through the Ferrobase build, so G25 does not apply.
 6. **A spec moves time with `server.clock.advance(ms)`,** not with a sleep. The clock never goes back, so a spec that moves it uses a second server. It moves the jobs and the timers, and not the time of sessions, tokens and invites (G75).
 7. **A link in a mail has no port,** because the port of a server is not known before its start (`tests/e2e/harness/global-setup.ts`). A spec takes only the part after `#` from it.
+8. **A failed test with a frozen page writes `frozen-page.txt`** in its directory of `test-results/`: the JS stack, or the CPU time of the browser when no JS runs (`tests/e2e/harness/frozen-page.ts`). It covers the pages of the fixture `context`, not those of a context that the spec makes.
 
 ## How the uses were counted
 
