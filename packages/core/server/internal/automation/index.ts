@@ -19,6 +19,7 @@ addEntries(
     {
         server: { hooks, db, rpc },
         schema: CORE_SHAPE,
+        // `notify` has no `run`, so it is not available: it waits for `notifyUsers` of lane 1e
         actions: {
             // The create rule of `core/label_assignments` asks it: a label of all, or an own label of the owner
             'apply-label': { mayUseRecord: { label: async () => true } },

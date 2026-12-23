@@ -21,7 +21,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 const PROBE = `
 import { db, hooks, jobs, reject, rpc } from 'ferrobase:server'
 import { provideAutomation, provideRuleCheck } from '@tinycld/core/server/automation/registry'
-import { ruleSecret } from '@tinycld/core/server/internal/automation/secrets'
+import { ruleSecret } from '@tinycld/core/server/internal/automation/stored-secret'
 
 provideAutomation(
     'gadgets',

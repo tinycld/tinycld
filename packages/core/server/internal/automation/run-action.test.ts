@@ -3,6 +3,7 @@ import type { PlannedStep } from '@tinycld/core/server/internal/automation/run-a
 import { beforeEach, expect, test, vi } from 'vitest'
 
 const COLLECTION = 'stub/cards'
+const SECRET = 'a "b" c'
 
 /** A step of the action `act`, on a server with a store for the rows and the marks. */
 async function prepare(act: (ctx: ActionContext) => Promise<void>) {
@@ -43,26 +44,36 @@ async function prepare(act: (ctx: ActionContext) => Promise<void>) {
     const hooks = { beforeCommit: vi.fn(), after: vi.fn() }
     registry.provideAutomation(
         'stub',
-        { actions: [{ id: 'act', label: 'Act', kind: 'native', params: [] }] },
+        {
+            actions: [
+                {
+                    id: 'act',
+                    label: 'Act',
+                    kind: 'native',
+                    params: [{ key: 'token', type: 'text', secret: true }],
+                },
+            ],
+        },
         {
             server: { hooks, db, rpc: {} } as never,
             schema: {},
             actions: { act: { run: act } },
         }
     )
+    const log = { error: vi.fn(), warn: vi.fn() }
+    const action = { uid: 'a', ref: 'stub:act', params: { token: '__saved__' } }
     const step = {
-        action: { uid: 'a', ref: 'stub:act', params: {} },
+        action,
         rule: { id: 'r', name: 'rule', scope: 'personal' },
         owner: { id: 'u', role: 'member' },
         trigger: { ref: 'stub:x', collection: COLLECTION },
         record: null,
+        fields: null,
         depth: 1,
-        server: {
-            kv,
-            log: { error: vi.fn() },
-        },
+        db: { get: async () => ({ actions: [action] }), find: async () => [{ value: SECRET }] },
+        server: { kv, log },
     } as unknown as PlannedStep
-    return { run: () => runAction(step), rows, marks, set, committed }
+    return { run: () => runAction(step), rows, marks, set, kv, log, committed }
 }
 
 beforeEach(() => {
@@ -94,6 +105,53 @@ test('`write` marks each record with the version that it gives', async () => {
     ])
     // The hook of `users` reads its mark after the commit. Each other mark did its work.
     expect([...marks.keys()]).toEqual(['chain:users:person:1'])
+})
+
+test('marks that stay do not make an error of a write that is there', async () => {
+    const { run, rows, kv, log } = await prepare(ctx =>
+        ctx.write(async tx => void (await tx.create(COLLECTION as 'users', { id: 'new' } as never)))
+    )
+    kv.delete = () => Promise.reject(new Error('busy'))
+    expect(await run()).toEqual({ ref: 'stub:act', status: 'ok' })
+    expect([...rows.keys()]).toEqual(['new'])
+    expect(log.warn).toHaveBeenCalledTimes(1)
+})
+
+test('the log has no secret, also not as JSON or as a part of a URL', async () => {
+    const { run, log } = await prepare(async ({ params }) => {
+        const { token = '' } = params
+        const forms = [
+            token,
+            JSON.stringify({ token }),
+            `https://x.test/?t=${encodeURIComponent(token)}`,
+        ]
+        throw new TypeError(forms.join(' '))
+    })
+    expect(await run()).toMatchObject({ status: 'error', message: 'The action failed.' })
+    expect(log.error).toHaveBeenCalledExactlyOnceWith('automation.action', expect.any(String), {
+        ruleId: 'r',
+        action: 'stub:act',
+        error: 'TypeError: [secret] {"token":"[secret]"} https://x.test/?t=[secret]',
+    })
+})
+
+test('an action gets no object with full authority', async () => {
+    const names: string[] = []
+    const { run } = await prepare(async ctx => void names.push(...Object.keys(ctx)))
+    await run()
+    expect(names.sort()).toEqual([
+        'db',
+        'files',
+        'owner',
+        'params',
+        'record',
+        'row',
+        'rule',
+        'signal',
+        'skip',
+        'trigger',
+        'write',
+    ])
 })
 
 test('the database of an action only reads, and the one of `write` has no unmarked write', async () => {

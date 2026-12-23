@@ -65,7 +65,10 @@ export interface ActionContext {
     readonly owner: { id: string; role: Role }
     /** One action can serve many triggers. `collection` is the address of `record`, or null when there is none. */
     readonly trigger: { ref: string; collection: string | null }
-    /** The placeholders are filled in. */
+    /**
+     * The declared params that the rule gives, as texts, with the placeholders filled in. A placeholder of a field that
+     * the rule does not see is an empty text. A param with `secret` has the secret: put it in no text of an error.
+     */
     readonly params: Readonly<Record<string, string>>
     /** Null for a run by hand or by a schedule. */
     readonly record: Row | null
@@ -83,6 +86,10 @@ export interface ActionContext {
      * A write that is open at the time limit is rolled back.
      */
     write<T>(run: (tx: ActionTx) => Promise<T>): Promise<T>
+    /**
+     * The files of the record, from the `files` function of its package. None when the record is gone, or when the owner
+     * of a personal rule may not see it now.
+     */
     files(): Promise<TriggerFile[]>
     /**
      * The fields of the record that the trigger shows, then the dynamic fields, such as the answers of a form. With no
@@ -127,7 +134,11 @@ export interface TriggerParts {
 export interface ActionParts {
     /** A native action needs it, and a record action has none. */
     run?(ctx: ActionContext): Promise<void>
-    /** By relation param: whether the rule may use the record. Each relation param needs one. */
+    /**
+     * By relation param: whether the rule may use the record. Each relation param needs one. The owner of the rule can
+     * read the record, and it agrees with `relationMatch`. The user gets one text for each refusal, also for an error
+     * of the function.
+     */
     mayUseRecord?: Record<string, (id: string, ctx: ActionContext) => Promise<boolean>>
 }
 
@@ -148,8 +159,14 @@ export interface AutomationParts {
         string,
         (record: Row, ctx: ReadContext) => string | null | Promise<string | null>
     >
-    /** By collection: the files of a trigger record. */
+    /** By collection: the files of a trigger record. It has all the fields of the record, as it is now. */
     files?: Record<string, (record: Row, ctx: ReadContext) => Promise<TriggerFile[]>>
+    /**
+     * By collection of the package: the name of a record, in a text of a rule and in `row`. Without it: the first field
+     * of `name`, `title`, `label`, `subject`, `display_name`, `email` and `username` that has a text, else the id.
+     * `record` has only the fields that the owner of the rule may see, and `db` has the rules of this user.
+     */
+    recordLabels?: Record<string, (record: Row, ctx: ReadContext) => string | Promise<string>>
 }
 
 /** The parts of a trigger whose definition is in core, from the area that has its collection. */

@@ -7,11 +7,7 @@ import {
     type NamedField,
     ownerFieldOf,
 } from '@tinycld/core/server/internal/automation/checks'
-import {
-    type Entry,
-    type findTrigger,
-    secretParamOf,
-} from '@tinycld/core/server/internal/automation/entries'
+import type { Entry, findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { type Actor, ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import type { DynamicField, Row } from '@tinycld/core/server/internal/automation/parts'
@@ -21,7 +17,7 @@ import type {
     Run,
     RunPlan,
 } from '@tinycld/core/server/internal/automation/runs'
-import { type RuleActionItem, SAVED_SECRET } from '@tinycld/core/shared/internal/lib/automation/api'
+import { withoutSecret } from '@tinycld/core/server/internal/automation/stored-secret'
 import {
     dateOf,
     evaluateConditions,
@@ -120,13 +116,6 @@ async function dynamicFields(
         type: field.type,
         value: recordValue(field),
     }))
-}
-
-/** A param that became a secret in an update of its package can still have its text in the rule. */
-function withoutSecret(action: RuleActionItem): RuleActionItem {
-    const key = secretParamOf(action.ref)
-    if (key === undefined || !Object.hasOwn(action.params, key)) return action
-    return { ...action, params: { ...action.params, [key]: SAVED_SECRET } }
 }
 
 export const ended = (values: Partial<Evaluated>): Evaluated => ({

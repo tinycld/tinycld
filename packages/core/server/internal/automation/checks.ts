@@ -4,6 +4,7 @@ import type {
     SchemaShape,
     TriggerParts,
 } from '@tinycld/core/server/internal/automation/parts'
+import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core-defs'
 import { validateDefinitions } from '@tinycld/core/shared/internal/lib/automation/schemas'
 import type {
     ActionDef,
@@ -27,10 +28,27 @@ export interface OfCore {
     /** The ids of the triggers that no rule can use before `provideTriggerParts` gives their parts. */
     waiting: readonly string[]
 }
-type Given = Pick<AutomationParts, 'schema' | 'triggers' | 'actions' | 'sendGuards' | 'files'>
+type Given = Omit<AutomationParts, 'server'>
+
+/** The fields that can name a record, the best one first. */
+export const NAME_FIELDS: readonly string[] = [
+    'name',
+    'title',
+    'label',
+    'subject',
+    'display_name',
+    'email',
+    'username',
+]
 
 const isReadable = (shape: FieldShape): shape is ReadableField =>
     shape.type !== 'json' && shape.type !== 'file'
+
+/** The package that has the collection. An address with no package, such as `users`, is of core. */
+export function packageOf(address: string): string {
+    const end = address.indexOf('/')
+    return end < 0 ? CORE_PKG_SLUG : address.slice(0, end)
+}
 
 /** Also for a name such as `constructor`, which each object has. */
 export const ownValue = <T>(record: Readonly<Record<string, T>> | undefined, key: string) =>
@@ -286,10 +304,16 @@ export function entryProblems(
     for (const [name, given] of [
         ['sendGuards', parts.sendGuards],
         ['files', parts.files],
+        ['recordLabels', parts.recordLabels],
     ] as const) {
         for (const address of Object.keys(given ?? {})) {
             const found = collectionProblems(schema, address)
             problems.push(...found.map(problem => `${name}: ${problem}`))
+        }
+    }
+    for (const address of Object.keys(parts.recordLabels ?? {})) {
+        if (packageOf(address) !== pkg) {
+            problems.push(`recordLabels: '${address}' is of another package`)
         }
     }
     return problems.map(problem => `${pkg}: ${problem}`)

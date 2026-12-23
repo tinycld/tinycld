@@ -1,0 +1,91 @@
+// The params of an action: from the text of the rule to what the action gets.
+
+import type { Address } from 'ferrobase:server'
+import { ownValue, targetOf } from '@tinycld/core/server/internal/automation/checks'
+import type { findAction } from '@tinycld/core/server/internal/automation/entries'
+import {
+    type fieldValues,
+    markdownFields,
+} from '@tinycld/core/server/internal/automation/field-values'
+import type { ActionContext, Row } from '@tinycld/core/server/internal/automation/parts'
+import { renderTemplate } from '@tinycld/core/shared/internal/lib/automation/template'
+import type { ParamDef } from '@tinycld/core/shared/lib/automation/types'
+
+export type FoundAction = NonNullable<ReturnType<typeof findAction>>
+type FieldValues = ReturnType<typeof fieldValues>
+
+async function rendered(
+    text: string,
+    param: ParamDef,
+    values: FieldValues,
+    isMarkdownField: (key: string) => boolean
+) {
+    // A name is a read of the database, and `renderTemplate` cannot wait
+    const keys = new Set<string>()
+    renderTemplate(text, key => {
+        keys.add(key)
+        return ''
+    })
+    const texts = new Map<string, string>()
+    for (const key of keys) texts.set(key, await values.text(key))
+    const markdown = 'markdown' in param && param.markdown === true
+    return renderTemplate(text, key => texts.get(key) ?? '', { markdown, isMarkdownField })
+}
+
+/** The declared params that the rule gives. `secret` is the value of the secret param. */
+export async function filledParams(
+    { entry, action }: FoundAction,
+    given: Readonly<Record<string, unknown>>,
+    {
+        triggerRef,
+        values,
+        secret,
+    }: { triggerRef: string; values: FieldValues; secret: string | null }
+): Promise<Record<string, string>> {
+    const ofMarkdown = markdownFields(triggerRef)
+    const params: Record<string, string> = {}
+    for (const param of action.params ?? []) {
+        const value = ownValue(given, param.key)
+        if (value === undefined) continue
+        const text = String(value)
+        if ('secret' in param && param.secret) params[param.key] = secret ?? ''
+        // The id is as the user picked it: else a value of the trigger record could choose another record
+        else if (targetOf(entry.parts.schema, action, param) !== undefined) params[param.key] = text
+        else params[param.key] = await rendered(text, param, values, key => ofMarkdown.has(key))
+    }
+    return params
+}
+
+/** The rule may not use a record that it names. `cause` is the error of the function of a package. */
+export class RecordRefused extends Error {}
+
+/**
+ * Checks each record that a param names. It gives one error for each reason: another one would tell the owner of the
+ * rule that a record exists.
+ */
+export async function checkRecords(
+    { entry, action }: FoundAction,
+    ctx: ActionContext
+): Promise<void> {
+    const mayUseRecord = ownValue(entry.parts.actions, action.id)?.mayUseRecord
+    for (const param of action.params ?? []) {
+        const target = targetOf(entry.parts.schema, action, param)
+        if (target === undefined) continue
+        const mayUse = ownValue(mayUseRecord, param.key)
+        const id = ctx.params[param.key]
+        if (!id || mayUse === undefined) throw new RecordRefused()
+        const record: Row | null = await ctx.db.get(target as Address, id)
+        if (record === null) throw new RecordRefused()
+        const match = ('relationMatch' in param && param.relationMatch) || {}
+        for (const [key, want] of Object.entries(match)) {
+            if (String(record[key] ?? '') !== String(want)) throw new RecordRefused()
+        }
+        let isAllowed: boolean
+        try {
+            isAllowed = await mayUse(id, ctx)
+        } catch (cause) {
+            throw new RecordRefused(undefined, { cause })
+        }
+        if (!isAllowed) throw new RecordRefused()
+    }
+}

@@ -1,6 +1,7 @@
 import {
     exposedFields,
     fieldOf,
+    NAME_FIELDS,
     type NamedField,
     ownValue,
     readableFieldOf,
@@ -18,8 +19,6 @@ import type {
 } from '@tinycld/core/shared/internal/lib/automation/api'
 import { humanizeFieldKey, qualifyRef } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import type { ActionDef, ParamDef, TriggerDef } from '@tinycld/core/shared/lib/automation/types'
-
-const NAME_FIELDS = ['name', 'title', 'label', 'subject', 'display_name', 'email', 'username']
 
 /** What a picker of the collection shows: a text that each reader of the record sees. */
 function targetValues(schema: SchemaShape, address: string) {

@@ -246,6 +246,20 @@ describe('an entry that stops the load', () => {
         ).not.toThrow()
     })
 
+    test('names for the records of an unknown collection, or of another package', () => {
+        const given = (address: string) => ({
+            ...parts,
+            recordLabels: { [address]: () => 'A name' },
+        })
+        expect(() => provide(triggers({}), given('stub/gone'))).toThrow(
+            /recordLabels: the schema has no collection 'stub\/gone'/
+        )
+        expect(() => provide(triggers({}), given('users'))).toThrow(
+            /recordLabels: 'users' is of another package/
+        )
+        expect(() => provide(triggers({}), given('stub/boards'))).not.toThrow()
+    })
+
     test('a trigger that names what the schema does not have', () => {
         for (const [values, message] of [
             [{ collection: 'stub/gone' }, /the schema has no collection 'stub\/gone'/],
