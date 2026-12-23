@@ -1,8 +1,8 @@
-import { log } from '@tinycld/core/lib/logger'
+import { parseFormRows } from '@tinycld/core/client/lib/forms/use-forms-of-host'
+import { log } from '@tinycld/core/client/lib/logger'
+import { widgetHost } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
+import { defaultDefinitionFor } from '@tinycld/core/shared/lib/forms/host'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defaultDefinitionFor } from '../host'
-import { parseFormRows } from '../use-forms-of-host'
-import { widgetHost } from './fixtures'
 
 afterEach(() => vi.restoreAllMocks())
 

@@ -1,6 +1,9 @@
-import type { CustomKind } from '@tinycld/core/lib/forms/definition'
-import { Button, ButtonText } from '@tinycld/core/ui/button'
-import { Menu } from '@tinycld/core/ui/menu'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { Menu } from '@tinycld/core/client/ui/menu'
+import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
+import type { CustomKind } from '@tinycld/core/shared/lib/forms/definition'
+import { useRef, useState } from 'react'
+import { View, type ViewInstance } from 'react-native'
 
 interface KindGroup {
     label: string
@@ -47,6 +50,8 @@ export interface KindPickerProps {
     onPick: (kind: CustomKind) => void
     /** The kinds the host allows; absent offers every kind. */
     kinds?: readonly CustomKind[]
+    /** True for one picker of the screen, which the key then opens. */
+    hasShortcut: boolean
     testID?: string
 }
 
@@ -69,18 +74,56 @@ function allowedGroups(kinds: readonly CustomKind[] | undefined): KindGroup[] {
     )
 }
 
-export function KindPicker({ onPick, kinds, testID = 'form-add-field' }: KindPickerProps) {
-    const trigger = (
-        <Button variant="outline" size="sm" className="self-start mt-2" testID={testID}>
-            <ButtonText>Add field</ButtonText>
-        </Button>
+interface TriggerProps {
+    hasShortcut: boolean
+    onPress: () => void
+    testID: string
+}
+
+function Trigger({ hasShortcut, onPress, testID }: TriggerProps) {
+    if (!hasShortcut) {
+        return (
+            <Button variant="outline" size="sm" onPress={onPress} testID={testID}>
+                <ButtonText>Add field</ButtonText>
+            </Button>
+        )
+    }
+    return (
+        <ShortcutButton
+            label="Add field"
+            shortcut={{ keys: 'a', scope: 'compose' }}
+            variant="outline"
+            size="sm"
+            onPress={onPress}
+            testID={testID}
+        />
     )
+}
+
+export function KindPicker({
+    onPick,
+    kinds,
+    hasShortcut,
+    testID = 'form-add-field',
+}: KindPickerProps) {
+    // Whether the menu is open: local UI state. The key and the button open the same menu.
+    const [isOpen, setIsOpen] = useState(false)
+    const anchor = useRef<ViewInstance>(null)
     const sections = allowedGroups(kinds).map(g => (
         <KindSection key={g.label} group={g} onPick={onPick} />
     ))
     return (
-        <Menu presentation="auto" title="Add a field" trigger={trigger}>
-            {sections}
-        </Menu>
+        <View ref={anchor} className="self-start mt-2">
+            <Trigger hasShortcut={hasShortcut} onPress={() => setIsOpen(true)} testID={testID} />
+            <Menu
+                presentation="auto"
+                title="Add a field"
+                anchor={anchor}
+                isOpen={isOpen}
+                onOpenChange={setIsOpen}
+            >
+                {sections}
+            </Menu>
+        </View>
     )
 }

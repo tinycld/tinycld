@@ -1,5 +1,8 @@
-import { columnOperands, type TableColumnKind } from '@tinycld/core/lib/forms/builder'
-import { NumberInput, TextInput, Toggle, useWatch } from '@tinycld/core/ui/form'
+import { NumberInput, TextInput, Toggle, useWatch } from '@tinycld/core/client/ui/form'
+import {
+    columnOperands,
+    type TableColumnKind,
+} from '@tinycld/core/shared/internal/lib/forms/builder'
 import { Text, View } from 'react-native'
 import { FormulaSettings } from './FormulaSettings'
 import { OptionsEditor } from './OptionsEditor'

@@ -1,6 +1,6 @@
-import { useDragGesture } from '@tinycld/core/lib/gestures/use-drag-gesture'
-import { log } from '@tinycld/core/lib/logger'
-import type { MeasureRect } from '@tinycld/core/ui/forms/use-measure-rect'
+import { useDragGesture } from '@tinycld/core/client/internal/lib/gestures/use-drag-gesture'
+import { log } from '@tinycld/core/client/lib/logger'
+import type { MeasureRect } from '@tinycld/core/client/ui/forms/use-measure-rect'
 import { useRef, useState } from 'react'
 import { type NativeScrollEvent, type NativeSyntheticEvent, Platform } from 'react-native'
 

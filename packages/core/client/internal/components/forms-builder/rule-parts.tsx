@@ -1,9 +1,12 @@
-import { choiceA11y } from '@tinycld/core/lib/a11y-state'
-import { coerceLiteral, type DraftDefinition } from '@tinycld/core/lib/forms/builder'
-import type { SelectOption } from '@tinycld/core/lib/forms/definition'
-import { type FormHostDef, findBuiltin } from '@tinycld/core/lib/forms/host'
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { PlainInput } from '@tinycld/core/ui/PlainInput'
+import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
+import {
+    coerceLiteral,
+    type DraftDefinition,
+} from '@tinycld/core/shared/internal/lib/forms/builder'
+import type { SelectOption } from '@tinycld/core/shared/lib/forms/definition'
+import { type FormHostDef, findBuiltin } from '@tinycld/core/shared/lib/forms/host'
 import { X } from 'lucide-react-native'
 import { useState } from 'react'
 import { type Control, get, useFormState } from 'react-hook-form'
@@ -31,7 +34,7 @@ export function isMultipleField(draft: DraftDefinition, host: FormHostDef, key: 
     return 'multiple' in field && field.multiple === true
 }
 
-export { type PickItem, PickMenu } from '@tinycld/core/ui/pick-menu'
+export { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
 
 export interface Choice {
     id: string

@@ -1,8 +1,11 @@
+import {
+    type DraftDefinition,
+    newCustomField,
+} from '@tinycld/core/shared/internal/lib/forms/builder'
+import { widgetHost } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
+import { defaultDefinitionFor } from '@tinycld/core/shared/lib/forms/host'
 import { describe, expect, it } from 'vitest'
-import { widgetHost } from '../../../lib/forms/__tests__/fixtures'
-import { type DraftDefinition, newCustomField } from '../../../lib/forms/builder'
-import { defaultDefinitionFor } from '../../../lib/forms/host'
-import { describePath, errorLeaves, firstMessage } from '../editor-errors'
+import { describePath, errorLeaves, firstMessage } from './editor-errors'
 
 const base = defaultDefinitionFor(widgetHost)
 const draft = {

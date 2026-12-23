@@ -1,18 +1,29 @@
 // @vitest-environment happy-dom
+import { FerrobaseError } from '@ferrobase/client'
 import { act, renderHook } from '@testing-library/react'
+import { log } from '@tinycld/core/client/lib/logger'
+import {
+    moveField,
+    newCustomField,
+    removeField,
+    removeRule,
+} from '@tinycld/core/shared/internal/lib/forms/builder'
+import { widgetHost } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
+import { defaultDefinitionFor } from '@tinycld/core/shared/lib/forms/host'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { widgetHost } from '../../../lib/forms/__tests__/fixtures'
-import { moveField, newCustomField, removeField, removeRule } from '../../../lib/forms/builder'
-import { defaultDefinitionFor } from '../../../lib/forms/host'
-import { log } from '../../../lib/logger'
 import {
     dateIssues,
     draftPath,
+    type EditorRow,
     fromDraft,
     SAVE_FAILED,
     toDraft,
-    useEditorForm,
-} from '../use-editor-form'
+    useEditorWithSave,
+} from './use-editor-form'
+
+/** A refusal of the server: it names one field. */
+const refused = (field: string, message: string) =>
+    new FerrobaseError('rejected', message, undefined, { reason: 'invalid_definition', field })
 
 const plain = {
     id: 'f1',
@@ -21,32 +32,20 @@ const plain = {
     slug: 'widget',
     is_default: true,
     archived: false,
-    order: 0,
+    position: 0,
     definition: defaultDefinitionFor(widgetHost),
 }
 const save = vi.fn(async () => {})
 const host = {
     ...widgetHost,
-    pkgSlug: 'gizmos',
-    pkgName: 'Gizmos',
+    package: 'gizmos',
+    packageName: 'Gizmos',
     ui: async () => ({ components: {} }),
 }
-const admin = {
-    host,
-    forms: [plain],
-    defaultForm: plain,
-    isReady: true,
-    saveDefinition: { mutateAsync: save, isPending: false },
+
+function useEditorForm(row: EditorRow, rowHost: typeof host) {
+    return useEditorWithSave(row, rowHost, { mutateAsync: save, isPending: false })
 }
-vi.mock('../../../lib/forms/use-form-admin', async importOriginal => ({
-    ...(await importOriginal<object>()),
-    useFormAdmin: () => admin,
-}))
-vi.mock('../../../lib/forms/use-forms-of-host', () => ({
-    useFormRow: () => ({ row: plain, isReady: true }),
-    useFormsOfHost: () => ({ forms: [plain], defaultForm: plain, isReady: true }),
-}))
-vi.mock('../../../lib/forms/use-form-hosts', () => ({ useFormHost: () => host }))
 
 beforeEach(() => save.mockClear())
 
@@ -80,9 +79,7 @@ describe('useEditorForm', () => {
         })
     })
     it('maps a server path error onto the form and returns false', async () => {
-        save.mockRejectedValueOnce({
-            response: { data: { 'definition.fields.0.label': { message: 'bad label' } } },
-        })
+        save.mockRejectedValueOnce(refused('definition.fields.0.label', 'bad label'))
         const { result } = renderHook(() => useEditorForm(plain, host))
         let ok = true
         await act(async () => {
@@ -92,9 +89,7 @@ describe('useEditorForm', () => {
         expect(result.current.form.getFieldState('fields.0.label').error?.message).toBe('bad label')
     })
     it('shows a server error on a file field accept list on its text input', async () => {
-        save.mockRejectedValueOnce({
-            response: { data: { 'definition.fields.6.accept.0': { message: 'bad type' } } },
-        })
+        save.mockRejectedValueOnce(refused('definition.fields.6.accept.0', 'bad type'))
         const { result } = renderHook(() => useEditorForm(plain, host))
         act(() =>
             result.current.apply(def => ({
@@ -208,7 +203,7 @@ describe('useEditorForm reads the row once', () => {
             // pbtsdb applies the write to the live row, then rolls it back when the server refuses.
             hook.rerender({ row: { ...withNick, definition: { ...plain.definition } } })
             hook.rerender({ row: withNick })
-            throw { response: { data: { 'definition.fields.0.label': { message: 'bad label' } } } }
+            throw refused('definition.fields.0.label', 'bad label')
         })
         let ok = true
         await act(async () => {
@@ -252,7 +247,7 @@ describe('useEditorForm reads the row once', () => {
 
 describe('useEditorForm errors', () => {
     it('puts a server error on a key that is not part of the definition on the form', async () => {
-        save.mockRejectedValueOnce({ response: { data: { name: { message: 'name taken' } } } })
+        save.mockRejectedValueOnce(refused('name', 'name taken'))
         const { result } = renderHook(() => useEditorForm(plain, host))
         act(() =>
             result.current.apply(def => ({
@@ -266,9 +261,7 @@ describe('useEditorForm errors', () => {
         expect(result.current.form.formState.errors.root?.message).toBe('name taken')
     })
     it('keeps a field error on its field when a move shifts the field indexes', async () => {
-        save.mockRejectedValueOnce({
-            response: { data: { 'definition.fields.2.label': { message: 'bad label' } } },
-        })
+        save.mockRejectedValueOnce(refused('definition.fields.2.label', 'bad label'))
         const { result } = renderHook(() => useEditorForm(plain, host))
         act(() =>
             result.current.apply(def => ({

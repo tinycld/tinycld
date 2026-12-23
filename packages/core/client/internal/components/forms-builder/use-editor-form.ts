@@ -1,22 +1,26 @@
 import { toNestErrors } from '@hookform/resolvers'
 import {
+    mapDefinitionErrors,
+    useFormAdmin,
+} from '@tinycld/core/client/internal/lib/forms/use-form-admin'
+import type { FormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
+import type { FormRow } from '@tinycld/core/client/lib/forms/use-forms-of-host'
+import { log } from '@tinycld/core/client/lib/logger'
+import {
     coerceLiteral,
     type DraftDefinition,
     kindOf,
     type Removed,
-} from '@tinycld/core/lib/forms/builder'
+} from '@tinycld/core/shared/internal/lib/forms/builder'
+import { definitionProblems } from '@tinycld/core/shared/internal/lib/forms/check-definition'
 import {
     DATE_RE,
     type DefinitionIssue,
     definitionSchema,
     type FormDefinition,
     validateDefinitionForHost,
-} from '@tinycld/core/lib/forms/definition'
-import type { FormHostDef } from '@tinycld/core/lib/forms/host'
-import { mapDefinitionErrors, useFormAdmin } from '@tinycld/core/lib/forms/use-form-admin'
-import type { FormHost } from '@tinycld/core/lib/forms/use-form-hosts'
-import type { FormRow } from '@tinycld/core/lib/forms/use-forms-of-host'
-import { log } from '@tinycld/core/lib/logger'
+} from '@tinycld/core/shared/lib/forms/definition'
+import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
 import { useMemo, useState } from 'react'
 import {
     type FieldError,
@@ -166,23 +170,32 @@ function editorSchema(host: FormHostDef) {
     })
 }
 
+/** `definition.fields.0.label` of the server's check is `fields.0.label` here; `definition` itself is the form. */
+const editorPath = (path: string) => draftPath(path.replace(/^definition\.?/, '')) || 'root'
+
 /**
  * Validates the draft as the definition it saves as. This is what zodResolver
  * does (safeParse, then nest the issues), with two editor steps around it:
  * the draft goes through `fromDraft` first, and an `accept` issue is moved to
- * the `acceptText` input the editor shows it on.
+ * the `acceptText` input the editor shows it on. The problems that the server
+ * would name are added for each place that the schema says nothing about: it
+ * reads a wrong definition part by part, so one save shows all of them.
  */
 export function editorResolver(
     host: FormHostDef
 ): Resolver<DraftDefinition, unknown, FormDefinition> {
     const schema = editorSchema(host)
     return async (values, _context, options) => {
-        const parsed = schema.safeParse(fromDraft(values, host))
+        const draft = fromDraft(values, host)
+        const parsed = schema.safeParse(draft)
         if (parsed.success) return { values: parsed.data, errors: {} }
         const flat: Record<string, FieldError> = {}
         for (const issue of parsed.error.issues) {
             const path = draftPath(issue.path.join('.')) || 'root'
             flat[path] ??= { type: issue.code, message: issue.message }
+        }
+        for (const [key, message] of Object.entries(definitionProblems(draft, host).problems)) {
+            flat[editorPath(key)] ??= { type: 'custom', message }
         }
         return { values: {}, errors: toNestErrors(flat, options) }
     }
@@ -250,7 +263,16 @@ export type EditorRow = Pick<FormRow, 'id' | 'name' | 'host' | 'definition'>
  * A change made elsewhere is reported through `isChangedElsewhere` instead.
  */
 export function useEditorForm(row: EditorRow, host: FormHost) {
-    const admin = useFormAdmin(row.host)
+    return useEditorWithSave(row, host, useFormAdmin(row.host).saveDefinition)
+}
+
+interface DefinitionSave {
+    mutateAsync: (saved: { id: string; definition: FormDefinition }) => Promise<unknown>
+    isPending: boolean
+}
+
+/** `useEditorForm` with the save of the definition from the caller, so that a test needs no server. */
+export function useEditorWithSave(row: EditorRow, host: FormHost, saveDefinition: DefinitionSave) {
     const resolver = useMemo(() => editorResolver(host), [host])
     const form = useForm<DraftDefinition, unknown, FormDefinition>({
         defaultValues: toDraft(row.definition),
@@ -265,7 +287,7 @@ export function useEditorForm(row: EditorRow, host: FormHost) {
     const [selectedKey, select] = useState<string | null>(null)
     const [notice, setNotice] = useState<string | null>(null)
     const [base, setBase] = useState(row.definition)
-    const isSaving = admin.saveDefinition.isPending
+    const isSaving = saveDefinition.isPending
 
     const apply = (op: (def: DraftDefinition) => DraftDefinition) => {
         const prev = form.getValues()
@@ -306,7 +328,7 @@ export function useEditorForm(row: EditorRow, host: FormHost) {
         let isSaved = false
         await form.handleSubmit(async definition => {
             try {
-                await admin.saveDefinition.mutateAsync({ id: row.id, definition })
+                await saveDefinition.mutateAsync({ id: row.id, definition })
                 form.reset(toDraft(definition))
                 setBase(definition)
                 isSaved = true

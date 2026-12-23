@@ -1,3 +1,4 @@
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import {
     addOperand,
     asExpr,
@@ -18,14 +19,13 @@ import {
     setPlaces,
     withChildren,
     withPart,
-} from '@tinycld/core/lib/forms/builder'
+} from '@tinycld/core/shared/internal/lib/forms/builder'
 import {
     type FormulaTree,
     replaceTreeAt,
     treeAt,
-} from '@tinycld/core/lib/forms/builder/formula-tree'
-import type { ComputeExpr } from '@tinycld/core/lib/forms/expression'
-import { Button, ButtonText } from '@tinycld/core/ui/button'
+} from '@tinycld/core/shared/internal/lib/forms/builder/formula-tree'
+import type { ComputeExpr } from '@tinycld/core/shared/internal/lib/forms/expression'
 import { Fragment, type ReactNode } from 'react'
 import { Text, View } from 'react-native'
 import { NumberText, type PickItem, PickMenu, RemoveButton } from './rule-parts'

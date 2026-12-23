@@ -1,5 +1,5 @@
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { useMeasuredRect } from '@tinycld/core/ui/forms/use-measure-rect'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { useMeasuredRect } from '@tinycld/core/client/ui/forms/use-measure-rect'
 import { GripVertical } from 'lucide-react-native'
 import { useState, useSyncExternalStore } from 'react'
 import { Text, View } from 'react-native'

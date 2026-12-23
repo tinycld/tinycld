@@ -1,3 +1,6 @@
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
+import { NumberInput, RadioInput, TextInput, Toggle, useWatch } from '@tinycld/core/client/ui/form'
 import {
     type FormulaOperands,
     fieldOperands,
@@ -6,13 +9,14 @@ import {
     type Removed,
     referencesOf,
     removeField,
-} from '@tinycld/core/lib/forms/builder'
-import { WEB_FORM_HOST_KEY } from '@tinycld/core/lib/forms/core-hosts'
-import { FIELD_WIDTHS, type FieldWidth } from '@tinycld/core/lib/forms/definition'
-import { type FormHostBuiltin, findBuiltin, type HostRowKind } from '@tinycld/core/lib/forms/host'
-import { Button, ButtonText } from '@tinycld/core/ui/button'
-import { ConfirmDialog } from '@tinycld/core/ui/ConfirmDialog'
-import { NumberInput, RadioInput, TextInput, Toggle, useWatch } from '@tinycld/core/ui/form'
+} from '@tinycld/core/shared/internal/lib/forms/builder'
+import { WEB_FORM_HOST_KEY } from '@tinycld/core/shared/internal/lib/forms/core-hosts'
+import { FIELD_WIDTHS, type FieldWidth } from '@tinycld/core/shared/lib/forms/definition'
+import {
+    type FormHostBuiltin,
+    findBuiltin,
+    type HostRowKind,
+} from '@tinycld/core/shared/lib/forms/host'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { ColumnsEditor } from './ColumnsEditor'

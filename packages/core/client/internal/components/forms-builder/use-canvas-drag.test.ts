@@ -9,7 +9,7 @@ import {
     shiftRects,
     slotToPosition,
     useCanvasDrag,
-} from '../use-canvas-drag'
+} from './use-canvas-drag'
 
 const cells = new Map([
     ['a', { page: 'p1', x: 0, y: 0, width: 100, height: 40 }],
@@ -288,7 +288,7 @@ describe('useCanvasDrag', () => {
 
 describe('the canvas drag handle on web', () => {
     it('drags at once, with no hold', async () => {
-        const { HANDLE_LONG_PRESS_MS } = await import('../use-canvas-drag')
+        const { HANDLE_LONG_PRESS_MS } = await import('./use-canvas-drag')
         expect(HANDLE_LONG_PRESS_MS).toBeUndefined()
     })
 })

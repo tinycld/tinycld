@@ -1,5 +1,5 @@
-import type { FormulaOperands } from '@tinycld/core/lib/forms/builder'
-import { Controller, NumberInput } from '@tinycld/core/ui/form'
+import { Controller, NumberInput } from '@tinycld/core/client/ui/form'
+import type { FormulaOperands } from '@tinycld/core/shared/internal/lib/forms/builder'
 import { FormulaEditor } from './FormulaEditor'
 import { InlineError } from './rule-parts'
 import type { useEditorForm } from './use-editor-form'

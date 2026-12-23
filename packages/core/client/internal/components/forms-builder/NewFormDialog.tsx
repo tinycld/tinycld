@@ -1,4 +1,4 @@
-import { PromptDialog } from '@tinycld/core/ui/PromptDialog'
+import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
 
 export interface NewFormDialogProps {
     isOpen: boolean

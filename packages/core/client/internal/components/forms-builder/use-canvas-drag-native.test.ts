@@ -7,7 +7,7 @@ vi.mock('react-native', () => ({
 
 describe('the canvas drag handle on native', () => {
     it('waits for a 250 ms hold, so a swipe on a handle still scrolls', async () => {
-        const { HANDLE_LONG_PRESS_MS } = await import('../use-canvas-drag')
+        const { HANDLE_LONG_PRESS_MS } = await import('./use-canvas-drag')
         expect(HANDLE_LONG_PRESS_MS).toBe(250)
     })
 })

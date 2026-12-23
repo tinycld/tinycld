@@ -1,5 +1,5 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
-import { useFormsOfHost } from '@tinycld/core/client/internal/lib/forms/use-forms-of-host'
+import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import {
     applyDefaults,

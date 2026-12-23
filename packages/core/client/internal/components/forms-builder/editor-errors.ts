@@ -1,4 +1,4 @@
-import type { DraftDefinition } from '@tinycld/core/lib/forms/builder'
+import type { DraftDefinition } from '@tinycld/core/shared/internal/lib/forms/builder'
 
 export interface ErrorLeaf {
     /** Dot path below the node the walk started at; '' for the node itself. */

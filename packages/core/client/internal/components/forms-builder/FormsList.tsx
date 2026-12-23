@@ -1,10 +1,12 @@
-import { SortableDragHandle, SortableList } from '@tinycld/core/components/SortableList'
-import { useFormAdmin } from '@tinycld/core/lib/forms/use-form-admin'
-import { useFormHost, useFormHosts } from '@tinycld/core/lib/forms/use-form-hosts'
-import type { FormRow } from '@tinycld/core/lib/forms/use-forms-of-host'
-import { Button, ButtonText } from '@tinycld/core/ui/button'
-import { ConfirmDialog } from '@tinycld/core/ui/ConfirmDialog'
-import { PromptDialog } from '@tinycld/core/ui/PromptDialog'
+import { SortableDragHandle, SortableList } from '@tinycld/core/client/components/SortableList'
+import { useFormAdmin } from '@tinycld/core/client/internal/lib/forms/use-form-admin'
+import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
+import { useFormHost, useFormHosts } from '@tinycld/core/client/lib/forms/use-form-hosts'
+import type { FormRow } from '@tinycld/core/client/lib/forms/use-forms-of-host'
+import { useShortcutScope } from '@tinycld/core/client/lib/shortcuts/scopes'
+import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
+import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
+import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { FormActionsMenu } from './FormActionsMenu'
@@ -35,15 +37,17 @@ interface RowProps {
 }
 
 function Row({ form, deleteBlockedBy, onOpen, onAction }: RowProps) {
+    // A finger needs a target of 44pt
+    const open = useCoarsePointer() ? 'min-h-11' : ''
     return (
         <View
             className="flex-row items-center py-2 border-b border-border"
             testID={`forms-row-${form.id}`}
         >
-            <SortableDragHandle testID={`forms-drag-${form.id}`} />
+            <SortableDragHandle testID={`forms-drag-${form.id}`} label={form.name} />
             <Pressable
                 onPress={onOpen}
-                className="flex-1 flex-row items-center px-2"
+                className={`flex-1 flex-row items-center px-2 ${open}`}
                 accessibilityRole="button"
                 testID={`forms-open-${form.id}`}
             >
@@ -105,6 +109,7 @@ const DELETE_MESSAGE =
 
 export function FormsList({ hostKey, onOpen }: FormsListProps) {
     const { admin, pending, setPending, run, act } = useFormsListActions(hostKey, onOpen)
+    const scopeOwner = useShortcutScope('list')
     const close = () => setPending(null)
     const deleteBlockedBy = (form: FormRow) => {
         if (form.is_default) return 'default form'
@@ -119,6 +124,7 @@ export function FormsList({ hostKey, onOpen }: FormsListProps) {
             <SortableList
                 data={admin.forms}
                 keyExtractor={f => f.id}
+                labelOf={f => f.name}
                 onReorder={rows => run(() => admin.reorder.mutateAsync(rows.map(r => r.id)))}
                 renderItem={({ item }) => (
                     <Row
@@ -129,14 +135,16 @@ export function FormsList({ hostKey, onOpen }: FormsListProps) {
                     />
                 )}
             />
-            <Button
+            <ShortcutButton
+                label="New form"
+                shortcut={{ keys: 'n', scope: 'list' }}
+                scopeOwner={scopeOwner}
+                serverAction
                 variant="outline"
                 onPress={() => setPending({ kind: 'new' })}
                 testID="forms-new"
                 className="mt-3 self-start"
-            >
-                <ButtonText>New form</ButtonText>
-            </Button>
+            />
             <NewFormDialog
                 isOpen={pending?.kind === 'new'}
                 onClose={close}

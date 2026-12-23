@@ -1,6 +1,7 @@
-import type { FormRow } from '@tinycld/core/lib/forms/use-forms-of-host'
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { Menu } from '@tinycld/core/ui/menu'
+import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
+import type { FormRow } from '@tinycld/core/client/lib/forms/use-forms-of-host'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { Menu } from '@tinycld/core/client/ui/menu'
 import {
     Archive,
     ArchiveRestore,
@@ -54,6 +55,7 @@ export function FormActionsMenu({
 }: FormActionsMenuProps) {
     const fg = useThemeColor('foreground')
     const labels = menuLabels(form, deleteBlockedBy)
+    const size = useCoarsePointer() ? 'min-h-11 min-w-11 items-center justify-center' : 'p-1'
     return (
         <Menu
             presentation="popover"
@@ -62,7 +64,7 @@ export function FormActionsMenu({
                 <Pressable
                     accessibilityLabel={`Actions for ${form.name}`}
                     testID={`forms-menu-${form.id}`}
-                    className="p-1"
+                    className={size}
                 >
                     <EllipsisVertical size={18} color={fg} />
                 </Pressable>

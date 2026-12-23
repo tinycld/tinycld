@@ -5,8 +5,10 @@ import { startServer } from '@ferrobase/client/testing'
 import {
     denied,
     insert,
+    remove,
     rows,
     type SignedInClient,
+    taken,
     testClients,
     update,
 } from '@tinycld/core/server/internal/schema-client'
@@ -278,6 +280,14 @@ describe('the form of a record', () => {
                 refused('unknown_form', 'form')
             )
         }
+    })
+
+    // The builder gives its own text for this code. A relation of a package must have `onDelete: 'restrict'`
+    test('the delete of a form that a record uses is refused', async () => {
+        await create({ form })
+        const second = await createForm()
+        await create({ form: second })
+        await expect(remove(owner, 'core/forms', second)).rejects.toMatchObject(taken)
     })
 
     test('a record is checked against its form', async () => {

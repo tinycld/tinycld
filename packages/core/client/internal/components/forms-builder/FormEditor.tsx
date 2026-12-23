@@ -1,16 +1,19 @@
-import { HelpIcon } from '@tinycld/core/components/help/HelpIcon'
-import { SetupTabs } from '@tinycld/core/components/setup/wizard/SetupTabs'
-import { useAuth } from '@tinycld/core/lib/auth'
-import { toDateString } from '@tinycld/core/lib/dates'
-import { WEB_FORM_HOST_KEY } from '@tinycld/core/lib/forms/core-hosts'
-import type { EvalContext } from '@tinycld/core/lib/forms/logic'
-import { type FormHost, useFormHost } from '@tinycld/core/lib/forms/use-form-hosts'
-import { type FormRow, useFormRow } from '@tinycld/core/lib/forms/use-forms-of-host'
-import { useOrgHref } from '@tinycld/core/lib/org-routes'
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { useNavigateBack } from '@tinycld/core/lib/use-navigate-back'
-import { Button, ButtonText, ServerActionButton } from '@tinycld/core/ui/button'
-import { ConfirmDialog } from '@tinycld/core/ui/ConfirmDialog'
+import { SetupTabs } from '@tinycld/core/client/components/setup/wizard/SetupTabs'
+import { useFormRow } from '@tinycld/core/client/internal/lib/forms/use-form-row'
+import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
+import { useAuth } from '@tinycld/core/client/lib/auth'
+import { type FormHost, useFormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
+import type { FormRow } from '@tinycld/core/client/lib/forms/use-forms-of-host'
+import { appHref } from '@tinycld/core/client/lib/org-routes'
+import { ScopeProvider, useShortcutScope } from '@tinycld/core/client/lib/shortcuts/scopes'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { useLeaveGuard } from '@tinycld/core/client/lib/use-leave-guard'
+import { useNavigateBack } from '@tinycld/core/client/lib/use-navigate-back'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
+import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
+import { toDateString } from '@tinycld/core/shared/lib/dates'
+import type { EvalContext } from '@tinycld/core/shared/lib/forms/logic'
 import { ArrowLeft } from 'lucide-react-native'
 import { useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
@@ -20,37 +23,25 @@ import { EditorPanel } from './EditorPanel'
 import { describePath, errorLeaves } from './editor-errors'
 import { FieldProperties } from './FieldProperties'
 import { PreviewDialog } from './PreviewDialog'
-import { PublishTab } from './PublishTab'
 import { RulesTab } from './RulesTab'
-import { SubmissionsTab } from './SubmissionsTab'
 import type { CanvasDrag } from './use-canvas-drag'
 import { useEditorForm } from './use-editor-form'
-import { useLeaveGuard } from './use-leave-guard'
 
 type Editor = ReturnType<typeof useEditorForm>
-type Tab = 'fields' | 'rules' | 'publish' | 'submissions'
+type Tab = 'fields' | 'rules'
 
-const BASE_TABS = [
+const TABS = [
     { value: 'fields', label: 'Fields' },
     { value: 'rules', label: 'Rules' },
 ] as const
-const WEB_FORM_TABS = [
-    ...BASE_TABS,
-    { value: 'publish', label: 'Publish' },
-    { value: 'submissions', label: 'Submissions' },
-] as const
 
-// Only a web form is published; other hosts' forms live inside their package.
-function tabsFor(host: FormHost) {
-    return host.key === WEB_FORM_HOST_KEY ? WEB_FORM_TABS : BASE_TABS
-}
+const toList = () => appHref('settings/forms')
 
 function useFormEditor(row: FormRow, host: FormHost) {
     const editor = useEditorForm(row, host)
     const drag = useEditorCanvasDrag(editor)
     const { user } = useAuth()
-    const orgHref = useOrgHref()
-    const navigateBack = useNavigateBack(() => orgHref('settings/forms'))
+    const navigateBack = useNavigateBack(toList)
     const leave = useLeaveGuard(editor.isDirty)
     // Active tab and whether the preview is open are local UI state.
     const [tab, setTab] = useState<Tab>('fields')
@@ -140,6 +131,22 @@ function EditorErrors({ editor }: { editor: Editor }) {
     )
 }
 
+function BackArrow({ onPress }: { onPress: () => void }) {
+    const fg = useThemeColor('foreground')
+    const size = useCoarsePointer() ? 'min-h-11 min-w-11 items-center justify-center' : ''
+    return (
+        <Pressable
+            onPress={onPress}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            testID="form-back"
+            className={size}
+        >
+            <ArrowLeft size={24} color={fg} />
+        </Pressable>
+    )
+}
+
 interface HeaderProps {
     title: string
     isDirty: boolean
@@ -150,39 +157,40 @@ interface HeaderProps {
 }
 
 function EditorHeader({ title, isDirty, isSaving, onBack, onPreview, onSave }: HeaderProps) {
-    const fg = useThemeColor('foreground')
     return (
         <View className="flex-row items-center gap-3 p-5 pb-2">
-            <Pressable onPress={onBack} accessibilityLabel="Back" testID="form-back">
-                <ArrowLeft size={24} color={fg} />
-            </Pressable>
-            <Text className="text-foreground text-[22px] font-bold flex-1" numberOfLines={1}>
+            <BackArrow onPress={onBack} />
+            <Text
+                accessibilityRole="header"
+                className="text-foreground text-[22px] font-bold flex-1"
+                numberOfLines={1}
+            >
                 {title}
             </Text>
-            <HelpIcon topic="core:forms" />
             <Button variant="outline" size="sm" onPress={onPreview} testID="form-preview">
                 <ButtonText>Preview</ButtonText>
             </Button>
-            <ServerActionButton
+            <ShortcutButton
+                label={isSaving ? 'Saving…' : 'Save'}
+                shortcut={{ keys: '$mod+s', scope: 'compose', allowInInputs: true }}
+                serverAction
                 size="sm"
                 onPress={onSave}
                 isDisabled={!isDirty || isSaving}
                 testID="form-save"
-            >
-                <ButtonText>{isSaving ? 'Saving…' : 'Save'}</ButtonText>
-            </ServerActionButton>
+            />
         </View>
     )
 }
 
-interface TabBodyProps {
+interface FieldsTabProps {
     editor: Editor
     context: EvalContext
     drag: CanvasDrag
     isVisible: boolean
 }
 
-function FieldsTab({ editor, context, drag, isVisible }: TabBodyProps) {
+function FieldsTab({ editor, context, drag, isVisible }: FieldsTabProps) {
     if (!isVisible) return null
     return <Canvas editor={editor} context={context} drag={drag} />
 }
@@ -199,14 +207,10 @@ function SelectedProperties({ editor }: { editor: Editor }) {
 }
 
 function NotFound() {
-    const orgHref = useOrgHref()
-    const navigateBack = useNavigateBack(() => orgHref('settings/forms'))
-    const fg = useThemeColor('foreground')
+    const navigateBack = useNavigateBack(toList)
     return (
-        <View className="flex-1 bg-background p-5 gap-3" testID="form-not-found">
-            <Pressable onPress={navigateBack} accessibilityLabel="Back" testID="form-back">
-                <ArrowLeft size={24} color={fg} />
-            </Pressable>
+        <View className="flex-1 bg-background p-5 gap-3 items-start" testID="form-not-found">
+            <BackArrow onPress={navigateBack} />
             <Text className="text-muted-foreground">
                 This form does not exist or its package is not installed.
             </Text>
@@ -226,75 +230,70 @@ export function FormEditor({ formId }: { formId: string }) {
 function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {
     const s = useFormEditor(row, host)
     const { editor, drag } = s
-    const isPanelOpen = s.tab === 'fields' && editor.selectedKey !== null
+    // The buttons of the header and of the canvas take their shortcuts from this scope
+    const scopeOwner = useShortcutScope('compose')
     return (
-        <View className="flex-1 bg-background" testID="form-editor">
-            <EditorHeader
-                title={row.name}
-                isDirty={editor.isDirty}
-                isSaving={editor.isSaving}
-                onBack={s.back}
-                onPreview={s.openPreview}
-                onSave={s.save}
-            />
-            <View className="px-5">
-                <SetupTabs
-                    tabs={tabsFor(host)}
-                    value={s.tab}
-                    onChange={s.setTab}
-                    testID="form-tab"
+        <ScopeProvider owner={scopeOwner}>
+            <View className="flex-1 bg-background" testID="form-editor">
+                <EditorHeader
+                    title={row.name}
+                    isDirty={editor.isDirty}
+                    isSaving={editor.isSaving}
+                    onBack={s.back}
+                    onPreview={s.openPreview}
+                    onSave={s.save}
                 />
-                <ChangedElsewhere isVisible={editor.isChangedElsewhere} onReload={editor.reload} />
-                <EditorErrors editor={editor} />
-                <Notice text={editor.notice} onDismiss={editor.dismissNotice} />
+                <View className="px-5">
+                    <SetupTabs tabs={TABS} value={s.tab} onChange={s.setTab} testID="form-tab" />
+                    <ChangedElsewhere
+                        isVisible={editor.isChangedElsewhere}
+                        onReload={editor.reload}
+                    />
+                    <EditorErrors editor={editor} />
+                    <Notice text={editor.notice} onDismiss={editor.dismissNotice} />
+                </View>
+                <View className="flex-1 flex-row px-5">
+                    <ScrollView
+                        className="flex-1"
+                        contentContainerClassName="pr-5"
+                        onScroll={drag.onScroll}
+                        scrollEventThrottle={16}
+                        scrollEnabled={!drag.draggingKey}
+                    >
+                        <FieldsTab
+                            editor={editor}
+                            context={s.context}
+                            drag={drag}
+                            isVisible={s.tab === 'fields'}
+                        />
+                        <RulesTab editor={editor} isVisible={s.tab === 'rules'} />
+                    </ScrollView>
+                    <EditorPanel
+                        isOpen={s.tab === 'fields' && editor.selectedKey !== null}
+                        onClose={() => editor.select(null)}
+                        title="Field"
+                    >
+                        <SelectedProperties editor={editor} />
+                    </EditorPanel>
+                </View>
+                <PreviewDialog
+                    editor={editor}
+                    context={s.context}
+                    isOpen={s.isPreviewing}
+                    onClose={s.closePreview}
+                />
+                <ConfirmDialog
+                    isOpen={s.isConfirmingLeave}
+                    onClose={s.cancelLeave}
+                    onConfirm={s.discard}
+                    title="Discard changes?"
+                    message="This form has changes that are not saved."
+                    confirmLabel="Discard"
+                    isDestructive
+                    requiresServer={false}
+                />
+                <DragGhost drag={drag} label={draggedLabel(editor, drag.draggingKey)} />
             </View>
-            <View className="flex-1 flex-row px-5">
-                <ScrollView
-                    className="flex-1"
-                    contentContainerClassName="pr-5"
-                    onScroll={drag.onScroll}
-                    scrollEventThrottle={16}
-                    scrollEnabled={!drag.draggingKey}
-                >
-                    <FieldsTab
-                        editor={editor}
-                        context={s.context}
-                        drag={drag}
-                        isVisible={s.tab === 'fields'}
-                    />
-                    <RulesTab editor={editor} isVisible={s.tab === 'rules'} />
-                    <PublishTab
-                        formId={row.id}
-                        formName={row.name}
-                        isVisible={s.tab === 'publish'}
-                    />
-                    <SubmissionsTab
-                        formId={row.id}
-                        definition={row.definition}
-                        isVisible={s.tab === 'submissions'}
-                    />
-                </ScrollView>
-                <EditorPanel isOpen={isPanelOpen} onClose={() => editor.select(null)} title="Field">
-                    <SelectedProperties editor={editor} />
-                </EditorPanel>
-            </View>
-            <PreviewDialog
-                editor={editor}
-                context={s.context}
-                isOpen={s.isPreviewing}
-                onClose={s.closePreview}
-            />
-            <ConfirmDialog
-                isOpen={s.isConfirmingLeave}
-                onClose={s.cancelLeave}
-                onConfirm={s.discard}
-                title="Discard changes?"
-                message="This form has changes that are not saved."
-                confirmLabel="Discard"
-                isDestructive
-                requiresServer={false}
-            />
-            <DragGhost drag={drag} label={draggedLabel(editor, drag.draggingKey)} />
-        </View>
+        </ScopeProvider>
     )
 }

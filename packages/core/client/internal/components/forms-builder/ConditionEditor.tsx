@@ -1,5 +1,5 @@
-import { ValueInput } from '@tinycld/core/components/rules/ValueInput'
-import type { CatalogField } from '@tinycld/core/lib/automation/api'
+import { ValueInput } from '@tinycld/core/client/internal/components/rules/ValueInput'
+import type { CatalogField } from '@tinycld/core/shared/internal/lib/automation/api'
 import {
     catalogFieldFor,
     type DraftDefinition,
@@ -8,8 +8,8 @@ import {
     NO_VALUE_OPS,
     OPERATOR_LABELS,
     operatorsFor,
-} from '@tinycld/core/lib/forms/builder'
-import type { FormHostDef } from '@tinycld/core/lib/forms/host'
+} from '@tinycld/core/shared/internal/lib/forms/builder'
+import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
 import { useWatch } from 'react-hook-form'
 import { View } from 'react-native'
 import {

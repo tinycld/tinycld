@@ -1,3 +1,7 @@
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { type DesignOptions, FormRenderer, useHostUi } from '@tinycld/core/client/ui/forms'
+import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
 import {
     addField,
     addPage,
@@ -7,13 +11,13 @@ import {
     normalizeDraft,
     removePage,
     renamePage,
-} from '@tinycld/core/lib/forms/builder'
-import type { CustomKind, FormDefinition, FormPage } from '@tinycld/core/lib/forms/definition'
-import type { EvalContext, FormValues } from '@tinycld/core/lib/forms/logic'
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { Button, ButtonText } from '@tinycld/core/ui/button'
-import { type DesignOptions, FormRenderer, useHostUi } from '@tinycld/core/ui/forms'
-import { PromptDialog } from '@tinycld/core/ui/PromptDialog'
+} from '@tinycld/core/shared/internal/lib/forms/builder'
+import type {
+    CustomKind,
+    FormDefinition,
+    FormPage,
+} from '@tinycld/core/shared/lib/forms/definition'
+import type { EvalContext, FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import { GripVertical } from 'lucide-react-native'
 import { useMemo, useRef, useState } from 'react'
 import { type Control, type FieldErrors, useForm, useWatch } from 'react-hook-form'
@@ -150,6 +154,7 @@ function designOptionsFor(inputs: DesignInputs): DesignOptions {
             <KindPicker
                 onPick={kind => onPickKind({ page: page.key, kind })}
                 kinds={editor.host.kinds}
+                hasShortcut={page.key === definition.pages.at(-1)?.key}
                 testID={`form-add-field-${page.key}`}
             />
         ),

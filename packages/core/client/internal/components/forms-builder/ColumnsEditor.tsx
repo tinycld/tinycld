@@ -1,11 +1,14 @@
-import { newTableColumn, type TableColumnKind } from '@tinycld/core/lib/forms/builder'
-import { TABLE_COLUMN_KINDS } from '@tinycld/core/lib/forms/definition'
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { Button, ButtonText } from '@tinycld/core/ui/button'
-import { ConfirmDialog } from '@tinycld/core/ui/ConfirmDialog'
-import { useFieldArray, useWatch } from '@tinycld/core/ui/form'
-import { Menu } from '@tinycld/core/ui/menu'
-import { PromptDialog } from '@tinycld/core/ui/PromptDialog'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
+import { useFieldArray, useWatch } from '@tinycld/core/client/ui/form'
+import { Menu } from '@tinycld/core/client/ui/menu'
+import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
+import {
+    newTableColumn,
+    type TableColumnKind,
+} from '@tinycld/core/shared/internal/lib/forms/builder'
+import { TABLE_COLUMN_KINDS } from '@tinycld/core/shared/lib/forms/definition'
 import { ChevronDown, ChevronRight, ChevronUp, X } from 'lucide-react-native'
 import type { ReactNode } from 'react'
 import { useState } from 'react'

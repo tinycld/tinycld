@@ -1,3 +1,7 @@
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { type Control, TextInput } from '@tinycld/core/client/ui/form'
+import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import {
     ACTION_LABELS,
     type ActionKind,
@@ -6,12 +10,8 @@ import {
     type DraftDefinition,
     expressionToPick,
     kindOf,
-} from '@tinycld/core/lib/forms/builder'
-import type { FormHostDef } from '@tinycld/core/lib/forms/host'
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { Button, ButtonText } from '@tinycld/core/ui/button'
-import { type Control, TextInput } from '@tinycld/core/ui/form'
-import { PlainInput } from '@tinycld/core/ui/PlainInput'
+} from '@tinycld/core/shared/internal/lib/forms/builder'
+import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
 import { useFieldArray, useWatch } from 'react-hook-form'
 import { View } from 'react-native'
 import { firstFreeNumber } from './OptionsEditor'

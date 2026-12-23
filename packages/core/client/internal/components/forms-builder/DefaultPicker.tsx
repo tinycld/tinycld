@@ -1,3 +1,7 @@
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { useWatch } from '@tinycld/core/client/ui/form'
+import { Menu } from '@tinycld/core/client/ui/menu'
+import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import {
     coerceLiteral,
     type DefaultPick,
@@ -5,11 +9,7 @@ import {
     type PickMode,
     picksFor,
     pickToExpression,
-} from '@tinycld/core/lib/forms/builder'
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { useWatch } from '@tinycld/core/ui/form'
-import { Menu } from '@tinycld/core/ui/menu'
-import { PlainInput } from '@tinycld/core/ui/PlainInput'
+} from '@tinycld/core/shared/internal/lib/forms/builder'
 import { useState } from 'react'
 import { useFormState } from 'react-hook-form'
 import { Pressable, Text, View } from 'react-native'
