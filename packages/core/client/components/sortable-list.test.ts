@@ -11,15 +11,23 @@ interface DragEnd {
     fromItem: string
 }
 
-/** Ends a drag of the list, as the library does. */
-const library = vi.hoisted(() => ({ endDrag: (_event: DragEnd): void => {} }))
+interface DragEvents {
+    onDragStart: () => void
+    onSnapEnd: () => void
+}
+
+/** The events of a drag. The library calls `onSnapEnd` of the row at each end, and `endDrag` one frame after a drop. */
+const library = vi.hoisted(() => ({
+    endDrag: (_event: DragEnd): void => {},
+    rows: [] as DragEvents[],
+}))
 
 // Vitest cannot load the library: it has `require` in its ES modules. As there, a prop of the caller goes over the
 // default, and new rows show one render after the list gets them.
 vi.mock('react-native-drax', async () => {
     const { View } = await import('react-native')
     const { useLayoutEffect, useState } = await import('react')
-    interface ItemProps {
+    interface ItemProps extends DragEvents {
         sortable: unknown
         index: number
         dragHandle: boolean
@@ -30,12 +38,17 @@ vi.mock('react-native-drax', async () => {
         data: string[]
         onReorder: (event: DragEnd) => void
     }
-    const SortableItem = ({ sortable, index, dragHandle, fixed, ...props }: ItemProps) =>
-        createElement(View, {
+    const SortableItem = (item: ItemProps) => {
+        const { sortable, index, dragHandle, fixed, onDragStart, onSnapEnd, ...props } = item
+        useLayoutEffect(() => {
+            library.rows[index] = { onDragStart, onSnapEnd }
+        })
+        return createElement(View, {
             accessibilityRole: 'adjustable',
             accessibilityLabel: `Item ${index + 1} of 2`,
             ...props,
         })
+    }
     const Children = ({ children }: { children: ReactNode }) => children
     return {
         DraxHandle: Children,
@@ -60,7 +73,7 @@ const nameOf = (name: string) => name
 interface ListOptions {
     apps?: string[]
     isDisabled?: boolean
-    onReorder?: (order: string[]) => void
+    onReorder?: (order: string[]) => unknown
     isDraggable?: (name: string) => boolean
 }
 
@@ -173,6 +186,92 @@ describe('a move with a control', () => {
         expect(rows()).toEqual(['Stock', 'Shop'])
         expect(document.activeElement).toBe(elsewhere)
         elsewhere.remove()
+    })
+
+    describe('that a refusal takes back', () => {
+        /** Two rows: Shop goes down, and its button "up" has the focus. The result takes the move back. */
+        function moveToEnd() {
+            const { rerender } = render(list())
+            press('Move Shop down')
+            rerender(list({ apps: ['Stock', 'Shop'] }))
+            expect(focused()).toBe('Move Shop up')
+            return () => rerender(list({ apps: ['Shop', 'Stock'] }))
+        }
+
+        it('keeps the focus on the item, each time', () => {
+            const refuse = moveToEnd()
+            refuse()
+            expect(rows()).toEqual(['Shop', 'Stock'])
+            expect(focused()).toBe('Move Shop down')
+            press('Move Shop down')
+            refuse()
+            expect(focused()).toBe('Move Shop down')
+        })
+
+        it('takes no focus from another control', () => {
+            const refuse = moveToEnd()
+            act(() => control('Move Stock down').focus())
+            refuse()
+            // This one is at the end now: its own row keeps the focus
+            expect(focused()).toBe('Move Stock up')
+        })
+
+        it('takes no focus after the user left the controls', () => {
+            const refuse = moveToEnd()
+            act(() => control('Move Shop up').blur())
+            refuse()
+            expect(document.activeElement).toBe(document.body)
+        })
+    })
+
+    it('is a new text for a screen reader, also when the text is the same', () => {
+        const { rerender } = render(list())
+        const region = document.querySelector('[aria-live]')
+        press('Move Shop down')
+        const first = region?.firstChild
+        expect(region?.textContent).toBe('Shop, position 2 of 2')
+        rerender(list({ apps: ['Stock', 'Shop'] }))
+        rerender(list({ apps: ['Shop', 'Stock'] }))
+        expect(region?.firstChild).toBe(first)
+        press('Move Shop down')
+        expect(region?.textContent).toBe('Shop, position 2 of 2')
+        expect(region?.firstChild).not.toBe(first)
+        expect(document.querySelector('[aria-live]')).toBe(region)
+    })
+
+    it('starts from the rows of the caller after a save failed that changed nothing', async () => {
+        const apps = ['Shop', 'Stock', 'Notes']
+        const onReorder = vi.fn(() => Promise.reject(new Error('refused')))
+        render(list({ apps, onReorder }))
+        press('Move Shop down')
+        await act(async () => {})
+        press('Move Shop down')
+        expect(onReorder).toHaveBeenCalledTimes(2)
+        expect(onReorder).toHaveBeenLastCalledWith(['Stock', 'Shop', 'Notes'])
+        await act(async () => {})
+    })
+
+    it('does nothing from the start of a drag until the list has its result', async () => {
+        const onReorder = vi.fn()
+        const nextFrame = () => act(() => new Promise(requestAnimationFrame))
+        render(list({ apps: ['Shop', 'Stock', 'Notes'], onReorder }))
+        act(() => library.rows[2]?.onDragStart())
+        press('Move Shop down')
+        act(() => library.rows[2]?.onSnapEnd())
+        press('Move Shop down')
+        expect(onReorder).not.toHaveBeenCalled()
+        await nextFrame()
+        press('Move Shop down')
+        expect(onReorder).toHaveBeenCalledTimes(1)
+    })
+
+    it('goes on after the row of a drag went away', () => {
+        const onReorder = vi.fn()
+        const { rerender } = render(list({ apps: ['Shop', 'Stock', 'Notes'], onReorder }))
+        act(() => library.rows[2]?.onDragStart())
+        rerender(list({ onReorder }))
+        press('Move Shop down')
+        expect(onReorder).toHaveBeenCalledTimes(1)
     })
 
     it('tells the new position in one live region', () => {

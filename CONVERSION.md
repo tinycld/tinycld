@@ -1860,8 +1860,9 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 - **A row of `SortableList` moves with a drag, a keyboard and a screen reader.** Give `labelOf`, the name of a row, and put `<SortableDragHandle/>` in `renderItem`. The handle takes the name from the list, so it has no `label`. It brings two buttons, "Move Shop up" and "Move Shop down", and on native the same two actions for a screen reader. After a step the focus stays on the item, and a screen reader says "Shop, position 2 of 5".
     - Put the handle at the start of the row. Drax measures the grab from the handle and not from the row, so with a handle at the end the dragged copy is beside the list, and the drop changes nothing.
     - The buttons use 88 px of a phone. Do not hide the handle to get the place back: the row then has no way to move.
-    - `disabled` of the handle also disables the buttons and the actions. Use it while the order loads. A row for which `isDraggable` is false has no buttons. Another row can go across it, by a drag and by a step.
-    - `onReorder` gets the full new array for each step. A step starts from the last array that the list gave, also before you give it back, so save each one.
+    - `disabled` of the handle also disables the buttons and the actions. Use it while the order loads. Do not use it during a save: the button with the focus becomes disabled, and the focus is lost. A row for which `isDraggable` is false has no buttons. Another row can go across it, by a drag and by a step.
+    - `onReorder` gets the full new array for each step, and the next step starts from that array. Save each one, and do one of these. Change `data` at once, and change it back when the save fails: an optimistic write does this. Or return the promise of the save: when it rejects, the list drops the order. Show the error yourself.
+    - If you can, change `data` at once. A drag starts from `data`, so an order that still waits for its save is lost when the user drags a row.
 - A callback of a gesture runs on the UI thread. Do not write `runOnJS(true)`. Call JS with `runOnJS(fn)()`.
 - `useSwipeToDismiss` gives an empty style while it is disabled. Do not read a value from it.
 

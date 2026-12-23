@@ -1,10 +1,15 @@
-import { RowAction } from '@tinycld/core/client/internal/components/settings/list-parts'
+import { RowAction, type RowActionProps } from '@tinycld/core/client/internal/components/RowAction'
 import type { Direction } from '@tinycld/core/client/internal/lib/row-order'
-import { type RowControls, useRowMoves } from '@tinycld/core/client/internal/lib/use-row-moves'
+import {
+    type RowControl,
+    type RowControls,
+    useRowFocus,
+} from '@tinycld/core/client/internal/lib/use-row-focus'
+import { useRowMoves } from '@tinycld/core/client/internal/lib/use-row-moves'
 import { hapticImpactLight } from '@tinycld/core/client/lib/haptics'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react-native'
-import { createContext, type ReactNode, use, useLayoutEffect, useRef } from 'react'
+import { createContext, type ReactNode, use, useRef } from 'react'
 import {
     type AccessibilityActionEvent,
     Platform,
@@ -21,8 +26,14 @@ interface SortableListProps<T> {
     keyExtractor: (item: T, index: number) => string
     /** The name of a row, for a screen reader: of the row, of its handle and buttons, and after a move. */
     labelOf: (item: T) => string
-    /** Committed with the reordered array, on drop and after each step with a button. */
-    onReorder: (data: T[]) => void
+    /**
+     * Committed with the reordered array, on drop and after each step with a
+     * button. The next step starts from this array, so the list must learn what
+     * became of it. Do one of these: change `data` at once, and change it back
+     * when the save fails; or return the promise of the save, and the list
+     * drops the order when it rejects. The list shows no error.
+     */
+    onReorder: (data: T[]) => unknown
     /**
      * Renders a row. Place a <SortableDragHandle/> at the start of the row to
      * start a drag — activation is handle-only, so interactive controls
@@ -45,8 +56,10 @@ interface SortableListProps<T> {
 interface SortableRow {
     label: string
     isFixed: boolean
+    place: number
     canMove: Record<Direction, boolean>
-    move: (direction: Direction, used: keyof RowControls, controls: RowControls) => void
+    /** False when the row did not move. */
+    step: (direction: Direction) => boolean
 }
 
 const SortableRowContext = createContext<SortableRow | null>(null)
@@ -75,15 +88,15 @@ export function SortableList<T>({
         longPressDelay: 1,
         onDragStart: () => hapticImpactLight(),
     })
-    useLayoutEffect(() => moves.restoreFocus(sortable.data))
 
     const rowOf = (item: T, index: number): SortableRow => {
         const key = keyExtractor(item, index)
         return {
             label: labelOf(item),
             isFixed: moves.isFixed(item, index),
+            place: moves.placeOf(key),
             canMove: { up: moves.canStep(key, 'up'), down: moves.canStep(key, 'down') },
-            move: (direction, used, controls) => moves.step({ key, direction, used, controls }),
+            step: direction => moves.step(key, direction),
         }
     }
 
@@ -105,6 +118,10 @@ export function SortableList<T>({
                         accessibilityHint={undefined}
                         role="group"
                         accessibilityLabel={labelOf(item)}
+                        // The events of the row: `onDragEnd` of the list does not come after a
+                        // release outside the list
+                        onDragStart={() => moves.startDrag(keyExtractor(item, index))}
+                        onSnapEnd={moves.endDrag}
                     >
                         {/* Inside the item: the hover copy has only the children of the item */}
                         <SortableRowContext value={rowOf(item, index)}>
@@ -113,18 +130,19 @@ export function SortableList<T>({
                     </SortableItem>
                 ))}
             </ScrollView>
-            <Announcement text={moves.announcement} />
+            <Announcement {...moves.announcement} />
         </SortableContainer>
     )
 }
 
 /** Also with no text: a screen reader can miss a live region that comes with its text in it. */
-function Announcement({ text }: { text: string }) {
+function Announcement({ count, text }: { count: number; text: string }) {
     // On native, `useRowMoves` gives the text to the screen reader itself
     if (Platform.OS !== 'web') return null
     return (
         <Text accessibilityLiveRegion="polite" className="sr-only">
-            {text}
+            {/* A new element for each move: the same text again is no change, and a screen reader is silent */}
+            <Text key={count}>{text}</Text>
         </Text>
     )
 }
@@ -163,11 +181,27 @@ export function SortableDragHandle({
         down: useRef<ViewInstance>(null),
     }
     const isDisabled = disabled || row.isFixed
-    const actions = isDisabled ? [] : ACTIONS.filter(({ name }) => row.canMove[name])
+    const canMove = {
+        up: !isDisabled && row.canMove.up,
+        down: !isDisabled && row.canMove.down,
+    }
+    const focus = useRowFocus({ place: row.place, canMove, controls })
+    const move = (direction: Direction, used: RowControl) => {
+        if (row.step(direction)) focus.noteStep(used)
+    }
+    const actions = ACTIONS.filter(({ name }) => canMove[name])
     const runAction = ({ nativeEvent }: AccessibilityActionEvent) => {
         const action = actions.find(({ name }) => name === nativeEvent.actionName)
-        if (action) row.move(action.name, 'handle', controls)
+        if (action) move(action.name, 'handle')
     }
+    const buttonProps = (direction: Direction) => ({
+        ref: controls[direction],
+        label: `Move ${row.label} ${direction}`,
+        isDisabled: !canMove[direction],
+        onPress: () => move(direction, direction),
+        onFocus: () => focus.noteFocus(direction),
+        onBlur: () => focus.noteBlur(direction),
+    })
     return (
         <View className="flex-row items-center">
             <View
@@ -186,9 +220,8 @@ export function SortableDragHandle({
             </View>
             <MoveButtons
                 isVisible={!row.isFixed}
-                isDisabled={isDisabled}
-                row={row}
-                controls={controls}
+                up={buttonProps('up')}
+                down={buttonProps('down')}
             />
         </View>
     )
@@ -215,31 +248,20 @@ function Grip({ isDisabled, color, size }: GripProps) {
     )
 }
 
+type ButtonProps = Omit<RowActionProps, 'icon'>
+
 interface MoveButtonsProps {
     isVisible: boolean
-    isDisabled: boolean
-    row: SortableRow
-    controls: RowControls
+    up: ButtonProps
+    down: ButtonProps
 }
 
-function MoveButtons({ isVisible, isDisabled, row, controls }: MoveButtonsProps) {
+function MoveButtons({ isVisible, up, down }: MoveButtonsProps) {
     if (!isVisible) return null
     return (
         <>
-            <RowAction
-                ref={controls.up}
-                label={`Move ${row.label} up`}
-                icon={ArrowUp}
-                isDisabled={isDisabled || !row.canMove.up}
-                onPress={() => row.move('up', 'up', controls)}
-            />
-            <RowAction
-                ref={controls.down}
-                label={`Move ${row.label} down`}
-                icon={ArrowDown}
-                isDisabled={isDisabled || !row.canMove.down}
-                onPress={() => row.move('down', 'down', controls)}
-            />
+            <RowAction icon={ArrowUp} {...up} />
+            <RowAction icon={ArrowDown} {...down} />
         </>
     )
 }

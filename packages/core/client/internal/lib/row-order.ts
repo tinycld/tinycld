@@ -35,7 +35,7 @@ export function nextPlace<T>(
     return places[direction === 'up' ? own - 1 : own + 1] ?? null
 }
 
-export const isSameOrder = (a: readonly string[], b: readonly string[]): boolean =>
+const isSameOrder = (a: readonly string[], b: readonly string[]): boolean =>
     a.length === b.length && a.every((key, index) => key === b[index])
 
 /**
