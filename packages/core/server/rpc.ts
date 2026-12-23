@@ -3,3 +3,4 @@
 export { automationCatalog } from './internal/automation'
 export { ensureDefaultFormCall } from './internal/forms/default-form-rpc'
 export { persons } from './internal/org/persons'
+export { seatLimit, storageHeadroom } from './internal/quota/functions'

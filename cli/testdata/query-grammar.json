@@ -1,5 +1,5 @@
 {
-    "comment": "Golden cases for the palette query grammar, shared by the TypeScript parser (core/lib/search/parse-query.ts) and the Go port (cli/parse_query.go). Both read THIS file, so a change to the grammar that lands in only one of them fails the other's test. The web parser also returns a `remainder` used to render the chip input box; that field is web-only and asserted in the TS suite alone.",
+    "comment": "Golden cases for the palette query grammar, for the Go port (cli/parse_query.go). The test of the TypeScript parser (packages/core/shared/internal/lib/search/parse-query.test.ts) has the same cases with other package names and does not read this file, so a change to the grammar goes in both by hand. The web parser also returns a `remainder` used to render the chip input box; that field is web-only and asserted in the TS suite alone.",
     "slugs": ["mail", "drive", "boards", "contacts"],
     "cases": [
         {
