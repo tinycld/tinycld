@@ -10,7 +10,7 @@ declare global {
     }
 }
 
-const SOURCE = 'packages/core/lib/server-handoff.ts'
+const SOURCE = 'packages/core/client/internal/lib/server-handoff.ts'
 const CALL = 'history.replaceState('
 
 // A web report has the names of the build, and the error-report service needs the maps to show our files. The maps are

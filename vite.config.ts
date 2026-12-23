@@ -53,7 +53,7 @@ export default {
                         applicationId: 'org.tinycld.app',
                         appLinks: [
                             { host: 'demo.tinycld.org', pathPrefix: '/demo' },
-                            // The links of a mail, which `packages/core/lib/link-token.ts` opens
+                            // The links of a mail, which `packages/core/client/internal/lib/link-token.ts` opens
                             { host: 'demo.tinycld.org', pathPrefix: '/a/accept-invite' },
                             { host: 'demo.tinycld.org', pathPrefix: '/a/reset-password' },
                             { host: 'demo.tinycld.org', pathPrefix: '/a/setup' },

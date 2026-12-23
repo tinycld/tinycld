@@ -152,8 +152,8 @@ const { data, isLoadingError, isCrashed } = useLiveQuery(q =>
 |---|---|
 | `useStore('orders')` | `usePackage('widgets').collection(schema.orders)` |
 | `useStore('users')` | `useFerrobaseCollection({ collection: ferrobaseSchema.users })`, with no package |
-| `useMyLiveQuery((q, { userId }) => …)` | The same, from `@tinycld/core/lib/use-my-live-query` |
-| `useRecord(collection, id)` | The same, from `@tinycld/core/lib/use-record` |
+| `useMyLiveQuery((q, { userId }) => …)` | The same, from `@tinycld/core/client/lib/use-my-live-query` |
+| `useRecord(collection, id)` | The same, from `@tinycld/core/client/lib/use-record` |
 | `materialize()` | The same |
 | `.innerJoin()` | `materialize()` in the `select`. Use a `left` join only to filter or sort by the related row |
 | `relations`, `alwaysFetchRelations` | `orders.fetchRelations('author')` in `q.from(...)` |
@@ -192,9 +192,9 @@ The root layout of the app gives each page the sign-in gate, the data provider a
 import { usePackage } from '@ferrobase/client/react'
 import { eq } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
-import { EmptyState } from '@tinycld/core/components/EmptyState'
-import { useMutation } from '@tinycld/core/lib/mutations'
-import { ButtonText, ServerActionButton } from '@tinycld/core/ui/button'
+import { EmptyState } from '@tinycld/core/client/components/EmptyState'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { ScrollView, Text, View } from 'react-native'
 import schema from '../schema'
 
@@ -258,7 +258,7 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 | Old | New |
 |---|---|
 | `useRouter()`, `router` of `expo-router` | `router` of `one`: `push`, `replace`, `navigate`, `back` |
-| `usePathname`, `useSegments`, `useGlobalSearchParams` | `useUrl()` of `@tinycld/core/lib/use-url`. Lint refuses the hooks of `one` |
+| `usePathname`, `useSegments`, `useGlobalSearchParams` | `useUrl()` of `@tinycld/core/client/lib/use-url`. Lint refuses the hooks of `one` |
 | `useLocalSearchParams` for the parameters of its own route | `useParams` of `one` |
 | `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `lib/landing-redirect`. It has no `isCancelled`: give null until the target is known |
 | `<Link asChild>` around a `Pressable` | `PressableLink` of `components/PressableLink`. With `<Link asChild>`, the browser loads the whole app again |
@@ -272,15 +272,15 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 | A back control | `useNavigateBack(() => packageHref('<name>'))`. It also works when a link opened the page |
 
 ```tsx
-import { PageStack } from '@tinycld/core/components/PageStack'
-import { SidebarItem, SidebarNav } from '@tinycld/core/components/sidebar-primitives'
-import { PackageSidebar } from '@tinycld/core/components/workspace/PackageSidebar'
-import { packageHref } from '@tinycld/core/lib/org-routes'
-import { useUrl } from '@tinycld/core/lib/use-url'
+import { PageStack } from '@tinycld/core/client/components/PageStack'
+import { SidebarItem, SidebarNav } from '@tinycld/core/client/components/sidebar-primitives'
+import { PackageSidebar } from '@tinycld/core/client/components/workspace/PackageSidebar'
+import { packageHref } from '@tinycld/core/client/lib/org-routes'
+import { useUrl } from '@tinycld/core/client/lib/use-url'
 import { Archive, Inbox } from 'lucide-react-native'
 import { type Href, router } from 'one'
 
-export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
 
 function WidgetsSidebar() {
     const { pathname } = useUrl()
@@ -321,7 +321,7 @@ export default function WidgetsLayout() {
 - A package with a `nav` entry must have `routes/index.tsx`.
 - The frame remembers the last page of each package, and the rail goes back to it. When a record is gone, call `clearLastPackageHref('<name>')` of `useWorkspaceStore`.
 - A page has a safe area only at the edges that the frame touches. Do not add the inset of the status bar again.
-- The names of icons in `nav` are in `packages/core/components/workspace/package-icon-map.ts`. For a name that is not there, the rail shows a question mark: add the icon to the map.
+- The names of icons in `nav` are in `packages/core/client/internal/components/workspace/package-icon-map.ts`. For a name that is not there, the rail shows a question mark: add the icon to the map.
 - This example compiles. It did not run in a feature, because of G25. The same parts ran in a temporary page of the app, on web, iOS and Android.
 
 ## Mutation
@@ -331,10 +331,10 @@ export default function WidgetsLayout() {
 ```ts
 import { newId } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
-import { useAuth } from '@tinycld/core/lib/auth'
-import { handleMutationErrorsWithForm } from '@tinycld/core/lib/errors'
-import { useMutation } from '@tinycld/core/lib/mutations'
-import { useForm, z, zodResolver } from '@tinycld/core/ui/form'
+import { useAuth } from '@tinycld/core/client/lib/auth'
+import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { useForm, z, zodResolver } from '@tinycld/core/client/ui/form'
 import schema from '../schema'
 
 const orderSchema = z.object({
@@ -377,26 +377,26 @@ export function useCreateOrder(close: () => void) {
 | `yield <Promise>` in a generator | Not possible. A generator yields a transaction or an array of them. For other work, use an `async` `mutationFn` |
 | `await atomic(fn)` | `await atomic(fn).when('settled')`, or give `atomic(fn)` back from `mutationFn`. A plain `await` does not wait |
 | `collection: 'orders'` in `handleMutationErrorsWithForm` | `collection: 'widgets/orders'` |
-| `pb.send(...)`, `fetch(...)` to our server | `const serverFetch = useServerFetch()` from `@tinycld/core/lib/data-context`, then `serverFetch('/api/widgets/…')` |
-| The same, outside a component | `currentDb()?.fetch('/api/widgets/…')`, with `currentDb` from `@tinycld/core/lib/data` |
+| `pb.send(...)`, `fetch(...)` to our server | `const serverFetch = useServerFetch()` from `@tinycld/core/client/lib/data-context`, then `serverFetch('/api/widgets/…')` |
+| The same, outside a component | `currentDb()?.fetch('/api/widgets/…')`, with `currentDb` from `@tinycld/core/client/lib/data` |
 
-- `useMutation`, `useStagedMutation`, `performMutations` and `atomic` are in `@tinycld/core/lib/mutations`.
+- `useMutation`, `useStagedMutation`, `performMutations` and `atomic` are in `@tinycld/core/client/lib/mutations`.
 - Several writes in an async function: `await performMutations(function* () { … })`.
 - **An error status does not reject `serverFetch`.** Read `response.ok`.
 - A `POST` goes out again after a `read_only` answer only with `repeatable: true`. Give that only when the route can run two times with the same result.
 - With no `onError`, a failure shows a message and goes to the log. Remove your own toast for the same failure.
 - Only `onError` in the options of `useMutation` replaces the message. With `mutate(values, { onError })`, or a `catch` of `mutateAsync`, the user sees two messages.
-- Throw a `UserError` (`@tinycld/core/lib/user-error`) when your own code has a text for the user. The text of a plain `Error` goes only to the log.
-- After a change of the user, `onSuccess` does not run. Your own `onError` and `onSettled` still run, with the code `other_user`. When they do more than `handleMutationErrorsWithForm`, return first when `isSessionEnd(error)` is true (`@tinycld/core/lib/errors`).
-- An `AbortError` counts as a cancel and shows nothing. A direct call of `auth.*` of Ferrobase also ends with an `AbortError` at its limit of 30 s, so the user sees nothing. Call it through `signInStep` of `@tinycld/core/lib/auth`, which gives that error a text.
+- Throw a `UserError` (`@tinycld/core/client/lib/user-error`) when your own code has a text for the user. The text of a plain `Error` goes only to the log.
+- After a change of the user, `onSuccess` does not run. Your own `onError` and `onSettled` still run, with the code `other_user`. When they do more than `handleMutationErrorsWithForm`, return first when `isSessionEnd(error)` is true (`@tinycld/core/client/lib/errors`).
+- An `AbortError` counts as a cancel and shows nothing. A direct call of `auth.*` of Ferrobase also ends with an `AbortError` at its limit of 30 s, so the user sees nothing. Call it through `signInStep` of `@tinycld/core/client/lib/auth`, which gives that error a text.
 
 ## Zustand store
 
 A store lives as long as the app, not as long as its user. A store that holds the content of a record (a draft, the target of a dialog, a search text) must go back to its first state at a change of the user:
 
 ```ts
-import { create } from '@tinycld/core/lib/store'
-import { resetOnUserChange } from '@tinycld/core/lib/store-reset'
+import { create } from '@tinycld/core/client/lib/store'
+import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
 
 export const useDraftStore = create<DraftState>()(set => ({
     text: '',
@@ -406,7 +406,7 @@ resetOnUserChange(useDraftStore)
 ```
 
 - The saved fields of a `persist` store go back too. Put a panel width or another setting of the device in a store of its own, with no reset.
-- A `persist` store with the reset must use `asyncStorage` of `@tinycld/core/lib/store`.
+- A `persist` store with the reset must use `asyncStorage` of `@tinycld/core/client/lib/store`.
 
 ## The user and the server
 
@@ -414,10 +414,10 @@ resetOnUserChange(useDraftStore)
 |---|---|
 | `useAuthStore(s => s.user)` in a component | `useAuth().user`. It throws when nobody is signed in |
 | The same, on a page that also works with no user | `useAuth({ throwIfAnon: false }).user`, which can be null |
-| `useAuthStore.getState()` outside a component | `currentSession()?.auth` from `@tinycld/core/lib/session` |
+| `useAuthStore.getState()` outside a component | `currentSession()?.auth` from `@tinycld/core/client/lib/session` |
 | `user.isDemo` | Gone |
 | `await getResolvedAddress()` | `getResolvedAddress()`: it is synchronous |
-| `setResolvedAddress(x)` | `setActiveServer(x)` of `@tinycld/core/lib/servers` |
+| `setResolvedAddress(x)` | `setActiveServer(x)` of `@tinycld/core/client/lib/servers` |
 
 - `user` has `id`, `name`, `email` and `role`. `email` can be null.
 - With `throwIfAnon: false`, `isInitializing` is true while the app does not know yet if a user is signed in. Do not redirect then. `problem` tells why: `unreachable` or `storage`.
@@ -509,7 +509,7 @@ export const closeOrder = rpc.define('widgets.closeOrder', async (args: { id: st
 
 ```ts
 import { useFerrobase } from '@ferrobase/client/react'
-import { useMutation } from '@tinycld/core/lib/mutations'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
 
 export function useCloseOrder() {
     const { connection } = useFerrobase()
@@ -888,7 +888,7 @@ No recipe yet. The first lane that needs it writes it. For a list of files, see 
 |---|---|
 | `uploadFormDataWithProgress`, `uploadRecordWithFile` | `uploadFile` of `useFiles()`, then an insert |
 | `pb.files.getURL(...)` | `await fileUrl(id)` of `useFiles()`, which gives `{ url, expiresAt }` |
-| Code that is not a component | `filesOf(db)` of `@tinycld/core/lib/upload-file` |
+| Code that is not a component | `filesOf(db)` of `@tinycld/core/client/lib/upload-file` |
 
 These examples compile. They did not run as a screen, for the reasons in "List screen".
 
@@ -903,7 +903,7 @@ image: file({ required: true, types: ['image/*'], maxBytes: 5_000_000 }),
 `lib/pick-photo.ts`, for web:
 
 ```ts
-import type { UploadFile } from '@tinycld/core/lib/upload-file'
+import type { UploadFile } from '@tinycld/core/client/lib/upload-file'
 
 /** Null when the user cancels. */
 export function pickPhoto(): Promise<UploadFile | null> {
@@ -921,7 +921,7 @@ export function pickPhoto(): Promise<UploadFile | null> {
 `lib/pick-photo.native.ts`:
 
 ```ts
-import { type UploadFile, uploadFileFromUri } from '@tinycld/core/lib/upload-file'
+import { type UploadFile, uploadFileFromUri } from '@tinycld/core/client/lib/upload-file'
 import { One } from 'one'
 
 /** Null when the user cancels. */
@@ -939,7 +939,7 @@ export async function pickPhoto(): Promise<UploadFile | null> {
 **3. The zod schema,** `lib/photo-schema.ts`. It checks the type and the size before the upload:
 
 ```ts
-import type { UploadFile } from '@tinycld/core/lib/upload-file'
+import type { UploadFile } from '@tinycld/core/client/lib/upload-file'
 // Not from `ui/form`: a unit test cannot import a file that reaches `react-native`
 import { z } from 'zod'
 
@@ -961,12 +961,12 @@ export type PhotoValues = z.infer<typeof photoSchema>
 ```tsx
 import { newId } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
-import { handleMutationErrorsWithForm } from '@tinycld/core/lib/errors'
-import { useMutation } from '@tinycld/core/lib/mutations'
-import { throttleProgress, type UploadFile } from '@tinycld/core/lib/upload-file'
-import { useFiles } from '@tinycld/core/lib/use-files'
-import { Button, ButtonText, ServerActionButton } from '@tinycld/core/ui/button'
-import { FormErrorSummary, TextInput, useForm, useWatch, zodResolver } from '@tinycld/core/ui/form'
+import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { throttleProgress, type UploadFile } from '@tinycld/core/client/lib/upload-file'
+import { useFiles } from '@tinycld/core/client/lib/use-files'
+import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
+import { FormErrorSummary, TextInput, useForm, useWatch, zodResolver } from '@tinycld/core/client/ui/form'
 import { useRef, useState } from 'react'
 import { Text, View } from 'react-native'
 import { type PhotoValues, photoSchema } from '../lib/photo-schema'
@@ -1098,8 +1098,8 @@ function UploadStatus({ isVisible, sent, onCancel }: UploadStatusProps) {
 
 ```ts
 import { useQuery } from '@tanstack/react-query'
-import type { FileUrl } from '@tinycld/core/lib/upload-file'
-import { useFiles } from '@tinycld/core/lib/use-files'
+import type { FileUrl } from '@tinycld/core/client/lib/upload-file'
+import { useFiles } from '@tinycld/core/client/lib/use-files'
 
 const MARGIN_MS = 60_000
 
@@ -1154,10 +1154,10 @@ The import texts `@tinycld/core/ui/*` and `@tinycld/core/components/*` are the s
 
 | Old | New |
 |---|---|
-| `Image` of `expo-image` | `Image` of `@tinycld/core/components/Image`: `source` → `url`, `contentFit` → `fit`, `recyclingKey` and `cachePolicy` → `cacheKey`. `transition` and `contentPosition` have no match |
+| `Image` of `expo-image` | `Image` of `@tinycld/core/client/components/Image`: `source` → `url`, `contentFit` → `fit`, `recyclingKey` and `cachePolicy` → `cacheKey`. `transition` and `contentPosition` have no match |
 | `Image` of `react-native` for a file | The same `Image`: `source={{ uri }}` → `url`, `resizeMode` → `fit` |
 | `ui/icon` | `lucide-react-native` |
-| `ui/bottom-drawer` | `Sheet` of `@tinycld/core/ui/sheet` |
+| `ui/bottom-drawer` | `Sheet` of `@tinycld/core/client/ui/sheet` |
 | `useThemePreference()` | It gives `{ preference, resolved, setPreference }`, and works only below `DataProvider`. Before the sign-in, use `useResolvedTheme('system')` |
 | `NavigationThemeProvider` | It needs the prop `resolved` |
 | `FileField`, `RelationRecordPicker`, `use-labelled-records` | Not moved. They wait for G32 |

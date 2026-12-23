@@ -43,8 +43,8 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 |---|---|---|
 | G42: `Stack` and `Tabs` find the safe area | `daba6a7f` | `PageStack` of core uses `<Stack>` on native: the pages of `/a/` have it, and a package puts it in its own layout |
 | G43: a gesture callback runs on the UI thread | `6ae6d93b` | New gestures need no `runOnJS(true)` |
-| G44: a sign-out during a save gives no unhandled rejection | `579572dd` | `packages/core/lib/data.test.ts` has a test for it |
-| G45: `auth.fetch` does not send with the token of another user | `5769e7bb` | `packages/core/lib/server-fetch.ts` keeps its guard: it also ends a request on the wire, and it gives one code, `other_user` |
+| G44: a sign-out during a save gives no unhandled rejection | `579572dd` | `packages/core/client/lib/data.test.ts` has a test for it |
+| G45: `auth.fetch` does not send with the token of another user | `5769e7bb` | `packages/core/client/lib/server-fetch.ts` keeps its guard: it also ends a request on the wire, and it gives one code, `other_user` |
 | G46: `secureStorage` takes the platform | `9b9b8aae` | `token-storage.native.ts` gives `Platform.OS`, and the patch of `react-native-keychain` is gone |
 | G39: async generators on native | `7bbb5c6f` | The native app sends its error reports |
 | G47: one build of a package | `056b4ad4` | The alias of `@tanstack/db` is gone |
@@ -103,9 +103,9 @@ The app sends its errors to the Sentry service of the operator, and to no other 
 - The native app sends its reports in the same way. Its native library sends the report of a native crash itself, and `sentry-scrub.ts` does not see that one. So the native library makes no breadcrumb and no session: `lib/sentry.ts` turns them off. The library has no option for the breadcrumbs of touches on Android, and no test run had one.
 - These stay in the native app, with no scrub of ours: the reports of a native crash, of a hang or an end for too much memory (iOS), and of an app that does not answer (Android). Each native report has a random id of the installation. It is not the id of an account.
 - A development build sends nothing.
-- `packages/core/lib/sentry-scrub.ts` removes tokens, cookies, `Authorization` headers, signatures of file addresses, email addresses and private fields before a report goes out.
+- `packages/core/client/internal/lib/sentry-scrub.ts` removes tokens, cookies, `Authorization` headers, signatures of file addresses, email addresses and private fields before a report goes out.
 - By default Ferrobase serves no source maps (`serve --source-maps` does), so the stack of a web report has the names of the build.
-- An error of `Providers` (`packages/core/components/Providers.tsx`) is outside our boundaries, because their views need its theme. It shows the view of One and gets no report. That view has no button on native, so the user must start the app again.
+- An error of `Providers` (`packages/core/client/internal/components/Providers.tsx`) is outside our boundaries, because their views need its theme. It shows the view of One and gets no report. That view has no button on native, so the user must start the app again.
 - The stack on the error screen ends at 10,000 characters. A report has its stack as frames, and nothing cuts it as a whole.
 - If a hook of `OverlayErrorNotice` throws, the app goes to the view of One.
 - A native update that throws in its first render shows no screen of ours and gets no report from it: the app goes back to the version before.

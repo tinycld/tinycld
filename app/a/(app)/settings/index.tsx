@@ -1,5 +1,5 @@
-import { SettingsIndex } from '@tinycld/core/components/settings/SettingsIndex'
+import { SettingsIndex } from '@tinycld/core/client/internal/components/settings/SettingsIndex'
 
-export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
 
 export default SettingsIndex

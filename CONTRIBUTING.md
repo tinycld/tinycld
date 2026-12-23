@@ -8,8 +8,8 @@ The files of core move from `legacy/core/` to `packages/core/`, one area after t
 
 - One server is one organization. No collection holds the organization, and no row points to it.
 - The role of a user is `users.role`: `owner`, `admin`, `member` or `guest`. The list is in the key `ferrobase.auth` of `package.json`. Owners and admins manage users.
-- In a component, read the role with `useCurrentRole()` from `@tinycld/core/lib/use-current-role`. It gives `role`, `isReady`, `isOwner`, `isAdmin` (also true for an owner), `isMember`, `isGuest`, `canManageOrg` and `canManageMembers`. `role` is `null` while the row loads, so wait for `isReady` before a redirect. Otherwise an admin who opens a deep link is sent away.
-- Read the user with `useAuth()` from `@tinycld/core/lib/auth`.
+- In a component, read the role with `useCurrentRole()` from `@tinycld/core/client/lib/use-current-role`. It gives `role`, `isReady`, `isOwner`, `isAdmin` (also true for an owner), `isMember`, `isGuest`, `canManageOrg` and `canManageMembers`. `role` is `null` while the row loads, so wait for `isReady` before a redirect. Otherwise an admin who opens a deep link is sent away.
+- Read the user with `useAuth()` from `@tinycld/core/client/lib/auth`.
 - A role check in a component only hides a control. The rule in `schema.ts` protects the data: `inList(user.role, ['owner', 'admin'])`.
 - The server reads the role when a client connects. A user with a new role gets it at the next connection.
 - `useOrgInfo()` gives the name and the logo of the organization, and no id.
@@ -28,24 +28,24 @@ Four plugins in `biome-plugins/` find errors that web and e2e runs do not show:
 
 | Plugin | It refuses | Reason, and what to use |
 |---|---|---|
-| `a11y-state-on-web.grit` | A radio, checkbox, switch or selected item with no ARIA state | `accessibilityState` does not reach the browser, so a screen reader and `getByRole(..., { checked })` see the control as unchecked. Spread a helper of `@tinycld/core/lib/a11y-state`: `choiceA11y(role, checked, disabled?)` for a radio, checkbox or switch; `selectedA11y(selected, disabled?)` for the selected tab, row or option; `pressedA11y(pressed, disabled?)` for a toggle button |
+| `a11y-state-on-web.grit` | A radio, checkbox, switch or selected item with no ARIA state | `accessibilityState` does not reach the browser, so a screen reader and `getByRole(..., { checked })` see the control as unchecked. Spread a helper of `@tinycld/core/client/lib/a11y-state`: `choiceA11y(role, checked, disabled?)` for a radio, checkbox or switch; `selectedA11y(selected, disabled?)` for the selected tab, row or option; `pressedA11y(pressed, disabled?)` for a toggle button |
 | `animated-hook-dependencies.grit` | `useAnimatedStyle`, `useAnimatedProps`, `useDerivedValue` or `useAnimatedReaction` with no dependency array | The builds run the worklets transform and do not need the array. The unit tests do not run it: without the array, the hook throws in Vitest. Give an array with each shared value, as the second argument (the third of `useAnimatedReaction`) |
 | `hermes-intl.grit` | `formatToParts`, `formatRange`, `PluralRules`, `RelativeTimeFormat`, `ListFormat`, `Segmenter`, `DisplayNames`, `Locale` | Hermes does not have them on each platform, so the app throws on the phone. Build the text from `format()`. Web-only files, tests, scripts and server code are free |
 | `no-typeof-dom-global.grit` | `typeof` of `window`, `document`, `navigator` or `location` | These globals exist on native but are not the DOM. Use `Platform.OS === 'web'`. A `typeof` is permitted in the same expression after that check |
 
 ## Forms
 
-- All form components are in `packages/core/ui/form/`. Import them from `@tinycld/core/ui/form`.
+- All form components are in `packages/core/client/ui/form/`. Import them from `@tinycld/core/client/ui/form`.
 - The same module exports `useForm`, `useFieldArray`, `useWatch`, `Control`, `Controller`, `zodResolver` and `z`, so a screen needs one import:
   ```tsx
-  import { useForm, zodResolver, z, TextInput, FormErrorSummary } from '@tinycld/core/ui/form'
+  import { useForm, zodResolver, z, TextInput, FormErrorSummary } from '@tinycld/core/client/ui/form'
   ```
 - Components: `TextInput`, `TextAreaInput`, `NumberInput`, `SelectInput`, `MultiSelectInput`, `RadioInput`, `ButtonGroup`, `Toggle`, `PasswordRevealButton`, `FormErrorSummary`.
 - Each input accepts a generic `control` and type-safe `name` via `Path<T>` — pass the `control` from `useForm()` and field names are autocompleted
 - Define a Zod schema per form, pass it via `zodResolver(schema)` to `useForm()`, and let TypeScript infer the form type from `defaultValues` — do not manually specify the generic
 - Use `mode: 'onChange'` for real-time validation as the user types
 - Show `<FormErrorSummary errors={errors} isEnabled={isSubmitted} />` above fields to surface all errors after first submit
-- Submit with `useMutation` from `@tinycld/core/lib/mutations`, so a refusal of the server reaches the form through `onError`:
+- Submit with `useMutation` from `@tinycld/core/client/lib/mutations`, so a refusal of the server reaches the form through `onError`:
   ```ts
   const create = useMutation({
       mutationFn: function* (values: Values) {
@@ -58,9 +58,9 @@ Four plugins in `biome-plugins/` find errors that web and e2e runs do not show:
   ```
 - When the mutation writes rows of more than one collection, give `handleMutationErrorsWithForm` the `collection` that the form edits. Two collections can have a field with the same name, and an error of the other one then goes to a toast, not to the wrong field.
 - Use `create.isPending` to disable the submit button and show loading state
-- The helpers for errors are in `@tinycld/core/lib/errors`: `errorToString()` and `handleMutationErrorsWithForm()`.
+- The helpers for errors are in `@tinycld/core/client/lib/errors`: `errorToString()` and `handleMutationErrorsWithForm()`.
 - All validation is in the zod schema. Cross-field rules use `.refine()` or `.superRefine()`. To enable a button only for a valid form, use `formState.isValid`, not a check of the values.
-- For a "type X to confirm" field guarding a destructive action, use `confirmTextSchema(expected, { ignoreCase })` from `@tinycld/core/ui/form`.
+- For a "type X to confirm" field guarding a destructive action, use `confirmTextSchema(expected, { ignoreCase })` from `@tinycld/core/client/ui/form`.
 - For complex forms, extract a `useFeatureForm()` hook that wraps `useForm` with schema, defaults, and submit logic
 
 ## UI kit
@@ -73,7 +73,7 @@ The kit is Gluestack UI (headless parts) with Uniwind (Tailwind 4 for React Nati
 - Layout: `View` + `className="flex-row"` is a row; a plain `View` is a column.
 - Text: `Text` + `className="text-sm text-foreground"` — use semantic color tokens (`text-foreground`, `text-muted`, `text-accent`, `text-danger`).
 - Colors via className: `bg-background`, `bg-surface-secondary`, `border-border`, `text-muted`, `bg-accent`, `text-accent-foreground`, `bg-danger-soft`, `text-danger`.
-- Colors via hook (for non-className contexts like Lucide icons, RN style props): import `useThemeColor` from `@tinycld/core/lib/use-app-theme`. This provides both built-in tokens (`foreground`, `background`, `muted-foreground`, etc.) and custom app tokens (`rail-background`, `rail-text`, `rail-active-text`, `sidebar-background`, `active-indicator`, `hover-background`).
+- Colors via hook (for non-className contexts like Lucide icons, RN style props): import `useThemeColor` from `@tinycld/core/client/lib/use-app-theme`. This provides both built-in tokens (`foreground`, `background`, `muted-foreground`, etc.) and custom app tokens (`rail-background`, `rail-text`, `rail-active-text`, `sidebar-background`, `active-indicator`, `hover-background`).
 - `useThemeColor` takes one color and gives one string. For two colors, call it two times: `const fg = useThemeColor('foreground')`, then `const bg = useThemeColor('background')`.
 - Custom theme tokens are defined in `global.css` under `@variant light` / `@variant dark`.
 - The class scan of the native build reads the whole directory of `global.css`. A new top-level directory with text that is not app code needs a line `@source not "./<directory>"` there.
@@ -86,20 +86,20 @@ The kit is Gluestack UI (headless parts) with Uniwind (Tailwind 4 for React Nati
 
 ### Dialogs and other overlays
 
-- **Overlays** — every floating surface is one of `Dialog` (`@tinycld/core/ui/dialog`), `Popover` (`@tinycld/core/ui/popover`), `Menu` (`@tinycld/core/ui/menu`) or `Sheet` (`@tinycld/core/ui/sheet`), all on one internal engine (`packages/core/ui/overlay`, never imported by a package). `Menu` takes a `trigger` element and prop-based rows (`Menu.Item label icon onSelect`, `Menu.CheckboxItem`, `Menu.Sub`, `Menu.Section`, `Menu.Separator`, `Menu.Custom`); a `Popover` is the same anchored surface with arbitrary content; both become sheets on the mobile breakpoint. Full reference: `docs/overlays.md`.
-- **Dialogs: use `Dialog` from `@tinycld/core/ui/dialog`** (there are no raw modal parts to reach for). It gives every dialog the same title row (with a close button), a `Dialog.Body` that scrolls once the dialog reaches 90% of the viewport, and a `Dialog.Footer` whose buttons stay put (`Dialog.CancelButton`, `Dialog.ActionButton`). Anything that must not scroll — a segmented control, a search field — goes between the two as an ordinary child. `ConfirmDialog` and `PromptDialog` are built on it. Do not hand-roll a header, a `ScrollView` with a fixed `maxHeight`, or a button row inside `ModalContent` — that layout is exactly what kept getting cut off.
+- **Overlays** — every floating surface is one of `Dialog` (`@tinycld/core/client/ui/dialog`), `Popover` (`@tinycld/core/client/ui/popover`), `Menu` (`@tinycld/core/client/ui/menu`) or `Sheet` (`@tinycld/core/client/ui/sheet`), all on one internal engine (`packages/core/client/ui/overlay`, never imported by a package). `Menu` takes a `trigger` element and prop-based rows (`Menu.Item label icon onSelect`, `Menu.CheckboxItem`, `Menu.Sub`, `Menu.Section`, `Menu.Separator`, `Menu.Custom`); a `Popover` is the same anchored surface with arbitrary content; both become sheets on the mobile breakpoint. Full reference: `docs/overlays.md`.
+- **Dialogs: use `Dialog` from `@tinycld/core/client/ui/dialog`** (there are no raw modal parts to reach for). It gives every dialog the same title row (with a close button), a `Dialog.Body` that scrolls once the dialog reaches 90% of the viewport, and a `Dialog.Footer` whose buttons stay put (`Dialog.CancelButton`, `Dialog.ActionButton`). Anything that must not scroll — a segmented control, a search field — goes between the two as an ordinary child. `ConfirmDialog` and `PromptDialog` are built on it. Do not hand-roll a header, a `ScrollView` with a fixed `maxHeight`, or a button row inside `ModalContent` — that layout is exactly what kept getting cut off.
 - Every surface animates in with a **predefined** Reanimated animation on purpose: a custom keyframe (`ZoomIn.withInitialValues(...)`) makes Reanimated pin the element's width and height on web after the animation, so a dialog can never grow with its content again.
 
 ### Pictures and addresses
 
-- Show a picture with `Image` from `@tinycld/core/components/Image`: `url`, `cacheKey`, `fallback`, `fit` (`cover` or `contain`). It has no prop for a load or an error: give the `fallback` that shows when there is no `url` or when the picture does not load, for example the initials of a person.
+- Show a picture with `Image` from `@tinycld/core/client/components/Image`: `url`, `cacheKey`, `fallback`, `fit` (`cover` or `contain`). It has no prop for a load or an error: give the `fallback` that shows when there is no `url` or when the picture does not load, for example the initials of a person.
 - The device keeps a picture by its key. Without a `cacheKey`, the key is the address. For a file of our server it is the address with no query, so a new signature of a file loads nothing again. Give a `cacheKey` when the rest of the address changes too. One key is one content: when the picture changes, the key must change, so use the id of the file and not the id of the person. The key is only for the current server and user. On the web, the policy of the server refuses a picture of another origin.
-- Read the address with `useUrl()` from `@tinycld/core/lib/use-url`. The lint refuses the hooks of One for this in a component.
+- Read the address with `useUrl()` from `@tinycld/core/client/lib/use-url`. The lint refuses the hooks of One for this in a component.
 
 ### Messages
 
-- A failed `useMutation` with no `onError` shows one message at the edge of the screen. Do not add a second one. For a message of your own, use `useToastStore` from `@tinycld/core/lib/stores/toast-store`.
-- The user sees the text of a refusal of the server (`FerrobaseError`) and of a `UserError` from `@tinycld/core/lib/user-error`. The message of any other error goes to the log, and the user gets a general text. So throw a `UserError` when your own code has a text for the user.
+- A failed `useMutation` with no `onError` shows one message at the edge of the screen. Do not add a second one. For a message of your own, use `useToastStore` from `@tinycld/core/client/lib/stores/toast-store`.
+- The user sees the text of a refusal of the server (`FerrobaseError`) and of a `UserError` from `@tinycld/core/client/lib/user-error`. The message of any other error goes to the log, and the user gets a general text. So throw a `UserError` when your own code has a text for the user.
 
 ### Import paths
 
@@ -107,16 +107,16 @@ The kit is Gluestack UI (headless parts) with Uniwind (Tailwind 4 for React Nati
 
 ### Buttons that write to the server
 
-- **`ServerActionButton` from `@tinycld/core/ui/button`** — the button for an action that sends a change to the server: Save, Send, Create, Delete, Invite, Approve/Deny. Same props as `Button`. While a write cannot reach the server (offline, or the server unreachable — `useWritesAvailable`), it disables itself and sets its `accessibilityHint` to the reason; the connection notice at the top of the app says the same thing on screen. Use plain `Button` for anything that stays on the device: open a dialog, cancel, navigate, toggle local state, a read-only preview/dry-run.
+- **`ServerActionButton` from `@tinycld/core/client/ui/button`** — the button for an action that sends a change to the server: Save, Send, Create, Delete, Invite, Approve/Deny. Same props as `Button`. While a write cannot reach the server (offline, or the server unreachable — `useWritesAvailable`), it disables itself and sets its `accessibilityHint` to the reason; the connection notice at the top of the app says the same thing on screen. Use plain `Button` for anything that stays on the device: open a dialog, cancel, navigate, toggle local state, a read-only preview/dry-run.
   - `Dialog.ActionButton`, `PromptDialog`, and `ConfirmDialog` already swap to `ServerActionButton` internally via a `requiresServer` prop that **defaults to `true`**. Pass `requiresServer={false}` only when that dialog's primary action does not write to the server (e.g. a "Done" or "Open" confirm). Do not add a separate plain `Button` next to these for the same action.
   - `SetupContinueButton` (setup wizard) follows the same pattern: `requiresServer` defaults to `true`; a step whose Continue only navigates (no save) passes `requiresServer={false}`.
   - When introducing a new shared button-ish component that wraps a server write (like `SaveRow` in `panel-chrome.tsx`), build it on `ServerActionButton`, not `Button` — do not hand-roll the disabled/hint logic again.
-  - **`ShortcutButton` from `@tinycld/core/ui/shortcut-button`** — for an action button that has a keyboard shortcut. It registers the shortcut (described by its label in the `?` overlay), shows the keys while ⌘/Ctrl is held, and names them in a tooltip. Pass `serverAction` for a server write. Do not register a button's shortcut separately with `useRegisterShortcut`. See `docs/keyboard-shortcuts.md`, "Shortcut buttons".
-  - **`useServerActionState` from `@tinycld/core/lib/use-writes-available`** — for a server-write action whose visual can't be a plain `Button` (an icon-only row action, a list-row pill, a toggle row with a `Switch`). It merges your own `isDisabled`/`accessibilityHint` with `useWritesAvailable()` the same way `ServerActionButton` does internally, so drive your custom `Pressable`'s `disabled`/`accessibilityHint` (and opacity) from its result instead of re-deriving the outage logic at each call site. An instant-apply selector (a role radio, an access-level chip, an app-enable toggle) is a different pattern and is left plain, matching the existing role/access pickers.
+  - **`ShortcutButton` from `@tinycld/core/client/ui/shortcut-button`** — for an action button that has a keyboard shortcut. It registers the shortcut (described by its label in the `?` overlay), shows the keys while ⌘/Ctrl is held, and names them in a tooltip. Pass `serverAction` for a server write. Do not register a button's shortcut separately with `useRegisterShortcut`. See `docs/keyboard-shortcuts.md`, "Shortcut buttons".
+  - **`useServerActionState` from `@tinycld/core/client/lib/use-writes-available`** — for a server-write action whose visual can't be a plain `Button` (an icon-only row action, a list-row pill, a toggle row with a `Switch`). It merges your own `isDisabled`/`accessibilityHint` with `useWritesAvailable()` the same way `ServerActionButton` does internally, so drive your custom `Pressable`'s `disabled`/`accessibilityHint` (and opacity) from its result instead of re-deriving the outage logic at each call site. An instant-apply selector (a role radio, an access-level chip, an app-enable toggle) is a different pattern and is left plain, matching the existing role/access pickers.
 
 ### Toolbars
 
-- **Toolbars: use `ResponsiveToolbar`** (`@tinycld/core/components/ResponsiveToolbar`) for any row of actions — a screen header's controls, a selection bar, a formatting strip. It measures its items with `onLayout` on web and native alike and folds whatever does not fit into a ⋮ "More actions" `Menu`, so a row never overflows or scrolls sideways. Items are data: `button` (icon + label + onPress), `menu` (rows in a `Menu`, optionally with the caller's own `trigger`), `separator`, `spacer` (a flexible gap; what follows sits at the right edge and folds first), and `custom` (any element). A `custom` item folds according to its `overflow`: `{ label, onPress }` becomes a menu row, `{ label, children }` a submenu of `Menu.*` rows, `'hide'` simply drops (status chrome), and omitting `overflow` pins the item to the row; a pinned title or breadcrumb that truncates declares `minWidth`, the floor it may shrink to before anything folds. `rightItems` are pinned at the right edge; `moreMenu` holds permanent `Menu.*` rows (a board's or card's own actions) so the More button is always there and overflowed items land above them; `moreTrigger` lets the row keep its own button style. A row that already has a "…" menu becomes the toolbar's `moreMenu`; a control whose popover holds a widget rather than rows (a filter panel) stays pinned, since a folded trigger has nothing to anchor to. Leave alone: menubars, navigation tabs, wrapping filter chips, content scrollers (attachments, sheet tabs), and single per-row kebab menus.
+- **Toolbars: use `ResponsiveToolbar`** (`@tinycld/core/client/components/ResponsiveToolbar`) for any row of actions — a screen header's controls, a selection bar, a formatting strip. It measures its items with `onLayout` on web and native alike and folds whatever does not fit into a ⋮ "More actions" `Menu`, so a row never overflows or scrolls sideways. Items are data: `button` (icon + label + onPress), `menu` (rows in a `Menu`, optionally with the caller's own `trigger`), `separator`, `spacer` (a flexible gap; what follows sits at the right edge and folds first), and `custom` (any element). A `custom` item folds according to its `overflow`: `{ label, onPress }` becomes a menu row, `{ label, children }` a submenu of `Menu.*` rows, `'hide'` simply drops (status chrome), and omitting `overflow` pins the item to the row; a pinned title or breadcrumb that truncates declares `minWidth`, the floor it may shrink to before anything folds. `rightItems` are pinned at the right edge; `moreMenu` holds permanent `Menu.*` rows (a board's or card's own actions) so the More button is always there and overflowed items land above them; `moreTrigger` lets the row keep its own button style. A row that already has a "…" menu becomes the toolbar's `moreMenu`; a control whose popover holds a widget rather than rows (a filter panel) stays pinned, since a folded trigger has nothing to anchor to. Leave alone: menubars, navigation tabs, wrapping filter chips, content scrollers (attachments, sheet tabs), and single per-row kebab menus.
 
 ## Dependency scans
 

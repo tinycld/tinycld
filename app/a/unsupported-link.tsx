@@ -1,7 +1,7 @@
-import { LoadErrorCard } from '@tinycld/core/components/connect/LoadErrorCard'
-import { DocumentTitle } from '@tinycld/core/components/DocumentTitle'
+import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
+import { LoadErrorCard } from '@tinycld/core/client/internal/components/connect/LoadErrorCard'
 
-export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
 
 const MESSAGE =
     'This version of the app cannot confirm an email address. The app did not use the link, so it still works.'

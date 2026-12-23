@@ -1,6 +1,6 @@
-import { PageStack } from '@tinycld/core/components/PageStack'
+import { PageStack } from '@tinycld/core/client/components/PageStack'
 
-export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
 
 export default function SettingsLayout() {
     return <PageStack />

@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { coreOutcome, sourcesOf } from './one-core.mjs'
 
-const AUTH = 'packages/core/lib/auth.ts'
-const OTHER = 'packages/core/lib/errors.ts'
+const AUTH = 'packages/core/client/lib/auth.ts'
+const OTHER = 'packages/core/client/lib/errors.ts'
 
 test('one copy of each module is ok', () => {
     const outputs = [
@@ -18,8 +18,8 @@ test('one copy of each module is ok', () => {
 
 test('a module that comes through the link in node_modules fails', () => {
     const outputs = [
-        { file: 'a.js', sources: [AUTH, 'node_modules/@tinycld/core/lib/errors.ts'] },
-        { file: 'b.js', sources: ['../app/node_modules/@tinycld/core/lib/auth.ts'] },
+        { file: 'a.js', sources: [AUTH, 'node_modules/@tinycld/core/client/lib/errors.ts'] },
+        { file: 'b.js', sources: ['../app/node_modules/@tinycld/core/client/lib/auth.ts'] },
     ]
     const { status, output } = coreOutcome(outputs)
     assert.equal(status, 'failed')

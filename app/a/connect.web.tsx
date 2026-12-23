@@ -1,7 +1,7 @@
-import { ConnectScreen } from '@tinycld/core/components/connect/ConnectScreen'
-import { getCoreConfigOptional } from '@tinycld/core/lib/core-config'
+import { ConnectScreen } from '@tinycld/core/client/internal/components/connect/ConnectScreen'
+import { getCoreConfigOptional } from '@tinycld/core/client/lib/core-config'
 
-export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
 
 /** A web page is always on a server, so here the user only adds another one or goes to it. */
 export default function ConnectWeb() {

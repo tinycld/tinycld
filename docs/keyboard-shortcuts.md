@@ -1,11 +1,11 @@
 # Keyboard shortcuts
 
-`@tinycld/core/lib/shortcuts` runs the keyboard shortcuts on the web and on iOS with a hardware keyboard. On Android it renders its children and reads no key: a view that captures keys at the app root takes the focus from each text field, and the soft keyboard then does not open.
+`@tinycld/core/client/lib/shortcuts` runs the keyboard shortcuts on the web and on iOS with a hardware keyboard. On Android it renders its children and reads no key: a view that captures keys at the app root takes the focus from each text field, and the soft keyboard then does not open.
 
 ## Register a shortcut
 
 ```tsx
-import { type Shortcut, useRegisterShortcut, useShortcutScope } from '@tinycld/core/lib/shortcuts'
+import { type Shortcut, useRegisterShortcut, useShortcutScope } from '@tinycld/core/client/lib/shortcuts'
 
 export function MyList({ refresh }: { refresh: () => void }) {
     const owner = useShortcutScope('list')
@@ -43,7 +43,7 @@ A sequence such as `t i` is two presses with less than one second between them. 
 An action button that has a shortcut is a `ShortcutButton`. Do not register its shortcut separately.
 
 ```tsx
-import { ShortcutButton } from '@tinycld/core/ui/shortcut-button'
+import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 
 function ComposeFooter({ send }: { send: () => void }) {
     const scopeOwner = useShortcutScope('compose')
@@ -64,7 +64,7 @@ function ComposeFooter({ send }: { send: () => void }) {
 - Outside a dialog, a button that is not `global` needs `scopeOwner`, or a `ScopeProvider` above it. Without the owner it never fires. A `Dialog` and a `Sheet` give the owner to their content.
 - On the web, the button shows its keys while ⌘ or Ctrl is held alone for 400 ms, with no change of size. A tooltip shows the label and the keys, and the button has `aria-keyshortcuts`.
 - On native there is no hint, because React Native does not report a modifier that is held alone. `accessibilityHint` names the shortcut.
-- In a dialog, pass the shortcut to `Dialog.ActionButton`: `shortcut={DIALOG_SUBMIT_SHORTCUT}` from `@tinycld/core/ui/dialog`. `ConfirmDialog` and `PromptDialog` do this already.
+- In a dialog, pass the shortcut to `Dialog.ActionButton`: `shortcut={DIALOG_SUBMIT_SHORTCUT}` from `@tinycld/core/client/ui/dialog`. `ConfirmDialog` and `PromptDialog` do this already.
 
 ## Layers
 
@@ -89,4 +89,4 @@ On a Mac, Option changes the character of a key (⌥M types µ). So on the web a
 
 ## Tests
 
-The unit tests are beside the code, in `packages/core/lib/shortcuts/`. They cover the matcher, the phases, the scopes and the help list. An e2e spec of a feature covers its own keys.
+The unit tests are beside the code, in `packages/core/client/lib/shortcuts/`. They cover the matcher, the phases, the scopes and the help list. An e2e spec of a feature covers its own keys.

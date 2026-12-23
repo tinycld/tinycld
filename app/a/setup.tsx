@@ -1,23 +1,29 @@
 import { newId } from '@ferrobase/client'
-import { FormMessage } from '@tinycld/core/components/connect/FormMessage'
-import { NewPasswordFields } from '@tinycld/core/components/connect/NewPasswordFields'
-import { PreAuthCard } from '@tinycld/core/components/connect/PreAuthCard'
-import { SubmitButton } from '@tinycld/core/components/connect/SubmitButton'
-import { TokenLinkPage, type TokenLinkProps } from '@tinycld/core/components/connect/TokenLinkPage'
-import { DocumentTitle } from '@tinycld/core/components/DocumentTitle'
-import { StartingScreen } from '@tinycld/core/components/workspace/sign-in/StartScreens'
-import { SignInError, signInStep } from '@tinycld/core/lib/auth'
-import { finishLink, isLastLink } from '@tinycld/core/lib/link-token'
-import { useNeedsSetup, useSetupDone } from '@tinycld/core/lib/setup/use-needs-setup'
-import { useSignInNoticeStore } from '@tinycld/core/lib/stores/sign-in-notice-store'
-import { useAuthForm } from '@tinycld/core/lib/use-auth-form'
-import { useServerHost } from '@tinycld/core/lib/use-server-address'
+import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
+import { FormMessage } from '@tinycld/core/client/internal/components/connect/FormMessage'
+import { NewPasswordFields } from '@tinycld/core/client/internal/components/connect/NewPasswordFields'
+import { PreAuthCard } from '@tinycld/core/client/internal/components/connect/PreAuthCard'
+import { SubmitButton } from '@tinycld/core/client/internal/components/connect/SubmitButton'
+import {
+    TokenLinkPage,
+    type TokenLinkProps,
+} from '@tinycld/core/client/internal/components/connect/TokenLinkPage'
+import { StartingScreen } from '@tinycld/core/client/internal/components/workspace/sign-in/StartScreens'
+import { finishLink, isLastLink } from '@tinycld/core/client/internal/lib/link-token'
+import {
+    useNeedsSetup,
+    useSetupDone,
+} from '@tinycld/core/client/internal/lib/setup/use-needs-setup'
+import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
+import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
+import { useServerHost } from '@tinycld/core/client/internal/lib/use-server-address'
+import { SignInError, signInStep } from '@tinycld/core/client/lib/auth'
+import { type Control, TextInput, type z } from '@tinycld/core/client/ui/form'
 import { firstOwnerSchema } from '@tinycld/core/shared/internal/lib/sign-in-schemas'
-import { type Control, TextInput, type z } from '@tinycld/core/ui/form'
 import { Redirect, router } from 'one'
 import { useState } from 'react'
 
-export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
 
 type FirstOwner = z.infer<typeof firstOwnerSchema>
 

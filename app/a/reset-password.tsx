@@ -1,23 +1,26 @@
-import { FormMessage } from '@tinycld/core/components/connect/FormMessage'
-import { InvalidLinkCard } from '@tinycld/core/components/connect/InvalidLinkCard'
-import { NewPasswordFields } from '@tinycld/core/components/connect/NewPasswordFields'
-import { PreAuthCard } from '@tinycld/core/components/connect/PreAuthCard'
-import { SubmitButton } from '@tinycld/core/components/connect/SubmitButton'
-import { TokenLinkPage, type TokenLinkProps } from '@tinycld/core/components/connect/TokenLinkPage'
-import { DocumentTitle } from '@tinycld/core/components/DocumentTitle'
-import { signInStep, useAuth } from '@tinycld/core/lib/auth'
-import { finishLink } from '@tinycld/core/lib/link-token'
-import { shownName } from '@tinycld/core/lib/server-text'
-import { useSignInNoticeStore } from '@tinycld/core/lib/stores/sign-in-notice-store'
-import { useAuthForm } from '@tinycld/core/lib/use-auth-form'
-import { useServerHost } from '@tinycld/core/lib/use-server-address'
+import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
+import { FormMessage } from '@tinycld/core/client/internal/components/connect/FormMessage'
+import { InvalidLinkCard } from '@tinycld/core/client/internal/components/connect/InvalidLinkCard'
+import { NewPasswordFields } from '@tinycld/core/client/internal/components/connect/NewPasswordFields'
+import { PreAuthCard } from '@tinycld/core/client/internal/components/connect/PreAuthCard'
+import { SubmitButton } from '@tinycld/core/client/internal/components/connect/SubmitButton'
+import {
+    TokenLinkPage,
+    type TokenLinkProps,
+} from '@tinycld/core/client/internal/components/connect/TokenLinkPage'
+import { finishLink } from '@tinycld/core/client/internal/lib/link-token'
+import { shownName } from '@tinycld/core/client/internal/lib/server-text'
+import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
+import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
+import { useServerHost } from '@tinycld/core/client/internal/lib/use-server-address'
+import { signInStep, useAuth } from '@tinycld/core/client/lib/auth'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { newPasswordSchema } from '@tinycld/core/shared/internal/lib/sign-in-schemas'
-import { Button, ButtonText } from '@tinycld/core/ui/button'
 import { router } from 'one'
 import { useState } from 'react'
 import { View } from 'react-native'
 
-export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
 
 export default function ResetPassword() {
     return (

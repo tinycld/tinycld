@@ -1,0 +1,132 @@
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { useCoveredInputProps } from '@tinycld/core/client/ui/overlay/covered'
+import { autoFocusDataSet } from '@tinycld/core/client/ui/overlay/focus'
+import type { ComponentType, ReactNode, Ref } from 'react'
+import { type Control, type FieldValues, type Path, useController } from 'react-hook-form'
+import type { TextInputProps as RNTextInputProps, TextInputInstance } from 'react-native'
+import { TextInput as RNTextInput, Text, View, type ViewProps } from 'react-native'
+import { iosInputCenteringStyle } from './ios-input-style'
+import { PasswordRevealButton, usePasswordReveal } from './PasswordRevealButton'
+
+function LabelRow({
+    label,
+    icon: Icon,
+}: {
+    label: string
+    icon?: ComponentType<{ size: number; color: string }>
+}) {
+    const mutedColor = useThemeColor('muted-foreground')
+    if (!Icon) {
+        return <Text className="text-sm font-semibold text-foreground">{label}</Text>
+    }
+    return (
+        <View className="flex-row gap-2 items-center">
+            <Icon size={16} color={mutedColor} />
+            <Text className="text-sm font-semibold text-foreground shrink min-w-0">{label}</Text>
+        </View>
+    )
+}
+
+// The component owns the form binding and the field's look, so those RN props
+// are not accepted rather than accepted and ignored.
+export type TextInputProps<T extends FieldValues = Record<string, unknown>> = Omit<
+    RNTextInputProps,
+    | 'value'
+    | 'onChangeText'
+    | 'onBlur'
+    | 'className'
+    | 'style'
+    | 'placeholderTextColor'
+    | 'defaultValue'
+> & {
+    name: Path<T>
+    control: Control<T>
+    label?: string
+    labelIcon?: ComponentType<{ size: number; color: string }>
+    hint?: string
+    /** The caller renders the error itself (a form cell does), so the input only colours its border. */
+    hideError?: boolean
+    wrapperProps?: ViewProps
+    addon?: ReactNode
+    onBlur?: () => void
+    // Optional side-effect fired with the new value on each keystroke, in
+    // addition to RHF's own field.onChange. Lets a form derive a sibling field
+    // (e.g. slug from name) in the change event instead of a syncing useEffect.
+    onValueChange?: (value: string) => void
+    /** The input element, for a caller that moves focus to it (a table after a row action). */
+    inputRef?: Ref<TextInputInstance>
+}
+
+export function TextInput<T extends FieldValues = Record<string, unknown>>(
+    props: TextInputProps<T>
+) {
+    const {
+        label,
+        labelIcon: LabelIcon,
+        hint,
+        hideError = false,
+        name,
+        control,
+        wrapperProps = {},
+        addon,
+        onBlur: onBlurProp,
+        onValueChange,
+        testID,
+        accessibilityLabel,
+        inputRef,
+        ...inputProps
+    } = props
+    const {
+        field,
+        fieldState: { error },
+    } = useController({ name, control })
+
+    const placeholderColor = useThemeColor('field-placeholder')
+    const focusProps = useCoveredInputProps(inputProps)
+    const reveal = usePasswordReveal(!!inputProps.secureTextEntry)
+
+    const hasError = !!error
+    const borderClass = hasError ? 'border-danger' : 'border-border'
+    const revealPadding = reveal.isSecret ? 'pr-10' : ''
+
+    return (
+        <View className="gap-1.5 mb-3" {...wrapperProps}>
+            {label ? <LabelRow label={label} icon={LabelIcon} /> : null}
+            <View className="flex-row gap-2 items-center">
+                <View className="flex-1 min-w-0">
+                    <RNTextInput
+                        // Every React Native prop the caller passes reaches the input
+                        // (autofill hints, onSubmitEditing, …). The props below come
+                        // after the spread because the form binding and the field's
+                        // look belong to this component.
+                        {...inputProps}
+                        {...focusProps}
+                        ref={inputRef}
+                        dataSet={autoFocusDataSet({ ...inputProps, ...focusProps })}
+                        secureTextEntry={reveal.secureTextEntry}
+                        value={field.value || ''}
+                        onChangeText={value => {
+                            field.onChange(value)
+                            onValueChange?.(value)
+                        }}
+                        onBlur={() => {
+                            field.onBlur()
+                            onBlurProp?.()
+                        }}
+                        accessibilityLabel={accessibilityLabel ?? label}
+                        testID={testID ?? name}
+                        placeholderTextColor={placeholderColor}
+                        className={`border rounded-lg px-3 py-2.5 text-base text-foreground bg-background ${borderClass} ${revealPadding}`}
+                        style={iosInputCenteringStyle(16)}
+                    />
+                    <PasswordRevealButton reveal={reveal} testID={`${testID ?? name}-reveal`} />
+                </View>
+                {addon}
+            </View>
+            {hint && !hasError ? <Text className="text-xs text-muted">{hint}</Text> : null}
+            {hasError && !hideError ? (
+                <Text className="text-xs text-danger">{error.message}</Text>
+            ) : null}
+        </View>
+    )
+}

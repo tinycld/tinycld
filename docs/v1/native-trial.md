@@ -85,7 +85,7 @@ The run in a release bundle used the debug binary with the output of `build-nati
 
 - `response.url` is the final address after a redirect, on both platforms.
 - The server accepts the sign-in and the refresh of the app, which have no `Origin`. The answer has `refreshToken` in its body and sets no cookie.
-- **iOS keeps the Keychain items when the user deletes the app.** So the first run of an installation on iOS deletes the refresh tokens of an earlier one, before the app reads a token (`packages/core/lib/token-storage.native.ts`).
+- **iOS keeps the Keychain items when the user deletes the app.** So the first run of an installation on iOS deletes the refresh tokens of an earlier one, before the app reads a token (`packages/core/client/internal/lib/token-storage.native.ts`).
 - **Links to the app:** `tinycld://a/accept-invite?server=<origin, URL-encoded>#token=<token>`, and the same for `reset-password` and `setup`. The app takes the token out of the link before One reads the link. The token was not in the log of the device, and not in the files of the app. With no `server`, the link opens on the current server.
 - **Each web page and each app can open such a link.** So a link to another server than the current one shows a card first. Before the user presses "Open", the app sends nothing to that server and saves nothing. A link that names a server that the app refuses opens no form.
 - **A link that comes before the root layout is loaded is lost (G49).** The app then shows its start page, and the user must open the link again. From the moment that the root layout is loaded, the app keeps each link. There are two causes:

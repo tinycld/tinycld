@@ -94,17 +94,17 @@ This repo names no code outside it that serves more than one organization. This 
 
 ## Coupling between packages
 
-- **A feature uses another feature only as a declared peer.** Name it in `peerVersions` of the manifest, and also in `optionalPeers` when the feature must work without it. Import by the npm name (`@tinycld/drive/...`), with `?optional` for an optional peer. For an optional peer, also give its npm name in `peerSources`. This works only after G25 closes. Until then, import only the `schema.ts` of a required peer, and do not copy its code. With no declared peer, a feature must build, typecheck and run alone. To know if another package is present, read the list at run time with `usePackages()` from `@tinycld/core/lib/packages`, which reads `ferrobase:packages`. Never write a list of packages.
+- **A feature uses another feature only as a declared peer.** Name it in `peerVersions` of the manifest, and also in `optionalPeers` when the feature must work without it. Import by the npm name (`@tinycld/drive/...`), with `?optional` for an optional peer. For an optional peer, also give its npm name in `peerSources`. This works only after G25 closes. Until then, import only the `schema.ts` of a required peer, and do not copy its code. With no declared peer, a feature must build, typecheck and run alone. To know if another package is present, read the list at run time with `usePackages()` from `@tinycld/core/client/lib/packages`, which reads `ferrobase:packages`. Never write a list of packages.
 - **Core names no package:** no name, npm name, collection or `/api/<name>/` route of a feature in `app/`, `lib/`, `packages/core/`, `tests/` or a config file of the root. A table in core with one row for each package makes a core PR necessary for each package change, and it is wrong on a server without that package. Core declares a registry, each package gives its entries, and core reads them at run time. When no registry fits, add one, and test it with a package that does not exist. Registries wait for gaps: G5 (server), G32 (client) and G35 (access to the collections that an entry names). Until then, leave that part to the end of the lane. Do not name the package in core.
 - `pnpm run check` tests the second rule only when `packages/` has a feature clone. Without one it prints `skipped`, which proves nothing. The CI job `isolation` tests it with the names of all features.
-- Never write the address of a package as text. Use `packageHref(name)` for a page of a package, and `useOrgHref()` for a page of the app itself, both from `@tinycld/core/lib/org-routes`. The mount of the packages can change. See "Route and link" in `CONVERSION.md`.
+- Never write the address of a package as text. Use `packageHref(name)` for a page of a package, and `useOrgHref()` for a page of the app itself, both from `@tinycld/core/client/lib/org-routes`. The mount of the packages can change. See "Route and link" in `CONVERSION.md`.
 
 ## Data in the client
 
 All data of a collection goes through live queries and collection writes. Never add a route or a server function to read or write rows that a rule can protect.
 
 - **Get a collection** with `usePackage('<package>').collection(schema.<name>)` from `@ferrobase/client/react`. The schema is the `schema.ts` of the package. For a built-in collection such as `users`, use `useFerrobaseCollection({ collection: ferrobaseSchema.users })` with no package. In a rule (`exists`), use `ferrobaseTables.users`. Both names are from `@ferrobase/client/schema`.
-- **Read** with `useLiveQuery` from `@tanstack/react-db`. For rows of the signed-in user, use `useMyLiveQuery` from `@tinycld/core/lib/use-my-live-query`, which gives `userId`. A page outside the sign-in gate (`/p/...`) has no user, so it cannot use these hooks.
+- **Read** with `useLiveQuery` from `@tanstack/react-db`. For rows of the signed-in user, use `useMyLiveQuery` from `@tinycld/core/client/lib/use-my-live-query`, which gives `userId`. A page outside the sign-in gate (`/p/...`) has no user, so it cannot use these hooks.
 - **Write the query in the screen.** Make a shared hook only when three or more screens need the same query.
 - **One query for related data.** Never join the results of two `useLiveQuery` calls with a `Map`. Use `materialize()` of `@tanstack/react-db` in the `select`:
   ```ts
@@ -121,9 +121,9 @@ All data of a collection goes through live queries and collection writes. Never 
 - **Use a `left` join only to filter or sort by the related row. Never use an `inner` join.** The smaller store loads first and with no filter, and a row that a new membership makes readable can stay missing until a reload.
 - **Limit each query on a table that grows:** `where`, or `orderBy` with `limit`. The server refuses a subscription of more than 10,000 rows, so an open query works in a test and fails for a customer.
 - Return `null` from the query function when an id or an `inArray` list is empty.
-- **Render one row by its id** with `useRecord(collection, id)` from `@tinycld/core/lib/use-record`. A row stays in the store only while a live query holds it. Use `collection.get(id)` only in an event handler or a mutation, never in a render. An update of a row that no live query holds finds no row.
+- **Render one row by its id** with `useRecord(collection, id)` from `@tinycld/core/client/lib/use-record`. A row stays in the store only while a live query holds it. Use `collection.get(id)` only in an event handler or a mutation, never in a render. An update of a row that no live query holds finds no row.
 - **Derive row types from the query** (`type Row = NonNullable<typeof data>[number]`). A type that you write by hand still compiles when the row changes, and the screen then shows a fallback with no error.
-- **Write** with `useMutation` from `@tinycld/core/lib/mutations`, not from `@tanstack/react-query`. The client makes each id, with `newId()` from `@ferrobase/client`:
+- **Write** with `useMutation` from `@tinycld/core/client/lib/mutations`, not from `@tanstack/react-query`. The client makes each id, with `newId()` from `@ferrobase/client`:
   ```ts
   const create = useMutation({
       mutationFn: function* (values: Values) {
@@ -136,7 +136,7 @@ All data of a collection goes through live queries and collection writes. Never 
   Each `yield` is one request, and an array sends its requests in parallel. When a later one fails, the earlier ones stay saved.
 - When a partial result is a defect (a document and its lines), put the writes in `atomic(() => { … })` from the same module: all are saved, or none. The function is synchronous. Give the result back from `mutationFn`, or wait with `await atomic(…).when('settled')`.
 - A failed mutation with no `onError` shows a toast and goes to the log. Write an empty `onError` only with a comment that says why the failure does not matter.
-- Call a function of `rpc.define` with `useFerrobase().connection.call('<package>.<name>', args)`. It is never sent again: after `unknown_outcome`, you do not know if it ran. To call a route of a package, use `useServerFetch()` from `@tinycld/core/lib/data-context`, or `currentDb()?.fetch` of `@tinycld/core/lib/data` outside a component. An error status does not reject: read `response.ok`. For a file, use `useFiles()` from `@tinycld/core/lib/use-files`. Lint refuses the global `fetch` in client code.
+- Call a function of `rpc.define` with `useFerrobase().connection.call('<package>.<name>', args)`. It is never sent again: after `unknown_outcome`, you do not know if it ran. To call a route of a package, use `useServerFetch()` from `@tinycld/core/client/lib/data-context`, or `currentDb()?.fetch` of `@tinycld/core/client/lib/data` outside a component. An error status does not reject: read `response.ok`. For a file, use `useFiles()` from `@tinycld/core/client/lib/use-files`. Lint refuses the global `fetch` in client code.
 
 ## Schema and rules
 
@@ -220,7 +220,7 @@ Avoid `useState` and `useEffect`. There is nearly always a better tool:
 |---|---|
 | Form fields | `useForm` with zod |
 | Server data | `useLiveQuery`, `useMyLiveQuery` |
-| Writes | `useMutation` from `@tinycld/core/lib/mutations` |
+| Writes | `useMutation` from `@tinycld/core/client/lib/mutations` |
 | Derived values | `select` in the live query, or a calculation in the render |
 | A reaction to a prop or a state | A calculation in the render, not `useEffect` with `setState` |
 | Shared UI state (sidebar, dialog target, popover) | A Zustand store |
@@ -228,19 +228,19 @@ Avoid `useState` and `useEffect`. There is nearly always a better tool:
 
 `useState` is for local UI state that no other component needs, such as an open accordion.
 
-**Zustand:** import `create`, `persist` and `asyncStorage` from `@tinycld/core/lib/store`. Stores are in `packages/core/lib/stores/` or in `stores/` of the feature. Read one field with a selector: `useMyStore(s => s.field)`. Save only some fields with `partialize`. Keep server data and mutations out of a store. A store that holds the content of a record (a draft, a dialog target, a search text) calls `resetOnUserChange` of `@tinycld/core/lib/store-reset`, so that the next user does not see it. Do not use React Context for new shared UI state.
+**Zustand:** import `create`, `persist` and `asyncStorage` from `@tinycld/core/client/lib/store`. Stores are in `packages/core/lib/stores/` or in `stores/` of the feature. Read one field with a selector: `useMyStore(s => s.field)`. Save only some fields with `partialize`. Keep server data and mutations out of a store. A store that holds the content of a record (a draft, a dialog target, a search text) calls `resetOnUserChange` of `@tinycld/core/client/lib/store-reset`, so that the next user does not see it. Do not use React Context for new shared UI state.
 
 ### Forms
 
-**Validate each form with a zod schema**, given to `useForm` with `zodResolver`, both from `@tinycld/core/ui/form`. This applies to each input that takes user data, also a dialog with one field. These are banned: an error text in `useState`, a check in a submit handler or `onChangeText`, a `canSubmit` made from field values, `rules` on a `Controller`, and `setError` for a client rule. Rules over two fields use `.refine()`. Server errors go through `handleMutationErrorsWithForm`. Exception: a quick-add or rename input where an empty value cancels. See [Forms](CONTRIBUTING.md#forms).
+**Validate each form with a zod schema**, given to `useForm` with `zodResolver`, both from `@tinycld/core/client/ui/form`. This applies to each input that takes user data, also a dialog with one field. These are banned: an error text in `useState`, a check in a submit handler or `onChangeText`, a `canSubmit` made from field values, `rules` on a `Controller`, and `setError` for a client rule. Rules over two fields use `.refine()`. Server errors go through `handleMutationErrorsWithForm`. Exception: a quick-add or rename input where an empty value cancels. See [Forms](CONTRIBUTING.md#forms).
 
 Before you make a component, look in the kit. See [UI kit](CONTRIBUTING.md#ui-kit). A component that other packages can use goes in core.
 
 ### Client log
 
-Use `log` from `@tinycld/core/lib/logger`, never `console`. The first argument is a short fixed name with dots, because the error reports group on it: `log.error('mail.send', err, { messageId })`. `log.error` takes the error itself, so the report has the stack. Each call is a breadcrumb of the later reports, and `log.warn` and `log.error` are also reports. The scrub (`packages/core/lib/sentry-scrub.ts`) removes tokens and private fields, but do not rely on it: give ids, not contents.
+Use `log` from `@tinycld/core/client/lib/logger`, never `console`. The first argument is a short fixed name with dots, because the error reports group on it: `log.error('mail.send', err, { messageId })`. `log.error` takes the error itself, so the report has the stack. Each call is a breadcrumb of the later reports, and `log.warn` and `log.error` are also reports. The scrub (`packages/core/client/internal/lib/sentry-scrub.ts`) removes tokens and private fields, but do not rely on it: give ids, not contents.
 
-Each route file exports the error boundary, and `pnpm run check` fails without it: `export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/components/AppErrorBoundary'`. Only `app/_layout.tsx` has none: One ignores it there, and `RootErrorBoundary` does its work.
+Each route file exports the error boundary, and `pnpm run check` fails without it: `export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'`. Only `app/_layout.tsx` has none: One ignores it there, and `RootErrorBoundary` does its work.
 
 ## In-app help
 

@@ -55,7 +55,7 @@
             "!**/core/types/pbZodSchema.ts",
             "!**/lib/emoji/canonical-forms.ts",
             "!lib/emoji/__fixtures__",
-            "!**/core/ui/emoji-picker/emoji-data.ts",
+            "!**/core/client/ui/emoji-picker/emoji-data.ts",
             "!third_party",
             "!third_party/**/*",
             "!cli",
@@ -118,7 +118,7 @@
                                     "useUnstableGlobalHref",
                                     "useRootNavigationState"
                                 ],
-                                "message": "Use useUrl from @tinycld/core/lib/use-url: the global params of One keep the params of a closed deep-linked route. For the params of the route a component is mounted in, use useParams."
+                                "message": "Use useUrl from @tinycld/core/client/lib/use-url: the global params of One keep the params of a closed deep-linked route. For the params of the route a component is mounted in, use useParams."
                             }
                         }
                     }
@@ -127,7 +127,7 @@
                     "level": "error",
                     "options": {
                         "deniedGlobals": {
-                            "fetch": "Use useServerFetch from @tinycld/core/lib/data-context instead of the fetch global, so a call to our server never goes out as another user."
+                            "fetch": "Use useServerFetch from @tinycld/core/client/lib/data-context instead of the fetch global, so a call to our server never goes out as another user."
                         }
                     }
                 }
@@ -212,7 +212,7 @@
                 "!packages/**/__tests__/**",
                 "!scripts/**",
                 "!packages/**/scripts/**",
-                "!**/core/lib/editor/rich/webview/**",
+                "!**/core/client/**/lib/editor/rich/webview/**",
                 "!webview-editor/**",
                 "!packages/**/webview-editor/**",
                 "!**/lib/polyfill-dom-shim.ts"
@@ -243,7 +243,10 @@
             }
         },
         {
-            "includes": ["**/core/lib/use-url.ts", "**/core/components/connect/LateLink.tsx"],
+            "includes": [
+                "**/core/client/lib/use-url.ts",
+                "**/core/client/internal/components/connect/LateLink.tsx"
+            ],
             "linter": {
                 "rules": {
                     "style": {
@@ -254,11 +257,11 @@
         },
         {
             "includes": [
-                "**/core/lib/server-fetch.ts",
-                "**/core/lib/server-address.ts",
-                "**/core/lib/progress-fetch.ts",
-                "**/core/lib/progress-fetch.native.ts",
-                "**/core/lib/public-config.ts"
+                "**/core/client/lib/server-fetch.ts",
+                "**/core/client/lib/server-address.ts",
+                "**/core/client/internal/lib/progress-fetch.ts",
+                "**/core/client/internal/lib/progress-fetch.native.ts",
+                "**/core/client/internal/lib/public-config.ts"
             ],
             "linter": {
                 "rules": {
@@ -280,10 +283,10 @@
         },
         {
             "includes": [
-                "**/core/lib/sentry.ts",
-                "**/core/lib/logger.ts",
-                "**/core/lib/debug-trace.ts",
-                "**/core/lib/editor/webview-bundler/build.ts"
+                "**/core/client/lib/sentry.ts",
+                "**/core/client/lib/logger.ts",
+                "**/core/client/**/lib/debug-trace.ts",
+                "**/core/client/**/lib/editor/webview-bundler/build.ts"
             ],
             "linter": {
                 "rules": {
@@ -295,7 +298,7 @@
         },
         {
             "includes": [
-                "**/core/components/help/MarkdownRenderer.tsx",
+                "**/core/client/components/help/MarkdownRenderer.tsx",
                 "**/calc/components/CsvImportDialog.tsx",
                 "**/calc/components/grid/FilterColumnDialog.tsx",
                 "**/calc/components/pivot/FieldList.tsx",
