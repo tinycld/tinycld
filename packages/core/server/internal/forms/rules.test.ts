@@ -17,7 +17,15 @@ interface Client {
 interface World {
     server: TestServer
     as: Record<'owner' | 'admin' | 'member' | 'guest', Client>
-    seeded: Record<'form' | 'publication' | 'submission' | 'file', Row>
+    seeded: {
+        form: Row
+        publication: Row
+        /** The answer with two files, and one of them */
+        submission: Row
+        file: Row
+        submissions: Row[]
+        files: Row[]
+    }
     stop: () => Promise<void>
 }
 
@@ -56,32 +64,45 @@ function rows({ connection }: Client, name: Name): Promise<Row[]> {
 /** The server with the rows of `test-forms`, which no client can write, and one user of each role. */
 async function startWorld(): Promise<World> {
     const server = await startCoreServer('test-forms')
-    const signIn = async (role: string): Promise<Client> => {
-        const user = await server.signIn({ role })
-        return { connection: await connectAs(server, user), fetch: user.fetch }
-    }
-    const as = {
-        owner: await signIn('owner'),
-        admin: await signIn('admin'),
-        member: await signIn('member'),
-        guest: await signIn('guest'),
-    }
-    const only = async (name: Name) => {
-        const found = await rows(as.owner, name)
-        expect(found).toHaveLength(1)
-        return found[0] as Row
-    }
-    const seeded = {
-        form: await only('forms'),
-        publication: await only('form_publications'),
-        submission: await only('form_submissions'),
-        file: await only('form_submission_files'),
-    }
+    const connections: Connection[] = []
     const stop = async () => {
-        for (const { connection } of Object.values(as)) connection.close()
+        for (const connection of connections) connection.close()
         await server.stop()
     }
-    return { server, as, seeded, stop }
+    const signIn = async (role: string): Promise<Client> => {
+        const user = await server.signIn({ role })
+        const connection = await connectAs(server, user)
+        connections.push(connection)
+        return { connection, fetch: user.fetch }
+    }
+    try {
+        const as = {
+            owner: await signIn('owner'),
+            admin: await signIn('admin'),
+            member: await signIn('member'),
+            guest: await signIn('guest'),
+        }
+        return { server, as, seeded: await seededRows(as.owner), stop }
+    } catch (error) {
+        // No test gets the world, so nothing else would stop the server
+        await stop()
+        throw error
+    }
+}
+
+async function seededRows(client: Client): Promise<World['seeded']> {
+    const all = async (name: Name, count: number) => {
+        const found = await rows(client, name)
+        expect(found, name).toHaveLength(count)
+        return found
+    }
+    const [form] = (await all('forms', 1)) as [Row]
+    const [publication] = (await all('form_publications', 1)) as [Row]
+    const submissions = await all('form_submissions', 2)
+    const files = await all('form_submission_files', 3)
+    const submission = submissions.find(row => row.client_id === 'seed-client-1') as Row
+    const file = files.find(row => row.submission === submission.id) as Row
+    return { form, publication, submission, file, submissions, files }
 }
 
 const newForm = () => ({
@@ -185,11 +206,11 @@ describe.each(['owner', 'admin'] as const)('an %s', role => {
         )
     })
 
-    test('reads an answer and its file, and creates and updates neither', async () => {
+    test('reads each answer and file, and creates and updates neither', async () => {
         const client = world.as[role]
-        const { submission, file } = world.seeded
-        expect(await rows(client, 'form_submissions')).toEqual([submission])
-        expect(await rows(client, 'form_submission_files')).toEqual([file])
+        const { submission, file, submissions, files } = world.seeded
+        expect(await rows(client, 'form_submissions')).toEqual(submissions)
+        expect(await rows(client, 'form_submission_files')).toEqual(files)
         await expect(
             insert(client, 'form_submissions', newSubmission(world))
         ).rejects.toMatchObject(denied)
@@ -307,7 +328,8 @@ describe('the file of an answer', () => {
     })
 })
 
-describe.each(['owner', 'admin'] as const)('the delete of an answer by an %s', role => {
+// One test, because each step needs the rows that the step before left
+describe('the delete of the answers', () => {
     let own: World
 
     beforeAll(async () => {
@@ -318,35 +340,35 @@ describe.each(['owner', 'admin'] as const)('the delete of an answer by an %s', r
         await own?.stop()
     })
 
-    test('deletes the file, then the answer', async () => {
-        const client = own.as[role]
-        await remove(client, 'form_submission_files', own.seeded.file.id)
-        expect(await rows(client, 'form_submission_files')).toEqual([])
-        await remove(client, 'form_submissions', own.seeded.submission.id)
-        expect(await rows(client, 'form_submissions')).toEqual([])
-    })
-})
+    test('an owner and an admin delete files and answers, and then the form', async () => {
+        const { owner, admin } = own.as
+        const { form, publication, submission, submissions, files } = own.seeded
+        const second = submissions.find(row => row.id !== submission.id) as Row
+        const [byOwner, byAdmin] = files.filter(row => row.submission === submission.id) as [
+            Row,
+            Row,
+        ]
+        const ofSecond = files.filter(row => row.submission === second.id)
 
-describe('a form with an answer', () => {
-    let own: World
+        // A form and a publication stay while they have an answer
+        const conflict = { code: 'conflict' }
+        await expect(remove(owner, 'forms', form.id)).rejects.toMatchObject(conflict)
+        await expect(remove(owner, 'form_publications', publication.id)).rejects.toMatchObject(
+            conflict
+        )
 
-    beforeAll(async () => {
-        own = await startWorld()
-    })
-
-    afterAll(async () => {
-        await own?.stop()
-    })
-
-    test('stays until its answers are gone, and an answer takes its files along', async () => {
-        const { owner } = own.as
-        const { form, publication, submission } = own.seeded
-        await expect(remove(owner, 'forms', form.id)).rejects.toMatchObject({ code: 'conflict' })
-        await expect(remove(owner, 'form_publications', publication.id)).rejects.toMatchObject({
-            code: 'conflict',
-        })
+        await remove(owner, 'form_submission_files', byOwner.id)
+        await remove(admin, 'form_submission_files', byAdmin.id)
+        expect(await rows(owner, 'form_submission_files')).toEqual(ofSecond)
         await remove(owner, 'form_submissions', submission.id)
+        expect(await rows(owner, 'form_submissions')).toEqual([second])
+
+        // This answer still has its file: the file goes with it
+        expect(ofSecond).toHaveLength(1)
+        await remove(admin, 'form_submissions', second.id)
+        expect(await rows(owner, 'form_submissions')).toEqual([])
         expect(await rows(owner, 'form_submission_files')).toEqual([])
+
         await remove(owner, 'forms', form.id)
         expect(await rows(owner, 'form_publications')).toEqual([])
     })

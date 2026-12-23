@@ -173,14 +173,15 @@ describe('the command `ferrobase seed`', () => {
         expect(formRows()).toEqual({ forms: [], publications: [], submissions: [], files: [] })
     })
 
-    test('a second run of `test-forms` keeps each row and the stored file', () => {
+    test('a second run of `test-forms` keeps each row and each stored file', () => {
         const run = () => {
             const { status, stderr } = seed('test-forms')
             expect(status, stderr).toBe(0)
             return formRows()
         }
         const first = run()
-        expect(first.files).toHaveLength(1)
+        expect(first.submissions).toHaveLength(2)
+        expect(first.files).toHaveLength(3)
         expect(run()).toEqual(first)
     })
 

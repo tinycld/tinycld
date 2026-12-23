@@ -1,7 +1,7 @@
 import type { SeedContext } from '@ferrobase/client/seed'
 
 /**
- * A web form with one answer and its file, for the environment `test-forms`. No client can write an answer. Other
+ * A web form with two answers and their files, for the environment `test-forms`. No client can write an answer. Other
  * environments do not get the rows, so that no other spec sees them.
  */
 export async function seedForms(ctx: SeedContext) {
@@ -47,26 +47,39 @@ export async function seedForms(ctx: SeedContext) {
         retention_days: 90,
         max_upload_mb: 25,
     })
-    const submission = ctx.id('web-form-submission')
-    await ctx.put('core/form_submissions', {
-        id: submission,
-        form,
-        publication,
-        answers: { message: 'Please call me back.' },
-        client_id: 'seed-client-1',
-        created: ctx.clock.at('-1d'),
-    })
-    const id = ctx.id('web-form-submission-file')
-    const text = 'The attachment of the seeded answer.\n'
-    // A second run keeps the stored file: a new upload would change the row each time
-    const stored = await ctx.db.get('core/form_submission_files', id)
-    const file = stored?.file ?? (await ctx.files.put(text, { name: 'note.txt' })).id
-    await ctx.put('core/form_submission_files', {
-        id,
-        submission,
-        field: 'attachment',
-        file,
-        size: text.length,
-        name: 'note.txt',
-    })
+    const answers = [
+        { key: 'web-form-submission', message: 'Please call me back.', client: 'seed-client-1' },
+        { key: 'web-form-submission-2', message: 'Please send a price.', client: 'seed-client-2' },
+    ]
+    for (const { key, message, client } of answers) {
+        await ctx.put('core/form_submissions', {
+            id: ctx.id(key),
+            form,
+            publication,
+            answers: { message },
+            client_id: client,
+            created: ctx.clock.at('-1d'),
+        })
+    }
+    // Two files on the first answer: a test can delete single files and still have an answer with a file
+    const files = [
+        { key: 'web-form-submission-file', answer: 'web-form-submission' },
+        { key: 'web-form-submission-file-2', answer: 'web-form-submission' },
+        { key: 'web-form-submission-2-file', answer: 'web-form-submission-2' },
+    ]
+    const text = 'The attachment of a seeded answer.\n'
+    for (const { key, answer } of files) {
+        const id = ctx.id(key)
+        // A second run keeps the stored file: a new upload would change the row each time
+        const stored = await ctx.db.get('core/form_submission_files', id)
+        const file = stored?.file ?? (await ctx.files.put(text, { name: 'note.txt' })).id
+        await ctx.put('core/form_submission_files', {
+            id,
+            submission: ctx.id(answer),
+            field: 'attachment',
+            file,
+            size: text.length,
+            name: 'note.txt',
+        })
+    }
 }
