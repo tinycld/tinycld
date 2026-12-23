@@ -18,7 +18,12 @@ Until Ferrobase has G25 and G50, its build refuses an import of `@tinycld/core/.
 2. It imports `ferrobase:server` or a server file: `server/`.
 3. It is pure and its subject is data (a text, a date, a color, a zod schema): `shared/`.
 
-In `client/` and `shared/`, the folders below have the names of the old code: `components/`, `lib/`, `ui/`. In `server/`, each area has one folder. A test is beside its module.
+In `client/` and `shared/`, the folders below have the names of the old code: `components/`, `lib/`, `ui/`. In `server/`, an area has two places:
+
+- `server/internal/<area>/`: its hooks, routes and jobs, and each other file that reaches `ferrobase:server`. `server/index.ts` imports each area. The functions of `rpc.define` are the exception: their entry is `server/rpc.ts`.
+- `server/<area>/`: only pure functions that a feature calls. They do not reach `ferrobase:server`, also not through another file, so the feature gives them `ctx` or a function. An area with no such function does not have this folder.
+
+A test is beside its module.
 
 These files stay in the root of the package:
 

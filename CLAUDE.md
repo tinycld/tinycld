@@ -32,7 +32,7 @@ A lane that changes a rule, a command or a path changes this file in the same PR
         packages/core/       # @tinycld/core, a part of this repo
             manifest.ts  schema.ts  seed.ts  migrations/
             schema/<area>.ts         # the collections of one area; schema.ts joins them
-            server/<area>/           # the server code of one area; server/index.ts imports each one
+            server/internal/<area>/  # hooks, routes, jobs: server/index.ts imports each area. server/<area>/ has only public pure functions, with no `ferrobase:server`
             client/                  # client code: components/ lib/ ui/ file-viewer/ reports/
             shared/                  # pure code for both sides
             */internal/              # in each of the three: only for core and the shell
