@@ -1,7 +1,7 @@
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Ban } from 'lucide-react-native'
-import { Platform, Pressable, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { COLOR_PALETTE, type Swatch } from './palette'
 
 // `cell` is what takes the press, and `dot` is the circle in it.
@@ -55,8 +55,7 @@ export function ColorPickerGrid({
     showClear = false,
     clearLabel = 'Clear',
 }: ColorPickerGridProps) {
-    const isMobile = useBreakpoint() === 'mobile'
-    const layout = Platform.OS !== 'web' || isMobile ? FOR_TOUCH : FOR_MOUSE
+    const layout = useCoarsePointer() ? FOR_TOUCH : FOR_MOUSE
     const swatches = palette.map(swatch => (
         <SwatchButton
             key={swatch.label}

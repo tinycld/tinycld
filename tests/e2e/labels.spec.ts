@@ -16,6 +16,16 @@ async function boxOf(locator: Locator) {
     return box
 }
 
+/** The first and the last color: large enough for a finger, and not outside the screen. */
+async function expectColorsForFinger(page: Page, screenWidth: number) {
+    for (const color of ['Black', 'Dark magenta 3']) {
+        const { x, width, height } = await boxOf(button(page, color))
+        expect(Math.min(width, height)).toBeGreaterThanOrEqual(44)
+        expect(x).toBeGreaterThanOrEqual(0)
+        expect(x + width).toBeLessThanOrEqual(screenWidth)
+    }
+}
+
 async function openLabels(page: Page) {
     await openSettingsItem(page, 'Labels')
     await expect(button(page, 'New label')).toBeVisible()
@@ -187,9 +197,24 @@ test('a guest gets a sentence, and no label', async ({ page, newMember }) => {
     await expect(button(page, 'New label')).toHaveCount(0)
 })
 
+// As wide as a desktop: the input makes the difference, not the width
+test.describe('on a large screen with touch', () => {
+    test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true })
+
+    test('the colors are large enough for a finger', async ({ page, newMember }) => {
+        const { email, password } = await newMember()
+        await loginAs(page, email, password)
+        await openLabels(page)
+        await button(page, 'New label').click()
+        await expectColorsForFinger(page, 1180)
+        await button(page, 'Dark green 2').tap()
+        await expect(page.getByText('Dark green 2', { exact: true })).toBeVisible()
+    })
+})
+
 // The dialogs are sheets there
 test.describe('on a phone', () => {
-    test.use({ viewport: PHONE })
+    test.use({ viewport: PHONE, hasTouch: true })
 
     test('a member makes, renames and deletes a label', async ({ page, newMember }) => {
         const { email, password } = await newMember()
@@ -202,13 +227,7 @@ test.describe('on a phone', () => {
 
         await button(page, 'Edit label Trip').click()
         await nameInput(page).fill('Journey')
-        // The first and the last color: large enough for a finger, and not outside the screen
-        for (const color of ['Black', 'Dark magenta 3']) {
-            const { x, width, height } = await boxOf(button(page, color))
-            expect(Math.min(width, height)).toBeGreaterThanOrEqual(44)
-            expect(x).toBeGreaterThanOrEqual(0)
-            expect(x + width).toBeLessThanOrEqual(PHONE.width)
-        }
+        await expectColorsForFinger(page, PHONE.width)
         // Beside the circle, and still on the target
         await button(page, 'Dark green 2').click({ position: { x: 3, y: 22 } })
         await expect(page.getByText('Dark green 2', { exact: true })).toBeVisible()
