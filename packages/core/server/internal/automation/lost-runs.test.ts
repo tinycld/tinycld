@@ -1,4 +1,4 @@
-// A run whose last attempt also failed: the log says it at once, and the history after a week.
+// A run whose last attempt also failed: the log says it at once, and the history after 30 days.
 
 import type { Db } from 'ferrobase:server'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -11,7 +11,11 @@ import { startRequested } from '@tinycld/core/server/internal/automation/request
 import { runStep } from '@tinycld/core/server/internal/automation/run-step'
 import { testClients } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    settleJobs,
+    startWithJobs,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 
 const LOST = 'The server could not finish this run.'
@@ -21,9 +25,16 @@ describe('the job of each day', () => {
     const PROBE = `
 import { jobs, rpc } from 'ferrobase:server'
 
-rpc.define('core.probeRuns', async ({ op, collection, records }, { admin }) => {
-    if (op === 'job') return jobs.enqueue('automation-lost-runs', {})
-    if (op === 'add') return admin.db.batch(records.map(record => ({ create: collection, record })))
+// In a job, which runs again when a busy server passes the limit of a write
+jobs.define('probe-rows', async ({ payload: { collection, records }, db }) => {
+    for (let start = 0; start < records.length; start += 25) {
+        const batch = records.slice(start, start + 25)
+        await db.batch(batch.map(record => ({ create: collection, record })))
+    }
+})
+
+rpc.define('core.probeRuns', async ({ op, name, payload, collection }, { admin }) => {
+    if (op === 'job') return jobs.enqueue(name, payload)
     return admin.db.find(collection, { limit: 1000 })
 })
 `
@@ -38,7 +49,9 @@ rpc.define('core.probeRuns', async ({ op, collection, records }, { admin }) => {
         const entry = join(app.dir, 'packages/core/server/index.ts')
         writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
         writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
-        server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+        server = await startWithJobs(() =>
+            startServer({ app: app.dir, binary: app.binary, env: 'test' })
+        )
         clients = testClients(server)
     })
     afterAll(async () => {
@@ -50,9 +63,13 @@ rpc.define('core.probeRuns', async ({ op, collection, records }, { admin }) => {
     const id = (kind: number, index: number) =>
         `0000000000${kind}${String(index).padStart(15, '0')}`
 
-    test('ends each run that is open for more than a week, and no other one', async () => {
+    test('ends each run that is open for more than 30 days, and no other one', async () => {
         const boss = await clients.signIn('owner')
         const probe = (args: Row) => boss.connection.call('core.probeRuns', args)
+        const job = async (name: string, payload: Row) => {
+            await probe({ op: 'job', name, payload })
+            await settleJobs(server)
+        }
         // More than a page of rules
         const rules = Array.from({ length: 130 }, (_, index) => ({
             id: id(1, index),
@@ -63,7 +80,7 @@ rpc.define('core.probeRuns', async ({ op, collection, records }, { admin }) => {
             conditions: { match: 'all', groups: [] },
             actions: [{ uid: 'a', ref: 'core:notify', params: { title: 'Time' } }],
         }))
-        await probe({ op: 'add', collection: 'core/rules', records: rules })
+        await job('probe-rows', { collection: 'core/rules', records: rules })
         const now = await server.clock.advance(0)
         const plan = { trigger: 'core:manual', actions: [] }
         const run = (index: number, rule: number, values: Row) => ({
@@ -74,16 +91,16 @@ rpc.define('core.probeRuns', async ({ op, collection, records }, { admin }) => {
             ...values,
         })
         const lost = Array.from({ length: 120 }, (_, index) =>
-            run(index, index === 0 ? 129 : 5, { fired_at: now - 8 * DAY })
+            run(index, index === 0 ? 129 : 5, { fired_at: now - 31 * DAY })
         )
         const others = [
-            run(500, 5, { fired_at: now - 6 * DAY }),
-            run(501, 5, { fired_at: now - 8 * DAY, finished_at: now - 8 * DAY, run_plan: null }),
+            // A server that was off for weeks still has the job of this run
+            run(500, 5, { fired_at: now - 29 * DAY }),
+            run(501, 5, { fired_at: now - 31 * DAY, finished_at: now - 31 * DAY, run_plan: null }),
         ]
-        await probe({ op: 'add', collection: 'core/rule_runs', records: [...lost, ...others] })
+        await job('probe-rows', { collection: 'core/rule_runs', records: [...lost, ...others] })
 
-        await probe({ op: 'job' })
-        await server.jobs.idle()
+        await job('automation-lost-runs', {})
 
         const runs = (await probe({ op: 'find', collection: 'core/rule_runs' })) as Row[]
         const ended = runs.filter(({ error }) => error === LOST)
@@ -130,6 +147,92 @@ describe('the time of the job', () => {
         expect(server.jobs.enqueue).toHaveBeenCalledExactlyOnceWith('automation-lost-runs', {
             afterRule: 'r099',
         })
+    })
+})
+
+describe('an error of the job of each day', () => {
+    afterEach(() => {
+        vi.restoreAllMocks()
+    })
+
+    interface Query {
+        limit: number
+        where: { rule?: { _in: string[] }; id?: { _gt?: string; _nin?: string[] } }
+    }
+
+    /**
+     * Two pages of rules. The first rule has `total` open runs, and the last one has one. A transaction ends `fits` runs
+     * at most, and never the run `bad`. `each` is its time.
+     */
+    function fake({ total = 1, fits = 1000, bad = '', each = 0 }) {
+        let now = 0
+        vi.spyOn(Date, 'now').mockImplementation(() => now)
+        const nameOf = (index: number) => `r${String(index).padStart(3, '0')}`
+        const rules = Array.from({ length: 101 }, (_, index) => nameOf(index))
+        const open = new Map<string, string>([['last', 'r100']])
+        for (let index = 0; index < total; index++) open.set(`run-${index}`, 'r000')
+        const ended: string[] = []
+        const enqueued: object[] = []
+        const db = {
+            find: async (_collection: string, { where, limit }: Query) =>
+                rules
+                    .filter(id => id > (where?.id?._gt ?? ''))
+                    .slice(0, limit)
+                    .map(id => ({ id })),
+            async transaction(work: (tx: object) => unknown, { key }: { key: string }) {
+                expect(key).toMatch(/^[\w-]{16,64}$/)
+                now += each
+                const written: string[] = []
+                const answer = await work({
+                    find: async (_collection: string, { where, limit }: Query) =>
+                        [...open]
+                            .filter(([, rule]) => where.rule?._in.includes(rule))
+                            .filter(([id]) => !ended.includes(id) && !where.id?._nin?.includes(id))
+                            .slice(0, limit)
+                            .map(([id]) => ({ id })),
+                    async update(_collection: string, id: string) {
+                        written.push(id)
+                        if (id === bad || written.length > fits) throw new Error('too slow')
+                    },
+                })
+                ended.push(...written)
+                return answer
+            },
+        }
+        const log = { warn: vi.fn(), error: vi.fn() }
+        const enqueue = async (_name: string, payload: object) => enqueued.push(payload)
+        const server = { jobs: { enqueue }, log }
+        const run = (payload: object = {}) =>
+            endLostRuns(payload, ...([db, server] as unknown as [never, never]))
+        return { run, ended, enqueued, log, open }
+    }
+
+    test('makes the parts smaller, so that all runs end', async () => {
+        const { run, ended, log, open } = fake({ total: 120, fits: 10 })
+        await run()
+        expect(ended.sort()).toEqual([...open.keys()].sort())
+        expect(log.error).not.toHaveBeenCalled()
+    })
+
+    test('leaves only the run that has it, and the rules after it go on', async () => {
+        const { run, ended, log, open } = fake({ total: 60, bad: 'run-7' })
+        await run()
+        expect(ended.sort()).toEqual([...open.keys()].filter(id => id !== 'run-7').sort())
+        expect(log.error).toHaveBeenCalledExactlyOnceWith(
+            'automation.lost_runs',
+            expect.any(String),
+            { runId: 'run-7', error: 'Error' }
+        )
+    })
+
+    test('goes on in the next jobs with what it knows', async () => {
+        const { run, ended, enqueued, open } = fake({ total: 3, bad: 'run-0', each: 6_000 })
+        await run()
+        for (let jobs = 0; enqueued.length > 0; jobs++) {
+            expect(jobs).toBeLessThan(20)
+            await run(enqueued.shift())
+        }
+        expect(ended.sort()).toEqual([...open.keys()].filter(id => id !== 'run-0').sort())
     })
 })
 

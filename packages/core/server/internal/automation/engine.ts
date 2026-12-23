@@ -5,6 +5,12 @@ import { DISPATCH_ATTEMPTS, dispatch } from '@tinycld/core/server/internal/autom
 import { dryRun } from '@tinycld/core/server/internal/automation/dry-run'
 import { provideDryRun, provideEngine } from '@tinycld/core/server/internal/automation/entries'
 import {
+    FAILED_EVENT_ATTEMPTS,
+    FAILED_EVENT_JOB,
+    type FailedEventPayload,
+    writeFailedEvent,
+} from '@tinycld/core/server/internal/automation/failed-event'
+import {
     endLostRuns,
     LOST_RUNS_JOB,
     type LostRunsPayload,
@@ -43,6 +49,11 @@ jobs.define<DispatchPayload>(
     DISPATCH_JOB,
     ({ payload, job, db }) => dispatch(payload, job.attempt, db, server),
     { attempts: DISPATCH_ATTEMPTS }
+)
+jobs.define<FailedEventPayload>(
+    FAILED_EVENT_JOB,
+    ({ payload, job, db }) => writeFailedEvent(payload, job.attempt, db, server),
+    { attempts: FAILED_EVENT_ATTEMPTS }
 )
 jobs.define<StartPayload>(
     START_JOB,

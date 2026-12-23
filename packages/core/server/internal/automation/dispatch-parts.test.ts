@@ -3,15 +3,17 @@
 
 import type { Db } from 'ferrobase:server'
 import type { TriggerParts } from '@tinycld/core/server/automation/registry'
+import type { FailedEventPayload } from '@tinycld/core/server/internal/automation/failed-event'
 import type {
     DispatchPayload,
     EngineServer,
 } from '@tinycld/core/server/internal/automation/on-changes'
 import type { StepPayload } from '@tinycld/core/server/internal/automation/runs'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 const ATTEMPTS = 5
 const NOT_FINISHED = 'The server could not finish this rule in time.'
+const NOT_KNOWN = 'The server could not find out if this event is for this rule.'
 
 const ruleOf = (id: string, values: object) => ({
     id,
@@ -47,11 +49,21 @@ interface TestRun {
     run_plan: object | null
 }
 
+let endAttempt = (_error: Error) => {}
+/** A function of a package that does not end. The server ends the attempt after 10 s. */
+const hang = () => {
+    endAttempt(new Error('the job took too long'))
+    return new Promise<never>(() => {})
+}
+
 /** A server that keeps what a transaction wrote only when it commits, and runs each job up to 5 times. */
 async function start(given: readonly object[], parts: TriggerParts = {}, changes = ['c0']) {
     vi.resetModules()
     const registry = await import('@tinycld/core/server/automation/registry')
     const { dispatch } = await import('@tinycld/core/server/internal/automation/dispatch')
+    const { writeFailedEvent } = await import(
+        '@tinycld/core/server/internal/automation/failed-event'
+    )
     const rules = [...given] as TestRule[]
     const world = {
         rules,
@@ -65,6 +77,8 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         card: { id: 'c', title: 'now' } as object | null,
         /** Called before each transaction. An error in it is a stop of the server. */
         beforeTransaction: (_key: string, _attempt: number) => {},
+        /** Called for each run that is written. */
+        onCreate: () => {},
     }
     const card = async () => world.card
     registry.provideAutomation(
@@ -98,6 +112,7 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
 
     const runs: TestRun[] = []
     const waiting: DispatchPayload[] = []
+    const failed: FailedEventPayload[] = []
     const steps: string[][] = []
     const parted: number[] = []
     /** What the open transaction undoes when it fails. */
@@ -116,6 +131,7 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         find: async () => rules.filter(({ enabled }) => enabled),
         async create(_collection: string, values: Omit<TestRun, 'id'>) {
             created += 1
+            world.onCreate()
             const isFailing = world.failing.has(values.rule) && values.run_plan !== null
             if (world.isFull || isFailing || created > world.fits) throw new Error('too slow')
             made += 1
@@ -133,6 +149,7 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
     }
     const enqueue = async (name: string, payload: object) => {
         if (name === 'automation-step') add(steps, (payload as StepPayload).runIds)
+        else if (name === 'automation-failed-event') add(failed, payload as FailedEventPayload)
         else add(waiting, payload as DispatchPayload)
         return 'a job'
     }
@@ -140,10 +157,8 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
     const notify = { notifyUsers: vi.fn(), notifyAdministrators: vi.fn() }
     const server = { log, notify, jobs: { enqueue } } as unknown as EngineServer
 
-    /** Runs the next job to its end, and gives the number of its attempts, or null when the last one failed. */
-    async function runJob() {
-        const payload = waiting.shift()
-        if (payload === undefined) throw new Error('no job waits')
+    /** Runs the job to its end, and gives the number of its attempts, or null when the last one failed. */
+    async function attemptAll(work: (attempt: number, db: Db) => Promise<void>) {
         const answers = new Map<string, unknown>()
         for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
             const transaction = async (
@@ -164,8 +179,11 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
                     throw error
                 }
             }
+            const ended = new Promise<never>((_, reject) => {
+                endAttempt = reject
+            })
             try {
-                await dispatch(payload, attempt, { ...tx, transaction } as unknown as Db, server)
+                await Promise.race([work(attempt, { ...tx, transaction } as unknown as Db), ended])
                 return attempt
             } catch {
                 // The server runs the job again
@@ -173,9 +191,18 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         }
         return null
     }
+    async function runJob() {
+        const payload = waiting.shift()
+        if (payload === undefined) throw new Error('no job waits')
+        return attemptAll((attempt, db) => dispatch(payload, attempt, db, server))
+    }
+    /** Gives the attempts of each job of the rules. */
     async function runAll() {
         const attempts: (number | null)[] = []
         while (waiting.length > 0) attempts.push(await runJob())
+        for (const payload of failed.splice(0)) {
+            await attemptAll((attempt, db) => writeFailedEvent(payload, attempt, db, server))
+        }
         return attempts
     }
     waiting.push({
@@ -220,6 +247,12 @@ test.each([
     const others = [of('bob', 'bob-1'), of('bob', 'bob-2'), of('eve', 'eve-1')]
     const { world, runAll, ran, parted, started } = await start([...org, ...ada, ...others])
     world.fits = fits
+    let now = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    // So many runs take the 1 s of a transaction
+    world.onCreate = () => {
+        now += 1_000 / fits
+    }
     const attempts = await runAll()
     expect(ran()).toEqual(idsOf([...org, ...ada, ...others]))
     expect(Math.max(...parted)).toBe(size)
@@ -265,6 +298,7 @@ test.each([
     ['the rest of the rules is gone', 'ada'],
     ['each rule is gone', 'all'],
     ['the values of the event are gone', 'record'],
+    ['the trigger is gone', 'trigger'],
 ])('the runs that wait for the next job start when %s', async (_, gone) => {
     const { world, runJob, runAll, waiting, started, runs } = await start([
         ...ofAda(100),
@@ -280,6 +314,8 @@ test.each([
         waiting[0] = { ...(payload as DispatchPayload), changes: '' }
         waiting[0].changes = JSON.stringify([{ ...change, snapshot: null }])
         world.card = null
+    } else if (gone === 'trigger') {
+        waiting[0] = { ...(waiting[0] as DispatchPayload), triggerRef: 'stub:no-trigger' }
     } else {
         const isGone = ({ id }: TestRule) => gone === 'all' || (id > 'ada-024' && id < 'ada-1')
         const left = world.rules.filter(rule => !isGone(rule))
@@ -302,7 +338,7 @@ test('a rule that fails for ever gets an error in its history, and the others ru
         { ...error, rule: 'org-1', finished_at: expect.any(Number) },
         { ...error, rule: 'ada-003', finished_at: expect.any(Number) },
     ])
-    expect(runs.map(({ rule }) => rule)).toEqual(idsOf(world.rules))
+    expect(runs.map(({ rule }) => rule).sort()).toEqual(idsOf(world.rules).sort())
     // It is a failure of these rules only
     const counted = world.rules.filter(({ failed_runs }) => failed_runs > 0)
     expect(counted.map(({ id, failed_runs }) => [id, failed_runs])).toEqual([
@@ -321,55 +357,148 @@ test('a rule that fails for ever gets an error in its history, and the others ru
 })
 
 test('a person who cannot read the record hears nothing of a failure', async () => {
-    const { world, runAll, runs } = await start([of('ada', 'ada-1'), of('eve', 'eve-1')], {
-        accepts: () => {
-            throw new Error('broken')
-        },
-    })
-    world.isReadable = false
-    await runAll()
-    expect(runs).toEqual([])
-})
-
-test('the last attempt does not ask for the owners before a rule of the organization', async () => {
-    const owners = vi.fn(() => Promise.reject(new Error('a value of the record')))
-    const rules = [ofOrg('org-1'), of('ada', 'ada-1')]
-    const { runAll, runs, log } = await start(rules, { owners })
-    await runAll()
-    expect(runs).toMatchObject([{ rule: 'org-1', error: NOT_FINISHED }])
-    // Nobody knows if the event is of ada, so only the log can say it, with no value
-    expect(log.error).toHaveBeenLastCalledWith('automation.dispatch', expect.any(String), {
-        trigger: 'stub:card-added',
-        record: 'c0',
-        error: 'Error',
-    })
-})
-
-test('when not even the error can be written, the log has the ids', async () => {
-    const { world, runAll, runs, log } = await start([ofOrg('org-1'), ofOrg('org-2')])
-    world.isFull = true
-    expect(await runAll()).toEqual([null])
-    expect(runs).toEqual([])
-    expect(log.error).toHaveBeenCalledExactlyOnceWith('automation.dispatch', expect.any(String), {
-        trigger: 'stub:card-added',
-        record: 'c0',
-        nextRule: 'org-1',
-        waitingRules: 2,
-    })
-})
-
-test('a change that no attempt reached gets a new job, and no error', async () => {
-    const { world, runAll, runs } = await start([ofOrg('org-1')], {}, ['c0', 'c1'])
-    // The server stops after the first change in each attempt but the last one
-    world.failing.add('org-1')
-    world.beforeTransaction = (key, attempt) => {
-        if (attempt < ATTEMPTS && key.startsWith('hand-over')) throw new Error('a stop')
-        // The first change is over
-        if (key === 'hand-over-before-1') world.failing.clear()
+    const { world, runAll, runs, log } = await start([of('ada', 'ada-1')])
+    world.failing.add('ada-1')
+    world.beforeTransaction = (_key, attempt) => {
+        // The person loses the access after the last try
+        if (attempt === ATTEMPTS) world.isReadable = false
     }
-    expect(await runAll()).toEqual([5, 1])
-    expect(runs).toMatchObject([
-        { record_id: 'c0', error: NOT_FINISHED },
-        { record_id: 'c1', error: null },
+    await runAll()
+    expect(log.error).toHaveBeenCalled()
+    expect(runs).toEqual([])
+    expect(world.rules).toMatchObject([{ failed_runs: 0 }])
+})
+
+test('only the rule at which the tries end gets the error', async () => {
+    const rules = [ofOrg('org-1'), ofOrg('org-2'), ofOrg('org-3'), of('ada', 'ada-1')]
+    const { world, runAll, runs } = await start(rules, {
+        wantsRule: ({ form }) => form !== 'org-1',
+        fields: ({ config: { form } }) => (form === 'org-2' ? hang() : []),
+    })
+    await runAll()
+    expect(runs.filter(({ error }) => error !== null)).toMatchObject([
+        { rule: 'org-2', error: NOT_FINISHED },
     ])
+    expect(runs.map(({ rule }) => rule).sort()).toEqual(['ada-1', 'org-2', 'org-3'])
+    expect(world.rules.map(({ failed_runs }) => failed_runs)).toEqual([0, 1, 0, 0])
+})
+
+test('the jobs take larger parts again when the runs are fast', async () => {
+    const { world, runAll, parted, ran } = await start(ofAda(100))
+    vi.spyOn(Date, 'now').mockImplementation(() => 0)
+    world.beforeTransaction = (key, attempt) => {
+        if (key.startsWith('runs-of') && attempt === 1 && parted.length === 0) {
+            throw new Error('a stop')
+        }
+    }
+    expect(await runAll()).toEqual([2, 1])
+    expect(parted).toEqual([25, 75])
+    expect(ran()).toEqual(idsOf(ofAda(100)))
+})
+
+describe('when a function of the package fails', () => {
+    const rules = [ofOrg('org-1'), ofOrg('org-2'), ofOrg('org-3'), of('ada', 'ada-1')]
+    const broken = () => Promise.reject(new Error('a value of the record'))
+
+    test.each([
+        ['accepts', { accepts: broken }],
+        ['accepts, with no end', { accepts: hang }],
+        ['owners', { owners: broken }],
+        ['owners, with no end', { owners: hang }],
+    ])('the event ends and no rule has the fault: %s', async (_, parts) => {
+        const { world, runAll, runs, log } = await start(rules, parts)
+        // Not one job with all its attempts for each rule
+        expect(await runAll()).toEqual([5])
+        const error = { error: NOT_KNOWN, matched: false, record_id: 'c0' }
+        const org = ['org-1', 'org-2', 'org-3']
+        expect(runs).toMatchObject(org.map(rule => ({ ...error, rule })))
+        expect(world.rules.map(({ failed_runs }) => failed_runs)).toEqual([0, 0, 0, 0])
+        // Nobody knows if the event is of ada, so only the log can say it, with no value
+        expect(log.error).toHaveBeenLastCalledWith('automation.dispatch', expect.any(String), {
+            trigger: 'stub:card-added',
+            record: 'c0',
+            nextRule: 'org-1',
+            waitingRules: 4,
+        })
+        expect(JSON.stringify(log.error.mock.calls)).not.toContain('a value')
+    })
+
+    test('for one record, the other records of the job have their runs', async () => {
+        const accepts = ({ id }: { id: string }) => (id === 'c0' ? hang() : true)
+        const { runAll, runs } = await start([ofOrg('org-1')], { accepts }, ['c0', 'c1', 'c2'])
+        await runAll()
+        expect(runs.map(({ record_id, error }) => [record_id, error]).sort()).toEqual([
+            ['c0', NOT_KNOWN],
+            ['c1', null],
+            ['c2', null],
+        ])
+    })
+
+    test('for the record before, a record has all its tries', async () => {
+        let asked = { c0: 0, c1: 0 }
+        const accepts = ({ id }: { id: string }) => {
+            const name = id as keyof typeof asked
+            asked = { ...asked, [name]: asked[name] + 1 }
+            if (name === 'c0' && asked.c0 <= 3) return hang()
+            if (name === 'c1' && asked.c1 <= 2) return broken()
+            return true
+        }
+        const { runAll, runs } = await start([ofOrg('org-1')], { accepts }, ['c0', 'c1'])
+        await runAll()
+        expect(runs.map(({ record_id, error }) => [record_id, error]).sort()).toEqual([
+            ['c0', null],
+            ['c1', null],
+        ])
+    })
+})
+
+describe('when the error cannot be written', () => {
+    test('the other rules and the runs that wait start, and the log has the ids', async () => {
+        const { world, runJob, runAll, runs, started, log } = await start(ofAda(30))
+        world.fits = 25
+        await runJob()
+        world.beforeTransaction = key => {
+            if (key.startsWith('failed-run-of')) throw new Error('too slow')
+        }
+        world.failing.add('ada-025')
+        await runAll()
+        const others = idsOf(ofAda(30)).filter(id => id !== 'ada-025')
+        expect(runs.map(({ rule }) => rule)).toEqual(others)
+        expect(started()).toEqual([others])
+        expect(log.error).toHaveBeenLastCalledWith('automation.dispatch', expect.any(String), {
+            trigger: 'stub:card-added',
+            record: 'c0',
+            ruleId: 'ada-025',
+            error: 'Error',
+        })
+    })
+
+    test('a later attempt writes it, one time', async () => {
+        const { world, runAll, runs } = await start([ofOrg('org-1')])
+        world.failing.add('org-1')
+        world.beforeTransaction = (key, attempt) => {
+            if (key.startsWith('failed-run-of') && attempt < ATTEMPTS) throw new Error('too slow')
+        }
+        await runAll()
+        expect(runs).toMatchObject([{ rule: 'org-1', error: NOT_FINISHED }])
+        expect(world.rules).toMatchObject([{ failed_runs: 1 }])
+    })
+
+    test('when the last attempt can make no job, the log has all that is lost', async () => {
+        const { world, runJob, waiting, started, runs, log } = await start(ofAda(30))
+        world.fits = 25
+        await runJob()
+        world.beforeTransaction = () => {
+            throw new Error('the disk is full')
+        }
+        expect(await runJob()).toBeNull()
+        expect(waiting).toEqual([])
+        expect(started()).toEqual([])
+        expect(log.error).toHaveBeenLastCalledWith('automation.dispatch', expect.any(String), {
+            trigger: 'stub:card-added',
+            records: ['c0'],
+            waitingRuns: runs.map(({ id }) => id),
+            error: 'Error',
+        })
+    })
 })

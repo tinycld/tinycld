@@ -321,8 +321,9 @@ its number there. The text for the person and the tests use the same number.
 personal rules that are on for one trigger. A save refuses one more with the
 code `too_many_rules`. The person must turn another rule off first. A rule that is
 off is not counted, and a rule of the organization has no such limit. The reason
-is that one job starts all the rules of a person for an event. With too many
-rules, this job would not end, and the persons after this one would get no runs.
+is that one transaction writes the runs of all the rules of a person for an
+event. It has 1 s for this. Only after a failure does the server write them in
+smaller parts.
 
 **Each of the two sends one time at most.** When the server stops during the
 send, nobody knows if the message left. So the run shows "The server stopped
@@ -362,6 +363,30 @@ This section describes the server on Ferrobase.
   person who switched this type off, who gets nothing.
 - A step that runs again sends no second notification. So this action has no
   limit for an hour.
+
+## An event that is slow
+
+This section describes the server on Ferrobase.
+
+One job starts the rules for an event. It has five attempts, in about 150 s.
+
+- **Each new attempt writes fewer runs.** The sizes are 100, 25, 6 and 1. A next
+  job does the rest, and its size grows again when the writes are fast. The
+  rules and their actions keep their order.
+- **A slow record does not stop the others.** From the second attempt on, each
+  record of the job has a job of its own.
+- **The last attempt evaluates no rule.** It starts the rules that come next.
+  The rule at which the attempts ended gets the error "The server could not
+  finish this rule in time." in its history. The error counts as a failure of
+  the rule.
+- **An error of `accepts` or `owners` is no failure of a rule.** When all the
+  attempts end in one of them, the event ends. Each rule of the organization
+  for this trigger gets the error "The server could not find out if this event is
+  for this rule." It does not count. A personal rule gets no error, because
+  nobody knows if the person may hear of the event. The log has the id of the
+  record.
+- **A run that no job can end gets an error after 30 days.** A job of each day
+  does this. It does not count.
 
 ## A rule that goes off
 

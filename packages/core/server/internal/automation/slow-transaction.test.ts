@@ -12,7 +12,11 @@ import {
     testClients,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    settleJobs,
+    startWithJobs,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
 // While the test says so, each run has 12 ms of work in a hook. So 100 runs take more than the 1 s of a transaction on
@@ -46,6 +50,11 @@ provideAutomation(
         },
         triggers: {
             'label-added': {
+                accepts({ name }) {
+                    // The server ends the job after 1 s of JS with no wait
+                    while (name === 'no end') {}
+                    return true
+                },
                 // Each attempt of a job asks it one time
                 async owners({ user }) {
                     await kv.set('attempts ' + user, ((await kv.get('attempts ' + user)) ?? 0) + 1)
@@ -78,7 +87,9 @@ beforeAll(async () => {
     const entry = join(app.dir, 'packages/core/server/index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
-    server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    server = await startWithJobs(() =>
+        startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    )
     clients = testClients(server)
 })
 
@@ -88,47 +99,34 @@ afterAll(async () => {
     app?.remove()
 })
 
-type Run = Row & { rule: string }
-
-/** Moves the clock over the wait of each new attempt, until no run is missing and each has its end. */
-async function finished(client: SignedInClient, count: number) {
-    const read = async () => (await rows(client, 'core/rule_runs')) as Run[]
-    const isWhole = (runs: Run[]) =>
-        runs.length >= count && runs.every(({ finished_at }) => finished_at !== null)
-    let runs = await read()
-    // Each of three jobs at most can need all its attempts
-    for (let job = 0; job < 3; job++) {
-        for (const wait of [10_000, 20_000, 40_000, 80_000]) {
-            if (isWhole(runs)) return runs
-            await server.clock.advance(wait)
-            await server.jobs.idle()
-            runs = await read()
-        }
-    }
-    return runs
-}
+const runsOf = async (client: SignedInClient) =>
+    (await rows(client, 'core/rule_runs')) as (Row & { rule: string })[]
 
 /** Rules in this order. The action of each one notes its name. */
-async function addRules(client: SignedInClient, given: readonly string[]) {
+async function addRules(client: SignedInClient, given: readonly string[], scope = 'personal') {
     const made = given.map((name, position) => ({
         id: newId(),
         name,
-        scope: 'personal',
+        scope,
         owner: client.id,
         trigger_ref: 'gadgets:label-added',
         conditions: { match: 'all', groups: [] },
         actions: [{ uid: 'a', ref: 'gadgets:note', params: { text: name } }],
         position,
     }))
-    await Promise.all(made.map(row => insert(client, 'core/rules', row)))
+    // One after the other: the client sends a write that a busy server ended again only when no later one is stored
+    for (const row of made) await insert(client, 'core/rules', row)
     return made.map(({ id }) => id)
 }
 
-async function addLabel(client: SignedInClient) {
-    const row = { id: newId(), name: 'a label', color: 'red', scope: 'personal', user: client.id }
-    await insert(client, 'core/labels', row)
-    await server.hooks.settled()
-    await server.jobs.idle()
+/** All labels in one write, so that one job has them. */
+async function addLabels(client: SignedInClient, given: readonly string[]) {
+    const values = { color: 'red', scope: 'personal', user: client.id }
+    const made = given.map(name => ({ id: newId(), name, ...values }))
+    await client.connection.write(
+        made.map(row => ({ op: 'insert', collection: 'core/labels', row }))
+    )
+    return made.map(({ id }) => id)
 }
 const notesOf = (client: SignedInClient) =>
     client.connection.call('core.probeGet', { key: `notes ${client.id}` })
@@ -141,18 +139,21 @@ test('an event whose runs do not fit in 1 s has each run and each action one tim
     const texts = names(100)
     const ids = await addRules(member, texts)
     await member.connection.call('core.probeSlow', { isSlow: true })
-    await addLabel(member)
+    await addLabels(member, ['a label'])
+    // Not `settleJobs`, which goes on to the next try
+    await server.jobs.idle()
     // The server refused the transaction of the first attempt
-    expect(await rows(member, 'core/rule_runs')).toEqual([])
+    expect(await runsOf(member)).toEqual([])
     await member.connection.call('core.probeSlow', { isSlow: false })
+    await settleJobs(server)
 
-    const runs = await finished(member, texts.length)
+    const runs = await runsOf(member)
     expect(runs.map(({ rule }) => rule).sort()).toEqual(ids.toSorted())
     const done = { matched: true, error: null, results: [{ ref: 'gadgets:note', status: 'ok' }] }
     for (const run of runs) expect(run).toMatchObject(done)
-    // The refused attempt with all the rules, and then parts of 25 or less
+    // The refused attempt with all the rules, then a part of 25, and at least one job for the rest
     const attempts = await member.connection.call('core.probeGet', { key: `attempts ${member.id}` })
-    expect(attempts).toBeGreaterThanOrEqual(5)
+    expect(attempts).toBeGreaterThanOrEqual(3)
     // In the order of the rules, as with one transaction
     expect(await notesOf(member)).toEqual(texts)
 })
@@ -160,8 +161,9 @@ test('an event whose runs do not fit in 1 s has each run and each action one tim
 test('a run that the server can never write is in the history as an error', async () => {
     const member = await clients.signIn('member')
     await addRules(member, ['rule 000', 'stuck', 'rule 002'])
-    await addLabel(member)
-    const runs = await finished(member, 3)
+    await addLabels(member, ['a label'])
+    await settleJobs(server, { expected: 'This run cannot be written.' })
+    const runs = await runsOf(member)
     const rules = await rows(member, 'core/rules')
     const byName = (name: string) => rules.find(rule => rule.name === name)
     const runOf = (name: string) => runs.filter(({ rule }) => rule === byName(name)?.id)
@@ -175,4 +177,23 @@ test('a run that the server can never write is in the history as an error', asyn
         expect(byName(name)).toMatchObject({ failed_runs: 0 })
     }
     expect(await notesOf(member)).toEqual(['rule 000', 'rule 002'])
+})
+
+test('a package that ends each job takes no run from the next record, and no rule has the fault', async () => {
+    const admin = await clients.signIn('admin')
+    const [rule] = await addRules(admin, ['of the organization'], 'org')
+    const [slow, good] = await addLabels(admin, ['no end', 'a label'])
+    await settleJobs(server)
+    const runs = await runsOf(admin)
+    const error = 'The server could not find out if this event is for this rule.'
+    expect(runs).toHaveLength(2)
+    expect(runs.find(run => run.record_id === slow)).toMatchObject({ rule, matched: false, error })
+    expect(runs.find(run => run.record_id === good)).toMatchObject({
+        rule,
+        matched: true,
+        error: null,
+        results: [{ status: 'ok' }],
+    })
+    const rules = await rows(admin, 'core/rules')
+    expect(rules.find(({ id }) => id === rule)).toMatchObject({ failed_runs: 0 })
 })

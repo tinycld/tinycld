@@ -15,6 +15,7 @@ import {
     storedRow,
     tellRunEnded,
 } from '@tinycld/core/server/internal/automation/evaluate-rule'
+import { storeAnswer, storedAnswer } from '@tinycld/core/server/internal/automation/job-answers'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import {
@@ -33,6 +34,8 @@ const NOT_STARTED = 'The run could not start.'
 
 export const START_JOB = 'automation-start'
 export const START_ATTEMPTS = 5
+/** With its answer, the functions of the package that say if the record is an event did their work. */
+const EVENT_KEY = 'the-event-is-known'
 
 export interface StartPayload {
     runId: string
@@ -113,6 +116,7 @@ async function evaluateRequest(
     { collection, record_id }: Run,
     rule: Rule,
     { depth, evenIfOff }: StartPayload,
+    attempt: number,
     db: Db,
     server: StartServer
 ): Promise<Requested> {
@@ -143,8 +147,18 @@ async function evaluateRequest(
         return refusedRun(NOT_FOR_RECORD)
     }
     const owners = await ownersOf(trigger, record, ofPackage)
+    if (attempt > 1) await storeAnswer(db, EVENT_KEY, true)
     const run = await evaluate(rule, { ...subject, record, owners }, db, server)
     return run ?? refusedRun(NOT_FOR_RECORD)
+}
+
+/**
+ * The end of a run that no attempt could start. It counts as a failure of the rule, or a rule with a schedule would try
+ * for ever. An error of the functions of the package about the record is no fault of the rule.
+ */
+async function notStarted({ record_id }: Run, db: Db): Promise<Requested> {
+    const isOfRule = !record_id || (await storedAnswer(db, EVENT_KEY)) !== null
+    return ended({ error: NOT_STARTED, ...(isOfRule && { isFailure: true }) })
 }
 
 /**
@@ -164,13 +178,13 @@ export async function startRequested(
     const rule = run && (await db.get('core/rules', run.rule))
     if (!run || !rule) return
     const isLast = attempt >= START_ATTEMPTS
-    const evaluated: Requested = isLast
-        ? ended({ error: NOT_STARTED })
-        : await evaluateRequest(run, rule, payload, db, server)
     // Before the write: when it fails too, this line is all that says it, until `endLostRuns` ends the run
     if (isLast && run.finished_at === null && run.run_plan === null) {
         server.log.error('automation.start', 'a run could not start', { ruleId: rule.id, runId })
     }
+    const evaluated: Requested = isLast
+        ? await notStarted(run, db)
+        : await evaluateRequest(run, rule, payload, attempt, db, server)
     let isWritten = false
     await db.transaction(
         async tx => {

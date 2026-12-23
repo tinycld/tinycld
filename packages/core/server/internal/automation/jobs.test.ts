@@ -205,7 +205,12 @@ describe('a dispatch with no more time', () => {
         }
         return { run, seen, time, enqueue: vi.mocked(enqueue) }
     }
-    const rest = ['automation-dispatch', { ...base, changes: JSON.stringify(changes.slice(2)) }]
+    const jobOf = (given: typeof changes) => [
+        'automation-dispatch',
+        { ...base, changes: JSON.stringify(given) },
+    ]
+    const rest = jobOf(changes.slice(2))
+    const ownJob = (index: number) => jobOf(changes.slice(index, index + 1))
 
     afterEach(() => {
         vi.restoreAllMocks()
@@ -224,7 +229,9 @@ describe('a dispatch with no more time', () => {
         time.each = each
         await expect(run()).rejects.toThrow('not now')
         expect(new Set(seen)).toEqual(new Set(['c0', 'c1']))
-        expect(enqueue.mock.calls).toEqual([rest])
+        // The change with no runs goes on in a job of its own, also in the third attempt one time only
+        await expect(run()).rejects.toThrow('not now')
+        expect(enqueue.mock.calls).toEqual([rest, ownJob(1)])
     })
 
     test('a new attempt does not evaluate a change whose runs are there', async () => {
@@ -260,8 +267,9 @@ describe('a dispatch with no more time', () => {
         const { run, enqueue } = await start()
         enqueue.mockRejectedValueOnce(new Error('the disk is full'))
         await expect(run()).rejects.toThrow('the disk is full')
+        enqueue.mockClear()
         await run()
-        expect(enqueue).toHaveBeenLastCalledWith(...rest)
+        expect(enqueue.mock.calls).toEqual([1, 2, 3, 4].map(ownJob))
     })
 })
 
@@ -516,4 +524,20 @@ test('a run that cannot start ends with an error at the last attempt', async () 
         })
     )
     expect(log.error).toHaveBeenCalledTimes(1)
+    // The package has the fault
+    expect(update).not.toHaveBeenCalledWith('core/rules', expect.anything(), expect.anything())
+})
+
+test.each([
+    ['the write of its run', 1, {}],
+    ['a function of the package', 0, { accepts: () => Promise.reject(new Error('down')) }],
+])('a run that cannot start because of %s counts %i for the rule', async (_, count, parts) => {
+    const { startRequested, db, server, update } = await prepare(parts, { id: 'c' })
+    update.mockRejectedValue(new Error('down'))
+    const payload = { runId: 'run', depth: 0, evenIfOff: false }
+    await expect(startRequested(payload, 4, db, server)).rejects.toThrow('down')
+    update.mockReset()
+    await startRequested(payload, 5, db, server)
+    const counted = update.mock.calls.filter(([collection]) => collection === 'core/rules')
+    expect(counted).toHaveLength(count)
 })
