@@ -50,7 +50,7 @@ export function linkIn({ pathname, hash }: { pathname: string; hash: string }): 
 }
 
 // Not `URL`: the one of React Native does not know the parts of a link with a scheme of its own
-const LINK = /^([a-z][a-z0-9+.-]*):\/\/([^?#]*)(\?[^#]*)?(#.*)?$/i
+const LINK = /^([a-z][a-z0-9+.-]*):\/\/([^?]*)(\?.*)?$/i
 
 /** The value of `server` in the search part of a link. Null when the link has none. */
 function serverIn(search: string): string | null {
@@ -95,7 +95,7 @@ interface UrlWithToken {
 }
 
 /**
- * The token link in a URL that opened the native app. An https link names its server by its host, and a `tinycld:` link
+ * The token link in a URL that opened the native app. Null when the URL can go to One as it is. An https link names its server by its host, and a `tinycld:` link
  * by a parameter:
  *
  *     https://cloud.example.com/a/accept-invite#token=…
@@ -103,18 +103,22 @@ interface UrlWithToken {
  *     tinycld://a/invite?server=https%3A%2F%2Fcloud.example.com#token=…
  */
 export function linkInUrl(url: string): UrlWithToken | null {
-    const [, scheme, place, search = '', hash = ''] = LINK.exec(url) ?? []
-    if (scheme === undefined || place === undefined) return null
+    const [urlWithoutHash = '', ...afterHash] = url.split('#')
+    const hash = afterHash.join('#')
+    // Also a token that no page uses must not go to One, which keeps the address in its state
+    const unused =
+        tokenFromLocation(hash) === null ? null : { link: null, urlWithoutToken: urlWithoutHash }
+    const [, scheme, place, search = ''] = LINK.exec(urlWithoutHash) ?? []
+    if (scheme === undefined || place === undefined) return unused
     const isWeb = /^https?$/i.test(scheme)
     const slash = place.indexOf('/')
-    if (slash === -1) return null
-    const given = isWeb ? place.slice(slash) : `/${place.replace(/^\//, '')}`
+    if (slash === -1) return unused
+    const given = isWeb ? place.slice(slash) : `/${place.replace(/^\/|\/$/g, '')}`
     const page = isWeb ? undefined : PAGES_OF_THE_SERVER.get(given)
-    const urlWithoutToken =
-        page === undefined ? url.slice(0, url.length - hash.length) : `${scheme}:/${page}${search}`
+    const urlWithoutToken = page === undefined ? urlWithoutHash : `${scheme}:/${page}${search}`
     if (page === UNSUPPORTED_LINK) return { link: null, urlWithoutToken }
     const link = linkIn({ pathname: page ?? given, hash })
-    if (link === null) return null
+    if (link === null) return unused
     const named = isWeb ? `${scheme}://${place.slice(0, slash)}` : serverIn(search)
     return { link: { ...link, ...namedServer(named) }, urlWithoutToken }
 }

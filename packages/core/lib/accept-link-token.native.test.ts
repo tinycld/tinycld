@@ -378,9 +378,32 @@ test.each([
 })
 
 test.each([
+    'reset',
+    'verify',
+])('a slash at the end of the name "%s" changes nothing', async name => {
+    const page = name === 'reset' ? '/a/reset-password' : '/a/unsupported-link'
+    const { Linking, links } = await startApp(`tinycld://a/${name}/#token=${TOKEN}`)
+    expect(await Linking.getInitialURL()).toBe(`tinycld:/${page}`)
+    expect(links.keptLink('/a/reset-password')?.token).toBe(name === 'reset' ? TOKEN : undefined)
+})
+
+// One would put the address in its navigation state, with the token
+test.each([
+    'tinycld://a/later-page?server=https%3A%2F%2Fcloud.example.com',
+    'tinycld://a/settings',
+    'tinycld://a',
+    'tinycld:/a/accept-invite',
+    `${SERVER}/a/reset`,
+])('One gets the link %s without its token, also when no page uses it', async url => {
+    const { Linking, links } = await startApp(`${url}#token=${TOKEN}`)
+    expect(await Linking.getInitialURL()).toBe(url)
+    expect(links.lastLinkNumber()).toBe(0)
+})
+
+test.each([
     null,
     'tinycld://',
-    'tinycld://a/settings#token=x',
+    'tinycld://a/settings#section',
     `${SERVER}/a/accept-invite`,
     SERVER,
 ])('the link %s stays as it is, and no token comes from it', async url => {
