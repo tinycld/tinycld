@@ -70,6 +70,31 @@ test('the settings page stops its wait for a role that does not load', async ({ 
     await expect(page.getByTestId('settings-link-org-branding')).toHaveCount(0)
 })
 
+test('a screen whose role does not load says so, and loads after another try', async ({ page }) => {
+    let isRefused = true
+    await page.routeWebSocket('**/ws', socket => {
+        const server = socket.connectToServer()
+        socket.onMessage(message => {
+            const { t, id, collection } = JSON.parse(String(message))
+            if (!isRefused || t !== 'sub' || collection !== 'users') {
+                server.send(message)
+                return
+            }
+            // In place of the server: no rule of it refuses this read
+            socket.send(JSON.stringify({ t: 'error', id, code: 'forbidden', message: 'no' }))
+        })
+    })
+    await login(page, { startAt: '/a/settings/organization' })
+    const failure = page.getByTestId('settings-role-failure')
+    await expect(failure.getByRole('alert')).toHaveText('This page did not load.')
+    await expect(page.getByTestId('org-name-input')).toHaveCount(0)
+
+    isRefused = false
+    await failure.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByTestId('org-name-input')).toHaveValue('Test Organization')
+    await expect(failure).toHaveCount(0)
+})
+
 for (const role of ['member', 'guest'] as const) {
     test(`a ${role} does not open the branding at its address`, async ({ page, newMember }) => {
         const { email, password } = await newMember(role)

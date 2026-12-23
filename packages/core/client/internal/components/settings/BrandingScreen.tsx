@@ -1,7 +1,7 @@
 import { BrandColorSection } from '@tinycld/core/client/internal/components/settings/BrandColorSection'
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
+import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { OrgNameSection } from '@tinycld/core/client/internal/components/settings/OrgNameSection'
-import { PreferenceFailure } from '@tinycld/core/client/internal/components/settings/PreferenceFailure'
 import { useOrgBranding } from '@tinycld/core/client/internal/lib/use-org-branding'
 import { ScrollView, View } from 'react-native'
 
@@ -27,7 +27,7 @@ function Branding() {
     const { branding, isReady, isError, retry, save } = useOrgBranding()
     // An empty form would look like an organization with no name
     if (!isReady) {
-        return <PreferenceFailure testID="branding-failure" isVisible={isError} onRetry={retry} />
+        return <LoadFailure testID="branding-failure" isVisible={isError} onRetry={retry} />
     }
     return (
         <>

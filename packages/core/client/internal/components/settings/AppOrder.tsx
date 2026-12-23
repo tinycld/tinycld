@@ -1,5 +1,5 @@
 import { SortableDragHandle, SortableList } from '@tinycld/core/client/components/SortableList'
-import { PreferenceFailure } from '@tinycld/core/client/internal/components/settings/PreferenceFailure'
+import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
 import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
 import { mergeOrder } from '@tinycld/core/client/internal/lib/package-order'
@@ -25,7 +25,7 @@ export function AppOrder() {
             <Text className="px-4 pt-3.5 text-sm text-muted-foreground">
                 Drag an app to change its place in the sidebar and in the tab bar of a phone.
             </Text>
-            <PreferenceFailure testID="app-order-failure" isVisible={isError} onRetry={retry} />
+            <LoadFailure testID="app-order-failure" isVisible={isError} onRetry={retry} />
             <SortableList
                 data={data}
                 keyExtractor={keyOf}

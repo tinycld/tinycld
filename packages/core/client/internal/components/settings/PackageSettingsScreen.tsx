@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { LoadingState } from '@tinycld/core/client/components/LoadingState'
 import { AudienceGate } from '@tinycld/core/client/internal/components/settings/AudienceGate'
+import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { SettingsPage } from '@tinycld/core/client/internal/components/settings/SettingsPage'
 import { usePackages } from '@tinycld/core/client/lib/packages'
 
@@ -50,8 +51,10 @@ function ScreenContent({ packageName, screen }: ScreenContentProps) {
         return <Content />
     }
     if (isError) {
-        const retry = { label: 'Try again', onPress: () => void refetch() }
-        return <EmptyState message="This screen did not load." action={retry} />
+        const retry = () => void refetch()
+        return (
+            <LoadFailure testID="settings-screen-failure" what="page" isVisible onRetry={retry} />
+        )
     }
     return <LoadingState />
 }

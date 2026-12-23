@@ -8,7 +8,7 @@ The files of core move from `legacy/core/` to `packages/core/`, one area after t
 
 - One server is one organization. No collection holds the organization, and no row points to it.
 - The role of a user is `users.role`: `owner`, `admin`, `member` or `guest`. The list is in the key `ferrobase.auth` of `package.json`. Owners and admins manage users.
-- In a component, read the role with `useCurrentRole()` from `@tinycld/core/client/lib/use-current-role`. It gives `role`, `isReady`, `isOwner`, `isAdmin` (also true for an owner), `isMember`, `isGuest`, `canManageOrg` and `canManageMembers`. `role` is `null` while the row loads, so wait for `isReady` before a redirect. Otherwise an admin who opens a deep link is sent away.
+- In a component, read the role with `useCurrentRole()` from `@tinycld/core/client/lib/use-current-role`. It gives `role`, `isReady`, `isOwner`, `isAdmin` (also true for an owner), `isMember`, `isGuest`, `canManageOrg` and `canManageMembers`. `role` is `null` while the row loads, so wait for `isReady` before a redirect. Otherwise an admin who opens a deep link is sent away. When the read fails, `isError` is true and `isReady` stays false: show the failure, with a button that calls `retry`.
 - Read the user with `useAuth()` from `@tinycld/core/client/lib/auth`.
 - A role check in a component only hides a control. The rule in `schema.ts` protects the data: `inList(user.role, ['owner', 'admin'])`.
 - The server reads the role when a client connects. A user with a new role gets it at the next connection.
