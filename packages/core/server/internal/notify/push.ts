@@ -72,7 +72,8 @@ async function sendOne(
     if (row === null || row.is_read || row.is_dismissed) return 'done'
     const { type, user, record_collection: collection, record_id: recordId } = row
     const record = collection && recordId ? { collection, id: recordId } : null
-    if ((await decideFor(db, pkg, { type, userId: user, record })) !== 'deliver') return 'done'
+    const decisions = await decideFor(db, pkg, { type, userIds: [user], record })
+    if (decisions.get(user) !== 'deliver') return 'done'
 
     const extra = { type, user, notification: id }
     try {

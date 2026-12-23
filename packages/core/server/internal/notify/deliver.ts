@@ -25,42 +25,62 @@ export const deliverJob = (pkg: string) => `${pkg}.notify.deliver`
  */
 export const MAX_USERS = 40
 
-/** Writes the row of a user. False when there is no new one. */
-async function writeRow(
+interface Person {
+    /** Of the notification. */
+    id: string
+    userId: string
+}
+
+/** Writes the rows of the users who get a new one, and gives the ids of these rows. */
+async function writeRows(
     tx: Tx,
-    { id, userId }: { id: string; userId: string },
+    people: Person[],
     request: NotificationRequest,
     pkg: string,
     log: NotifyServer['log']
-): Promise<boolean> {
-    // The job ran before, or a call with the same key was first
-    if ((await tx.get('core/notifications', id)) !== null) return false
+): Promise<string[]> {
     const { type, title, body = null, path = null, record = null, details = null } = request
-    const decision = await decideFor(tx, pkg, { type, userId, record })
-    const extra = { type, user: userId, record: record?.id ?? null }
-    if (decision === 'hidden') {
-        log.info('notify.deliver', 'the user has no access, and gets no notification', extra)
+    const ids = people.map(({ id }) => id)
+    const rows = await tx.find('core/notifications', { where: { id: { _in: ids } } })
+    const known = new Set(rows.map(({ id }) => id))
+    // For the others, the job ran before, or a call with the same key was first
+    const fresh = people.filter(({ id }) => !known.has(id))
+    if (fresh.length === 0) return []
+
+    const userIds = fresh.map(({ userId }) => userId)
+    const decisions = await decideFor(tx, pkg, { type, userIds, record })
+    for (const [user, decision] of decisions) {
+        const extra = { type, user, record: record?.id ?? null }
+        if (decision === 'hidden') {
+            log.info('notify.deliver', 'the user has no access, and gets no notification', extra)
+        }
+        if (decision === 'unknown_kind') {
+            log.warn('notify.deliver', 'no package gives this type now', extra)
+        }
     }
-    if (decision === 'unknown_kind') {
-        log.warn('notify.deliver', 'no package gives this type now', extra)
-    }
-    if (decision !== 'deliver') return false
-    await tx.create('core/notifications', {
-        id,
-        user: userId,
-        type,
-        package: pkg,
-        title,
-        body,
-        path,
-        record_collection: record?.collection ?? null,
-        record_id: record?.id ?? null,
-        details,
-        is_read: false,
-        is_dismissed: false,
-        created_at: Date.now(),
-    })
-    return true
+    const delivered = fresh.filter(({ userId }) => decisions.get(userId) === 'deliver')
+    if (delivered.length === 0) return []
+    await tx.batch(
+        delivered.map(({ id, userId }) => ({
+            create: 'core/notifications',
+            record: {
+                id,
+                user: userId,
+                type,
+                package: pkg,
+                title,
+                body,
+                path,
+                record_collection: record?.collection ?? null,
+                record_id: record?.id ?? null,
+                details,
+                is_read: false,
+                is_dismissed: false,
+                created_at: Date.now(),
+            },
+        }))
+    )
+    return delivered.map(({ id }) => id)
 }
 
 /** `attempt` is 1 for the first time that the job runs. */
@@ -94,10 +114,7 @@ export async function deliver(
     // loses it later has a row that `withdrawNotifications` finds.
     await db.transaction(
         async tx => {
-            const written: string[] = []
-            for (const person of people) {
-                if (await writeRow(tx, person, request, pkg, log)) written.push(person.id)
-            }
+            const written = await writeRows(tx, people, request, pkg, log)
             await enqueuePushes(written, Date.now() + PUSH_WAIT_MS, pkg, server)
         },
         { key: `notify-${first.id}` }
