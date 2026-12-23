@@ -7,6 +7,7 @@ import {
     useOverlayLayer,
 } from '@tinycld/core/client/ui/overlay'
 import { useSurfaceShadow } from '@tinycld/core/client/ui/overlay/surface-shadow'
+import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { Sheet, type SheetSide } from '@tinycld/core/client/ui/sheet'
 import React, {
     createContext,
@@ -78,6 +79,8 @@ export interface PopoverProps {
     anchor?: PopoverAnchor
     isOpen?: boolean
     onOpenChange?: (open: boolean) => void
+    /** Close when the path changes (the default). See Dialog's `closesOnNavigate`. */
+    closesOnNavigate?: boolean
     placement?: Placement
     /** `auto` is a sheet on the mobile breakpoint and a popover elsewhere. */
     presentation?: PopoverPresentation
@@ -137,6 +140,7 @@ export function Popover({
     anchor,
     isOpen: controlledOpen,
     onOpenChange,
+    closesOnNavigate = true,
     placement = 'bottom-start',
     presentation = 'auto',
     width,
@@ -177,6 +181,7 @@ export function Popover({
                 <Sheet
                     isOpen={isOpen}
                     onClose={close}
+                    closesOnNavigate={closesOnNavigate}
                     title={title}
                     side={sheetSide ?? derivedSide}
                     testID={testID}
@@ -206,6 +211,7 @@ export function Popover({
                 focus={focus}
                 pointerTransparent={pointerTransparent}
                 close={close}
+                closesOnNavigate={closesOnNavigate}
             >
                 {children}
             </PopoverLayer>
@@ -354,6 +360,7 @@ interface PopoverLayerProps {
     focus: 'trap' | 'none'
     pointerTransparent?: boolean
     close: () => void
+    closesOnNavigate: boolean
     children: ReactNode
 }
 
@@ -377,8 +384,11 @@ function OpenPopoverLayer({
     focus,
     pointerTransparent,
     close,
+    closesOnNavigate,
     children,
 }: PopoverLayerProps) {
+    // Here, where the surface is open: a closed one in a row of a list does not read the address
+    const isAbandoned = useCloseOnNavigate(true, close, closesOnNavigate)
     const viewportWidth = useWindowSizeStore(s => s.width)
     const viewportHeight = useWindowSizeStore(s => s.height)
     const [measured, setMeasured] = useState<{ anchor: Rect; viewport: Size } | null>(null)
@@ -513,14 +523,14 @@ function OpenPopoverLayer({
         [anchor]
     )
     useOverlayLayer({
-        isOpen: true,
+        isOpen: !isAbandoned,
         nodes: () => [surfaceRef.current as unknown as Node | null, anchorNode()],
         onDismiss: close,
         // RN Modal's onRequestClose already answers the Android back button.
         dismissOnEscape: Platform.OS === 'web',
     })
     useLayerFocus({
-        isActive: true,
+        isActive: !isAbandoned,
         container: surfaceNode as unknown as HTMLElement | null,
         trap: focus === 'trap',
     })
@@ -588,6 +598,9 @@ function OpenPopoverLayer({
     // hidden` keeps its layout box, so the content is still measured. Native
     // keeps opacity alone: it has no resting pointer and no `visibility` style.
     const surfaceClassName = `${SURFACE_CLASS} ${isShown ? '' : 'web:invisible'} ${className ?? ''}`
+
+    // Not hidden as a Dialog: the native Modal below has no content while it does not show
+    if (isAbandoned) return null
 
     const surface = (
         <PopoverContext.Provider value={context}>
