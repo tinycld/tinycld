@@ -61,15 +61,19 @@ function rowsAt({ connection }: Client, address: string): Promise<Row[]> {
     })
 }
 
-async function deleteUser({ id, connection }: Client) {
-    // The end of the session is an error of an open connection
-    connection.close()
+async function changeUser({ id }: Client, request: { method: string; body?: string }) {
     const manager = await server.signIn({ role: 'owner' })
     const answer = await manager.fetch(`/api/auth/admin/users/${id}`, {
-        method: 'DELETE',
+        ...request,
         headers: { 'Content-Type': 'application/json' },
     })
-    expect(answer.status, await answer.text()).toBe(204)
+    expect(answer.ok, await answer.text()).toBe(true)
+}
+
+async function deleteUser(user: Client) {
+    // The end of the session is an error of an open connection
+    user.connection.close()
+    await changeUser(user, { method: 'DELETE' })
 }
 
 const setting = (name: string) => ({ id: newId(), app: 'core', name, value: { on: true } })
@@ -274,16 +278,36 @@ describe('user_preferences', () => {
 
 describe('users', () => {
     // A list of people leaves the deleted ones out, and an old row still shows the name of its author
-    test('each user reads the name and the state of a deleted user, and nothing else', async () => {
+    test('of a deleted user, only the name and the state stay', async () => {
         const leaver = await signIn('member')
+        await changeUser(leaver, { method: 'PATCH', body: JSON.stringify({ name: 'Ann Leaver' }) })
         const before = (await rowsAt(leaver, 'users')).find(row => row.id === leaver.id)
-        expect(before).toMatchObject({ deleted: false, role: 'member' })
+        expect(before).toMatchObject({ name: 'Ann Leaver', deleted: false, role: 'member' })
         await deleteUser(leaver)
-        for (const client of [owner, admin, member, guest]) {
-            const found = (await rowsAt(client, 'users')).find(row => row.id === leaver.id)
-            expect(found).toMatchObject({ name: before?.name, deleted: true })
-            expect(found?.email ?? null).toBeNull()
-            expect(found?.username ?? null).toBeNull()
+        const kept = {
+            id: leaver.id,
+            name: 'Ann Leaver',
+            deleted: true,
+            _version: expect.any(Number),
+        }
+        const emptied = {
+            disabled: true,
+            email: null,
+            email_verified: false,
+            username: null,
+            role: '',
+            superuser: false,
+        }
+        // All the fields, so that a new one shows here
+        const expected = [
+            [owner, { ...kept, ...emptied }],
+            [admin, { ...kept, ...emptied }],
+            [member, kept],
+            [guest, kept],
+        ] as const
+        for (const [client, row] of expected) {
+            const found = (await rowsAt(client, 'users')).find(({ id }) => id === leaver.id)
+            expect(found).toEqual(row)
         }
     })
 })
