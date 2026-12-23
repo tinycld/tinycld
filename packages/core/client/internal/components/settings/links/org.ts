@@ -1,3 +1,6 @@
 import type { CoreSettingsLink } from '@tinycld/core/client/internal/components/settings/links/link'
+import { Tag } from 'lucide-react-native'
 
-export const orgSettingsLinks: readonly CoreSettingsLink[] = []
+export const orgSettingsLinks: readonly CoreSettingsLink[] = [
+    { id: 'account-labels', path: 'labels', label: 'Labels', icon: Tag, group: 'Account' },
+]

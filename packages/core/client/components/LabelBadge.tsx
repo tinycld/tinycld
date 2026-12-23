@@ -1,4 +1,4 @@
-import { hexToRgba, readableTextColor } from '@tinycld/core/lib/color-utils'
+import { hexToRgba, readableTextColor } from '@tinycld/core/shared/lib/color-utils'
 import { Text, View } from 'react-native'
 
 interface LabelBadgeProps {
@@ -32,25 +32,21 @@ interface LabelDotsProps {
 export function LabelDots({ labels, max = 3 }: LabelDotsProps) {
     if (labels.length === 0) return null
 
-    const visible = labels.slice(0, max)
-    const overflow = labels.length - max
+    const dots = labels
+        .slice(0, max)
+        .map(({ id, color }) => (
+            <View key={id} className="size-2 rounded-full" style={{ backgroundColor: color }} />
+        ))
 
     return (
         <View className="flex-row items-center gap-[3px] shrink-0">
-            {visible.map(label => (
-                <View
-                    key={label.id}
-                    style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: 4,
-                        backgroundColor: label.color,
-                    }}
-                />
-            ))}
-            {overflow > 0 ? (
-                <Text className="text-[11px] font-medium text-muted">+{overflow}</Text>
-            ) : null}
+            {dots}
+            <Overflow count={labels.length - max} />
         </View>
     )
+}
+
+function Overflow({ count }: { count: number }) {
+    if (count <= 0) return null
+    return <Text className="text-[11px] font-medium text-muted-foreground">+{count}</Text>
 }

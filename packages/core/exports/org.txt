@@ -1,3 +1,7 @@
+@tinycld/core/client/components/LabelBadge
+@tinycld/core/client/components/LabelManagerDialog
+@tinycld/core/client/lib/labels/use-label-mutations  @tinycld/core/ui/hooks/useLabelMutations
+@tinycld/core/client/lib/labels/use-labels  @tinycld/core/ui/hooks/useLabels
 @tinycld/core/client/lib/use-persons
 @tinycld/core/server/audit
 @tinycld/core/server/pkgaccess

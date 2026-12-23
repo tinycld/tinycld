@@ -1,6 +1,4 @@
 # Lane 1a
-@tinycld/core/components/LabelBadge
-@tinycld/core/components/LabelManagerDialog
 @tinycld/core/components/groups/GroupShareSection
 @tinycld/core/components/settings/SectionCard
 @tinycld/core/lib/audit-log-page
@@ -9,5 +7,3 @@
 @tinycld/core/lib/groups/types
 @tinycld/core/lib/groups/use-group-grants
 @tinycld/core/lib/members/member-panel
-@tinycld/core/ui/hooks/useLabelMutations  as `lib/labels`
-@tinycld/core/ui/hooks/useLabels  as `lib/labels`

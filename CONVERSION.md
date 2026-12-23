@@ -374,6 +374,17 @@ The groups are `Account`, `This device`, `Organization`, `System` and `About`. T
 
 The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the screen fails when no row has its id. A screen below another one, such as the screen of one record, takes the id of that row.
 
+**A settings screen with a list,** such as the labels (`LabelManagerPanel.tsx` and `LabelFormDialog.tsx` in `packages/core/client/internal/components/labels/`, with the spec `tests/e2e/labels.spec.ts`):
+
+- The add button is above the list. "Edit" and "Delete" are buttons in the row, and their names have the name of the row (`Edit label Urgent`). A user who may not change a row gets no button.
+- A dialog makes or changes a row. Mount the form only while the dialog is open: each open then starts from the saved row. Give the form `rootMessage: true`, and show the root error in the dialog.
+- A delete asks with `ConfirmDialog`. The button that opened it goes away with the row, so give `onRestoreFocus`, which moves the focus to the add button.
+- Keep the row of the last dialog in the state after the close. On a phone the dialog is a sheet, which still shows the row and reads `onRestoreFocus` while it slides out.
+- The message of `rule_denied` and `conflict` is a text for a developer. Give the error your own text before you show it (`explained` in `client/lib/labels/use-label-mutations.ts`).
+- For a role that can open the screen but may not read the rows, show one sentence in place of the list.
+
+**A delete of a row that no live query holds.** `delete` needs the row in the store. Hold it with a `createLiveQueryCollection` until the delete ends (`deleteOnServer` in the same file). `queryOnce` lets the row go too early.
+
 ## Client slot
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
@@ -1631,7 +1642,8 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `AvatarStack`: the `+N` badge, the overlap and the empty list | The first lane that shows it |
 | `ResponsiveToolbar`, emoji picker, reaction chip and names of the reactors | Lane 1e |
 | `PickMenu` | Lane 1d |
-| `PromptDialog`, and the return of the focus after a dialog | Lane 1a |
+| `PromptDialog` | Lane 1a |
+| The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
 | The form inputs of `@tinycld/core/client/ui/form` | Lane 1b |
 | `SortableList` | The first lane with a list that a user sorts |
 
