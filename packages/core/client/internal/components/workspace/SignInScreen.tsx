@@ -13,7 +13,7 @@ import {
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { useServerHost } from '@tinycld/core/client/internal/lib/use-server-address'
 import { signInStep, useAuth } from '@tinycld/core/client/lib/auth'
-import { useOrgInfo } from '@tinycld/core/client/lib/use-org-info'
+import { type OrgBranding, useOrgInfo } from '@tinycld/core/client/lib/use-org-info'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import { TextInput } from '@tinycld/core/client/ui/form'
 import { loginSchema, resetRequestSchema } from '@tinycld/core/shared/internal/lib/sign-in-schemas'
@@ -53,7 +53,7 @@ function SignInCard({ onForgotPassword }: { onForgotPassword: () => void }) {
     const notice = useSignInNotice()
     const host = useServerHost()
     return (
-        <PreAuthCard title="Sign in" description={`Sign in to ${host}`}>
+        <PreAuthCard title="Sign in" host={host}>
             <DocumentTitle title="Sign in" />
             <SignInOrg />
             <FormMessage testID="sign-in-notice" tone="info" text={notice} />
@@ -97,19 +97,31 @@ function SignInCard({ onForgotPassword }: { onForgotPassword: () => void }) {
     )
 }
 
+const NO_ORG = 'Use your account on this server.'
+
 /**
- * It is below the line with the host: the name is a text of the server, so it must not take the place of that line. It
- * has its height also before the answer, because the form must not move under the finger of the user.
+ * The line before the form. Its height is the same before the answer, after it and with no answer, because the form must
+ * not move under the finger of the user. The name is a text of the server, so it looks less important than the host.
  */
 function SignInOrg() {
     const { org, isPending } = useOrgInfo()
-    if (org === null && !isPending) return null
+    const text = org === null && !isPending ? NO_ORG : org?.name
     return (
         <View testID="sign-in-org" className="mb-5 h-11 flex-row items-center gap-3">
-            <OrgLogo org={org} size={44} />
-            <Text numberOfLines={2} className="flex-1 text-base font-semibold text-foreground">
-                {org?.name}
+            <SignInLogo org={org} />
+            <Text numberOfLines={2} className="flex-1 text-sm text-muted-foreground">
+                {text}
             </Text>
+        </View>
+    )
+}
+
+function SignInLogo({ org }: { org: OrgBranding | null }) {
+    if (org === null) return null
+    return (
+        // The text beside the logo is its name
+        <View aria-hidden={org.name !== ''}>
+            <OrgLogo org={org} size={44} />
         </View>
     )
 }

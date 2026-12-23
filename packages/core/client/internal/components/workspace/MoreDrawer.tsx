@@ -65,7 +65,9 @@ function DrawerHeader({ onClose }: { onClose: () => void }) {
     const textColor = useThemeColor('rail-text')
     return (
         <View className="flex-row items-center gap-3 px-5 pb-3">
-            <CurrentUserAvatar size={36} />
+            <View aria-hidden>
+                <CurrentUserAvatar size={36} />
+            </View>
             <View className="min-w-0 flex-1">
                 <Text className="text-[17px] font-semibold text-rail-active-text">{user.name}</Text>
                 <Text numberOfLines={1} className="text-xs text-rail-text">
@@ -90,8 +92,8 @@ function DrawerOrg() {
     if (org === null) return null
     return (
         <View className="flex-row items-center gap-3 px-5 pb-3">
-            {/* As wide as the avatar above, so that the two texts begin at one line */}
-            <View className="w-9 items-center">
+            {/* As wide as the avatar above, so that the two texts begin at one line. The text is the name of the logo. */}
+            <View className="w-9 items-center" aria-hidden={org.name !== ''}>
                 <OrgLogo org={org} size={28} />
             </View>
             <Text numberOfLines={1} className="flex-1 text-sm font-medium text-rail-text">

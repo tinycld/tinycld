@@ -4,6 +4,7 @@ import type { PublicConfig } from '@tinycld/core/shared/internal/lib/public-conf
 export interface OrgBranding {
     /** Empty for an organization that has only a logo. */
     name: string
+    /** The whole picture, as for a dialog that sets the crop. `OrgLogo` loads the small one. */
     logoUrl: string | null
     /** The crop of the logo, for `parseCrop`. */
     logoCrop: string | null

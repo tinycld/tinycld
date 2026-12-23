@@ -1,4 +1,5 @@
 import { startConnectionMonitor } from '@tinycld/core/client/internal/lib/connection-monitor'
+import { followForeground } from '@tinycld/core/client/internal/lib/follow-foreground'
 import { watchNetwork } from '@tinycld/core/client/internal/lib/network-status'
 import { currentDb, subscribeDb } from '@tinycld/core/client/lib/data'
 import { probeServer } from '@tinycld/core/client/lib/server-address'
@@ -13,6 +14,7 @@ export function useConnectionMonitor(): void {
     const db = useSyncExternalStore(subscribeDb, currentDb, currentDb)
 
     useEffect(() => watchNetwork(useConnectivityStore.getState().setOnline), [])
+    useEffect(followForeground, [])
 
     useEffect(() => {
         if (db === null) return

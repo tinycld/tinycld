@@ -29,5 +29,8 @@ export function usePublicConfig() {
  * Asks the server again. Call it after a change of a public value, such as the name of the organization. The
  * `invalidateQueries` of `useQueryClient()` does not reach this answer.
  */
-export const refreshPublicConfig = (): Promise<void> =>
-    publicQueryClient.invalidateQueries({ queryKey: [QUERY] })
+export async function refreshPublicConfig(): Promise<void> {
+    // An older request can still have the old value, and with no data yet `invalidateQueries` would wait for that one
+    await publicQueryClient.cancelQueries({ queryKey: [QUERY] })
+    await publicQueryClient.invalidateQueries({ queryKey: [QUERY] })
+}

@@ -1,12 +1,12 @@
 // The name and the logo of the organization on the screens of the shell. The seed gives the organization a logo.
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
-import { appShell, login, openUserMenu, PHONE } from './helpers'
+import { appShell, login, openUserMenu, PHONE, TEST_USER_NAME } from './helpers'
 
 test.use({ seedEnv: 'test-branding' })
 
 const NAME = 'Test Organization'
-const LOGO = /\/api\/files\/\w+$/
+const LOGO = /\/api\/files\/\w+\/thumb\/256x256$/
 
 const signInLogo = (page: Page) => page.getByTestId('sign-in-org').getByTestId('org-logo')
 const railLogo = (page: Page) => page.getByTestId('nav-home').getByTestId('org-logo')
@@ -17,9 +17,7 @@ async function expectPicture(logo: Locator, size: number): Promise<void> {
     const box = logo.getByTestId('org-logo-image')
     const image = box.locator('img')
     await expect(image).toHaveAttribute('src', LOGO)
-    await expect
-        .poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth))
-        .toBeGreaterThan(0)
+    await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(256)
     await expect(box).toHaveCSS('width', `${2 * size}px`)
     await expect(box).toHaveCSS('left', `-${size}px`)
 }
@@ -34,7 +32,11 @@ test('the logo shows before the sign-in, in the rail and in the More drawer', as
     await page.setViewportSize(PHONE)
     await openUserMenu(page)
     await expectPicture(drawerLogo(page), 28)
-    await expect(page.getByTestId('more-drawer').getByText(NAME, { exact: true })).toBeVisible()
+    const drawer = page.getByTestId('more-drawer')
+    await expect(drawer.getByText(NAME, { exact: true })).toBeVisible()
+    // The texts tell the two names, so a screen reader must not hear them a second time
+    await expect(drawer.getByRole('img', { name: NAME })).toHaveCount(0)
+    await expect(drawer.getByRole('img', { name: TEST_USER_NAME })).toHaveCount(0)
 })
 
 test('a logo that does not load gives the initials of the name', async ({ page }) => {
@@ -67,6 +69,39 @@ test('an organization with no name and no logo leaves the icon in the rail', asy
     await expect(page.getByTestId('nav-home').locator('svg')).toBeVisible()
     await expect(page.getByTestId('org-logo')).toHaveCount(0)
 })
+
+const NO_ORG = 'Use your account on this server.'
+
+for (const [answer, org, shown] of [
+    ['a logo', undefined, NAME],
+    ['no branding', { name: null, logoUrl: null, logoCrop: null }, NO_ORG],
+    ['a failure', null, NO_ORG],
+] as const) {
+    test(`the sign-in form does not move after an answer with ${answer}`, async ({ page }) => {
+        const held = Promise.withResolvers<void>()
+        await page.route('**/api/core/public-config', async route => {
+            await held.promise
+            if (org === null) return route.abort()
+            const response = await route.fetch()
+            const json = await response.json()
+            await route.fulfill({ response, json: org ? { ...json, org } : json })
+        })
+        // The app waits between its tries, and the test does not
+        await page.clock.install()
+        await page.goto('/')
+        const submit = page.getByTestId('login-submit')
+        await expect(submit).toBeVisible()
+        await expect(page.getByTestId('sign-in-org')).toHaveText('')
+        const before = await submit.boundingBox()
+
+        held.resolve()
+        await expect(async () => {
+            await page.clock.fastForward(5_000)
+            await expect(page.getByText(shown, { exact: true })).toBeVisible({ timeout: 100 })
+        }).toPass()
+        expect(await submit.boundingBox()).toEqual(before)
+    })
+}
 
 test.describe('on a phone', () => {
     test.use({ viewport: PHONE })

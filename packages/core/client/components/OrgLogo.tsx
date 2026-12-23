@@ -1,4 +1,5 @@
 import { AvatarCircle } from '@tinycld/core/client/components/Avatar'
+import { thumbOf } from '@tinycld/core/client/lib/use-avatar-url'
 import type { OrgBranding } from '@tinycld/core/client/lib/use-org-info'
 import { parseCrop } from '@tinycld/core/shared/lib/avatar'
 import type { ReactNode } from 'react'
@@ -14,7 +15,9 @@ interface OrgLogoProps {
 /** The circle of the organization: the logo, or else the initials of the name, also when the logo does not load. */
 export function OrgLogo({ org, size = 36, fallback = null }: OrgLogoProps) {
     if (org === null) return fallback
-    const picture = org.logoUrl ? { url: org.logoUrl, crop: parseCrop(org.logoCrop) } : undefined
+    const picture = org.logoUrl
+        ? { url: thumbOf(org.logoUrl), crop: parseCrop(org.logoCrop) }
+        : undefined
     return (
         <AvatarCircle
             user={{ name: org.name || 'Organization' }}
