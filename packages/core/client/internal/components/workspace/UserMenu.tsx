@@ -1,21 +1,23 @@
+import {
+    RemoveServerConfirm,
+    useServerRemoval,
+} from '@tinycld/core/client/internal/components/connect/RemoveServerConfirm'
 import { CurrentUserAvatar } from '@tinycld/core/client/internal/components/workspace/CurrentUserAvatar'
 import { canSwitchInPlace, switchUrlFor } from '@tinycld/core/client/internal/lib/server-handoff'
 import { useSavedServers } from '@tinycld/core/client/internal/lib/use-saved-servers'
 import { useAuth } from '@tinycld/core/client/lib/auth'
-import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import type { SavedServer } from '@tinycld/core/client/lib/servers'
-import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { LogOut, Server, Settings, Trash2 } from 'lucide-react-native'
 import { router } from 'one'
-import { useState } from 'react'
 import { Pressable, Text } from 'react-native'
 
 /** The menu at the bottom of the rail. A tablet has the rail, so there it is the only way to another server. */
 export function UserMenu() {
     const { user, logout } = useAuth()
-    const switcher = useServerSwitcher()
+    // Above the menu: a chosen row closes the menu, and the question about the removal comes after that
+    const removal = useServerRemoval()
 
     return (
         <>
@@ -42,39 +44,17 @@ export function UserMenu() {
                     icon={Settings}
                     onSelect={() => router.push(appHref('settings'))}
                 />
-                <ServersSection switcher={switcher} />
+                <ServersSection onRemove={removal.request} />
                 <Menu.Separator />
                 <Menu.Item label="Sign out" icon={LogOut} onSelect={logout} />
             </Menu>
-            <RemoveServerConfirm switcher={switcher} />
+            <RemoveServerConfirm removal={removal} />
         </>
     )
 }
 
-/** Above the menu, because a chosen row closes the menu and the question about the removal comes after that. */
-function useServerSwitcher() {
-    const { servers, activeOrigin, switchTo, remove } = useSavedServers()
-    const [toRemove, setToRemove] = useState<SavedServer | null>(null)
-    const cancelRemoval = () => setToRemove(null)
-    const removal = useMutation({ mutationFn: remove, onSettled: cancelRemoval })
-    return {
-        servers,
-        activeOrigin,
-        switchTo,
-        toRemove,
-        requestRemoval: setToRemove,
-        cancelRemoval,
-        confirmRemoval: () => {
-            if (toRemove !== null) removal.mutate(toRemove.origin)
-        },
-        isRemoving: removal.isPending,
-    }
-}
-
-type ServerSwitcher = ReturnType<typeof useServerSwitcher>
-
-function ServersSection({ switcher }: { switcher: ServerSwitcher }) {
-    const { servers, activeOrigin, switchTo, requestRemoval } = switcher
+function ServersSection({ onRemove }: { onRemove: (server: SavedServer) => void }) {
+    const { servers, activeOrigin, switchTo } = useSavedServers()
     if (servers.length < 2) return null
 
     // On web a row opens another page, so it is a link that a new tab can open too
@@ -98,7 +78,7 @@ function ServersSection({ switcher }: { switcher: ServerSwitcher }) {
                 label={server.label}
                 icon={Server}
                 isDestructive
-                onSelect={() => requestRemoval(server)}
+                onSelect={() => onRemove(server)}
             />
         ))
     return (
@@ -111,30 +91,5 @@ function ServersSection({ switcher }: { switcher: ServerSwitcher }) {
                 </Menu.Sub>
             </Menu.Section>
         </>
-    )
-}
-
-// Native keeps a session for each server, and a removal ends it. A web page only forgets the address.
-function removalMessage(server: SavedServer | null): string {
-    if (server === null) return ''
-    const effect = canSwitchInPlace()
-        ? `This signs you out of ${server.label} on this device and removes it from your list.`
-        : `This removes ${server.label} from your list in this browser.`
-    return `${effect} Your account on that server is not changed.`
-}
-
-function RemoveServerConfirm({ switcher }: { switcher: ServerSwitcher }) {
-    return (
-        <ConfirmDialog
-            isOpen={switcher.toRemove !== null}
-            onClose={switcher.cancelRemoval}
-            onConfirm={switcher.confirmRemoval}
-            title="Remove server?"
-            message={removalMessage(switcher.toRemove)}
-            confirmLabel="Remove"
-            isDestructive
-            isSubmitting={switcher.isRemoving}
-            requiresServer={false}
-        />
     )
 }

@@ -4,7 +4,7 @@ import {
     appShell,
     login,
     loginAs,
-    openSettings,
+    openSettingsItem,
     signInWith,
     signOut,
     TEST_COLLABORATOR_EMAIL,
@@ -44,14 +44,14 @@ function recordFrameColors(page: Page) {
 
 test('the next user never sees the theme of the user before', async ({ page }) => {
     await loginAs(page, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD, {
-        startAt: '/a/settings',
+        startAt: '/a/settings/appearance',
     })
     await chooseTheme(page, 'light')
     const light = await frameColor(page)
     await signOut(page)
 
     await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
-    await openSettings(page)
+    await openSettingsItem(page, 'Appearance')
     await chooseTheme(page, 'dark')
     await expect.poll(() => frameColor(page)).not.toBe(light)
     const dark = await frameColor(page)
@@ -60,7 +60,7 @@ test('the next user never sees the theme of the user before', async ({ page }) =
     await recordFrameColors(page)
     await signInWith(page, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD)
     await expect(appShell(page)).toBeVisible()
-    await openSettings(page)
+    await openSettingsItem(page, 'Appearance')
     await expect(page.getByTestId('theme-light')).toBeChecked()
 
     const colors = await page.evaluate(() => window.__colors ?? [])

@@ -9,7 +9,7 @@ const systemTheme = (page: Page) => page.getByTestId('theme-system')
 
 /**
  * Answers each write of the page with a refusal, in place of the server: no rule of the server refuses the choice of a
- * theme, which is the write with no form that the settings page has.
+ * theme, which is the write with no form that the page Appearance has.
  */
 async function refuseWrites(page: Page): Promise<void> {
     await page.routeWebSocket('**/ws', socket => {
@@ -29,7 +29,7 @@ async function refuseWrites(page: Page): Promise<void> {
 /** Signs in and chooses a theme, which the server refuses. */
 async function failToSave(page: Page): Promise<void> {
     await refuseWrites(page)
-    await login(page, { startAt: '/a/settings' })
+    await login(page, { startAt: '/a/settings/appearance' })
     await expect(systemTheme(page)).toBeChecked()
     await page.getByTestId('theme-dark').click()
     await expect(notices(page)).toBeVisible()

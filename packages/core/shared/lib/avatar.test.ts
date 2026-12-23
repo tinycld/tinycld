@@ -7,6 +7,7 @@ import {
     DEFAULT_CROP,
     parseCrop,
     readableForegroundFor,
+    readCrop,
     resolveInitials,
     serializeCrop,
 } from '@tinycld/core/shared/lib/avatar'
@@ -129,6 +130,13 @@ describe('parseCrop / serializeCrop', () => {
         expect(parseCrop('not json')).toEqual(DEFAULT_CROP)
         expect(parseCrop('{"x":"a"}')).toEqual(DEFAULT_CROP)
         expect(parseCrop('null')).toEqual(DEFAULT_CROP)
+    })
+
+    it('can also say that a text is no crop', () => {
+        expect(readCrop('{"x":0,"y":1,"zoom":2}')).toEqual({ x: 0, y: 1, zoom: 2 })
+        for (const text of ['', 'not json', 'null', '{"x":0,"y":1}']) {
+            expect(readCrop(text), text).toBeNull()
+        }
     })
 
     it('clamps out-of-range stored values rather than trusting them', () => {
