@@ -1,4 +1,10 @@
-export type AccessLevel = 'full' | 'readonly' | 'none'
+import {
+    type AccessLevel,
+    defaultAccessOf,
+    hasEachPackage,
+} from '@tinycld/core/shared/lib/package-access'
+
+export type { AccessLevel }
 
 /**
  * The part of a `db` that finds the level: `db` of a guard, a hook or a job, or `ctx.admin.db`. With the rights of a
@@ -50,12 +56,12 @@ export async function packageAccessOf(
     // A db that may not see the level of this user does not see these fields either. So a hidden row is never `full`.
     if (account?.disabled !== false) return 'none'
     const { role } = account
-    if (role === 'owner' || role === 'admin') return 'full'
+    if (hasEachPackage(role)) return 'full'
     if (role !== 'member' && role !== 'guest') return 'none'
     const [row] = await db.find('core/org_pkg_access', {
         where: { user: { _eq: user.id }, pkg: { _eq: pkg } },
     })
-    return row?.access ?? (role === 'member' ? 'full' : 'none')
+    return row?.access ?? defaultAccessOf(role)
 }
 
 /**
