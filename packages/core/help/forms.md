@@ -29,7 +29,9 @@ The editor shows the form as users see it.
 
 If someone else saves the form while you edit it, the editor keeps your changes and says so. **Reload** drops your changes and shows their version.
 
-If you leave the editor with changes that you did not save, it asks first. It asks for a link, for Back and Forward, and when you reload or close the browser tab.
+If you leave the editor with changes that you did not save, it asks first. In a browser, it asks for a link, for Back and Forward, and when you reload or close the tab. In the phone app, it asks for Back and for the swipe. It does not ask when you sign out: the changes are lost.
+
+In the phone app, **More**, then **Settings** also asks nothing, because it keeps your changes. Swipe back to return to the editor. **More**, then **Add server** asks nothing and loses your changes.
 
 ## Fields
 
