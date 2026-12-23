@@ -93,6 +93,21 @@ test('re-baselines on reopen: opening on a new route does not immediately close'
     expect(onClose).toHaveBeenCalledTimes(1)
 })
 
+test('compares with the path where `closesOnNavigate` becomes true', () => {
+    const onClose = vi.fn()
+    const { rerender } = renderHook(({ closes }) => useCloseOnNavigate(true, onClose, closes), {
+        initialProps: { closes: false },
+    })
+    pathname = '/gizmos'
+    rerender({ closes: false })
+    rerender({ closes: true })
+    expect(onClose).not.toHaveBeenCalled()
+
+    pathname = '/doodads'
+    rerender({ closes: true })
+    expect(onClose).toHaveBeenCalledTimes(1)
+})
+
 test('tolerates a missing onClose', () => {
     const { rerender } = renderHook(() => useCloseOnNavigate(true, undefined))
     pathname = '/gizmos'

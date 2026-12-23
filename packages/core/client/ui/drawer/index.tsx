@@ -6,11 +6,13 @@ import type { VariantProps } from '@gluestack-ui/utils/nativewind-utils'
 import { tva, useStyleContext, withStyleContext } from '@gluestack-ui/utils/nativewind-utils'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
+import { AbandonedScope, HIDDEN } from '@tinycld/core/client/ui/overlay/abandoned-scope'
 import {
     useCarriedValues,
     withCarriedValues,
 } from '@tinycld/core/client/ui/overlay/carried-contexts'
 import { useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
+import { useHoldNativeFocusOut } from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import {
     useOverlayLayer,
     wasConsumedByLayerDismissal,
@@ -18,7 +20,14 @@ import {
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { useSwipeToDismiss } from '@tinycld/core/client/ui/swipe-dismiss'
 import React from 'react'
-import { type GestureResponderEvent, Platform, Pressable, ScrollView, View } from 'react-native'
+import {
+    type GestureResponderEvent,
+    Platform,
+    Pressable,
+    ScrollView,
+    View,
+    type ViewInstance,
+} from 'react-native'
 import { GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
     Easing,
@@ -250,9 +259,10 @@ type IDrawerProps = React.ComponentProps<typeof UIDrawer> &
         className?: string
         presentation?: DrawerPresentation
         /**
-         * Close when the route changes (the default). A drawer its route owns
-         * passes false: it leaves with its route, and its onClose may navigate,
-         * so a close on the URL change would navigate a second time.
+         * Close when the path changes (the default). While `onClose` refuses,
+         * the drawer is hidden. A drawer its route owns passes false: it leaves
+         * with its route, and its onClose may navigate, so a close on the URL
+         * change would navigate a second time.
          */
         closesOnNavigate?: boolean
         /**
@@ -360,16 +370,15 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
 ) {
     const isInline = presentation === 'inline'
     const [contentNode, setContentNode] = React.useState<HTMLElement | null>(null)
-    useLayerFocus({
-        isActive: props.isOpen === true && !isInline,
-        container: contentNode,
-        onRestoreFocus,
-    })
+    const isAbandoned = useCloseOnNavigate(props.isOpen, props.onClose, closesOnNavigate)
     // Escape belongs to whatever has focus beside an inline panel, which is
     // not modal; only an overlay claims it.
-    const { isTopLayer } = useDrawerLayer(props.isOpen === true && !isInline, props.onClose)
+    const isLayer = props.isOpen === true && !isInline && !isAbandoned
+    useLayerFocus({ isActive: isLayer, container: contentNode, onRestoreFocus })
+    const { isTopLayer } = useDrawerLayer(isLayer, props.onClose)
     const onBackdropPress = backdropPress(isTopLayer, closeOnOverlayClick, props.onClose)
-    useCloseOnNavigate(props.isOpen && closesOnNavigate, props.onClose)
+    useHoldNativeFocusOut(isAbandoned, contentNode as unknown as ViewInstance | null)
+    const style = isAbandoned ? HIDDEN : props.style
     // Gluestack never closes an overlay Drawer by key. On web its Overlay puts
     // an Escape `keyup` listener on document.body that calls onClose whatever
     // its `isKeyboardDismissable` (@gluestack-ui/utils useBackHandler), so the
@@ -406,8 +415,9 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
                     <RootComponent
                         className={inlineDrawerStyle({ anchor, class: className })}
                         context={{ size, anchor }}
+                        style={isAbandoned ? HIDDEN : undefined}
                     >
-                        {props.children}
+                        <AbandonedScope isAbandoned={isAbandoned}>{props.children}</AbandonedScope>
                     </RootComponent>
                 </DrawerPresentationContext.Provider>
             </DrawerCloseContext.Provider>
@@ -422,6 +432,7 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
         <UIDrawer
             ref={ref}
             {...props}
+            style={style}
             onClose={gluestackClose}
             closeOnOverlayClick={closeOnOverlayClick}
             isKeyboardDismissable={false}
@@ -433,7 +444,9 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
                 <DrawerBackdropPressContext.Provider value={onBackdropPress}>
                     <DrawerContentRefContext.Provider value={setContentNode}>
                         <DrawerOverlayContext.Provider value>
-                            {withCarriedValues(carriedValues, props.children)}
+                            <AbandonedScope isAbandoned={isAbandoned}>
+                                {withCarriedValues(carriedValues, props.children)}
+                            </AbandonedScope>
                         </DrawerOverlayContext.Provider>
                     </DrawerContentRefContext.Provider>
                 </DrawerBackdropPressContext.Provider>

@@ -9,7 +9,9 @@ import {
     useOverlayLayer,
     wasConsumedByLayerDismissal,
 } from '@tinycld/core/client/ui/overlay'
+import { AbandonedScope, HIDDEN } from '@tinycld/core/client/ui/overlay/abandoned-scope'
 import { useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
+import { useHoldNativeFocusOut } from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { type ButtonShortcut, ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
@@ -40,7 +42,14 @@ export type DialogPresentation = 'auto' | 'dialog' | 'sheet'
 
 export interface DialogProps {
     isOpen: boolean
+    /** It can refuse, and then it must change nothing: a form that saves stays open. */
     onClose: () => void
+    /**
+     * Close when the path changes (the default). While `onClose` refuses, the
+     * dialog is hidden. A dialog that its route owns passes false: it goes with
+     * its route, and its `onClose` may navigate.
+     */
+    closesOnNavigate?: boolean
     title: string
     /** One line under the title, for a dialog whose purpose needs a sentence. */
     description?: string
@@ -90,6 +99,7 @@ const FULL_MOBILE_CLASS = 'w-full h-full rounded-none border-0'
 function DialogRoot({
     isOpen: isOpenProp,
     onClose,
+    closesOnNavigate = true,
     title,
     description,
     header,
@@ -111,6 +121,7 @@ function DialogRoot({
             <Sheet
                 isOpen={isOpen}
                 onClose={onClose}
+                closesOnNavigate={closesOnNavigate}
                 title={header ? undefined : title}
                 label={title}
                 description={description}
@@ -132,6 +143,7 @@ function DialogRoot({
     return (
         <DialogLayer
             onClose={onClose}
+            closesOnNavigate={closesOnNavigate}
             label={title}
             sizeClass={size === 'full' && isMobile ? FULL_MOBILE_CLASS : SIZE_CLASS[size]}
             testID={testID}
@@ -157,6 +169,7 @@ function DialogRoot({
 
 function DialogLayer({
     onClose,
+    closesOnNavigate,
     label,
     sizeClass,
     testID,
@@ -166,6 +179,7 @@ function DialogLayer({
     children,
 }: {
     onClose: () => void
+    closesOnNavigate: boolean
     /** The dialog's accessible name: its title, also when a custom header replaces the title row. */
     label: string
     sizeClass: string
@@ -179,28 +193,32 @@ function DialogLayer({
     // State from a callback ref: the surface mounts inside the host a commit
     // after this component does, and the focus effect must run then.
     const [surfaceNode, setSurfaceNode] = useState<ViewInstance | null>(null)
+    const isAbandoned = useCloseOnNavigate(true, onClose, closesOnNavigate)
 
     // The backdrop covers the host, so an outside press is a backdrop press;
     // the layer joins the stack for the Android back button and for Escape.
     const { isTopLayer } = useOverlayLayer({
-        isOpen: true,
+        isOpen: !isAbandoned,
         nodes: () => [surfaceNode as unknown as Node | null],
         onDismiss: onClose,
         dismissOnOutside: false,
         isModal: true,
     })
     useLayerFocus({
-        isActive: true,
+        isActive: !isAbandoned,
         container: surfaceNode as unknown as HTMLElement | null,
         initialFocusRef,
         onRestoreFocus,
     })
-    useCloseOnNavigate(true, onClose)
+    useHoldNativeFocusOut(isAbandoned, surfaceNode)
 
     return (
         <OverlayPortal>
-            <LayerScope onEscape={onClose}>
-                <View style={StyleSheet.absoluteFill} className="items-center justify-center">
+            <LayerScope onEscape={onClose} isActive={!isAbandoned} isHidden={isAbandoned}>
+                <View
+                    style={[StyleSheet.absoluteFill, isAbandoned && HIDDEN]}
+                    className="items-center justify-center"
+                >
                     <Animated.View
                         entering={FadeIn.duration(150)}
                         exiting={FadeOut.duration(150)}
@@ -250,8 +268,10 @@ function DialogLayer({
                         pointerEvents="auto"
                         className={`bg-background rounded-md overflow-hidden border border-border/80 shadow-hard-2 ${sizeClass}`}
                     >
-                        {header}
-                        {children}
+                        <AbandonedScope isAbandoned={isAbandoned}>
+                            {header}
+                            {children}
+                        </AbandonedScope>
                     </Animated.View>
                 </View>
             </LayerScope>
