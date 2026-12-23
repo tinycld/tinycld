@@ -10,7 +10,8 @@ const ADMINISTRATORS = ['owner', 'admin']
 
 async function hasAccess(kind: NotificationKind, reader: Reader, record: RecordRef | null) {
     if (kind.access === 'record') return record !== null && (await kind.canRead(reader, record))
-    return kind.access === 'self' || ADMINISTRATORS.includes(reader.role)
+    if (kind.access === 'administrators') return ADMINISTRATORS.includes(reader.role)
+    return kind.access === 'self'
 }
 
 /** Only `false` is off, so a kind that is new to the user is on. */

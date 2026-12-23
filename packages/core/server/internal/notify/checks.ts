@@ -7,6 +7,8 @@ import {
 // With no `_` in a name, a type starts with the prefix of one package only
 const PACKAGE_NAME = /^[a-z0-9-]+$/
 
+const ACCESSES: readonly NotificationKind['access'][] = ['self', 'administrators', 'record']
+
 const coreTypes = new Set(CORE_KINDS.map(({ type }) => type))
 
 function kindProblems(pkg: string, kind: NotificationKind): string[] {
@@ -23,6 +25,9 @@ function kindProblems(pkg: string, kind: NotificationKind): string[] {
         problems.push(`'${type}' is a type of core`)
     } else if (!type.startsWith(prefix) || type === prefix) {
         problems.push(`the type '${type}' is not '${prefix}<name>'`)
+    }
+    if (!ACCESSES.includes(access)) {
+        problems.push(`the kind '${type}' has the unknown access '${access}'`)
     }
     if (access === 'record' && typeof kind.canRead !== 'function') {
         problems.push(`the kind '${type}' has no canRead`)

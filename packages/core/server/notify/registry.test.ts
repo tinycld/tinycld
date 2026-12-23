@@ -81,6 +81,11 @@ describe('an error stops the load', () => {
         ['a kind of another package', { ...self, package: 'cards' }, /'cards'/],
         ['the shared type with no record', { ...self, type: 'comment_mention' }, /comment_mention/],
         [
+            'an unknown access',
+            { ...self, access: 'all' } as unknown as NotificationKind,
+            /'notestub_ready'.*'all'/,
+        ],
+        [
             'a record kind with no answer',
             { ...shared, canRead: undefined } as unknown as NotificationKind,
             /'notestub_shared'.*canRead/,

@@ -39,6 +39,14 @@ test.each([
     ['a record kind with no record', { kind: recordKind(true), record: null }, 'hidden'],
     ['a record that the reader can read', { kind: recordKind(true), record }, 'deliver'],
     ['a record that the reader cannot read', { kind: recordKind(false), record }, 'hidden'],
+    [
+        'an access that nobody knows',
+        {
+            kind: { ...selfKind, access: 'all' } as unknown as NotificationKind,
+            reader: { ...member, role: 'owner' },
+        },
+        'hidden',
+    ],
     ['a type that is off', { preferences: off }, 'muted'],
     ['a type that is on', { preferences: { note_shared: true } }, 'deliver'],
     ['a type that is not in the preferences', { preferences: { other: false } }, 'deliver'],

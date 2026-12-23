@@ -20,6 +20,7 @@ async function readAll(db: Users, { role, ids }: Lists): Promise<Reader[]> {
                 // The id of an account is never empty, so the first page starts at the first one
                 id: ids === undefined ? { _gt: last } : { _gt: last, _in: ids },
                 ...(role === undefined ? {} : { role }),
+                // Ferrobase also disables a deleted user. This is a second guard, and no test can see it alone
                 deleted: { _eq: false },
                 disabled: { _eq: false },
             },
