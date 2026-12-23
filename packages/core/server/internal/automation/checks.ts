@@ -1,0 +1,196 @@
+import type {
+    AutomationParts,
+    FieldShape,
+    SchemaShape,
+} from '@tinycld/core/server/internal/automation/parts'
+import { validateDefinitions } from '@tinycld/core/shared/internal/lib/automation/schemas'
+import type {
+    ActionDef,
+    AutomationDefinitions,
+    FieldType,
+    ParamDef,
+    RecordTriggerDef,
+    TypedParamDef,
+} from '@tinycld/core/shared/lib/automation/types'
+
+type ReadableField = Extract<FieldShape, { type: FieldType }>
+/** A field that a rule can use, with its key and its own label. */
+export interface NamedField {
+    key: string
+    label?: string
+    shape: ReadableField
+}
+type Given = Pick<AutomationParts, 'schema' | 'triggers' | 'actions' | 'sendGuards' | 'files'>
+
+const isReadable = (shape: FieldShape): shape is ReadableField =>
+    shape.type !== 'json' && shape.type !== 'file'
+
+/** Also for a name such as `constructor`, which each object has. */
+export const ownValue = <T>(record: Readonly<Record<string, T>> | undefined, key: string) =>
+    record !== undefined && Object.hasOwn(record, key) ? record[key] : undefined
+
+export const fieldOf = (schema: SchemaShape, collection: string, key: string) =>
+    ownValue(ownValue(schema, collection)?.fields, key)
+
+/** The field, when a rule can use it. */
+export function readableFieldOf(schema: SchemaShape, collection: string, key: string) {
+    const shape = fieldOf(schema, collection, key)
+    return shape !== undefined && isReadable(shape) ? shape : undefined
+}
+
+/** The fields of the record that a rule reads: the named ones, or each one that has no `read` rule. */
+export function exposedFields(
+    schema: SchemaShape,
+    { collection, fields }: RecordTriggerDef
+): NamedField[] {
+    if (fields === undefined) {
+        return Object.entries(ownValue(schema, collection)?.fields ?? {})
+            .flatMap(([key, shape]) =>
+                isReadable(shape) && !shape.hasReadRule ? [{ key, shape }] : []
+            )
+            .sort((a, b) => (a.key < b.key ? -1 : 1))
+    }
+    return fields.flatMap(field => {
+        const { key, label } = typeof field === 'string' ? { key: field } : field
+        const shape = readableFieldOf(schema, collection, key)
+        return shape === undefined ? [] : [{ key, label, shape }]
+    })
+}
+
+/** The address that a param picks a record of, or undefined for a param that is no relation. */
+export function targetOf(schema: SchemaShape, action: ActionDef, param: ParamDef) {
+    if (!('field' in param)) return param.relationTarget
+    if (action.kind === 'native') return undefined
+    const shape = fieldOf(schema, action.collection, param.field)
+    return shape?.type === 'relation' ? shape.target : undefined
+}
+
+function collectionProblems(schema: SchemaShape, address: string) {
+    return Object.hasOwn(schema, address) ? [] : [`the schema has no collection '${address}'`]
+}
+
+function nameProblems(schema: SchemaShape, address: string, keys: readonly string[]) {
+    return keys
+        .filter(key => fieldOf(schema, address, key) === undefined)
+        .map(key => `'${address}' has no field '${key}'`)
+}
+
+/** The problems of fields whose values a rule reads or sets. */
+function valueProblems(schema: SchemaShape, address: string, keys: readonly string[]) {
+    const problems = nameProblems(schema, address, keys)
+    for (const key of keys) {
+        const shape = fieldOf(schema, address, key)
+        if (shape !== undefined && !isReadable(shape)) {
+            problems.push(`no rule can use the ${shape.type} field '${key}'`)
+        }
+        if (shape?.type === 'relation') problems.push(...collectionProblems(schema, shape.target))
+    }
+    return problems
+}
+
+function triggerProblems(schema: SchemaShape, trigger: RecordTriggerDef): string[] {
+    const { collection, watch = [], ownerField, fields } = trigger
+    const missing = collectionProblems(schema, collection)
+    if (missing.length > 0) return missing
+    const keys =
+        fields?.map(field => (typeof field === 'string' ? field : field.key)) ??
+        exposedFields(schema, trigger).map(({ key }) => key)
+    const problems = [
+        ...valueProblems(schema, collection, keys),
+        ...nameProblems(schema, collection, watch),
+    ]
+    if (ownerField === undefined) return problems
+    const owner = fieldOf(schema, collection, ownerField)
+    if (owner === undefined) {
+        problems.push(...nameProblems(schema, collection, [ownerField]))
+    } else if (owner.type !== 'relation' || owner.target !== 'users') {
+        problems.push(`the owner field '${ownerField}' is no relation to users`)
+    }
+    return problems
+}
+
+/** The problems of a param that picks a record of a collection which it names itself. */
+function pickerProblems(schema: SchemaShape, param: TypedParamDef): string[] {
+    const { relationTarget, relationMatch = {}, relationCreate } = param
+    if (relationTarget === undefined) return []
+    const missing = collectionProblems(schema, relationTarget)
+    if (missing.length > 0) return missing
+    const { nameField, ownerField, values = {} } = relationCreate ?? {}
+    const keys = [nameField, ownerField, ...Object.keys({ ...relationMatch, ...values })]
+    return nameProblems(
+        schema,
+        relationTarget,
+        keys.filter(key => key !== undefined)
+    )
+}
+
+function actionProblems({ schema, actions }: Given, action: ActionDef, mayWaitForRun: boolean) {
+    const given = ownValue(actions, action.id)
+    const { params = [] } = action
+    const problems: string[] = []
+    if (action.kind === 'record-op') {
+        const missing = collectionProblems(schema, action.collection)
+        if (missing.length > 0) return missing
+        const set = action.op.type === 'delete' ? {} : action.op.set
+        problems.push(...nameProblems(schema, action.collection, Object.keys(set)))
+    } else if (given?.run === undefined && !mayWaitForRun) {
+        problems.push('has no run')
+    }
+    const relations = new Set<string>()
+    for (const param of params) {
+        if (!('field' in param)) problems.push(...pickerProblems(schema, param))
+        else if (action.kind === 'record-op') {
+            problems.push(...valueProblems(schema, action.collection, [param.field]))
+        }
+        if (targetOf(schema, action, param) === undefined) continue
+        relations.add(param.key)
+        if (ownValue(given?.mayUseRecord, param.key) === undefined) {
+            problems.push(`param '${param.key}' has no mayUseRecord`)
+        }
+    }
+    for (const key of Object.keys(given?.mayUseRecord ?? {})) {
+        if (!relations.has(key)) problems.push(`has no relation param '${key}'`)
+    }
+    return problems
+}
+
+/** What is wrong with the entries of a package. `isCore` permits what only core gives. */
+export function entryProblems(
+    pkg: string,
+    definitions: AutomationDefinitions,
+    parts: Given,
+    isCore: boolean
+): string[] {
+    const wrongForm = validateDefinitions(pkg, definitions, { allowSynthetic: isCore })
+    // The checks below need definitions of the right form
+    if (wrongForm.length > 0) return wrongForm
+
+    const { triggers = [], actions = [] } = definitions
+    const { schema } = parts
+    const problems: string[] = []
+    for (const trigger of triggers) {
+        if ('synthetic' in trigger) continue
+        const found = triggerProblems(schema, trigger)
+        problems.push(...found.map(problem => `trigger '${trigger.id}': ${problem}`))
+    }
+    for (const action of actions) {
+        const found = actionProblems(parts, action, isCore)
+        problems.push(...found.map(problem => `action '${action.id}' ${problem}`))
+    }
+    for (const id of Object.keys(parts.triggers ?? {})) {
+        if (!triggers.some(trigger => trigger.id === id)) problems.push(`no trigger '${id}'`)
+    }
+    for (const id of Object.keys(parts.actions ?? {})) {
+        if (!actions.some(action => action.id === id)) problems.push(`no action '${id}'`)
+    }
+    for (const [name, given] of [
+        ['sendGuards', parts.sendGuards],
+        ['files', parts.files],
+    ] as const) {
+        for (const address of Object.keys(given ?? {})) {
+            const found = collectionProblems(schema, address)
+            problems.push(...found.map(problem => `${name}: ${problem}`))
+        }
+    }
+    return problems.map(problem => `${pkg}: ${problem}`)
+}

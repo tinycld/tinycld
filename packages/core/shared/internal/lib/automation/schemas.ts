@@ -1,6 +1,10 @@
-import { z } from 'zod'
-import { ALL_OPS, NO_VALUE_OPS } from './helpers'
-import type { AutomationDefinitions, ConditionOp, ParamDef } from './types'
+import { ALL_OPS, NO_VALUE_OPS } from '@tinycld/core/shared/internal/lib/automation/helpers'
+import { z } from '@tinycld/core/shared/internal/lib/zod-config'
+import type {
+    AutomationDefinitions,
+    ConditionOp,
+    ParamDef,
+} from '@tinycld/core/shared/lib/automation/types'
 
 const ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const REF_RE = /^[a-z0-9-]+:[a-z0-9-]+$/
@@ -58,9 +62,8 @@ function checkActionParams(
         if (paramKeys.has(p.key))
             errors.push(`${pkgSlug}: action '${action.id}' duplicate param '${p.key}'`)
         paramKeys.add(p.key)
-        // Column params inherit their relation target from the column; a
-        // typed relation param without a declared target reaches the UI as a
-        // picker over nothing — fail the generate instead.
+        // A param of a field has the relation target of the field. A typed
+        // relation param with no target would be a picker over nothing.
         if ('field' in p) continue
         if (p.type === 'relation' && !p.relationTarget) {
             errors.push(
@@ -102,9 +105,8 @@ function checkExtraFields(
 }
 
 /**
- * Structural validation of a package's automation definitions. Collection and
- * column EXISTENCE is not checked here — the package's own typecheck enforces
- * it at compile time, and Phase 2's Go resolution re-checks at runtime.
+ * The problems in the form of a package's definitions. It does not know the
+ * schema: the registry of the server checks the collections and the fields.
  */
 export function validateDefinitions(
     pkgSlug: string,
