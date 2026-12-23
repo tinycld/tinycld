@@ -1,4 +1,4 @@
-import type { ConditionOp, FieldType } from './types'
+import type { ConditionOp, FieldType } from '@tinycld/core/shared/lib/automation/types'
 
 export const OPERATORS_BY_TYPE: Record<FieldType, readonly ConditionOp[]> = {
     text: ['contains', 'not_contains', 'equals', 'starts_with'],
@@ -33,8 +33,8 @@ export function parseRef(ref: string): { pkg: string; id: string } {
 /**
  * parseRef for RENDER paths, where throwing is the wrong failure.
  *
- * A rule's stored ref comes from the database — an older build, a hand-edited
- * row, or a package removed since it was written. Throwing during render blanks
+ * A rule's stored ref can name a package that is not installed any more, or be
+ * malformed. Throwing during render blanks
  * the whole builder, so the user cannot even open the offending rule to fix or
  * delete it. Falling back to the raw ref shows something identifiable instead.
  */

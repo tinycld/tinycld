@@ -2,9 +2,18 @@ import {
     documentAssetToPickedFile,
     imageAssetToPickedFile,
     uploadFileToPickedFile,
-} from '@tinycld/core/file-viewer/picked-file'
-import { uploadFileFromUri } from '@tinycld/core/lib/upload-file.native'
+} from '@tinycld/core/client/file-viewer/picked-file'
+import type { LocalFile } from '@tinycld/core/client/lib/upload-file-types'
 import { describe, expect, it } from 'vitest'
+
+// As `uploadFileFromUri` of native: a unit test of this platform loads the web one, which refuses a URI
+const SIZE_ON_DISK = 777
+const toFile = (uri: string, name: string, type: string): LocalFile => ({
+    uri,
+    name,
+    type,
+    size: SIZE_ON_DISK,
+})
 
 describe('documentAssetToPickedFile', () => {
     it('uses the asset name and mimeType when present', () => {
@@ -15,7 +24,7 @@ describe('documentAssetToPickedFile', () => {
                 mimeType: 'application/pdf',
                 size: 1234,
             },
-            uploadFileFromUri
+            toFile
         )
         expect(result.name).toBe('invoice.pdf')
         expect(result.type).toBe('application/pdf')
@@ -30,7 +39,7 @@ describe('documentAssetToPickedFile', () => {
                 mimeType: 'text/plain',
                 size: 10,
             },
-            uploadFileFromUri
+            toFile
         )
         expect(result.name).toBe('derived.txt')
     })
@@ -43,11 +52,11 @@ describe('documentAssetToPickedFile', () => {
                 mimeType: null,
                 size: null,
             },
-            uploadFileFromUri
+            toFile
         )
         expect(result.name).toBe('document')
         expect(result.type).toBe('application/octet-stream')
-        expect(result.size).toBe(0)
+        expect(result.size).toBe(SIZE_ON_DISK)
     })
 
     it('strips a query string from URI-derived names', () => {
@@ -58,7 +67,7 @@ describe('documentAssetToPickedFile', () => {
                 mimeType: 'application/pdf',
                 size: 42,
             },
-            uploadFileFromUri
+            toFile
         )
         expect(result.name).toBe('document')
     })
@@ -74,7 +83,7 @@ describe('imageAssetToPickedFile', () => {
                 fileSize: 999,
                 type: 'image',
             },
-            uploadFileFromUri
+            toFile
         )
         expect(result.name).toBe('family.jpg')
         expect(result.type).toBe('image/jpeg')
@@ -90,7 +99,7 @@ describe('imageAssetToPickedFile', () => {
                 fileSize: null,
                 type: 'image',
             },
-            uploadFileFromUri
+            toFile
         )
         expect(result.name).toMatch(/^IMG_\d+\.jpg$/)
         expect(result.type).toBe('image/jpeg')
@@ -105,7 +114,7 @@ describe('imageAssetToPickedFile', () => {
                 fileSize: null,
                 type: 'video',
             },
-            uploadFileFromUri
+            toFile
         )
         expect(result.name).toMatch(/^IMG_\d+\.mp4$/)
         expect(result.type).toBe('video/mp4')
@@ -120,10 +129,17 @@ describe('imageAssetToPickedFile', () => {
                 fileSize: 100,
                 type: 'image',
             },
-            uploadFileFromUri
+            toFile
         )
         expect(result.name).toBe('foo.heic')
         expect(result.type).toBe('image/heic')
+    })
+})
+
+describe('a picker that gives no size', () => {
+    it('gives the size of the file on the disk', () => {
+        const result = imageAssetToPickedFile({ uri: 'file:///cache/a.jpg' }, toFile)
+        expect(result.size).toBe(SIZE_ON_DISK)
     })
 })
 
@@ -137,9 +153,8 @@ describe('native picker assets', () => {
                 fileSize: 999,
                 type: 'image',
             },
-            uploadFileFromUri
+            toFile
         )
-        expect(result.file).toBeInstanceOf(Blob)
         expect(result.file.name).toBe('family.jpg')
         expect(result.file.type).toBe('image/jpeg')
     })

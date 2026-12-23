@@ -1,7 +1,7 @@
-// Authoring types for a package's automation.ts (pure data, spec:
-// docs/superpowers/specs/2026-08-11-workflow-rules-design.md). The S generic is
-// the package's generated schema map ({ collection: { type, relations } }), so
-// collection and field references are compile-checked in the package.
+// The triggers and actions that a package gives, as pure data. A collection is
+// named by its address (`widgets/orders`, `users`). S can map each address to
+// its row type ({ 'widgets/orders': { type: Order } }): then `tsc` checks the
+// names of the collections and fields. The registry checks them at the load.
 
 export type FieldType = 'text' | 'number' | 'boolean' | 'date' | 'select' | 'relation'
 
@@ -41,13 +41,20 @@ export interface RecordTriggerDefBase<C extends string, F extends string> {
     on: 'create' | 'update' | 'delete'
     /** update triggers only: fire only when one of these columns changed */
     watch?: F[]
-    /** omitted = expose every schema column (see spec: contract rules) */
+    /**
+     * The fields that a rule reads. Without the list, each field but the json
+     * and file fields, and the fields with a `read` rule in the schema.
+     *
+     * To name a field with a `read` rule shows it to each rule that may see
+     * the fields of the trigger, whatever the read rule says. Name one only
+     * when a rule needs it. A json or file field is an error.
+     */
     fields?: FieldRef<F>[]
     /** override the auto-detected user/owner/author owner column */
     ownerField?: F
     /**
      * Values beyond the record's columns, computed per rule by the trigger's
-     * Go FieldsResolver. Rules read them as `fields.<key>`.
+     * `fields` function (`AutomationParts`). Rules read them as `fields.<key>`.
      */
     extraFields?: { key: string; label: string; type: FieldType }[]
 }
@@ -58,8 +65,7 @@ export type RecordTriggerDef<S = AnySchema> = {
 
 /**
  * Core-only synthetic triggers with no backing record (core:schedule,
- * core:manual). Declared by core's own catalog; the generator rejects them in
- * feature packages.
+ * core:manual). The registry refuses one of a feature package.
  */
 export interface SyntheticTriggerDef {
     id: string
@@ -68,6 +74,12 @@ export interface SyntheticTriggerDef {
 }
 
 export type TriggerDef<S = AnySchema> = RecordTriggerDef<S> | SyntheticTriggerDef
+
+/** What a rule says about its trigger: the times of a schedule, or the web form that it is for. */
+export interface TriggerConfig {
+    readonly cron?: string
+    readonly form?: string
+}
 
 /**
  * A value written by a record-op `set` entry:
@@ -88,14 +100,14 @@ export type RecordOp<F extends string = string> =
     | { type: 'delete'; target: 'trigger-record' }
     | { type: 'create'; set: Partial<Record<F, SetValue>> }
 
-/** Column-referencing param (type/relation resolved from the column in Phase 2) */
+/** A param of a field of the collection: it has the type, options and relation target of the field */
 export interface ColumnParamDef<F extends string = string> {
     key: string
     field: F
     label?: string
 }
 
-/** How a relation picker makes a new record. Mirrors Go `RelationCreate`. */
+/** How a relation picker makes a new record. */
 export interface RelationCreate {
     /** The picker entry, followed by the typed name: `New ticket "Printer jam"`. */
     label: string
@@ -119,13 +131,13 @@ export interface TypedParamDef {
      * always enforced; a TEXT param is optional by default, because most of
      * them legitimately accept an empty string.
      *
-     * Some do not. `core:notify`'s title lands in `notifications.title`, which
-     * is `required: true` in the schema — so a blank one failed at the DB with
-     * "title: cannot be blank" AFTER the rule had saved and run, and the run
-     * was recorded as matched. Marking it required moves that to save time,
-     * where the builder can show it.
+     * Some do not, such as the title of `core:notify`. With the mark, the
+     * builder shows the problem when the user saves the rule. Without it, each
+     * run fails.
      */
     required?: boolean
+    /** The value is a secret, such as a signing key. A client does not show it again. */
+    secret?: true
     /**
      * The param names who a message is sent to (an email address). Web forms
      * refuse a recipient filled from a form's answers (`{{fields.…}}`) unless
@@ -141,7 +153,7 @@ export interface TypedParamDef {
     markdown?: boolean
     /**
      * Required when `type` is 'relation' (validateDefinitions enforces both
-     * directions): the target collection NAME the record picker lists. A
+     * directions): the ADDRESS of the collection that the record picker lists. A
      * column-referencing param inherits its target from the column instead;
      * this field exists so native actions — which reference no collection —
      * can offer a picker at all.

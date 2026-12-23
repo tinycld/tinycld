@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest'
 import {
     ALL_OPS,
     humanizeFieldKey,
@@ -6,7 +5,8 @@ import {
     OPERATORS_BY_TYPE,
     parseRef,
     qualifyRef,
-} from '../helpers'
+} from '@tinycld/core/shared/internal/lib/automation/helpers'
+import { describe, expect, it } from 'vitest'
 
 describe('humanizeFieldKey', () => {
     it('replaces underscores and capitalizes the first letter only', () => {
