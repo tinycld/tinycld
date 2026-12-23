@@ -22,7 +22,7 @@ import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
 import { Popover } from '@tinycld/core/client/ui/popover'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { Fragment, type ReactElement, type ReactNode, useState } from 'react'
-import { Platform, TextInput as RNTextInput, Text } from 'react-native'
+import { AccessibilityInfo, Platform, TextInput as RNTextInput, Text } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
@@ -135,6 +135,8 @@ describe.each(['ios', 'web'] as const)('on %s', os => {
         // React Native Web has this function only with its older name
         const state = RNTextInput.State as unknown as Record<string, () => unknown>
         state.currentlyFocusedInput = () => state.currentlyFocusedField()
+        // React Native Web does not have this function, which the error of a field calls on iOS
+        Object.assign(AccessibilityInfo, { announceForAccessibilityWithOptions: () => {} })
     })
 
     test.each(ALL)('a %s asks its owner to close one time when another page opens', name => {

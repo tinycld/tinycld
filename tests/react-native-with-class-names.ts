@@ -20,12 +20,6 @@ function withClassName<P extends object>(Component: ComponentType<P>) {
 
 export const View = withClassName(web.View)
 
-// React Native Web does not have the function with options, which code for iOS calls
-export const AccessibilityInfo = {
-    ...web.AccessibilityInfo,
-    announceForAccessibilityWithOptions: web.AccessibilityInfo.announceForAccessibility,
-}
-
 export function Pressable({ accessibilityHint, ...rest }: { accessibilityHint?: string }) {
     const hint = accessibilityHint === undefined ? {} : { dataSet: { accessibilityHint } }
     return createElement(web.Pressable, { ...rest, ...hint })

@@ -1,8 +1,11 @@
+import { groupA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Check } from 'lucide-react-native'
+import { useId } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
 import { Pressable, Text, View, type ViewProps } from 'react-native'
 import type { SelectOption } from './ButtonGroup'
+import { FieldError } from './FieldError'
 import { useController } from './use-form'
 
 export type MultiSelectInputProps<T extends FieldValues = Record<string, unknown>> = {
@@ -37,13 +40,14 @@ export function MultiSelectInput<T extends FieldValues = Record<string, unknown>
         field,
         fieldState: { error },
     } = useController({ name, control })
+    const errorId = useId()
     const selected: string[] = Array.isArray(field.value) ? field.value : []
     const onToggle = (value: string) => field.onChange(toggled(options, selected, value))
 
     return (
         <View className="gap-1.5 mb-3" {...wrapperProps}>
             <Text className="text-sm font-semibold text-foreground">{label}</Text>
-            <View className="flex-col gap-1">
+            <View {...groupA11y(label, error ? errorId : undefined)} className="flex-col gap-1">
                 {options.map(option => (
                     <MultiSelectRow
                         key={option.value}
@@ -53,13 +57,9 @@ export function MultiSelectInput<T extends FieldValues = Record<string, unknown>
                     />
                 ))}
             </View>
-            <FieldNote
-                isVisible={options.length === 0 && !!emptyText}
-                text={emptyText ?? ''}
-                tone="muted"
-            />
-            <FieldNote isVisible={!!hint && !error} text={hint ?? ''} tone="muted" />
-            <FieldNote isVisible={!!error} text={error?.message ?? ''} tone="danger" />
+            <FieldNote isVisible={options.length === 0 && !!emptyText} text={emptyText ?? ''} />
+            <FieldNote isVisible={!!hint && !error} text={hint ?? ''} />
+            <FieldError message={error?.message} id={errorId} />
         </View>
     )
 }
@@ -97,19 +97,7 @@ function CheckMark({ isVisible, color }: { isVisible: boolean; color: string }) 
     return <Check size={12} color={color} strokeWidth={3} />
 }
 
-function FieldNote({
-    isVisible,
-    text,
-    tone,
-}: {
-    isVisible: boolean
-    text: string
-    tone: 'muted' | 'danger'
-}) {
+function FieldNote({ isVisible, text }: { isVisible: boolean; text: string }) {
     if (!isVisible) return null
-    return (
-        <Text className={`text-xs ${tone === 'danger' ? 'text-danger' : 'text-muted-foreground'}`}>
-            {text}
-        </Text>
-    )
+    return <Text className="text-xs text-muted-foreground">{text}</Text>
 }

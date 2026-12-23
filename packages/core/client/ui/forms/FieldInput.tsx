@@ -1,5 +1,5 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
-import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
+import { choiceA11y, groupA11y } from '@tinycld/core/client/lib/a11y-state'
 import type {
     BuiltinFieldProps,
     CollabDoc,
@@ -55,7 +55,7 @@ export interface FieldInputProps {
     computed?: FormValues
     /** Create mode on a page with no session: hold picked files until submit. */
     pendingFiles?: boolean
-    /** The id of the error text of the cell, for a screen reader. */
+    /** The id of the error text of the cell, for a screen reader. Only while the cell shows an error. */
     errorId?: string
 }
 
@@ -115,6 +115,7 @@ function CheckboxRows({
     disabled,
     testID,
     label,
+    errorId,
 }: {
     options: SelectOption[]
     selected: string[]
@@ -122,9 +123,10 @@ function CheckboxRows({
     disabled: boolean
     testID: string
     label: string
+    errorId?: string
 }) {
     return (
-        <View testID={testID} accessibilityLabel={label}>
+        <View testID={testID} {...groupA11y(label, errorId)}>
             {options.map(o => (
                 <CheckboxRow
                     key={o.value}
@@ -145,6 +147,7 @@ function CheckboxGroup({
     disabled,
     testID,
     label,
+    errorId,
 }: {
     name: string
     control: Control<FormValues>
@@ -152,6 +155,7 @@ function CheckboxGroup({
     disabled: boolean
     testID: string
     label: string
+    errorId?: string
 }) {
     return (
         <Uncontrolled<string[] | null>
@@ -171,6 +175,7 @@ function CheckboxGroup({
                         disabled={disabled}
                         testID={testID}
                         label={label}
+                        errorId={errorId}
                     />
                 )
             }}
@@ -313,6 +318,7 @@ function SelectKind({
                 disabled={disabled}
                 testID={testID}
                 label={label}
+                errorId={errorId}
             />
         )
     }
@@ -368,7 +374,7 @@ function DateKind({ field, control, resolved, disabled, testID, label, errorId }
     )
 }
 
-function ChecklistKind({ field, control, disabled, testID, label }: KindProps) {
+function ChecklistKind({ field, control, disabled, testID, label, errorId }: KindProps) {
     return (
         <Uncontrolled<ChecklistItem[] | null>
             name={field.key}
@@ -380,6 +386,7 @@ function ChecklistKind({ field, control, disabled, testID, label }: KindProps) {
                     disabled={disabled}
                     testID={testID}
                     accessibilityLabel={label}
+                    errorId={errorId}
                 />
             )}
         />
@@ -580,6 +587,7 @@ function TableKind(props: KindProps) {
             rowShortcuts={resolved.builtin?.rowShortcuts ?? false}
             insertShortcuts={resolved.builtin?.insertShortcuts}
             testID={testID}
+            errorId={props.errorId}
         />
     )
 }

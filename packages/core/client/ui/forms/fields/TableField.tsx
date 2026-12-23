@@ -1,3 +1,4 @@
+import { groupA11y } from '@tinycld/core/client/lib/a11y-state'
 import type {
     BuiltinFieldProps,
     FieldMode,
@@ -66,6 +67,8 @@ export interface TableFieldProps {
     /** The host's own keys for the insert actions, shown on the row menu only. */
     insertShortcuts?: HostInsertShortcuts
     testID: string
+    /** The id of the error text of the table itself, while there is one. A cell has its own error. */
+    errorId?: string
 }
 
 /** What every part of one table shares. */
@@ -944,7 +947,7 @@ export function TableField(props: TableFieldProps) {
     const isNarrow = props.containerWidth > 0 && props.containerWidth < NARROW_BELOW
     if (table.isPending) return <PendingRows testID={`${base.ids}-pending`} />
     return (
-        <View testID={props.testID} accessibilityLabel={props.label}>
+        <View testID={props.testID} {...groupA11y(props.label, props.errorId)}>
             <GridHeader base={base} isVisible={!isNarrow} />
             <Rows base={base} table={table} isNarrow={isNarrow} />
             <EmptyRows isVisible={table.rows.length === 0} testID={`${base.ids}-empty`} />

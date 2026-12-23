@@ -492,6 +492,13 @@ test('previews the draft with its defaults', async ({ page }) => {
     await propControl(page, 'required').click()
     await addField(page, firstPage, 'select', 'Kind')
     await propControl(page, 'required').click()
+    await addField(page, firstPage, 'select', 'Tags')
+    await propControl(page, 'multiple').click()
+    await propControl(page, 'required').click()
+    await addField(page, firstPage, 'checklist', 'Tasks')
+    await propControl(page, 'required').click()
+    await addField(page, firstPage, 'table', 'Parts')
+    await propControl(page, 'required').click()
 
     await page.getByTestId('form-preview').click()
     const dialog = page.getByTestId('form-preview-dialog')
@@ -505,6 +512,9 @@ test('previews the draft with its defaults', async ({ page }) => {
         { input: flag, text: 'Flag is required' },
         { input: dialog.getByTestId('form-input-details'), text: 'Details is required' },
         { input: dialog.getByLabel('Kind: Choose…'), text: 'Kind is required' },
+        { input: dialog.getByRole('group', { name: 'Tags' }), text: 'Tags is required' },
+        { input: dialog.getByRole('group', { name: 'Tasks' }), text: 'Tasks is required' },
+        { input: dialog.getByRole('group', { name: 'Parts' }), text: 'Parts is required' },
     ]
     for (const { input, text } of wrong) {
         await expect(input).toHaveAttribute('aria-invalid', 'true')
