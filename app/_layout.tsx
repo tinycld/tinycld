@@ -19,6 +19,7 @@ import { DataProvider } from '@tinycld/core/client/lib/data-context'
 import { isPublicPath } from '@tinycld/core/client/lib/org-routes'
 import { ShortcutHelp } from '@tinycld/core/client/lib/shortcuts'
 import { urlFromState } from '@tinycld/core/client/lib/url-from-state'
+import { BehindLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import { Navigator, Slot } from 'one'
 
 // Here and not in an effect: One reads the address after this module loads, and would write these parts back
@@ -49,9 +50,11 @@ function App() {
             {/* Always there, also while the sign-in or an error shows: it holds the address, so the page of a link opens
                 after them with all its params */}
             <Navigator>
-                <FrameErrorBoundary>
-                    <Page />
-                </FrameErrorBoundary>
+                <BehindLayer holds={['sheet', 'page']}>
+                    <FrameErrorBoundary>
+                        <Page />
+                    </FrameErrorBoundary>
+                </BehindLayer>
             </Navigator>
             {/* In no boundary: when it unmounts, the app takes that as the end of the root and reads its links again */}
             <LateLink />

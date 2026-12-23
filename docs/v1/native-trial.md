@@ -435,6 +435,29 @@ These packages import the npm name: `@react-navigation/elements`, `@react-naviga
 - `useSafeAreaInsets` of `one` gives the insets below a `Stack`.
 - Not run: `Tabs`, the toast.
 
+## Screen reader and overlays
+
+**Not done on a device.** The unit test `front-layer.test.ts` proves which views get `aria-hidden`. It does not prove what TalkBack and VoiceOver do with it. Do each step on Android with TalkBack and on iOS with VoiceOver, in the layout of a phone. Swipe right from the first element to the last one, and write down each element.
+
+| Step | The screen reader must reach | iOS | Android |
+|---|---|---|---|
+| No overlay, in the labels of the settings | the page and the tab bar | not done | not done |
+| "More" in the tab bar (a sheet) | only the sheet, and not the tab bar below it | not done | not done |
+| "New label" (a sheet with a field). The field has the focus | only the sheet | not done | not done |
+| A member of a group, then its remove button (a sheet above a drawer) | only the sheet | not done | not done |
+| Cancel in that sheet | only the drawer | not done | not done |
+| Close the drawer | the page and the tab bar again | not done | not done |
+| A menu that opens from a dialog or a drawer | only the menu | not done | not done |
+| A dialog, with the server stopped, so that the notice of the connection shows | the dialog and the notice | not done | not done |
+| A save in a dialog that fails with a message | the dialog and the message, with its button to close it | not done | not done |
+| The sidebar of a package, open | only the sidebar | not done | not done |
+| A tablet: a dialog in the center, then a drawer | only the dialog, only the drawer. Not the rail | not done | not done |
+
+Also look for two faults that a test cannot show:
+
+- An editor in the page keeps its text and its caret when a dialog opens and closes above it.
+- After an overlay closes, the focus of the screen reader is not lost at the top of the screen.
+
 ## Gestures
 
 **Since `9ac16922` (G43), the callbacks of a gesture run on the UI thread.** The date of this run is 2026-12-22. A pan gesture with no `runOnJS(true)` sets a shared value in `onUpdate`. Its `onEnd` reads `_WORKLET`, which was true on both platforms, and gives the numbers to JS with `runOnJS(fn)()`. A script made each swipe, of 1.5 s, in a plain bundle.

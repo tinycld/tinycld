@@ -7,8 +7,11 @@ import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-sto
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useUrl } from '@tinycld/core/client/lib/use-url'
 import { OverlayHost } from '@tinycld/core/client/ui/overlay'
+import { type LayerPlace, useBehindLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import { type ReactNode, useEffect } from 'react'
 import { View } from 'react-native'
+
+const SIDEBAR_PLACE: readonly LayerPlace[] = ['page']
 
 /**
  * The frame of the app around the page of a signed-in user: the rail in a wide window, the tab bar on a phone.
@@ -21,6 +24,8 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
     const activePackage = useActivePackage()
     const { top, left, right, bottom } = useDeviceInsets()
     usePackageHistory(activePackage)
+    // The sidebar of a phone is a layer inside the page. A sheet is beside the page.
+    const behindLayer = useBehindLayer(SIDEBAR_PLACE)
 
     // The rail and the tab bar take the insets of their own edges, so their background goes to the edge of the glass
     const contentStyle = isMobile
@@ -38,7 +43,7 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
                     className="min-h-0 min-w-0 flex-1 overflow-hidden web:overflow-clip"
                     style={contentStyle}
                 >
-                    <View testID={pageId} className="min-h-0 flex-1">
+                    <View testID={pageId} className="min-h-0 flex-1" {...behindLayer}>
                         {children}
                     </View>
                     <MobileOverlays isVisible={isMobile} />
