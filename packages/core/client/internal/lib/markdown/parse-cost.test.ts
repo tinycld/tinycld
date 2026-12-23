@@ -6,6 +6,8 @@ const SIZE = 60_000
 const fill = (unit: string, size = SIZE) => unit.repeat(Math.ceil(size / unit.length))
 const nested = (depth: number, line: (level: number) => string) =>
     Array.from({ length: depth }, (_, level) => line(level)).join('\n')
+const lines = (line: (n: number) => string) =>
+    Array.from({ length: 1000 }, (_, n) => line(n)).join('\n')
 
 describe('a text that a person writes', () => {
     const section = (n: number) => `## Section ${n}
@@ -52,6 +54,26 @@ char **names[${n}]; if (a < b) *p = names[0];
         ['answers to answers', nested(12, level => `${'> '.repeat(level + 1)}a`)],
         ['no empty line', fill('## A\nSome text\n- One\n- Two\n~~~\ncode\n~~~\n', 200_000)],
         ['headings with a line below', fill('A title\n===\n', 60_000)],
+        [
+            'lines of a log',
+            lines(
+                n => `2026-12-23 11:0${n % 10} user_account_id=${n} org_id=7 [info] job_done in 5ms`
+            ),
+        ],
+        ['lines of an .env file', lines(n => `MY_APP_KEY_${n}="value_${n}" # used_by the_app`)],
+        [
+            'lines of SQL',
+            lines(n => `SELECT user_id, created_at FROM app_users_${n} WHERE org_id = ${n};`),
+        ],
+        ['paths of files', lines(n => `/srv/my_app/pb_data/user_files/report_${n}_final.pdf`)],
+        [
+            'long web addresses',
+            lines(n => `https://example.com/a?x=${n}&y_z=(1);${'a%20b.'.repeat(30)}`),
+        ],
+        [
+            'a wide table',
+            `${fill('| a ', 80)}|\n${fill('|---', 80)}|\n${fill('| a | b |\n', 5000)}`,
+        ],
         ['nothing', ''],
     ])('stays Markdown: %s', (_, body) => {
         expect(costsTooMuch(body)).toBe(false)
@@ -112,6 +134,20 @@ describe('a text that would stop the app', () => {
         ['escaped brackets', fill('\\[- ')],
         ['code marks with no end', fill('\\``- http://', 200_000)],
         ['characters in one mark', `b ${fill('_')}`],
+        ['references at the end of an address', `http://a.b${fill('&a;')}`],
+        ['brackets at the end of an address', `www.a${fill(')')}`],
+        ['points at the end of an address', `www.a${fill('.')}`],
+        ['addresses in one word', fill('www.a(')],
+        ['names before a mail address', `${fill('a_', 3000)}@b.${fill('c', 200_000)}_`],
+        ['links in brackets with an open title', fill('[[a]](b (c ')],
+        ['open tags in the text of a link', `[${fill('<!-- ')}](a)`],
+        ['open code marks in the text of a link', `[<${fill('``a ```b ````c ')}](a)`],
+        [
+            'cells in a small text',
+            `${fill('|a', 4000)}\n${fill('|-', 4000)}\n${fill('a\n', 11_000)}`,
+        ],
+        ['words with emphasis in one block', fill('*a* ')],
+        ['lines that end as on an old computer', fill('> a\rb\r', 200_000)],
         ['tasks', fill('- [ ] a\n', 200_000)],
     ])('has many %s', (_, body) => {
         expect(costsTooMuch(body)).toBe(true)

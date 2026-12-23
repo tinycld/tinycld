@@ -5,7 +5,6 @@ import type { MarkedStyles } from 'react-native-marked'
 export interface MarkdownColors {
     text: string
     muted: string
-    codeText: string
     link: string
     codeBackground: string
     border: string
@@ -64,7 +63,7 @@ export function markdownStyles(
         h5: { ...heading('h5'), ...small },
         h6: { ...heading('h6'), ...small },
         codespan: {
-            color: colors.codeText,
+            color: colors.text,
             backgroundColor: colors.codeBackground,
             fontFamily: MONOSPACE,
             fontSize: 13,

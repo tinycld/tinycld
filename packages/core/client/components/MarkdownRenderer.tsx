@@ -9,7 +9,7 @@ import { log } from '@tinycld/core/client/lib/logger'
 import { isApplePlatform } from '@tinycld/core/client/lib/shortcuts/keys'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { type MarkdownPurpose, markdownScale } from '@tinycld/core/shared/lib/markdown-scale'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { Text } from 'react-native'
 import Markdown from 'react-native-marked'
 
@@ -54,14 +54,12 @@ interface MarkdownRendererProps {
 function useMarkdownColors(): MarkdownColors {
     const text = useThemeColor('foreground')
     const muted = useThemeColor('muted-foreground')
-    // Not `accent`, which is a background: in the light theme it is nearly white
-    const codeText = useThemeColor('primary')
     const link = useThemeColor('link')
     const codeBackground = useThemeColor('surface-secondary')
     const border = useThemeColor('border')
     return useMemo(
-        () => ({ text, muted, codeText, link, codeBackground, border }),
-        [text, muted, codeText, link, codeBackground, border]
+        () => ({ text, muted, link, codeBackground, border }),
+        [text, muted, link, codeBackground, border]
     )
 }
 
@@ -96,7 +94,9 @@ export function MarkdownRenderer({
     const styles = useMemo(() => markdownStyles(colors, scale, purpose), [colors, scale, purpose])
     // The last handler, so that a new function in each render does not draw the text again
     const linkPress = useRef(onLinkPress)
-    linkPress.current = onLinkPress
+    useLayoutEffect(() => {
+        linkPress.current = onLinkPress
+    }, [onLinkPress])
     // Null for a body that would stop the app. One renderer for each body: see `TokenRenderer`.
     const drawing = useMemo(
         () =>

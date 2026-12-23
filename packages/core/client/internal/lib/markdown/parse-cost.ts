@@ -1,4 +1,4 @@
-import { Lexer, Tokenizer, type Tokens } from 'marked'
+import { Lexer, type Token, Tokenizer, type Tokens } from 'marked'
 
 // One unit is about one nanosecond of `marked` on a fast computer. `parse-cost.test.ts` has the texts that set the limits.
 const MAX_WORK = 50_000_000
@@ -11,10 +11,24 @@ const BLOCK_AGAIN = 6
 const LINK = 4
 const WORD_OR_LINE = 3
 const TAG_OR_CODE = 1
+const ADDRESS_READS = 4
+const MAIL = 6
+// The work for one cell of a table. A short row gets empty cells up to the width of the header, and the app draws them.
+const CELL = 1000
+// `react-native-marked` copies the list of the parts of a paragraph for each part
+const PART = 3
 
-const OPEN_EMPHASIS = /^(?:\*+[^\s*]|_+[^\s_]|~~?[^\s~])/
-const OPEN_LINK = /^!?\[[^[\]]*\]\(/
+const OPEN_EMPHASIS = /^(?:\*+[^\s*]|_+[^\s_])/
+const OPEN_DELETED = /^~~?[^\s~]/
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u
+// The text of a link, as `marked` reads it: brackets to two levels, and code with brackets
+const LINK_TEXT =
+    /^!?\[((?:\[(?:\[(?:\\[\s\S]|[^[\]\\])*\]|\\[\s\S]|[^[\]\\])*\]|\\[\s\S]|`+(?!`)[^`]*?`+(?!`)|``+(?=\])|[^[\]\\`])*?)\]/
 const OPEN_TAG = /^<[!?]/
+const WEB_ADDRESS = /^(?:https?:\/\/|ftp:\/\/|www\.)[a-z0-9-][^\s<]*/i
+const MAIL_ADDRESS = /^[\w.+-]+@[\w.-]*/
+const REFERENCE = /&[a-z0-9]+;/gi
+const ADDRESS_END = /[?!.,:;*_'"~)&]/
 // An empty line, or the start of another block
 const BLOCK_END = /\n(?:[ \t]*\n| {0,3}(?:#{1,6}\s|>|[-*+] |\d{1,9}[.)] |```|~~~))/
 const TABLE_START = /^.*\n {0,3}[|:-][-| :]*(?:\n|$)/
@@ -29,10 +43,13 @@ const REPEATS = [
     // An escaped bracket
     /\\\[/g,
 ]
+const MARKS = /\*+|_+|~+/g
 // One mark of so many characters is more than the parser can read in one step
-const LONG_MARK = /([*_~])\1{999}/
+const LONG_MARK = 1000
 
 class TooMuch extends Error {}
+
+const count = (text: string, part: RegExp): number => text.match(part)?.length ?? 0
 
 const blockLength = (src: string): number => {
     const end = src.search(BLOCK_END)
@@ -83,9 +100,14 @@ class Meter extends Tokenizer {
     }
 
     override table(src: string): Tokens.Table | undefined {
+        const start = TABLE_START.exec(src)?.[0]
+        if (start) {
+            const columns = count(start.slice(start.indexOf('\n')), /\|/g)
+            this.spend(columns * count(src.slice(0, blockLength(src)), /\n/g) * CELL)
+        }
         const token = super.table(src)
         // It read all the rows, and then found that the header has another number of cells
-        if (!token && TABLE_START.test(src)) this.spend(blockLength(src) * TABLE)
+        if (!token && start) this.spend(blockLength(src) * TABLE)
         return token
     }
 
@@ -96,8 +118,12 @@ class Meter extends Tokenizer {
         return token
     }
 
-    private nestEmphasis<T extends Tokens.Generic | undefined>(src: string, read: () => T): T {
-        if (!OPEN_EMPHASIS.test(src)) return read()
+    private nestEmphasis<T extends Tokens.Generic | undefined>(
+        open: RegExp,
+        src: string,
+        read: () => T
+    ): T {
+        if (!open.test(src)) return read()
         // In another mark, before the parser goes deeper: each level reads the text again
         if (this.depth > 0) this.spend(src.length * EMPHASIS)
         const token = this.nest(read)
@@ -105,18 +131,42 @@ class Meter extends Tokenizer {
         return token
     }
 
-    override emStrong(src: string, maskedSrc: string, prevChar?: string) {
-        return this.nestEmphasis(src, () => super.emStrong(src, maskedSrc, prevChar))
+    override emStrong(src: string, maskedSrc: string, prevChar = '') {
+        // `marked` returns at once for the `_` in `snake_case`
+        if (src.startsWith('_') && LETTER_OR_DIGIT.test(prevChar))
+            return super.emStrong(src, maskedSrc, prevChar)
+        return this.nestEmphasis(OPEN_EMPHASIS, src, () => super.emStrong(src, maskedSrc, prevChar))
     }
 
     override del(src: string, maskedSrc: string, prevChar?: string): Tokens.Del | undefined {
-        return this.nestEmphasis(src, () => super.del(src, maskedSrc, prevChar))
+        return this.nestEmphasis(OPEN_DELETED, src, () => super.del(src, maskedSrc, prevChar))
     }
 
     override link(src: string): Tokens.Link | Tokens.Image | undefined {
+        const label = LINK_TEXT.exec(src)
+        const text = label?.[1] ?? ''
+        // In a text with a tag, it looks for the end of each code mark and of each tag, here and in `reflink`
+        if (text.includes('<')) {
+            this.spend(count(text, /`/g) * text.length * TAG_OR_CODE)
+            this.spend(count(text, /<[!?]/g) * src.length * TAG_OR_CODE)
+        }
         const token = this.nest(() => super.link(src))
-        if (!token && OPEN_LINK.test(src)) this.spend(src.length * LINK)
+        if (!token && label && src[label[0].length] === '(') this.spend(src.length * LINK)
         return token
+    }
+
+    // It takes the marks at the end of an address away one at a time, and reads the address again for each
+    override url(src: string): Tokens.Link | undefined {
+        const address = WEB_ADDRESS.exec(src)?.[0].replace(REFERENCE, ';')
+        if (address) {
+            let end = address.length
+            while (ADDRESS_END.test(address.charAt(end - 1))) end--
+            // An address can also stop at a `(`, and the rest of the word is then read again
+            this.spend((address.length - end + ADDRESS_READS) * address.length)
+        }
+        // For each part of a name with `_`, it reads the domain again
+        this.spend((MAIL_ADDRESS.exec(src)?.[0].length ?? 0) * MAIL)
+        return super.url(src)
     }
 
     override codespan(src: string): Tokens.Codespan | undefined {
@@ -136,6 +186,17 @@ class Meter extends Tokenizer {
         this.spend((MAIL_NAME.exec(src)?.[0].length ?? 0) * WORD_OR_LINE)
         return super.inlineText(src)
     }
+
+    /** The work of `react-native-marked` with the tokens. The parts of a paragraph are there only after the lexer. */
+    draw(tokens: Token[]): void {
+        for (const token of tokens) {
+            if (token.type === 'paragraph' || token.type === 'text')
+                this.spend((token.tokens?.length ?? 0) ** 2 * PART)
+            else if (token.type === 'blockquote') this.draw(token.tokens ?? [])
+            else if (token.type === 'list')
+                this.draw(token.items.flatMap((item: Tokens.ListItem) => item.tokens))
+        }
+    }
 }
 
 /**
@@ -143,10 +204,13 @@ class Meter extends Tokenizer {
  * that. It looks at the work and not at the length: a long normal text is not too much.
  */
 export function costsTooMuch(body: string): boolean {
-    if (LONG_MARK.test(body)) return true
-    if (REPEATS.some(repeat => (body.match(repeat)?.length ?? 0) > MAX_REPEATS)) return true
+    // As the lexer does it
+    const text = body.replace(/\r\n|\r/g, '\n')
+    if (text.match(MARKS)?.some(mark => mark.length >= LONG_MARK)) return true
+    if (REPEATS.some(repeat => count(text, repeat) > MAX_REPEATS)) return true
+    const meter = new Meter()
     try {
-        Lexer.lex(body, { gfm: true, tokenizer: new Meter() })
+        meter.draw(Lexer.lex(text, { gfm: true, tokenizer: meter }))
         return false
     } catch (error) {
         if (error instanceof TooMuch) return true
