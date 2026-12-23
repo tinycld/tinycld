@@ -214,7 +214,7 @@ describe('a row that a delete leaves', () => {
     }
 
     test('by a passing error goes in a later round', async () => {
-        const { forms, count, pass, night } = app
+        const { forms, count, pass, night, rounds } = app
         const form = await oldRow('heavy')
         await forms.heavy(true)
 
@@ -225,6 +225,7 @@ describe('a row that a delete leaves', () => {
         await pass(ROUNDS[0] - MARGIN)
         expect(count(form)).toBe(1)
         await pass(MARGIN)
+        await rounds()
         expect(count(form)).toBe(0)
         expect(lines('forms.retention')).toEqual([])
     })
