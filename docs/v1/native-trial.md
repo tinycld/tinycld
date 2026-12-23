@@ -200,11 +200,15 @@ Three repairs were necessary, two for native and one for web:
 | A bad update (its root layout throws in the first render) | works after a repair: the app goes back and shows "This update failed on this device. Wait until the server withdraws it." No notice of the connection shows |
 | `ferrobase ota rollback`, then the app to the back and to the front | works: the notice goes and the app connects again, with no restart. The screens start again at the first page |
 | A switch to another server and back, before the first one answers | works: the app ends with the server of the last press, also in the file with the address |
+| An operation of the server with a migration (a new package, then `SIGHUP`), and the same bundle | works after a repair: the server closes the connection, the check says that the bundle is right, and the app connects again by itself. A save after it reached the server |
+| A new version while the way to the updates is away | works after a repair: "The app did not get the version that the server needs." and "Try again". The app also tries again by itself after 3 s, 6 s, 12 s, 24 s and then each 30 s. Both ways started the new version |
 | No server is left | works: the file with the address is empty |
 | The notices in light and in dark | works |
 
-Two repairs were necessary:
+Four repairs were necessary:
 
+- **After a refused connection the app stayed without data until a restart**, when the bundle was right already or the check failed. `stale-recovery.ts` now acts on the result of the check, and tries again with a growing pause. The new connection takes the place of the old one only when it is open, so the screens stay during the tries.
+- **The notice gave no way to try again.** It now has a button.
 - **The wrong notice showed after a bad update.** The check at the start ended later than the refusal of the server, and its result took the place of the newer state. The app now shows the last state of the module.
 - **The notice covered the back control of a page**, and it can stay for hours. It now leaves the two ends of the header free. Its text now says that the app cannot load or save data.
 
@@ -273,6 +277,8 @@ You need a server that you can stop. `<data>` is its data directory, and `<platf
 One repair was necessary: **the keyboard covered the colors of Branding, and the page could not scroll them above it.** The scroll view now has `automaticallyAdjustKeyboardInsets`, which is for iOS only.
 
 Not run: a tablet, VoiceOver, and a logo whose file is gone.
+
+**By hand on Android:** each row of this table. On the Branding page, open the keyboard in the field of the color: can you scroll each color and "Save" above the keyboard? The repair of iOS does nothing there.
 
 ## The shell
 
