@@ -21,6 +21,14 @@ export const publicConfigSchema = z.object({
     privacyUrl: linkSchema,
     /** As `privacyUrl`. */
     sourceUrl: linkSchema,
+    org: z.object({
+        /** Null when nobody chose a name. */
+        name: z.string().nullable(),
+        /** A path of the server. The client puts the address before it that it uses for this server. */
+        logoUrl: z.string().nullable(),
+        /** The crop of the logo, for `parseCrop`. */
+        logoCrop: z.string().nullable(),
+    }),
 })
 
 /** What a server tells each visitor about itself. */

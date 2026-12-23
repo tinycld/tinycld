@@ -38,7 +38,8 @@ describe('httpsAddressSchema', () => {
 })
 
 test('a wrong address of a server does not take the other values of its answer away', () => {
-    const answer = { product: 'tinycld', sentryDsn: null, environment: 'production' }
+    const org = { name: 'Harbor Dental', logoUrl: null, logoCrop: null }
+    const answer = { product: 'tinycld', sentryDsn: null, environment: 'production', org }
     const wrong = { ...answer, privacyUrl: 'tel:112', sourceUrl: 'https://code.example.com' }
     expect(publicConfigSchema.parse(wrong)).toEqual({ ...wrong, privacyUrl: null })
 })

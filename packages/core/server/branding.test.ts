@@ -67,6 +67,9 @@ describe.each(['owner', 'admin'] as const)('the branding, which an %s creates', 
         await expect(
             insert(manager, 'core/org_branding', branding({ id: newId() }))
         ).rejects.toMatchObject(denied)
+        await expect(
+            insert(manager, 'core/org_branding', branding({ brand_color: 'teal' }))
+        ).rejects.toMatchObject({ code: 'rejected', reason: 'color_invalid', field: 'brand_color' })
         await insert(manager, 'core/org_branding', branding())
         await expect(
             insert(manager, 'core/org_branding', branding({ id: newId(), name: 'Second' }))
@@ -75,9 +78,44 @@ describe.each(['owner', 'admin'] as const)('the branding, which an %s creates', 
     })
 
     test(`an ${role} updates each value`, async () => {
-        const change = { name: 'Harbor', logo_crop: '{"x":0,"y":0,"zoom":1}', brand_color: 'teal' }
+        const change = {
+            name: 'Harbor',
+            logo: await upload(manager, 'image/png', PNG),
+            logo_crop: '{"x":0,"y":0,"zoom":1}',
+            brand_color: '#1e40af',
+        }
         await update(manager, 'core/org_branding', ORG_ROW_ID, change)
         expect(await stored(manager)).toMatchObject(change)
+    })
+
+    test('the server corrects the texts of an update', async () => {
+        await update(manager, 'core/org_branding', ORG_ROW_ID, {
+            name: '  Harbor Dental ',
+            brand_color: '#1E40AF',
+        })
+        expect(await stored(manager)).toMatchObject({
+            name: 'Harbor Dental',
+            brand_color: '#1e40af',
+        })
+        // The crop belongs to the logo
+        await update(manager, 'core/org_branding', ORG_ROW_ID, { logo: null })
+        expect(await stored(manager)).toMatchObject({ logo: null, logo_crop: null })
+    })
+
+    test('the server refuses a wrong value, and names its field', async () => {
+        const before = await stored(manager)
+        const refused = (reason: string, field: string) => ({ code: 'rejected', reason, field })
+        await expect(
+            update(manager, 'core/org_branding', ORG_ROW_ID, { brand_color: '#12zz45' })
+        ).rejects.toMatchObject(refused('color_invalid', 'brand_color'))
+        await expect(
+            update(manager, 'core/org_branding', ORG_ROW_ID, { name: 'x'.repeat(256) })
+        ).rejects.toMatchObject(refused('name_too_long', 'name'))
+        const logo = await upload(manager, 'image/png', PNG)
+        await expect(
+            update(manager, 'core/org_branding', ORG_ROW_ID, { logo, logo_crop: '0,0,1' })
+        ).rejects.toMatchObject(refused('crop_invalid', 'logo_crop'))
+        expect(await stored(manager)).toEqual(before)
     })
 
     test('a member and a guest read the row and do not update it', async () => {

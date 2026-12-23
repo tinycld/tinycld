@@ -1,4 +1,5 @@
-import { config, kv, log, routes } from 'ferrobase:server'
+import { config, type Db, files, kv, log, routes } from 'ferrobase:server'
+import { readBrandingRow, withLogo } from '@tinycld/core/server/internal/branding/read'
 import {
     httpsAddressSchema,
     type PublicConfig,
@@ -34,17 +35,36 @@ async function linkSetting(key: 'privacyUrl' | 'sourceUrl'): Promise<string | nu
     return null
 }
 
+/** The name and the logo of the organization. A failure gives null values, because the app must open without them. */
+async function orgOf(db: Db): Promise<PublicConfig['org']> {
+    const row = await readBrandingRow({ db, log })
+    const logo = row?.logo ?? null
+    const isShown = logo !== null && (await withLogo({ files, log }, logo, closeLogo)) !== null
+    return {
+        name: row?.name ?? null,
+        logoUrl: isShown ? `/api/files/${logo}` : null,
+        logoCrop: isShown ? (row?.logo_crop ?? null) : null,
+    }
+}
+
+async function closeLogo(_type: string, body: ReadableStream<Uint8Array>): Promise<true> {
+    await body.cancel()
+    return true
+}
+
 // What the app needs before a user signs in. The native app also asks it before it accepts an address that a user typed.
-// Each visitor can read the answer, so it names each field and never copies the settings or a row.
+// Each visitor can read the answer, so it names each field and never copies the settings or a row. A visitor has no
+// user, so the read of the row has full authority.
 routes.get(
     '/public-config',
-    async () =>
+    async (_request, ctx) =>
         Response.json({
             product: 'tinycld',
             sentryDsn: setting('sentryDsn'),
             environment: setting('environment') ?? 'production',
             privacyUrl: await linkSetting('privacyUrl'),
             sourceUrl: await linkSetting('sourceUrl'),
+            org: await orgOf(ctx.admin.db),
         } satisfies PublicConfig),
     { public: true }
 )

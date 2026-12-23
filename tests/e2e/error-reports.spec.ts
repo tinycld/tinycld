@@ -262,6 +262,7 @@ test('with no service, the app loads no library and sends nothing', async ({ pag
         environment: 'production',
         privacyUrl: null,
         sourceUrl: null,
+        org: { name: 'Test Organization', logoUrl: null, logoCrop: null },
     })
     await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
     await openSettings(page)
