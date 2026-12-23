@@ -51,7 +51,10 @@ export const RULE_OFF = 'This rule was turned off before the run ended.'
 /** A job with many parts hands the rest to a new job after this time. The server stops a job at 10 s. */
 export const JOB_TIME = 5_000
 
-/** The most runs that one transaction writes for an event: a transaction can take 1 s. */
+/**
+ * The most runs that one transaction writes for an event. A transaction can take 1 s, which is not enough for so many
+ * on a slow or busy server: each new attempt of the job then takes a smaller part (`roomOf` in `dispatch.ts`).
+ */
 export const MAX_RUNS = 100
 
 export type Run = Rec<'core/rule_runs'>
