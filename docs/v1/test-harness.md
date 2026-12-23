@@ -24,7 +24,7 @@ This document lists each part of the test harness of today and gives its replace
 2. **Specs in one worker still share a database.** A spec that changes shared state gets a server of its own, or a reset to the snapshot (G27).
 3. **Fixtures come from seeds.** A row that the UI cannot make goes in the `seed.ts` of the package that owns it, for the environment `test` or for a named environment. This replaces the superuser writes.
 4. **Until G26 closes,** the base lane writes a small Playwright fixture on `startServer` of `@ferrobase/client/testing`. It stays in core, and G26 replaces it.
-5. **The helpers are in `@tinycld/core/e2e-helpers`,** with the same names. The recipe "e2e helper" in `CONVERSION.md` shows how to use them. So a ported spec keeps its imports of the helpers. One import changes in each spec: `test` and `expect` come from the harness (`@tinycld/core/e2e-helpers`; in core, `tests/e2e/harness/test.ts`), not from `@playwright/test`, because only a fixture can give the address of the server of a worker (Plan 1, Task 5). Playwright reads them through Node, not through the Ferrobase build, so G25 does not apply.
+5. **The helpers are in `@tinycld/core/e2e-helpers`,** with the same names. The recipe "e2e helper" in `CONVERSION.md` shows how to use them. So a ported spec keeps its imports of the helpers. One import changes in each spec: `test` and `expect` come from the harness (`@tinycld/core/e2e-helpers`; in core, `tests/e2e/harness/test.ts`), not from `@playwright/test`, because only a fixture can give the address of the server of a worker (Plan 1, Task 5). Playwright reads them through Node, not through the Ferrobase build.
 6. **A spec moves time with `server.clock.advance(ms)`,** not with a sleep. The clock never goes back, so a spec that moves it uses a second server. It moves the jobs and the timers, and not the time of sessions, tokens and invites (G75).
 7. **A link in a mail has no port,** because the port of a server is not known before its start (`tests/e2e/harness/global-setup.ts`). A spec takes only the part after `#` from it.
 
@@ -133,7 +133,7 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 
 | Lane | Specs | They wait for |
 |---|---|---|
-| Base, Task 21 | `keyboard-shortcuts`, `shortcut-button`, `leave-guard-replay` | The fixture packages, so G25 and G33 |
+| Base, Task 21 | `keyboard-shortcuts`, `shortcut-button`, `leave-guard-replay` | The fixture packages, so G33 |
 | Base | `password-reset`: the mail goes out, and its link works | G27. `invite-links.spec.ts` covers the link itself, a bad token, and that the form gives the same answer for each address |
 | 1a org | `change-password`, `demo-lead`, `invite-flow`, `member-lifecycle`, `admin-sign-in-help`, `security-mfa`, `signup-flow` | The screens of the lane. A case that reads a mail: G27 |
 | 1a org | `password-reveal` (the form that changes the password), `login-return-to` (`/a/settings/profile`), `document-title` (the title of a settings screen), `admin-role-access` (what a member sees) | The settings screens |

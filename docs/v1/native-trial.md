@@ -47,7 +47,7 @@ One native debug binary for each platform, with the libraries that `native-modul
 | `react-native-worklets` 0.14.1, `react-native-reanimated` 4.8.1 | works | works | works | works: a worklet of the app gives its value, a view turns, and `withTiming` moves a view to its end value | works: `withTiming` moves a view to its end value |
 | `react-native-gesture-handler` 3.5.0 | works | works | works | works since `9ac16922` (G43): the callbacks run on the UI thread. See "Gestures" | works, the same |
 | `react-native-drax` (fork) | works since `27adc964` (G52): see "Drag and drop on the web" | works | works | works since `9ac16922` (G43): a drag sorts the rows of `SortableList` | works, the same |
-| `react-native-marked` 8.3.2 | builds, and **fails when it shows** at `b2088dee`: `_interopRequireDefault is not a function` (G79), in `dev` and in a production build | works | works | works since `b2088dee` (G41), also in a release bundle: see "Markdown" | works: title, bold text, link and list. `MarkdownRenderer` did not run |
+| `react-native-marked` 8.3.2 | works since `2e5c2431` (G79), in a production build: see "Markdown". `dev` was not tried again. At `b2088dee` it failed when it showed | works | works | works since `b2088dee` (G41), also in a release bundle: see "Markdown" | works: title, bold text, link and list. `MarkdownRenderer` did not run |
 | `FlatList` and `SectionList` of `react-native` 0.88.0 | works | works | works | works since `b2088dee` (G41): the rows show. A release bundle was not run again | works, the same |
 | `react-native-safe-area-context`, not listed in `package.json` | works | works | works | works since `9ac16922` (G42), inside `Stack`: the build takes the copy of One. In your code, import from `one` | the same |
 | `@gluestack-ui/core` 5.0.15, `@gluestack-ui/utils` 5.0.6 | works since `4f345674` (G37): the button builds and shows. Others: not run | works | works | works: button. Others: not run | works: button. Others: not run |
@@ -361,14 +361,14 @@ Three repairs were necessary:
 
 - The image of `react-native-marked` asks for the size of the picture again after each answer, with no end. Core draws its own. An SVG picture with no largest height still uses the component of the library, and did not run.
 - **By hand on Android:** each row of this table. Also check with TalkBack that it reads each link in a paragraph.
-- **On web, nothing shows until G79 closes.** Then write an e2e spec for a help topic: see "Next pin raise" in `FERROBASE-GAPS.md`.
+- **On web it works since `2e5c2431` (G79).** On 2026-12-23, a temporary page of a production build showed headings with their level, a numbered list, a table with no sideways scroll, a shortcut, links and the text of a picture, in Chromium at 1280 and at 390 px. A press on a link and the dark theme were not tried. The policy of the page (`img-src 'self' data: blob:`) refuses a picture of another address. The e2e spec is open: see "Open work for what the pin has" in `FERROBASE-GAPS.md`.
 
 ## Drag and drop on the web
 
 - **Drag and drop works on the web since `27adc964` (G52).** The web build runs the worklets transform, as the native build does. An app with Reanimated must have `react-native-worklets` in `package.json`, or the build stops with `web_transform`.
 - **Date:** 2026-12-22. The screen: a `SortableList` with four rows and `SortableDragHandle`, below `GestureHandlerRootView` and `DraxProvider`, in Chromium at 1280 and at 390 px. The mouse took row one by its handle and moved it 135 px down.
 - The result is the same in `ferrobase dev` and in `ferrobase build`, at both widths. The copy of the row follows the pointer, and rows two and three move up. After the release, the order is two, three, one, four, and each row is at its place.
-- There is no e2e test. The one screen with a `SortableList`, the order of the apps, shows only with two or more apps, so the test waits for the fixture packages (G25).
+- There is no e2e test. The one screen with a `SortableList`, the order of the apps, shows only with two or more apps, so the test waits for the fixture packages.
 
 ## Underlined text on Android
 

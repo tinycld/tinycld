@@ -223,8 +223,6 @@ A screen is a file in `routes/` of the package. `packages/widgets/routes/index.t
 
 The root layout of the app gives each page the sign-in gate, the data provider and the frame. Do not put them in the feature.
 
-**What does not work yet:** until G25 is in the pin, the build refuses an import of `@tinycld/core/...` in the client code of a feature.
-
 ```tsx
 import { usePackage } from '@ferrobase/client/react'
 import { eq } from '@tanstack/db'
@@ -280,7 +278,7 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 }
 ```
 
-- This example compiles, but it did not run, because of G25.
+- This example compiles. It did not run in a feature yet: the fixture packages (Task 21 of the base lane) are the first ones.
 - The update rule lets only the author close an order. A real screen shows a button only to a user whom the rule permits.
 ## Route and link
 
@@ -365,9 +363,9 @@ export default function WidgetsLayout() {
 - The frame remembers the last page of each package, and the rail goes back to it. When a record is gone, call `clearLastPackageHref('<name>')` of `useWorkspaceStore`.
 - A page has a safe area only at the edges that the frame touches. Do not add the inset of the status bar again.
 - The names of icons in `nav` are in `packages/core/client/internal/components/workspace/package-icon-map.ts`. For a name that is not there, the rail shows a question mark: add the icon to the map.
-- This example compiles. It did not run in a feature, because of G25. The same parts ran in a temporary page of the app, on web, iOS and Android.
+- This example compiles. It did not run in a feature yet. The same parts ran in a temporary page of the app, on web, iOS and Android.
 
-**A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`. The frame `CoreSettingsScreen` is internal to core: a feature gives its screens in `client.settings` of its manifest. A public way for a feature to use the parts of the frame comes with the fixture packages (G25, G33).
+**A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`. The frame `CoreSettingsScreen` is internal to core: a feature gives its screens in `client.settings` of its manifest. A public way for a feature to use the parts of the frame comes with the fixture packages (G33).
 
 1. The component, below `packages/core/client/internal/components/`. `CoreSettingsScreen` gives the title, the way back and the check of the role. The children bring their own scroll view. `help` takes the id of a help topic, which a later task shows. Hooks of the component that renders `CoreSettingsScreen` run before the check of the role, so put the content in its own component below the frame, with its queries and its `useForm` there.
 
@@ -451,7 +449,6 @@ client: { slots: { 'core.sidebarAfterTree': 'components/TreePart' } },
 - The owner of the slot must be in `peerVersions`, also when it is core.
 - The path has no extension. `{ module: 'components/TreePart', order: 5 }` gives a place in the list. A list of 1 to 16 entries is also permitted.
 - When there is a file with no platform in its name, `ferrobase types` checks only that one. It checks a `.web` or `.native` file only when there is no such file. So give both files the same type.
-- An entry can import components of core only after G25. Until then, a part with `SidebarItem` does not build in a feature.
 - A Rust package gives no entry.
 - An entry that does not load, or that throws, draws nothing. `SlotEntries` reports it as `core.slot` with the name of the package, and the page of the owner stays.
 - After a failed load, the entry stays empty until the slot mounts again. To close and open the sidebar or the drawer does not mount it again, because both keep their content. A new load of the page does. A new mount loads the file again: measured in Chromium with a production build: the request of the file was stopped one time, and the next mount asked again and showed the entry. Safari, Firefox and the native apps are not measured.
@@ -580,7 +577,7 @@ export default { url: 'https://github.com/tinycld/widgets', template: 'bug.yml' 
 
 | Old | New |
 |---|---|
-| `@tinycld/core/lib/help/…`: `open-help`, `search-store`, `types`, `use-report-issue` | `@tinycld/core/client/lib/help/…`, with the same names. A feature can import them after G25 |
+| `@tinycld/core/lib/help/…`: `open-help`, `search-store`, `types`, `use-report-issue` | `@tinycld/core/client/lib/help/…`, with the same names |
 | `openHelp('widgets:orders')`, `closeHelp()` | The same |
 | `openHelpPackage(pkgSlug)`, `useReportIssue(pkgSlug)` | The same, with the name of the package |
 | `pkgSlug`, `topicId` and `body` of a `HelpTopic` | `topic` is the part of the id after the `:`. A topic has no body: it is a file of its own, which loads when a reader opens the topic |
@@ -589,7 +586,7 @@ export default { url: 'https://github.com/tinycld/widgets', template: 'bug.yml' 
 | `lib/help/tokens.ts` of core, with `{{mail-host}}` | `client.helpTokens` of the package that has the value. With no value, `{{mail-host}}` gave the host of the server. It now gives `your-mail-host` |
 | `useHelpGroupForPackage(pkgSlug)` | Core only: `useHelpGroups().find(group => group.name === name)` |
 | `parseHelpTopicId(id)` | `helpLinkTarget(href)` of `@ferrobase/client/packages` gives the id of a `help://` link, or null. The two parts of an id are `name` of the group and `topic` of the topic |
-| `MarkdownRenderer` of `@tinycld/core/components/help/MarkdownRenderer` | `@tinycld/core/client/components/MarkdownRenderer`, with the same props, on native only until G79. With no `onLinkPress`, a link to a topic or to a page of the server opens in the app, and a file below `/api/` or a link with `#token=` opens outside. A text that costs too much to parse shows as plain text. Only `https:`, `http:` and `mailto:` open outside, and no longer `tel:` or another scheme |
+| `MarkdownRenderer` of `@tinycld/core/components/help/MarkdownRenderer` | `@tinycld/core/client/components/MarkdownRenderer`, with the same props. With no `onLinkPress`, a link to a topic or to a page of the server opens in the app, and a file below `/api/` or a link with `#token=` opens outside. A text that costs too much to parse shows as plain text. Only `https:`, `http:` and `mailto:` open outside, and no longer `tel:` or another scheme |
 | `openHelpLink` of the same file | `@tinycld/core/client/lib/help/open-help` |
 | `repository: { url, issueTemplate }` of the manifest | The slot `core.issueAddress`, `{ url, template }` |
 | `help: { directory: 'help' }` of the manifest | Nothing: `help/` is the default |
@@ -1338,9 +1335,9 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 
 A Go package called a `Register…` function of core. Now it calls a function of core at the top of its `server/index.ts`, and gives it its own objects of `ferrobase:server`. Core cannot address the collection of a feature, so core acts on it only through these objects. An error in an entry stops the load of the server code, so the author sees it at the first start.
 
-**What works today.** At the pin `b2088dee`, only core gives entries, from its own server code. A feature cannot import core (G25). Write the entries of a feature at the end of its lane, after G25. Proven at this pin with a scratch app: when a package gives its own objects to a function in a file outside `packages/`, the hooks, the jobs and the cron of the package work, with no `collection_not_a_peer`. The build refuses the same function in a file of core (`server_cross_package_import`), so a test puts a copy of it in `lib/` (`packages/core/server/quota/storage-source.test.ts`).
+**The import.** `import { provideWebhookSource } from '@tinycld/core/server/webhooks/registry'` in the server code of the feature. The module is pure, so the build permits it. When a package gives its own objects to a function of core, its hooks, its jobs and its cron work, with no `collection_not_a_peer`. Tests with the package `widgets` prove it: `packages/core/server/quota/storage-source.test.ts`, `org-audit.test.ts` and `internal/notify/deliver.test.ts`.
 
-**One list for all packages.** A pure module that two packages import is one instance in a runtime, in one shared chunk. Only `ferrobase:server` has one instance for each package. So a registry that a package reaches by a pure import works. This comes from the code of Ferrobase. A test on a server with a feature package proves it at the third pin raise (lane 1d, Task 15).
+**One list for all packages.** A pure module that two packages import is one instance in a runtime. Only `ferrobase:server` has one instance for each package. So core reads the entry that a package gives: in `packages/core/server/internal/webhooks/index.test.ts`, `widgets` provides a source, and the route of core finds it.
 
 **Two rules for each registry of form (b):**
 
@@ -1559,12 +1556,9 @@ provideWebhookSource('acme-orders', {
 4. The first read closes the list. Ferrobase itself refuses `hooks` and `rpc.define` after the load (`unavailable_here`), but an entry with no hook needs this second check.
 
 **Open: the rights (G35).** A function of a package that core calls runs with the `ferrobase:server` of that package, so it has the access of that package and not the access of core.
-
-**The third pin raise** also gives the `exports` map of `packages/core/package.json` and the import text in the feature (G25).
-
 ## Storage limit
 
-The organization and each user can have a limit of the bytes that they store. The operator sets the limit of the organization (`FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES`), and a manager sets the limit of each user. A package that stores files, or other data that counts, names its collections in its server entry. After G25:
+The organization and each user can have a limit of the bytes that they store. The operator sets the limit of the organization (`FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES`), and a manager sets the limit of each user. A package that stores files, or other data that counts, names its collections in its server entry:
 
 ```ts
 import { cron, hooks, jobs, log, reject } from 'ferrobase:server'
@@ -1958,7 +1952,7 @@ export { default } from '@tinycld/core/playwright-config'
 
 `@tinycld/core/vitest-config` is the same for Vitest. Do not merge it with options of your own: its projects have their own `include`, so an `include` of yours has no effect and no error. Start the e2e run in the root of the app: the test server takes its paths from there.
 
-**Delete the `tsconfig.json` in the root of the feature.** The old one extends `tsconfig.package-base.json` of core, which is only in `legacy/`. Playwright, Vitest and the editor take the nearest `tsconfig.json`, so with the old one no import of `@tinycld/core/*` works. When a tool wants the file, it has only `{ "extends": "../../tsconfig.json" }`, with no `paths`.
+**Delete the `tsconfig.json` in the root of the feature.** The old one extends `tsconfig.package-base.json` of core, which is only in `legacy/`. Playwright, Vitest and the editor take the nearest `tsconfig.json`, so with the old one no import of `@tinycld/core/*` works. Write the new one of "Types of a feature".
 
 **Move an old spec.** `git mv legacy/tests/e2e/<name>.spec.ts tests/e2e/`, change the imports, and change what is different on `v1`. Then remove its row from "Specs that are still in `legacy/`" in `docs/v1/test-harness.md`. Run it before you write the screen, and see it fail for the right reason.
 
@@ -2325,6 +2319,80 @@ routes.get('/orders/report', async (request, ctx) => {
 - `read.explain(query)` gives the plan of the query.
 - A field that the user may not read is null. The columns are `id` and the fields: there is no `_version`.
 
+## Imports between packages
+
+"Imports between packages" is also a part of the README of Ferrobase. A package imports a module of another package only by its npm name, and only an entry of the `exports` in the `package.json` of that package. The build refuses each other way, such as `../../core/…` and `~/packages/core/…`.
+
+**A required peer.** Core is one: it is in `peerVersions`. Write a normal import.
+
+```ts
+import { toDateString } from '@tinycld/core/shared/lib/dates'
+```
+
+**An optional peer.** The import has `?optional`, and gives `undefined` when the package is not present. The peer is in `peerVersions`, in `optionalPeers`, and with its npm name in `peerSources: { calendar: '@tinycld/calendar' }`.
+
+```tsx
+import calendar from '@tinycld/calendar/client/agenda?optional'
+
+const useEvents = calendar ? calendar.useEvents : () => []
+
+export function Agenda() {
+    const events = useEvents()
+    return calendar ? <calendar.EventList events={events} /> : null
+}
+```
+
+- Permitted: `calendar.x`, `calendar?.x`, `<calendar.X />`, and a test of its presence (`? :`, `if`, `!calendar`, `calendar && …`).
+- Refused: a named import, `import * as`, `import()` and a re-export (`package_import_optional_form`). Also `calendar ?? y`, `calendar || y`, `const { x } = calendar`, `calendar[name]`, and `calendar` as an argument (`package_import_optional_use`).
+- Choose a hook at the top of the module, as here, and never in a component.
+
+**Only a type.** `import type { EventRow } from '@tinycld/calendar/client/types'`. The build removes it, so it judges nothing: `tsc` finds a wrong path, and it needs the package to be present.
+
+**Server code** imports only a pure module of another package: one that does not reach `ferrobase:server`, also through other files (`package_import_not_pure`). The module gets `db`, `hooks` and the like as arguments.
+
+```ts
+import { hooks } from 'ferrobase:server'
+import { auditCollection } from '@tinycld/core/server/audit'
+
+auditCollection({ hooks }, 'widgets/orders', { label: 'title' })
+```
+
+**Your own files.** Use a relative import, or your own npm name. Your own name reaches each file of the package, also one that `exports` does not have: `import { total } from '@tinycld/widgets/lib/total'`.
+
+**To give modules to other packages,** write `exports` with one line for each public folder, with no extension. A target with an extension hides the `.web` and `.native` files from other tools.
+
+```json
+"exports": { "./client/*": "./client/*", "./shared/*": "./shared/*" }
+```
+
+A folder below a public one can be closed: `"./client/internal/*": { "types": "./client/internal/*" }`. The build refuses it, and only its types stay. Do not use `null` when your public files import that folder by the name of the package: `tsc` then does not find it in the project of the other package, and the types are `any`.
+
+| Error | Cause |
+|---|---|
+| `package_not_a_peer` | The package is not in `peerVersions` |
+| `package_import_optional` | An optional peer with no `?optional` |
+| `package_import_unknown` | A `?optional` import of a package that `peerSources` does not name as an optional peer |
+| `package_export_missing` | `exports` does not have the path, or it is internal |
+| `client_cross_package_import`, `server_cross_package_import` | A path to a file of another package, not its name |
+
+### Types of a feature
+
+Each feature has its own TypeScript project, because `ferrobase types` writes there which files its peers export. The project of the app has only the shell and core. Write `packages/<name>/tsconfig.json`, and commit it:
+
+```json
+{
+    "extends": ["../../tsconfig.json", "./tsconfig.ferrobase.json"],
+    "include": [".", "../../*.d.ts", "../core/ferrobase-slots.ts"],
+    "exclude": ["node_modules", "**/dist"]
+}
+```
+
+- `include` has the types of the app that core needs: `className` of the components, and the slots of core. Set no `paths` here: they replace all others.
+- Put `tsconfig.ferrobase.json` and `ferrobase-optional.d.ts` in the `.gitignore` of the feature. They depend on the packages that are present.
+- **In a new clone, `ferrobase types` stops when `tsconfig.ferrobase.json` is not there** (G89). `node scripts/lane.mjs add <repo>` and `pnpm run check` first write an empty one. When you clone by hand: write `{}` in it, then run `ferrobase types`.
+- `pnpm run check` runs `tsc` for each feature, and for its `server/`. By hand: `pnpm exec tsc --noEmit -p packages/<name>`.
+- In a Vitest test, a `?optional` import has the same value as in the build. Run `ferrobase types` after you add or remove a package.
+
 ## Imports of core
 
 The import text of a file of core names its side. The rest of the path is the same as before:
@@ -2346,12 +2414,13 @@ node scripts/rewrite-core-imports.mjs packages/<name>
 It changes each `import`, `export … from`, `import()`, `require()`, type import and mock of a test. It exits with 1 when a text has no new one, and prints the file, the line, and the lane that brings the module back or what replaces it. The other texts are then rewritten. Correct the printed ones by hand, or wait for the lane. A file with a syntax error stays unchanged, and code that builds a text is only named. A second run changes nothing more.
 
 - **Public** is each file of core with no `internal/` in its path. The lists in `packages/core/exports/` name the public modules, and all of `client/ui/` is public. A lane can move or change an internal file at any time.
-- **When the file that you need is internal, or is not there:** ask the lane that owns it to publish it. Never import a path with `internal/`, and never copy the file. `pnpm run check` refuses the import.
+- **When the file that you need is internal, or is not there:** ask the lane that owns it to publish it. Never import a path with `internal/`, and never copy the file. The build refuses the import, and `pnpm run check` also refuses an `import type`.
+- **In core, server code imports `shared/` only as `@tinycld/core/shared/…`,** never with `../shared/…`. `pnpm run check` refuses the other forms.
 - **Client code and server code meet only in `shared/`.** `pnpm run check` follows the imports through other files and shows the way. This also holds inside your feature: a file outside its `server/`, `migrations/`, `seed.ts`, `schema.ts`, `schema/`, `shared/` and `manifest.ts` is client code. For code that both sides need, make a folder `shared/`.
 - To put a file in core, read "Add a file" in `docs/v1/core-layout.md`. Server code of core has two places:
     - **Hooks, routes and jobs** are in `server/internal/<area>/`, and `server/index.ts` imports them. Example: the route in `packages/core/server/internal/shell/public-config.ts`, with the line `import './internal/shell/public-config'` in `packages/core/server/index.ts`.
     - **A public pure function** is in `server/<area>/`, with a line in `packages/core/exports/<area>.txt`. Example: `packages/core/server/quota/storage-source.ts`, which lane 1f adds and a feature imports as `@tinycld/core/server/quota/storage-source`. It does not reach `ferrobase:server`: the hook of the feature gives it `ctx`. Only the type of `ctx` comes from there, with `import type { RouteContext } from 'ferrobase:server'`. `import { type RouteContext }` is refused.
-- To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell and, for the texts of `server/` and `shared/`, the server code of core. So it does not show what a feature may import before G25.
+- To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell and, for the texts of `server/` and `shared/`, the server code of core. The shell may import more than a feature: `packages/core/server/internal/package-imports.test.ts` shows what the build refuses to a feature.
 - `pnpm run check` proves the texts of `packages/core/exports/` with the type check, the web build and the server build. The CI job `import-proof` also makes the iOS and Android bundles. The texts that only Node loads are in `scripts/import-texts-testing.txt`.
 - **The proof checks the paths, not the names.** A path can be there without a name that your code imports. `tsc` shows it when the feature is in `packages/`.
 
@@ -2402,7 +2471,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 - On a phone in the browser, the names of the persons who reacted are in a popover, not in a tooltip.
 - On Android, an underline can go away when a screen renders again. Do not make it the only sign of a link.
 
-**Emoji.** Call `normalizeEmoji(text)` before you write an emoji to a table. It gives null for a text that is no emoji. Client code imports `@tinycld/core/shared/lib/emoji/normalize`. A file in `packages/<name>/server/` imports `../../../lib/emoji/normalize`. A file in `server/<area>/` needs one more `../`.
+**Emoji.** Call `normalizeEmoji(text)` before you write an emoji to a table. It gives null for a text that is no emoji. Client code and server code import it from `@tinycld/core/shared/lib/emoji/normalize`.
 
 **Behavior with no test now.** The owner ports or writes the test:
 
@@ -2414,7 +2483,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `PickMenu` | Lane 1d |
 | `PromptDialog` | Lane 1a |
 | The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
-| `SortableList` in a browser: the drag, and the steps by keyboard | Lane 1g, with the fixture packages (G25). `sortable-list.test.ts` has the steps, the focus and the text for a screen reader, without the browser and with a stub of Drax |
+| `SortableList` in a browser: the drag, and the steps by keyboard | Lane 1g, with the fixture packages. `sortable-list.test.ts` has the steps, the focus and the text for a screen reader, without the browser and with a stub of Drax |
 | The form inputs of `@tinycld/core/client/ui/form` | Lane 1b, with the e2e of the public form page, which is the first screen with all inputs. The form kit (`client/ui/forms`) has unit tests of its hooks only |
 
 ## Text editor
@@ -2561,9 +2630,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Item | When, and by whom |
 |---|---|
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
-| One emoji normalizer in place of two copies with the same text: `lib/emoji/` and `packages/core/shared/lib/emoji/` | After G50 |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
-| `MarkdownRenderer` on web, with its e2e spec. Today it throws there, so no screen shows it on web | The PR that raises the pin to a commit with G79. See "Next pin raise" in `FERROBASE-GAPS.md` |
+| The e2e spec of `MarkdownRenderer` on web. It works there since `2e5c2431`, and no screen shows it yet. The cases are in "Open work for what the pin has" of `FERROBASE-GAPS.md` | Lane 1g, with the help screens |
 | `MarkdownRenderer` on Android. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |

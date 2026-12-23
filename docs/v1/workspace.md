@@ -18,7 +18,7 @@ This document decides how a developer, a lane and a CI job put core and a set of
 7. **The binary and its client are beside the app,** in `<lane>/ferrobase/`. They come from the same commit. The app has `"@ferrobase/client": "link:../ferrobase/client"`.
 8. **`@tinycld/bootstrap` is not used on `v1`.** A script in the `tinycld` repo replaces it.
 
-**Condition: gap G25 must close before a feature can use the UI of core.** Today the build refuses each import of `@tinycld/core/...` client code from another package (see "Shared client code of core").
+**A feature uses the UI of core by its name,** since the pin `2e5c2431` (G25): see "Imports between packages" in `CONVERSION.md`.
 
 ### The directory of a lane
 
@@ -299,20 +299,21 @@ More facts from the same proof:
 - The shell can import client files of a package: `app/index.tsx` with `@tinycld/base/ui/label` gave exit 0.
 - The copy in `node_modules` can import the schema of the package `base`: exit 0.
 
-**Decision: G25 is a Ferrobase addition. Task 21 of Plan 1 and all package lanes need it.** A package publishes client modules, and a package that has it as a peer imports them by the npm name (`@tinycld/core/...`). The import of an optional peer has the marker `?optional`, and it is safe when that package is not present (decided by the owner, 2026-12-21). Then the UI of core stays in `packages/core/`.
+**Decision: G25 is a Ferrobase addition (by the owner, 2026-12-21), and the pin `2e5c2431` has it.** A package publishes modules with `exports`, and a package that has it as a peer imports them by the npm name (`@tinycld/core/...`). The import of an optional peer has the marker `?optional`, and it is safe when that package is not present. So the UI of core stays in `packages/core/`. The table above is of the time before it: a path to a file of another package is still refused. The forms are in "Imports between packages" of `CONVERSION.md`.
 
-**The copy is the fallback, not the plan.** `dev` watches nothing under `node_modules` (`README.md:2170`), so a change of a core component would not show in the running app. The lane that edits core has the largest cost.
-
-**Server code** has the same rule (`server_cross_package_import`, `README.md:4140`), but a file of the app outside `packages/` that does not import `ferrobase:server` can be shared. `core-go-triage.md` puts shared server code in an npm module of core. That works for server code. For client code it works only as a real copy.
+**Server code** imports a module of a peer in the same way, when the module is pure (G50).
 
 ## Imports of core
 
 A file of the app or of core imports core by name, and the text names the side: `@tinycld/core/client/<path>`, `@tinycld/core/server/<path>` or `@tinycld/core/shared/<path>`. `core-layout.md` says what each folder holds and what a feature may import. The name finds `<path>.ts`, `<path>.tsx`, `<path>/index.ts` and `<path>/index.tsx`, and the `.web` or `.native` file of the platform.
 
-**Decision: `packages/core/package.json` has no `exports` map, and `tsconfig.json` has `"@tinycld/core/*": ["./packages/core/*"]` in `paths`.**
+**Decision: `tsconfig.json` has `"@tinycld/core/*": ["./packages/core/*"]` in `paths`, and since `2e5c2431` `packages/core/package.json` has an `exports` map.** The app and core find a file through `paths`, a feature through the map.
 
 - **A list of targets works and was refused** (decided by the owner, 2026-12-22). With `["./packages/core/client/*", "./packages/core/shared/*", …]`, the old texts without a side stay valid. A trial at `27adc964` worked in `tsc`, the web, iOS and Android builds, `dev` on web and on an iOS simulator, Playwright, and Vitest with `resolve.tsconfigPaths`. `dev` on Android was not tried. The reason of the refusal: a text must show which file it imports.
-- There is no `exports` map, because with one the resolver of Ferrobase takes the first target and does not check that the file exists. A target with an extension also hides the `.web` and `.native` files. The map comes with G25: see "Next pin raise" in `FERROBASE-GAPS.md`.
+- **The targets of the map have no extension** (`"./client/*": "./client/*"`). One with an extension hides the `.web` and `.native` files.
+- **An internal folder has only a target for `types`, not `null`.** `ferrobase types` writes the map into the project of each feature. With `null`, `tsc` did not find the internal files that the public files of core import by name (`shared/lib/forms/definition.ts`: TS2307), and their types became `any` in the feature. The build refuses an internal import of a feature in both cases.
+- `packages/core/server/internal/package-imports.test.ts` proves what the build and `tsc` permit and refuse to a feature.
+- **Each feature has its own TypeScript project,** and the one of the app does not read the features: see "Types of a feature" in `CONVERSION.md`. `pnpm run check` runs all of them.
 - Without the `paths` entry, Playwright and a config file fail: the module search of Node adds no extension.
 
 The proof (2026-12-22, Ferrobase `4f345674`) used one probe file for each form: a `.ts` file, a `.tsx` file, a directory with `index.tsx`, a file with `.web` and `.native` versions, and a pair with no plain file. The probe is not in the repo.
@@ -406,4 +407,4 @@ So a local package outside the app directory is accepted. It needs no gap row. I
 - **Before the first lane:** nothing. The `v1` branch is on the remote of `tinycld` and of the nine feature repos (2026-12-21).
 - **Base lane:** `ferrobase-version.json`, `scripts/get-ferrobase.mjs`, `scripts/lane.mjs`, `.gitignore`, `pnpm-workspace.yaml`, the v1 workflows, and `CLAUDE.md`, the rules file of v1. The change of the `detached-dev` skill waits for the switch.
 - **Each lane** ("this file" is `CLAUDE.md`): A lane that changes a rule, a command or a path changes this file in the same PR. A lane that finds a new kind of change writes the recipe in `CONVERSION.md`.
-- **Each package lane:** put `server/ferrobase-env.d.ts`, `server/ferrobase-fields.ts`, `server/tsconfig.json` and `ferrobase-slots.ts` in the `.gitignore` of the repo. `ferrobase types` writes all four.
+- **Each package lane:** put `server/ferrobase-env.d.ts`, `server/ferrobase-fields.ts`, `server/tsconfig.json`, `ferrobase-slots.ts`, `tsconfig.ferrobase.json` and `ferrobase-optional.d.ts` in the `.gitignore` of the repo. `ferrobase types` writes them all. Commit the `tsconfig.json` of "Types of a feature" in `CONVERSION.md`.

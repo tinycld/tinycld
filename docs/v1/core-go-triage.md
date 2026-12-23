@@ -164,7 +164,7 @@ The other files are `removed`. `boot_notices.go`, `unrestored.go` and the `autou
 
 ## Limits of Ferrobase that shape the TS rows
 
-1. **A package cannot import the server code of another package** (`README.md:4140`). A feature cannot call a server function of `core`. Shared code goes into an npm module that does not import `ferrobase:server`. The caller gives it `db`, `hooks` and the other functions as arguments. This is true at `9d72e487`. G5 and G25 change it (decided by the owner, 2026-12-21).
+1. **A package cannot import the server code of another package** (`README.md:4140`). A feature cannot call a server function of `core`. Shared code goes into an npm module that does not import `ferrobase:server`. The caller gives it `db`, `hooks` and the other functions as arguments. This was true at `9d72e487`. Since `2e5c2431`, a feature imports a pure server module of core by its name (G25, G50): see "Imports between packages" in `CONVERSION.md`.
 2. **A JS package cannot declare a registry** (`docs/specs/2026-12-14-packages-4-design.md:593`). Thus the Go registries of core have no direct replacement. This is true at `9d72e487`. G5 and G25 change it, and 9 `ts` rows need G5.
 3. **A package can address only its own collections, the core collections and those of its peers** (`README.md:4141`). `core` cannot name a feature as a peer. Thus `core` cannot read, hook or join the collections of a feature. `reports`, `quota`, `offboard`, `search` and `automation` do this today. This access is gap G35. The brief of G5 does not cover it.
 4. **Module state is empty at each call on a shared thread** (`README.md:4517`). A cache or a counter in memory does not work there. Use `kv` or a table.
