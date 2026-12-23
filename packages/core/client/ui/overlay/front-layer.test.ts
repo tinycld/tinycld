@@ -7,6 +7,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { PackageSidebar } from '@tinycld/core/client/components/workspace/PackageSidebar'
 import { ToastRenderer } from '@tinycld/core/client/internal/components/Toast'
+import { FrameLayer } from '@tinycld/core/client/internal/components/workspace/FrameLayer'
 import { WorkspaceLayout } from '@tinycld/core/client/internal/components/workspace/WorkspaceLayout'
 import { publicQueryClient } from '@tinycld/core/client/internal/lib/public-query-client'
 import { useWindowSizeStore } from '@tinycld/core/client/lib/stores/window-size-store'
@@ -14,7 +15,6 @@ import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-sto
 import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { Drawer, DrawerBody, DrawerContent } from '@tinycld/core/client/ui/drawer'
 import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
-import { BehindLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import { resetLayers } from '@tinycld/core/client/ui/overlay/layer-stack'
 import { Popover } from '@tinycld/core/client/ui/popover'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
@@ -67,7 +67,7 @@ afterEach(() => {
 function app(overlays: ReactNode = null) {
     const sidebar = h(Text, { testID: 'sidebar' }, 'sidebar')
     const page = h(PackageSidebar, { sidebar }, h(Text, { testID: 'page' }, 'page'))
-    const frame = h(BehindLayer, { holds: ['sheet', 'page'] }, h(WorkspaceLayout, null, page))
+    const frame = h(FrameLayer, null, h(WorkspaceLayout, null, page))
     const root = h(OverlayProvider, null, h(DrawerHost, null, frame, h(ToastRenderer), overlays))
     const inGestures = h(GestureHandlerRootView, null, root)
     return h(QueryClientProvider, { client: publicQueryClient }, inGestures)

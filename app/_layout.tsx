@@ -10,6 +10,7 @@ import { RootErrorBoundary } from '@tinycld/core/client/internal/components/Root
 import { ThemeSync } from '@tinycld/core/client/internal/components/ThemeSync'
 import { ToastRenderer } from '@tinycld/core/client/internal/components/Toast'
 import { AuthGate } from '@tinycld/core/client/internal/components/workspace/AuthGate'
+import { FrameLayer } from '@tinycld/core/client/internal/components/workspace/FrameLayer'
 import { WorkspaceLayout } from '@tinycld/core/client/internal/components/workspace/WorkspaceLayout'
 import { FilePickerSheetHost } from '@tinycld/core/client/internal/file-viewer/FilePickerSheetHost'
 import { acceptLinkToken } from '@tinycld/core/client/internal/lib/accept-link-token'
@@ -19,7 +20,6 @@ import { DataProvider } from '@tinycld/core/client/lib/data-context'
 import { isPublicPath } from '@tinycld/core/client/lib/org-routes'
 import { ShortcutHelp } from '@tinycld/core/client/lib/shortcuts'
 import { urlFromState } from '@tinycld/core/client/lib/url-from-state'
-import { BehindLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import { Navigator, Slot } from 'one'
 
 // Here and not in an effect: One reads the address after this module loads, and would write these parts back
@@ -49,13 +49,13 @@ function App() {
         <Providers>
             {/* Always there, also while the sign-in or an error shows: it holds the address, so the page of a link opens
                 after them with all its params */}
-            <BehindLayer holds={['sheet', 'page']}>
+            <FrameLayer>
                 <Navigator>
                     <FrameErrorBoundary>
                         <Page />
                     </FrameErrorBoundary>
                 </Navigator>
-            </BehindLayer>
+            </FrameLayer>
             {/* In no boundary: when it unmounts, the app takes that as the end of the root and reads its links again */}
             <LateLink />
             <RootErrorBoundary view={OverlayErrorNotice}>

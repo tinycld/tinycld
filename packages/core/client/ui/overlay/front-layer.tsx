@@ -1,6 +1,6 @@
 import { create } from '@tinycld/core/client/lib/store'
-import { type ReactNode, useId, useLayoutEffect } from 'react'
-import { Platform, View } from 'react-native'
+import { useId, useLayoutEffect } from 'react'
+import { Platform } from 'react-native'
 
 /**
  * What a screen reader can reach on native while a layer covers the page: the front layer, and what always stays on top
@@ -74,21 +74,4 @@ export function useBehindLayer(holds: readonly LayerPlace[] = NONE) {
         return front !== undefined && !holds.includes(front.place)
     })
     return Platform.OS === 'web' ? undefined : hiddenWhen(isBehind)
-}
-
-interface BehindLayerProps {
-    holds?: readonly LayerPlace[]
-    className?: string
-    children: ReactNode
-}
-
-/** `useBehindLayer` for content that has no view of its own. Web gets no view. */
-export function BehindLayer({ holds, className = 'flex-1', children }: BehindLayerProps) {
-    const behind = useBehindLayer(holds)
-    if (Platform.OS === 'web') return children
-    return (
-        <View className={className} {...behind}>
-            {children}
-        </View>
-    )
 }

@@ -11,7 +11,6 @@ import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-sto
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useOrgInfo } from '@tinycld/core/client/lib/use-org-info'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
-import { BehindLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import {
     Building2,
     type LucideIcon,
@@ -25,12 +24,7 @@ import { Pressable, ScrollView, View } from 'react-native'
 /** The bar at the left of a wide window: the packages, the settings and the user. */
 export function PackageRail({ isVisible }: { isVisible: boolean }) {
     if (!isVisible) return null
-    return (
-        // Around the rail, because a `ScrollView` of React Native does not know `aria-hidden`
-        <BehindLayer className="flex-row">
-            <Rail />
-        </BehindLayer>
-    )
+    return <Rail />
 }
 
 function Rail() {
