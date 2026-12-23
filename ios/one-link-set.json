@@ -1,5 +1,7 @@
 {
-  "groups": [],
+  "groups": [
+    "widgets"
+  ],
   "frameworks": [
     "CoreGraphics",
     "Foundation",
