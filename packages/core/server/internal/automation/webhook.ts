@@ -1,7 +1,8 @@
 // The action `core:post-webhook`.
 
-import { type Budget, sendOnce } from '@tinycld/core/server/internal/automation/budget'
+import { sendOnce } from '@tinycld/core/server/internal/automation/budget'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
+import { POSTS } from '@tinycld/core/server/internal/automation/limits'
 import type { CoreSend, PlannedStep } from '@tinycld/core/server/internal/automation/run-action'
 import {
     OWN_HEADERS,
@@ -9,15 +10,6 @@ import {
     signedBytes,
 } from '@tinycld/core/server/internal/webhooks/signature'
 import { webhookAddress } from '@tinycld/core/shared/internal/lib/automation/outgoing'
-
-const BUDGET: Budget = {
-    name: 'webhook',
-    ofRule: { count: 60, reached: 'This rule reached its limit of 60 webhook posts an hour.' },
-    ofPerson: {
-        count: 300,
-        reached: 'Your rules reached their limit of 300 webhook posts an hour.',
-    },
-}
 
 // One text for each failure of the network. Another one for a refused private address would show a person which addresses
 // the network of the server has.
@@ -108,6 +100,6 @@ export const postWebhook: CoreSend = {
             ...(await signedHeaders(step, body, params.secret)),
         }
         const init = { method: 'POST', headers, body, redirect: 'manual', signal } as const
-        await sendOnce(step, BUDGET, signal, () => post(url, init, step))
+        await sendOnce(step, POSTS, signal, () => post(url, init, step))
     },
 }

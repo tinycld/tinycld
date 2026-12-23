@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { type Connection, newId, type Row } from '@ferrobase/client'
+import { EMAILS, POSTS } from '@tinycld/core/server/internal/automation/limits'
 import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
 import { type Client, insert, remove, rows } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
@@ -273,6 +274,13 @@ async function run(client: Client, action: Action, values: Row = {}, rule: Row =
 const probe = ({ connection }: Client, args: Record<string, unknown>) =>
     connection.call('core.probeOutgoing', args) as Promise<unknown>
 
+/** Fills an hour but for a few places, so that a test is as fast with each limit. Gives the number of free places. */
+async function leaveFree(client: Client, hour: string, { count }: { count: number }) {
+    const free = Math.min(5, count)
+    await probe(client, { op: 'fill', key: `budget:${hour}`, count: count - free })
+    return free
+}
+
 function dataDirectory() {
     const data = mkdtempSync(join(tmpdir(), 'tinycld-outgoing-'))
     endings.push(() => rmSync(data, { recursive: true, force: true }))
@@ -467,17 +475,18 @@ describe('on a server that reaches the test servers', () => {
             expect(smtp.connections).toBe(before)
         })
 
-        test('a rule sends 20 in one hour, and a skipped one takes no place', async () => {
+        test('a rule has its limit for one hour, and a skipped one takes no place', async () => {
             const rule = await makeRule(member, emailTo('limit@x.test'))
             const mails = () => smtp.messages.filter(({ to }) => to[0] === 'limit@x.test').length
+            const free = await leaveFree(member, `email:rule:${rule.id}`, EMAILS.ofRule)
             await fire(member, [part(member, { title: 'automatic' })])
             await fire(
                 member,
-                Array.from({ length: 21 }, () => part(member))
+                Array.from({ length: free + 1 }, () => part(member))
             )
-            const results = await resultsOf(member, rule.id, 22)
+            const results = await resultsOf(member, rule.id, free + 2)
             expect(results.map(({ status }) => status).sort()).toEqual([
-                ...Array(20).fill('ok'),
+                ...Array(free).fill('ok'),
                 'skipped',
                 'skipped',
             ])
@@ -485,40 +494,37 @@ describe('on a server that reaches the test servers', () => {
             expect(results).toContainEqual({
                 ref: 'core:send-email',
                 status: 'skipped',
-                message: 'This rule reached its limit of 20 emails an hour.',
+                message: EMAILS.ofRule.reached,
             })
-            expect(mails()).toBe(20)
+            expect(mails()).toBe(free)
             // Each rule has its own limit
             expect(await run(member, emailTo('other@x.test'))).toMatchObject({ status: 'ok' })
         })
 
-        test('all the rules of a person send 60 in one hour, also when they are made again', async () => {
+        test('all the rules of a person share a limit, also when they are made again', async () => {
             const overLimit = {
                 ref: 'core:send-email',
                 status: 'skipped',
-                message: 'Your rules reached their limit of 60 emails an hour.',
+                message: EMAILS.ofPerson.reached,
             }
+            const free = await leaveFree(member, `email:person:${member.id}`, EMAILS.ofPerson)
             const rules: { id: string }[] = []
-            for (let count = 0; count < 4; count++) {
+            for (let count = 0; count < free + 2; count++) {
                 rules.push(await makeRule(member, emailTo('person@x.test')))
             }
-            await fire(
-                member,
-                Array.from({ length: 16 }, () => part(member))
-            )
+            await fire(member, [part(member)])
             const results: ActionResult[] = []
-            for (const { id } of rules) results.push(...(await resultsOf(member, id, 16)))
-            expect(results.filter(({ status }) => status === 'ok')).toHaveLength(60)
-            expect(results.filter(({ status }) => status !== 'ok')).toEqual(
-                Array(4).fill(overLimit)
-            )
+            for (const { id } of rules) results.push(...(await resultsOf(member, id)))
+            expect(results.filter(({ status }) => status === 'ok')).toHaveLength(free)
+            expect(results.filter(({ status }) => status !== 'ok')).toEqual([overLimit, overLimit])
             for (const { id } of rules) await remove(member, 'core/rules', id)
             expect(await run(member, emailTo('person@x.test'))).toEqual(overLimit)
 
             // The limit is of this person only, and a rule of the organization has only its own
             const other = await signIn()
             expect(await run(other, emailTo('ada@x.test'))).toMatchObject({ status: 'ok' })
-            await probe(boss, { op: 'fill', key: `budget:email:person:${boss.id}`, count: 60 })
+            const { count } = EMAILS.ofPerson
+            await probe(boss, { op: 'fill', key: `budget:email:person:${boss.id}`, count })
             expect(await run(boss, emailTo('ada@x.test'))).toEqual(overLimit)
             expect(await run(boss, emailTo('ada@x.test'), {}, { scope: 'org' })).toMatchObject({
                 status: 'ok',
@@ -786,32 +792,34 @@ describe('on a server that reaches the test servers', () => {
             expect(hook.requests).toHaveLength(before)
         })
 
-        test('a rule posts 60 in one hour', async () => {
+        test('a rule has its limit for one hour', async () => {
             const target = await httpServer()
             const { id } = await makeRule(member, webhookTo(target.url))
+            const free = await leaveFree(member, `webhook:rule:${id}`, POSTS.ofRule)
             await fire(
                 member,
-                Array.from({ length: 61 }, () => part(member))
+                Array.from({ length: free + 1 }, () => part(member))
             )
-            const results = await resultsOf(member, id, 61)
+            const results = await resultsOf(member, id, free + 1)
             expect(results.filter(({ status }) => status !== 'ok')).toEqual([
                 {
                     ref: 'core:post-webhook',
                     status: 'skipped',
-                    message: 'This rule reached its limit of 60 webhook posts an hour.',
+                    message: POSTS.ofRule.reached,
                 },
             ])
-            expect(target.requests).toHaveLength(60)
+            expect(target.requests).toHaveLength(free)
         })
 
-        test('all the rules of a person post 300 in one hour', async () => {
-            await probe(boss, { op: 'fill', key: `budget:webhook:person:${member.id}`, count: 299 })
+        test('all the rules of a person share a limit', async () => {
+            const count = POSTS.ofPerson.count - 1
+            await probe(boss, { op: 'fill', key: `budget:webhook:person:${member.id}`, count })
             const before = hook.requests.length
             expect(await run(member, webhookTo(hook.url))).toEqual(OK)
             expect(await run(member, webhookTo(hook.url))).toEqual({
                 ref: 'core:post-webhook',
                 status: 'skipped',
-                message: 'Your rules reached their limit of 300 webhook posts an hour.',
+                message: POSTS.ofPerson.reached,
             })
             expect(hook.requests).toHaveLength(before + 1)
         })
@@ -834,6 +842,10 @@ describe('on a server with no open range and a small limit of mails', () => {
 
         beforeAll(async () => {
             hook = await httpServer()
+        })
+
+        // All the hosts are more posts than one person can have in an hour with a lower limit
+        beforeEach(async () => {
             member = await signIn()
         })
 
@@ -946,21 +958,22 @@ test('a server that starts again still counts the emails of the last hour', asyn
             client,
             Array.from({ length: count }, () => part(client))
         )
-    await fireMany(ada, 12)
-    await resultsOf(ada, id, 12)
+    const free = await leaveFree(ada, `email:rule:${id}`, EMAILS.ofRule)
+    await fireMany(ada, 1)
+    await resultsOf(ada, id)
     await first.stop()
-    expect(smtp.messages).toHaveLength(12)
+    expect(smtp.messages).toHaveLength(1)
 
     const second = await serve(mailTo(smtp), { data })
     const adaAgain = await second.connect(ada.id)
-    await fireMany(adaAgain, 9)
-    const results = await resultsOf(adaAgain, id, 21)
-    expect(smtp.messages).toHaveLength(20)
+    await fireMany(adaAgain, free)
+    const results = await resultsOf(adaAgain, id, free + 1)
+    expect(smtp.messages).toHaveLength(free)
     expect(results.filter(({ status }) => status !== 'ok')).toEqual([
         {
             ref: 'core:send-email',
             status: 'skipped',
-            message: 'This rule reached its limit of 20 emails an hour.',
+            message: EMAILS.ofRule.reached,
         },
     ])
 })

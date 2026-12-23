@@ -219,14 +219,14 @@ address.
   email is skipped. When the function throws, or when the record is gone, the
   email is not sent. A package whose collection has mail that a machine can
   write gives such a function, so that a rule does not answer it.
-- A rule sends at most 20 emails in one hour. All the personal rules of one
-  person together send at most 60. The next one is skipped. A rule that is
-  deleted and made again does not start a new hour for the person. A rule of
+- A rule has a limit of emails for one hour. All the personal rules of one
+  person together have a second limit. The next email is skipped. A rule that
+  is deleted and made again does not start a new hour for the person. A rule of
   the organization has only its own limit.
 - **An email of a rule has no `Auto-Submitted` header until G14 closes,**
   because `mail.send` takes no headers. So the automatic reply of another
   server can answer it, and can start the rule again. Until then, the limit of
-  20 emails is what stops such a loop. `automaticHeaders()` in
+  the rule is what stops such a loop. `automaticHeaders()` in
   `packages/core/server/internal/automation/automatic-headers.ts` has the
   headers for that time.
 
@@ -260,9 +260,11 @@ address.
   Each failure of the network has the text "The address did not
   answer.", and a status outside 2xx is an error with its number. The history
   never shows the answer.
-- A rule posts at most 60 times in one hour. All the personal rules of one
-  person together post at most 300 times. The next one is skipped. A rule of the
-  organization has only its own limit.
+- The posts have the same two limits as the emails, with their own numbers.
+
+**The numbers of these limits are in one file,**
+`packages/core/server/internal/automation/limits.ts`. To change a limit, change
+its number there. The text in the history and the tests use the same number.
 
 **Each of the two sends one time at most.** When the server stops during the
 send, nobody knows if the message left. So the run shows "The server stopped
