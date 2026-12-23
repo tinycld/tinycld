@@ -21,6 +21,9 @@ test('no form of the secret stays in a text', () => {
         base64: base64(secret),
         'base64 with no padding': base64(secret).replace(/=+$/, ''),
         base64url: base64url(secret),
+        'trimmed base64': base64(trimmed),
+        'trimmed base64 with no padding': base64(trimmed).replace(/=+$/, ''),
+        'trimmed base64url': base64url(trimmed),
     })) {
         expect(withoutText(`<${text}> and <${text}>`, secret), form).toBe(
             '<[secret]> and <[secret]>'

@@ -52,19 +52,23 @@ export async function secretOfAction(
     return secret
 }
 
+function base64Forms(value: string): string[] {
+    const bytes = Array.from(new TextEncoder().encode(value), byte => String.fromCharCode(byte))
+    const base64 = btoa(bytes.join(''))
+    const unpadded = base64.replace(/=+$/, '')
+    return [base64, unpadded, unpadded.replaceAll('+', '-').replaceAll('/', '_')]
+}
+
 /** The secret as JSON, a URL, a form and a header write it. */
 function formsOf(secret: string): string[] {
-    const written = [secret, secret.trim()].flatMap(value => [
+    // A receiver can trim the secret before it writes it in one of these forms
+    return [secret, secret.trim()].flatMap(value => [
         value,
         JSON.stringify(value).slice(1, -1),
         encodeURIComponent(value.toWellFormed()),
         new URLSearchParams({ t: value }).toString().slice('t='.length),
+        ...base64Forms(value),
     ])
-    const bytes = Array.from(new TextEncoder().encode(secret), byte => String.fromCharCode(byte))
-    const base64 = btoa(bytes.join(''))
-    const unpadded = base64.replace(/=+$/, '')
-    const base64url = unpadded.replaceAll('+', '-').replaceAll('/', '_')
-    return [...written, base64, unpadded, base64url]
 }
 
 /** Takes the secret out of a text, also in its usual encoded forms. */
