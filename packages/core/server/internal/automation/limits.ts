@@ -23,7 +23,8 @@ export const POSTS = hourly('webhook', 'webhook post', { rule: 60, person: 300 }
 
 /**
  * The personal rules of one person that are on for one trigger. One transaction writes all their runs for an event, so
- * the number is not above `MAX_RUNS`. A rule of the organization has no such limit: a job can stop after each one.
+ * the number is not above `MAX_RUNS`. Only after a failed attempt does a job cut the rules of a person. A rule of the
+ * organization has no such limit: a job can stop after each one.
  */
 const MOST_RULES = 100
 export const RULES_OF_PERSON: Limit = {

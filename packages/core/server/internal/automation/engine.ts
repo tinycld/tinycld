@@ -1,9 +1,14 @@
 // The jobs of the engine, and its place in the hooks of the entries. All state is in rows and in `kv`.
 
 import { cron, jobs, kv, log, type Tx } from 'ferrobase:server'
-import { dispatch } from '@tinycld/core/server/internal/automation/dispatch'
+import { DISPATCH_ATTEMPTS, dispatch } from '@tinycld/core/server/internal/automation/dispatch'
 import { dryRun } from '@tinycld/core/server/internal/automation/dry-run'
 import { provideDryRun, provideEngine } from '@tinycld/core/server/internal/automation/entries'
+import {
+    endLostRuns,
+    LOST_RUNS_JOB,
+    type LostRunsPayload,
+} from '@tinycld/core/server/internal/automation/lost-runs'
 import { checkOffRule } from '@tinycld/core/server/internal/automation/off-rule'
 import {
     DISPATCH_JOB,
@@ -34,8 +39,10 @@ const server = { jobs, kv, log, notify: { notifyUsers, notifyAdministrators } }
 provideEngine((triggers, context) => onChanges(triggers, context, server))
 provideDryRun(dryRun)
 
-jobs.define<DispatchPayload>(DISPATCH_JOB, ({ payload, job, db }) =>
-    dispatch(payload, job.attempt, db, server)
+jobs.define<DispatchPayload>(
+    DISPATCH_JOB,
+    ({ payload, job, db }) => dispatch(payload, job.attempt, db, server),
+    { attempts: DISPATCH_ATTEMPTS }
 )
 jobs.define<StartPayload>(
     START_JOB,
@@ -50,9 +57,11 @@ jobs.define<StepPayload>(
 
 jobs.define<SchedulesPayload>(SCHEDULES_JOB, ({ payload, db }) => runDueRules(payload, db, server))
 jobs.define<PrunePayload>(PRUNE_JOB, ({ payload, db }) => prune(payload, db, server))
+jobs.define<LostRunsPayload>(LOST_RUNS_JOB, ({ payload, db }) => endLostRuns(payload, db, server))
 // In UTC. A time that a stop of the server missed runs one time
 cron.schedule(SCHEDULES_JOB, '* * * * *', SCHEDULES_JOB, { payload: {} })
 cron.schedule(PRUNE_JOB, '17 3 * * *', PRUNE_JOB, { payload: {} })
+cron.schedule(LOST_RUNS_JOB, '37 3 * * *', LOST_RUNS_JOB, { payload: {} })
 
 /** Starts a run of one rule, by hand or by a schedule, and gives its id. `tx` needs full authority of core. */
 export const startRun = (tx: Tx, request: RunRequest): Promise<string> =>

@@ -94,7 +94,11 @@ async function open(role: Role, scope: TaxonomyScope, prepare?: (db: Db) => Prom
         expect(await save(made)).toBeNull()
         return made
     }
-    return { db, setError, save, start, ...view }
+    /** The rows that the form has now, when the user changes them during a save. */
+    const showRows = (now: TaxonomyRowValues[]) => {
+        values = now
+    }
+    return { db, setError, save, start, showRows, ...view }
 }
 
 test('a save makes each row and its label with one request', async () => {
@@ -222,29 +226,56 @@ test('a save keeps what another manager changed after the form started', async (
     })
 })
 
-test('a row that another manager removed comes back with a save that has it', async () => {
+test('a row that another manager removed comes back only when this user changed it', async () => {
     const { db, start, save, until } = await open('admin', 'org')
-    const loaded = await start(`Reply ${app}`, `Junk ${app}`, `Bills ${app}`)
+    const loaded = await start(...['Reply', 'Junk', 'Bills', 'News'].map(name => `${name} ${app}`))
+    const [reply, junk, bills, news] = loaded
     const other = await open('owner', 'org')
-    expect(await other.save(loaded.slice(0, 2), loaded)).toBeNull()
+    expect(await other.save([reply, junk], loaded)).toBeNull()
     await until(({ rows }) => expect(rows).toHaveLength(2))
 
-    const next = loaded.map(row => ({ ...row, autoAction: true }))
+    // The form still has the two removed rows. The user changed one of them, and another row
+    const next = [
+        news,
+        { ...reply, autoAction: true },
+        junk,
+        { ...bills, assignWhen: 'An invoice' },
+    ]
     expect(await save(next, loaded)).toBeNull()
-    expect(await storedOf(db)).toMatchObject(next.map(({ name }) => ({ name, auto_action: true })))
+    expect(await storedOf(db)).toMatchObject([
+        { id: reply.id, name: reply.name, auto_action: true },
+        { id: junk.id, name: junk.name },
+        { id: bills.id, name: bills.name, assign_when: 'An invoice' },
+    ])
 })
 
-test('a name that another manager used shows its refusal at the row', async () => {
-    const { db, start, save, until, setError } = await open('admin', 'org')
+test('a name that another manager used shows its refusal at the row, where the row is now', async () => {
+    const { db, start, save, until, setError, showRows } = await open('admin', 'org')
     const loaded = await start(`Reply ${app}`, `Junk ${app}`)
     const other = await open('owner', 'org')
     const taken = makeRow(`News ${app}`)
     await other.save([...loaded, taken], loaded)
     await until(({ rows }) => expect(rows).toHaveLength(3))
 
-    await save([...loaded, makeRow('Free'), makeRow(taken.name)], loaded)
-    const message = 'This label or name is already in the list.'
+    const [free, mine] = [makeRow('Free'), makeRow(taken.name)]
+    await save([...loaded, free, mine], loaded)
+    const message = 'Someone else added this label. Change this name or remove this row.'
     expect(setError).toHaveBeenCalledExactlyOnceWith('rows.3.name', { type: 'server', message })
     expect(await storedOf(db)).toHaveLength(3)
     expect(await labelsNamed(db, 'Free')).toEqual([])
+
+    // The user moves the row during the save
+    setError.mockClear()
+    const moved = save([...loaded, free, mine], loaded)
+    showRows([mine, ...loaded, free])
+    await moved
+    expect(setError).toHaveBeenCalledExactlyOnceWith('rows.0.name', { type: 'server', message })
+
+    // The user removes the row during the save
+    setError.mockClear()
+    const removed = save([...loaded, free, mine], loaded)
+    showRows([...loaded, free])
+    await removed
+    const inList = { type: 'server', message: 'This label or name is already in the list.' }
+    expect(setError).toHaveBeenCalledExactlyOnceWith('root', inList)
 })

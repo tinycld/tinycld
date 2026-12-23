@@ -3,7 +3,7 @@
 import type { Address, Db, Tx } from 'ferrobase:server'
 import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import {
-    countSlowRun,
+    countFailedEvaluation,
     type Evaluated,
     ended,
     evaluate,
@@ -167,6 +167,10 @@ export async function startRequested(
     const evaluated: Requested = isLast
         ? ended({ error: NOT_STARTED })
         : await evaluateRequest(run, rule, payload, db, server)
+    // Before the write: when it fails too, this line is all that says it, until `endLostRuns` ends the run
+    if (isLast && run.finished_at === null && run.run_plan === null) {
+        server.log.error('automation.start', 'a run could not start', { ruleId: rule.id, runId })
+    }
     let isWritten = false
     await db.transaction(
         async tx => {
@@ -174,16 +178,13 @@ export async function startRequested(
             const now = await tx.get('core/rule_runs', runId)
             if (!now || now.finished_at !== null || now.run_plan !== null) return
             await tx.update('core/rule_runs', runId, evaluatedValues(evaluated))
-            await countSlowRun(tx, rule.id, evaluated, server)
+            await countFailedEvaluation(tx, rule.id, evaluated, server)
             const step: StepPayload = { runIds: [runId], action: 0 }
             if (evaluated.plan !== null) await server.jobs.enqueue(STEP_JOB, step)
             isWritten = true
         },
         { key: `start-run-${runId}` }
     )
-    if (isLast && isWritten) {
-        server.log.error('automation.start', 'a run could not start', { ruleId: rule.id, runId })
-    }
     const trigger = findTrigger(rule.trigger_ref)
     if (isLast || !isWritten || evaluated.plan !== null || trigger === undefined) return
     if (evaluated.isRefused) return

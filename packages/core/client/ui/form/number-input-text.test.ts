@@ -21,6 +21,19 @@ describe('parseNumberText', () => {
         expect(parseNumberText('7.555', decimal)).toEqual({ text: '7.555', value: 7.555 })
     })
 
+    it('reads a comma as the decimal point, which many keyboards have in its place', () => {
+        expect(parseNumberText('1,', decimal)).toEqual({ text: '1.', value: 1 })
+        expect(parseNumberText('-0,75', decimal)).toEqual({ text: '-0.75', value: -0.75 })
+        expect(parseNumberText('0,125', decimal)).toEqual({ text: '0.125', value: 0.125 })
+        expect(parseNumberText('1,5', {})).toBeNull()
+    })
+
+    it('refuses a comma that can be the separator of thousands', () => {
+        for (const text of ['1,234', '-12,000', '1,234.5', '1,234,567', '1.234,5']) {
+            expect(parseNumberText(text, decimal)).toBeNull()
+        }
+    })
+
     it('refuses text that is not a number', () => {
         expect(parseNumberText('1.2.3', decimal)).toBeNull()
         expect(parseNumberText('abc', decimal)).toBeNull()

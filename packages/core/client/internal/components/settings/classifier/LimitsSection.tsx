@@ -3,6 +3,7 @@ import {
     useClassifierForm,
 } from '@tinycld/core/client/internal/components/settings/classifier/use-classifier-form'
 import { useClassifierUsage } from '@tinycld/core/client/internal/components/settings/classifier/use-classifier-usage'
+import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
@@ -73,7 +74,12 @@ export function LimitsSection(props: ClassifierFormProps) {
 const LARGEST_REQUEST = 0.0003
 
 function MonthSpend({ budgetUsd }: { budgetUsd: number }) {
-    const { costUsd, calls, isKnown } = useClassifierUsage()
+    const { costUsd, calls, isKnown, isError, retry } = useClassifierUsage()
+    if (isError) {
+        return (
+            <LoadFailure testID="classifier-usage-failure" what="value" isVisible onRetry={retry} />
+        )
+    }
     if (!isKnown) return null
     const count = calls === 1 ? '1 call' : `${calls} calls`
     return (

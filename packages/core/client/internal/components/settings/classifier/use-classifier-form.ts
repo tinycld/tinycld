@@ -1,6 +1,7 @@
 import {
     type ClassifierValues,
     classifierSchema,
+    withPoint,
 } from '@tinycld/core/client/internal/components/settings/classifier/classifier-schema'
 import {
     SETTING_IDS,
@@ -55,7 +56,8 @@ export function useClassifierForm({ stored, save }: ClassifierFormProps) {
         },
     })
 
-    const canSave = SETTING_IDS.some(id => texts[id] !== stored[id]) && !send.isPending
+    const isChanged = SETTING_IDS.some(id => withPoint(texts[id] ?? '') !== stored[id])
+    const canSave = isChanged && !send.isPending
     const sendValues = handleSubmit(values => {
         const changed = SETTING_IDS.filter(id => values[id] !== stored[id])
         const patch = Object.fromEntries(changed.map(id => [id, values[id]]))

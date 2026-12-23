@@ -49,6 +49,15 @@ export interface EventChange {
     changed: string[]
     /** The last group of rules that an earlier job took for this change. This job goes on after it. */
     after?: Place
+    /** The most rules that fit in one transaction, when an earlier job could not write more. */
+    room?: number
+    /** Only when `after` is inside the rules of a person. */
+    cut?: {
+        /** The runs that wait: the actions of a person go in the order of the rules, so one list starts them all. */
+        runIds: string[]
+        /** What the conditions of this person used of `OWNER_TIME`, in ms. */
+        usedTime: number
+    }
 }
 
 export interface DispatchPayload {

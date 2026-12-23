@@ -53,6 +53,7 @@ export function TaxonomyRow(props: TaxonomyRowProps) {
                 label="Label"
                 hint={row.isRenamed ? 'Only this list gets the new name, not the label.' : ''}
                 autoFocus={row.isAdded}
+                onValueChange={form.clearRefusal}
                 onSubmitEditing={form.submit}
                 testID={`${rowID}-name`}
             />
@@ -62,12 +63,14 @@ export function TaxonomyRow(props: TaxonomyRowProps) {
                 label="Use this label when"
                 placeholder="Describe the items that belong here"
                 numberOfLines={3}
+                onValueChange={form.clearRefusal}
                 testID={`${rowID}-rule`}
             />
             <Toggle
                 control={form.control}
                 name={`rows.${index}.autoAction`}
                 label={autoActionLabel}
+                onValueChange={form.clearRefusal}
                 testID={`${rowID}-auto`}
             />
         </View>

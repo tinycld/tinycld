@@ -15,6 +15,9 @@ export interface ParsedNumberText {
 
 const DECIMAL_TEXT = /^-?\d*\.?\d*$/
 
+// "1,234" can be a thousand or 1.234, so it is refused. A person who types the comma sees it become a point at once.
+const THOUSANDS_TEXT = /^-?[1-9]\d{0,2},\d{3}$/
+
 // A keyboard or a paste from a document can give U+2212 MINUS SIGN for a minus.
 const MINUS_SIGN = /−/g
 
@@ -23,8 +26,10 @@ function inRange(value: number, { min, max }: NumberTextRules): boolean {
     return max === undefined || value <= max
 }
 
-function parseDecimal(text: string, rules: NumberTextRules): ParsedNumberText | null {
-    if (!DECIMAL_TEXT.test(text)) return null
+function parseDecimal(typed: string, rules: NumberTextRules): ParsedNumberText | null {
+    // The number keyboard of many languages has a comma and no point
+    const text = typed.replace(',', '.')
+    if (THOUSANDS_TEXT.test(typed) || !DECIMAL_TEXT.test(text)) return null
     const value = Number(text)
     if (text === '' || !Number.isFinite(value)) return { text, value: null }
     return inRange(value, rules) ? { text, value } : null
@@ -40,8 +45,8 @@ function parseInteger(text: string, rules: NumberTextRules): ParsedNumberText | 
 
 /**
  * What a NumberInput keeps of a typed text: null refuses the keystroke (not a
- * number, or outside min and max). Decimals are kept as typed, so a caller
- * that limits them can say so with its own message.
+ * number, or outside min and max). Decimals are kept as typed, with a point for
+ * a comma, so a caller that limits them can say so with its own message.
  */
 export function parseNumberText(raw: string, rules: NumberTextRules): ParsedNumberText | null {
     const text = raw.replace(MINUS_SIGN, '-')
