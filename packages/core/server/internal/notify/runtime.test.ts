@@ -10,8 +10,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 // These modules in the engine of the server, in routes of core. The engine has its own regular expressions, and only the
 // database of a server has the limits of a read.
 
-/** More than one page of `activeUsers`. */
-const GUESTS = 501
+/** The page of `activeUsers` in this test. */
+const PAGE_SIZE = 2
+/** Two full pages: the read must see that nothing comes after them. */
+const GUESTS = 4
 
 const PROBE = `
 import { routes } from 'ferrobase:server'
@@ -27,7 +29,7 @@ routes.post('/probe-paths', async request => Response.json(
     (await request.json()).map(safePath)
 ), { public: true })
 routes.post('/probe-users', async (request, ctx) => Response.json(
-    await activeUsers(ctx.admin.db, await request.json())
+    await activeUsers(ctx.admin.db, await request.json(), ${PAGE_SIZE})
 ), { public: true })
 `
 
@@ -132,6 +134,15 @@ describe('activeUsers', () => {
         expect(new Set(guests).size).toBe(GUESTS)
         expect(guests).toHaveLength(GUESTS)
         expect(idsOf(await activeUsers({ ids: guests }))).toEqual(guests)
-        expect(await activeUsers({})).toHaveLength(GUESTS + 3)
+        // The last page is not full
+        const all = idsOf(await activeUsers({}))
+        expect(all).toEqual(idsOf([...guests.map(id => ({ id })), owner, admin, member]))
+        expect(all.length % PAGE_SIZE).toBe(1)
+    })
+
+    test('reads more ids than one query takes', async () => {
+        const unknown = Array.from({ length: 100 }, () => newId())
+        const found = await activeUsers({ ids: [owner.id, ...unknown, member.id] })
+        expect(idsOf(found)).toEqual(idsOf([owner, member]))
     })
 })
