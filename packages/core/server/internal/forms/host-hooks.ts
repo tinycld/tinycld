@@ -18,7 +18,7 @@ export interface HostHookDeps {
 
 interface HookContext {
     record: Row
-    /** Null for a write with full authority. */
+    /** The person who caused the write. Null for a write that no person caused, such as one of a job or a seed. */
     user: { readonly id: string } | null
     db: Tx
 }
@@ -41,7 +41,7 @@ async function definitionOf(db: Tx, host: FormHostDef, id: unknown) {
  *
  * A write with a `user` is checked as a write of a client, so it cannot set a value of the server. Server code that
  * writes for a user has that `user` too, also through `ctx.admin.db` and in a hook of the user's write. So a package
- * writes such a value from a job or from an `after` hook, which have no `user`.
+ * writes such a value from a job or from an `after` hook, which have no `user` (G86).
  */
 export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef): HostHooks {
     const { formColumn } = host

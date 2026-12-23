@@ -764,7 +764,7 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 |---|---|
 | Of a client | The user |
 | Of a function or a route that a user calls, through `ctx.db` | The user |
-| The same, through `ctx.admin.db` | The user, at the pin `b2088dee`. The types of Ferrobase (`server.d.ts`) say `null`, so this can change |
+| The same, through `ctx.admin.db` | The user. The comment in `server.d.ts` says `null`, and is wrong. After the pin `b2088dee`, a new field `authority` tells such a write (G86) |
 | Of a `before` or `beforeCommit` hook, in the write of a user | The user |
 | Of a job or an `after` hook, also through `db.as(user)` | `null` |
 
@@ -1139,6 +1139,7 @@ export default defineSeed(async ctx => {
 
 - **Never run `ferrobase seed` or `ferrobase dev --seed` on the data directory of a server: the passwords of the seed users are public.** Core refuses a database that has users and no seeded account. It cannot refuse a server that has no user yet, or a database that a seed filled before: a new run sets the public passwords again.
 - Await each `ctx.put`. Puts in a `Promise.all` are refused.
+- **A form** (`core/forms`): put the parsed definition, `definition: definitionSchema.parse({ … })`, with `definitionSchema` of `@tinycld/core/shared/lib/forms/definition`. The server stores the parsed one, so with another text each run of the seed writes the row again. Example: `packages/core/server/internal/forms/seed-rows.ts`.
 - Do not read a setting or a variable of the process in a seed. It is not in the key of the snapshot, so a server can start with old rows.
 - A write through `ctx.db` is not recorded. A second run does not set it back or delete it.
 - To seed a new directory by hand: `FERROBASE_HTTP_PUBLIC_URL=http://127.0.0.1:7100 ../ferrobase/ferrobase seed --app . --data ../seed-check --env test`. Without the variable, the command stops.
