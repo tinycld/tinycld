@@ -333,7 +333,7 @@ export default function WidgetsLayout() {
 
 **A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`.
 
-1. The component, below `packages/core/client/internal/components/`. `CoreSettingsScreen` gives the title, the way back and the check of the role. The children bring their own scroll view. `help` takes the id of a help topic, which a later task shows.
+1. The component, below `packages/core/client/internal/components/`. `CoreSettingsScreen` gives the title, the way back and the check of the role. The children bring their own scroll view. `help` takes the id of a help topic, which a later task shows. Hooks of the component that renders `CoreSettingsScreen` run before the check of the role, so put the content in its own component below the frame, with its queries and its `useForm` there.
 
 ```tsx
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
@@ -342,10 +342,17 @@ import { ScrollView, Text } from 'react-native'
 export function WidgetsSettings() {
     return (
         <CoreSettingsScreen id="widgets" title="Widgets">
-            <ScrollView contentContainerClassName="p-4">
-                <Text className="text-foreground">The form of the screen</Text>
-            </ScrollView>
+            <WidgetsForm />
         </CoreSettingsScreen>
+    )
+}
+
+// The queries and the `useForm` go here: they run only for a role that may open the screen
+function WidgetsForm() {
+    return (
+        <ScrollView contentContainerClassName="p-4">
+            <Text className="text-foreground">The fields of the form</Text>
+        </ScrollView>
     )
 }
 ```
@@ -363,6 +370,8 @@ export const orgSettingsLinks: readonly CoreSettingsLink[] = [
 ```
 
 The groups are `Account`, `This device`, `Organization`, `System` and `About`. The group must fit the id: `Organization` and `System` as in the table above, and `account-…` for each other group. A unit test checks this, the route file, and that no id or path is there two times. A row with `isVisible` shows only when that function gives true.
+
+The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the screen fails when no row has its id. A screen below another one, such as the screen of one record, takes the id of that row.
 
 ## Client slot
 
@@ -1401,7 +1410,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | The updates of the native app: `connectUpdates`, and a message for each state of `@ferrobase/client/updates`. After a bad update the app goes back to the bundle before, which opens and is usable offline. **Check this:** the trial in `docs/v1/native-trial.md` saw the records as empty then. The server refuses its sync as stale (4005) until the operator runs `ferrobase ota rollback` or publishes a new release. This is intended. After 24 h the device tries the bad release one more time. The message "reload or update the app" is wrong on that device. The state is in the pin: `{ status: 'refused', reason: 'bad_update', stale: true }`. Then show "This update failed on this device. Wait until the server withdraws it." It must not show as "offline", and it must not load the app again and again. For the stale socket, call `checkAfterStale()` of `@ferrobase/client/updates` in `onStale`. See "A bad update" in `docs/v1/native-trial.md` | Lane 1g (versions and updates) |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
 | The pages for the links "verify an email" and "change an email". Today the native app shows `/a/unsupported-link` for them, and does not use the token. With the two pages: change their rows in `PAGES_OF_THE_SERVER` and add them to `LINK_PAGES` (`packages/core/client/internal/lib/link-token.ts`), and remove `app/a/unsupported-link.tsx`. Then the operator sets `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE` too | Lane 1a |
-| The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It already shows only to an owner or an admin (`isAdmin`): keep that check, and use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |
+| The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It shows only to an owner or an admin (`isAdmin`): `CoreSettingsScreen id="storage"` does this check, so the content needs none. Use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |
 | The total storage limit (old `core` / `org_storage_limit_bytes`) is a server setting that the operator sets, not a row of `settings` (owner decision). A `settings` row has no delete (owner decision). | Lane 1f, with `quota` |
 | The public key for Web Push. The old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more. Lane 1e gives it to the client | Lane 1e |
 | Check with two builds and `ferrobase serve` that an open page loads again after a release that changes only client files. The page now sends its build (G72, `packages/core/client/internal/lib/running-build.ts`), but a test server does not compare builds, so no test covers the reload | Before the switch |

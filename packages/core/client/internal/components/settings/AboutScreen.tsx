@@ -1,7 +1,7 @@
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
+import { useServerAddress } from '@tinycld/core/client/internal/lib/use-server-address'
 import { log } from '@tinycld/core/client/lib/logger'
 import { usePackages } from '@tinycld/core/client/lib/packages'
-import { getResolvedAddress } from '@tinycld/core/client/lib/server-address'
 import type { ReactNode } from 'react'
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native'
 
@@ -9,27 +9,30 @@ const PRIVACY_URL = 'https://tinycld.org/privacy'
 const SOURCE_URL = 'https://github.com/tinycld/tinycld'
 
 export function AboutScreen() {
+    return (
+        <CoreSettingsScreen id="account-about" title="About">
+            <AboutContent />
+        </CoreSettingsScreen>
+    )
+}
+
+function AboutContent() {
+    const address = useServerAddress()
     const packages = usePackages()
     const version = packages.find(entry => entry.name === 'core')?.version ?? 'unknown'
     const features = packages.filter(entry => entry.name !== 'core')
     return (
-        <CoreSettingsScreen id="account-about" title="About">
-            <ScrollView contentContainerClassName="p-4">
-                <View className="w-full max-w-[640px] gap-6 self-center">
-                    <Box>
-                        <Row
-                            testID="about-server"
-                            label="Server"
-                            value={getResolvedAddress() ?? 'Not connected'}
-                        />
-                        <Row testID="about-version" label="Version" value={version} />
-                        <ExternalLink label="Privacy policy" url={PRIVACY_URL} />
-                        <ExternalLink label="Source code (AGPL-3.0)" url={SOURCE_URL} />
-                    </Box>
-                    <IncludedPackages features={features} />
-                </View>
-            </ScrollView>
-        </CoreSettingsScreen>
+        <ScrollView contentContainerClassName="p-4">
+            <View className="w-full max-w-[640px] gap-6 self-center">
+                <Box>
+                    <Row testID="about-server" label="Server" value={address ?? 'Not connected'} />
+                    <Row testID="about-version" label="Version" value={version} />
+                    <ExternalLink label="Privacy policy" url={PRIVACY_URL} />
+                    <ExternalLink label="Source code (AGPL-3.0)" url={SOURCE_URL} />
+                </Box>
+                <IncludedPackages features={features} />
+            </View>
+        </ScrollView>
     )
 }
 
