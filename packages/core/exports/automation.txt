@@ -1,4 +1,5 @@
 # Lane 1d: the public modules of automation. The rules are in docs/v1/core-layout.md.
 @tinycld/core/server/automation/registry
+@tinycld/core/server/classifier
 @tinycld/core/server/webhooks/registry
 @tinycld/core/shared/lib/automation/types

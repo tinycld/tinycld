@@ -1525,6 +1525,25 @@ provideWebhookSource('acme-orders', {
 - **The log has a line for a source with no secret, for a bad signature, for a wrong time and for a 429,** each at most one time in an hour for each source.
 - **These stop the load:** a second source with the same name (the old code took the last one), a name with other characters than letters, digits and `-`, a part of `external` that is missing or not in it, a header with a wrong name, `Authorization` or `Cookie` as a header (no route sees them), and a call after the load.
 
+**The classifier.** A package that classified with `classifier.Classify` calls `@tinycld/core/server/classifier` in a job. `docs/classifier.md` has an example of the job, the codes and the limits. This is not a registry: core gives its engine to the module at the load, and the package calls the functions of the module.
+
+| Old | New |
+|---|---|
+| `classifier.Available(app)` | `await classifierAvailable()` |
+| `classifier.Classify(ctx, app, req)` | `startClassify(request)` one time, then `classifyStep(state)` in each run of the job |
+| `Request.FullEvidence`, a function | `body`, a text. Read it before `startClassify` |
+| `Request.NeedsFull`, a function | `needsFull: true`. Core then does what the function of mail did: it compares the confidence of a label with `autoAction` with the threshold |
+| `classifier.ErrorCode(err)` | `error` of the result |
+| `classifier.SaveRow(app, row)` | `saveClassification(tx, input)`, which gets the full result |
+| `LoadConfig(app).AutoActionThreshold` | `await autoActionThreshold(db)` |
+| `POST /api/classifier/verify`, `GET /api/classifier/status` | The functions `core.classifierVerify` and `core.classifierStatus` |
+| `classifier.api_key` of the settings | The secret `classifierApiKey` of core. Only the operator sets it, so the form for the key goes away |
+| `classifier.status` of the settings | `state` of `core.classifierStatus`. No client writes it |
+
+- **The manifest of the package needs `capabilities: { fetch: ['openrouter.ai'] }`.** The server checks a `fetch` for the package of the job, also when code of core makes it. Without the capability, each result is `unavailable`, and the log has `capability_missing`. A server with another `classifierEndpoint` needs the host of that address in the list.
+- **One step is one request at most.** The old call made up to four requests in one run, and a job has only 10 s.
+- **A setting is a JSON number.** The old code also took a number in a text. Now a text gives the default.
+
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
 1. `entries.ts` has the list, and `checks.ts` finds what is wrong with an entry. They do not reach `ferrobase:server`, because the public file imports them. Each start of the server code fills the list again, so it is not state that a call leaves for the next one.
