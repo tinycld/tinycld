@@ -33,14 +33,19 @@ export function coreTexts(content) {
     )
 }
 
-/** Gives the reason of an old text with no new one, or undefined. A line has a path and its reason. */
+/**
+ * Old text with no new one to its reason. The first line of a list is a comment with the lane that brings its texts back.
+ * A line has a text, and after it a note.
+ */
 export function missingTexts(content) {
-    const reasons = linesOf(content)
-        .map(line => /^(\S+)\s+(.+)$/.exec(line))
-        .filter(match => match !== null)
-        .map(([, path, reason]) => ({ path, reason }))
-        .sort((a, b) => b.path.length - a.path.length)
-    return text => reasons.find(({ path }) => text === path || text.startsWith(`${path}/`))?.reason
+    const lane = /^# *(\S.*)/.exec(content)?.[1]
+    if (!lane) throw new Error('The first line does not name the lane')
+    return new Map(
+        linesOf(content).map(line => {
+            const [, text, note] = /^(\S+)\s*(.*)$/.exec(line)
+            return [text, note === '' ? lane : `${lane}: ${note}`]
+        })
+    )
 }
 
 /** The string nodes of a source file that name a module. */
@@ -126,7 +131,8 @@ function main() {
     const texts = new Map(
         [...lists, 'import-texts-testing.txt'].flatMap(list => [...coreTexts(read(list))])
     )
-    const reasonOf = missingTexts(read('import-texts-missing.txt'))
+    const missing = globSync('import-texts-missing/*.txt', { cwd: scripts })
+    const reasons = new Map(missing.flatMap(list => [...missingTexts(read(list))]))
 
     const files = globSync('**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}', {
         cwd: resolve(dir),
@@ -143,7 +149,7 @@ function main() {
         }
         for (const { line, text } of unknown) {
             console.log(
-                `${file}:${line}: ${text}: ${reasonOf(text) ?? 'no file of core has this text'}`
+                `${file}:${line}: ${text}: ${reasons.get(text) ?? 'no file of core has this text'}`
             )
             process.exitCode = 1
         }

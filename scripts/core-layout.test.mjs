@@ -290,6 +290,32 @@ test('the text of a JavaScript file also names its TypeScript file', t => {
     }
 })
 
+test('no text is missing and mapped, or missing in two files, and each file names its lane', t => {
+    const files = {
+        'packages/core/exports/base.txt':
+            '@tinycld/core/client/lib/a\n@tinycld/core/client/lib/b  @tinycld/core/lib/old\n',
+        'packages/core/client/lib/a.ts': '',
+        'packages/core/client/lib/b.ts': '',
+        'scripts/import-texts-missing/org.txt': '# Lane 1a\n@tinycld/core/lib/c\n',
+    }
+    assert.deepEqual(problemsInApp(t, files), [])
+    const forms = 'scripts/import-texts-missing/forms.txt'
+    const withForms = content => problemsInApp(t, { ...files, [forms]: content })
+    assert.deepEqual(
+        withForms('# Lane 1b\n@tinycld/core/lib/a\n@tinycld/core/lib/old\n@tinycld/core/lib/d\n'),
+        [
+            `${forms}: @tinycld/core/lib/a is not missing: packages/core/exports/base.txt has it`,
+            `${forms}: @tinycld/core/lib/old is not missing: packages/core/exports/base.txt has it`,
+        ]
+    )
+    assert.deepEqual(withForms('# Lane 1b\n@tinycld/core/lib/c\n'), [
+        `scripts/import-texts-missing/org.txt: @tinycld/core/lib/c is also in ${forms}`,
+    ])
+    assert.deepEqual(withForms('@tinycld/core/lib/d\n'), [
+        `${forms}: The first line does not name the lane`,
+    ])
+})
+
 test('each new path of the table names a file', () => {
     const table =
         '| Old | New |\n|---|---|\n| `lib/a.ts` | `client/lib/a.ts` | |\n| `lib/b.ts` | `client/lib/b.ts` | |\n'

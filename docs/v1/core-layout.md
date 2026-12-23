@@ -33,7 +33,7 @@ These files stay in the root of the package:
 - **Public server module:** it does not reach `ferrobase:server`, also not through another file. A feature passes `ctx` or a function in.
 - **From internal to public:** the lane that owns the file moves it out of `internal/` with `git mv`, corrects the imports, adds the line, and corrects the row in the table below.
 
-Remove the line of the old text from `scripts/import-texts-missing.txt`.
+When a feature used the file before, remove the line of its old text from `scripts/import-texts-missing/<area>.txt`. That directory has one file for each area, with the names of `exports/`: `org`, `forms`, `reports`, `automation`, `notify`, `search` and `settings` for lanes 1a to 1g, and `base`. `packages` has the texts that no lane of core brings back. The first line of a file names the lane.
 
 ## The checks
 
@@ -47,6 +47,7 @@ Remove the line of the old text from `scripts/import-texts-missing.txt`.
 | No module of Node | `shared/`, `schema.ts`, `schema/`, `manifest.ts` and the root `lib/` |
 | A public server module does not reach `ferrobase:server` | `packages/core/server/` |
 | A file of core is in one of the three folders or at a path of the root above. A public file is in one list, and each line names a public file | `packages/core/` |
+| An old import text has a new text or is missing, not both, and is missing in one list only. A list of missing texts names its lane | `packages/core/exports/`, `scripts/import-texts-missing/` |
 | Each new path of the table below names a file | This file |
 
 - **Exceptions:** a unit test, a spec, an e2e helper and a config run in Node and are in no build, so they can import both sides. Only the first rule holds for a test of a feature. The generated `ferrobase-rpc.ts` imports the types of server functions for the client.

@@ -5,12 +5,13 @@ import { existsSync, globSync, readFileSync } from 'node:fs'
 import { dirname, join, posix, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import { moduleTexts, parse } from './rewrite-core-imports.mjs'
+import { coreTexts, missingTexts, moduleTexts, parse } from './rewrite-core-imports.mjs'
 
 const CORE = 'packages/core/'
 const NAME = '@tinycld/core/'
 const LAYOUT = 'docs/v1/core-layout.md'
 const TESTING_TEXTS = 'scripts/import-texts-testing.txt'
+const MISSING_TEXTS = 'scripts/import-texts-missing/*.txt'
 
 const TEST = /\.(test|spec)\.[cm]?[jt]sx?$/
 // `ferrobase types` writes these. `ferrobase-rpc.ts` imports the types of the server functions for the client.
@@ -196,6 +197,30 @@ export function exportProblems(paths, lists) {
     return problems
 }
 
+/** `mapped` and `missing` have the content of each list, by its file. An old text is in one list only. */
+export function missingProblems(mapped, missing) {
+    const problems = []
+    const listOf = new Map()
+    for (const [list, content] of mapped) {
+        for (const text of coreTexts(content).keys()) listOf.set(text, list)
+    }
+    const missingIn = new Map()
+    for (const [list, content] of missing) {
+        try {
+            for (const text of missingTexts(content).keys()) {
+                const now = listOf.get(text)
+                if (now) problems.push(`${list}: ${text} is not missing: ${now} has it`)
+                const other = missingIn.get(text)
+                if (other) problems.push(`${list}: ${text} is also in ${other}`)
+                missingIn.set(text, list)
+            }
+        } catch (error) {
+            problems.push(`${list}: ${error.message}`)
+        }
+    }
+    return problems
+}
+
 /** The new paths of the table in docs/v1/core-layout.md that name no file. */
 export function rowProblems(markdown, exists) {
     const row = /^\| `[^`]+` \| `((?:client|server|shared)\/[^`]+)` \|/gm
@@ -229,13 +254,13 @@ export function layoutProblems(appDir) {
         .filter(entry => entry.isFile() && !entry.name.startsWith('.'))
         .filter(entry => !entry.parentPath.includes('node_modules'))
         .map(entry => posix.relative(appDir, join(entry.parentPath, entry.name)))
-    const lists = [...glob(`${CORE}exports/*.txt`), TESTING_TEXTS].map(file => [
-        file,
-        listedTexts(read(file)),
-    ])
+    const contents = files => files.map(file => [file, read(file)])
+    const mapped = contents([...glob(`${CORE}exports/*.txt`), TESTING_TEXTS])
+    const lists = mapped.map(([file, content]) => [file, listedTexts(content)])
     return [
         ...borderProblems(graph),
         ...exportProblems(paths.sort(), lists),
+        ...missingProblems(mapped, contents(glob(MISSING_TEXTS))),
         ...rowProblems(read(LAYOUT), path => existsSync(join(appDir, path))),
     ]
 }

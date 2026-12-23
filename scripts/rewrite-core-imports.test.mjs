@@ -139,11 +139,18 @@ test('a line of the list has the new text, and the old one when more than the si
     )
 })
 
-test('the reason of a missing text is that of the longest path that holds it', () => {
-    const reasonOf = missingTexts('# x\n@x/lib  Lane 1a\n@x/lib/forms  Lane 1b: later\n')
-    assert.equal(reasonOf('@x/lib/forms/logic'), 'Lane 1b: later')
-    assert.equal(reasonOf('@x/lib/formsets'), 'Lane 1a')
-    assert.equal(reasonOf('@x/library'), undefined)
+test('a missing text has the lane of its file, and the note of its line', () => {
+    const list = '# Lane 1b\n# more\n@x/lib/forms\n@x/lib/hosts  as `lib/forms/hosts`\n'
+    assert.deepEqual(
+        [...missingTexts(list)],
+        [
+            ['@x/lib/forms', 'Lane 1b'],
+            ['@x/lib/hosts', 'Lane 1b: as `lib/forms/hosts`'],
+        ]
+    )
+    for (const wrong of ['@x/lib/forms\n', '', '#\n@x/lib/forms\n']) {
+        assert.throws(() => missingTexts(wrong), /The first line does not name the lane/)
+    }
 })
 
 test('the command rewrites a directory, and fails when a text has no new one', t => {

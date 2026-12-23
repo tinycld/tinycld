@@ -350,7 +350,7 @@ done | tr -d "'\"" | sort -u | sed "s/.*/import '&'/" > "$SCRATCH/texts.ts"
 node scripts/rewrite-core-imports.mjs "$SCRATCH"
 ```
 
-The output has one line for each text with no new one: its reason from `scripts/import-texts-missing.txt`, or "no file of core has this text", which is an error in the lists. On 2026-12-22, the 281 old texts gave 115 new ones and 166 reasons. A feature that is ported has its code on `v1`: use `origin/v1` for it.
+The output has one line for each text with no new one: its lane and its note from `scripts/import-texts-missing/`, or "no file of core has this text", which is an error in the lists. On 2026-12-22, the 281 old texts gave 115 new ones and 166 reasons. A feature that is ported has its code on `v1`: use `origin/v1` for it.
 
 ## Evidence
 

@@ -1,0 +1,21 @@
+# Package lanes
+# No file of core comes back for these texts. The lane of each package that has one changes the import, as the note says.
+@tinycld/core/components/workspace/FrozenStack  use `PageStack` of `@tinycld/core/client/components/PageStack`
+@tinycld/core/components/workspace/PackageProviderWrapper  `drive`, after G32
+@tinycld/core/file-viewer/upload-file  use `@tinycld/core/client/lib/upload-file`
+@tinycld/core/lib/change-signal  the client of Ferrobase does this work
+@tinycld/core/lib/contacts/use-contact-suggestions  `contacts`, after G5, G25, G32 and G35
+@tinycld/core/lib/packages/use-packages  use `@tinycld/core/client/lib/packages`
+@tinycld/core/lib/pocketbase  use the `schema.ts` of the package and `@ferrobase/client/react`
+@tinycld/core/lib/proxy-image-urls  `mail`
+@tinycld/core/lib/read-collection-cached  the client of Ferrobase does this work
+@tinycld/core/lib/realtime-enabled  the client of Ferrobase does this work
+@tinycld/core/lib/recover-live-queries  the client of Ferrobase does this work
+@tinycld/core/lib/server-rows  the client of Ferrobase does this work
+@tinycld/core/lib/stores/auth-store  use `useAuth`, or `currentSession()` of `@tinycld/core/client/lib/session`
+@tinycld/core/lib/stores/takeout-import-store  `gtakeout`, which gets the store
+@tinycld/core/lib/upload-file.native  use `@tinycld/core/client/lib/upload-file`: the platform chooses the file
+@tinycld/core/lib/use-mail-host  `mail`: no replacement in core
+@tinycld/core/lib/use-managed-settings  `mail`: no replacement in core
+@tinycld/core/types/pbSchema  use the `schema.ts` of the package
+@tinycld/core/types/pbZodSchema  use the `schema.ts` of the package
