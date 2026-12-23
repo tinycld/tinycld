@@ -3,6 +3,12 @@
 // for a user with read-only access. A guard counts only when it refuses that user, so the form of the call has no effect.
 //   node scripts/package-guards.mjs <package>...
 // It reads `../build`: run `ferrobase build` first.
+//
+// A guard also does not count when it can depend on something: it reads more than the user and the level, or the server
+// code read a setting before it made the guard. No value for the settings would do in place of that last rule: a
+// condition such as `mode !== 'open'` is true for each value that this script could invent.
+// It cannot see a condition on `process.env`, on the clock or on a global value, nor a guard of the package itself that
+// reads a variable of its module.
 import { existsSync, readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
@@ -14,26 +20,57 @@ const BUILD_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../build'
 const SERVER_MODULE = /^ferrobase:server\/([a-z0-9_-]+)$/
 const OPERATIONS = ['create', 'update', 'delete']
 const READER = 'the-reader'
+// They only register, so they tell the module nothing. Each other export of `ferrobase:server` can give a value.
+const REGISTER = new Set([
+    ...['hooks', 'jobs', 'cron', 'routes', 'rpc', 'channels', 'listeners', 'registries'],
+    '__registerSeed',
+])
 
-// By the name of the package, then by the collection and the operation
+// By the name of the package: its guards, and if its module read a value
 const recorded = new Map()
 
-// Takes each other call that registers something while the module loads. `then` is absent, so an `await` of it ends.
+function recordOf(pkg) {
+    const record = recorded.get(pkg) ?? { guards: [], hasRead: false }
+    recorded.set(pkg, record)
+    return record
+}
+
+// The guard that runs now, if there is one
+let running
+
+/** For a guard that looks at what it can depend on. The mark stays when the guard catches the error. */
+function refuseLook(what) {
+    running.hasLooked = true
+    throw new Error(`the guard looks at ${what}`)
+}
+
+// Takes each call and gives a value for each use. `then` is absent, so an `await` of it ends.
 const inert = new Proxy(() => {}, {
-    get: (_, key) => (key === 'then' ? undefined : inert),
+    get: (_, key) => {
+        if (key === Symbol.toPrimitive) return () => ''
+        return key === 'then' ? undefined : inert
+    },
     apply: () => inert,
 })
+
+function readerOf(pkg, name) {
+    const read = () => {
+        if (running) refuseLook(name)
+        recordOf(pkg).hasRead = true
+        return inert
+    }
+    return new Proxy(() => {}, { get: read, apply: read })
+}
 
 function exportOf(pkg, name) {
     if (name === 'reject') {
         return (code, message) => Object.assign(new Error(message), { code })
     }
+    if (!REGISTER.has(name)) return readerOf(pkg, name)
     if (name !== 'hooks') return inert
     const guard = (address, operation, run) => {
-        const guards = recorded.get(pkg) ?? new Map()
-        recorded.set(pkg, guards)
-        const key = `${address} ${operation}`
-        guards.set(key, [...(guards.get(key) ?? []), run])
+        const { guards, hasRead } = recordOf(pkg)
+        guards.push({ address, operation, run, isLate: hasRead })
     }
     return new Proxy({}, { get: (_, key) => (key === 'guard' ? guard : inert) })
 }
@@ -67,45 +104,66 @@ registerHooks({
     },
 })
 
-/** A guard that reads more than the user and the level can depend on it, so it does not count. */
-const strict = (name, fields) =>
-    new Proxy(fields, {
-        get(_, key) {
-            if (Object.hasOwn(fields, key)) return fields[key]
-            throw new Error(`the guard reads ${String(key)} of ${name}`)
-        },
+/** It has only `fields`, and it refuses each other look, also at the list of its keys. */
+function strict(name, fields) {
+    const refuse = () => refuseLook(name)
+    return new Proxy(fields, {
+        get: (_, key) => (Object.hasOwn(fields, key) ? fields[key] : refuse()),
+        has: refuse,
+        ownKeys: refuse,
+        getOwnPropertyDescriptor: refuse,
     })
+}
+
+/** What `packageAccessOf` reads, for a member with the level `readonly`. */
+const readerDb = pkg => ({
+    get: async (address, id) => {
+        if (address !== 'users' || id !== READER) refuseLook(address)
+        return { id, role: 'member', disabled: false }
+    },
+    find: async (address, { where }) => {
+        const isLevel = address === 'core/org_pkg_access'
+        if (!isLevel || where.user._eq !== READER || where.pkg._eq !== pkg) refuseLook(address)
+        return [{ access: 'readonly' }]
+    },
+})
 
 async function refusesReader(run, pkg) {
-    const db = {
-        get: async (address, id) =>
-            address === 'users' && id === READER ? { id, role: 'member', disabled: false } : null,
-        find: async (address, { where }) =>
-            address === 'core/org_pkg_access' && where.user._eq === READER && where.pkg._eq === pkg
-                ? [{ access: 'readonly' }]
-                : [],
-    }
+    const user = strict('the user', { id: READER })
+    const context = strict('the write', { user, db: strict('the database', readerDb(pkg)) })
+    const probe = { hasLooked: false }
+    running = probe
     try {
-        await run(strict('its context', { user: strict('the user', { id: READER }), db }))
+        await run(context)
         return false
     } catch (error) {
-        return error?.code === 'package_read_only'
+        return error?.code === 'package_read_only' && !probe.hasLooked
+    } finally {
+        running = undefined
     }
 }
 
-async function isGuarded(address, pkg) {
-    for (const operation of OPERATIONS) {
-        const guards = recorded.get(pkg)?.get(`${address} ${operation}`) ?? []
-        const refusals = await Promise.all(guards.map(run => refusesReader(run, pkg)))
-        if (!refusals.includes(true)) return false
+/** `open` for a collection that a user with read-only access can write in. */
+async function stateOf(address, pkg) {
+    const refusing = []
+    // One after the other: `running` holds one
+    for (const guard of recordOf(pkg).guards) {
+        if (guard.address === address && (await refusesReader(guard.run, pkg))) refusing.push(guard)
     }
-    return true
+    const covers = guards =>
+        OPERATIONS.every(operation => guards.some(guard => guard.operation === operation))
+    if (covers(refusing.filter(guard => !guard.isLate))) return 'guarded'
+    return covers(refusing) ? 'late' : 'open'
 }
 
-function problemOf(address, hasGuard, reasons) {
+function problemOf(address, state, reasons) {
     const isException = Object.hasOwn(reasons, address)
-    if (hasGuard) {
-        return isException && 'it has a guard, so remove it from unguardedCollections'
+    if (isException && state !== 'open') {
+        return 'it has a guard, so remove it from unguardedCollections'
+    }
+    if (state === 'guarded') return
+    if (state === 'late') {
+        return 'its guard comes after the server code reads a setting, so it can depend on the setting. Call guardPackageWrites before that, in a file that the server entry imports first'
     }
     if (!isException) {
         return 'a user with read-only access can write in it. Give it to guardPackageWrites, or to unguardedCollections with a reason'
@@ -123,7 +181,7 @@ export async function guardProblems({ name, collections, entry }) {
     const addresses = collections.map(collection => `${name}/${collection}`)
     const problems = []
     for (const address of addresses) {
-        const problem = problemOf(address, await isGuarded(address, name), reasons)
+        const problem = problemOf(address, await stateOf(address, name), reasons)
         if (problem) problems.push(`${address}: ${problem}`)
     }
     for (const address of Object.keys(reasons)) {

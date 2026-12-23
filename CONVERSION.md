@@ -918,7 +918,7 @@ import { guardPackageWrites } from '@tinycld/core/server/pkgaccess'
 guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/order_lines'])
 ```
 
-- **Each collection of the schema is in a call, or is an exception with a reason.** `pnpm run check` runs the guards of the built server code and fails for a collection that a user with read-only access can write in (`scripts/package-guards.mjs`). Export the exceptions from the server entry, beside the call. Only a collection in which no user writes is an exception:
+- **Each collection of the schema is in a call, or is an exception with a reason.** `pnpm run check` runs the guards of the built server code and fails for a collection that a user with read-only access can write in (`scripts/package-guards.mjs`). Export the exceptions from the server entry, beside the call. Call `guardPackageWrites` before the server code reads `config` while it loads: a guard that can depend on a setting does not count. If a file that the entry imports reads `config`, put the call in a file of its own and import that one first. Only a collection in which no user writes is an exception:
 
   ```ts
   export const unguardedCollections = { 'widgets/sync_logs': 'The rules refuse each user. Only a job writes it.' }

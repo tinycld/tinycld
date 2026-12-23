@@ -64,6 +64,66 @@ hooks.guard('widgets/parts', '${operation}', () => { throw reject('closed', 'No'
     assert.deepEqual(await problemsOf(text, ['parts']), [missing('widgets/parts')])
 })
 
+/** Guards of each operation of `widgets/parts`, with the function `run`. */
+const guardsWith = run => `for (const operation of ['create', 'update', 'delete']) {
+    hooks.guard('widgets/parts', operation, ${run})
+}`
+const check = `requirePackageWrite({ db: context.db, reject }, context.user, 'widgets')`
+
+test('a guard that looks at the write in any form does not count', async () => {
+    const looks = [
+        `async ({ user, db, ...rest }) => { if (rest.values) await requirePackageWrite({ db, reject }, user, 'widgets') }`,
+        `async context => { if (!('old' in context)) await ${check} }`,
+        `async context => { const all = { ...context }; if (!all.old) await ${check} }`,
+        `async context => { if (!Object.hasOwn(context, 'old')) await ${check} }`,
+        `async context => { if (Object.keys(context.user).length < 9) await ${check} }`,
+        `async context => { try { if (context.old) return } catch {} await ${check} }`,
+    ]
+    for (const run of looks) {
+        const problems = await problemsOf(guardsWith(run), ['parts'])
+        assert.deepEqual(problems, [missing('widgets/parts')], run)
+    }
+})
+
+test('a guard that reads another record or a setting does not count', async () => {
+    const looks = [
+        `async context => { if (!(await context.db.get('widgets/tools', 'open'))) await ${check} }`,
+        `async context => { if ((await context.db.find('widgets/tools', {})).length === 0) await ${check} }`,
+        `async context => { if (!(await context.db.get('users', 'someone'))) await ${check} }`,
+        `async context => { if (config.get('strict')) await ${check} }`,
+    ]
+    for (const run of looks) {
+        const text = `import { config } from 'ferrobase:server/widgets'\n${guardsWith(run)}`
+        assert.deepEqual(await problemsOf(text, ['parts']), [missing('widgets/parts')], run)
+    }
+})
+
+const late =
+    'widgets/parts: its guard comes after the server code reads a setting, so it can depend on the setting. Call guardPackageWrites before that, in a file that the server entry imports first'
+const guardParts = `guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/parts'])`
+
+test('a call that can depend on a setting does not count', async () => {
+    const conditions = [
+        [`if (config.get('strict')) ${guardParts}`, late],
+        [`if (config.get('mode') !== 'open') ${guardParts}`, late],
+        // In the check, this call does not run
+        [`if (!config.get('open')) ${guardParts}`, missing('widgets/parts')],
+    ]
+    for (const [condition, problem] of conditions) {
+        const text = `import { config } from 'ferrobase:server/widgets'\n${condition}`
+        assert.deepEqual(await problemsOf(text, ['parts']), [problem], condition)
+    }
+})
+
+test('a package can read a setting when the module loads, after its guards', async () => {
+    const text = `import { config } from 'ferrobase:server/widgets'
+${guardParts}
+const hosts = config.get('hosts').split(',').map(host => \`https://\${host}\`)
+const limit = config.get('limit') * 2
+if (config.get('sync')) rpc.define('widgets.sync', () => [hosts, limit])`
+    assert.deepEqual(await problemsOf(text, ['parts']), [])
+})
+
 test('a guard of only some operations is a problem', async () => {
     const text = `for (const operation of ['create', 'update']) {
     hooks.guard('widgets/parts', operation, ({ user, db }) => requirePackageWrite({ db, reject }, user, 'widgets'))
