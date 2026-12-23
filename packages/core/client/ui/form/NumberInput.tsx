@@ -3,7 +3,7 @@ import { useCoveredInputProps } from '@tinycld/core/client/ui/overlay/covered'
 import { autoFocusDataSet } from '@tinycld/core/client/ui/overlay/focus'
 import { Minus, Plus } from 'lucide-react-native'
 import { type ReactNode, type Ref, useState } from 'react'
-import { type Control, type FieldValues, type Path, useController } from 'react-hook-form'
+import type { Control, FieldValues, Path } from 'react-hook-form'
 import {
     Platform,
     Pressable,
@@ -17,6 +17,7 @@ import {
 import { numberSigns } from './decimal-sign'
 import { iosInputCenteringStyle } from './ios-input-style'
 import { numberKeyboardType, parseNumberText } from './number-input-text'
+import { useController } from './use-form'
 
 type NumberInputCommonProps = {
     label?: string

@@ -56,9 +56,21 @@ test('a username does not sign in yet (G9)', async ({ page, server }) => {
 test('each form that takes an account names the server', async ({ page, server }) => {
     const { host } = new URL(server.url)
     await page.goto('/')
-    await expect(page.getByText(`Sign in to ${host}`, { exact: true })).toBeVisible()
+    await expect(page.getByTestId('server-host')).toHaveText(host)
     await page.getByTestId('forgot-password-link').click()
     await expect(page.getByText(`your account on ${host}`)).toBeVisible()
+})
+
+test('the sign-in names the organization, and offers no new account', async ({ page }) => {
+    await page.goto('/')
+    const org = page.getByTestId('sign-in-org')
+    await expect(org.getByTestId('org-logo')).toHaveText('TO')
+    await expect(org.getByText('Test Organization', { exact: true })).toBeVisible()
+    // The text tells the name, so a screen reader must not hear it a second time
+    await expect(org.getByRole('img')).toHaveCount(0)
+    await expect(page).toHaveTitle('TinyCld: Test Organization — Sign in')
+    await expect(page.getByText("Don't have an account?")).toHaveCount(0)
+    await expect(page.getByText('Create one')).toHaveCount(0)
 })
 
 test('the session survives a reload', async ({ page }) => {

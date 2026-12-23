@@ -1,3 +1,5 @@
+import type { ReadDb } from 'ferrobase:server'
+
 export interface RecordRef {
     collection: string
     id: string
@@ -21,8 +23,13 @@ export type NotificationKind =
     | (KindBase & { access: 'self' | 'administrators' })
     | (KindBase & {
           access: 'record'
-          /** The owner of the collection answers, with the stored record. False when the record is gone. */
-          canRead(reader: Reader, record: RecordRef): Promise<boolean>
+          /**
+           * The owner of the collection answers, with the stored record. False when the record is gone.
+           *
+           * Core asks in a transaction. So read with `can` or with `db`, which has full authority: the imported `db` and
+           * `fetch` throw there.
+           */
+          canRead(reader: Reader, record: RecordRef, db: ReadDb): Promise<boolean>
       })
 
 /** Each package can give a kind of this type, so that one switch of the user is for the mentions of all packages. */

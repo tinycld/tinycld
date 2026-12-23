@@ -1,6 +1,7 @@
 import { FerrobaseError } from '@ferrobase/client'
 import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { failureText } from '@tinycld/core/client/internal/lib/failure-text'
+import { isFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
 import { log } from '@tinycld/core/client/lib/logger'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import type { FieldValues, Path, UseFormSetError } from 'react-hook-form'
@@ -150,6 +151,33 @@ function placeFieldErrors<T extends FieldValues>(
     return unplaced
 }
 
+/** `due_date` and `dueDate` as "Due date". */
+function fieldLabel(field: string): string {
+    const words = field
+        .replaceAll('_', ' ')
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .toLowerCase()
+    return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/**
+ * A text such as "Too long" tells nothing without its field, so each field of the form gives its name. The other texts
+ * are also true for a form that saves nothing, such as the sign-in.
+ */
+function showLostRefusal<T extends FieldValues>(
+    form: FormErrorHandler<T>,
+    error: unknown,
+    fieldErrors: Record<string, string> | null
+): void {
+    const fields = new Set(Object.keys(form.getValues()))
+    const texts = Object.entries(fieldErrors ?? {}).map(([field, message]) =>
+        fields.has(field) ? `${fieldLabel(field)}: ${message}` : message
+    )
+    const body = texts.join('\n') || errorToString(error)
+    const operation = form.operation ?? 'unknown'
+    showErrorNotice({ title: 'Something went wrong in the form you left', body, operation })
+}
+
 function setRootError<T extends FieldValues>(
     form: FormErrorHandler<T>,
     error: unknown,
@@ -163,7 +191,8 @@ function setRootError<T extends FieldValues>(
 
 /**
  * The `onError` of a mutation that saves a form. An error of a field goes to the field. All else is a message for the
- * user, or the root error of the form with `rootMessage`.
+ * user, or the root error of the form with `rootMessage`. When the form left the screen before the answer, each error is
+ * a message. This needs `setError` of the `useForm` of `@tinycld/core/client/ui/form`.
  */
 export function handleMutationErrorsWithForm<T extends FieldValues = FieldValues>(
     form: FormErrorHandler<T>
@@ -179,6 +208,10 @@ export function handleMutationErrorsWithForm<T extends FieldValues = FieldValues
             ? extractValidationErrors(error)
             : null
         if (fieldErrors === null) logDefect(operation, error)
+        if (isFormGone(form.setError)) {
+            showLostRefusal(form, error, fieldErrors)
+            return
+        }
         if (form.rootMessage) {
             setRootError(form, error, fieldErrors)
             return

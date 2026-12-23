@@ -26,17 +26,21 @@ export async function holdWrites(page: Page) {
                 return
             }
             held.push(refusal => {
+                // As the server refuses a write. An `error` frame has no field.
                 const error = { message: 'text of the server', ...refusal }
                 socket.send(JSON.stringify({ t: 'writeResult', id, ok: false, error }))
             })
         })
     })
+    const arrived = () => expect.poll(() => held.length).toBe(1)
     return {
         start: () => {
             isHolding = true
         },
+        /** Waits until the page sent a write. */
+        arrived,
         async refuse(refusal: string | Refusal) {
-            await expect.poll(() => held.length).toBe(1)
+            await arrived()
             held.pop()?.(typeof refusal === 'string' ? { code: refusal } : refusal)
         },
     }

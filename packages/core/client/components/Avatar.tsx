@@ -1,4 +1,5 @@
 import { Image } from '@tinycld/core/client/components/Image'
+import { AVATAR_COLOR_CLASS } from '@tinycld/core/client/internal/components/avatar/color-class'
 import {
     type AvatarFile,
     type AvatarPicture,
@@ -61,17 +62,6 @@ function AvatarWithPicture(props: AvatarProps) {
 }
 
 // Whole class names: Tailwind finds a name only as one text
-const SOLID: Record<AvatarColor, string> = {
-    blue: 'bg-avatar-blue',
-    green: 'bg-avatar-green',
-    purple: 'bg-avatar-purple',
-    orange: 'bg-avatar-orange',
-    pink: 'bg-avatar-pink',
-    red: 'bg-avatar-red',
-    yellow: 'bg-avatar-yellow',
-    teal: 'bg-avatar-teal',
-}
-
 const SOFT: Record<AvatarColor, string> = {
     blue: 'bg-avatar-blue-soft',
     green: 'bg-avatar-green-soft',
@@ -116,7 +106,7 @@ export function AvatarCircle({
     const { id, name, email, avatar_color, avatar_emoji } = user
     const isSoft = palette === 'soft'
     const colorName = avatarColor(id || email || name, avatar_color)
-    const background = color ? '' : (isSoft ? SOFT : SOLID)[colorName]
+    const background = color ? '' : (isSoft ? SOFT : AVATAR_COLOR_CLASS)[colorName]
     const isSoftText = isSoft && !color
     const textColor = isSoft && color ? readableForegroundFor(color) : undefined
 

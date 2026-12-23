@@ -1,5 +1,6 @@
-import { type Control, type FieldValues, type Path, useController } from 'react-hook-form'
+import type { Control, FieldValues, Path } from 'react-hook-form'
 import { Pressable, Text, View, type ViewProps } from 'react-native'
+import { useController } from './use-form'
 
 export type SelectOption = {
     label: string

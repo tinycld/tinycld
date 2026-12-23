@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from '@testing-library/react'
+import { useForm } from '@tinycld/core/client/ui/form'
 import { gizmos } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
 import { widgetHost } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
 import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import { defaultDefinitionFor } from '@tinycld/core/shared/lib/forms/host'
 import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import type { SplitValues } from '@tinycld/core/shared/lib/forms/values'
-import { useForm } from 'react-hook-form'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAutoPatch } from './use-auto-patch'
 import type { PatchResult } from './use-form-edit'

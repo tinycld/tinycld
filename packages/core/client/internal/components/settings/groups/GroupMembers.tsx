@@ -1,15 +1,17 @@
 import { Avatar } from '@tinycld/core/client/components/Avatar'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
 import {
     type Group,
     type GroupMember,
+    useGroupMembers,
     useGroupMutations,
 } from '@tinycld/core/client/internal/components/settings/groups/use-groups'
 import {
     DisabledMark,
-    RowAction,
     SearchField,
 } from '@tinycld/core/client/internal/components/settings/list-parts'
+import { useMemberCount } from '@tinycld/core/client/internal/lib/groups/use-member-count'
 import { type Person, usePersons } from '@tinycld/core/client/lib/use-persons'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { X } from 'lucide-react-native'
@@ -41,6 +43,7 @@ interface GroupMembersProps {
 /** The search that adds a person, and the members by name. It brings no scroll view. */
 export function GroupMembers(props: GroupMembersProps) {
     const { group, onAdded, searchInput, ...list } = props
+    const { members, isReady, isError } = useGroupMembers(group.id)
     const { addMember } = useGroupMutations()
     const [query, setQuery] = useState('')
     // On a phone, the keyboard would cover the members
@@ -50,6 +53,8 @@ export function GroupMembers(props: GroupMembersProps) {
         setQuery('')
         onAdded()
     }
+    // Without the members, the search would offer persons who are in the group
+    if (isError) return <MembersFailure groupId={group.id} />
     return (
         <View className="gap-3">
             <SearchField
@@ -60,9 +65,21 @@ export function GroupMembers(props: GroupMembersProps) {
                 onChange={setQuery}
                 autoFocus={!isMobile}
             />
-            <Candidates query={query} members={group.members} onAdd={add} />
-            <MemberList members={group.members} {...list} />
+            <Candidates isVisible={isReady} query={query} members={members} onAdd={add} />
+            <MemberList isVisible={isReady} members={members} {...list} />
         </View>
+    )
+}
+
+// The server refuses to give more rows for one query
+const MOST_MEMBERS = 10_000
+
+function MembersFailure({ groupId }: { groupId: string }) {
+    const count = useMemberCount(groupId)
+    const isTooLarge = count !== undefined && count > MOST_MEMBERS
+    if (!isTooLarge) return <Note text="The members did not load." />
+    return (
+        <Note text="This group has more than 10,000 members. That is too many to show or change them here." />
     )
 }
 
@@ -79,15 +96,16 @@ function candidatesOf(persons: Person[], members: GroupMember[], query: string) 
 }
 
 interface CandidatesProps {
+    isVisible: boolean
     query: string
     members: GroupMember[]
     onAdd: (person: Person) => void
 }
 
-function Candidates({ query, members, onAdd }: CandidatesProps) {
+function Candidates({ isVisible, query, members, onAdd }: CandidatesProps) {
     // Not from `users`: only this list leaves out who is disabled for each role that may read it
     const { persons, isReady, isError, retry } = usePersons()
-    if (query.trim() === '') return null
+    if (!isVisible || query.trim() === '') return null
     if (isError) return <LoadFailure onRetry={retry} />
     if (!isReady) return null
     const candidates = candidatesOf(persons, members, query)
@@ -131,13 +149,14 @@ function AddButton({ name, onPress }: { name: string; onPress: () => void }) {
     )
 }
 
-type MemberListProps = { members: GroupMember[] } & Pick<
+type MemberListProps = { isVisible: boolean; members: GroupMember[] } & Pick<
     GroupMembersProps,
     'onRemove' | 'removal' | 'removeButton' | 'nextButton'
 >
 
 function MemberList(props: MemberListProps) {
-    const { members, onRemove, removal, removeButton, nextButton } = props
+    const { isVisible, members, onRemove, removal, removeButton, nextButton } = props
+    if (!isVisible) return null
     if (members.length === 0) return <Note text="No members yet" />
     const sorted = members.toSorted((a, b) => nameOfMember(a).localeCompare(nameOfMember(b)))
     const refOf = (id: string) => {

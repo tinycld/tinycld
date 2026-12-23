@@ -1,20 +1,21 @@
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, globSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { newId } from '@ferrobase/client'
 import { type SignedIn, startServer, type TestServer } from '@ferrobase/client/testing'
 import { FIT_TEXT_CASES } from '@tinycld/core/server/internal/notify/fit-text-cases'
 import type { Reader } from '@tinycld/core/server/internal/notify/kinds'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { failedHooksOf, startWithLog } from '@tinycld/core/server/internal/server-log'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // These modules in the engine of the server, in routes of core. The engine has its own regular expressions, and only the
 // database of a server has the limits of a read.
 
-/** More than one page of `activeUsers`. */
-const GUESTS = 501
-/** The `after` hooks of 501 users in one queue take all runtimes: hooks and routes then run out of time. */
-const BATCH = 20
+/** The page of `activeUsers` in this test. */
+const PAGE_SIZE = 2
+/** Two full pages: the read must see that nothing comes after them. */
+const GUESTS = 4
 
 const PROBE = `
 import { routes } from 'ferrobase:server'
@@ -30,8 +31,14 @@ routes.post('/probe-paths', async request => Response.json(
     (await request.json()).map(safePath)
 ), { public: true })
 routes.post('/probe-users', async (request, ctx) => Response.json(
-    await activeUsers(ctx.admin.db, await request.json())
+    await activeUsers(ctx.admin.db, await request.json(), ${PAGE_SIZE})
 ), { public: true })
+routes.post('/probe-crowd', async (_request, ctx) => {
+    let reads = 0
+    const db = { find: (...query) => { reads += 1; return ctx.admin.db.find(...query) } }
+    const users = await activeUsers(db, { roles: ['guest'] })
+    return Response.json({ reads, ids: users.map(({ id }) => id) })
+}, { public: true })
 `
 
 let app: ScratchApp
@@ -51,6 +58,29 @@ async function changeUser({ id }: SignedIn, method: string, body?: object) {
     expect(answer.ok, await answer.text()).toBe(true)
 }
 
+/** Past the server: 500 sign-ins take more than 30 s on a busy machine. Only the rows are there, not the accounts. */
+function copyGuest(count: number) {
+    const [path = ''] = globSync(join(dirname(app.dir), 'logs/*/db/data.sqlite'))
+    const database = new DatabaseSync(path)
+    // A trigger of `users` asks the server with it if its sign-in system writes the row
+    database.function('ferrobase_auth_scope', () => 1)
+    try {
+        database.exec(`
+            PRAGMA busy_timeout = 5000;
+            CREATE TEMP TABLE one AS SELECT * FROM users WHERE role = 'guest' LIMIT 1;
+            BEGIN IMMEDIATE;
+        `)
+        const copy = database.prepare('INSERT INTO users SELECT * FROM one')
+        for (let made = 0; made < count; made += 1) {
+            database.prepare('UPDATE one SET id = ?').run(newId())
+            copy.run()
+        }
+        database.exec('COMMIT')
+    } finally {
+        database.close()
+    }
+}
+
 beforeAll(async () => {
     app = makeScratchApp({})
     addPage(app)
@@ -63,7 +93,10 @@ beforeAll(async () => {
     const logs = join(dirname(app.dir), 'logs')
     mkdirSync(logs)
     const { dir } = app
+    // The server makes its data directory there
+    vi.stubEnv('TMPDIR', logs)
     server = await startWithLog(logs, binary => startServer({ app: dir, binary, env: 'test' }))
+    vi.unstubAllEnvs()
     owner = await server.signIn({ role: 'owner' })
     admin = await server.signIn({ role: 'admin' })
     member = await server.signIn({ role: 'member' })
@@ -71,12 +104,9 @@ beforeAll(async () => {
     deleted = await server.signIn({ role: 'admin' })
     await changeUser(disabled, 'PATCH', { disabled: true })
     await changeUser(deleted, 'DELETE')
-    // Not in a seed: a seeded user has a password, and 501 password hashes take minutes on a busy machine
-    for (let made = 0; made < GUESTS; made += BATCH) {
-        const length = Math.min(BATCH, GUESTS - made)
-        await Promise.all(Array.from({ length }, () => server.signIn({ role: 'guest' })))
-        await server.hooks.settled()
-    }
+    // Not in a seed: a seeded user has a password, and its hash takes time
+    await Promise.all(Array.from({ length: GUESTS }, () => server.signIn({ role: 'guest' })))
+    await server.hooks.settled()
     // `settled` also counts a hook that failed
     expect(failedHooksOf(logs)).toEqual([])
 })
@@ -139,6 +169,24 @@ describe('activeUsers', () => {
         expect(new Set(guests).size).toBe(GUESTS)
         expect(guests).toHaveLength(GUESTS)
         expect(idsOf(await activeUsers({ ids: guests }))).toEqual(guests)
-        expect(await activeUsers({})).toHaveLength(GUESTS + 3)
+        // The last page is not full
+        const all = idsOf(await activeUsers({}))
+        expect(all).toEqual(idsOf([...guests.map(id => ({ id })), owner, admin, member]))
+        expect(all.length % PAGE_SIZE).toBe(1)
+    })
+
+    test('reads more ids than one query takes', async () => {
+        const unknown = Array.from({ length: 100 }, () => newId())
+        const found = await activeUsers({ ids: [owner.id, ...unknown, member.id] })
+        expect(idsOf(found)).toEqual(idsOf([owner, member]))
+    })
+
+    // The last test of the file: the others count the guests
+    test('reads more users than its own page', async () => {
+        const crowd = 501
+        copyGuest(crowd - GUESTS)
+        const { reads, ids } = await post<{ reads: number; ids: string[] }>('probe-crowd', {})
+        expect(reads).toBe(2)
+        expect(new Set(ids).size).toBe(crowd)
     })
 })

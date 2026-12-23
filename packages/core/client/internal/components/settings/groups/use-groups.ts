@@ -23,43 +23,43 @@ import { useUsers } from '@tinycld/core/client/lib/use-users'
 const useUserGroups = () => useFerrobaseCollection({ collection: ferrobaseSchema.user_groups })
 const useMemberships = () => useFerrobaseCollection({ collection: ferrobaseSchema.group_members })
 
-/** Each group with its members, by name. The person of a member comes from `users`, which also has who is disabled. */
+/** Each group, by name. `useMemberCount` gives the number of its members, and `useGroupMembers` gives them. */
 export function useGroups() {
     const groups = useUserGroups()
-    const memberships = useMemberships()
-    const users = useUsers()
-    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery({
-        queryKey: ['groups-with-members'],
-        query: q =>
-            q
-                .from({ group: groups })
-                .orderBy(({ group }) => group.name)
-                .select(({ group }) => ({
-                    id: group.id,
-                    name: group.name,
-                    description: group.description,
-                    members: materialize(
-                        q
-                            .from({ membership: memberships })
-                            .where(({ membership }) => eq(membership.group_id, group.id))
-                            .select(({ membership }) => ({
-                                id: membership.id,
-                                userId: membership.user,
-                                user: materialize(
-                                    q
-                                        .from({ user: users })
-                                        .where(({ user }) => eq(user.id, membership.user))
-                                        .findOne()
-                                ),
-                            }))
-                    ),
-                })),
-    })
+    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery(q =>
+        q.from({ group: groups }).orderBy(({ group }) => group.name)
+    )
     return { groups: data ?? [], isReady, isError: isLoadingError || isCrashed }
 }
 
 export type Group = ReturnType<typeof useGroups>['groups'][number]
-export type GroupMember = Group['members'][number]
+
+/**
+ * The members of one group. The person comes from `users`, which also has who is disabled. The server refuses a group
+ * of more than 10,000 members: `isError` is then true.
+ */
+export function useGroupMembers(groupId: string) {
+    const memberships = useMemberships()
+    const users = useUsers()
+    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery(q =>
+        q
+            .from({ membership: memberships })
+            .where(({ membership }) => eq(membership.group_id, groupId))
+            .select(({ membership }) => ({
+                id: membership.id,
+                userId: membership.user,
+                user: materialize(
+                    q
+                        .from({ user: users })
+                        .where(({ user }) => eq(user.id, membership.user))
+                        .findOne()
+                ),
+            }))
+    )
+    return { members: data ?? [], isReady, isError: isLoadingError || isCrashed }
+}
+
+export type GroupMember = ReturnType<typeof useGroupMembers>['members'][number]
 
 // The name is the only unique field, and the error names it
 const NAME_IN_USE = 'Another group has this name'

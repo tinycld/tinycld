@@ -1,11 +1,6 @@
 # Lane 1e
 @tinycld/core/lib/comments
-@tinycld/core/lib/editor/rich/awareness-webview-host
-@tinycld/core/lib/editor/rich/webview/source/host-commands
-@tinycld/core/lib/editor/rich/webview/source/protocol
-@tinycld/core/lib/editor/rich/yjs-webview-host
-@tinycld/core/lib/editor/use-webview-editor
-@tinycld/core/lib/editor/webview-bundler/build
+@tinycld/core/lib/editor/webview-bundler/build  use `buildEditorPage` of `scripts/build-editor-page.mjs`
 @tinycld/core/lib/event-sources/registry
 @tinycld/core/lib/event-sources/types
 @tinycld/core/lib/event-sources/use-event-source-module

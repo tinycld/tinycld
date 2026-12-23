@@ -202,28 +202,72 @@ Native-action caveats:
   `skipped` with the reason, for an action that chose not to act. Run
   history shows "Skipped" and the reason; a skip is not a failure, so it does
   not count toward auto-disable.
-- **A send guard stops core's send.** `core:send-email` asks every guard
-  registered with `automation.RegisterSendGuard(collection, guard)` for the
-  trigger record's collection before it sends, and skips when a guard says
-  so. Guards run in registration order, and the first skip wins. Every core
-  send carries `Auto-Submitted: auto-generated` and `X-TinyCld-Loop: <host>`;
-  a package's own rule sends use the same contract through
-  `automation.RuleMailHeaders(app, kind)` and the `automation.LoopHeader` /
-  `automation.AutoSubmittedHeader` names. A package whose collection holds mail that can be
-  automatic registers a guard, so a rule does not answer it.
 
-Core ships one native action itself: `core:post-webhook` (`url`, `secret`),
-so any package's rule can POST to an external service with no
-package-specific code. The body is `{collection, record, rule}` JSON built
-from `Record.PublicExport()` — the same export the engine uses for
-`{{placeholders}}`, so the payload exposes no field a rule's own templates
-could not reach. Setting `secret` adds an
-`X-TinyCld-Signature-256: sha256=<hex>` HMAC over the raw body, for a
-receiver to verify. A per-rule ceiling of 60 posts/hour guards the loop a
-receiver that writes back into this deployment would otherwise close;
-internal/private addresses and redirects are refused, since `url` is
-template-substituted and therefore only as trustworthy as the record that
-triggered the rule.
+## The two actions of core that leave the server
+
+This section describes the server on Ferrobase.
+
+**`core:send-email`** (`to`, `subject`, `body`) sends one plain text to one
+address.
+
+- The recipient is one bare address after the placeholders have their values.
+  A list, a name in front of the address and a line end are errors.
+- In the subject, each line end and each hidden character becomes a space. An
+  empty subject becomes "(no subject)".
+- Before the send, core asks `sendGuards.<address>` of each package that has
+  one for the collection of the trigger record. A text is the reason why the
+  email is skipped. When the function throws, or when the record is gone, the
+  email is not sent. A package whose collection has mail that a machine can
+  write gives such a function, so that a rule does not answer it.
+- A rule sends at most 20 emails in one hour. All the personal rules of one
+  person together send at most 60. The next one is skipped. A rule that is
+  deleted and made again does not start a new hour for the person. A rule of
+  the organization has only its own limit.
+- **An email of a rule has no `Auto-Submitted` header until G14 closes,**
+  because `mail.send` takes no headers. So the automatic reply of another
+  server can answer it, and can start the rule again. Until then, the limit of
+  20 emails is what stops such a loop. `automaticHeaders()` in
+  `packages/core/server/internal/automation/automatic-headers.ts` has the
+  headers for that time.
+
+**`core:post-webhook`** (`url`, `secret`) sends one `POST` with a JSON body:
+
+```json
+{
+    "collection": "widgets/orders",
+    "record": { "title": "A new order", "customer": "<id>" },
+    "rule": { "id": "<id>", "name": "Tell the shop" }
+}
+```
+
+- `record` has the fields that the rule may see, by the names of the fields. A
+  relation is an id, and a date is a number: milliseconds since 1970 UTC. An
+  extra field of the trigger has its key, `fields.<key>`. A run with no record
+  has only `rule`.
+- With a secret, the header `X-TinyCld-Signature-256: sha256=<hex>` has the
+  HMAC of the bytes of the body. The receiver calculates it again and compares.
+  The secret is nowhere else in the request.
+- The address starts with `https://` or `http://`, and has no user name. A
+  placeholder can be in the path, the query or the fragment, and not in the
+  host. Each value is escaped with `encodeURIComponent`, so it cannot add a part
+  to the address. The sign `%` of the rule itself must be `%25`.
+- The server refuses a private address, also when a name has one. The exception
+  is a range that the operator opens with `fetch.allowCidr`: each member can
+  then post to the addresses in it with a rule. The server follows no redirect.
+  Each failure of the network has the text "The address did not
+  answer.", and a status outside 2xx is an error with its number. The history
+  never shows the answer.
+- A rule posts at most 60 times in one hour. All the personal rules of one
+  person together post at most 300 times. The next one is skipped. A rule of the
+  organization has only its own limit.
+
+**Each of the two sends one time at most.** When the server stops during the
+send, nobody knows if the message left. So the run shows "The server stopped
+during this action. It was not repeated.", and the rule goes on with its next
+action.
+
+**A demo account must send nothing outside.** The two actions do not check this
+yet. Each one gets the check when G10 closes.
 
 ## Record-level authorization
 
@@ -432,63 +476,14 @@ one, by a display field chosen from
 an action on a collection that doesn't exist in the deployment shows as
 unavailable rather than vanishing.
 
-## Receiving webhooks (`webhookin`)
+## Receiving webhooks
 
-`core:post-webhook` is the outbound half of this story; `webhookin` is the
-inbound half — a package that wants to *receive* a provider's callbacks
-mounts nothing of its own. Core already exposes one route,
-`POST /api/webhooks/{source}`, and a package claims a name under it from its
-own `Register(app)` — the same inversion `oauth.RegisterPackage` and
-`search.RegisterSources` use, so core still names no package:
+On Ferrobase, a package receives the webhooks of an outside server with
+`provideWebhookSource`: see "Registry registration" in `CONVERSION.md`.
 
-```go
-webhookin.Register("acme-tasks", webhookin.Source{
-    Secret: func(app core.App, r *http.Request) (string, error) {
-        return acmeWebhookSecret(app)
-    },
-    SignatureHeader: "X-Acme-Signature-256",
-    EventHeader:     "X-Acme-Event",
-    DeliveryID:      func(r *http.Request) string { return r.Header.Get("X-Acme-Delivery") },
-    Handle:          handleAcmeDelivery,
-})
-```
-
-`Secret` is a func rather than a string because the signing secret lives in
-the database — per-deployment and rotatable — so it has to be read per
-request, not captured at boot. `SignatureHeader` and `EventHeader` name the
-provider's own header conventions (default `X-TinyCld-Signature-256` for the
-signature); `DeliveryID` extracts the provider's per-delivery id, the replay
-dedupe key; `Handle` interprets one verified delivery.
-
-**The signature is the authentication**, not a bonus check on top of one.
-The route carries no session and no OAuth token — a provider has neither —
-so every request arrives looking identical to a forged one, and the HMAC is
-the only thing that tells them apart. That is also why an unconfigured or
-blank secret is *refused* rather than treated as "no secret configured, skip
-the check": treating absence as permission would mean a package that forgot
-to wire up its secret silently accepted unauthenticated writes instead of
-loudly failing to receive anything.
-
-`Delivery.Body` carries the raw request bytes, not a decoded struct, because
-the signature is computed over those exact bytes — re-encoding a parsed
-payload would not round-trip byte-for-byte and would invalidate any
-signature a handler wanted to verify again downstream.
-
-A repeated delivery id (a provider's own retry) returns `{"duplicate":
-true}` with a 200 rather than reprocessing it — a retry of work already done
-is success, and any other status just invites the provider to keep sending
-it. A handler error, by contrast, returns 500 so a well-behaved provider
-retries; the delivery id is already claimed by then, so that retry reads as
-a duplicate, which is deliberate — a handler that failed halfway must
-reconcile on its own terms rather than have the same payload replayed into
-it.
-
-**Transport only.** `webhookin` verifies, dedupes, meters and dispatches; it
-writes no domain row and knows no collection name. Interpretation — "this
-payload means link these two records" — belongs to the package that owns
-the schema, because that is where the access rules live. A generic "any
-webhook may write any collection" facility would route around those rules
-entirely, which for a rule-first package is its whole authorization story.
+Core checks the signature, knows a repeat, limits the deliveries and starts the
+job. It writes no record of a package. The package decides what a delivery
+means, because it has the collections and their rules.
 
 ## Verifying your declarations
 

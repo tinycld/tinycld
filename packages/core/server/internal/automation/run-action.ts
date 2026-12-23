@@ -1,24 +1,46 @@
 // One action of a run, as the owner of the rule.
 
-import type { Tx } from 'ferrobase:server'
+import type { Address, Db, Tx } from 'ferrobase:server'
+import {
+    checkRecords,
+    type Escapes,
+    type FoundAction,
+    filledParams,
+    RecordRefused,
+    SkippedAction,
+} from '@tinycld/core/server/internal/automation/action-params'
 import { ownValue } from '@tinycld/core/server/internal/automation/checks'
-import { type Entry, findAction } from '@tinycld/core/server/internal/automation/entries'
-import { markedTx } from '@tinycld/core/server/internal/automation/marked-tx'
+import {
+    canRun,
+    type Entry,
+    findAction,
+    findTrigger,
+} from '@tinycld/core/server/internal/automation/entries'
+import { storedRow } from '@tinycld/core/server/internal/automation/evaluate-rule'
+import { fieldValues } from '@tinycld/core/server/internal/automation/field-values'
+import { markedTransaction, RecordInUse } from '@tinycld/core/server/internal/automation/marked-tx'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import type { Actor } from '@tinycld/core/server/internal/automation/owner'
-import type { ActionContext, Row } from '@tinycld/core/server/internal/automation/parts'
+import type {
+    ActionContext,
+    Row,
+    TriggerFile,
+} from '@tinycld/core/server/internal/automation/parts'
+import {
+    RECORD_EXISTS,
+    runRecordAction,
+} from '@tinycld/core/server/internal/automation/record-action'
 import type { ActionResult, PlannedField } from '@tinycld/core/server/internal/automation/runs'
+import { secretOfAction, withoutText } from '@tinycld/core/server/internal/automation/stored-secret'
 import type { RuleActionItem } from '@tinycld/core/shared/internal/lib/automation/api'
+import type { z } from '@tinycld/core/shared/internal/lib/zod-config'
 
 /** One action of a run, with all that it needs. Its values are those that the owner of the rule may see. */
 export interface PlannedStep {
     runId: string
     /** The place of the action in the rule. */
     index: number
-    /**
-     * The params are as stored. In place of a secret there is a mark: `ruleSecret` gives the secret for the ids of the
-     * rule and `uid`.
-     */
+    /** The params are as stored, with no value filled in. In place of a secret there is a mark. */
     action: RuleActionItem
     rule: { id: string; name: string; scope: 'personal' | 'org' }
     owner: Actor
@@ -27,7 +49,14 @@ export interface PlannedStep {
     /** The values for the placeholders. Null for a run with no record. */
     fields: readonly PlannedField[] | null
     depth: number
+    /** The database of core with full authority, for the secret of the action. No action gets it. */
+    db: Db
     server: EngineServer
+    /**
+     * Whether the step has no result yet. An action that writes in a transaction asks it first, in this transaction.
+     * `tx` can be of each package: core is a peer of all of them, so they reach its collections.
+     */
+    isOpen(tx: Tx): Promise<boolean>
     /**
      * Writes the result and starts the next step. An action that writes in a transaction calls it at the end of this
      * transaction, so that there is no write with no result. The engine calls it for each other action. A second call
@@ -36,40 +65,99 @@ export interface PlannedStep {
     finish(tx: Tx, result: ActionResult): Promise<void>
 }
 
+/**
+ * An action of core whose message leaves the server. It gets the step, which has full authority, so that it can count
+ * its sends and send one time at most. An action of a package gets an `ActionContext`.
+ */
+export interface CoreSend {
+    run(step: PlannedStep, given: Pick<ActionContext, 'params' | 'signal'>): Promise<void>
+    /** What the history shows when the action comes to its time limit. */
+    tooLate: string
+    /** By param: the check of its text when a person saves the rule. The text still has its placeholders. */
+    checks?: Readonly<Record<string, z.ZodType<string>>>
+    /** By param: what makes a value safe before it takes the place of its placeholder. */
+    escapes?: Escapes
+}
+
 // A job has 10 s, and the result must still be written
 const ACTION_LIMIT_MS = 8_000
 const MAX_MESSAGE = 500
 
-class SkippedAction extends Error {}
+/** Its message is for the history. */
 class ActionTimeLimit extends Error {}
 
+const MESSAGES: Readonly<Record<string, string>> = {
+    rule_denied: 'The author of this rule may not do this.',
+    not_found: 'The record does not exist, or the author of this rule may not see it.',
+    invalid_row: 'The record does not accept these values.',
+    conflict: RECORD_EXISTS,
+}
+
 /** What the history shows. The text of an error of the server or of a defect goes only to the log. */
-function messageOf(error: unknown): string | undefined {
-    if (error instanceof SkippedAction) return error.message
-    if (error instanceof ActionTimeLimit) return 'The action took too long.'
+function messageOf(error: unknown, secret: string | null): string | undefined {
     if (!(error instanceof Error)) return undefined
-    const code = 'code' in error ? error.code : undefined
-    if (code === 'rule_denied') return 'The author of this rule may not do this.'
-    if (code === 'not_found') {
-        return 'The record does not exist, or the author of this rule may not see it.'
+    if (error instanceof RecordRefused) {
+        return 'This action cannot use the record that the rule names.'
     }
+    if (error instanceof ActionTimeLimit || error instanceof RecordInUse) return error.message
+    const code = 'code' in error ? error.code : undefined
+    const known = typeof code === 'string' ? ownValue(MESSAGES, code) : undefined
+    if (known !== undefined) return known
     const isOfAction = code === 'rejected' || (code === undefined && error.name === 'Error')
-    return isOfAction ? (error.message.split('\n')[0] ?? '').slice(0, MAX_MESSAGE) : undefined
+    if (!isOfAction) return undefined
+    // Before the cut, which could leave a part of the secret
+    const [line = ''] = withoutText(error.message, secret).split('\n')
+    return line.slice(0, MAX_MESSAGE)
 }
 
-const notBuilt = (name: string) => async (): Promise<never> => {
-    throw new Error(`${name} is not built`)
+/**
+ * The trigger record as it is now, for a function of the package of `entry`. For a personal rule it is as the owner sees
+ * it: else a member could send a file, or a name from a field, that the read rules hide from this member.
+ */
+export async function currentRecord(
+    { trigger: { collection }, record, rule, owner }: PlannedStep,
+    entry: Entry
+): Promise<Row | null> {
+    if (record === null || collection === null) return null
+    return rule.scope === 'personal'
+        ? await entry.parts.server.db.as(owner).get(collection as Address, record.id)
+        : await storedRow(entry, collection, record.id)
 }
 
-function contextOf(step: PlannedStep, { parts }: Entry, signal: AbortSignal): ActionContext {
-    const { action, rule, owner, trigger, record, depth, server } = step
-    const params = Object.entries(action.params).map(([key, value]) => [key, String(value)])
+/** The files of the record, for a rule that may see the record now. */
+async function filesOf(step: PlannedStep): Promise<TriggerFile[]> {
+    const { trigger, rule, owner } = step
+    const found = findTrigger(trigger.ref)
+    if (found === undefined || trigger.collection === null) return []
+    const { entry } = found
+    const give =
+        entry.triggerParts.get(found.trigger.id)?.files ??
+        ownValue(entry.parts.files, trigger.collection)
+    if (give === undefined) return []
+    const row = await currentRecord(step, entry)
+    const ownerId = rule.scope === 'personal' ? owner.id : null
+    return row === null ? [] : give(row, { db: entry.parts.server.db, ownerId })
+}
+
+interface Prepared {
+    params: ActionContext['params']
+    values: ReturnType<typeof fieldValues>
+    signal: AbortSignal
+}
+
+/** What an action gets. Nothing in it has full authority. */
+export function makeActionContext(
+    step: PlannedStep,
+    { parts }: Entry,
+    { params, values, signal }: Prepared
+): ActionContext {
+    const { rule, owner, trigger, record, depth, server } = step
     const db = parts.server.db.as(owner)
     return {
         rule,
         owner,
         trigger,
-        params: Object.fromEntries(params),
+        params,
         record,
         db: {
             get: (collection, id) => db.get(collection, id),
@@ -79,22 +167,53 @@ function contextOf(step: PlannedStep, { parts }: Entry, signal: AbortSignal): Ac
         async write(run) {
             // After the limit, the run has its result, which says that the action did not end
             signal.throwIfAborted()
-            return parts.server.db.transaction(async tx => {
-                const answer = await run(
-                    markedTx(tx.as(owner), server.kv, { ruleId: rule.id, depth })
-                )
+            const mark = { ruleId: rule.id, depth }
+            return markedTransaction({ db: parts.server.db, owner, mark, server }, async marked => {
+                const answer = await run(marked)
                 signal.throwIfAborted()
                 return answer
             })
         },
-        files: notBuilt('files'),
-        row: notBuilt('row'),
+        files: () => filesOf(step),
+        row: () => values.row(),
         skip(reason) {
             throw new SkippedAction(reason)
         },
     }
 }
 
+async function perform(
+    step: PlannedStep,
+    found: FoundAction,
+    secret: string | null,
+    signal: AbortSignal
+) {
+    const { entry, action } = found
+    const values = fieldValues(step)
+    const triggerRef = step.trigger.ref
+    const send = ownValue(entry.sends, action.id)
+    const params = await filledParams(found, step.action.params, {
+        triggerRef,
+        values,
+        secret,
+        escapes: send?.escapes,
+    })
+    const ctx = makeActionContext(step, entry, { params, values, signal })
+    await checkRecords(found, ctx)
+    if (action.kind === 'record-op') {
+        await runRecordAction(found, action, { step, params, signal })
+    } else {
+        // Reading the params can take all the time, and then the run has its result
+        signal.throwIfAborted()
+        if (send) await send.run(step, { params, signal })
+        else await ownValue(entry.parts.actions, action.id)?.run?.(ctx)
+    }
+}
+
+/**
+ * Runs the action and gives its result. It throws only for a record action that the server could not write, such as for
+ * a full disk: nothing is written then, so the job can run again.
+ */
 export async function runAction(step: PlannedStep): Promise<ActionResult> {
     const { ref } = step.action
     const found = findAction(ref)
@@ -102,29 +221,38 @@ export async function runAction(step: PlannedStep): Promise<ActionResult> {
         return { ref, status: 'error', message: 'This action is not available.' }
     }
     const { entry, action } = found
-    const run = ownValue(entry.parts.actions, action.id)?.run
-    if (run === undefined) {
+    const isNative = action.kind === 'native'
+    if (isNative && !canRun(entry, action.id)) {
         return { ref, status: 'error', message: 'This server cannot run this action.' }
     }
     const limit = new AbortController()
     const { signal } = limit
-    const timer = setTimeout(() => limit.abort(new ActionTimeLimit()), ACTION_LIMIT_MS)
+    const tooLate = ownValue(entry.sends, action.id)?.tooLate ?? 'The action took too long.'
+    const timer = setTimeout(() => limit.abort(new ActionTimeLimit(tooLate)), ACTION_LIMIT_MS)
     // An action can ignore the signal, and the run must still get its result
     const end = new Promise<never>((_, reject) => {
         signal.addEventListener('abort', () => reject(signal.reason), { once: true })
     })
+    let secret: string | null = null
+    const work = async () => {
+        secret = await secretOfAction(step.db, step.rule.id, step.action)
+        await perform(step, found, secret, signal)
+    }
     try {
-        await Promise.race([run(contextOf(step, entry, signal)), end])
+        await Promise.race([work(), end])
         return { ref, status: 'ok' }
     } catch (error) {
-        const message = messageOf(error)
-        if (message === undefined) {
+        const message = messageOf(error, secret)
+        const defect = message === undefined ? error : error instanceof RecordRefused && error.cause
+        if (defect) {
             step.server.log.error('automation.action', 'an action failed', {
                 ruleId: step.rule.id,
                 action: ref,
-                error: String(error),
+                error: withoutText(String(defect), secret),
             })
         }
+        // Not the error itself: the server writes it to the log, and it can have the secret
+        if (message === undefined && !isNative) throw new Error(`${ref} could not write`)
         return {
             ref,
             status: error instanceof SkippedAction ? 'skipped' : 'error',

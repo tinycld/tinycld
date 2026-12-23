@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
 import { buildApp, MAPS_DIR } from './build-warnings.mjs'
 import { featureNames } from './core-isolation.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
@@ -142,6 +143,26 @@ function isolation() {
     return run(process.execPath, ['scripts/core-isolation.mjs'])
 }
 
+let isBuilt = false
+
+function build() {
+    const outcome = buildApp(APP_DIR)
+    isBuilt = outcome.status === 'ok'
+    return outcome
+}
+
+function guards() {
+    const features = featureNames().filter(name => only === undefined || name === only)
+    if (features.length === 0) {
+        return skipped(
+            only === undefined ? 'no feature package in packages/' : `${only} is no feature package`
+        )
+    }
+    // After a failed build, `../build` can hold an older one
+    if (!isBuilt) return { status: 'failed', output: 'It reads the build, and the build failed.' }
+    return run(process.execPath, ['scripts/package-guards.mjs', ...features])
+}
+
 function biome() {
     // A package of only Markdown or SQL has no file for Biome. With no `--package`, no file means a broken config.
     const unmatched = only === undefined ? [] : ['--no-errors-on-unmatched']
@@ -171,12 +192,14 @@ const steps = [
     ['ferrobase package check', () => ferrobase('package', 'check')],
     ['ferrobase ota patch --check', () => ferrobase('ota', 'patch', '--check')],
     ['ferrobase migrate check', () => ferrobase('migrate', 'check')],
+    ['page of the native editor', () => buildEditorPage(CORE_PAGE).then(() => ({ status: 'ok' }))],
     ['tsc --noEmit', () => bin('tsc', ['--noEmit'])],
     ['biome check', biome],
     ['node --test', () => run(process.execPath, ['--test', 'scripts/**/*.test.mjs'])],
     ['vitest run', () => bin('vitest', ['run', ...scope], { env: { FERROBASE_BIN: FERROBASE } })],
     ['unit tests outside the Vitest directories', strays],
-    ['ferrobase build', () => buildApp(APP_DIR)],
+    ['ferrobase build', build],
+    ['guards of the package access', guards],
     ['one copy of core', () => coreOutcome(sourcesOf(resolve(APP_DIR, MAPS_DIR)))],
     ['imports of the features', () => proveImports('--web', 'packages/core/exports')],
     [

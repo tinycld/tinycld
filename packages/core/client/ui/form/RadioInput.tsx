@@ -1,6 +1,7 @@
 import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
-import { type Control, type FieldValues, type Path, useController, useWatch } from 'react-hook-form'
+import { type Control, type FieldValues, type Path, useWatch } from 'react-hook-form'
 import { Pressable, Text, View, type ViewProps } from 'react-native'
+import { useController } from './use-form'
 
 export type RadioOption = {
     label: string

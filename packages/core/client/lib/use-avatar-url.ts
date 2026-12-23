@@ -2,7 +2,7 @@ import { useFileUrl } from '@tinycld/core/client/lib/use-file-url'
 import { type CropRect, parseCrop } from '@tinycld/core/shared/lib/avatar'
 import { thumbnailAddress } from '@tinycld/core/shared/lib/thumbnail-address'
 
-/** The one size that `users.avatar` has. It is enough for each circle, on a dense screen too. */
+/** The one size that `users.avatar` and the logo of the organization have. It is enough for each circle, on a dense screen too. */
 const THUMB = '256x256'
 
 export interface AvatarFile {
@@ -31,10 +31,13 @@ export function useAvatarUrl(user: AvatarFile | null | undefined): ResolvedAvata
     const { url, renew } = useFileUrl(file)
     if (!file || url === null) return undefined
     return {
-        url: thumbnailAddress(url, THUMB),
+        url: thumbOf(url),
         cacheKey: `${file} ${THUMB}`,
         sourceUrl: url,
         crop: parseCrop(user.avatar_crop),
         onError: renew,
     }
 }
+
+/** The address of the small picture of an avatar or of the logo, from the address of the file. */
+export const thumbOf = (url: string): string => thumbnailAddress(url, THUMB)

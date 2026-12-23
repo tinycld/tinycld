@@ -42,6 +42,7 @@ function bound(values: Partial<Trigger> = {}): BoundTrigger {
             parts,
             triggerParts: new Map(),
             waiting: new Set(),
+            sends: {},
         },
     }
 }
@@ -144,6 +145,48 @@ describe('the chain of rules', () => {
         await run([from(4)], { triggers, fake })
         expect(fake.payloads).toHaveLength(1)
         expect(fake.log.warn).toHaveBeenCalledTimes(1)
+    })
+
+    // The hook of `users` runs after the commit, when a later write can have its mark already
+    test('a mark of a later write does not count, and each write finds its own', async () => {
+        const triggers = [bound({ id: 'x', on: 'update' })]
+        const fake = fakeServer()
+        await markWrite(fake.server.kv, target('c', 6), { ruleId: 'a', depth: 0 })
+        await markWrite(fake.server.kv, target('c', 10), { ruleId: 'b', depth: 1 })
+        for (const version of [4, 5, 9]) {
+            const change = updated(
+                'c',
+                { title: 'a', _version: version },
+                { title: 'b', _version: version + 1 }
+            )
+            await run([change], { triggers, fake })
+        }
+        expect(fake.payloads).toMatchObject([
+            { depth: 0, sourceRule: null },
+            { depth: 1, sourceRule: 'a' },
+            { depth: 2, sourceRule: 'b' },
+        ])
+    })
+
+    // The marks of `users` stay for days, and the versions of an id go on after a delete
+    test('a mark of `users` does not count for a user who is made or deleted', async () => {
+        const fake = fakeServer()
+        const user = (version: number) => ({ id: 'u', name: 'a', _version: version })
+        for (const version of [2, 9]) {
+            const write = { collection: 'users', id: 'u', version }
+            await markWrite(fake.server.kv, write, { ruleId: 'a', depth: 0 })
+        }
+        for (const change of [
+            { operation: 'create', id: 'u', old: null, record: user(4) },
+            { operation: 'delete', id: 'u', old: user(5), record: null },
+        ] as const) {
+            const triggers = [bound({ id: 'x', collection: 'users', on: change.operation })]
+            await run([change], { triggers, fake })
+        }
+        expect(fake.payloads).toMatchObject([
+            { depth: 0, sourceRule: null },
+            { depth: 0, sourceRule: null },
+        ])
     })
 
     test('a write of many records makes few reads of the marks', async () => {

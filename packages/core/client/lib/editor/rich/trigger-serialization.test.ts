@@ -1,15 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { SerializableTriggerConfig } from './triggers'
 
-// The native editor receives triggers as JSON built by a HAND-MAINTAINED
-// mapping in use-rich-editor.native.tsx. A field added to
-// SerializableTriggerConfig but forgotten there reaches web and silently not
-// native — which is exactly how `insertsMentionNode` shipped: mentions rendered
-// as names on web and as raw `[[@id]]` tokens on the phone, with nothing
-// failing to say so.
+// The page of the native editor receives the triggers as JSON. `use-native-rich-editor.ts` names each field of it, and
+// so does the schema `trigger` in `webview/messages.ts`. A new field that is not there works on the web and does nothing on
+// the phone, and nothing says so.
 //
-// This test pins the field list. When it fails, add the new field to the
-// triggerSignature mapping FIRST, then update the list here.
+// This test holds the list of the fields. When it fails, add the field in the two files first, and then here.
 
 const SERIALIZABLE_FIELDS = [
     'id',

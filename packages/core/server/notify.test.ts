@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
+import { notificationId } from '@tinycld/core/server/internal/notify/request'
 import {
     type Client,
     denied,
@@ -102,6 +103,22 @@ describe('notifications', () => {
         expect(await rows(other, 'core/notifications')).toContainEqual(
             expect.objectContaining({ ...row, is_read: false })
         )
+    })
+
+    // The other person would get no notification: its row is there already
+    test('no client takes an id that the server can give', async () => {
+        const id = await notificationId('widgets', 'note:1', 'widgets_shared', other.id)
+        for (const client of users) {
+            const row = notification(client)
+            await expect(
+                insert(client, 'core/notifications', { ...row, id })
+            ).rejects.toMatchObject(denied)
+            await expect(
+                insert(client, 'core/notifications', { ...row, id: id.toLowerCase() })
+            ).rejects.toThrow()
+            // The last id that a client can take
+            await insert(client, 'core/notifications', { ...row, id: `6ZZZ${row.id.slice(4)}` })
+        }
     })
 
     test('no empty type, package or title', async () => {

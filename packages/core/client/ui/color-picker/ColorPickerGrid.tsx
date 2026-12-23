@@ -1,4 +1,5 @@
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
+import { pressedA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Ban } from 'lucide-react-native'
 import { Pressable, Text, View } from 'react-native'
@@ -77,6 +78,7 @@ export function ColorPickerGrid({
         >
             <ClearRow
                 isVisible={showClear}
+                isActive={!selected}
                 label={clearLabel}
                 minHeight={layout.cell}
                 onPress={() => onSelect('')}
@@ -103,6 +105,7 @@ function SwatchButton({ swatch, layout, isActive, onPress }: SwatchButtonProps) 
             onPress={onPress}
             accessibilityLabel={swatch.label}
             accessibilityRole="button"
+            {...pressedA11y(isActive)}
             className="items-center justify-center rounded-full"
             style={{ width: layout.cell, height: layout.cell }}
         >
@@ -122,12 +125,13 @@ function SwatchButton({ swatch, layout, isActive, onPress }: SwatchButtonProps) 
 
 interface ClearRowProps {
     isVisible: boolean
+    isActive: boolean
     label: string
     minHeight: number
     onPress: () => void
 }
 
-function ClearRow({ isVisible, label, minHeight, onPress }: ClearRowProps) {
+function ClearRow({ isVisible, isActive, label, minHeight, onPress }: ClearRowProps) {
     const fg = useThemeColor('foreground')
     const border = useThemeColor('border')
     if (!isVisible) return null
@@ -137,6 +141,7 @@ function ClearRow({ isVisible, label, minHeight, onPress }: ClearRowProps) {
                 onPress={onPress}
                 accessibilityLabel={label}
                 accessibilityRole="button"
+                {...pressedA11y(isActive)}
                 className="flex-row items-center rounded"
                 style={{ minHeight, paddingVertical: 6, paddingHorizontal: 4, gap: 8 }}
             >

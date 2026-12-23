@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from '@testing-library/react'
+import { useForm } from '@tinycld/core/client/ui/form'
 import { gizmos, partsDefinition } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
 import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
-import { useForm } from 'react-hook-form'
 import { describe, expect, it } from 'vitest'
 import { useFormState } from './use-form-state'
 

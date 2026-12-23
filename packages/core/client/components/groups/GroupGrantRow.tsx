@@ -1,5 +1,5 @@
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
-import { RowAction } from '@tinycld/core/client/internal/components/settings/list-parts'
+import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
 import type { GroupGrant, GroupRoleOption } from '@tinycld/core/client/lib/groups/types'
 import { memberLabel, useGroupSummary } from '@tinycld/core/client/lib/groups/use-group-summary'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'

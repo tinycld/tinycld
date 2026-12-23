@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type EditorMessage, isMessageNamespace, makeMessage } from './types'
+import { type EditorMessage, isMessageNamespace, makeMessage, readEditorMessage } from './types'
 
 describe('makeMessage', () => {
     it('builds a message without requestId by default', () => {
@@ -196,5 +196,29 @@ describe('isMessageNamespace', () => {
     it('returns false for mismatched namespaces', () => {
         const m: EditorMessage = makeMessage('core', 'StateUpdate', {})
         expect(isMessageNamespace(m, 'app')).toBe(false)
+    })
+})
+
+describe('readEditorMessage', () => {
+    it('reads a message with a namespace, and one of the life of a page', () => {
+        const message = makeMessage('ui', 'content-height', { height: 40 }, 'r1')
+        expect(readEditorMessage(JSON.stringify(message))).toEqual(message)
+        expect(readEditorMessage('{"type":"editor-ready"}')).toEqual({
+            namespace: null,
+            type: 'editor-ready',
+            requestId: undefined,
+            payload: null,
+        })
+    })
+
+    it.each([
+        'not json',
+        'null',
+        '"text"',
+        '{"namespace":"ui"}',
+        '{"namespace":"ui","type":7}',
+        '{"namespace":"other","type":"set"}',
+    ])('refuses %s', data => {
+        expect(readEditorMessage(data)).toBeNull()
     })
 })

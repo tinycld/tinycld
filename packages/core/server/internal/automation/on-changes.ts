@@ -1,10 +1,14 @@
 // What the hook of a changed record does: it puts the changes that a rule waits for in jobs. It is in the transaction of
 // the write and shares the 100 ms of all the hooks of the collection, so it reads as little as it can.
 
-import type { Caller, ReadDb } from 'ferrobase:server'
+import type { Caller, Db, ReadDb } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
-import { exposedFields, ownerFieldOf } from '@tinycld/core/server/internal/automation/checks'
-import type { BoundTrigger } from '@tinycld/core/server/internal/automation/entries'
+import { eventFields } from '@tinycld/core/server/internal/automation/checks'
+import { cutText } from '@tinycld/core/server/internal/automation/cut-text'
+import {
+    type BoundTrigger,
+    COLLECTION_OF_SIGN_IN,
+} from '@tinycld/core/server/internal/automation/entries'
 
 /** The objects of `ferrobase:server` of core. The engine gets them, so that a test can give others. */
 export type EngineServer = Pick<typeof import('ferrobase:server'), 'jobs' | 'kv' | 'log'>
@@ -23,13 +27,18 @@ export interface ChangeContext {
     readonly changes: readonly Change[]
     readonly user: Caller | null
     readonly db: Pick<ReadDb, 'find'>
+    /**
+     * Only an `after` hook gives it: that hook can run again for the same commit. A `beforeCommit` hook runs in the
+     * transaction of the write, so its jobs are there one time or not at all.
+     */
+    readonly commit?: { readonly seq: number; readonly db: Pick<Db, 'transaction'> }
 }
 
 export interface EventChange {
     id: string
     collection: string
     operation: Change['operation']
-    /** The declared fields at the time of the event. Null for a change that is too large: the dispatch reads the row. */
+    /** The `eventFields` at the time of the event. Null for a change that is too large: the dispatch reads the row. */
     snapshot: Record<string, unknown> | null
     /** The fields that an update changed. */
     changed: string[]
@@ -54,14 +63,18 @@ export interface Mark {
     depth: number
 }
 
-/** `version` is the `_version` that the write gave the record. */
-type StoredMark = Mark & { version: number }
-
 export const DISPATCH_JOB = 'automation-dispatch'
 
 const MAX_DEPTH = 3
-// The hook of `users` reads the mark after the commit
+/** A mark goes away after its transaction. This is for a server that stops before that. */
 const MARK_TTL_MS = 10_000
+/**
+ * For what the hook of `users` needs when it runs again: its keys and the marks of its writes. Five attempts of
+ * Ferrobase take a few minutes, but a hook that waits also runs again after the server was off. This covers seven days
+ * off. It is not longer, because Ferrobase keeps the version of a deleted id for seven days, and a mark has the version
+ * in its key.
+ */
+const AFTER_HOOK_TTL_MS = 7 * 24 * 60 * 60 * 1000
 // The most that `kv.list` gives
 const MARKS_OF_READ = 1000
 // A payload has at most 256 KiB
@@ -79,17 +92,33 @@ function textOf(event: EventChange): EventText {
     return { json, bytes: new TextEncoder().encode(JSON.stringify(json)).length }
 }
 
-const markKey = (collection: string, id: string) => `chain:${collection}:${id}`
+const marksStart = (collection: string) => `chain:${collection}:`
 
-/** Tells the hook of the write that a rule made it. Call it after the write, in its transaction. */
+/**
+ * Tells the hook of the write that a rule made it. Call it after the write, in its transaction. `version` is the
+ * `_version` that the write gave the record. It gives the key of the mark.
+ */
 export async function markWrite(
     kv: EngineServer['kv'],
     { collection, id, version }: { collection: string; id: string; version: number },
     mark: Mark
-): Promise<void> {
-    const stored: StoredMark = { ...mark, version }
-    await kv.set(markKey(collection, id), stored, { ttl: MARK_TTL_MS })
+): Promise<string> {
+    // With the version, so that a later write does not replace a mark that the hook of `users` did not read yet
+    const key = `${marksStart(collection)}${id}:${version}`
+    const ttl = collection === COLLECTION_OF_SIGN_IN ? AFTER_HOOK_TTL_MS : MARK_TTL_MS
+    await kv.set(key, mark, { ttl })
+    return key
 }
+
+/**
+ * True for the first run of an `after` hook that starts this trigger for this change. Call it in the transaction that
+ * makes the jobs.
+ *
+ * The number of the commit names the change: a commit has one change of a record, and no other commit has the number.
+ * So it also names a delete, which has no version, and a record that is made again with the same id.
+ */
+const isFirstStart = (kv: EngineServer['kv'], ref: string, id: string, seq: number) =>
+    kv.set(`started:${ref}:${id}:${seq}`, true, { ifAbsent: true, ttl: AFTER_HOOK_TTL_MS })
 
 function isConcerned({ trigger }: BoundTrigger, { operation, old, record }: Change) {
     if (trigger.on !== operation) return false
@@ -106,49 +135,47 @@ function commonStart(ids: readonly string[]) {
     return first.slice(0, length)
 }
 
+const versionOf = (values: Values | null, none: number) => Number(values?._version ?? none)
+
 /**
  * The marks of the changes, by the id of the record. One read gives up to 1,000 marks: a read for each record takes too
- * long for a write of many records. A mark counts only for the transaction that set it: a later write starts from a
- * version that is not older than the one of the mark. So an unread mark hides no event, and ends by itself.
+ * long for a write of many records. A mark counts only for the change that has its version: an earlier write ends below
+ * it, and a later one starts from it.
  */
 async function marksOf(collection: string, changes: readonly Change[], kv: EngineServer['kv']) {
-    const start = markKey(collection, '')
+    const start = marksStart(collection)
     const prefix = start + commonStart(changes.map(({ id }) => id))
-    const stored = new Map<string, StoredMark>()
+    const stored = new Map<string, { version: number; mark: Mark }[]>()
     let after: string | null = null
     do {
-        const page: Awaited<ReturnType<typeof kv.list<StoredMark>>> = await kv.list<StoredMark>({
+        const page: Awaited<ReturnType<typeof kv.list<Mark>>> = await kv.list<Mark>({
             prefix,
             limit: MARKS_OF_READ,
             ...(after !== null && { after }),
         })
-        for (const { key, value } of page) stored.set(key.slice(start.length), value)
+        for (const { key, value } of page) {
+            const end = key.lastIndexOf(':')
+            const id = key.slice(start.length, end)
+            const ofRecord = stored.get(id) ?? []
+            ofRecord.push({ version: Number(key.slice(end + 1)), mark: value })
+            stored.set(id, ofRecord)
+        }
         after = page.more ? page.cursor : null
     } while (after !== null)
 
     const marks = new Map<string, Mark>()
-    for (const { id, old } of changes) {
-        const mark = stored.get(id)
-        if (mark !== undefined && mark.version > Number(old?._version ?? 0)) marks.set(id, mark)
+    for (const { operation, id, old, record } of changes) {
+        // An action writes as a user, who can neither make nor delete a user. The marks of `users` stay for days, so
+        // the open range of a create or a delete would find one of another write.
+        if (collection === COLLECTION_OF_SIGN_IN && operation !== 'update') continue
+        const from = versionOf(old, 0)
+        // A deleted record has no version
+        const to = versionOf(record, Number.POSITIVE_INFINITY)
+        // One transaction is of one rule, so all the marks between the two are the same
+        const found = stored.get(id)?.find(({ version }) => version > from && version <= to)
+        if (found !== undefined) marks.set(id, found.mark)
     }
     return marks
-}
-
-/** The start of the text that has at most `maxBytes` bytes of UTF-8. It never has half of a surrogate pair. */
-function cutText(text: string, maxBytes: number) {
-    // A unit of a text has at most three bytes
-    if (text.length * 3 <= maxBytes) return text
-    let bytes = 0
-    let end = 0
-    for (const char of text) {
-        const code = char.codePointAt(0) ?? 0
-        if (code < 0x80) bytes += 1
-        else if (code < 0x800) bytes += 2
-        else bytes += code < 0x10000 ? 3 : 4
-        if (bytes > maxBytes) return text.slice(0, end)
-        end += char.length
-    }
-    return text
 }
 
 function withCutTexts(event: EventChange, maxBytes: number): EventChange {
@@ -174,10 +201,8 @@ function fittedText(event: EventChange): EventText {
 function eventMaker({ entry, trigger }: BoundTrigger) {
     const { schema } = entry.parts
     const { collection } = trigger
-    const keys = exposedFields(schema, trigger).map(({ key }) => key)
     // The event belongs to the owner at this time. A later owner must not get its values, and a deleted record has none.
-    const owner = ownerFieldOf(schema, trigger)
-    if (owner !== undefined && !keys.includes(owner)) keys.push(owner)
+    const keys = eventFields(schema, trigger, entry.triggerParts.get(trigger.id))
     const fields = Object.keys(schema[collection]?.fields ?? {})
 
     return ({ operation, id, record, old }: Change): EventText => {
@@ -231,7 +256,7 @@ function chainsOf(changes: readonly Change[], marks: ReadonlyMap<string, Mark>) 
 /** The body of each hook that the entries bind. `triggers` are those of one collection. */
 export async function onChanges(
     triggers: readonly BoundTrigger[],
-    { changes, user, db }: ChangeContext,
+    { changes, user, db, commit }: ChangeContext,
     { jobs, kv, log }: EngineServer
 ): Promise<void> {
     const waiting: { bound: BoundTrigger; changes: Change[] }[] = []
@@ -259,7 +284,7 @@ export async function onChanges(
               kv
           )
 
-    for (const { bound, changes } of waiting) {
+    const start = async ({ bound, changes }: (typeof waiting)[number]) => {
         for (const { mark, changes: ofChain } of chainsOf(changes, marks)) {
             const depth = mark === undefined ? 0 : mark.depth + 1
             const sourceRule = mark?.ruleId ?? null
@@ -282,4 +307,19 @@ export async function onChanges(
             }
         }
     }
+
+    if (commit === undefined) {
+        for (const item of waiting) await start(item)
+        return
+    }
+    // One transaction for all the triggers: a stop leaves all the jobs and their keys, or nothing
+    await commit.db.transaction(async () => {
+        for (const { bound, changes } of waiting) {
+            const first: Change[] = []
+            for (const change of changes) {
+                if (await isFirstStart(kv, bound.ref, change.id, commit.seq)) first.push(change)
+            }
+            await start({ bound, changes: first })
+        }
+    })
 }

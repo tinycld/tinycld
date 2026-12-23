@@ -1,5 +1,6 @@
 import { NavigationThemeProvider } from '@tinycld/core/client/internal/components/NavigationThemeProvider'
 import { ThemedStatusBar } from '@tinycld/core/client/internal/components/ThemedStatusBar'
+import { EditorPages } from '@tinycld/core/client/internal/lib/editor/native-host/EditorPages'
 import { EditorSingletonProvider } from '@tinycld/core/client/internal/lib/editor/warm/editor-singleton'
 import { useThemeStore } from '@tinycld/core/client/internal/lib/stores/theme-store'
 import { useResolvedTheme } from '@tinycld/core/client/internal/lib/use-theme-preference'
@@ -31,6 +32,7 @@ export function Providers({ children }: { children: ReactNode }) {
                             <DraxProvider style={styles.fill}>
                                 {/* Above the routes, so that the editor stays when the user goes to another section */}
                                 <EditorSingletonProvider>{children}</EditorSingletonProvider>
+                                <EditorPages />
                             </DraxProvider>
                         </NavigationThemeProvider>
                     </GluestackUIProvider>

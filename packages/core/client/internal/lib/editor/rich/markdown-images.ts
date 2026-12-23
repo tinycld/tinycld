@@ -1,4 +1,7 @@
-/** An image is a block in this editor, and Markdown can have one inside a line. */
+/**
+ * The image of core is a block, and Markdown can have one inside a line. A feature can give an image node that is a part
+ * of a line (`imageNode` of `buildRichEditorExtensions`), and then each image is in a line.
+ */
 import type { JSONContent } from '@tiptap/core'
 import { Markdown } from '@tiptap/markdown'
 
@@ -55,17 +58,29 @@ function separateImages(node: JSONContent): JSONContent {
     return { ...node, content: needsParagraph ? [{ type: 'paragraph' }, ...content] : content }
 }
 
+/** For an image node that is a part of a line. The library takes an image that is alone in its line out of the line. */
+function putImagesInLines(node: JSONContent): JSONContent {
+    if (!node.content || isLine(node)) return node
+    const content = node.content.map(child =>
+        child.type === 'image' ? { type: 'paragraph', content: [child] } : putImagesInLines(child)
+    )
+    return { ...node, content }
+}
+
 export const MarkdownWithImages = Markdown.extend({
     onBeforeCreate(event) {
         // This makes the manager, and parses the initial content.
         this.parent?.(event)
         const { manager } = this.storage
+        const placeImages = this.editor.schema.nodes.image?.isInline
+            ? putImagesInLines
+            : separateImages
         const parse = manager.parse.bind(manager)
-        manager.parse = markdown => separateImages(parse(markdown))
+        manager.parse = markdown => placeImages(parse(markdown))
 
         const { options } = this.editor
         const { content } = options
         if (options.contentType !== 'markdown' || typeof content !== 'object') return
-        if (content && !Array.isArray(content)) options.content = separateImages(content)
+        if (content && !Array.isArray(content)) options.content = placeImages(content)
     },
 })

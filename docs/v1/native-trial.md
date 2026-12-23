@@ -47,7 +47,7 @@ One native debug binary for each platform, with the libraries that `native-modul
 | `react-native-worklets` 0.14.1, `react-native-reanimated` 4.8.1 | works | works | works | works: a worklet of the app gives its value, a view turns, and `withTiming` moves a view to its end value | works: `withTiming` moves a view to its end value |
 | `react-native-gesture-handler` 3.5.0 | works | works | works | works since `9ac16922` (G43): the callbacks run on the UI thread. See "Gestures" | works, the same |
 | `react-native-drax` (fork) | works since `27adc964` (G52): see "Drag and drop on the web" | works | works | works since `9ac16922` (G43): a drag sorts the rows of `SortableList` | works, the same |
-| `react-native-marked` 8.3.2 | builds, and **fails when it shows** at `b2088dee`: `_interopRequireDefault is not a function` (G79), in `dev` and in a production build | works | works | works since `b2088dee` (G41): title, bold text, link and list | works, the same |
+| `react-native-marked` 8.3.2 | builds, and **fails when it shows** at `b2088dee`: `_interopRequireDefault is not a function` (G79), in `dev` and in a production build | works | works | works since `b2088dee` (G41), also in a release bundle: see "Markdown" | works: title, bold text, link and list. `MarkdownRenderer` did not run |
 | `FlatList` and `SectionList` of `react-native` 0.88.0 | works | works | works | works since `b2088dee` (G41): the rows show. A release bundle was not run again | works, the same |
 | `react-native-safe-area-context`, not listed in `package.json` | works | works | works | works since `9ac16922` (G42), inside `Stack`: the build takes the copy of One. In your code, import from `one` | the same |
 | `@gluestack-ui/core` 5.0.15, `@gluestack-ui/utils` 5.0.6 | works since `4f345674` (G37): the button builds and shows. Others: not run | works | works | works: button. Others: not run | works: button. Others: not run |
@@ -182,9 +182,104 @@ Three repairs were necessary, two for native and one for web:
 | One whose root layout throws in its first render | the app goes back to the update before, and shows no error screen | the same |
 | One that throws in the frame after the first render | our error screen shows, and the report arrives. "Try again" opens the page when the cause is gone | the same |
 
-- **After the app goes back, it has no connection to the server.** The bad update is still the current one, so the server refuses the older build as stale (4005). The app shows the records as empty, with no message. It connects again only after `ferrobase ota rollback` or a new release, and the next request for an update. After 24 h the device tries the bad release again.
+- **After the app goes back, it has no connection to the server.** The bad update is still the current one, so the server refuses the older build as stale (4005). The records are empty, because the app keeps none on the device. It connects again only after `ferrobase ota rollback` or a new release, and the next request for an update. After 24 h the device tries the bad release again. The app now shows a message: see "The updates of the app".
 - An error of a route with no `ErrorBoundary` export shows the view of One, and gives no report. Each route file must export it.
 - **`ota embed` needs a clean `node_modules`.** `one prebuild` changes files that the fingerprint reads, and `ota embed` then refuses the bundle. Run it before the prebuild, or after a new install. On iOS it reads the compiled pods, so there only the second way works.
+
+## The updates of the app
+
+- **Date:** 2026-12-23. **Ferrobase commit:** `b2088dee`. **iOS:** simulator iPhone 17 Pro, iOS 26.5, with a release binary. The bundles came from `build-native`, and the updates from `ferrobase ota publish`. The app itself asks for its updates (`app-updates.native.ts`). **Android: nothing ran.**
+- Three temporary packages gave the tab bar something to show. A small proxy made one server slow, or took it away. None of this is in the repo.
+
+| Step | iOS |
+|---|---|
+| The server has no release for the device (404) | works: the app opens, with no notice |
+| A good update, at the start | works: it runs after one reload |
+| A good update while the app runs, and then a `SIGHUP` to the server | The app reloads at once. **A text that is not saved and the open page are lost** |
+| The download is longer than 3 s | works: the app opens, first with "The server has another version of the app.", then with "A new version is ready." and "Restart". Restart starts the new version |
+| A bad update (its root layout throws in the first render) | works after a repair: the app goes back and shows "This update failed on this device. Wait until the server withdraws it." No notice of the connection shows |
+| `ferrobase ota rollback`, then the app to the back and to the front | works: the notice goes and the app connects again, with no restart. The screens start again at the first page |
+| A switch to another server and back, before the first one answers | works: the app ends with the server of the last press, also in the file with the address |
+| An operation of the server with a migration (a new package, then `SIGHUP`), and the same bundle | works after a repair: the server closes the connection, the check says that the bundle is right, and the app connects again by itself. A save after it reached the server |
+| A new version while the way to the updates is away | works after a repair: "The app did not get the version that the server needs." and "Try again". The app also tries again by itself after 3 s, 6 s, 12 s, 24 s and then each 30 s. Both ways started the new version |
+| No server is left | works: the file with the address is empty |
+| The notices in light and in dark | works |
+
+Four repairs were necessary:
+
+- **After a refused connection the app stayed without data until a restart**, when the bundle was right already or the check failed. `stale-recovery.ts` now acts on the result of the check, and tries again with a growing pause. The new connection takes the place of the old one only when it is open, so the screens stay during the tries.
+- **The notice gave no way to try again.** It now has a button.
+- **The wrong notice showed after a bad update.** The check at the start ended later than the refusal of the server, and its result took the place of the newer state. The app now shows the last state of the module.
+- **The notice covered the back control of a page**, and it can stay for hours. It now leaves the two ends of the header free. Its text now says that the app cannot load or save data.
+
+Not run: the check when the app comes to the front after 15 min, with an update that waits. The unit tests have the state (`staged`), and the slow download shows the same notice.
+
+### Steps for a person
+
+You need a server that you can stop. `<data>` is its data directory, and `<platform>` is `ios` or `android`. Start with a clean install of the packages. The steps for iOS ran on 2026-12-23. The steps for Android come from `e2e-native/build-binaries.sh` of Ferrobase and did not run for this app on that day.
+
+**The bundle of the binary, on both platforms:**
+
+1. `node scripts/build-editor-page.mjs`. The steps below do not write the page of the editor again.
+2. `ferrobase ota patch --app . --check`.
+3. `ferrobase fingerprint --app . --platform <platform> --configuration release`. The output is `<fingerprint>`.
+4. `ferrobase build-native --app . --platform <platform> --out <dir-a> --fingerprint <fingerprint>`.
+
+**The iOS binary, for the simulator:**
+
+1. `TINYCLD_RUNTIME_VERSION=<fingerprint> pnpm exec one prebuild --platform ios`.
+2. In `ios/`: `SKIP_BUNDLING=1 xcodebuild -workspace TinyCld.xcworkspace -scheme TinyCld -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build`. The app is in `build/dd/Build/Products/Release-iphonesimulator/TinyCld.app`.
+3. Delete `node_modules` and run `pnpm install --frozen-lockfile`, because the prebuild changed it.
+4. Copy `<dir-a>/bundle.hbc` to `main.jsbundle` in the `.app`, and `<dir-a>/assets` into the `.app`.
+5. `ferrobase ota embed --app . --bundle <dir-a> --record-out <the .app>/ferrobase-link-set.json`. Write its output to `one-updates-embedded.json` in the `.app`.
+6. `codesign --force --sign - --timestamp=none <the .app>`.
+7. `xcrun simctl install <udid> <the .app>`.
+
+**The Android binary:**
+
+1. `ferrobase ota embed --app . --bundle <dir-a>`, before the prebuild. Keep its output.
+2. `TINYCLD_RUNTIME_VERSION=<fingerprint> pnpm exec one prebuild --platform android`.
+3. In `android/app/src/main/assets`: write the output of step 1 to `one-updates-embedded.json`, and copy `<dir-a>/bundle.hbc` to `index.android.bundle`. Copy the directories `drawable-*` and `raw` of `<dir-a>` to `android/app/src/main/res`.
+4. In `android/`: `./gradlew --no-daemon generateCodegenArtifactsFromSchema`. Then run `./gradlew --no-daemon --init-script <file> assembleRelease`. The file disables the task `createBundleReleaseJsAndAssets`: `allprojects { tasks.matching { it.name == 'createBundleReleaseJsAndAssets' }.configureEach { enabled = false } }`.
+5. `adb -s <serial> install app/build/outputs/apk/release/app-release.apk`, and `adb -s <serial> reverse tcp:<port> tcp:<port>`.
+
+**The trial:**
+
+1. Only for iOS, one time: `ferrobase ota register --data <data> --fingerprint <fingerprint> --record <the .app>/ferrobase-link-set.json`.
+2. `ferrobase ota publish --data <data> --bundle <dir-a>`.
+3. Start the server again. A server that started with no line gives no updates.
+4. Start the app, connect to the server and sign in.
+5. **Good update.** Change a text of a page, make a bundle in `<dir-b>` and publish it. Close the app and start it. The new text shows after one reload, and "About" shows the new `Bundle`.
+6. **Good update while the app runs.** Publish one more bundle. Send one request to `/ota/v1/production/hbc-<version>/<platform>/<fingerprint>/manifest.json`, then `kill -HUP` to the server. The app reloads by itself.
+7. **Bad update.** Put `throw new Error('bad update')` into `App` of `app/_layout.tsx`, make a bundle in `<dir-c>`, publish it, and take the line away again. Close the app and start it. The page of the version before shows, with the notice "This update failed on this device."
+8. **Withdraw it:** `ferrobase ota rollback --data <data> --platform <platform> --fingerprint <fingerprint>`. Wait 60 s. Put the app into the background and open it again. The notice goes, and the records show. Do not restart the app.
+9. To do step 7 again, change the text of the error. The device does not try the same bundle again for 24 h.
+
+## The settings and the organization
+
+- **Date:** 2026-12-23. The binary, the simulator and the temporary packages of "The updates of the app". Seeds: `test-branding` on one server and `test` on the other. **Android: nothing ran.**
+
+| Step | iOS |
+|---|---|
+| The connect page with no server | works |
+| The sign-in page and the More drawer show the logo and the name of the organization, and the initials when there is no logo | works |
+| A second server with another name: each sign-in page shows its own name | works |
+| The start with the server away, then the app to the back and to the front with the server there: the name shows | works |
+| Branding: the saved values; the return key saves the name, and the drawer shows it | works |
+| Branding with the keyboard open: one press on a color or on "Save" | works, after a repair |
+| A member has no row "Branding" | works |
+| About: `Bundle`, `App build`, the packages, and the two links open in the browser | works |
+| Servers: add, switch, remove (with a question) the other and the current one, disconnect. The other server stays signed in | works |
+| Appearance: theme, accent color | works |
+| Appearance: the drag of an app in a page that scrolls. The page stays, and the tab bar follows | works |
+| The saved order of the apps arrives after 2 s | The first app of the default order is open. Then only the tab bar changes |
+| The labels: "Drag to move Shop", the name of the organization one time | read from the list of the accessibility elements, not with VoiceOver |
+
+One repair was necessary: **the keyboard covered the colors of Branding, and the page could not scroll them above it.** The scroll view now has `automaticallyAdjustKeyboardInsets`, which is for iOS only.
+
+Not run: a tablet, VoiceOver, and a logo whose file is gone.
+
+**By hand on Android:** each row of this table. On the Branding page, open the keyboard in the field of the color: can you scroll each color and "Save" above the keyboard? The repair of iOS does nothing there.
 
 ## The shell
 
@@ -239,12 +334,41 @@ Three repairs were necessary:
 - iOS: an animated GIF and WebP load with `loadImage` and with the image loader form.
 - Android: `loadImage` refuses both, with `Requested Image is not a Bitmap!`. The image loader form shows both, and they move. The image component must use the image loader form for them.
 
+## Markdown
+
+- **Date:** 2026-12-23. **Ferrobase commit:** `b2088dee`. **iOS:** simulator iPhone 17 Pro, iOS 26.5, with a release binary. **Android: nothing ran.**
+- A temporary page showed a temporary help topic with `MarkdownRenderer` of core, and below it two short texts with the sizes of a comment and of a description. A second page showed the lists, the tasks, the italic links and the text with open marks. None of them is in the repo.
+- The first page ran in light before the repair of the lists, and in dark after it. The second page ran in light and in dark with the code after all repairs.
+
+| Point | iOS, light and dark |
+|---|---|
+| Six levels of headings, bold, italic, deleted text, a code span, a quote, a line | works |
+| A table with shortcuts: the first column has a fifth of the width. A table with three columns and their alignment. No table scrolls sideways | works |
+| Lists in lists, three levels, and a list with empty lines between its items, also with a heading first in an item | works, after a repair: the number was above its line |
+| A list of twelve items | works: each number is on the line of its text, and the texts start at the same place |
+| A list of tasks, also in another list and with empty lines | works: the box shows, and its text for a screen reader is "Done" or "Not done". The box of an open task is a little smaller |
+| A link in italic text, and an italic text in a link | italic |
+| A text of 15 KB with 5000 open `*` | shows at once, as plain text |
+| A new text with the same image first, and a new function for `onLinkPress` | the image does not load again, and a new function does not parse the text again |
+| A link to a path below `/api/`, and one with `#token=` | Safari opens the address of the server |
+| A code block with a long line | shows, and its end is out of sight. The scroll sideways was not run |
+| An image of the topic, with its dark version in dark. An image in a comment with a largest height | works |
+| The app is dark and the device is light | works: each color is from the theme of the app |
+| A link to a topic, to a page of the app and to a web address. An image that is a link | works: the topic is in the store of the help, the page opens, and Safari opens |
+| A link with `javascript:`, and one to `#section` | nothing opens |
+| A long press on a text | "Copy" shows |
+| The elements for a screen reader: headings, links with their text, an image with its text, and no element for an image without one | read from the list of the elements, not with VoiceOver |
+
+- The image of `react-native-marked` asks for the size of the picture again after each answer, with no end. Core draws its own. An SVG picture with no largest height still uses the component of the library, and did not run.
+- **By hand on Android:** each row of this table. Also check with TalkBack that it reads each link in a paragraph.
+- **On web, nothing shows until G79 closes.** Then write an e2e spec for a help topic: see "Next pin raise" in `FERROBASE-GAPS.md`.
+
 ## Drag and drop on the web
 
 - **Drag and drop works on the web since `27adc964` (G52).** The web build runs the worklets transform, as the native build does. An app with Reanimated must have `react-native-worklets` in `package.json`, or the build stops with `web_transform`.
 - **Date:** 2026-12-22. The screen: a `SortableList` with four rows and `SortableDragHandle`, below `GestureHandlerRootView` and `DraxProvider`, in Chromium at 1280 and at 390 px. The mouse took row one by its handle and moved it 135 px down.
 - The result is the same in `ferrobase dev` and in `ferrobase build`, at both widths. The copy of the row follows the pointer, and rows two and three move up. After the release, the order is two, three, one, four, and each row is at its place.
-- There is no e2e test, because no screen of the app has a `SortableList` now.
+- There is no e2e test. The one screen with a `SortableList`, the order of the apps, shows only with two or more apps, so the test waits for the fixture packages (G25).
 
 ## Underlined text on Android
 
@@ -264,7 +388,41 @@ A web view with a text field, in `One.UI.Portal`. The text `abc` is typed, the v
 | Keyboard | closes | stays open, but its text goes nowhere |
 | `xyz` arrives | no | no |
 
-G22 stays open. A possible interim: 50 ms after the move, call `requestFocus()` of the web view, and `blur()` and `focus()` of the field in the page. With it, `xyz` arrives on both platforms, and the caret stays at the end of the text. The test had one plain text field, not the editor.
+G22 stays open. The interim of the app: 50 ms after the move, call `requestFocus()` of the web view, and `blur()` and `focus()` of the field in the page. With it, `xyz` arrives on both platforms, and the caret stays at the end of the text. This first test had one plain text field.
+
+### The rich text editor
+
+- **Date:** 2026-12-23. An iPhone 17 simulator with iOS 26.5, and an emulator with API 37. The debug binary of each, with `ferrobase dev`.
+- **The screen:** a trial screen, now removed, with two notes and one reply in `EditorScrollView`. A script typed the text: Maestro on iOS, `adb shell input` on Android.
+
+| Test | iOS | Android |
+|---|---|---|
+| The first press starts the edit, the keyboard opens, and the caret is near the press | yes | yes |
+| Type in note 1, move to note 2, type, and move back: all texts are there, with the bold text, the list and the table | yes | yes |
+| Each text is saved to its own record | yes | yes |
+| Keys during a move | the keys of about 200 ms are lost, none goes to the wrong note | the same, but more than 500 ms at a machine load of 460 |
+| The toolbar: bold, bullet list, link | yes | yes |
+| Text after "Apply" of the link dialog goes into the link, and the keyboard is open | yes | yes |
+| The list of a trigger is at the caret, and a press picks a name | yes | yes |
+| The caret stays above the keyboard at the lower end of the screen | yes | yes |
+| Dark theme, and a change of the theme during an edit | yes | yes |
+| The process of the page stops: the text that is not saved comes back, and one press continues the edit | yes | yes |
+| The process of the page stops, and the edit goes to another note before the page is back: the text of the first note is saved | yes | yes |
+| The process of the page stops, and the note is saved before the page is back | yes | yes |
+| A reply that is sent, and the next draft | yes | yes |
+| A press outside the text | the edit stays open | the edit stays open |
+| A press on a link in a text that is only read, also while the JS thread is busy for 6 s | opens in the browser, and the page stays | the same |
+| The key that closes the keyboard (the check mark on iOS, the back button on Android) | the keyboard closes, and the edit stays open | the same; a second back button leaves the page, and a reply stays as a draft |
+
+**Not run:** the action `Edit: <name>` with a screen reader, an image with a signed address, a document that two users edit, a release binary, and a real phone.
+
+**For the code of the editor on Android:**
+
+- Android does not open the keyboard for a page in which the user did not press before. The first press is on the read view, so a hidden text input takes the focus first and opens the keyboard.
+- A text input that goes away with the focus closes the keyboard. The same hidden input takes the focus from the input of a dialog before that.
+- A move of a web view ends with a layout, which can come after the page got the focus on a slow device. Android then takes the focus away. So the page gets the focus again after the first layout at its place. Before this correction, the page lost the focus in 5 of 64 edits, and after it in 0 of 130.
+- In 1 of these 130 edits, at a machine load of 185, the keyboard did not open and four of five keys were lost. The next edit opened the keyboard.
+- A `blur()` in the page while the keyboard writes a word cuts the page off from the keyboard. The page does it only after the web view lost the focus.
 
 ## Safe area
 
@@ -334,6 +492,48 @@ What is not tested yet:
 
 - **A file over about 200 MB, on each platform.** Production will permit uploads of many GB (`files.maxUploadMb` goes up to 102,400). On web the app has no size limit of its own: the browser sends the file from the disk, at most 4 at a time. The file storage lane must test a file of more than 4 GB on web: the progress, a cancel, a loss of the network near the end, and a renewal of the token during the upload. After G20 it must do the same on native.
 - **The progress on web has no automatic test in a browser.** The unit tests make the progress events by hand, because `happy-dom` has none. One run by hand in Chromium gave 26 steps in order for 50 MB. The lane 1b adds an e2e test, with its file field.
+
+## The avatar
+
+- **Date:** 2026-12-23. **Commit:** `cd69512c` with the corrections below. **Ferrobase commit:** `b2088dee`.
+- **iOS:** simulator iPhone 17, iOS 26.5, and simulator iPhone SE (3rd generation) for the small screen. **Android:** not run.
+- The debug binary with `ferrobase dev`. A UI test of Xcode made the taps, the drags, the pinch and the turns. The taps of `idb` do not work with Xcode 27.2 (`SimulatorKit is required for HID interactions`).
+- The pictures were made for the run: a grid with numbers, so that a turned or moved picture is easy to see.
+
+| Step | iOS |
+|---|---|
+| Initials, colors, emoji, Remove | works, after a correction (the first tap on an emoji) |
+| The sheet with the library and the camera. Cancel of each | works |
+| An upright photo with EXIF orientation 6, a HEIC, a photo of 48 megapixels | works: upright, stored, and the app stays alive |
+| A panorama of 12000x3000 | opens upright. It was not saved |
+| Pinch, drag, + and − | works: no empty edge, a stop at 1 and at 8 |
+| A drag down in the frame, slow and fast, at zoom 1 and 2.8 | works: the sheet does not close |
+| Save, and Reposition | works: the same part in the circle, in the More drawer and in the frame |
+| Save, leave at once, and come back | works: the new photo shows |
+| Save while the server is stopped | works: a message, and the old photo stays |
+| A transparent PNG | the color of the avatar shows behind it |
+| A transparent WebP | a white ground |
+| A turn of the phone with the dialog open | works, after a correction |
+| iPhone SE, upright and on its side | works: the full dialog shows, and the crop stays |
+| Labels and groups: open, add one, delete it | works |
+
+Broken, and corrected:
+
+- **The link set in the repo was old:** it had no photo picker, so the native build stopped. It has the group `photos` now. The fingerprint of an iOS release binary changes with it.
+- **The copy of the picker stayed in the cache, with the full size of the photo.** The app now deletes it when the picture is ready. After a save, a cancel, a failed save and a leave of the screen, no picture stays.
+- **An open dialog stayed above the next page.** On native, the page below stays mounted. A Dialog and a Sheet now close when the path changes, as a Drawer does.
+- **A turn of the iPhone 17 lost the crop,** because the sheet changes to a centered dialog. Web had the same defect.
+- **After a search, the first tap on an emoji only closed the keyboard.**
+- **The swipe that closes a drawer ran on the JS thread,** with a warning of the gesture library. Its callbacks are worklets now.
+
+Not run, or not known:
+
+- **The photo of a camera.** The simulator has no camera: the question for access and the camera screen show, but no photo comes.
+- **VoiceOver.** The accessibility tree has "Picture in its frame" with its four actions. A person must listen to the spoken texts, do the actions, and find if VoiceOver reaches the page behind the sheet.
+- **The feel of the pinch and the drag.** A script made them. A person must try them on a real phone, also for a delay.
+- Airplane mode: a stopped server took its place.
+- A photo that is ready only after the user went to another page: a unit test proves that it is released. No device run did it.
+- In development, `useLiveQuery` gave a warning one time on the groups screen: 22.9 ms to make the key of the query in one render. The computer had a high load. It was not examined.
 
 ## The file pickers
 

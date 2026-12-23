@@ -70,8 +70,22 @@ export default defineSeed(async ctx => {
  */
 async function nameOrganization(ctx: SeedContext): Promise<void> {
     if ((await ctx.db.get('core/org_branding', ORG_ROW_ID)) !== null) return
-    await ctx.db.create('core/org_branding', { id: ORG_ROW_ID, name: 'Test Organization' })
+    const logo = ctx.env === 'test-branding' ? await putLogo(ctx) : null
+    await ctx.db.create('core/org_branding', { id: ORG_ROW_ID, name: 'Test Organization', ...logo })
 }
+
+const putAsset = async (ctx: SeedContext, name: string, type: string) => {
+    const { id } = await ctx.files.put(await ctx.assets.read(name), { name, type })
+    return id
+}
+
+// `avatar.png` has four squares of one color each. The crop shows only the one at the top right.
+const TOP_RIGHT = '{"x":1,"y":0,"zoom":2}'
+
+const putLogo = async (ctx: SeedContext) => ({
+    logo: await putAsset(ctx, 'avatar.png', 'image/png'),
+    logo_crop: TOP_RIGHT,
+})
 
 /** An avatar in each of its states, for `tests/e2e/avatar.spec.ts`. No other spec sees them. */
 async function putAvatars(ctx: SeedContext): Promise<void> {
@@ -80,18 +94,13 @@ async function putAvatars(ctx: SeedContext): Promise<void> {
         if (user === null) throw new Error(`the seed made no user ${email}`)
         await ctx.put('users', { id: user.id, ...avatar })
     }
-    const store = async (name: string, type: string) => {
-        const { id } = await ctx.files.put(await ctx.assets.read(name), { name, type })
-        return id
-    }
-    // Four squares of one color each. The crop shows only the one at the top right.
     await put('user@tinycld.org', {
-        avatar: await store('avatar.png', 'image/png'),
-        avatar_crop: '{"x":1,"y":0,"zoom":2}',
+        avatar: await putAsset(ctx, 'avatar.png', 'image/png'),
+        avatar_crop: TOP_RIGHT,
     })
     // The server makes no thumbnail of an SVG
     await put('collaborator@tinycld.org', {
-        avatar: await store('avatar.svg', 'image/svg+xml'),
+        avatar: await putAsset(ctx, 'avatar.svg', 'image/svg+xml'),
         avatar_color: 'teal',
     })
     await put('admin@tinycld.org', { avatar_emoji: '🦖', avatar_color: 'yellow' })

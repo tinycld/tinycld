@@ -8,11 +8,12 @@ The files of core move from `legacy/core/` to `packages/core/`, one area after t
 
 - One server is one organization. No collection holds the organization, and no row points to it.
 - The role of a user is `users.role`: `owner`, `admin`, `member` or `guest`. The list is in the key `ferrobase.auth` of `package.json`. Owners and admins manage users.
-- In a component, read the role with `useCurrentRole()` from `@tinycld/core/client/lib/use-current-role`. It gives `role`, `isReady`, `isOwner`, `isAdmin` (also true for an owner), `isMember`, `isGuest`, `canManageOrg` and `canManageMembers`. `role` is `null` while the row loads, so wait for `isReady` before a redirect. Otherwise an admin who opens a deep link is sent away.
+- In a component, read the role with `useCurrentRole()` from `@tinycld/core/client/lib/use-current-role`. It gives `role`, `isReady`, `isOwner`, `isAdmin` (also true for an owner), `isMember`, `isGuest`, `canManageOrg` and `canManageMembers`. `role` is `null` while the row loads, so wait for `isReady` before a redirect. Otherwise an admin who opens a deep link is sent away. When the read fails, `isError` is true and `isReady` stays false: show the failure, with a button that calls `retry`.
 - Read the user with `useAuth()` from `@tinycld/core/client/lib/auth`.
 - A role check in a component only hides a control. The rule in `schema.ts` protects the data: `inList(user.role, ['owner', 'admin'])`.
 - The server reads the role when a client connects. A user with a new role gets it at the next connection.
-- `useOrgInfo()` gives the name and the logo of the organization, and no id.
+- Read the name and the logo of the organization with `useOrgInfo()` from `@tinycld/core/client/lib/use-org-info`. It also works with no user, and it gives no id. `org` is `null` before the server answers, and when there is no name and no logo. Show the logo with `OrgLogo` from `@tinycld/core/client/components/OrgLogo`.
+- In core, when your code changes a value of `/api/core/public-config`, call `refreshPublicConfig()` from `@tinycld/core/client/internal/lib/use-public-config` after the save. Without it, the screens keep the old value until the next load of the app.
 
 ## Lint and format
 
@@ -40,6 +41,7 @@ Four plugins in `biome-plugins/` find errors that web and e2e runs do not show:
   ```tsx
   import { useForm, zodResolver, z, TextInput, FormErrorSummary } from '@tinycld/core/client/ui/form'
   ```
+- Do not import `useForm`, `useController` or `Controller` from `react-hook-form`: Biome refuses it. Those of the kit note that the user left the form, so a late refusal of the server shows as a message.
 - Components: `TextInput`, `TextAreaInput`, `NumberInput`, `SelectInput`, `MultiSelectInput`, `RadioInput`, `ButtonGroup`, `Toggle`, `PasswordRevealButton`, `FormErrorSummary`.
 - Each input accepts a generic `control` and type-safe `name` via `Path<T>` — pass the `control` from `useForm()` and field names are autocompleted
 - Define a Zod schema per form, pass it via `zodResolver(schema)` to `useForm()`, and let TypeScript infer the form type from `defaultValues` — do not manually specify the generic

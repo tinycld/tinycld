@@ -8,6 +8,7 @@
         "node": ">=26"
     },
     "scripts": {
+        "postinstall": "node scripts/build-editor-page.mjs",
         "check": "node scripts/check.mjs",
         "e2e": "node scripts/e2e.mjs"
     },
@@ -40,6 +41,7 @@
         "@gluestack-ui/core": "5.0.15",
         "@gluestack-ui/utils": "5.0.6",
         "@hookform/resolvers": "5.9.1",
+        "@jsamr/counter-style": "2.0.2",
         "@op-engineering/op-sqlite": "18.2.5",
         "@react-aria/checkbox": "3.17.1",
         "@react-aria/dialog": "3.6.1",
@@ -111,6 +113,7 @@
         "lib0": "0.2.119",
         "lucide-react-native": "1.52.0",
         "markdown-it": "14.3.3",
+        "marked": "18.0.14",
         "numfmt": "3.2.6",
         "one": "2.24.0",
         "prosemirror-commands": "1.7.2",
