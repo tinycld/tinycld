@@ -166,7 +166,7 @@ printf '%s' <lane> > <parent>/tinycld-v1-<lane>/.lane
 | Control socket | No clash. The name comes from the data directory (`README.md:54`). | Not run apart |
 | pnpm store | Shared by all lanes. pnpm makes this safe. | 683 packages in 6.5 s from the store, 0 downloads |
 | Ferrobase binary | A lane uses its own copy of the pinned binary, so another lane cannot replace it. The copy comes from the cache of the user, which is built one time for each commit (see "The version pin"). | - |
-| Native debug app | The debug app asks for port 8081 (`README.md:219`), so one lane at a time can use the default. On iOS, each other lane gives its own port to its own simulator (see "Native in parallel lanes"). | `scripts/native-debug.mjs` built, installed and started the app on both platforms (`native-trial.md`). A second port was not run |
+| Native debug app | The debug app asks for port 8081 (`README.md:219`), so one lane at a time can use the default. On iOS, each other lane gives its own port to its own simulator (see "Native in parallel lanes"). | `scripts/native-debug.mjs` built, installed and started the app on both platforms (`native-trial.md`). Another port ran on iOS. Two lanes at the same time were not tested |
 
 ### Native in parallel lanes
 
@@ -178,7 +178,7 @@ Then point the iOS simulator of the lane at the port of its `dev` server, and st
 xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhost:<port>
 ```
 
-- This is the command that `ferrobase dev device` runs (`README.md:230`), but for one simulator. React Native reads the key at each start of the app (`RCTBundleURLProvider.mm`). It was not run in a lane.
+- This is the command that `ferrobase dev device` runs (`README.md:230`), but for one simulator. React Native reads the key at each start of the app (`RCTBundleURLProvider.mm`). On 2026-12-23 it ran in a lane, with port 18471: the app loaded the bundle of that server.
 - **Danger:** `ferrobase dev device --port <port> --ios-bundle-id org.tinycld.app` writes the address to **each** booted simulator, also to those of other lanes. It has no option for one device.
 - On Android, only the lane with port 8081 can run the app. The README of Ferrobase gives no other way than a binary that is built for the port.
 - On Android, a reload from `dev` during the start of the app gives a red screen (`Failed to install Nitro`): close the app and start it again (G81).

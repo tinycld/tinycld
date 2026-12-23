@@ -1,5 +1,8 @@
-import { useSearchPaletteStore } from '@tinycld/core/lib/search/search-palette-store'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { useSearchPaletteStore } from '@tinycld/core/client/internal/lib/stores/search-palette-store'
+import { setActiveServer } from '@tinycld/core/client/lib/servers'
+import { currentSession } from '@tinycld/core/client/lib/session'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 describe('useSearchPaletteStore', () => {
     beforeEach(() => {
@@ -44,5 +47,27 @@ describe('useSearchPaletteStore', () => {
         store.setText('budget')
         store.setSelectedRowId('d1')
         expect(useSearchPaletteStore.getState().selectedRowId).toBe('d1')
+    })
+})
+
+describe('the next user', () => {
+    let server: TestServer
+
+    beforeAll(async () => {
+        server = await startCoreServer()
+        setActiveServer(server.url)
+    })
+
+    afterAll(async () => {
+        setActiveServer(null)
+        await server?.stop()
+    })
+
+    it('does not see the text of the last one', async () => {
+        await currentSession()?.signIn('user@tinycld.org', 'TestUser1234!')
+        useSearchPaletteStore.getState().open('gizmos')
+        useSearchPaletteStore.getState().setText('gizmos: budget')
+        await currentSession()?.auth.signOut()
+        expect(useSearchPaletteStore.getState()).toMatchObject({ isOpen: false, text: '' })
     })
 })

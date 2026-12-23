@@ -327,7 +327,7 @@ The paths are below `packages/core/`. The tests are not in the table: each is be
 | `lib/use-writes-available.ts` | `client/lib/use-writes-available.ts` | client | public | A feature imports it |
 | `lib/user-error.ts` | `client/lib/user-error.ts` | client | public | Used or named by: `CONTRIBUTING.md` |
 | `lib/util/color.ts` | `shared/lib/util/color.ts` | shared | public | A feature imports it |
-| `lib/work-queue.ts` | `client/internal/lib/work-queue.ts` | client | internal | Only core and the shell use it |
+| `lib/work-queue.ts` | `shared/internal/lib/work-queue.ts` | shared | internal | Only core and the shell use it |
 | `lib/writes-available.ts` | `client/lib/writes-available.ts` | client | public | A feature imports it |
 | `lib/zod-config.ts` | `shared/internal/lib/zod-config.ts` | shared | internal | Only core and the shell use it |
 | `server/shell/public-config.ts` | `server/internal/shell/public-config.ts` | server | internal | Only core and the shell use it |
