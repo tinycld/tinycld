@@ -1,5 +1,6 @@
 import { GroupGrantRow } from '@tinycld/core/client/components/groups/GroupGrantRow'
 import { GroupPicker } from '@tinycld/core/client/components/groups/GroupPicker'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import type { GroupGrant, GroupRoleOption } from '@tinycld/core/client/lib/groups/types'
 import { ButtonIcon, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { UsersRound } from 'lucide-react-native'
@@ -60,9 +61,16 @@ interface AddGroupButtonProps {
 }
 
 function AddGroupButton({ isVisible, isDisabled, onPress }: AddGroupButtonProps) {
+    const touchTarget = useTouchTarget()
     if (!isVisible) return null
     return (
-        <ServerActionButton size="sm" variant="outline" onPress={onPress} isDisabled={isDisabled}>
+        <ServerActionButton
+            size="sm"
+            variant="outline"
+            className={touchTarget}
+            onPress={onPress}
+            isDisabled={isDisabled}
+        >
             <ButtonIcon as={UsersRound} />
             <ButtonText>Add group</ButtonText>
         </ServerActionButton>

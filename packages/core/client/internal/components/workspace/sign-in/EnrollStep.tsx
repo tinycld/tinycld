@@ -3,8 +3,10 @@ import { PreAuthCard } from '@tinycld/core/client/internal/components/connect/Pr
 import { SubmitButton } from '@tinycld/core/client/internal/components/connect/SubmitButton'
 import { TextLink } from '@tinycld/core/client/internal/components/connect/TextLink'
 import { TotpSetupPanel } from '@tinycld/core/client/internal/components/settings/security/TotpSetupPanel'
-import { secondStep } from '@tinycld/core/client/internal/lib/second-step'
-import { confirmEnrolment } from '@tinycld/core/client/internal/lib/stores/enrolment-store'
+import {
+    confirmEnrolment,
+    newEnrolmentSecret,
+} from '@tinycld/core/client/internal/lib/stores/enrolment-store'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { errorToString } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
@@ -12,7 +14,7 @@ import { View } from 'react-native'
 
 function useNewSecret() {
     const start = useMutation({
-        mutationFn: () => secondStep(auth => auth.startMfaEnrol()),
+        mutationFn: newEnrolmentSecret,
         // The message is below the button
         onError: () => {},
     })

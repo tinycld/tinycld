@@ -5,7 +5,13 @@ import { errorToString } from '@tinycld/core/client/lib/errors'
 import { useSyncExternalStore } from 'react'
 
 /** The pages that a link with a token opens. The templates of the links on the server have the same paths. */
-const LINK_PAGES = ['/a/accept-invite', '/a/reset-password', '/a/setup'] as const
+const LINK_PAGES = [
+    '/a/accept-invite',
+    '/a/reset-password',
+    '/a/setup',
+    '/a/verify-email',
+    '/a/confirm-email',
+] as const
 
 export type LinkPage = (typeof LINK_PAGES)[number]
 
@@ -73,18 +79,15 @@ function namedServer(named: string | null): Pick<TokenLink, 'server' | 'refusal'
     }
 }
 
-/** The page for a link that this app cannot use. It says that the link in the mail still works. */
-const UNSUPPORTED_LINK = '/a/unsupported-link'
-
 /**
  * The page `/api/auth/open/<name>` of the server fills `{page}` of the setting `auth.app.link` with a name of its own,
  * which is not the path of a page of the app.
  */
-const PAGES_OF_THE_SERVER = new Map<string, string>([
+const PAGES_OF_THE_SERVER = new Map<string, LinkPage>([
     ['/a/reset', '/a/reset-password'],
     ['/a/invite', '/a/accept-invite'],
-    ['/a/verify', UNSUPPORTED_LINK],
-    ['/a/email-change', UNSUPPORTED_LINK],
+    ['/a/verify', '/a/verify-email'],
+    ['/a/email-change', '/a/confirm-email'],
 ])
 
 interface UrlWithToken {
@@ -116,7 +119,6 @@ export function linkInUrl(url: string): UrlWithToken | null {
     const given = isWeb ? place.slice(slash) : `/${place.replace(/^\/|\/$/g, '')}`
     const page = isWeb ? undefined : PAGES_OF_THE_SERVER.get(given)
     const urlWithoutToken = page === undefined ? urlWithoutHash : `${scheme}:/${page}${search}`
-    if (page === UNSUPPORTED_LINK) return { link: null, urlWithoutToken }
     const link = linkIn({ pathname: page ?? given, hash })
     if (link === null) return unused
     const named = isWeb ? `${scheme}://${place.slice(0, slash)}` : serverIn(search)

@@ -12,7 +12,7 @@ To change it, open **Settings**, then **Profile**.
 ## To upload a photo
 
 1. Select **Upload photo** and choose a picture.
-2. Zoom in, then drag the picture to move it in the frame. On a phone or a tablet you can also pinch.
+2. Drag the picture to choose the part that shows. Zoom in for a smaller part. On a phone or a tablet you can also pinch.
 3. Select **Save**, or press ⌘Enter.
 
 With the keyboard, press Tab to go to the frame or to the zoom. The arrow keys then move the picture or change the zoom.
@@ -23,13 +23,15 @@ You see **Uploading your photo…** until the photo is saved. You can leave the 
 
 The app cannot read each type of picture. When you see **We could not read this picture**, save the picture as a JPEG or PNG file and upload that file.
 
+The Android app takes photos of at most 13 megapixels. When you see **This photo is too large**, make a smaller copy of the photo, or upload it in a browser.
+
 ## To change the part of the photo that shows
 
 Select **Reposition**. You do not upload the photo again. The frame opens as you left it.
 
 If you change the photo on another page at the same time, the app tells you and does not save the new frame.
 
-The frame shows the center square of the photo at first, and you can zoom in on a part of it. To show the top of a tall photo or the side of a wide one, cut the photo first, then upload it.
+The frame shows the center of the photo at first. To show the top of a tall photo or the side of a wide one, drag the picture. A square photo fills the frame, so zoom in before you drag it. If one side of the photo is more than ten times as long as the other side, the frame does not reach its two ends.
 
 ## To use an emoji
 

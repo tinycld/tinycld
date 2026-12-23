@@ -10,6 +10,7 @@ import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/l
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { log } from '@tinycld/core/client/lib/logger'
 import { currentScopeId, resetScopes } from '@tinycld/core/client/lib/shortcuts/scopes'
+import { useWindowSizeStore } from '@tinycld/core/client/lib/stores/window-size-store'
 import { useUrl } from '@tinycld/core/client/lib/use-url'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
@@ -372,8 +373,10 @@ describe.each(['ios', 'web'] as const)('on %s', os => {
     test.each(ALL)('a %s whose refusal renders its owner each time does not hang', name => {
         // React says it too, in a development build
         const printed = vi.spyOn(console, 'error').mockImplementation(() => {})
-        const logged = vi.spyOn(log, 'error').mockImplementation(() => {})
+        const logged = vi.spyOn(log, 'warn').mockImplementation(() => {})
+        vi.useFakeTimers()
         onTestFinished(() => {
+            vi.useRealTimers()
             printed.mockRestore()
             logged.mockRestore()
         })
@@ -389,9 +392,74 @@ describe.each(['ios', 'web'] as const)('on %s', os => {
         }
         render(shell(h(Owner)))
         goTo('/gizmos')
-        expect(asked.count).toBeLessThan(1000)
+        expect(asked.count).toBeLessThanOrEqual(20)
+        // Then it asks from time to time, and says one time why
+        for (let second = 0; second < 5; second++) act(() => vi.advanceTimersByTime(1000))
+        expect(asked.count).toBeLessThanOrEqual(30)
         expect(logged).toHaveBeenCalledOnce()
         expect(logged.mock.calls[0]?.[0]).toBe('core.overlay.navigate')
+    })
+
+    test.each(ALL)('a busy %s whose owner renders many times closes after the end', name => {
+        vi.useFakeTimers()
+        const logged = vi.spyOn(log, 'warn').mockImplementation(() => {})
+        onTestFinished(() => {
+            vi.useRealTimers()
+            logged.mockRestore()
+        })
+        const owner = { progress: (_percent: number) => {}, isSaving: true, closes: 0 }
+        const refuseWhileSaving = () => {
+            if (!owner.isSaving) owner.closes += 1
+        }
+        function Owner() {
+            const [, setPercent] = useState(0)
+            owner.progress = setPercent
+            return PANELS[name]({ isOpen: true, onClose: refuseWhileSaving, children: body })
+        }
+        render(shell(h(Owner)))
+        goTo('/gizmos')
+        for (let percent = 1; percent <= 50; percent++) act(() => owner.progress(percent))
+        expect(owner.closes).toBe(0)
+
+        owner.isSaving = false
+        act(() => owner.progress(100))
+        act(() => vi.advanceTimersByTime(1000))
+        expect(owner.closes).toBeGreaterThan(0)
+        // It is no defect of the owner
+        expect(logged).not.toHaveBeenCalled()
+    })
+
+    test.each([
+        ['dialog', 1024],
+        ['sheet', 390],
+    ])('a prompt as a %s gives its late error as a message', (_presentation, width) => {
+        useWindowSizeStore.setState({ width })
+        onTestFinished(() => useWindowSizeStore.setState({ width: 1024 }))
+        const owner = { fail: (_message: string | null) => {} }
+        const notices: ErrorNotice[] = []
+        onTestFinished(onErrorNotice(notice => notices.push(notice)))
+        function Owner() {
+            const [errorMessage, setErrorMessage] = useState<string | null>(null)
+            owner.fail = setErrorMessage
+            const props = { isOpen: true, onClose: () => {}, onSubmit: () => {} }
+            return h(PromptDialog, { ...props, title: 'Rename', errorMessage })
+        }
+        render(shell(h(Owner)))
+        act(() => owner.fail('This name is taken'))
+        expect(screen.queryByText('This name is taken')).not.toBeNull()
+        goTo('/gizmos')
+        // The user saw this one
+        expect(notices).toEqual([])
+
+        act(() => owner.fail(null))
+        act(() => owner.fail('This name is taken'))
+        expect(notices).toEqual([
+            {
+                title: 'Something went wrong in the form you left',
+                body: 'Rename: This name is taken',
+                operation: 'core.prompt',
+            },
+        ])
     })
 
     /** The outer panel waits for the answer to the dialog in it, as a form that asks for the password. */

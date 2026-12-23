@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, type Locator, type Page } from '@playwright/test'
+import { acceptInvite, NEW_PASSWORD } from './harness/accounts'
 
 const PACKAGES_DIR = resolve(import.meta.dirname, '../../packages')
 
@@ -20,6 +22,18 @@ export const TEST_COLLABORATOR_PASSWORD = 'TestUser1234!'
 
 /** The viewport of a spec that covers the layout of a phone. */
 export const PHONE = { width: 390, height: 844 }
+
+/**
+ * The size that the layout gives to an element. Not `boundingBox`: while a sheet comes in, the rounding of its position
+ * makes a button of 44 px measure 43.99998 px in some frames.
+ */
+export async function layoutSizeOf(target: Locator): Promise<{ width: number; height: number }> {
+    await expect(target).toBeVisible()
+    return target.evaluate(element => {
+        const { width, height } = getComputedStyle(element)
+        return { width: Number.parseFloat(width), height: Number.parseFloat(height) }
+    })
+}
 
 /** The app after a sign-in: `nav-home` is of the wide layout, `nav-more` of the phone. */
 export const appShell = (page: Page): Locator =>
@@ -148,6 +162,62 @@ export async function openSettingsItem(page: Page, label: string): Promise<void>
     await openSettings(page)
     // By role: a group can have the same text as a link
     await page.getByTestId('settings-index').getByRole('link', { name: label, exact: true }).click()
+}
+
+/** Opens the list of members. Only an owner or an admin gets it. */
+export async function openMembers(page: Page): Promise<void> {
+    await openSettingsItem(page, 'Members')
+    await expect(page.getByTestId('members-invite')).toBeVisible()
+}
+
+export interface InvitedUser {
+    name: string
+    email: string
+    password: string
+}
+
+/** The values of a person whom nobody invited yet. `label` names the person in a list. */
+export const newInvitedUser = (label: string): InvitedUser => ({
+    name: `${label} Person`,
+    email: `${label.toLowerCase()}-${randomUUID().slice(0, 8)}@example.com`,
+    password: NEW_PASSWORD,
+})
+
+/** The path of the page of the app for the link on the screen. The link itself has no port (`global-setup.ts`). */
+export async function shownInvitePath(page: Page): Promise<string> {
+    // Not `innerText`: it is empty while the dialog fades in
+    const link = await page.getByTestId('invite-link-url').textContent()
+    return `/a/accept-invite${new URL(link ?? '').hash}`
+}
+
+/** Invites a member with the form of the open list of members. It gives the path of the link, and closes the dialog. */
+export async function sendInvite(page: Page, { name, email }: InvitedUser): Promise<string> {
+    await page.getByTestId('members-invite').click()
+    await page.getByTestId('invite-name').fill(name)
+    await page.getByTestId('invite-email').fill(email)
+    await page.getByTestId('invite-send').click()
+    const path = await shownInvitePath(page)
+    await page.getByRole('button', { name: 'Done', exact: true }).click()
+    await expect(page.getByTestId('invite-link-url')).toHaveCount(0)
+    return path
+}
+
+/**
+ * A new member who came through the screens: `page`, with an owner or an admin on it, invites, and the member accepts in a
+ * browser of their own. Only for a spec of the invite. Another spec takes the fixture `newMember`, which is faster.
+ */
+export async function createInvitedUser(page: Page, label: string) {
+    const browser = page.context().browser()
+    if (browser === null) throw new Error('the page has no browser that can open a second context')
+    const user = newInvitedUser(label)
+    await openMembers(page)
+    const path = await sendInvite(page, user)
+    const context = await browser.newContext()
+    const invitedPage = await context.newPage()
+    await invitedPage.goto(path)
+    await acceptInvite(invitedPage, user.name)
+    await expect(appShell(invitedPage)).toBeVisible()
+    return { user, page: invitedPage, close: () => context.close() }
 }
 
 /** Clicks an item of the sidebar of the package on the screen. On a phone, open the sidebar first. */

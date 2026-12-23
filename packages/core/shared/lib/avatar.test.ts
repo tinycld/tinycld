@@ -1,7 +1,9 @@
+import { AVATAR_THUMBS } from '@tinycld/core/shared/internal/lib/avatar-thumbs'
 import {
     AVATAR_COLORS,
     avatarColor,
     avatarTextsSchema,
+    avatarThumbOf,
     clampCrop,
     cropToTransform,
     DEFAULT_CROP,
@@ -119,7 +121,7 @@ describe('resolveInitials', () => {
 
 describe('parseCrop / serializeCrop', () => {
     it('round-trips a valid rect', () => {
-        const rect = { x: 0.25, y: 0.75, zoom: 2 }
+        const rect = { x: 0.25, y: 0.75, zoom: 2, aspect: 1.5 }
         expect(parseCrop(serializeCrop(rect))).toEqual(rect)
     })
 
@@ -133,33 +135,73 @@ describe('parseCrop / serializeCrop', () => {
     })
 
     it('can also say that a text is no crop', () => {
-        expect(readCrop('{"x":0,"y":1,"zoom":2}')).toEqual({ x: 0, y: 1, zoom: 2 })
-        for (const text of ['', 'not json', 'null', '{"x":0,"y":1}']) {
+        const crop = { x: 0, y: 1, zoom: 2, aspect: 1.5 }
+        expect(readCrop('{"x":0,"y":1,"zoom":2,"aspect":1.5}')).toEqual(crop)
+        for (const text of ['', 'not json', 'null', '{"x":0,"y":1,"zoom":2}']) {
             expect(readCrop(text), text).toBeNull()
         }
     })
 
     it('clamps out-of-range stored values rather than trusting them', () => {
-        expect(parseCrop('{"x":5,"y":-2,"zoom":0.1}')).toEqual({ x: 1, y: 0, zoom: 1 })
+        const text = '{"x":5,"y":-2,"zoom":0.1,"aspect":1000}'
+        expect(parseCrop(text)).toEqual({ x: 1, y: 0, zoom: 1, aspect: 10 })
+    })
+
+    it('writes a text that each field takes, also with long numbers', () => {
+        const text = serializeCrop({ x: 1 / 3e-7, y: 1.1e-7 / 3, zoom: 10 / 3, aspect: 100 / 683 })
+        expect(text.length).toBeLessThan(200)
     })
 })
 
 describe('clampCrop', () => {
+    const middle = { x: 0.5, y: 0.5, zoom: 1, aspect: 1 }
+
     it('keeps an in-range rect unchanged', () => {
-        const rect = { x: 0.4, y: 0.6, zoom: 1.5 }
+        const rect = { x: 0.4, y: 0.6, zoom: 1.5, aspect: 0.75 }
         expect(clampCrop(rect)).toEqual(rect)
     })
 
     it('clamps the focal point into [0,1]', () => {
-        expect(clampCrop({ x: -1, y: 2, zoom: 1 })).toEqual({ x: 0, y: 1, zoom: 1 })
+        expect(clampCrop({ ...middle, x: -1, y: 2 })).toEqual({ ...middle, x: 0, y: 1 })
     })
 
     it('never allows zoom below 1 — the image must always cover the circle', () => {
-        expect(clampCrop({ x: 0.5, y: 0.5, zoom: 0.2 }).zoom).toBe(1)
+        expect(clampCrop({ ...middle, zoom: 0.2 }).zoom).toBe(1)
     })
 
     it('caps zoom at the maximum', () => {
-        expect(clampCrop({ x: 0.5, y: 0.5, zoom: 99 }).zoom).toBe(8)
+        expect(clampCrop({ ...middle, zoom: 99 }).zoom).toBe(8)
+    })
+
+    it('keeps the aspect between 1:10 and 10:1, and takes a square for one that is no number', () => {
+        for (const [aspect, expected] of [
+            [40, 10],
+            [0.01, 0.1],
+            [0, 0.1],
+            [-3, 0.1],
+            [Number.NaN, 1],
+            [Number.POSITIVE_INFINITY, 1],
+        ]) {
+            expect(clampCrop({ ...middle, aspect }).aspect, String(aspect)).toBe(expected)
+        }
+    })
+})
+
+describe('avatarThumbOf', () => {
+    it('gives a size that is not cut, with the short side as it is for a square', () => {
+        expect(avatarThumbOf({ ...DEFAULT_CROP, aspect: 1.5 })).toBe('0x256')
+        expect(avatarThumbOf({ ...DEFAULT_CROP, aspect: 0.5 })).toBe('256x0')
+    })
+
+    it('gives the center square for a square, and for a picture with no crop', () => {
+        expect(avatarThumbOf(DEFAULT_CROP)).toBe('256x256')
+        expect(avatarThumbOf(parseCrop(null))).toBe('256x256')
+    })
+
+    it('gives only sizes that the fields have', () => {
+        for (const aspect of [0.1, 0.99, 1, 1.01, 10]) {
+            expect(AVATAR_THUMBS).toContain(avatarThumbOf({ ...DEFAULT_CROP, aspect }))
+        }
     })
 })
 
@@ -173,39 +215,59 @@ describe('cropToTransform', () => {
     })
 
     it('scales the image up by the zoom factor', () => {
-        const t = cropToTransform({ x: 0.5, y: 0.5, zoom: 2 }, 100)
+        const t = cropToTransform({ x: 0.5, y: 0.5, zoom: 2, aspect: 1 }, 100)
         expect(t.width).toBe(200)
         expect(t.height).toBe(200)
     })
 
     // Focal point right-of-center means the image slides LEFT (negative X).
     it('offsets toward the focal point', () => {
-        const t = cropToTransform({ x: 1, y: 0.5, zoom: 2 }, 100)
+        const t = cropToTransform({ x: 1, y: 0.5, zoom: 2, aspect: 1 }, 100)
         expect(t.translateX).toBe(-100)
         expect(t.translateY).toBe(-50)
     })
 
     // Focal point below center means the image slides UP (negative Y).
     it('offsets vertically toward the focal point', () => {
-        const t = cropToTransform({ x: 0.5, y: 1, zoom: 2 }, 100)
+        const t = cropToTransform({ x: 0.5, y: 1, zoom: 2, aspect: 1 }, 100)
         expect(t.translateY).toBe(-100)
         expect(t.translateX).toBe(-50)
     })
 
     it('offsets both axes independently', () => {
-        const t = cropToTransform({ x: 0.25, y: 0.75, zoom: 3 }, 100)
+        const t = cropToTransform({ x: 0.25, y: 0.75, zoom: 3, aspect: 1 }, 100)
         expect(t.translateX).toBe(-50)
         expect(t.translateY).toBe(-150)
     })
 
-    it('never leaves a gap at any zoom or focal point', () => {
-        for (const zoom of [1, 1.3, 2, 5, 8]) {
-            for (const x of [0, 0.5, 1]) {
-                const t = cropToTransform({ x, y: x, zoom }, 100)
-                expect(t.translateX).toBeLessThanOrEqual(0)
-                expect(t.translateX).toBeGreaterThanOrEqual(100 - t.width)
-                expect(t.translateY).toBeLessThanOrEqual(0)
-                expect(t.translateY).toBeGreaterThanOrEqual(100 - t.height)
+    it('covers the frame with the short side, so each part of the long side can come in', () => {
+        const top = { x: 0.5, y: 0, zoom: 1, aspect: 0.5 }
+        expect(cropToTransform(top, 100)).toEqual({
+            width: 100,
+            height: 200,
+            translateX: 0,
+            translateY: 0,
+        })
+        expect(cropToTransform({ ...top, y: 1 }, 100).translateY).toBe(-100)
+        const right = { x: 1, y: 0.5, zoom: 2, aspect: 3 }
+        expect(cropToTransform(right, 100)).toEqual({
+            width: 600,
+            height: 200,
+            translateX: -500,
+            translateY: -50,
+        })
+    })
+
+    it('never leaves a gap at any zoom, focal point or aspect', () => {
+        for (const aspect of [Number.NaN, 0.01, 0.1, 0.7, 1, 1.5, 10, 100]) {
+            for (const zoom of [1, 1.3, 2, 5, 8]) {
+                for (const x of [0, 0.5, 1]) {
+                    const t = cropToTransform({ x, y: x, zoom, aspect }, 100)
+                    expect(t.translateX).toBeLessThanOrEqual(0)
+                    expect(t.translateX).toBeGreaterThanOrEqual(100 - t.width)
+                    expect(t.translateY).toBeLessThanOrEqual(0)
+                    expect(t.translateY).toBeGreaterThanOrEqual(100 - t.height)
+                }
             }
         }
     })

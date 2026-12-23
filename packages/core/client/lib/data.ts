@@ -23,6 +23,8 @@ export interface Db {
     /** The origin of the server. */
     readonly url: string
     readonly userId: string
+    /** The `Auth` of the session. It can have another user later, so a component uses `useAccountStep()`. */
+    readonly auth: Session['auth']
     /** The value of `FerrobaseProvider`. */
     readonly context: FerrobaseContextValue
     readonly connection: Connection
@@ -107,10 +109,9 @@ export function openDb({ url, auth }: Pick<Session, 'url' | 'auth'>, userId: str
         isClosed = true
         closing.abort()
         connection.close()
-        // Not `queryClient.clear()`: it forgets the mutations that wait for their turn, and those would never end. They
-        // still run: the closed connection refuses their writes, and `fetch` refuses their route calls when the user is
-        // another one. A route call of the same user on the same `Auth` (a server switch and back, the start of an
-        // impersonation) does go out, as its own user.
+        // Not `queryClient.clear()`: it forgets the mutations that wait for their turn, and those would never end.
+        // `useMutation` ends each of them with `other_user` and does not run its work. For a mutation that runs already,
+        // the closed connection refuses its writes, and `fetch` refuses its route calls when the user is another one.
         queryClient.getQueryCache().clear()
         // A closed connection keeps its rows, and a mounted live query keeps its own copy of them
         for (const store of made) {
@@ -126,6 +127,7 @@ export function openDb({ url, auth }: Pick<Session, 'url' | 'auth'>, userId: str
         key: `${userId}-${opened}`,
         url,
         userId,
+        auth,
         context: { connection, userId, collection, collectionByName },
         connection,
         queryClient,
