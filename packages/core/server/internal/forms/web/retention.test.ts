@@ -220,12 +220,16 @@ describe('a row that a delete leaves', () => {
 
         await night()
         expect(count(form)).toBe(1)
-        expect(waiting()).toHaveLength(1)
+        const [first, ...others] = waiting()
+        expect(others).toEqual([])
+        expect(Number(first.run_at) - Number(first.created_at)).toBe(ROUNDS[0])
 
         await forms.heavy(false)
-        await pass(ROUNDS[0] - MARGIN)
-        expect(count(form)).toBe(1)
-        // All rounds, because a busy machine can give the passing error to the next one too
+        const refusals = lines('hook_timeout').length
+        await pass(ROUNDS[0])
+        // The first later round deletes the row. Only a busy machine can keep it, and the log then has one more refusal
+        const isRefused = lines('hook_timeout').length > refusals
+        if (!isRefused) expect(count(form)).toBe(0)
         await rounds()
         expect(count(form)).toBe(0)
         expect(waiting()).toEqual([])
