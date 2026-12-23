@@ -13,6 +13,7 @@ import { currentSession, openSession, type Session } from '@tinycld/core/client/
 import { create } from '@tinycld/core/client/lib/store'
 import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
 import schema from '@tinycld/core/schema'
+import appUsers from '@tinycld/core/schema/users'
 import {
     connectAs,
     startCoreServer,
@@ -217,7 +218,7 @@ describe('a collection by its address', () => {
             context.collection({ package: 'core', collection: schema.settings })
         )
         expect(context.collectionByName('users')).toBe(
-            context.collection({ collection: ferrobaseSchema.users })
+            context.collection({ collection: appUsers.users })
         )
     })
 
