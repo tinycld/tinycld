@@ -265,7 +265,7 @@ describe('a download', () => {
         expect(shared[0].bytes).toHaveLength(20 * MIB)
     })
 
-    test('takes a compressed full answer, whose length is another one', async () => {
+    test('takes a full answer that iOS decoded, whose length is another one', async () => {
         const headers = { 'Content-Length': '2', 'Content-Encoding': 'gzip' }
         vi.stubGlobal('fetch', async () => new Response('abc', { headers }))
         await downloadFromUrl('https://x.test/f', 'a.txt', 'text/plain')
@@ -411,6 +411,27 @@ describe('a download that fails', () => {
             response.end(Buffer.alloc(bytes))
         })
         expect(await failure(downloadFromUrl(otherUrl(), 'a', ''))).toBe(CHANGED)
+    })
+
+    test('takes no byte over the size that the part tells', async () => {
+        answerSecond(response => {
+            response.writeHead(206, SECOND)
+            for (let sent = 0; sent < 3; sent++) response.write(Buffer.alloc(MIB))
+            response.end()
+        })
+        expect(await failure(downloadFromUrl(otherUrl(), 'a', ''))).toBe(CHANGED)
+        const onDisk = device.writes.reduce((sum, size) => sum + size, 0)
+        expect(onDisk).toBeLessThanOrEqual(SIZE)
+    })
+
+    test('takes no part that is larger than the app asked', async () => {
+        answer = response => {
+            const range = { 'Content-Range': `bytes 0-${SIZE - 1}/${SIZE}` }
+            response.writeHead(206, { ...range, ETag: '"1"' })
+            response.end(Buffer.alloc(SIZE))
+        }
+        expect(await failure(downloadFromUrl(otherUrl(), 'a', ''))).toBe(CHANGED)
+        expect(device.writes).toEqual([])
     })
 
     const DATE = { 'Last-Modified': 'Wed, 23 Dec 2026 10:00:00 GMT' }
@@ -586,6 +607,20 @@ describe('the memory of Android', () => {
         expect(onDisk).toBeGreaterThan(7 * MIB)
         expect(onDisk).toBeLessThanOrEqual(8 * MIB)
         expect([shared, folders()]).toEqual([[], []])
+    })
+
+    // The client of Android removes the header when it decodes, and the one of iOS keeps it (the test above)
+    test.each([
+        ['a full answer', 200, {}],
+        ['a part', 206, { 'Content-Range': 'bytes 0-2/3', ETag: '"1"' }],
+    ])('%s that is still compressed is refused', async (_case, status, range) => {
+        const headers = { 'Content-Encoding': 'br', ...range }
+        vi.stubGlobal('fetch', async () => new Response('abc', { status, headers }))
+        await download()
+        expect(notices.map(({ body }) => body)).toEqual([
+            'The server sent this file in a form that the app cannot read.',
+        ])
+        expect([device.writes, shared, folders()]).toEqual([[], [], []])
     })
 
     test('an engine with no collection gets only a small file', async () => {

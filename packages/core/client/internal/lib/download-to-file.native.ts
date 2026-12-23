@@ -68,6 +68,7 @@ async function writeParts(
         try {
             if (written === 0 && isEmptyFile(response)) return
             if (!response.ok) throw await refusalOf(response, NOT_AVAILABLE, textOfCode)
+            if (isStillCompressed(response)) throw notReadable()
             // The route of a share link does not know ranges, and sends the full file
             if (written === 0 && response.status !== 206) {
                 await writeFullAnswer(response, handle, restart)
@@ -77,10 +78,11 @@ async function writeParts(
             if (needsCollection() && engine.gc === undefined && part.size > SAFE_BYTES) {
                 throw tooLarge()
             }
-            const isNext = part.start === written && part.end >= written
-            if (!isNext || (first && !isSameFile(part, first))) throw fileChanged()
+            const bytes = part.end + 1 - part.start
+            const isAsked = part.start === written && bytes > 0 && bytes <= PART_BYTES
+            if (!isAsked || (first && !isSameFile(part, first))) throw fileChanged()
             first ??= part
-            written += await writeBody(response, handle, restart)
+            written += await writeBody(response, handle, restart, { bytes, error: fileChanged })
             if (written !== part.end + 1) throw fileChanged()
         } finally {
             dropBody(response)
@@ -103,9 +105,9 @@ async function writeFullAnswer(
     handle: DiskHandle,
     restart: RestartLimit
 ): Promise<void> {
-    const limit = needsCollection() ? SAFE_BYTES : Number.POSITIVE_INFINITY
-    if (Number(response.headers.get('Content-Length')) > limit) throw tooLarge()
-    const written = await writeBody(response, handle, restart, limit)
+    const bytes = needsCollection() ? SAFE_BYTES : Number.POSITIVE_INFINITY
+    if (Number(response.headers.get('Content-Length')) > bytes) throw tooLarge()
+    const written = await writeBody(response, handle, restart, { bytes, error: tooLarge })
     if (written !== (sizeOf(response) ?? written)) throw cutOff()
 }
 
@@ -114,6 +116,16 @@ function sizeOf({ headers }: Response): number | null {
     const length = headers.get('Content-Length')
     return length === null || headers.has('Content-Encoding') ? null : Number(length)
 }
+
+/**
+ * The network client of Android removes `Content-Encoding` when it decodes an answer. So with the header, the bytes are
+ * not those of the file. That of iOS decodes too, and keeps the header.
+ */
+const isStillCompressed = ({ headers }: Response): boolean =>
+    Platform.OS === 'android' && headers.has('Content-Encoding')
+
+const notReadable = () =>
+    new UserError('The server sent this file in a form that the app cannot read.')
 
 interface Part {
     start: number
@@ -163,12 +175,18 @@ async function answered<T>(work: () => Promise<T>): Promise<T> {
 
 const cutOff = () => new ServerUnreachableError('the download got no answer, or was cut')
 
+interface BodyLimit {
+    bytes: number
+    /** For a body with more bytes. None of the bytes above the limit goes to the disk. */
+    error: () => UserError
+}
+
 /** Gives the number of bytes. */
 async function writeBody(
     response: Response,
     handle: DiskHandle,
     restart: RestartLimit,
-    limit = Number.POSITIVE_INFINITY
+    limit: BodyLimit
 ): Promise<number> {
     const reader = response.body?.getReader()
     // An empty answer
@@ -178,7 +196,7 @@ async function writeBody(
         for (;;) {
             const { done, value } = await answered(() => reader.read())
             if (done) return written
-            if (written + value.length > limit) throw tooLarge()
+            if (written + value.length > limit.bytes) throw limit.error()
             restart()
             await onDevice(() => handle.writeBytes(value))
             written += value.length
