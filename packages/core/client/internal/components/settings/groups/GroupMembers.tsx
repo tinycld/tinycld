@@ -1,14 +1,12 @@
 import { Avatar } from '@tinycld/core/client/components/Avatar'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
 import {
     type Group,
     type GroupMember,
     useGroupMutations,
 } from '@tinycld/core/client/internal/components/settings/groups/use-groups'
-import {
-    RowAction,
-    SearchField,
-} from '@tinycld/core/client/internal/components/settings/list-parts'
+import { SearchField } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { type Person, usePersons } from '@tinycld/core/client/lib/use-persons'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { X } from 'lucide-react-native'

@@ -1,4 +1,15 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, test } from './harness/test'
+
+/** `--field-placeholder` of global.css, as a browser writes a color. */
+function placeholderIn(mode: 'light' | 'dark'): string {
+    const css = readFileSync(join(import.meta.dirname, '../../global.css'), 'utf8')
+    const token = new RegExp(`@variant ${mode} \\{[^}]*--field-placeholder: (\\d+) (\\d+) (\\d+);`)
+    const channels = css.match(token)?.slice(1)
+    if (channels === undefined) throw new Error(`no --field-placeholder in ${mode} mode`)
+    return `rgb(${channels.join(', ')})`
+}
 
 test('the app starts with the sign-in form', async ({ page }) => {
     await page.goto('/')
@@ -28,11 +39,13 @@ test('the first view fills the window, and a color that a script reads follows t
     })
     expect(gapBelow).toBe(0)
 
-    // `--field-placeholder` of global.css. The input gets it from `useThemeColor`, and not from a class.
+    // The input gets the color from `useThemeColor`, and not from a class
+    const [light, dark] = [placeholderIn('light'), placeholderIn('dark')]
+    expect(light).not.toBe(dark)
     await page.emulateMedia({ colorScheme: 'light' })
-    await expect.poll(placeholderColor).toBe('rgb(148, 163, 184)')
+    await expect.poll(placeholderColor).toBe(light)
     await page.emulateMedia({ colorScheme: 'dark' })
-    await expect.poll(placeholderColor).not.toBe('rgb(148, 163, 184)')
+    await expect.poll(placeholderColor).toBe(dark)
 })
 
 test('a second server has its own address', async ({ server, startSecondServer }) => {

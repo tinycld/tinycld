@@ -1,6 +1,6 @@
 import { globSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { startServer } from '@ferrobase/client/testing'
 import {
@@ -9,7 +9,12 @@ import {
     testClients,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import {
+    startCoreServer,
+    type TestServer,
+    untilPasses,
+} from '@tinycld/core/server/internal/test-server'
 import { ORG_ROW_ID } from '@tinycld/core/shared/internal/lib/org-row'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
@@ -28,23 +33,6 @@ const DEFAULTS = {
     sourceUrl: null,
     org: { name: 'Test Organization', logoUrl: null, logoCrop: null },
 }
-
-/** The harness does not give the log of a server, so this program writes it to a file and then is the server. */
-function serverWithLog(directory: string): string {
-    const real = process.env.FERROBASE_BIN ?? resolve('../ferrobase/ferrobase')
-    const program = join(directory, 'ferrobase')
-    const text = `#!/bin/sh\nexec "${real}" "$@" 2>>"${logFile(directory)}"\n`
-    writeFileSync(program, text, { mode: 0o755 })
-    return program
-}
-
-const logFile = (directory: string) => join(directory, 'server.log')
-
-/** The lines of this `context` in the log that have `text`. */
-const linesOf = (directory: string, context: string, text: string) =>
-    readFileSync(logFile(directory), 'utf8')
-        .split('\n')
-        .filter(line => line.includes(context) && line.includes(text))
 
 /** The settings of a test server come from the environment of the process that starts it. */
 async function withSettings(
@@ -117,14 +105,15 @@ describe('with addresses that the app refuses', () => {
     beforeAll(async () => {
         directory = mkdtempSync(join(tmpdir(), 'tinycld-public-config-'))
         const settings = {
-            FERROBASE_BIN: serverWithLog(directory),
             // The data of the server goes there too
             TMPDIR: directory,
             FERROBASE_PKG_CORE_PRIVACY_URL: `https://name:${PASSWORD}@legal.example.com/privacy`,
             // Longer than a key of the store can be
             FERROBASE_PKG_CORE_SOURCE_URL: `http://code.example.com/${'a'.repeat(5_000)}`,
         }
-        server = await withSettings(settings, () => startCoreServer())
+        server = await startWithLog(directory, binary =>
+            withSettings({ ...settings, FERROBASE_BIN: binary }, () => startCoreServer())
+        )
     })
     afterAll(async () => {
         await server?.stop()
@@ -135,11 +124,11 @@ describe('with addresses that the app refuses', () => {
         for (let count = 0; count < 3; count++) {
             expect(await (await server.fetch(PATH)).json()).toEqual(DEFAULTS)
         }
-        await vi.waitFor(() => {
+        await untilPasses(() => {
             expect(linesOf(directory, 'core.public-config', 'privacyUrl')).toHaveLength(1)
             expect(linesOf(directory, 'core.public-config', 'sourceUrl')).toHaveLength(1)
         })
-        expect(readFileSync(logFile(directory), 'utf8')).not.toContain(PASSWORD)
+        expect(logOf(directory)).not.toContain(PASSWORD)
         // The mark of the line is in the database, so the search looks at the correct files
         expect(filesWith('public-config.refused:')).not.toEqual([])
         expect(filesWith(PASSWORD)).toEqual([])
@@ -176,9 +165,12 @@ describe('the organization', () => {
 
     beforeAll(async () => {
         directory = mkdtempSync(join(tmpdir(), 'tinycld-public-config-'))
-        const settings = { FERROBASE_BIN: serverWithLog(directory), TMPDIR: directory }
-        // The one environment with the accounts and no row
-        server = await withSettings(settings, () => startCoreServer('test-setup'))
+        server = await startWithLog(directory, binary =>
+            withSettings({ FERROBASE_BIN: binary, TMPDIR: directory }, () =>
+                // The one environment with the accounts and no row
+                startCoreServer('test-setup')
+            )
+        )
         clients = testClients(server)
         owner = await clients.signIn('owner')
     })
@@ -212,7 +204,7 @@ describe('the organization', () => {
         renameTable()
         expect(await org()).toEqual(NONE)
         const lines = () => linesOf(directory, 'core.branding', 'branding_unreadable')
-        await vi.waitFor(() => expect(lines()).toHaveLength(1))
+        await untilPasses(() => expect(lines()).toHaveLength(1))
     })
 })
 

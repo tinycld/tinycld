@@ -713,6 +713,38 @@ describe('what a client cannot set', () => {
     })
 })
 
+// Its guard is the field rule of the package, which runs before the hook
+describe('a computed column over the rows of the host', () => {
+    test('stays as a client gives it', async () => {
+        const checked = await checkHostRecord({
+            host,
+            definition: plain,
+            siblings: async () => [],
+            record: { total: 800 },
+            old: { total: 8 },
+            client: { oldForm: plain },
+        })
+        expect(checked.record.total).toBe(800)
+    })
+
+    test.each([
+        ['a client', { oldForm: null }],
+        ['server code', null],
+    ])('of a new record with no value is 0, for %s', async (_, client) => {
+        for (const record of [{}, { total: null }]) {
+            const made = await checkHostRecord({
+                host,
+                definition: plain,
+                siblings: async () => [],
+                record,
+                old: null,
+                client,
+            })
+            expect(made.record.total).toBe(0)
+        }
+    })
+})
+
 describe('the rows of a table and the persons of one write', () => {
     const form = formOf({
         fields: [

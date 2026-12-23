@@ -1,17 +1,20 @@
-import { appendFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { newId } from '@ferrobase/client'
 import { type SignedIn, startServer, type TestServer } from '@ferrobase/client/testing'
 import { FIT_TEXT_CASES } from '@tinycld/core/server/internal/notify/fit-text-cases'
 import type { Reader } from '@tinycld/core/server/internal/notify/kinds'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { failedHooksOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // These modules in the engine of the server, in routes of core. The engine has its own regular expressions, and only the
 // database of a server has the limits of a read.
 
-/** More than one page of `activeUsers`. */
-const GUESTS = 501
+/** The page of `activeUsers` in this test. */
+const PAGE_SIZE = 2
+/** Two full pages: the read must see that nothing comes after them. */
+const GUESTS = 4
 
 const PROBE = `
 import { routes } from 'ferrobase:server'
@@ -27,13 +30,8 @@ routes.post('/probe-paths', async request => Response.json(
     (await request.json()).map(safePath)
 ), { public: true })
 routes.post('/probe-users', async (request, ctx) => Response.json(
-    await activeUsers(ctx.admin.db, await request.json())
+    await activeUsers(ctx.admin.db, await request.json(), ${PAGE_SIZE})
 ), { public: true })
-`
-
-const SEED = `
-import { defineSeed } from '@ferrobase/client/seed'
-export default defineSeed(async () => {})
 `
 
 let app: ScratchApp
@@ -57,10 +55,15 @@ beforeAll(async () => {
     app = makeScratchApp({})
     addPage(app)
     const core = join(app.dir, 'packages/core')
-    writeFileSync(join(core, 'seed.ts'), SEED)
+    // The seed of core makes users of its own
+    rmSync(join(core, 'seed.ts'))
     writeFileSync(join(core, 'server/internal/notify/probe.ts'), PROBE)
     appendFileSync(join(core, 'server/index.ts'), "import './internal/notify/probe'\n")
-    server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    // Beside the app, so `app.remove()` removes the log too
+    const logs = join(dirname(app.dir), 'logs')
+    mkdirSync(logs)
+    const { dir } = app
+    server = await startWithLog(logs, binary => startServer({ app: dir, binary, env: 'test' }))
     owner = await server.signIn({ role: 'owner' })
     admin = await server.signIn({ role: 'admin' })
     member = await server.signIn({ role: 'member' })
@@ -68,9 +71,11 @@ beforeAll(async () => {
     deleted = await server.signIn({ role: 'admin' })
     await changeUser(disabled, 'PATCH', { disabled: true })
     await changeUser(deleted, 'DELETE')
-    // A user of `signIn` has no password: the hashes of a seed took one minute on a busy machine
-    for (let count = 0; count < GUESTS; count += 1) await server.signIn({ role: 'guest' })
+    // Not in a seed: a seeded user has a password, and its hash takes time
+    await Promise.all(Array.from({ length: GUESTS }, () => server.signIn({ role: 'guest' })))
     await server.hooks.settled()
+    // `settled` also counts a hook that failed
+    expect(failedHooksOf(logs)).toEqual([])
 })
 
 afterAll(async () => {
@@ -131,6 +136,15 @@ describe('activeUsers', () => {
         expect(new Set(guests).size).toBe(GUESTS)
         expect(guests).toHaveLength(GUESTS)
         expect(idsOf(await activeUsers({ ids: guests }))).toEqual(guests)
-        expect(await activeUsers({})).toHaveLength(GUESTS + 3)
+        // The last page is not full
+        const all = idsOf(await activeUsers({}))
+        expect(all).toEqual(idsOf([...guests.map(id => ({ id })), owner, admin, member]))
+        expect(all.length % PAGE_SIZE).toBe(1)
+    })
+
+    test('reads more ids than one query takes', async () => {
+        const unknown = Array.from({ length: 100 }, () => newId())
+        const found = await activeUsers({ ids: [owner.id, ...unknown, member.id] })
+        expect(idsOf(found)).toEqual(idsOf([owner, member]))
     })
 })

@@ -84,7 +84,7 @@ function ExternalLink({ label, url }: { label: string; url: string }) {
     }
     return (
         <Pressable accessibilityRole="link" onPress={open}>
-            <Text className="text-sm text-primary">{label}</Text>
+            <Text className="text-sm text-link">{label}</Text>
         </Pressable>
     )
 }

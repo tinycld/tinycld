@@ -2,7 +2,7 @@
 export const EDITOR_COLORS = {
     '--editor-text-color': '--color-foreground',
     '--editor-placeholder-color': '--color-field-placeholder',
-    '--editor-primary-color': '--color-primary',
+    '--editor-primary-color': '--color-link',
     '--editor-accent-color': '--color-primary',
     // On the color of a person, as the initials of an avatar
     '--editor-caret-label-color': '--color-avatar-foreground',

@@ -1,0 +1,445 @@
+// For the server tests of web forms: a published form, what its page sends, and what the server holds.
+import { appendFileSync, globSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { request as httpRequest, type IncomingHttpHeaders } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { newId, type Row } from '@ferrobase/client'
+import { startServer } from '@ferrobase/client/testing'
+import { insert, rows, type SignedInClient } from '@tinycld/core/server/internal/schema-client'
+import { addPage, makeScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import { vi } from 'vitest'
+
+// A hook that refuses the row of one file, so that a test can make the transaction of a submit fail. A route that
+// counts many requests of a limit in one, so that a test of its edge needs only two real requests. A route that stores
+// many files with their tickets in one, for a test that needs them for a submit. A route that counts the open uploads
+// of a form. And a route that holds the writer, so that a test can make two requests overlap. For the delete of old
+// submissions: a route that makes many of them with a date of the test, a route that deletes the old ones of a given
+// time, and a hook that refuses, slows or times out the delete of a row by the start of its client id.
+const PROBE = `
+import { files, hooks, kv, reject, routes } from 'ferrobase:server'
+import { SUBMITS, UPLOAD_BYTES, UPLOADS } from './internal/forms/web/limits'
+import { prune } from './internal/forms/web/retention'
+import { makeTicket } from './internal/forms/web/ticket'
+import { allowRequest } from './rate-limit'
+
+hooks.before('core/form_submission_files', 'create', ({ record }) => {
+    if (record.name === 'fail.pdf') throw reject('probe_failure', 'The probe refuses this file.')
+})
+
+const burn = ms => {
+    const end = Date.now() + ms
+    while (Date.now() < end);
+}
+
+hooks.before('core/form_submissions', 'delete', async ({ record }) => {
+    const { client_id } = record
+    if (client_id.startsWith('stuck')) throw reject('probe_failure', 'The probe keeps this row.')
+    // More than the 100 ms of the hook: the server gives \`hook_timeout\`
+    if (client_id.startsWith('heavy') && (await kv.get('probe:heavy'))) burn(150)
+    if (!client_id.startsWith('slow')) return
+    const slow = await kv.get('probe:slow')
+    if (slow === null) return
+    // Slow for a time from the first delete, not for a count of rows: a busy machine then does less of this work
+    const until = slow.until ?? Date.now() + slow.forMs
+    if (slow.until === undefined) await kv.set('probe:slow', { ...slow, until })
+    // Well below the 100 ms of the hook
+    if (Date.now() < until) burn(40)
+})
+
+routes.post('/probe/set', async request => {
+    const { key, value } = await request.json()
+    await kv.set(key, value)
+    return Response.json(true)
+}, { public: true })
+
+// One run over one publication, where each delete fails with the code that its client id starts with
+routes.post('/probe/failing', async (request, ctx) => {
+    const { now, publication } = await request.json()
+    const real = ctx.admin.db
+    const tries = {}
+    const db = {
+        find: (collection, query) => {
+            if (collection !== 'core/form_publications') return real.find(collection, query)
+            return real.find(collection, { ...query, where: { _and: [query.where, { id: { _eq: publication } }] } })
+        },
+        get: (collection, id) => real.get(collection, id),
+        delete: async (collection, id) => {
+            const { client_id } = await real.get(collection, id)
+            tries[client_id] = (tries[client_id] ?? 0) + 1
+            throw Object.assign(new Error('the probe fails this delete'), { code: client_id.split('-')[0] })
+        },
+    }
+    const run = await prune(db, now, null, () => false)
+    return Response.json({ run, tries })
+}, { public: true })
+
+routes.post('/probe/submissions', async (request, ctx) => {
+    const { form, publication, client, from, count, created } = await request.json()
+    // In small parts: the \`beforeCommit\` hook of automation gets all rows of one transaction, and has 100 ms
+    for (let start = from; start < from + count; start += 20) {
+        const write = () => ctx.admin.db.transaction(async tx => {
+            for (let i = start; i < Math.min(start + 20, from + count); i++) {
+                const client_id = client + '-' + i
+                const row = { form, publication, client_id, created, answers: { name: 'Ada' } }
+                await tx.create('core/form_submissions', row)
+            }
+        })
+        // A busy machine can pass the 100 ms. Nothing is saved then, so write again, as a client does
+        for (let attempt = 1; ; attempt++) {
+            try {
+                await write()
+                break
+            } catch (error) {
+                if (error.code !== 'hook_timeout' || attempt === 5) throw error
+            }
+        }
+    }
+    return Response.json(true)
+}, { public: true })
+
+routes.post('/probe/prune', async (request, ctx) => {
+    const { now } = await request.json()
+    return Response.json(await prune(ctx.admin.db, now, null, () => false))
+}, { public: true })
+
+const RULES = { submits: SUBMITS, uploads: UPLOADS, bytes: UPLOAD_BYTES }
+
+routes.post('/probe/fill', async (request, ctx) => {
+    const { limit, publication, cost } = await request.json()
+    const rule = { ...RULES[limit], cost }
+    return Response.json({ passed: await allowRequest({ db: ctx.admin.db, kv }, rule, publication) })
+}, { public: true })
+
+routes.post('/probe/counted', async request => {
+    const { publication } = await request.json()
+    const hour = Math.floor(Date.now() / 3600000)
+    return Response.json((await kv.get('limit:forms.upload:' + publication + ':' + hour)) ?? 0)
+}, { public: true })
+
+routes.post('/probe/places', async request => {
+    const { publication } = await request.json()
+    const found = await kv.list({ prefix: 'forms.uploading:' + publication + ':' })
+    return Response.json(found.length)
+}, { public: true })
+
+routes.post('/probe/hold', async (request, ctx) => {
+    const { ms } = await request.json()
+    await ctx.admin.db.transaction(async tx => {
+        const end = Date.now() + ms
+        while (Date.now() < end) await tx.find('core/form_publications', { limit: 1 })
+    })
+    return Response.json(true)
+}, { public: true })
+
+routes.post('/probe/tickets', async request => {
+    const { publication, client, field, count } = await request.json()
+    const tickets = []
+    for (let i = 0; i < count; i++) {
+        const name = i + '.txt'
+        const { id, size } = await files.put('a', { name })
+        tickets.push(await makeTicket(publication, client, { file: id, field, size, name }))
+    }
+    return Response.json(tickets)
+}, { public: true })
+`
+
+type Limit = 'submits' | 'uploads' | 'bytes'
+
+export interface FormsServer {
+    server: TestServer
+    /** The directory of the database, for `query`. */
+    directory: string
+    /** Counts `cost` requests of one limit of a form. */
+    fill: (limit: Limit, form: Form, cost: number) => Promise<void>
+    /** Like `fill`, but false when the limit refuses `cost`, which then does not count. */
+    fits: (limit: Limit, form: Form, cost: number) => Promise<boolean>
+    /** Stores `count` files for a field, and gives their tickets. */
+    tickets: (form: Form, client: string, field: string, count: number) => Promise<string[]>
+    /** The uploads that the limit of the form has counted in this hour. */
+    counted: (form: Form) => Promise<number>
+    /** The uploads of the form that are open. */
+    places: (form: Form) => Promise<number>
+    /** Holds the one writer of the database for `ms`. The promise ends with the hold. */
+    hold: (ms: number) => Promise<unknown>
+    /** Makes `count` submissions of a form, with the client ids `<client>-0` and after. */
+    submissions: (form: Form, rows: Submissions) => Promise<unknown>
+    /**
+     * Deletes the submissions that are too old at `now`, with no time limit for a run. A row that a busy machine could
+     * not delete gets four more runs, as the rounds of the job give it. It gives the last run.
+     */
+    prune: (now: number) => Promise<Run>
+    /** One run over the form at `now`, where each delete fails with the code that its client id starts with. */
+    failing: (form: Form, now: number) => Promise<{ run: Run; tries: Record<string, number> }>
+    /** Makes the deletes of the rows with a `slow` client id slow, for `forMs` from the first of them. */
+    slow: (forMs: number) => Promise<unknown>
+    /** While `on`, the delete of a row with a `heavy` client id gets `hook_timeout`. */
+    heavy: (on: boolean) => Promise<unknown>
+    /** The lines of the log of the server that have each of these texts. */
+    linesOf: (...texts: string[]) => string[]
+    stop: () => Promise<void>
+}
+
+/** What one run of the delete of old submissions gives. */
+export interface Run {
+    /** Where the run stopped, or null at the end. */
+    next: unknown
+    /** The rows that a passing error left. */
+    left: number
+}
+
+export interface Submissions {
+    client: string
+    count: number
+    created: number
+}
+
+/** A server of a copy of the app with the probe. `env` has settings of the server. */
+export async function startFormsServer(env: Record<string, string> = {}): Promise<FormsServer> {
+    const app = makeScratchApp({})
+    addPage(app)
+    writeFileSync(join(app.dir, 'packages/core/server/forms-probe.ts'), PROBE)
+    appendFileSync(join(app.dir, 'packages/core/server/index.ts'), "\nimport './forms-probe'\n")
+    const directory = mkdtempSync(join(tmpdir(), 'tinycld-forms-'))
+    // The server makes its data directory here
+    vi.stubEnv('TMPDIR', directory)
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
+    const { dir } = app
+    const server = await startWithLog(directory, binary =>
+        startServer({ app: dir, binary, env: 'test' })
+    )
+    vi.unstubAllEnvs()
+
+    async function probe(route: string, body: unknown) {
+        const response = await server.fetch(`/api/core/probe/${route}`, {
+            method: 'POST',
+            body: JSON.stringify(body),
+        })
+        const answer = await response.text()
+        if (!response.ok) throw new Error(`${route}: ${answer}`)
+        return JSON.parse(answer)
+    }
+
+    async function fits(limit: Limit, { publication }: Form, cost: number): Promise<boolean> {
+        return (await probe('fill', { limit, publication, cost })).passed
+    }
+
+    async function fill(limit: Limit, form: Form, cost: number) {
+        if (!(await fits(limit, form, cost))) throw new Error(`fill ${limit}: ${cost} is refused`)
+    }
+
+    const places = ({ publication }: Form): Promise<number> => probe('places', { publication })
+    const hold = (ms: number) => probe('hold', { ms })
+    const counted = ({ publication }: Form): Promise<number> => probe('counted', { publication })
+
+    async function submissions({ id, publication }: Form, { count, ...made }: Submissions) {
+        // In parts: one call of a route has 10 s
+        for (let from = 0; from < count; from += 200) {
+            const part = { form: id, publication, from, count: Math.min(200, count - from) }
+            await probe('submissions', { ...part, ...made })
+        }
+    }
+    async function prune(now: number): Promise<Run> {
+        let run: Run = await probe('prune', { now })
+        for (let round = 1; round <= 4 && run.left > 0; round++) run = await probe('prune', { now })
+        return run
+    }
+    const failing = ({ publication }: Form, now: number) => probe('failing', { publication, now })
+    const slow = (forMs: number) => probe('set', { key: 'probe:slow', value: { forMs } })
+    const heavy = (on: boolean) => probe('set', { key: 'probe:heavy', value: on })
+
+    async function tickets({ publication }: Form, client: string, field: string, count: number) {
+        const response = await server.fetch('/api/core/probe/tickets', {
+            method: 'POST',
+            body: JSON.stringify({ publication, client, field, count }),
+        })
+        return response.json()
+    }
+
+    async function stop() {
+        await server.stop()
+        app.remove()
+        rmSync(directory, { recursive: true, force: true })
+    }
+
+    return {
+        server,
+        directory,
+        fill,
+        fits,
+        tickets,
+        counted,
+        places,
+        hold,
+        submissions,
+        prune,
+        failing,
+        slow,
+        heavy,
+        linesOf: (...texts: string[]) => linesOf(directory, ...texts),
+        stop,
+    }
+}
+
+const field = { page: 'main', width: 'full', required: false, hidden: false }
+
+export const FIELDS: Row[] = [
+    { ...field, key: 'name', label: 'Name', kind: 'text', required: true },
+    { ...field, key: 'age', label: 'Age', kind: 'number' },
+    { ...field, key: 'cv', label: 'CV', kind: 'file', accept: ['application/pdf', 'image/*'] },
+    { ...field, key: 'photo', label: 'Photo', kind: 'file', accept: [] },
+    { ...field, key: 'docs', label: 'Docs', kind: 'file', accept: [], multiple: true },
+]
+
+export interface Form {
+    id: string
+    publication: string
+    path: string
+}
+
+/** A published web form. `set` is what the test changes of its publication. */
+export async function publishForm(
+    admin: SignedInClient,
+    set: Row = {},
+    fields: Row[] = FIELDS,
+    rules: Row[] = []
+): Promise<Form> {
+    const id = newId()
+    await insert(admin, 'core/forms', {
+        id,
+        host: 'core:web_form',
+        name: 'Order',
+        slug: `order_${id.toLowerCase()}`,
+        definition: { version: 1, pages: [{ key: 'main', title: 'Order' }], fields, rules },
+        is_default: false,
+        archived: false,
+        position: 1,
+    })
+    const publication = newId()
+    await insert(admin, 'core/form_publications', {
+        id: publication,
+        form: id,
+        enabled: true,
+        ...set,
+    })
+    // The server makes the token of a write of a user
+    const made = (await rows(admin, 'core/form_publications')).find(row => row.id === publication)
+    return { id, publication, path: `/api/core/forms/public/${made?.token}` }
+}
+
+/** A stamp that is old enough: the clock of the server moves past the least time of a person. */
+export async function oldStamp(server: TestServer, form: Form): Promise<string> {
+    const shown = await server.fetch(form.path)
+    const { stamp } = await shown.json()
+    await server.clock.advance(3_000)
+    return stamp
+}
+
+export interface Upload {
+    body: BodyInit
+    name?: string
+    type?: string
+    stamp: string
+    client: string
+    headers?: Record<string, string>
+}
+
+export const uploadHeaders = (server: TestServer, upload: Omit<Upload, 'body'>) => ({
+    Origin: server.url,
+    'Content-Type': upload.type ?? 'application/octet-stream',
+    'X-File-Name': encodeURIComponent(upload.name ?? 'a.pdf'),
+    'X-Form-Client': upload.client,
+    'X-Form-Stamp': upload.stamp,
+    ...upload.headers,
+})
+
+export const uploadFile = (server: TestServer, form: Form, key: string, upload: Upload) =>
+    server.fetch(`${form.path}/files/${key}`, {
+        method: 'POST',
+        headers: uploadHeaders(server, upload),
+        body: upload.body,
+    })
+
+export interface Answer {
+    status: number
+    headers: IncomingHttpHeaders
+    /** Each route has its own shape. */
+    body: { error?: { code: string; message: string }; [key: string]: unknown }
+}
+
+/**
+ * An upload that the test writes part by part, with no `Content-Length` unless `headers` of the upload gives one.
+ * `drop` is a client that goes away, and `answer` then never settles.
+ */
+export function openUpload(
+    server: TestServer,
+    form: Form,
+    key: string,
+    upload: Omit<Upload, 'body'>
+) {
+    const url = `${server.url}${form.path}/files/${key}`
+    const call = httpRequest(url, { method: 'POST', headers: uploadHeaders(server, upload) })
+    const answer = new Promise<Answer>((resolve, reject) => {
+        call.on('response', response => {
+            let text = ''
+            response.setEncoding('utf8')
+            response.on('data', part => {
+                text += part
+            })
+            response.on('end', () => {
+                const { statusCode = 0, headers } = response
+                resolve({ status: statusCode, headers, body: JSON.parse(text) })
+                call.destroy()
+            })
+        })
+        call.on('error', error => {
+            if (!call.destroyed) reject(error)
+        })
+    })
+    call.flushHeaders()
+    return { call, answer, drop: () => call.destroy() }
+}
+
+/**
+ * An upload with no `Content-Length`. With `isWhole` false the body has no end, so an answer says that the server did
+ * not wait for the rest. A test sends no byte that the server does not read: a server that closes the connection while
+ * a client writes can take its answer with it.
+ */
+export function uploadStream(
+    server: TestServer,
+    form: Form,
+    key: string,
+    upload: Omit<Upload, 'body'>,
+    bytes: Uint8Array,
+    { isWhole }: { isWhole: boolean }
+): Promise<Answer> {
+    const { call, answer } = openUpload(server, form, key, upload)
+    call.write(bytes)
+    if (isWhole) call.end()
+    return answer
+}
+
+export const submitForm = (
+    server: TestServer,
+    form: Form,
+    body: unknown,
+    headers: Record<string, string> = {}
+) =>
+    server.fetch(`${form.path}/submit`, {
+        method: 'POST',
+        headers: { Origin: server.url, 'Content-Type': 'application/json', ...headers },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+    })
+
+/** Reads the database of a server whose data directory is in `directory`: no route lists files. */
+export function query(directory: string, sql: string, ...values: string[]) {
+    const [path] = globSync(join(directory, '*/db/data.sqlite'))
+    const database = new DatabaseSync(path, { readOnly: true })
+    try {
+        return database.prepare(sql).all(...values)
+    } finally {
+        database.close()
+    }
+}

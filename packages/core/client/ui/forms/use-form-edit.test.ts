@@ -1,0 +1,254 @@
+// @vitest-environment happy-dom
+import { act, renderHook, waitFor } from '@testing-library/react'
+import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import { asFormHost, gizmos } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
+import { widgetHost } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
+import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
+import { defaultDefinitionFor, hostDefSchema } from '@tinycld/core/shared/lib/forms/host'
+import type { EvalContext } from '@tinycld/core/shared/lib/forms/logic'
+import type { HostSchemas } from '@tinycld/core/shared/lib/forms/values'
+import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
+import type { FormChoices } from './form-choices'
+import { useEditFromChoices } from './use-form-edit'
+
+const bug = {
+    id: 'f2',
+    definition: definitionSchema.parse({
+        ...defaultDefinitionFor(widgetHost),
+        fields: [
+            ...defaultDefinitionFor(widgetHost).fields,
+            {
+                key: 'severity',
+                kind: 'select',
+                page: 'main',
+                label: 'Severity',
+                options: [{ value: 'low', label: 'Low' }],
+            },
+            { key: 'count', kind: 'number', page: 'main', label: 'Count', max: 10 },
+        ],
+    }),
+}
+
+const gadgetHostDef = hostDefSchema.parse({
+    key: 'gizmos:gadget',
+    label: 'Gadget',
+    collection: 'gizmos/gadgets',
+    formColumn: 'form',
+    fieldsColumn: 'fields',
+    columns: ['title', 'amount', 'label'],
+    builtin: [
+        { key: 'title', label: 'Title', kind: 'text', storage: 'column', required: true },
+        {
+            key: 'amount',
+            label: 'Amount',
+            kind: 'custom',
+            storage: 'column',
+            component: 'AmountField',
+        },
+        { key: 'label', label: 'Label', kind: 'text', storage: 'column', component: 'AmountField' },
+    ],
+})
+const gadget = asFormHost(gadgetHostDef)
+const gadgetForm = { id: 'g-form', definition: defaultDefinitionFor(gadgetHostDef) }
+
+const bugs: FormChoices = { forms: [bug], defaultForm: bug, isReady: true }
+const loading: FormChoices = { forms: [], defaultForm: undefined, isReady: false }
+
+const host = gizmos
+
+/** The edit hook with the forms of the widget host. */
+const useWidgetEdit = (
+    host: FormHost,
+    record: Record<string, unknown> & { id: string },
+    context: EvalContext,
+    choices: FormChoices = bugs
+) => useEditFromChoices(choices, host, record, context)
+
+const ctx = { today: '2026-01-10', userId: 'me' }
+const record = {
+    id: 'w1',
+    name: 'N',
+    due: null,
+    notes: '',
+    owner: '',
+    form: 'f2',
+    fields: { severity: 'low', count: 2 },
+}
+
+const strictRecord = { ...record, fields: { severity: 'low', count: 50 } }
+
+describe('useFormEdit', () => {
+    it('edits on the default form and reports the id when the named form is missing', () => {
+        const { result } = renderHook(() =>
+            useWidgetEdit(host, { ...record, form: 'missing' }, ctx)
+        )
+        expect(result.current.definition).toEqual(bug.definition)
+        expect(result.current.fallback).toBe('missing')
+    })
+    it('reports no fallback while the forms are still loading', () => {
+        const { result } = renderHook(() => useWidgetEdit(host, record, ctx, loading))
+        expect(result.current.fallback).toBeUndefined()
+    })
+    it('reports no fallback when the named form exists or none is named', () => {
+        const named = renderHook(() => useWidgetEdit(host, record, ctx))
+        const unnamed = renderHook(() => useWidgetEdit(host, { ...record, form: '' }, ctx))
+        expect(named.result.current.fallback).toBeUndefined()
+        expect(unnamed.result.current.fallback).toBeUndefined()
+    })
+    it('patch returns the dirty keys, split, over the stored json column', async () => {
+        const { result } = renderHook(() => useWidgetEdit(host, record, ctx))
+        act(() => result.current.form.setValue('count', 3, { shouldDirty: true }))
+        const split = await result.current.patch()
+        expect(split).toEqual({
+            columns: {},
+            fields: { severity: 'low', count: 3 },
+            rows: {},
+            tables: {},
+            tableWrites: {},
+            written: { count: 3 },
+        })
+    })
+    it('keeps a key the form does not declare in the returned fields', async () => {
+        const withOrphan = { ...record, fields: { severity: 'low', count: 2, legacy: 'kept' } }
+        const { result } = renderHook(() => useWidgetEdit(host, withOrphan, ctx))
+        act(() => result.current.form.setValue('count', 3, { shouldDirty: true }))
+        const split = await result.current.patch()
+        expect(split?.fields).toEqual({ severity: 'low', count: 3, legacy: 'kept' })
+    })
+    it('a second patch resends keys until the host marks them saved', async () => {
+        const { result } = renderHook(() => useWidgetEdit(host, record, ctx))
+        act(() => result.current.form.setValue('count', 3, { shouldDirty: true }))
+        await act(async () => {
+            await result.current.patch()
+        })
+        act(() => result.current.form.setValue('name', 'M', { shouldDirty: true }))
+        let second: Awaited<ReturnType<typeof result.current.patch>> | undefined
+        await act(async () => {
+            second = await result.current.patch()
+        })
+        expect(second?.fields).toEqual({ severity: 'low', count: 3 })
+        expect(second?.columns).toEqual({ name: 'M' })
+        act(() => result.current.markSaved({ count: 3, name: 'M' }))
+        act(() => result.current.form.setValue('name', 'P', { shouldDirty: true }))
+        let third: Awaited<ReturnType<typeof result.current.patch>> | undefined
+        await act(async () => {
+            third = await result.current.patch()
+        })
+        expect(third).toEqual({
+            columns: { name: 'P' },
+            fields: {},
+            rows: {},
+            tables: {},
+            tableWrites: {},
+            written: { name: 'P' },
+        })
+    })
+    it('does not validate untouched fields', async () => {
+        const { result } = renderHook(() => useWidgetEdit(host, strictRecord, ctx))
+        act(() => result.current.form.setValue('name', 'N2', { shouldDirty: true }))
+        let out: Awaited<ReturnType<typeof result.current.patch>> | undefined
+        await act(async () => {
+            out = await result.current.patch()
+        })
+        expect(out).toEqual({
+            columns: { name: 'N2' },
+            fields: {},
+            rows: {},
+            tables: {},
+            tableWrites: {},
+            written: { name: 'N2' },
+        })
+    })
+    it('returns null and sets the error when a dirty key is invalid', async () => {
+        const { result } = renderHook(() => useWidgetEdit(host, strictRecord, ctx))
+        act(() => result.current.form.setValue('count', 99, { shouldDirty: true }))
+        let out: Awaited<ReturnType<typeof result.current.patch>> | undefined
+        await act(async () => {
+            out = await result.current.patch()
+        })
+        expect(out).toBeNull()
+        expect(result.current.form.getFieldState('count').error).toBeDefined()
+    })
+    it('shows a remote change to a key the host marked saved', async () => {
+        const { result, rerender } = renderHook(({ rec }) => useWidgetEdit(host, rec, ctx), {
+            initialProps: { rec: record },
+        })
+        act(() => result.current.form.setValue('count', 3, { shouldDirty: true }))
+        await act(async () => {
+            await result.current.patch()
+        })
+        act(() => result.current.markSaved({ count: 3 }))
+        rerender({ rec: { ...record, fields: { severity: 'low', count: 5 } } })
+        await waitFor(() => expect(result.current.form.getValues('count')).toBe(5))
+    })
+    it('keeps a key dirty when it changed after the written value was taken', async () => {
+        const { result } = renderHook(() => useWidgetEdit(host, record, ctx))
+        act(() => result.current.form.setValue('name', 'b', { shouldDirty: true }))
+        let first: Awaited<ReturnType<typeof result.current.patch>> | undefined
+        await act(async () => {
+            first = await result.current.patch()
+        })
+        act(() => result.current.form.setValue('name', 'c', { shouldDirty: true }))
+        act(() => result.current.markSaved(first?.written ?? {}))
+        expect(result.current.form.getFieldState('name').isDirty).toBe(true)
+        let next: Awaited<ReturnType<typeof result.current.patch>> | undefined
+        await act(async () => {
+            next = await result.current.patch()
+        })
+        expect(next?.columns).toEqual({ name: 'c' })
+    })
+    it('refuses a patch with the message of the component schema', async () => {
+        const schemas: HostSchemas = { AmountField: z.number().min(0, 'Use 0 or more') }
+        const gadgetRecord = { id: 'g1', amount: 2 }
+        const choices = { forms: [gadgetForm], defaultForm: gadgetForm, isReady: true }
+        const { result } = renderHook(() =>
+            useEditFromChoices(choices, gadget, gadgetRecord, ctx, {}, {}, schemas)
+        )
+        act(() => result.current.form.setValue('amount', -1, { shouldDirty: true }))
+        let refused: Awaited<ReturnType<typeof result.current.patch>> | undefined
+        await act(async () => {
+            refused = await result.current.patch()
+        })
+        expect(refused).toBeNull()
+        expect(result.current.form.getFieldState('amount').error?.message).toBe('Use 0 or more')
+        act(() => result.current.form.setValue('amount', 3, { shouldDirty: true }))
+        let accepted: Awaited<ReturnType<typeof result.current.patch>> | undefined
+        await act(async () => {
+            accepted = await result.current.patch()
+        })
+        expect(accepted?.columns).toEqual({ amount: 3 })
+    })
+    it('keeps a value of a kind whose input is not available yet', async () => {
+        const kinds = ['user', 'richtext', 'markdown', 'file'] as const
+        const later = {
+            id: 'f3',
+            definition: definitionSchema.parse({
+                ...bug.definition,
+                fields: [
+                    ...bug.definition.fields,
+                    ...kinds.map(kind => ({ key: `a_${kind}`, kind, page: 'main', label: kind })),
+                ],
+            }),
+        }
+        const kept = { a_user: 'u1', a_richtext: '<p>x</p>', a_markdown: '# x', a_file: 'x.pdf' }
+        const stored = { ...record, form: 'f3', fields: { ...record.fields, ...kept } }
+        const choices = { forms: [later], defaultForm: later, isReady: true }
+        const { result } = renderHook(() => useWidgetEdit(host, stored, ctx, choices))
+        act(() => result.current.form.setValue('count', 3, { shouldDirty: true }))
+        const split = await result.current.patch()
+        expect(split?.fields).toEqual({ severity: 'low', count: 3, ...kept })
+    })
+    it('patch returns empty buckets when nothing changed', async () => {
+        const { result } = renderHook(() => useWidgetEdit(host, record, ctx))
+        const split = await result.current.patch()
+        expect(split).toEqual({
+            columns: {},
+            fields: {},
+            rows: {},
+            tables: {},
+            written: {},
+            tableWrites: {},
+        })
+    })
+})

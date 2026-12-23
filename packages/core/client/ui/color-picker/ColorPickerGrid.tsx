@@ -1,18 +1,33 @@
+import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
+import { pressedA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Ban } from 'lucide-react-native'
-import { Platform, Pressable, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { COLOR_PALETTE, type Swatch } from './palette'
 
-const SWATCH_SIZE = 18
-const SWATCH_GAP = 4
-const GRID_PADDING = 8
-const GRID_COLS = 10
+// `cell` is what takes the press, and `dot` is the circle in it.
+interface GridLayout {
+    columns: number
+    cell: number
+    dot: number
+    gap: number
+}
 
-// Width of the rendered grid in CSS px. Exported so menu/popover
-// hosts can size their content container to match — avoids
-// flex-wrap reflow on first paint.
-export const COLOR_PICKER_GRID_WIDTH =
-    GRID_COLS * SWATCH_SIZE + (GRID_COLS - 1) * SWATCH_GAP + GRID_PADDING * 2
+const FOR_MOUSE: GridLayout = { columns: 10, cell: 18, dot: 18, gap: 4 }
+
+// For a finger: 44 px is the smallest target of the platforms. Ten of them
+// do not fit a phone, and a hitSlop would overlap the next swatch. Five is
+// half a row of the palette, so each hue keeps its column.
+const FOR_TOUCH: GridLayout = { columns: 5, cell: 44, dot: 32, gap: 0 }
+
+const GRID_PADDING = 8
+
+const widthOf = ({ columns, cell, gap }: GridLayout) => columns * cell + (columns - 1) * gap
+
+// Width of the rendered grid in CSS px, the same for both layouts.
+// Exported so menu/popover hosts can size their content container to
+// match — avoids flex-wrap reflow on first paint.
+export const COLOR_PICKER_GRID_WIDTH = widthOf(FOR_MOUSE) + GRID_PADDING * 2
 
 export interface ColorPickerGridProps {
     selected: string | undefined
@@ -41,56 +56,99 @@ export function ColorPickerGrid({
     showClear = false,
     clearLabel = 'Clear',
 }: ColorPickerGridProps) {
-    const fg = useThemeColor('foreground')
-    const border = useThemeColor('border')
-    const accent = useThemeColor('accent')
-
-    // hitSlop on native ensures the 18px swatches are still tappable;
-    // web's pointer accuracy makes the slop unnecessary (and a non-zero
-    // slop confuses hover-state delivery in some browsers).
-    const swatchHitSlop =
-        Platform.OS === 'web' ? undefined : { top: 6, bottom: 6, left: 4, right: 4 }
+    const layout = useCoarsePointer() ? FOR_TOUCH : FOR_MOUSE
+    const swatches = palette.map(swatch => (
+        <SwatchButton
+            key={swatch.label}
+            swatch={swatch}
+            layout={layout}
+            isActive={(selected ?? '') === swatch.hex}
+            onPress={() => onSelect(swatch.hex)}
+        />
+    ))
 
     return (
-        <View style={{ padding: GRID_PADDING, gap: 6, width: COLOR_PICKER_GRID_WIDTH }}>
-            {showClear ? (
-                <>
-                    <Pressable
-                        onPress={() => onSelect('')}
-                        accessibilityLabel={clearLabel}
-                        accessibilityRole="button"
-                        hitSlop={swatchHitSlop}
-                        className="flex-row items-center rounded"
-                        style={{ paddingVertical: 6, paddingHorizontal: 4, gap: 8 }}
-                    >
-                        <Ban size={14} color={fg} />
-                        <Text style={{ fontSize: 13, color: fg }}>{clearLabel}</Text>
-                    </Pressable>
-                    <View style={{ height: 1, backgroundColor: border }} />
-                </>
-            ) : null}
-            <View className="flex-row flex-wrap" style={{ gap: SWATCH_GAP }}>
-                {palette.map(swatch => {
-                    const isActive = (selected ?? '') === swatch.hex
-                    return (
-                        <Pressable
-                            key={swatch.label}
-                            onPress={() => onSelect(swatch.hex)}
-                            accessibilityLabel={swatch.label}
-                            accessibilityRole="button"
-                            hitSlop={swatchHitSlop}
-                            style={{
-                                width: SWATCH_SIZE,
-                                height: SWATCH_SIZE,
-                                borderRadius: SWATCH_SIZE / 2,
-                                borderWidth: isActive ? 2 : 1,
-                                borderColor: isActive ? accent : border,
-                                backgroundColor: swatch.hex,
-                            }}
-                        />
-                    )
-                })}
+        <View
+            style={{
+                paddingVertical: GRID_PADDING,
+                paddingHorizontal: (COLOR_PICKER_GRID_WIDTH - widthOf(layout)) / 2,
+                gap: 6,
+                width: COLOR_PICKER_GRID_WIDTH,
+            }}
+        >
+            <ClearRow
+                isVisible={showClear}
+                isActive={!selected}
+                label={clearLabel}
+                minHeight={layout.cell}
+                onPress={() => onSelect('')}
+            />
+            <View className="flex-row flex-wrap" style={{ gap: layout.gap }}>
+                {swatches}
             </View>
         </View>
+    )
+}
+
+interface SwatchButtonProps {
+    swatch: Swatch
+    layout: GridLayout
+    isActive: boolean
+    onPress: () => void
+}
+
+function SwatchButton({ swatch, layout, isActive, onPress }: SwatchButtonProps) {
+    const border = useThemeColor('border')
+    const accent = useThemeColor('accent')
+    return (
+        <Pressable
+            onPress={onPress}
+            accessibilityLabel={swatch.label}
+            accessibilityRole="button"
+            {...pressedA11y(isActive)}
+            className="items-center justify-center rounded-full"
+            style={{ width: layout.cell, height: layout.cell }}
+        >
+            <View
+                style={{
+                    width: layout.dot,
+                    height: layout.dot,
+                    borderRadius: layout.dot / 2,
+                    borderWidth: isActive ? 2 : 1,
+                    borderColor: isActive ? accent : border,
+                    backgroundColor: swatch.hex,
+                }}
+            />
+        </Pressable>
+    )
+}
+
+interface ClearRowProps {
+    isVisible: boolean
+    isActive: boolean
+    label: string
+    minHeight: number
+    onPress: () => void
+}
+
+function ClearRow({ isVisible, isActive, label, minHeight, onPress }: ClearRowProps) {
+    const fg = useThemeColor('foreground')
+    const border = useThemeColor('border')
+    if (!isVisible) return null
+    return (
+        <>
+            <Pressable
+                onPress={onPress}
+                accessibilityLabel={label}
+                accessibilityRole="button"
+                {...pressedA11y(isActive)}
+                className="flex-row items-center rounded"
+                style={{ minHeight, paddingVertical: 6, paddingHorizontal: 4, gap: 8 }}
+            >
+                <Ban size={14} color={fg} />
+                <Text style={{ fontSize: 13, color: fg }}>{label}</Text>
+            </Pressable>
+            <View style={{ height: 1, backgroundColor: border }} />
+        </>
     )
 }

@@ -5,8 +5,14 @@ import { ferrobaseSchema } from '@ferrobase/client/schema'
 import { createLiveQueryCollection, eq } from '@tanstack/db'
 import { onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
-import { currentDb, type Db, openDb, subscribeDb } from '@tinycld/core/client/lib/data'
-import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
+import {
+    currentDb,
+    type Db,
+    openDb,
+    reopenStaleDb,
+    subscribeDb,
+} from '@tinycld/core/client/lib/data'
+import { belongsToForm, handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { atomic, performMutations } from '@tinycld/core/client/lib/mutations'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession, openSession, type Session } from '@tinycld/core/client/lib/session'
@@ -18,6 +24,7 @@ import {
     connectAs,
     startCoreServer,
     type TestServer,
+    untilPasses,
 } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
 
@@ -209,6 +216,30 @@ describe('writes', () => {
         expect(await fieldsOf(groupAndSetting, 'user_groups')).toEqual([])
         expect(heard).toHaveBeenCalledTimes(3)
     })
+
+    test('a refused atomic write of a path in a column is of the collections with that column', async () => {
+        const db = await dbOf(OWNER)
+        const rules = db.context.collection({ package: 'core', collection: schema.rules })
+        const error = await atomic(() => {
+            rules.insert({
+                id: newId(),
+                name: 'r',
+                scope: 'personal',
+                owner: db.userId,
+                trigger_ref: 'core:manual',
+                trigger_config: {},
+                conditions: {},
+                actions: [],
+            })
+            collectionOf(db, 'settings').insert(setting('path'))
+        })
+            .when('settled')
+            .catch((reason: unknown) => reason)
+
+        expect(error).toMatchObject({ code: 'rejected', field: 'conditions.match' })
+        expect(belongsToForm(error, 'core/rules')).toBe(true)
+        expect(belongsToForm(error, 'core/settings')).toBe(false)
+    })
 })
 
 describe('a collection by its address', () => {
@@ -299,8 +330,7 @@ describe('the Db of the app', () => {
         return db
     }
 
-    const settled = (db: Db) =>
-        vi.waitFor(() => expect(db.connection.status()).toBe('open'), { timeout: 5_000 })
+    const settled = (db: Db) => untilPasses(() => expect(db.connection.status()).toBe('open'))
 
     test('follows the user on the same Auth object', async () => {
         setActiveServer(server.url)
@@ -323,6 +353,48 @@ describe('the Db of the app', () => {
         expect(member.connection.status()).toBe('closed')
         expect(currentDb()).toBeNull()
         expect(seen).toEqual([null])
+    })
+
+    test('opens again after the server refused the version, and only then', async () => {
+        setActiveServer(server.url)
+        await currentSession()?.auth.start()
+        const refused = await signIn(OWNER)
+        await settled(refused)
+        reopenStaleDb()
+        expect(currentDb()).toBe(refused)
+
+        vi.spyOn(refused.connection, 'status').mockReturnValue('stale')
+        const seen: (Db | null)[] = []
+        onTestFinished(subscribeDb(() => seen.push(currentDb())))
+        reopenStaleDb()
+        // The screens stay until the new connection works, because a new `Db` starts them again
+        expect(currentDb()).toBe(refused)
+        expect(seen).toEqual([])
+        await vi.waitFor(() => expect(currentDb()).not.toBe(refused), { timeout: 5_000 })
+        const opened = currentDb()
+        expect(opened?.connection.status()).toBe('open')
+        expect(opened?.userId).toBe(refused.userId)
+        expect(refused.isClosed).toBe(true)
+        expect(seen).toEqual([opened])
+        await currentSession()?.auth.signOut()
+        reopenStaleDb()
+        expect(currentDb()).toBeNull()
+    })
+
+    test('a sign-out while it opens again ends the new one too', async () => {
+        setActiveServer(server.url)
+        await currentSession()?.auth.start()
+        const refused = await signIn(OWNER)
+        await settled(refused)
+        vi.spyOn(refused.connection, 'status').mockReturnValue('stale')
+        const seen: (Db | null)[] = []
+        onTestFinished(subscribeDb(() => seen.push(currentDb())))
+        reopenStaleDb()
+        await currentSession()?.auth.signOut()
+        const member = await signIn(MEMBER)
+        await settled(member)
+        expect(currentDb()).toBe(member)
+        expect(seen).toEqual([null, member])
     })
 
     // The change of the row can arrive before the answer of its write. The database then holds the row back until the
@@ -359,7 +431,7 @@ describe('the Db of the app', () => {
         const failed = expect(save.when('settled')).rejects.toMatchObject({
             code: 'unknown_outcome',
         })
-        await vi.waitFor(() => expect(changed).toHaveBeenCalled())
+        await untilPasses(() => expect(changed).toHaveBeenCalled())
         await currentSession()?.auth.signOut()
         await failed
         // Node reports an unhandled rejection before the next turn
@@ -449,7 +521,7 @@ describe('the Db of the app', () => {
         let endFirst = () => {}
         const first = call('first', () => new Promise<void>(resolve => (endFirst = resolve)))
         const second = call('second', () => owner.fetch('/api/auth/sessions'))
-        await vi.waitFor(() => expect(runs).toEqual(['first']))
+        await untilPasses(() => expect(runs).toEqual(['first']))
         await signIn(MEMBER)
         const refused = expect(second).rejects.toMatchObject({ code: 'other_user' })
         endFirst()
@@ -532,7 +604,7 @@ describe('the Db of the app', () => {
         expect(currentSession()?.auth).not.toBe(auth)
         expect(owner.connection.status()).toBe('closed')
         expect(currentDb()).toBeNull()
-        await vi.waitFor(() => expect(currentDb()?.userId).toBe(newValue), { timeout: 5_000 })
+        await untilPasses(() => expect(currentDb()?.userId).toBe(newValue))
         await expect(owner.fetch('/api/auth/sessions')).rejects.toMatchObject({
             code: 'other_user',
         })

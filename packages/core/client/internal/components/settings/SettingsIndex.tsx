@@ -17,7 +17,7 @@ import { ScrollView, Text, View } from 'react-native'
 
 /** The settings page: the account, then the screens of core and of the packages that the role can open. */
 export function SettingsIndex() {
-    const { role } = useCurrentRole()
+    const { role, isReady, isError } = useCurrentRole()
     const sections = settingsSections(role, coreSettingsLinks, usePackages())
     const account = sections.find(section => section.key === 'Account')
     const others = sections.filter(section => section !== account)
@@ -28,8 +28,25 @@ export function SettingsIndex() {
                     <AccountGroup rows={account?.rows ?? []} />
                     <SectionGroups sections={others} />
                 </View>
+                <RoleLoading isVisible={!isReady && !isError} />
             </ScrollView>
         </SettingsPage>
+    )
+}
+
+/**
+ * For the specs, and for a screen reader on the web only: until the role is known, the groups for a manager are not there.
+ * On native a screen reader says nothing about it.
+ */
+function RoleLoading({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return (
+        <View
+            testID="settings-role-loading"
+            accessibilityRole="progressbar"
+            accessibilityLabel="Loading more settings"
+            aria-busy
+        />
     )
 }
 

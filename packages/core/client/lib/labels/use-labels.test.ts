@@ -109,6 +109,21 @@ const assignPastTheStore = (labelId: string, recordId: string) =>
 const refuseNextWrite = (code: string, message: string) =>
     vi.spyOn(db.connection, 'write').mockRejectedValueOnce(new FerrobaseError(code, message))
 
+/**
+ * Ends the next wait of `MAX_WRITE_WAIT_MS` with no delay. Not a fake clock: that one also holds the timers of the
+ * connection and of the hooks, and those that are left at its end never run.
+ */
+function endNextWaitAtOnce() {
+    const realSetTimeout = globalThis.setTimeout
+    const spy = vi.spyOn(globalThis, 'setTimeout')
+    const shortened = (run: () => void, ms?: number) => {
+        if (ms !== MAX_WRITE_WAIT_MS) return realSetTimeout(run, ms)
+        spy.mockRestore()
+        return realSetTimeout(run, 0)
+    }
+    spy.mockImplementation(shortened as typeof setTimeout)
+}
+
 describe('the labels of a record', () => {
     const renderRecord = (recordId: string, collection = PARTS) =>
         render(() => ({
@@ -220,21 +235,13 @@ describe('the labels of a record', () => {
         const recordId = newId()
         const { result, until } = render(() => useLabelMutations())
         const silent = vi.spyOn(db.connection, 'subscribe').mockReturnValue(() => {})
-        // Only the wait for the row ends at once. Fake timers also move the ping of the connection: a slow server then
-        // looks dead, and the timer of the reconnect goes away with the fake clock.
-        const { setTimeout: startTimer } = globalThis
-        const timers = vi.spyOn(globalThis, 'setTimeout')
-        timers.mockImplementation(((run: () => void, delay?: number) => {
-            if (delay !== MAX_WRITE_WAIT_MS) return startTimer(run, delay)
-            timers.mockRestore()
-            return startTimer(run, 0)
-        }) as typeof setTimeout)
+        endNextWaitAtOnce()
         const target = { labelId, recordId, collection: PARTS }
         act(() => {
             result.current.unassignLabel.mutate(target)
             result.current.assignLabel.mutate(target)
         })
-        await until(({ unassignLabel }) => expect(unassignLabel.isError).toBe(true))
+        await waitFor(() => expect(result.current.unassignLabel.isError).toBe(true))
         silent.mockRestore()
         expect(notices.map(({ body }) => body)).toEqual([SERVER_UNREACHED_MESSAGE])
         await until(({ assignLabel }) => expect(assignLabel.isSuccess).toBe(true))

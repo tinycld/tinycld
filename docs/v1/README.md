@@ -65,6 +65,8 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 
 **The next raise of the pin** does the work in "Next pin raise" of `FERROBASE-GAPS.md`.
 
+**Open until G79 merges:** no screen shows `MarkdownRenderer` on web, and it has no e2e spec. It works on iOS. The hand checks on Android are open too: see "Markdown" in `native-trial.md`.
+
 **Open until G9 merges:** the sign-in form accepts an email only. The PR that raises the pin to the commit with G9 closes this item:
 
 - Change the label of the field `identifier` from "Email" to "Email or username", and its message in `packages/core/shared/internal/lib/sign-in-schemas.ts` (`loginSchema`).

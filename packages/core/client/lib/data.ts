@@ -152,9 +152,10 @@ export async function writeBatch(params: MutationFnParams): Promise<void> {
         await writeMutations(connection)(params)
     } catch (error) {
         if (error instanceof FerrobaseError && error.field !== undefined) {
-            const { field } = error
+            // The field can be a path in a column, such as `fields.name` in a JSON column
+            const [column] = error.field.split('.')
             const owners = batch.flatMap(origin =>
-                origin?.fields.has(field) ? [origin.address] : []
+                origin?.fields.has(column) ? [origin.address] : []
             )
             noteBatchError(error, new Set(owners))
         }
@@ -165,6 +166,8 @@ export async function writeBatch(params: MutationFnParams): Promise<void> {
 type Auth = Session['auth']
 
 let db: Db | null = null
+/** Takes the place of `db`, whose connection the server refused, as soon as its own connection is open. */
+let successor: Db | null = null
 let followedAuth: Auth | null = null
 let followedUrl: string | null = null
 let stopFollowing: (() => void) | undefined
@@ -206,9 +209,10 @@ function notify(): void {
 
 /** `db` is null before anything can fail, so a closed `Db` is never the current one. */
 function closeDb(): void {
-    const closing = db
+    const closing = [db, successor]
     db = null
-    closing?.close()
+    successor = null
+    for (const old of closing) old?.close()
 }
 
 // A replaced `Auth` still says `signedIn` and holds a token. If its connection asked for a new token while the new `Auth`
@@ -228,6 +232,29 @@ function followSession(): void {
     stopFollowing = auth?.subscribe(followUser)
     followUser()
     if (hadDb && db === null) notify()
+}
+
+/**
+ * Connects the same user again after the server refused the version of the app (close 4005), because a refused connection
+ * never opens again. The screens start again with a new `Db`, so it takes the place of the old one only when it is
+ * connected: the server can refuse it too. In each other case, and while the new one still tries, it does nothing.
+ */
+export function reopenStaleDb(): void {
+    const session = currentSession()
+    if (session === null || db?.connection.status() !== 'stale') return
+    if (successor !== null && successor.connection.status() !== 'stale') return
+    successor?.close()
+    const next = openDb(session, db.userId)
+    successor = next
+    const stopWaiting = next.connection.onReady?.(() => {
+        stopWaiting?.()
+        if (successor !== next) return
+        const refused = db
+        db = next
+        successor = null
+        refused?.close()
+        notify()
+    })
 }
 
 /** The `Db` of the signed-in user of the current server, or null. Another user, or another server, gives another one. */
