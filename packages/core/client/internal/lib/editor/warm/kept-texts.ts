@@ -17,6 +17,10 @@ export interface KeptText {
     state: 'busy' | 'unsaved' | 'done'
     /** A message that went out. While it is busy, its box is empty for the next one. */
     readonly isSent: boolean
+    /** The value of the surface when the text left the editor. */
+    readonly valueBefore: string
+    /** The text as `onCommit` got it, or null when it did not run. */
+    committed: string | null
 }
 
 interface NewKeptText {
@@ -25,6 +29,7 @@ interface NewKeptText {
     surfaceId: SurfaceId
     html: Promise<string>
     isSent: boolean
+    value: string
 }
 
 const useKeptTexts = create<{ texts: readonly KeptText[] }>()(() => ({ texts: [] }))
@@ -37,13 +42,15 @@ const keepOnly = (isKept: (text: KeptText) => boolean) =>
  * Keeps a text from the moment at which it leaves the editor. It is synchronous, because another surface with the same
  * id can open in the same step. End it with `releaseText` or `markUnsaved`.
  */
-export function holdText({ owner, surfaceId, html, isSent }: NewKeptText): KeptText {
+export function holdText({ owner, surfaceId, html, isSent, value }: NewKeptText): KeptText {
     const text: KeptText = {
         surfaceId,
         html: null,
         isRead: Promise.resolve(),
         state: 'busy',
         isSent,
+        valueBefore: value,
+        committed: null,
     }
     text.isRead = html.then(
         read => {
@@ -69,7 +76,10 @@ export function markUnsaved(text: KeptText): void {
     if (text.state === 'busy') text.state = 'unsaved'
 }
 
-/** Forgets the older texts of a record. `text` came from an edit that began with them, so it has them in it. */
+/**
+ * Forgets the older texts of a record, so it has one running save at most. `text` came from an edit that began with
+ * them, or with a newer record. Each message of a box stays, because the server can refuse any of them.
+ */
 export function dropOlder(text: KeptText): void {
     if (text.isSent) return
     const { texts } = useKeptTexts.getState()
@@ -82,6 +92,20 @@ export function takeTexts(shown: readonly KeptText[]): void {
     keepOnly(text => text.state === 'busy' || !shown.includes(text))
 }
 
+/** The user dropped the edit that showed these texts. They are older than each text that is here. */
+export function putBackTexts(shown: readonly KeptText[]): void {
+    useKeptTexts.setState(({ texts }) => ({
+        texts: [...shown.filter(text => !texts.includes(text)), ...texts],
+    }))
+}
+
+/** The record changed after the save began, and not through this save. The save can also never end. */
+const isOlderThan = (value: string, { state, committed, valueBefore }: KeptText) =>
+    state === 'busy' &&
+    committed !== null &&
+    value !== valueBefore &&
+    value.trim() !== committed.trim()
+
 /** The messages of a box that did not go out. */
 export const refusedTextsOf = (surfaceId: SurfaceId): KeptText[] =>
     useKeptTexts
@@ -90,16 +114,16 @@ export const refusedTextsOf = (surfaceId: SurfaceId): KeptText[] =>
             text => text.surfaceId === surfaceId && text.isSent && text.state === 'unsaved'
         )
 
-/** What a surface shows when it opens, in place of its saved text. `hasDraft`: it has a newer text of its own. */
-export function textsToShow(surfaceId: SurfaceId, hasDraft = false): KeptText[] {
+/** What a surface shows when it opens, in place of `value`. `hasDraft`: `value` is a newer text that nobody sent. */
+export function textsToShow(surfaceId: SurfaceId, value: string, hasDraft = false): KeptText[] {
     const last = useKeptTexts
         .getState()
         .texts.findLast(text => text.surfaceId === surfaceId && !text.isSent)
-    if (last) return [last]
+    if (last && !isOlderThan(value, last)) return [last]
     return hasDraft ? [] : refusedTextsOf(surfaceId)
 }
 
-/** Forgets the unsaved texts of a surface. A save that runs can still fail, and its text then comes back. */
-export function dropUnsavedTexts(surfaceId: SurfaceId): void {
-    keepOnly(text => text.surfaceId !== surfaceId || text.state === 'busy')
+/** Forgets each text of a surface, also one whose save never ends. */
+export function dropKeptTexts(surfaceId: SurfaceId): void {
+    keepOnly(text => text.surfaceId !== surfaceId)
 }

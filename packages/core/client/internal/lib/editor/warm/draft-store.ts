@@ -1,7 +1,7 @@
 import { currentDb } from '@tinycld/core/client/lib/data'
 import { create } from '@tinycld/core/client/lib/store'
 import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
-import { dropUnsavedTexts } from './kept-texts'
+import { dropKeptTexts } from './kept-texts'
 import type { SurfaceId } from './warm-editor-store'
 
 export interface DraftStore {
@@ -42,10 +42,13 @@ function stash(surfaceId: SurfaceId, content: string): void {
     useDraftState.setState(({ drafts }) => ({ drafts: { ...drafts, [surfaceId]: content } }))
 }
 
-/** Forgets the text of a surface. Its owner calls it when it closes for good: a draft has no other end. */
+/**
+ * Forgets each text of a surface, also one that a save still writes. Its owner calls it when it closes for good: a
+ * draft has no other end.
+ */
 export function dropSurfaceDraft(surfaceId: SurfaceId): void {
     clear(surfaceId)
-    dropUnsavedTexts(surfaceId)
+    dropKeptTexts(surfaceId)
 }
 
 /** For code with no component. A component uses `useDraft`. */

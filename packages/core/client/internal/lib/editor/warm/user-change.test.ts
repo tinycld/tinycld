@@ -53,18 +53,18 @@ test('the draft of one user is gone for the next user', async () => {
     const keep = () => {
         const html = Promise.resolve('<p>half</p>')
         drafts.stash('note:1', 'half a sentence')
-        markUnsaved(holdText({ owner, surfaceId: 'note:1', html, isSent: false }))
+        markUnsaved(holdText({ owner, surfaceId: 'note:1', html, isSent: false, value: '' }))
     }
     keep()
-    expect(textsToShow('note:1')).toHaveLength(1)
+    expect(textsToShow('note:1', 'one')).toHaveLength(1)
     await changeUser()
     expect(createDraftStore().take('note:1')).toBeNull()
-    expect(textsToShow('note:1')).toHaveLength(0)
+    expect(textsToShow('note:1', 'one')).toHaveLength(0)
 
     // A screen of the first user goes away after the change, and its read of the editor comes later still
     keep()
     expect(createDraftStore().take('note:1')).toBeNull()
-    expect(textsToShow('note:1')).toHaveLength(0)
+    expect(textsToShow('note:1', 'one')).toHaveLength(0)
 })
 
 test.each([
@@ -104,7 +104,7 @@ test.each([
     await act(async () => {})
     stopNotices()
     expect(calls).not.toHaveBeenCalled()
-    expect(textsToShow('note:1')).toHaveLength(0)
+    expect(textsToShow('note:1', 'one')).toHaveLength(0)
 })
 
 test('a save that fails after the change of the user gives no message and keeps no text', async () => {
@@ -136,7 +136,7 @@ test('a save that fails after the change of the user gives no message and keeps 
     await act(async () => reject(new Error('no')))
     stopNotices()
     expect(notice).not.toHaveBeenCalled()
-    expect(textsToShow('note:1')).toHaveLength(0)
+    expect(textsToShow('note:1', 'one')).toHaveLength(0)
 })
 
 test('the editor keeps nothing of the user before', async () => {

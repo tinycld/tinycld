@@ -49,11 +49,14 @@ describe('draft store', () => {
         drafts.stash('reply:1', 'one')
         drafts.stash('reply:2', 'two')
         const html = Promise.resolve('<p>one</p>')
-        markUnsaved(holdText({ owner: null, surfaceId: 'reply:1', html, isSent: false }))
-        expect(textsToShow('reply:1')).toHaveLength(1)
+        const text = { owner: null, surfaceId: 'reply:1', html, isSent: false, value: '' }
+        markUnsaved(holdText(text))
+        // The save of this one never ends
+        holdText(text)
+        expect(textsToShow('reply:1', '')).toHaveLength(1)
         dropSurfaceDraft('reply:1')
         expect(drafts.take('reply:1')).toBeNull()
-        expect(textsToShow('reply:1')).toHaveLength(0)
+        expect(textsToShow('reply:1', '')).toHaveLength(0)
         expect(drafts.take('reply:2')).toBe('two')
     })
 })

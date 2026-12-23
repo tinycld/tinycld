@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { Transaction } from '@tanstack/db'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render } from '@testing-library/react'
 import {
@@ -7,6 +8,7 @@ import {
     newProbe,
     page,
     ReplyBox,
+    replaceText,
     surface,
     TestSurface,
     typeAtEnd,
@@ -15,8 +17,9 @@ import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/l
 import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { UserError } from '@tinycld/core/client/lib/user-error'
-import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
+import type { LazyEditorProps } from './LazyEditor'
 
 // Which text is saved, and which one the next edit shows. `lazy-editor.test.ts` has the change of the surface.
 
@@ -167,6 +170,98 @@ describe('a text with no change', () => {
     })
 })
 
+// The saved text of the edit is then older than the text that the first save writes
+describe('the old text again, after another text is on its way', () => {
+    test('is saved while the first save runs', async () => {
+        const a = newProbe()
+        const { promise } = openSave()
+        const save = vi.fn<(text: string) => Promise<void>>().mockReturnValueOnce(promise)
+        save.mockResolvedValue()
+        const other = surface({ surfaceId: 'note:b', probe: newProbe(), startOpen: true })
+        const note = surface({
+            surfaceId: 'note:a',
+            probe: a,
+            value: 'one',
+            commitOnDisplace: true,
+            onCommit: save,
+            onCancel: () => {},
+        })
+        const { rerender } = render(page(note))
+        act(() => a.handle?.edit())
+        typeAtEnd(await editorOf('note:a', 'one'), ' A')
+        await act(async () => a.handle?.submit())
+        await act(async () => a.handle?.edit())
+        replaceText(await editorOf('note:a', 'one A'), 'one')
+        await act(async () => rerender(page(note, other)))
+        expect(save.mock.calls).toEqual([['one A'], ['one']])
+    })
+
+    test('is saved after a new mount in one step', async () => {
+        const save = vi.fn()
+        const box = (key: string) =>
+            page(
+                h(TestSurface, {
+                    key,
+                    surfaceId: 'note:a',
+                    probe: newProbe(),
+                    value: 'one',
+                    startOpen: true,
+                    commitOnDisplace: true,
+                    onCommit: save,
+                })
+            )
+        const { rerender } = render(box('wide'))
+        typeAtEnd(await editorOf('note:a', 'one'), ' more')
+        await act(async () => rerender(box('phone')))
+        replaceText(await editorOf('note:a', 'one more'), 'one')
+        await act(async () => rerender(page()))
+        expect(save.mock.calls).toEqual([['one more'], ['one']])
+    })
+
+    test('empties the draft of a reply', async () => {
+        const box = (key: string) =>
+            page(h(ReplyBox, { key, surfaceId: 'reply:a', probe: newProbe() }))
+        const { rerender } = render(box('wide'))
+        typeAtEnd(await editorOf('reply:a', ''), 'half')
+        await act(async () => rerender(box('phone')))
+        replaceText(await editorOf('reply:a', 'half'), '')
+        await act(async () => rerender(page()))
+        await act(async () => rerender(box('wide')))
+        await editorOf('reply:a', '')
+    })
+})
+
+test('the type of `onCommit` takes a promise or nothing, and no transaction', () => {
+    type OnCommit = LazyEditorProps['onCommit']
+    expectTypeOf<() => Promise<string>>().toExtend<OnCommit>()
+    expectTypeOf<() => Transaction>().not.toExtend<OnCommit>()
+    // A caller with nothing to give back needs no `return`
+    const nothing: OnCommit = () => {}
+    expect(nothing('')).toBeUndefined()
+})
+
+describe('a save that never ends', () => {
+    test('does not hide a newer record', async () => {
+        const a = newProbe()
+        const save = vi.fn(() => new Promise<void>(() => {}))
+        const note = (value: string) =>
+            page(surface({ surfaceId: 'note:a', probe: a, value, onCommit: save }))
+        const { rerender } = render(note('one'))
+        act(() => a.handle?.edit())
+        typeAtEnd(await editorOf('note:a', 'one'), ' A')
+        await act(async () => a.handle?.submit())
+        // The record has the text of the save before the server answers
+        await act(async () => rerender(note('one A')))
+        await act(async () => a.handle?.edit())
+        await editorOf('note:a', 'one A')
+        await act(async () => a.handle?.cancel())
+
+        await act(async () => rerender(note('newer')))
+        await act(async () => a.handle?.edit())
+        await editorOf('note:a', 'newer')
+    })
+})
+
 describe('a save that the server refuses later', () => {
     test('ends the edit at once, and the text comes back at the next one', async () => {
         const a = newProbe()
@@ -248,6 +343,60 @@ describe('a save that the server refuses later', () => {
         await act(async () => reply.handle?.edit())
         await editorOf('reply:a', 'first')
         expect(notices).toHaveLength(2)
+    })
+
+    test('a refused message does not take the focus from another input', async () => {
+        const reply = newProbe()
+        const { promise, reject } = openSave()
+        const send = vi.fn<(text: string) => Promise<void>>().mockReturnValueOnce(promise)
+        render(
+            h(
+                'div',
+                null,
+                page(h(ReplyBox, { surfaceId: 'reply:a', probe: reply, onCommit: send })),
+                h('input', { 'data-testid': 'title' })
+            )
+        )
+        typeAtEnd(await editorOf('reply:a', ''), 'first')
+        await act(async () => reply.handle?.submit())
+        const title = document.querySelector<HTMLInputElement>('[data-testid="title"]')
+        act(() => title?.focus())
+        await act(async () => reject(new Error('no')))
+        await editorOf('reply:a', 'first')
+        expect(document.activeElement).toBe(title)
+    })
+
+    test('Escape drops only the text of its own edit, and not a refused one', async () => {
+        const a = newProbe()
+        const saves = [openSave(), openSave()]
+        const save = vi.fn<(text: string) => Promise<void>>()
+        for (const { promise } of saves) save.mockReturnValueOnce(promise)
+        render(page(surface({ surfaceId: 'note:a', probe: a, value: 'one', onCommit: save })))
+        const typeOver = async (before: string) => {
+            await act(async () => a.handle?.edit())
+            typeAtEnd(await editorOf('note:a', before), ' B')
+        }
+        await act(async () => a.handle?.edit())
+        typeAtEnd(await editorOf('note:a', 'one'), ' A')
+        await act(async () => a.handle?.submit())
+
+        // The refusal comes before the cancel
+        await typeOver('one A')
+        await act(async () => saves[0].reject(new Error('no')))
+        await act(async () => a.handle?.cancel())
+        // The edit begins with the refused text
+        await typeOver('one A')
+        await act(async () => a.handle?.cancel())
+
+        // The refusal comes after the cancel
+        await act(async () => a.handle?.edit())
+        await editorOf('note:a', 'one A')
+        await act(async () => a.handle?.submit())
+        await typeOver('one A')
+        await act(async () => a.handle?.cancel())
+        await act(async () => saves[1].reject(new Error('no')))
+        await act(async () => a.handle?.edit())
+        await editorOf('note:a', 'one A')
     })
 
     test('a mutation of core shows its message, and the editor no second one', async () => {

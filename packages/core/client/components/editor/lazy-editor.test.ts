@@ -182,7 +182,7 @@ describe('the surface goes away', () => {
     test('an edit is saved when a parent shows the next surface in the same step', async () => {
         const saveA = vi.fn()
         const saveB = vi.fn()
-        const note = (surfaceId: string, value: string, onCommit: () => void) =>
+        const note = (surfaceId: string, value: string, onCommit: SurfaceProps['onCommit']) =>
             page(
                 surface({
                     surfaceId,
@@ -209,7 +209,7 @@ describe('the surface goes away', () => {
         const saveA = vi.fn()
         const saveB = vi.fn()
         const probe = newProbe()
-        const note = (surfaceId: string, value: string, onCommit: () => void) =>
+        const note = (surfaceId: string, value: string, onCommit: SurfaceProps['onCommit']) =>
             page(
                 h(TestSurface, {
                     key: 'same',

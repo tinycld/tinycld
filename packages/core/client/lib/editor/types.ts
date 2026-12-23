@@ -7,9 +7,9 @@ export interface EditorHandle {
     // Markdown serialization of the current document. Optional because an
     // editor of a feature can have only HTML.
     //
-    // Implementations MUST return `getEditorMarkdown` of rich/index.ts.
-    // `editor.getMarkdown()` damages a code span that holds a backtick, so it
-    // must never be persisted.
+    // The editor of core returns `getEditorMarkdown`, which is internal to it.
+    // `editor.getMarkdown()` of Tiptap damages a code span that holds a
+    // backtick, so an implementation must never return its text.
     getMarkdown?(): Promise<string>
     // Replace the document from markdown source. A no-op under collaboration,
     // where the shared document is the source of truth.

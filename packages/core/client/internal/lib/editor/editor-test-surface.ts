@@ -73,6 +73,11 @@ export const typeAtEnd = (editor: Editor, text: string) =>
         editor.commands.insertContentAt(editor.state.doc.content.size - 1, text)
     })
 
+export const replaceText = (editor: Editor, text: string) =>
+    act(() => {
+        editor.commands.setContent(text === '' ? '' : `<p>${text}</p>`)
+    })
+
 /** The Tiptap editor on the page. Tiptap puts it on the element. */
 export function liveEditor(root: ParentNode = document): Editor | null {
     const element = root.querySelector<HTMLElement & { editor?: Editor }>('.ProseMirror')

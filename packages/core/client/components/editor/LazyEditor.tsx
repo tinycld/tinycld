@@ -54,7 +54,10 @@ export interface LazyEditorHandle {
      */
     edit: (at?: { x: number; y: number }) => void
     submit: () => void
-    /** Drops the text and ends the edit. Escape does it too, unless `onEscape` of `editorOptions` returns true. */
+    /**
+     * Drops what the user typed in this edit, and ends it. A text that the server refused before stays for the next edit.
+     * Escape does it too, unless `onEscape` of `editorOptions` returns true.
+     */
     cancel: () => void
     /** The surface has an editor to type in, now and not at the last render. */
     isEditing: () => boolean
@@ -92,14 +95,20 @@ export interface LazyEditorProps {
      * Give back the promise of the save (`mutateAsync` of `useMutation`): the edit ends at once, and when the server
      * refuses the text, it comes back at the next edit. Nobody can bring the text back when this returns nothing. A
      * mutation of core has its own message for the user. Each other failure gets one here.
+     *
+     * The promise must end, with the time limit of the request at the latest: until then the text stays in memory.
+     *
+     * The type refuses the transaction of a collection. It has no `then`, so its failure would not come here.
      */
-    onCommit: ((content: string) => void) | ((content: string) => Promise<unknown>)
+    onCommit: (content: string) => Promise<unknown> | undefined
     /** The user dropped the edit, or changed nothing. */
     onCancel?: () => void
     /**
      * Gets the changed text of an edit that ends with no save: a reply that someone began. Keep it (`useDraftStore`) and
      * give it back as `value`. An empty text means that the user emptied the draft. Without this and without
      * `commitOnDisplace`, the surface itself keeps the text until it opens again.
+     *
+     * A cancel does not come here. Clear the draft in `onCancel` too, or the dropped text shows again.
      */
     onRelease?: (content: string) => void
     /**
