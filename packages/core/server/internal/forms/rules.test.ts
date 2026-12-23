@@ -1,86 +1,52 @@
-import { type Connection, connect, newId, type Row } from '@ferrobase/client'
+import { connect, newId, type Row } from '@ferrobase/client'
 import {
-    connectAs,
+    type Client,
+    denied,
+    insert,
+    remove,
+    rows,
+    testClients,
+    unseen,
+    update,
+} from '@tinycld/core/server/internal/schema-client'
+import {
     startCoreServer,
     syncUrl,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
-type Name = 'forms' | 'form_publications' | 'form_submissions' | 'form_submission_files'
-
-interface Client {
-    connection: Connection
-    fetch: TestServer['fetch']
-}
+type StoredRow = Row & { id: string }
 
 interface World {
     server: TestServer
     as: Record<'owner' | 'admin' | 'member' | 'guest', Client>
     seeded: {
-        form: Row
-        publication: Row
+        form: StoredRow
+        publication: StoredRow
         /** The answer with two files, and one of them */
-        submission: Row
-        file: Row
-        submissions: Row[]
-        files: Row[]
+        submission: StoredRow
+        file: StoredRow
+        submissions: StoredRow[]
+        files: StoredRow[]
     }
     stop: () => Promise<void>
-}
-
-const options = { jsonFields: new Set(['definition', 'answers']) }
-
-const insert = ({ connection }: Client, name: Name, row: Row) =>
-    connection.write([{ op: 'insert', collection: `core/${name}`, row }], options)
-
-const update = ({ connection }: Client, name: Name, id: unknown, set: Row) =>
-    connection.write([{ op: 'update', collection: `core/${name}`, id: String(id), set }], options)
-
-const remove = ({ connection }: Client, name: Name, id: unknown) =>
-    connection.write([{ op: 'delete', collection: `core/${name}`, id: String(id) }])
-
-/** The rows that the server gives to this user. */
-function rows({ connection }: Client, name: Name): Promise<Row[]> {
-    return new Promise((resolve, reject) => {
-        const end = connection.subscribe(
-            `core/${name}`,
-            { where: null },
-            {
-                onSnapshot(found) {
-                    resolve(found)
-                    queueMicrotask(() => end())
-                },
-                onDelta() {},
-                onInsert() {},
-                onUpdate() {},
-                onDelete() {},
-                onError: reject,
-            }
-        )
-    })
 }
 
 /** The server with the rows of `test-forms`, which no client can write, and one user of each role. */
 async function startWorld(): Promise<World> {
     const server = await startCoreServer('test-forms')
-    const connections: Connection[] = []
+    const clients = testClients(server)
     const stop = async () => {
-        for (const connection of connections) connection.close()
+        clients.close()
         await server.stop()
-    }
-    const signIn = async (role: string): Promise<Client> => {
-        const user = await server.signIn({ role })
-        const connection = await connectAs(server, user)
-        connections.push(connection)
-        return { connection, fetch: user.fetch }
     }
     try {
         const as = {
-            owner: await signIn('owner'),
-            admin: await signIn('admin'),
-            member: await signIn('member'),
-            guest: await signIn('guest'),
+            owner: await clients.signIn('owner'),
+            admin: await clients.signIn('admin'),
+            member: await clients.signIn('member'),
+            guest: await clients.signIn('guest'),
         }
         return { server, as, seeded: await seededRows(as.owner), stop }
     } catch (error) {
@@ -91,17 +57,17 @@ async function startWorld(): Promise<World> {
 }
 
 async function seededRows(client: Client): Promise<World['seeded']> {
-    const all = async (name: Name, count: number) => {
-        const found = await rows(client, name)
-        expect(found, name).toHaveLength(count)
+    const all = async (address: string, count: number) => {
+        const found = (await rows(client, address)) as StoredRow[]
+        expect(found, address).toHaveLength(count)
         return found
     }
-    const [form] = (await all('forms', 1)) as [Row]
-    const [publication] = (await all('form_publications', 1)) as [Row]
-    const submissions = await all('form_submissions', 2)
-    const files = await all('form_submission_files', 3)
-    const submission = submissions.find(row => row.client_id === 'seed-client-1') as Row
-    const file = files.find(row => row.submission === submission.id) as Row
+    const [form] = (await all('core/forms', 1)) as [StoredRow]
+    const [publication] = (await all('core/form_publications', 1)) as [StoredRow]
+    const submissions = await all('core/form_submissions', 2)
+    const files = await all('core/form_submission_files', 3)
+    const submission = submissions.find(row => row.client_id === 'seed-client-1') as StoredRow
+    const file = files.find(row => row.submission === submission.id) as StoredRow
     return { form, publication, submission, file, submissions, files }
 }
 
@@ -116,9 +82,9 @@ const newForm = () => ({
     position: 1,
 })
 
-const newPublication = (form: unknown) => ({
+const newPublication = (form: string) => ({
     id: newId(),
-    form: String(form),
+    form,
     token: `${newId()}abcdef`,
     enabled: false,
     allowed_domains: '',
@@ -130,8 +96,8 @@ const newPublication = (form: unknown) => ({
 
 const newSubmission = ({ seeded }: World) => ({
     id: newId(),
-    form: String(seeded.form.id),
-    publication: String(seeded.publication.id),
+    form: seeded.form.id,
+    publication: seeded.publication.id,
     answers: { message: 'Hello' },
     client_id: newId(),
     created: Date.now(),
@@ -148,7 +114,7 @@ async function newFileRow({ seeded }: World, client: Client) {
     const { id } = await answer.json()
     return {
         id: newId(),
-        submission: String(seeded.submission.id),
+        submission: seeded.submission.id,
         field: 'attachment',
         file: String(id),
         size: 6,
@@ -156,8 +122,6 @@ async function newFileRow({ seeded }: World, client: Client) {
     }
 }
 
-const denied = { code: 'rule_denied' }
-const unseen = { code: 'not_found' }
 const signedOut = { code: 'signed_out' }
 
 let world: World
@@ -167,7 +131,7 @@ let nobody: Client
 beforeAll(async () => {
     world = await startWorld()
     const connection = connect({ url: syncUrl(world.server), auth: () => 'no-session' })
-    nobody = { connection, fetch: world.server.fetch }
+    nobody = { id: '', connection, fetch: world.server.fetch }
 })
 
 afterAll(async () => {
@@ -179,13 +143,13 @@ describe.each(['owner', 'admin'] as const)('an %s', role => {
     test('creates, reads, updates and deletes a form', async () => {
         const client = world.as[role]
         const form = newForm()
-        await insert(client, 'forms', form)
-        await update(client, 'forms', form.id, { name: 'Renamed' })
-        expect(await rows(client, 'forms')).toContainEqual(
+        await insert(client, 'core/forms', form)
+        await update(client, 'core/forms', form.id, { name: 'Renamed' })
+        expect(await rows(client, 'core/forms')).toContainEqual(
             expect.objectContaining({ ...form, name: 'Renamed' })
         )
-        await remove(client, 'forms', form.id)
-        expect(await rows(client, 'forms')).not.toContainEqual(
+        await remove(client, 'core/forms', form.id)
+        expect(await rows(client, 'core/forms')).not.toContainEqual(
             expect.objectContaining({ id: form.id })
         )
     })
@@ -193,15 +157,15 @@ describe.each(['owner', 'admin'] as const)('an %s', role => {
     test('creates, reads, updates and deletes a publication', async () => {
         const client = world.as[role]
         const form = newForm()
-        await insert(client, 'forms', form)
+        await insert(client, 'core/forms', form)
         const publication = newPublication(form.id)
-        await insert(client, 'form_publications', publication)
-        await update(client, 'form_publications', publication.id, { enabled: true })
-        expect(await rows(client, 'form_publications')).toContainEqual(
+        await insert(client, 'core/form_publications', publication)
+        await update(client, 'core/form_publications', publication.id, { enabled: true })
+        expect(await rows(client, 'core/form_publications')).toContainEqual(
             expect.objectContaining({ ...publication, enabled: true })
         )
-        await remove(client, 'form_publications', publication.id)
-        expect(await rows(client, 'form_publications')).not.toContainEqual(
+        await remove(client, 'core/form_publications', publication.id)
+        expect(await rows(client, 'core/form_publications')).not.toContainEqual(
             expect.objectContaining({ id: publication.id })
         )
     })
@@ -209,19 +173,19 @@ describe.each(['owner', 'admin'] as const)('an %s', role => {
     test('reads each answer and file, and creates and updates neither', async () => {
         const client = world.as[role]
         const { submission, file, submissions, files } = world.seeded
-        expect(await rows(client, 'form_submissions')).toEqual(submissions)
-        expect(await rows(client, 'form_submission_files')).toEqual(files)
+        expect(await rows(client, 'core/form_submissions')).toEqual(submissions)
+        expect(await rows(client, 'core/form_submission_files')).toEqual(files)
         await expect(
-            insert(client, 'form_submissions', newSubmission(world))
+            insert(client, 'core/form_submissions', newSubmission(world))
         ).rejects.toMatchObject(denied)
         await expect(
-            insert(client, 'form_submission_files', await newFileRow(world, client))
+            insert(client, 'core/form_submission_files', await newFileRow(world, client))
         ).rejects.toMatchObject(denied)
         await expect(
-            update(client, 'form_submissions', submission.id, { answers: {} })
+            update(client, 'core/form_submissions', submission.id, { answers: {} })
         ).rejects.toMatchObject(denied)
         await expect(
-            update(client, 'form_submission_files', file.id, { name: 'other' })
+            update(client, 'core/form_submission_files', file.id, { name: 'other' })
         ).rejects.toMatchObject(denied)
     })
 })
@@ -230,68 +194,77 @@ describe.each(['member', 'guest'] as const)('a %s', role => {
     test('reads each form, and creates, updates and deletes none', async () => {
         const client = world.as[role]
         const { form } = world.seeded
-        expect(await rows(client, 'forms')).toEqual(await rows(world.as.owner, 'forms'))
-        expect(await rows(client, 'forms')).toContainEqual(form)
-        await expect(insert(client, 'forms', newForm())).rejects.toMatchObject(denied)
-        await expect(update(client, 'forms', form.id, { name: 'x' })).rejects.toMatchObject(denied)
-        await expect(remove(client, 'forms', form.id)).rejects.toMatchObject(denied)
+        expect(await rows(client, 'core/forms')).toEqual(await rows(world.as.owner, 'core/forms'))
+        expect(await rows(client, 'core/forms')).toContainEqual(form)
+        await expect(insert(client, 'core/forms', newForm())).rejects.toMatchObject(denied)
+        await expect(update(client, 'core/forms', form.id, { name: 'x' })).rejects.toMatchObject(
+            denied
+        )
+        await expect(remove(client, 'core/forms', form.id)).rejects.toMatchObject(denied)
     })
 
     test('reads, creates, updates and deletes no publication', async () => {
         const client = world.as[role]
         const { publication } = world.seeded
-        expect(await rows(client, 'form_publications')).toEqual([])
+        expect(await rows(client, 'core/form_publications')).toEqual([])
         // A form with no publication, so that only the rule can refuse the row
         const form = newForm()
-        await insert(world.as.owner, 'forms', form)
+        await insert(world.as.owner, 'core/forms', form)
         await expect(
-            insert(client, 'form_publications', newPublication(form.id))
+            insert(client, 'core/form_publications', newPublication(form.id))
         ).rejects.toMatchObject(denied)
         await expect(
-            update(client, 'form_publications', publication.id, { enabled: false })
+            update(client, 'core/form_publications', publication.id, { enabled: false })
         ).rejects.toMatchObject(unseen)
-        await expect(remove(client, 'form_publications', publication.id)).rejects.toMatchObject(
-            unseen
-        )
+        await expect(
+            remove(client, 'core/form_publications', publication.id)
+        ).rejects.toMatchObject(unseen)
     })
 
     test('reads, creates, updates and deletes no answer and no file', async () => {
         const client = world.as[role]
         const { submission, file } = world.seeded
-        expect(await rows(client, 'form_submissions')).toEqual([])
-        expect(await rows(client, 'form_submission_files')).toEqual([])
+        expect(await rows(client, 'core/form_submissions')).toEqual([])
+        expect(await rows(client, 'core/form_submission_files')).toEqual([])
         await expect(
-            insert(client, 'form_submissions', newSubmission(world))
+            insert(client, 'core/form_submissions', newSubmission(world))
         ).rejects.toMatchObject(denied)
         await expect(
-            insert(client, 'form_submission_files', await newFileRow(world, client))
+            insert(client, 'core/form_submission_files', await newFileRow(world, client))
         ).rejects.toMatchObject(denied)
         await expect(
-            update(client, 'form_submissions', submission.id, { answers: {} })
+            update(client, 'core/form_submissions', submission.id, { answers: {} })
         ).rejects.toMatchObject(unseen)
         await expect(
-            update(client, 'form_submission_files', file.id, { name: 'other' })
+            update(client, 'core/form_submission_files', file.id, { name: 'other' })
         ).rejects.toMatchObject(unseen)
-        await expect(remove(client, 'form_submissions', submission.id)).rejects.toMatchObject(
+        await expect(remove(client, 'core/form_submissions', submission.id)).rejects.toMatchObject(
             unseen
         )
-        await expect(remove(client, 'form_submission_files', file.id)).rejects.toMatchObject(unseen)
+        await expect(remove(client, 'core/form_submission_files', file.id)).rejects.toMatchObject(
+            unseen
+        )
     })
 })
 
 test('a connection with no session reads and writes nothing', async () => {
     const { form, publication, submission, file } = world.seeded
-    const cases: [Name, Row, Row, Row][] = [
-        ['forms', form, newForm(), { name: 'x' }],
-        ['form_publications', publication, newPublication(form.id), { enabled: false }],
-        ['form_submissions', submission, newSubmission(world), { answers: {} }],
-        ['form_submission_files', file, await newFileRow(world, world.as.owner), { name: 'other' }],
+    const cases: [string, StoredRow, StoredRow, Row][] = [
+        ['core/forms', form, newForm(), { name: 'x' }],
+        ['core/form_publications', publication, newPublication(form.id), { enabled: false }],
+        ['core/form_submissions', submission, newSubmission(world), { answers: {} }],
+        [
+            'core/form_submission_files',
+            file,
+            await newFileRow(world, world.as.owner),
+            { name: 'other' },
+        ],
     ]
-    for (const [name, found, row, change] of cases) {
-        await expect(rows(nobody, name)).rejects.toMatchObject(signedOut)
-        await expect(insert(nobody, name, row)).rejects.toMatchObject(signedOut)
-        await expect(update(nobody, name, found.id, change)).rejects.toMatchObject(signedOut)
-        await expect(remove(nobody, name, found.id)).rejects.toMatchObject(signedOut)
+    for (const [address, found, row, change] of cases) {
+        await expect(rows(nobody, address)).rejects.toMatchObject(signedOut)
+        await expect(insert(nobody, address, row)).rejects.toMatchObject(signedOut)
+        await expect(update(nobody, address, found.id, change)).rejects.toMatchObject(signedOut)
+        await expect(remove(nobody, address, found.id)).rejects.toMatchObject(signedOut)
     }
 })
 
@@ -343,33 +316,33 @@ describe('the delete of the answers', () => {
     test('an owner and an admin delete files and answers, and then the form', async () => {
         const { owner, admin } = own.as
         const { form, publication, submission, submissions, files } = own.seeded
-        const second = submissions.find(row => row.id !== submission.id) as Row
+        const second = submissions.find(row => row.id !== submission.id) as StoredRow
         const [byOwner, byAdmin] = files.filter(row => row.submission === submission.id) as [
-            Row,
-            Row,
+            StoredRow,
+            StoredRow,
         ]
         const ofSecond = files.filter(row => row.submission === second.id)
 
         // A form and a publication stay while they have an answer
         const conflict = { code: 'conflict' }
-        await expect(remove(owner, 'forms', form.id)).rejects.toMatchObject(conflict)
-        await expect(remove(owner, 'form_publications', publication.id)).rejects.toMatchObject(
+        await expect(remove(owner, 'core/forms', form.id)).rejects.toMatchObject(conflict)
+        await expect(remove(owner, 'core/form_publications', publication.id)).rejects.toMatchObject(
             conflict
         )
 
-        await remove(owner, 'form_submission_files', byOwner.id)
-        await remove(admin, 'form_submission_files', byAdmin.id)
-        expect(await rows(owner, 'form_submission_files')).toEqual(ofSecond)
-        await remove(owner, 'form_submissions', submission.id)
-        expect(await rows(owner, 'form_submissions')).toEqual([second])
+        await remove(owner, 'core/form_submission_files', byOwner.id)
+        await remove(admin, 'core/form_submission_files', byAdmin.id)
+        expect(await rows(owner, 'core/form_submission_files')).toEqual(ofSecond)
+        await remove(owner, 'core/form_submissions', submission.id)
+        expect(await rows(owner, 'core/form_submissions')).toEqual([second])
 
         // This answer still has its file: the file goes with it
         expect(ofSecond).toHaveLength(1)
-        await remove(admin, 'form_submissions', second.id)
-        expect(await rows(owner, 'form_submissions')).toEqual([])
-        expect(await rows(owner, 'form_submission_files')).toEqual([])
+        await remove(admin, 'core/form_submissions', second.id)
+        expect(await rows(owner, 'core/form_submissions')).toEqual([])
+        expect(await rows(owner, 'core/form_submission_files')).toEqual([])
 
-        await remove(owner, 'forms', form.id)
-        expect(await rows(owner, 'form_publications')).toEqual([])
+        await remove(owner, 'core/forms', form.id)
+        expect(await rows(owner, 'core/form_publications')).toEqual([])
     })
 })

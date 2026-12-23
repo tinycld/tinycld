@@ -12,6 +12,8 @@ export type Role = 'owner' | 'admin' | 'member' | 'guest'
 export interface Client {
     id: string
     connection: Connection
+    /** A request with the session of the user, for a route of the server such as `/api/files`. */
+    fetch: TestServer['fetch']
 }
 
 export function testClients(server: TestServer) {
@@ -21,7 +23,7 @@ export function testClients(server: TestServer) {
             const user = await server.signIn({ role })
             const connection = await connectAs(server, user)
             connections.push(connection)
-            return { id: user.id, connection }
+            return { id: user.id, connection, fetch: user.fetch }
         },
         close() {
             for (const connection of connections) connection.close()
