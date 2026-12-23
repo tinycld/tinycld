@@ -8,6 +8,7 @@
         "node": ">=26"
     },
     "scripts": {
+        "postinstall": "node scripts/build-editor-page.mjs",
         "check": "node scripts/check.mjs",
         "e2e": "node scripts/e2e.mjs"
     },

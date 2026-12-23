@@ -10,6 +10,7 @@
 @tinycld/core/client/lib/editor/overlay
 @tinycld/core/client/lib/editor/rich
 @tinycld/core/client/lib/editor/rich/awareness-webview-host
+@tinycld/core/client/lib/editor/rich/extensions
 @tinycld/core/client/lib/editor/rich/triggers
 @tinycld/core/client/lib/editor/rich/webview/host-commands  @tinycld/core/lib/editor/rich/webview/source/host-commands
 @tinycld/core/client/lib/editor/rich/webview/protocol  @tinycld/core/lib/editor/rich/webview/source/protocol

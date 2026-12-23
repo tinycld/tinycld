@@ -31,6 +31,12 @@ The server sends to 16 devices at one time, and with the default setting to at m
 
 With the default setting, pushes to 1,000 devices need more than one minute, also without this delay.
 
+## A delivery that fails
+
+A delivery whose first run fails comes later: Ferrobase runs the job again after 10 s, then 20, 40 and 80 s after each failure, and at most 5 times. The causes are a limit of time on a busy server, or an error in the access function of a package. At its second run, a group makes a new job for each of its users, with 5 runs of its own. So one user with an error does not stop the others.
+
+So a user can get a notification 10 s late, and its push also. That is right for this case: the server is busy, and a run at once would make it worse. After the fifth failure of the job of a user, the notification is lost, and the log has `job_failed`. A package can set only the number of runs, not the waits.
+
 ## Three choices from these times
 
 - **One job for a group of 40 users.** With one job for each user, 1,000 users took 18 to 28 s (3 runs, load 28 to 41). Each run of a job starts the server code again. When a group fails, each of its users gets a job.

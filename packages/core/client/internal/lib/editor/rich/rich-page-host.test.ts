@@ -130,6 +130,19 @@ describe('the text', () => {
         expect(await text).toBe('x')
     })
 
+    test('a read never passes a set, also while the page builds the editor', async () => {
+        const handle = host.handleOf(1, false)
+        handle.setContent('<p>x</p>')
+        show(surface(1, 'a'))
+        const first = handle.getMarkdown()
+        handle.setMarkdown('y')
+        const second = handle.getMarkdown()
+        expect(host.mounted()).toBeNull()
+        await pass()
+        expect([await first, await second]).toEqual(['x', 'y'])
+        expect(sentOf('set')).toHaveLength(2)
+    })
+
     test('no key press is lost between the last read and the next surface', async () => {
         show(surface(1, 'a'))
         await pass()

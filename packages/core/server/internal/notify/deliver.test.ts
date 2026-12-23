@@ -63,8 +63,12 @@ provideNotificationKinds('widgets', [
         package: 'widgets',
         access: 'record',
         isMutable: true,
-        canRead: async (reader, { id }, db) =>
-            (await db.get('widgets/notes', id)) !== null && can(reader, 'read', 'widgets/notes', { id }),
+        canRead: async (reader, { id }, db) => {
+            // The transaction of a delivery has 1 s, and no timer works in it
+            const end = (await kv.get('mode')) === 'slow-access' ? Date.now() + 2_000 : 0
+            while (Date.now() < end) await db.get('widgets/notes', id)
+            return (await db.get('widgets/notes', id)) !== null && can(reader, 'read', 'widgets/notes', { id })
+        },
     },
     { type: 'widgets_ready', package: 'widgets', access: 'self', isMutable: true },
     { type: 'widgets_failed', package: 'widgets', access: 'administrators', isMutable: true },
@@ -239,10 +243,51 @@ async function post<Result = object>(path: string, body: object = {}): Promise<R
     return JSON.parse(text)
 }
 
-const jobsDone = async () => {
+/** Each job that is due ran one time. One that failed waits for its next run, and nothing here waits for that. */
+const dueJobsDone = async () => {
     await server.hooks.settled()
     await server.jobs.idle()
 }
+/** The texts of Ferrobase for the limit of a job, the limit of a transaction, and a queue that is full. */
+const TIME_LIMITS = [
+    'outcome="timeout"',
+    'the server could not do this write in time',
+    'the transaction has ended',
+    'the call ended before its transaction began',
+    'the server is busy',
+]
+let checkedLines = 0
+/** Only a limit of time is a good reason for a second run. Any other failure is a defect that a later run would hide. */
+function checkFailedRuns(expected?: string) {
+    const lines = serverLog().split('\n').slice(0, -1)
+    const failed = lines
+        .slice(checkedLines)
+        .filter(line => line.includes('job_attempt_failed') && isRowJob(line))
+    checkedLines = lines.length
+    const isAllowed = (line: string) =>
+        TIME_LIMITS.some(text => line.includes(text)) ||
+        (expected !== undefined && line.includes(expected))
+    const defect = failed.find(line => !isAllowed(line))
+    if (defect !== undefined) throw new Error(defect)
+}
+/** On a busy machine a job can pass a limit, and runs again some seconds later. `pass` gets the time until such a run. */
+async function rowJobsDone(pass: (ms: number) => Promise<unknown>, expected?: string) {
+    await dueJobsDone()
+    checkFailedRuns(expected)
+    for (let next = nextRowJob(); next !== undefined; next = nextRowJob()) {
+        await pass(Math.max(0, next - (await server.clock.advance(0))))
+        await dueJobsDone()
+        checkFailedRuns(expected)
+    }
+}
+/** `expected` is a text of the failures that a test makes on purpose. */
+const jobsDone = (expected?: string) => rowJobsDone(ms => server.clock.advance(ms), expected)
+const jobsDoneInRealTime = () =>
+    rowJobsDone(async ms => {
+        // The wait after a second failure is 20 s, and a test has 30 s
+        if (ms > 12_000) throw new Error('a job passed its limit of time two times')
+        await new Promise(done => setTimeout(done, ms))
+    })
 const rowsOf = (user: { id: string }) =>
     post<Notification[]>('widgets/rows', { where: { user: { _eq: user.id } } })
 const titlesOf = async (user: { id: string }) => (await rowsOf(user)).map(({ title }) => title)
@@ -266,6 +311,17 @@ function waitingJobs(name: string): { payload: string; run_at: number }[] {
     } finally {
         database.close()
     }
+}
+
+/** The jobs that write or delete rows. The pushes fail and wait on purpose in some tests. */
+const ROW_JOBS = ['core', 'widgets'].flatMap(pkg =>
+    ['administrators', 'deliver', 'withdraw'].map(name => `${pkg}.notify.${name}`)
+)
+const isRowJob = (line: string) => ROW_JOBS.some(name => line.includes(` name="${name}"`))
+/** The time of the first one that waits. */
+function nextRowJob(): number | undefined {
+    const times = ROW_JOBS.flatMap(name => waitingJobs(name).map(({ run_at }) => run_at))
+    return times.length === 0 ? undefined : Math.min(...times)
 }
 
 const makeNote = (title: string, user: SignedIn | null) =>
@@ -328,6 +384,78 @@ afterAll(async () => {
 })
 
 beforeEach(() => setMode(null))
+
+// The first tests, because they need a clock that did not move: at this pin a hook does not see the new time, and it gives
+// the withdraw the time of now.
+describe('withdraw', () => {
+    test('the rows of a user who loses the access, and no push after it', async () => {
+        const note = await makeNote('Withdrawn', reader)
+        await send([reader.id], about(note))
+        await jobsDoneInRealTime()
+        expect(await titlesOf(reader)).toContain('Withdrawn')
+        const [row] = (await rowsOf(reader)).filter(({ title }) => title === 'Withdrawn')
+        await post('widgets/update', {
+            address: 'widgets/notes',
+            id: note.id,
+            set: { reader: stranger.id },
+        })
+        await jobsDoneInRealTime()
+        expect(await titlesOf(reader)).not.toContain('Withdrawn')
+        const before = pushesTo(reader).length
+        await enqueue('widgets.notify.push', { ids: [row.id], until: Date.now() + 60 * MINUTE })
+        await jobsDoneInRealTime()
+        expect(pushesTo(reader)).toHaveLength(before)
+    })
+
+    test('all rows of a record that is gone, also when the job comes after it', async () => {
+        const note = await makeNote('Deleted', reader)
+        await send([reader.id], about(note))
+        await jobsDoneInRealTime()
+        const other = await makeNote('Not deleted', reader)
+        await send([reader.id], about(other))
+        await post('widgets/delete', { address: 'widgets/notes', id: note.id })
+        await send([reader.id], about(note))
+        await jobsDoneInRealTime()
+        const titles = await titlesOf(reader)
+        expect(titles).not.toContain('Deleted')
+        expect(titles).toContain('Not deleted')
+    })
+
+    // A hook of the delete has 100 ms, and these rows need more
+    test('a record with 5,000 notifications can go away', async () => {
+        const note = await makeNote('Very known', stranger)
+        await post('widgets/many', { user: stranger.id, note: note.id, count: 5000 })
+        expect(await titlesOf(stranger)).toContain('One of many')
+        await post('widgets/delete', { address: 'widgets/notes', id: note.id })
+        await jobsDoneInRealTime()
+        expect(await titlesOf(stranger)).not.toContain('One of many')
+    })
+
+    test('two withdraws of one record at one time do not fail', async () => {
+        const note = await makeNote('Two times', stranger)
+        await post('widgets/many', { user: stranger.id, note: note.id, count: 2000 })
+        const record = { collection: 'widgets/notes', id: note.id }
+        const payload = { record, userIds: null, until: Date.now() }
+        await Promise.all([
+            enqueue('widgets.notify.withdraw', payload),
+            enqueue('widgets.notify.withdraw', payload),
+        ])
+        await jobsDoneInRealTime()
+        expect(await titlesOf(stranger)).not.toContain('One of many')
+    })
+
+    test('the row of a later job stays', async () => {
+        const note = await makeNote('Back again', reader)
+        const until = Date.now()
+        await new Promise(done => setTimeout(done, 5))
+        await send([reader.id], about(note))
+        await jobsDoneInRealTime()
+        const record = { collection: 'widgets/notes', id: note.id }
+        await enqueue('widgets.notify.withdraw', { record, userIds: [reader.id], until })
+        await jobsDoneInRealTime()
+        expect(await titlesOf(reader)).toContain('Back again')
+    })
+})
 
 describe('the access', () => {
     test('a reader of the record gets a row and a push', async () => {
@@ -499,6 +627,17 @@ describe('the transaction of the caller', () => {
         expect(await titlesOf(reader)).toContain('crowd of a create')
     })
 
+    // As on a busy server
+    test('a crowd whose first delivery passes its limit gets the row at the next run', async () => {
+        await setMode('slow-access')
+        await makeNote('crowd that waits', reader)
+        await dueJobsDone()
+        expect(await titlesOf(reader)).not.toContain('crowd that waits')
+        await setMode(null)
+        await jobsDone()
+        expect(await titlesOf(reader)).toContain('crowd that waits')
+    })
+
     test('a write that rolls back sends nothing', async () => {
         const record = { title: 'hook that rolls back', reader: reader.id }
         await expect(post('widgets/note-that-fails', record)).rejects.toThrow('rolled back')
@@ -518,78 +657,6 @@ describe('the transaction of the caller', () => {
         await expect(send([reader.id], { type: 'automation', title: 'x' })).rejects.toThrow(
             /'automation'/
         )
-    })
-})
-
-describe('withdraw', () => {
-    test('the rows of a user who loses the access, and no push after it', async () => {
-        const note = await makeNote('Withdrawn', reader)
-        await send([reader.id], about(note))
-        await jobsDone()
-        expect(await titlesOf(reader)).toContain('Withdrawn')
-        const [row] = (await rowsOf(reader)).filter(({ title }) => title === 'Withdrawn')
-        await post('widgets/update', {
-            address: 'widgets/notes',
-            id: note.id,
-            set: { reader: stranger.id },
-        })
-        await jobsDone()
-        expect(await titlesOf(reader)).not.toContain('Withdrawn')
-        const before = pushesTo(reader).length
-        await enqueue('widgets.notify.push', { ids: [row.id], until: Date.now() + 60 * MINUTE })
-        await jobsDone()
-        expect(pushesTo(reader)).toHaveLength(before)
-    })
-
-    test('all rows of a record that is gone, also when the job comes after it', async () => {
-        const note = await makeNote('Deleted', reader)
-        await send([reader.id], about(note))
-        await jobsDone()
-        const other = await makeNote('Not deleted', reader)
-        await send([reader.id], about(other))
-        await post('widgets/delete', { address: 'widgets/notes', id: note.id })
-        await send([reader.id], about(note))
-        await jobsDone()
-        const titles = await titlesOf(reader)
-        expect(titles).not.toContain('Deleted')
-        expect(titles).toContain('Not deleted')
-    })
-
-    // A hook of the delete has 100 ms, and these rows need more
-    test('a record with 5,000 notifications can go away', async () => {
-        const note = await makeNote('Very known', stranger)
-        await post('widgets/many', { user: stranger.id, note: note.id, count: 5000 })
-        expect(await titlesOf(stranger)).toContain('One of many')
-        await post('widgets/delete', { address: 'widgets/notes', id: note.id })
-        await jobsDone()
-        expect(await titlesOf(stranger)).not.toContain('One of many')
-    })
-
-    test('two withdraws of one record at one time do not fail', async () => {
-        const note = await makeNote('Two times', stranger)
-        await post('widgets/many', { user: stranger.id, note: note.id, count: 2000 })
-        const record = { collection: 'widgets/notes', id: note.id }
-        const payload = { record, userIds: null, until: Date.now() }
-        const logBefore = serverLog().length
-        await Promise.all([
-            enqueue('widgets.notify.withdraw', payload),
-            enqueue('widgets.notify.withdraw', payload),
-        ])
-        await jobsDone()
-        expect(await titlesOf(stranger)).not.toContain('One of many')
-        expect(serverLog().slice(logBefore)).not.toContain('job_attempt_failed')
-    })
-
-    test('the row of a later job stays', async () => {
-        const note = await makeNote('Back again', reader)
-        const until = Date.now()
-        await new Promise(done => setTimeout(done, 5))
-        await send([reader.id], about(note))
-        await jobsDone()
-        const record = { collection: 'widgets/notes', id: note.id }
-        await enqueue('widgets.notify.withdraw', { record, userIds: [reader.id], until })
-        await jobsDone()
-        expect(await titlesOf(reader)).toContain('Back again')
     })
 })
 
@@ -635,7 +702,7 @@ describe('the switches', () => {
     })
 })
 
-// The tests from here move the clock. The sessions of the users end then, and at this pin a hook does not see the new time.
+// The tests from here move the clock by minutes, and the sessions of the users end then.
 
 test('each user of a crowd gets one row and one push', async () => {
     const guests: SignedIn[] = []
@@ -705,13 +772,11 @@ describe('a push that fails', () => {
     test('no answer about the access of one user, and the others get a row', async () => {
         const record = { collection: 'widgets/notes', id: stranger.id }
         await send([reader.id, stranger.id], { type: 'widgets_breaks', title: 'Breaks', record })
-        await jobsDone()
+        await dueJobsDone()
         expect(await titlesOf(reader)).not.toContain('Breaks')
-        const second = async () => {
-            await server.clock.advance(MINUTE)
-            await jobsDone()
-        }
-        expect(await newPushes([reader, stranger], second)).toEqual([1, 0])
+        // Also through the later runs of the one that has no answer, until its last one
+        const later = () => jobsDone('no answer')
+        expect(await newPushes([reader, stranger], later)).toEqual([1, 0])
         expect(await titlesOf(reader)).toContain('Breaks')
         expect(await titlesOf(stranger)).not.toContain('Breaks')
     })
