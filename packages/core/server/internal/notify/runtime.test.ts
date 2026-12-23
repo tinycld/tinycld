@@ -10,8 +10,9 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 // These modules in the engine of the server, in routes of core. The engine has its own regular expressions, and only the
 // database of a server has the limits of a read.
 
-/** More than one page of `activeUsers`. */
-const GUESTS = 501
+/** The rows of one read in the probe, and guests for three reads. Each user of a seed costs a password hash. */
+const PAGE = 5
+const GUESTS = 11
 
 const PROBE = `
 import { routes } from 'ferrobase:server'
@@ -27,7 +28,7 @@ routes.post('/probe-paths', async request => Response.json(
     (await request.json()).map(safePath)
 ), { public: true })
 routes.post('/probe-users', async (request, ctx) => Response.json(
-    await activeUsers(ctx.admin.db, await request.json())
+    await activeUsers(ctx.admin.db, await request.json(), ${PAGE})
 ), { public: true })
 `
 
