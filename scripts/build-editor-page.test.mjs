@@ -7,12 +7,14 @@ import {
     readFileSync,
     rmSync,
     statSync,
+    symlinkSync,
     utimesSync,
     writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { Window } from 'happy-dom'
 import { buildEditorPage, CORE_PAGE, editorPageHtml } from './build-editor-page.mjs'
 
 const HTML =
@@ -82,6 +84,41 @@ test('a reader never sees a half file, and two builds at one time leave only the
         'two-writers.old',
         'two-writers.ts',
     ])
+})
+
+// The page of a package that does not exist. It imports core by name, as a file of a feature does.
+const PACKAGE_ENTRY = `
+import { buildRichEditorExtensions, EditorImage, getEditorMarkdown } from '@tinycld/core/client/lib/editor/rich/extensions'
+import { Editor } from '@tiptap/core'
+
+const InlineImage = EditorImage.extend({ inline: true, group: 'inline' })
+const editor = new Editor({
+    element: document.getElementById('root'),
+    extensions: buildRichEditorExtensions({ imageNode: InlineImage }),
+    content: 'one ![Cat](/a) two',
+    contentType: 'markdown',
+})
+window.result = { html: editor.getHTML(), markdown: getEditorMarkdown(editor) }
+`
+
+test('the page of a package can have an image node of its own', async () => {
+    symlinkSync(join(import.meta.dirname, '../node_modules'), join(directory, 'node_modules'))
+    const html = await editorPageHtml(pageOf('package', { script: PACKAGE_ENTRY }))
+    // The warning is about a script of another person, and this one is ours
+    const settings = {
+        enableJavaScriptEvaluation: true,
+        suppressInsecureJavaScriptEnvironmentWarning: true,
+    }
+    const window = new Window({ settings })
+    try {
+        window.document.body.innerHTML = '<div id="root"></div>'
+        window.eval(inlineScript(html))
+        const { html: written, markdown } = window.result
+        assert.equal(written, '<p>one <img src="/a" alt="Cat"> two</p>')
+        assert.equal(markdown, 'one ![Cat](/a) two')
+    } finally {
+        await window.happyDOM.close()
+    }
 })
 
 test('the page runs only its own script, and loads nothing but images', async () => {
