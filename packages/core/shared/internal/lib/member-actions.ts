@@ -3,14 +3,11 @@ import { outranks, ROLE_ORDER, type Role, rolesBelow } from '@tinycld/core/share
 /** The user who acts. */
 export interface ActingUser {
     id: string
-    role: string | null
+    role: string | undefined
     isSuperuser: boolean
 }
 
-export interface TargetUser {
-    id: string
-    role: string
-    isSuperuser: boolean
+export interface TargetUser extends ActingUser {
     /** Null while the server did not tell it yet. */
     state: 'invited' | 'active' | 'disabled' | 'deleted' | null
 }
@@ -37,7 +34,7 @@ const NOTHING: MemberActions = {
 }
 
 /** `auth.managerRoles` in `package.json`. */
-const isManager = (role: string | null) => role === 'owner' || role === 'admin'
+const isManager = (role: string | undefined) => role === 'owner' || role === 'admin'
 
 /**
  * What `me` can do with the account of `member`. `ownerCount` is the number of owners who accepted the invite and are not

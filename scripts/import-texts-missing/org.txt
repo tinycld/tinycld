@@ -2,4 +2,3 @@
 @tinycld/core/lib/audit-log-page
 @tinycld/core/lib/groups/group-panel
 @tinycld/core/lib/groups/removal-notice
-@tinycld/core/lib/members/member-panel

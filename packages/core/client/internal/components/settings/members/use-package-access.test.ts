@@ -1,0 +1,103 @@
+// @vitest-environment happy-dom
+// The page of the test has another origin than the test server:
+// @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
+import { act, cleanup } from '@testing-library/react'
+import {
+    useMemberPackages,
+    useSetPackageAccess,
+} from '@tinycld/core/client/internal/components/settings/members/use-package-access'
+import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
+import { type Db, openDb } from '@tinycld/core/client/lib/data'
+import { type Client, rows, testClients } from '@tinycld/core/server/internal/schema-client'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+
+// No feature package is in this app yet, so the list of the installed ones is made up. The rows and their rules are real;
+// `org-pkgaccess.test.ts` shows what each level refuses.
+vi.mock('ferrobase:packages', () => {
+    const entry = (name: string, label: string | null) => ({
+        name,
+        version: '1.0.0',
+        mount: null,
+        nav: label === null ? null : { label, icon: 'box', order: 1 },
+        settings: [],
+        help: [],
+    })
+    return { packages: [entry('core', null), entry('widgets', 'Widgets'), entry('cogs', null)] }
+})
+
+let server: TestServer
+let clients: ReturnType<typeof testClients>
+let watcher: Client
+let db: Db
+
+beforeAll(async () => {
+    server = await startCoreServer()
+    clients = testClients(server)
+    watcher = await clients.signIn('admin')
+})
+beforeEach(async () => {
+    const { id, token } = await server.signIn({ role: 'owner' })
+    const auth = (() => token) as unknown as Parameters<typeof openDb>[0]['auth']
+    db = openDb({ url: server.url, auth }, id)
+})
+afterEach(() => {
+    cleanup()
+    db.close()
+})
+afterAll(async () => {
+    clients?.close()
+    await server?.stop()
+})
+
+const renderAccess = (person: { id: string; role: string }) =>
+    renderLiveHook(() => ({ ...useMemberPackages(person), set: useSetPackageAccess(person.id) }), {
+        db,
+    })
+
+const saved = async (userId: string) =>
+    (await rows(watcher, 'core/org_pkg_access'))
+        .filter(({ user }) => user === userId)
+        .map(({ pkg, access }) => ({ pkg, access }))
+
+it('lists each installed package but core, by its label, with the level of the role', async () => {
+    const { id } = await server.signIn({ role: 'member' })
+    const { until } = renderAccess({ id, role: 'member' })
+    await until(({ isReady, packages }) => {
+        expect(isReady).toBe(true)
+        expect(packages).toEqual([
+            { name: 'cogs', label: 'cogs', choice: 'default', defaultLevel: 'full' },
+            { name: 'widgets', label: 'Widgets', choice: 'default', defaultLevel: 'full' },
+        ])
+    })
+})
+
+it.each([
+    ['member', 'readonly', 'none'],
+    ['guest', 'full', 'readonly'],
+] as const)('sets, changes and takes back the level of a %s', async (role, first, second) => {
+    const { id } = await server.signIn({ role })
+    const { result, until } = renderAccess({ id, role })
+    await until(({ isReady }) => expect(isReady).toBe(true))
+    for (const choice of [first, second] as const) {
+        await act(() => result.current.set.mutateAsync({ pkg: 'widgets', choice }))
+        expect(result.current.packages[1]).toMatchObject({ name: 'widgets', choice })
+        expect(await saved(id)).toEqual([{ pkg: 'widgets', access: choice }])
+    }
+    expect(result.current.packages[0].choice).toBe('default')
+    await act(() => result.current.set.mutateAsync({ pkg: 'widgets', choice: 'default' }))
+    expect(result.current.packages[1].choice).toBe('default')
+    expect(await saved(id)).toEqual([])
+})
+
+it('changes the row that another manager made', async () => {
+    const { id } = await server.signIn({ role: 'member' })
+    const { result, until } = renderAccess({ id, role: 'member' })
+    await until(({ isReady }) => expect(isReady).toBe(true))
+    await act(() => result.current.set.mutateAsync({ pkg: 'cogs', choice: 'none' }))
+    cleanup()
+    const other = renderAccess({ id, role: 'member' })
+    await other.until(({ packages }) => expect(packages[0].choice).toBe('none'))
+    await act(() => other.result.current.set.mutateAsync({ pkg: 'cogs', choice: 'full' }))
+    expect(await saved(id)).toEqual([{ pkg: 'cogs', access: 'full' }])
+})
