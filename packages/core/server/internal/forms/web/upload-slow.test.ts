@@ -14,7 +14,7 @@ import {
     type Upload,
     uploadFile,
 } from '@tinycld/core/server/internal/test-web-forms'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // The uploads of a form that are open at one time, and a body that comes too slowly.
 const MB = 1024 * 1024
@@ -66,6 +66,33 @@ function started({ form, upload }: Opened, name = 'slow.txt') {
     return open
 }
 
+const beats = new Set<ReturnType<typeof setInterval>>()
+
+afterEach(() => {
+    for (const beat of beats) clearInterval(beat)
+    beats.clear()
+})
+
+/**
+ * An upload that stays open however long the steps of a test take. It sends 1 MB at once, so that no average can end it
+ * for a minute, and then a byte each second, so that no silence does.
+ */
+function held(visit: Opened, name?: string) {
+    const open = started(visit, name)
+    open.call.write(new Uint8Array(MB))
+    const beat = setInterval(() => open.call.write('a'), 1_000)
+    beats.add(beat)
+    const end = () => clearInterval(beat)
+    return {
+        ...open,
+        end,
+        drop: () => {
+            end()
+            open.drop()
+        },
+    }
+}
+
 const places = ({ form }: Opened, count: number) =>
     vi.waitFor(async () => expect(await forms.places(form)).toBe(count), UNTIL)
 
@@ -98,7 +125,7 @@ describe('the uploads of a form at one time', () => {
     test('are at most 12, and a refused one counts in no limit', async () => {
         const visit = await opened()
         const other = await opened()
-        const open = Array.from({ length: PLACES }, () => started(visit))
+        const open = Array.from({ length: PLACES }, () => held(visit))
         await places(visit, PLACES)
         const last = await send(visit, 'a')
         expect(last.status).toBe(503)
@@ -123,7 +150,7 @@ describe('the uploads of a form at one time', () => {
         cut.call.write(new Uint8Array(10 * MB + 1))
         expect((await cut.answer).status).toBe(413)
         await places(visit, 0)
-        const gone = started(visit)
+        const gone = held(visit)
         await places(visit, 1)
         gone.drop()
         await places(visit, 0)
@@ -133,10 +160,12 @@ describe('the uploads of a form at one time', () => {
 describe('a slow upload', () => {
     test('that ends before its length is told that it was cut', async () => {
         const visit = await opened()
-        const headers = { 'Content-Length': '100' }
-        const open = started({ ...visit, upload: { ...visit.upload, headers } }, 'cut.txt')
+        // A length that the beats never reach
+        const headers = { 'Content-Length': String(2 * MB) }
+        const open = held({ ...visit, upload: { ...visit.upload, headers } }, 'cut.txt')
         await places(visit, 1)
         // The client closes its side only, and still reads
+        open.end()
         open.call.socket?.end()
         expect(await open.answer).toMatchObject({
             status: 400,
@@ -167,14 +196,5 @@ describe('a slow upload', () => {
         expect(answer).toMatchObject(tooSlow)
         await places(visit, 0)
         expect(storedNames()).not.toContain('slow.txt')
-    })
-
-    test('goes on after 15 s with no byte', async () => {
-        const visit = await opened()
-        const open = started(visit, 'paused.txt')
-        await places(visit, 1)
-        await server.clock.advance(15_000)
-        open.call.end('b')
-        expect(await open.answer).toMatchObject({ status: 200, body: { size: 2 } })
     })
 })

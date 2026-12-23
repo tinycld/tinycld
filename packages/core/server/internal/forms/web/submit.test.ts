@@ -372,31 +372,40 @@ describe('a submit', () => {
     })
 
     /**
-     * Sends two submits that both pass the first look-up before either stores. The writer is held, and the count of the
-     * limit after that look-up needs it. Two counted submits show that both passed it.
+     * Sends two submits that both pass the first look-up before either stores. The writer is held, so neither can store.
+     * The count of the limit, after that look-up, needs the writer too: it cannot be read while the writer is held, so
+     * no hold can wait for it. It says after the round whether both passed the look-up. A submit that came too late for
+     * the hold finds the other one stored and counts nothing: that round shows nothing, and a longer hold follows.
      */
-    async function together(visit: Visit, bodies: Body[]) {
-        const hold = forms.hold(2_000)
-        await new Promise(resolve => setTimeout(resolve, 200))
-        const sent = await Promise.all(bodies.map(body => submit(visit, body)))
-        await hold
-        expect(await forms.fits('submits', visit.form, 199)).toBe(false)
-        return sent.map(r => r.status).sort()
+    async function together(bodiesOf: (visit: Visit) => Promise<Body[]>) {
+        for (const ms of [2_000, 3_000, 4_000]) {
+            const visit = await opened({ require_pow: true })
+            const bodies = await bodiesOf(visit)
+            const hold = forms.hold(ms)
+            await new Promise(resolve => setTimeout(resolve, 200))
+            const sent = await Promise.all(bodies.map(body => submit(visit, body)))
+            await hold
+            if (!(await forms.fits('submits', visit.form, 199))) {
+                return { statuses: sent.map(r => r.status).sort(), rows: stored(visit).length }
+            }
+        }
+        throw new Error('the two submits never passed the first look-up together')
     }
 
     test('two at the same time store one', async () => {
-        const visit = await opened({ require_pow: true })
-        const body = fresh(visit, { proof: await proofOf(visit) })
-        expect(await together(visit, [body, body])).toEqual([200, 200])
-        expect(stored(visit)).toHaveLength(1)
+        const found = await together(async visit => {
+            const body = fresh(visit, { proof: await proofOf(visit) })
+            return [body, body]
+        })
+        expect(found).toEqual({ statuses: [200, 200], rows: 1 })
     })
 
     test('two at the same time with one proof store one', async () => {
-        const visit = await opened({ require_pow: true })
-        const proof = await proofOf(visit)
-        const bodies = [fresh(visit, { proof }), fresh(visit, { proof })]
-        expect(await together(visit, bodies)).toEqual([200, 400])
-        expect(stored(visit)).toHaveLength(1)
+        const found = await together(async visit => {
+            const proof = await proofOf(visit)
+            return [fresh(visit, { proof }), fresh(visit, { proof })]
+        })
+        expect(found).toEqual({ statuses: [200, 400], rows: 1 })
     })
 
     test('that fails in its transaction keeps no row, and frees the proof and the tickets', async () => {
@@ -475,7 +484,7 @@ describe('a submit', () => {
         expect((await submit(visit, { ...good, clientId: 'a'.repeat(64) })).status).toBe(200)
     })
 
-    test('with values that are nested too deep cannot be read', async () => {
+    test('with values that are nested too deep, or too many, cannot be read', async () => {
         const visit = await opened()
         const marked = JSON.stringify(fresh(visit, { answers: { name: 'DEEP' } }))
         const nested = (depth: number) => '['.repeat(depth) + ']'.repeat(depth)
@@ -483,6 +492,9 @@ describe('a submit', () => {
             marked.replace('"DEEP"', nested(200_000)),
             marked.replace('"DEEP"', nested(20)),
             JSON.stringify(fresh(visit)).replace('{', `{"x":${nested(200_000)},`),
+            // Some 990 KB of empty lists, and of numbers
+            marked.replace('"DEEP"', `[${'[],'.repeat(330_000)}1]`),
+            marked.replace('"DEEP"', `[${'1,'.repeat(490_000)}1]`),
         ]
         for (const body of bodies) {
             expect(await answerOf(await submit(visit, body))).toMatchObject(

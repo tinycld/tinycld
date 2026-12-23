@@ -132,7 +132,9 @@ describe('activeUsers', () => {
         const guests = idsOf(await activeUsers({ roles: ['guest'] }))
         expect(new Set(guests).size).toBe(GUESTS)
         expect(guests).toHaveLength(GUESTS)
-        expect(idsOf(await activeUsers({ ids: guests }))).toEqual(guests)
+        // Ids of nobody before them, so that the guests are past the first part of the list
+        const nobody = Array.from({ length: 200 }, () => newId())
+        expect(idsOf(await activeUsers({ ids: [...nobody, ...guests] }))).toEqual(guests)
         expect(await activeUsers({})).toHaveLength(GUESTS + 3)
     })
 })
