@@ -10,7 +10,8 @@ import { usesSeat } from '@tinycld/core/shared/internal/lib/quota/seat'
 const SEAT_LIMIT_KEY = ['core', 'seat-limit']
 
 /**
- * The seats of the organization. `limit` is 0 with no limit, and also while it is not known. `used` is live.
+ * The seats of the organization. `limit` is 0 with no limit, and also while it is not known. `used` is live. It is null
+ * while it is not known: during the load, and when the users cannot be read.
  *
  * Use it only on a screen of an owner or an admin. Another role reads the role and the state only of the own account,
  * so `used` is then 1 at most and `isAtLimit` is wrong. It works only below `DataProvider`.
@@ -21,7 +22,7 @@ export function useSeatUsage() {
     const users = useUsers()
     // The app has one type of connection, which knows no function
     const connection = useFerrobase().connection as Connection<Rpc>
-    const { data: accounts } = useLiveQuery(query =>
+    const { data: accounts, isReady } = useLiveQuery(query =>
         query
             .from({ user: users })
             .where(({ user }) => eq(user.deleted, false))
@@ -36,7 +37,7 @@ export function useSeatUsage() {
         queryKey: SEAT_LIMIT_KEY,
         queryFn: () => connection.call('core.seatLimit', null),
     })
-    const used = accounts?.filter(usesSeat).length ?? 0
+    const used = isReady && accounts ? accounts.filter(usesSeat).length : null
     const limit = seats?.limit ?? 0
-    return { used, limit, isAtLimit: limit > 0 && used >= limit }
+    return { used, limit, isAtLimit: limit > 0 && used !== null && used >= limit }
 }

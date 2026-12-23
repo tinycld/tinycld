@@ -11,7 +11,8 @@ export const storageHeadroom = rpc.define(
     'core.storageHeadroom',
     async (_args: null, ctx): Promise<StorageHeadroom> => {
         // Full authority: a member cannot read the counters of the organization, and a guest cannot read the limit of a
-        // user. It is safe: the answer has only the free bytes of the caller, and not a limit or a use.
+        // user. It is safe: the answer has only a number of free bytes, of the caller or with the scope
+        // `organization` of the organization, and not a limit or a use.
         const { db } = ctx.admin
         const { perOrg, perUser } = await readStorageLimits(db)
         const free = async (limit: number, user: string | null) =>
