@@ -146,7 +146,8 @@ export async function openSettings(page: Page): Promise<void> {
 /** Opens one settings screen by its label. */
 export async function openSettingsItem(page: Page, label: string): Promise<void> {
     await openSettings(page)
-    await page.getByTestId('settings-index').getByText(label, { exact: true }).click()
+    // By role: a group can have the same text as a link
+    await page.getByTestId('settings-index').getByRole('link', { name: label, exact: true }).click()
 }
 
 /** Clicks an item of the sidebar of the package on the screen. On a phone, open the sidebar first. */

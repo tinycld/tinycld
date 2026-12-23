@@ -1,0 +1,88 @@
+import { settingsSections } from '@tinycld/core/client/internal/components/settings/settings-sections'
+import { Box } from 'lucide-react-native'
+import { describe, expect, test } from 'vitest'
+
+const link = (
+    id: string,
+    group: 'Account' | 'This device' | 'Organization' | 'System' | 'About'
+) => ({
+    id,
+    path: id,
+    label: id,
+    icon: Box,
+    group,
+})
+
+// In another order than the groups, as the lists of two areas can be
+const links = [
+    link('account-about', 'About'),
+    link('system-mail', 'System'),
+    link('general', 'Organization'),
+    link('account-phone', 'This device'),
+    link('account-profile', 'Account'),
+    { ...link('account-absent', 'Account'), isVisible: () => false },
+    link('account-alerts', 'Account'),
+]
+
+const screens = (...ids: string[]) => ids.map(id => ({ id, label: id }))
+
+const packages = [
+    {
+        name: 'shop',
+        nav: { label: 'Shop' },
+        settings: screens('account-cart', 'prices', 'system-till'),
+    },
+    { name: 'stock', nav: null, settings: screens('shelves') },
+    { name: 'empty', nav: { label: 'Empty' }, settings: [] },
+]
+
+const shown = (role: 'owner' | 'admin' | 'member' | 'guest' | null) =>
+    settingsSections(role, links, packages).map(
+        ({ title, rows }) => `${title}: ${rows.map(row => row.testID).join(' ')}`
+    )
+
+const ACCOUNT = 'Account: settings-link-account-profile settings-link-account-alerts'
+const DEVICE = 'This device: settings-link-account-phone'
+const ABOUT = 'About: settings-link-account-about'
+
+describe('settingsSections', () => {
+    test('an owner sees each group, in order', () => {
+        expect(shown('owner')).toEqual([
+            ACCOUNT,
+            DEVICE,
+            'Organization: settings-link-general',
+            'System: settings-link-system-mail',
+            'Shop: settings-account-shop-account-cart settings-org-shop-prices settings-system-shop-system-till',
+            'stock: settings-org-stock-shelves',
+            ABOUT,
+        ])
+    })
+
+    test('an admin sees no screen of the system', () => {
+        expect(shown('admin')).toEqual([
+            ACCOUNT,
+            DEVICE,
+            'Organization: settings-link-general',
+            'Shop: settings-account-shop-account-cart settings-org-shop-prices',
+            'stock: settings-org-stock-shelves',
+            ABOUT,
+        ])
+    })
+
+    test.each(['member', 'guest', null] as const)('the role %s sees only its account', role => {
+        expect(shown(role)).toEqual([
+            ACCOUNT,
+            DEVICE,
+            'Shop: settings-account-shop-account-cart',
+            ABOUT,
+        ])
+    })
+
+    test('a row has the address below the settings page', () => {
+        const rows = settingsSections('owner', links, packages).flatMap(section => section.rows)
+        expect(rows.find(row => row.testID === 'settings-link-general')?.path).toBe('general')
+        expect(rows.find(row => row.testID === 'settings-org-shop-prices')?.path).toBe(
+            'shop/prices'
+        )
+    })
+})
