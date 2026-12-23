@@ -1,4 +1,4 @@
-import { defineSeed, type SeedUserInput } from '@ferrobase/client/seed'
+import { defineSeed, type SeedContext, type SeedUserInput } from '@ferrobase/client/seed'
 
 // The e2e helpers and the unit tests sign in with these values. They are test data, not secrets.
 const accounts: SeedUserInput[] = [
@@ -52,4 +52,29 @@ export default defineSeed(async ctx => {
         }
     }
     for (const user of users) await ctx.users.create(user)
+    if (ctx.env === 'test-avatar') await putAvatars(ctx)
 })
+
+/** An avatar in each of its states, for `tests/e2e/avatar.spec.ts`. No other spec sees them. */
+async function putAvatars(ctx: SeedContext): Promise<void> {
+    const put = async (email: string, avatar: Record<string, string>) => {
+        const user = await ctx.users.get(email)
+        if (user === null) throw new Error(`the seed made no user ${email}`)
+        await ctx.put('users', { id: user.id, ...avatar })
+    }
+    const store = async (name: string, type: string) => {
+        const { id } = await ctx.files.put(await ctx.assets.read(name), { name, type })
+        return id
+    }
+    // Four squares of one color each. The crop shows only the one at the top right.
+    await put('user@tinycld.org', {
+        avatar: await store('avatar.png', 'image/png'),
+        avatar_crop: '{"x":1,"y":0,"zoom":2}',
+    })
+    // The server makes no thumbnail of an SVG
+    await put('collaborator@tinycld.org', {
+        avatar: await store('avatar.svg', 'image/svg+xml'),
+        avatar_color: 'teal',
+    })
+    await put('admin@tinycld.org', { avatar_emoji: '🦖', avatar_color: 'yellow' })
+}

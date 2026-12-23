@@ -529,6 +529,7 @@ resetOnUserChange(useDraftStore)
 - On Android, a reload from `dev` during the start of the app gives a red screen (`Failed to install Nitro`): close the app and start it again (G81).
 - **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password` and `/a/setup`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
 - **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET` and `FERROBASE_AUTH_URLS_SETUP`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `packages/core/client/internal/lib/link-token.ts` has the list. A new page for a link needs a row there.
+
 ## Avatar
 
 ```tsx
@@ -556,6 +557,8 @@ return author ? <Avatar user={author} size={24} /> : null
 - The fields and their rules are in `packages/core/schema/users.ts`. A guest reads only the own avatar fields, so for a guest the others have initials.
 - The user alone writes `avatar_crop`, `avatar_color` and `avatar_emoji`. A manager can also write `avatar`. Check the texts in the form with `avatarTextsSchema` of `@tinycld/core/shared/lib/avatar`: the server checks no length.
 - On a page with no user (`/p/...`), give `Avatar` no `avatar`: a stored picture needs a signed-in user.
+- The server makes no thumbnail of a HEIC or SVG file, so such a picture shows the initials.
+- **Known cost.** On web, each load of the page and each renewal of the URL (one each hour) gives a new signed address. The cache of the browser then has no match, and each picture loads again. Native has a cache key that stays the same. Each picture also has its own sign request, so a list of 50 persons with a picture sends 50. Measure before the people list of lane 1a.
 
 ## Language of the server code
 
@@ -1220,13 +1223,13 @@ import { Image } from '@tinycld/core/client/components/Image'
 import { useFileUrl } from '@tinycld/core/client/lib/use-file-url'
 
 const { url, renew, isError } = useFileUrl(photo.image)
-return <Image url={url} cacheKey={photo.image} className="size-24" />
+return <Image url={url} cacheKey={photo.image} onError={renew} className="size-24" />
 ```
 
 - `url` is null while there is none that works. The hook asks for a new URL before the old one ends.
 - For a thumbnail, put `/thumb/<size>` before the `?` of the URL. The size is one of `thumbs` of the field.
 - Never put the URL in the log, in a persisted store or in a record. Who has it can read the file.
-- When an image or a download fails, call `renew()` one time for that URL. Without the limit, a broken image asks without end.
+- When an image or a download fails, call `renew()`. It asks for one new URL, and then does nothing for a minute. Without this limit, a file that never loads asks without end, because each new URL fails too.
 - `expiresAt` is the time of the server, and the calculation uses the clock of the device. With a wrong clock, a URL can fail before its time. `renew()` repairs that.
 
 **What the file storage lane must measure and test**
@@ -1287,7 +1290,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 
 - `fit` is only `cover` (the default) or `contain`. The modes `stretch` and `center` of React Native have no match.
 - The box of the picture must have a size, from `className` or `style`.
-- `Image` has no prop for a load or an error. Give `fallback`: it shows when there is no `url`, or when the picture does not load.
+- `Image` has no prop for a load. Give `fallback`: it shows when there is no `url`, or when the picture does not load. `onError` runs one time for each `url` that does not load.
 - A `cacheKey` is the name of one content. Use the id of the file, not the id of the person. The component adds the server and the user. The address of a file changes with each signature, and the key stays the same.
 - On the web, the page policy refuses a picture of another origin.
 
@@ -1317,7 +1320,8 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 
 | Behavior | Owner |
 |---|---|
-| `Image` with `fallback` on the web, and the picture, the emoji and the chosen color of `Avatar` | Lane 1a, with the screen that uploads an avatar |
+| `Image` with `fallback` on the web | Base lane, Task 20. Done: `tests/e2e/avatar.spec.ts` |
+| `AvatarStack`: the `+N` badge, the overlap and the empty list | The first lane that shows it |
 | `ResponsiveToolbar`, emoji picker, reaction chip and names of the reactors | Lane 1e |
 | `PickMenu` | Lane 1d |
 | `PromptDialog`, and the return of the focus after a dialog | Lane 1a |
