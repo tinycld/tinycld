@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 // The page of the test has another origin than the test server:
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
-import { newId } from '@ferrobase/client'
+import { FerrobaseError, MAX_WRITE_WAIT_MS, newId } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
 import { DbProvider } from '@tinycld/core/client/lib/data-context'
+import { SERVER_UNREACHED_MESSAGE } from '@tinycld/core/client/lib/errors'
 import {
     useAssignmentsForRecord,
     useLabelMutations,
@@ -72,6 +73,7 @@ afterEach(() => {
     cleanup()
     db.close()
     stopNotices()
+    vi.useRealTimers()
     vi.restoreAllMocks()
 })
 
@@ -99,6 +101,20 @@ async function savedLabels(recordId: string, of = db) {
     const all = await rows(reader, 'core/label_assignments')
     return all.filter(row => row.record_id === recordId).map(row => row.label)
 }
+
+/** Puts a label on a record as another page of the user does: the store of `db` does not get the row. */
+const assignPastTheStore = (labelId: string, recordId: string) =>
+    insert({ id: db.userId, connection: db.connection }, 'core/label_assignments', {
+        id: newId(),
+        label: labelId,
+        user: db.userId,
+        collection: PARTS,
+        record_id: recordId,
+    })
+
+/** For a race that a test cannot hold still, and for a hook that the package of the test does not have. */
+const refuseNextWrite = (code: string, message: string) =>
+    vi.spyOn(db.connection, 'write').mockRejectedValueOnce(new FerrobaseError(code, message))
 
 describe('the labels of a record', () => {
     const renderRecord = (recordId: string, collection = PARTS) =>
@@ -167,15 +183,8 @@ describe('the labels of a record', () => {
     test('an unassign of a label that no live query holds removes it too', async () => {
         const labelId = await makeLabel('Far')
         const recordId = newId()
-        const { connection, userId } = db
         const target = { labelId, recordId, collection: PARTS }
-        await insert({ id: userId, connection }, 'core/label_assignments', {
-            id: newId(),
-            label: labelId,
-            user: userId,
-            collection: PARTS,
-            record_id: recordId,
-        })
+        await assignPastTheStore(labelId, recordId)
         const { result } = render(() => useLabelMutations())
         // The assign after it waits for its turn, and its own new row stays
         await act(async () => {
@@ -188,6 +197,49 @@ describe('the labels of a record', () => {
         await act(() => result.current.unassignLabel.mutateAsync(target))
         expect(await savedLabels(recordId)).toEqual([])
         expect(notices).toEqual([])
+    })
+
+    test('an assign of a label that is on the record already is a success', async () => {
+        const labelId = await makeLabel('There')
+        const recordId = newId()
+        await assignPastTheStore(labelId, recordId)
+        const { result } = render(() => useLabelMutations())
+        const target = { labelId, recordId, collection: PARTS }
+        await act(() => result.current.assignLabel.mutateAsync(target))
+        expect(await savedLabels(recordId)).toEqual([labelId])
+        expect(notices).toEqual([])
+    })
+
+    test('an unassign of a row that is gone on the server is a success', async () => {
+        const labelId = await makeLabel('Raced')
+        const recordId = newId()
+        const { result } = renderRecord(recordId)
+        const target = { labelId, recordId, collection: PARTS }
+        await act(() => result.current.assignLabel.mutateAsync(target))
+        refuseNextWrite('not_found', 'no such row')
+        await act(() => result.current.unassignLabel.mutateAsync(target))
+        expect(notices).toEqual([])
+    })
+
+    // The wait for its row has no end of its own, and the next changes of labels wait for it
+    test('an unassign that gets no row from the server ends with a message, and the next change goes on', async () => {
+        const labelId = await makeLabel('Lost')
+        const recordId = newId()
+        const { result } = render(() => useLabelMutations())
+        const silent = vi.spyOn(db.connection, 'subscribe').mockReturnValue(() => {})
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const target = { labelId, recordId, collection: PARTS }
+        await act(async () => {
+            result.current.unassignLabel.mutate(target)
+            result.current.assignLabel.mutate(target)
+            await vi.advanceTimersByTimeAsync(MAX_WRITE_WAIT_MS + 1000)
+        })
+        vi.useRealTimers()
+        silent.mockRestore()
+        await waitFor(() => expect(result.current.unassignLabel.isError).toBe(true))
+        expect(notices.map(({ body }) => body)).toEqual([SERVER_UNREACHED_MESSAGE])
+        await waitFor(() => expect(result.current.assignLabel.isSuccess).toBe(true))
+        expect(await savedLabels(recordId)).toEqual([labelId])
     })
 
     test('a label that the user may not use gives a message, and the row goes away', async () => {
@@ -242,7 +294,40 @@ describe('the list of labels', () => {
         admin.close()
     })
 
-    test('a label that a record of a package holds stays, with the text of the server', async () => {
+    test('a delete reaches a label that no live query holds, and one that is gone is a success', async () => {
+        const labelId = await makeLabel('Alone')
+        const { result } = render(() => useLabelMutations())
+        await act(() => result.current.deleteLabel.mutateAsync(labelId))
+        const reader = { id: db.userId, connection: db.connection }
+        const ids = (await rows(reader, 'core/labels')).map(({ id }) => id)
+        expect(ids).not.toContain(labelId)
+        await act(() => result.current.deleteLabel.mutateAsync(labelId))
+        expect(notices).toEqual([])
+    })
+
+    test('a delete that another page won is a success', async () => {
+        const labelId = await makeLabel('Raced')
+        const { result } = render(() => ({ ...useLabelMutations(), ...useLabels() }))
+        await waitFor(() => expect(result.current.labelMap.has(labelId)).toBe(true))
+        refuseNextWrite('not_found', 'no such row')
+        await act(() => result.current.deleteLabel.mutateAsync(labelId))
+        expect(notices).toEqual([])
+    })
+
+    // The hook of a package wrote it for the user
+    test('a hook that keeps a label gives its own text', async () => {
+        const labelId = await makeLabel('Hooked')
+        const { result } = render(() => ({ ...useLabelMutations(), ...useLabels() }))
+        await waitFor(() => expect(result.current.labelMap.has(labelId)).toBe(true))
+        refuseNextWrite('rejected', 'Two parts need it.')
+        act(() => result.current.deleteLabel.mutate(labelId))
+        await waitFor(() => expect(result.current.deleteLabel.isError).toBe(true))
+        expect(notices).toMatchObject([
+            { title: 'This label is in use', body: 'Two parts need it.' },
+        ])
+    })
+
+    test('a label that a record of a package holds stays, with a text of core', async () => {
         const labelId = await makeLabel('Held')
         const holder = { id: db.userId, connection: db.connection }
         await insert(holder, PARTS, { id: newId(), title: 'Bolt', label: labelId })
@@ -251,8 +336,12 @@ describe('the list of labels', () => {
         act(() => result.current.deleteLabel.mutate(labelId))
         await waitFor(() => expect(result.current.deleteLabel.isError).toBe(true))
         expect(result.current.labelMap.has(labelId)).toBe(true)
-        expect(notices).toHaveLength(1)
-        expect(notices[0].body).toMatch(/^This label is in use\. .*cannot be deleted/)
+        expect(notices).toMatchObject([
+            {
+                title: 'This label is in use',
+                body: 'Remove it from the places that need it, then try again.',
+            },
+        ])
     })
 
     test('a change of a label that is gone gives a message', async () => {

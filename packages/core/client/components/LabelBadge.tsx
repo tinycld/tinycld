@@ -1,4 +1,4 @@
-import { hexToRgba, readableTextColor } from '@tinycld/core/shared/lib/color-utils'
+import { hexToRgba } from '@tinycld/core/shared/lib/color-utils'
 import { Text, View } from 'react-native'
 
 interface LabelBadgeProps {
@@ -7,19 +7,13 @@ interface LabelBadgeProps {
 }
 
 export function LabelBadge({ name, color }: LabelBadgeProps) {
-    // A light label color (yellow, lime, pale blue) rendered as text over its
-    // own 20% tint is unreadable — pull it to a darker shade of the same hue.
-    const textColor = readableTextColor(color)
     return (
         <View
-            className="flex-row px-1.5 rounded border"
-            style={{
-                paddingVertical: 1,
-                backgroundColor: hexToRgba(color, 0.2),
-                borderColor: hexToRgba(color, 0.38),
-            }}
+            className="flex-row px-1.5 py-px rounded border"
+            style={{ backgroundColor: hexToRgba(color, 0.2), borderColor: hexToRgba(color, 0.38) }}
         >
-            <Text style={{ fontSize: 11, fontWeight: '500', color: textColor }}>{name}</Text>
+            {/* Not in the color of the label: over its own tint, most colors cannot be read in dark mode */}
+            <Text className="text-[11px] font-medium text-foreground">{name}</Text>
         </View>
     )
 }

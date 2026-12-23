@@ -1,7 +1,9 @@
-import { FerrobaseError, newId } from '@ferrobase/client'
+import { FerrobaseError, MAX_WRITE_WAIT_MS, newId } from '@ferrobase/client'
 import { useFerrobase, usePackage } from '@ferrobase/client/react'
-import { and, createLiveQueryCollection, eq } from '@tanstack/db'
+import { and, createLiveQueryCollection, eq, type Transaction } from '@tanstack/db'
+import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import {
+    errorToString,
     type FormErrorHandler,
     handleMutationErrorsWithForm,
 } from '@tinycld/core/client/lib/errors'
@@ -40,24 +42,75 @@ const TEXTS: Record<Operation, Record<string, string>> = {
         conflict: 'The label was not saved. Try again.',
     },
     delete: { rule_denied: 'You cannot change this label.' },
-    assign: {
-        rule_denied: 'You cannot use this label.',
-        conflict: 'This item already has this label.',
-    },
+    assign: { rule_denied: 'You cannot use this label.' },
     unassign: { rule_denied: 'You cannot change the labels of this item.' },
 }
 
 /** The error with a text that a person understands. The message of a rule or an index is a text for a developer. */
 function explained(error: unknown, operation: Operation): unknown {
     if (!(error instanceof FerrobaseError)) return error
-    const { code, message, field, reason } = error
-    // A relation of a package, or its hook, keeps the label. Core cannot know what the user must do there
-    const isInUse = operation === 'delete' && (code === 'conflict' || code === 'rejected')
-    const text = isInUse ? `This label is in use. ${message}` : TEXTS[operation][code]
+    const { code, field, reason } = error
+    const text = TEXTS[operation][code]
     return text === undefined ? error : new FerrobaseError(code, text, undefined, { field, reason })
 }
 
+const hasCode = (code: string) => (error: unknown) =>
+    error instanceof FerrobaseError && error.code === code
+
+const isGone = hasCode('not_found')
+
+/** What a user can do about a label that a package keeps from its delete, or null for another error. */
+function textOfUse(error: unknown): string | null {
+    // The relation of a package: its message is for a developer
+    if (hasCode('conflict')(error)) {
+        return 'Remove it from the places that need it, then try again.'
+    }
+    // The hook of a package, which wrote its message for the user
+    return hasCode('rejected')(error) ? errorToString(error) : null
+}
+
 const NO_FORM: FormErrorHandler = { setError: () => {}, getValues: () => ({}) }
+
+const saved = (transaction: Transaction) =>
+    performMutations(function* () {
+        yield transaction
+    })
+
+/** A row that is gone is what a delete wants. */
+const unlessGone = (work: Promise<void>) =>
+    work.catch(error => {
+        if (!isGone(error)) throw error
+    })
+
+interface FoundRows {
+    toArrayWhenReady(): Promise<{ id: string; $hasPendingWrites: boolean }[]>
+    cleanup(): Promise<void>
+}
+
+/**
+ * Deletes the rows of a live query that nobody else holds. Not `queryOnce`: it lets the rows go before the delete, and a
+ * delete needs the row in the store.
+ */
+async function deleteFound(found: FoundRows, remove: (ids: string[]) => Transaction) {
+    try {
+        const rows = await inTime(found.toArrayWhenReady())
+        // A row that is not saved yet is of a later call, which waits for its turn
+        const ids = rows.filter(row => !row.$hasPendingWrites).map(({ id }) => id)
+        if (ids.length > 0) await saved(remove(ids))
+    } finally {
+        await found.cleanup()
+    }
+}
+
+/** Gives a load the time limit of a write. Without it, a load waits for the server with no end. */
+function inTime<T>(load: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout>
+    const limit = new Promise<never>((_, reject) => {
+        const end = () => reject(new FerrobaseError('offline', 'The rows did not come in time'))
+        timer = setTimeout(end, MAX_WRITE_WAIT_MS)
+    })
+    return Promise.race([load, limit]).finally(() => clearTimeout(timer))
+}
 
 /**
  * The writes of labels. Each failure shows a message, so a caller needs no `onError`. A form that makes or changes a
@@ -73,6 +126,15 @@ export function useLabelMutations<T extends FieldValues = FieldValues>(form?: Fo
     const assignments = core.collection(schema.label_assignments)
 
     const showError = (operation: Operation) => (error: unknown) => {
+        const inUse = operation === 'delete' ? textOfUse(error) : null
+        if (inUse !== null) {
+            showErrorNotice({
+                title: 'This label is in use',
+                body: inUse,
+                operation: 'labels.delete',
+            })
+            return
+        }
         const isOfForm = operation === 'create' || operation === 'update'
         const options = { operation: `labels.${operation}`, collection: 'core/labels' }
         const show =
@@ -80,10 +142,6 @@ export function useLabelMutations<T extends FieldValues = FieldValues>(form?: Fo
                 ? handleMutationErrorsWithForm({ ...form, ...options })
                 : handleMutationErrorsWithForm({ ...NO_FORM, ...options })
         show(explained(error, operation))
-    }
-
-    const requireLabel = (id: string) => {
-        if (!labels.has(id)) throw new UserError('This label does not exist now.')
     }
 
     const createLabel = useMutation({
@@ -103,7 +161,7 @@ export function useLabelMutations<T extends FieldValues = FieldValues>(form?: Fo
 
     const updateLabel = useMutation({
         mutationFn: function* ({ id, name, color }: LabelInput & { id: string }) {
-            requireLabel(id)
+            if (!labels.has(id)) throw new UserError('This label does not exist now.')
             yield labels.update(id, draft => {
                 draft.name = name
                 draft.color = color
@@ -112,10 +170,18 @@ export function useLabelMutations<T extends FieldValues = FieldValues>(form?: Fo
         onError: showError('update'),
     })
 
+    /** A label that is not loaded is gone, or no live query holds it. Only the server knows which. */
+    const findLabel = (id: string) =>
+        createLiveQueryCollection({
+            query: q => q.from({ label: labels }).where(({ label }) => eq(label.id, id)),
+        })
+
     const deleteLabel = useMutation({
-        mutationFn: function* (id: string) {
-            requireLabel(id)
-            yield labels.delete(id)
+        mutationFn: (id: string) => {
+            const remove = (ids: string[]) => labels.delete(ids)
+            return unlessGone(
+                labels.has(id) ? saved(remove([id])) : deleteFound(findLabel(id), remove)
+            )
         },
         onError: showError('delete'),
     })
@@ -146,13 +212,14 @@ export function useLabelMutations<T extends FieldValues = FieldValues>(form?: Fo
                 user: userId,
             })
         },
+        // The label is on the record already
+        isDoneBy: hasCode('conflict'),
         onError: showError('assign'),
     })
 
     /** For a row that no live query holds, such as one of a bulk action. A delete needs the id. */
-    async function deleteOnServer({ labelId, recordId, collection }: AssignmentTarget) {
-        // Not `queryOnce`: it lets the rows go before the delete, and a delete needs the row in the store
-        const held = createLiveQueryCollection({
+    const findAssignment = ({ labelId, recordId, collection }: AssignmentTarget) =>
+        createLiveQueryCollection({
             query: q =>
                 q
                     .from({ row: assignments })
@@ -165,18 +232,6 @@ export function useLabelMutations<T extends FieldValues = FieldValues>(form?: Fo
                         )
                     ),
         })
-        try {
-            const rows = await held.toArrayWhenReady()
-            // A row that is not saved yet is of a later assign, which waits for its turn
-            const ids = rows.filter(row => !row.$hasPendingWrites).map(({ id }) => id)
-            if (ids.length === 0) return
-            await performMutations(function* () {
-                yield assignments.delete(ids)
-            })
-        } finally {
-            await held.cleanup()
-        }
-    }
 
     const unassignLabel = useStagedMutation({
         scope,
@@ -185,9 +240,12 @@ export function useLabelMutations<T extends FieldValues = FieldValues>(form?: Fo
             if (row) assignments.delete(row.id)
             return row !== undefined
         },
+        isDoneBy: isGone,
         // The next call of the scope waits for it, and a failure goes to `onError`
         onSuccess: async (isDeleted, target) => {
-            if (!isDeleted) await deleteOnServer(target)
+            if (isDeleted) return
+            const remove = (ids: string[]) => assignments.delete(ids)
+            await unlessGone(deleteFound(findAssignment(target), remove))
         },
         onError: showError('unassign'),
     })

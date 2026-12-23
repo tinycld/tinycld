@@ -31,23 +31,43 @@ interface LabelFormDialogProps {
     label?: Label
 }
 
+/** Give it a new `key` for each open: the form then starts from the saved label. */
 export function LabelFormDialog({ title, isOpen, onClose, label }: LabelFormDialogProps) {
+    const { isAdmin } = useCurrentRole()
+    const { control, refusal, isSaving, save } = useLabelForm({ onClose, label })
+    // A refusal shows in the form, so the form stays until the answer
+    const close = () => {
+        if (!isSaving) onClose()
+    }
     return (
-        <Dialog isOpen={isOpen} onClose={onClose} title={title}>
-            <LabelForm isVisible={isOpen} onClose={onClose} label={label} />
+        <Dialog isOpen={isOpen} onClose={close} title={title}>
+            <Dialog.Body>
+                <Refusal message={refusal} />
+                <TextInput
+                    control={control}
+                    name="name"
+                    label="Name"
+                    autoFocus
+                    returnKeyType="done"
+                    onSubmitEditing={save}
+                />
+                <ColorField control={control} />
+                <SharedToggle control={control} isVisible={isAdmin && label === undefined} />
+            </Dialog.Body>
+            <Dialog.Footer>
+                <Dialog.CancelButton onPress={close} isDisabled={isSaving} />
+                <Dialog.ActionButton
+                    label="Save"
+                    onPress={save}
+                    isDisabled={isSaving}
+                    shortcut={DIALOG_SUBMIT_SHORTCUT}
+                />
+            </Dialog.Footer>
         </Dialog>
     )
 }
 
-type LabelFormProps = Pick<LabelFormDialogProps, 'onClose' | 'label'>
-
-// Mounted only while the dialog is open, so each open starts from the saved label
-function LabelForm({ isVisible, ...props }: LabelFormProps & { isVisible: boolean }) {
-    if (!isVisible) return null
-    return <LabelFormFields {...props} />
-}
-
-function useLabelForm({ onClose, label }: LabelFormProps) {
+function useLabelForm({ onClose, label }: Pick<LabelFormDialogProps, 'onClose' | 'label'>) {
     const { control, handleSubmit, setError, getValues, formState } = useForm<LabelValues>({
         resolver: zodResolver(labelSchema),
         defaultValues: {
@@ -71,37 +91,6 @@ function useLabelForm({ onClose, label }: LabelFormProps) {
     })
     const refusal = formState.errors.root?.message
     return { control, refusal, isSaving, save: () => void save() }
-}
-
-function LabelFormFields({ onClose, label }: LabelFormProps) {
-    const { isAdmin } = useCurrentRole()
-    const { control, refusal, isSaving, save } = useLabelForm({ onClose, label })
-    return (
-        <>
-            <Dialog.Body>
-                <Refusal message={refusal} />
-                <TextInput
-                    control={control}
-                    name="name"
-                    label="Name"
-                    autoFocus
-                    returnKeyType="done"
-                    onSubmitEditing={save}
-                />
-                <ColorField control={control} />
-                <SharedToggle control={control} isVisible={isAdmin && label === undefined} />
-            </Dialog.Body>
-            <Dialog.Footer>
-                <Dialog.CancelButton onPress={onClose} isDisabled={isSaving} />
-                <Dialog.ActionButton
-                    label="Save"
-                    onPress={save}
-                    isDisabled={isSaving}
-                    shortcut={DIALOG_SUBMIT_SHORTCUT}
-                />
-            </Dialog.Footer>
-        </>
-    )
 }
 
 /** The answer of the server that belongs to no field. Each field shows its own error. */

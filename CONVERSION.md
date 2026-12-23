@@ -377,13 +377,17 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 **A settings screen with a list,** such as the labels (`LabelManagerPanel.tsx` and `LabelFormDialog.tsx` in `packages/core/client/internal/components/labels/`, with the spec `tests/e2e/labels.spec.ts`):
 
 - The add button is above the list. "Edit" and "Delete" are buttons in the row, and their names have the name of the row (`Edit label Urgent`). A user who may not change a row gets no button.
-- A dialog makes or changes a row. Mount the form only while the dialog is open: each open then starts from the saved row. Give the form `rootMessage: true`, and show the root error in the dialog.
-- A delete asks with `ConfirmDialog`. The button that opened it goes away with the row, so give `onRestoreFocus`, which moves the focus to the add button.
+- A dialog makes or changes a row. Give the dialog a new `key` for each open: the form then starts from the saved row. Give the form `rootMessage: true`, and show the root error in the dialog.
+- Do not close a form while it saves: its `onClose` does nothing while the mutation is pending (`LabelFormDialog`). A refusal shows only in the form, so a form that is gone gives a failed save with no word to the user. The cancel button of the footer is disabled then, but Escape, the X and the backdrop also call `onClose`.
+- A user can close a `ConfirmDialog` before the answer, and open another dialog. So the end of a delete closes only the dialog that asked for it (`useDialogs` in `LabelManagerPanel.tsx`).
+- A delete asks with `ConfirmDialog`. The button that opened it goes away with the row, so give `onRestoreFocus`. It moves the focus to the delete button of the row when a refusal gave the row back, else to the add button.
 - Keep the row of the last dialog in the state after the close. On a phone the dialog is a sheet, which still shows the row and reads `onRestoreFocus` while it slides out.
+- A refusal that says that the server has the result already is a success: `not_found` for a delete, `conflict` for a row that must be there one time. `useStagedMutation` has `isDoneBy` for it.
+- An icon button is 44 px on a phone. `hitSlop` has no effect in a browser.
 - The message of `rule_denied` and `conflict` is a text for a developer. Give the error your own text before you show it (`explained` in `client/lib/labels/use-label-mutations.ts`).
 - For a role that can open the screen but may not read the rows, show one sentence in place of the list.
 
-**A delete of a row that no live query holds.** `delete` needs the row in the store. Hold it with a `createLiveQueryCollection` until the delete ends (`deleteOnServer` in the same file). `queryOnce` lets the row go too early.
+**A delete of a row that no live query holds.** `delete` needs the row in the store. Hold it with a `createLiveQueryCollection` until the delete ends (`deleteFound` in the same file). `queryOnce` lets the row go too early. Give the load a time limit (`inTime`): a write ends after 60 seconds with no server, and a load does not.
 
 ## Client slot
 

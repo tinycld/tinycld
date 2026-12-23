@@ -43,6 +43,9 @@ test('a shared label reaches each member, and a personal label stays with its us
     await button(page, 'Save').click()
     await expect(row(other, 'Very urgent')).toBeVisible()
     await expect(row(other, 'Urgent')).toHaveCount(0)
+    await button(page, 'Edit label Very urgent').click()
+    await expect(page.getByText('Dark green 2', { exact: true })).toBeVisible()
+    await button(page, 'Cancel').click()
 
     await button(other, 'New label').click()
     await expect(nameInput(other)).toBeFocused()
@@ -96,6 +99,102 @@ test('the keyboard saves and cancels, and the focus goes back', async ({ page, n
     await button(page, 'Delete').press('Enter')
     await expect(row(page, 'House')).toHaveCount(0)
     await expect(button(page, 'New label')).toBeFocused()
+})
+
+/**
+ * Holds each write of the page until `refuse` answers it. No rule refuses what this screen offers, and no package of
+ * core keeps a label from its delete.
+ */
+async function holdWrites(page: Page) {
+    const held: ((code: string) => void)[] = []
+    let isHolding = false
+    await page.routeWebSocket('**/ws', socket => {
+        const server = socket.connectToServer()
+        socket.onMessage(message => {
+            const { t, id } = JSON.parse(String(message))
+            if (!isHolding || t !== 'write') {
+                server.send(message)
+                return
+            }
+            held.push(code =>
+                socket.send(JSON.stringify({ t: 'error', id, code, message: 'text of the server' }))
+            )
+        })
+    })
+    return {
+        start: () => {
+            isHolding = true
+        },
+        async refuse(code: string) {
+            await expect.poll(() => held.length).toBe(1)
+            held.pop()?.(code)
+        },
+    }
+}
+
+test('a save on its way keeps its dialog open, and a refusal shows there', async ({
+    page,
+    newMember,
+}) => {
+    const writes = await holdWrites(page)
+    const { email, password } = await newMember()
+    await loginAs(page, email, password)
+    await openLabels(page)
+    writes.start()
+    await button(page, 'New label').click()
+    await nameInput(page).fill('Home')
+    await button(page, 'Save').click()
+    await expect(button(page, 'Cancel')).toBeDisabled()
+
+    await nameInput(page).press('Escape')
+    await button(page, 'Close').click()
+    await page.mouse.click(5, 5)
+    await expect(nameInput(page)).toHaveValue('Home')
+    await writes.refuse('rule_denied')
+    const dialog = page.getByRole('dialog', { name: 'New label' })
+    await expect(dialog.getByText('You cannot make this label.')).toBeVisible()
+    await expect(nameInput(page)).toHaveValue('Home')
+
+    await nameInput(page).press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await button(page, 'New label').click()
+    await expect(nameInput(page)).toHaveValue('')
+    await expect(dialog.getByText('You cannot make this label.')).toHaveCount(0)
+})
+
+test('a refused delete gives the row and the focus back, and closes no other dialog', async ({
+    page,
+    newMember,
+}) => {
+    const writes = await holdWrites(page)
+    const { email, password } = await newMember()
+    await loginAs(page, email, password)
+    await openLabels(page)
+    await button(page, 'New label').click()
+    await nameInput(page).fill('Home')
+    await nameInput(page).press('Enter')
+    // The row shows before the answer of the server, which closes the dialog
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(row(page, 'Home')).toBeVisible()
+    writes.start()
+
+    await button(page, 'Delete label Home').press('Enter')
+    await button(page, 'Delete').press('Enter')
+    await expect(row(page, 'Home')).toHaveCount(0)
+    await writes.refuse('conflict')
+    await expect(page.getByTestId('toast-card')).toContainText('This label is in use')
+    await expect(button(page, 'Delete label Home')).toBeFocused()
+
+    await button(page, 'Delete label Home').press('Enter')
+    await button(page, 'Delete').press('Enter')
+    await expect(row(page, 'Home')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(button(page, 'New label')).toBeFocused()
+    await button(page, 'New label').press('Enter')
+    await nameInput(page).fill('Work')
+    await writes.refuse('conflict')
+    await expect(row(page, 'Home')).toBeAttached()
+    await expect(nameInput(page)).toHaveValue('Work')
 })
 
 test('a guest gets a sentence, and no label', async ({ page, newMember }) => {
