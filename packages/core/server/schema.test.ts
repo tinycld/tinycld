@@ -1,65 +1,21 @@
-import { type Connection, connect, newId, type Row } from '@ferrobase/client'
+import { connect, newId, type Row } from '@ferrobase/client'
 import {
-    connectAs,
-    startCoreServer,
-    syncUrl,
-    type TestServer,
-} from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-
-type Role = 'owner' | 'admin' | 'member' | 'guest'
-type Name = 'settings' | 'user_preferences'
-
-interface Client {
-    id: string
-    connection: Connection
-}
+    type Client,
+    denied,
+    insert,
+    remove,
+    rows,
+    rowsAt,
+    taken,
+    testClients,
+    unseen,
+    update,
+} from '@tinycld/core/server/internal/schema-client'
+import { startCoreServer, syncUrl, type TestServer } from '@tinycld/core/server/internal/test-server'
+import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 
 let server: TestServer
-const connections: Connection[] = []
-
-async function signIn(role: Role): Promise<Client> {
-    const user = await server.signIn({ role })
-    const connection = await connectAs(server, user)
-    connections.push(connection)
-    return { id: user.id, connection }
-}
-
-const options = { jsonFields: new Set(['value']) }
-
-async function insert({ connection }: Client, name: Name, row: Row) {
-    await connection.write([{ op: 'insert', collection: `core/${name}`, row }], options)
-    return row
-}
-
-const update = ({ connection }: Client, name: Name, id: string, set: Row) =>
-    connection.write([{ op: 'update', collection: `core/${name}`, id, set }], options)
-
-const remove = ({ connection }: Client, name: Name, id: string) =>
-    connection.write([{ op: 'delete', collection: `core/${name}`, id }])
-
-const rows = (client: Client, name: Name) => rowsAt(client, `core/${name}`)
-
-/** The rows that the server gives to this user. */
-function rowsAt({ connection }: Client, address: string): Promise<Row[]> {
-    return new Promise((resolve, reject) => {
-        const end = connection.subscribe(
-            address,
-            { where: null },
-            {
-                onSnapshot(found) {
-                    resolve(found)
-                    queueMicrotask(() => end())
-                },
-                onDelta() {},
-                onInsert() {},
-                onUpdate() {},
-                onDelete() {},
-                onError: reject,
-            }
-        )
-    })
-}
+let clients: ReturnType<typeof testClients>
 
 async function changeUser({ id }: Client, request: { method: string; body?: string }) {
     const manager = await server.signIn({ role: 'owner' })
@@ -81,10 +37,6 @@ const preference = (user: string, name: string) => ({ ...setting(name), user })
 
 const emptyNames: Row[] = [{ app: '' }, { name: '' }]
 
-const denied = { code: 'rule_denied' }
-const unseen = { code: 'not_found' }
-const taken = { code: 'conflict' }
-
 let owner: Client
 let admin: Client
 let member: Client
@@ -92,14 +44,15 @@ let guest: Client
 
 beforeAll(async () => {
     server = await startCoreServer()
-    owner = await signIn('owner')
-    admin = await signIn('admin')
-    member = await signIn('member')
-    guest = await signIn('guest')
+    clients = testClients(server)
+    owner = await clients.signIn('owner')
+    admin = await clients.signIn('admin')
+    member = await clients.signIn('member')
+    guest = await clients.signIn('guest')
 })
 
 afterAll(async () => {
-    for (const connection of connections) connection.close()
+    clients?.close()
     await server?.stop()
 })
 
@@ -199,7 +152,7 @@ describe('settings', () => {
 describe('user_preferences', () => {
     test('each role creates, reads, updates and deletes its own row', async () => {
         for (const role of ['owner', 'admin', 'member', 'guest'] as const) {
-            const client = await signIn(role)
+            const client = await clients.signIn(role)
             const row = preference(client.id, 'theme')
             await expect(insert(client, 'user_preferences', row)).resolves.toBeDefined()
             await update(client, 'user_preferences', row.id, { value: 'dark' })
@@ -260,7 +213,7 @@ describe('user_preferences', () => {
 
     // The row of the user stays, so no cascade runs, and no package hears of the delete (G78)
     test('the rows of a deleted user stay, and nobody reads or changes them', async () => {
-        const leaver = await signIn('member')
+        const leaver = await clients.signIn('member')
         const row = preference(leaver.id, 'theme')
         await insert(leaver, 'user_preferences', row)
         await deleteUser(leaver)
@@ -279,7 +232,7 @@ describe('user_preferences', () => {
 describe('users', () => {
     // A list of people leaves the deleted ones out, and an old row still shows the name of its author
     test('of a deleted user, only the name and the state stay', async () => {
-        const leaver = await signIn('member')
+        const leaver = await clients.signIn('member')
         await changeUser(leaver, { method: 'PATCH', body: JSON.stringify({ name: 'Ann Leaver' }) })
         const before = (await rowsAt(leaver, 'users')).find(row => row.id === leaver.id)
         expect(before).toMatchObject({ name: 'Ann Leaver', deleted: false, role: 'member' })
@@ -314,7 +267,7 @@ describe('users', () => {
 
 test('a connection with no valid session gets no row and writes none', async () => {
     const connection = connect({ url: syncUrl(server), auth: () => 'no-session' })
-    connections.push(connection)
+    onTestFinished(() => connection.close())
     const nobody = { id: owner.id, connection }
     await expect(rows(nobody, 'settings')).rejects.toMatchObject({ code: 'signed_out' })
     const signedOut = { code: 'signed_out' }

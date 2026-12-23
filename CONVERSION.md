@@ -133,6 +133,7 @@ rules: { read: row => eq(row.user, user.id) }
 - A comparison with a null field denies. Test for null with `isNull(x)`.
 - A schema file imports another schema file of its package by a relative path. Ferrobase refuses a package name there.
 - Test each role and each action, also the ones that deny. Assert the `code` of the refusal: `unknown_collection` is a refusal too.
+- For a collection of core, use the helpers of `@tinycld/core/server/internal/schema-client` in the test.
 
 ## pbtsdb query to the Ferrobase adapter
 
