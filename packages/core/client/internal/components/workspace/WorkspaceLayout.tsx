@@ -32,7 +32,12 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
         <View testID="app-frame" className="flex-1 bg-background" style={{ paddingTop: top }}>
             <View className={isMobile ? 'min-h-0 flex-1' : 'min-h-0 flex-1 flex-row'}>
                 <PackageRail isVisible={!isMobile} />
-                <View className="min-h-0 min-w-0 flex-1 overflow-hidden" style={contentStyle}>
+                {/* `clip` on web: a browser scrolls a `hidden` box to show a field that takes the focus, and a sheet with
+                    such a field would be at its last place before it slides in */}
+                <View
+                    className="min-h-0 min-w-0 flex-1 overflow-hidden web:overflow-clip"
+                    style={contentStyle}
+                >
                     <View testID={pageId} className="min-h-0 flex-1">
                         {children}
                     </View>
