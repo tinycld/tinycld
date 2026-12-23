@@ -45,7 +45,7 @@ async function definitionOf(db: Tx, host: FormHostDef, id: unknown) {
  * A write with a `user` is checked as a write of a client, so it cannot set a value of the server in the JSON column or
  * the text of an editor room. Server code that writes for a user has that `user` too, also through `ctx.admin.db` and
  * in a hook of the user's write. So a package writes such a value from a job or from an `after` hook, which have no
- * `user` (G86).
+ * `user`, or changes `record` in a `before` hook that it registers after these, which nothing checks (G86).
  */
 export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef): HostHooks {
     const { formColumn } = host

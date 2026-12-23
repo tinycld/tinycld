@@ -881,13 +881,17 @@ hooks.beforeCommit('widgets/order_lines', async ({ changes, db }) => {
     for (const parent of parents) {
         // The lines of a deleted order go with it
         if ((await db.get('widgets/orders', parent)) === null) continue
-        const lines = await db.find('widgets/order_lines', { where: eq(line.parent, parent) })
-        const total = lines.reduce((sum, { amount }) => sum + amount, 0)
-        await db.update('widgets/orders', parent, { total })
+        const [lines] = await db.aggregate('widgets/order_lines', {
+            where: eq(line.parent, parent),
+            measures: [{ fn: 'sum', field: 'amount', as: 'total' }],
+        })
+        // The sum of no rows is null
+        await db.update('widgets/orders', parent, { total: Number(lines?.values.total ?? 0) })
     }
 })
 ```
 
+- Sum with `db.aggregate`, in the database. A `db.find` with no `limit` loads each line, fails above 10,000 rows (`too_many_rows`), and counts in the 100 ms of the hook.
 - Register this hook before a `beforeCommit` hook of `widgets/orders`, such as `auditCollection`: see **Order** in "Go hook to TS hook".
 - A value from the columns of the same record needs no second collection: a `before` hook sets `record.<column>`, for `create` and for `update`.
 
@@ -906,7 +910,7 @@ hooks.beforeCommit('widgets/order_lines', async ({ changes, db }) => {
 - The column is in each row that the user reads. Leave it out of an insert: a field with a default, or one that can be null, can be left out.
 - The rule refuses a change of the value only. A write that sends the present value passes, and so does a create that sends the default. But a client that sends back an old value after the server changed it gets `rule_denied`. So send only the fields that the user changed, never the computed column.
 
-**A form host** needs this rule for each computed built-in column over rows, and for each computed column that reads one (a balance from the total): `formHostHooks` does not protect or compute such a column. It does keep a computed key of the JSON column, which a field rule cannot name, so only a job or an `after` hook writes that key in the work of a user (G86).
+**A form host** needs this rule for each computed built-in column over rows, and for each computed column that reads one (a balance from the total): `formHostHooks` does not protect or compute such a column. It does keep a computed key of the JSON column, which a field rule cannot name, so in the work of a user a job or an `after` hook writes that key, or a `before` hook that is registered after `formHostHooks`: it changes `record`, and nothing checks the value (G86).
 
 ## Go route to route or RPC
 

@@ -58,8 +58,9 @@ hooks.beforeCommit('widgets/lines', async ({ changes, db, user }) => {
 rpc.define('widgets.set', async ({ id, set, admin }, ctx) => {
     await (admin ? ctx.admin.db : ctx.db).update('widgets/orders', id, set)
 })
-rpc.define('widgets.make', async ({ id, total, admin }, ctx) => {
-    await (admin ? ctx.admin.db : ctx.db).create('widgets/orders', { id, name: 'made', total })
+// \`record\` has no \`total\` when the call gives none: a value that is \`undefined\` cannot be stored
+rpc.define('widgets.make', async ({ admin, ...record }, ctx) => {
+    await (admin ? ctx.admin.db : ctx.db).create('widgets/orders', { name: 'made', ...record })
 })
 `
 
@@ -140,6 +141,9 @@ describe('a function', () => {
         await expect(call('widgets.make', { id: made, total: 4 })).rejects.toMatchObject(denied)
         await call('widgets.make', { id: made, total: 4, admin: true })
         expect((await orderOf(made))?.total).toBe(4)
+        const plain = newId()
+        await call('widgets.make', { id: plain })
+        expect((await orderOf(plain))?.total).toBe(0)
     })
 })
 

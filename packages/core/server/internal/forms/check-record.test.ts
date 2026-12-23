@@ -683,30 +683,6 @@ describe('what a client cannot set', () => {
         }
     })
 
-    // Its guard is the field rule of the package, which runs before the hook
-    test('a computed column over rows is as written, and a new record starts at 0', async () => {
-        const checked = await checkHostRecord({
-            host,
-            definition: without,
-            siblings: async () => [],
-            record: { total: 800 },
-            old: { total: 8 },
-            client: { oldForm: without },
-        })
-        expect(checked.record.total).toBe(800)
-        for (const record of [{}, { total: null }]) {
-            const made = await checkHostRecord({
-                host,
-                definition: without,
-                siblings: async () => [],
-                record,
-                old: null,
-                client: { oldForm: null },
-            })
-            expect(made.record.total).toBe(0)
-        }
-    })
-
     test('the server can set each value', async () => {
         const checked = await check({ definition: without, siblings: [served], old, record: {} })
         expect(checked.record.fields).toBeUndefined()
@@ -734,6 +710,38 @@ describe('what a client cannot set', () => {
         })
         expect(lost.isUnreadable).toBe(true)
         expect(lost.errors).toEqual({ 'fields.ghost': 'The form of this record cannot be read.' })
+    })
+})
+
+// Its guard is the field rule of the package, which runs before the hook
+describe('a computed column over the rows of the host', () => {
+    test('stays as a client gives it', async () => {
+        const checked = await checkHostRecord({
+            host,
+            definition: plain,
+            siblings: async () => [],
+            record: { total: 800 },
+            old: { total: 8 },
+            client: { oldForm: plain },
+        })
+        expect(checked.record.total).toBe(800)
+    })
+
+    test.each([
+        ['a client', { oldForm: null }],
+        ['server code', null],
+    ])('of a new record with no value is 0, for %s', async (_, client) => {
+        for (const record of [{}, { total: null }]) {
+            const made = await checkHostRecord({
+                host,
+                definition: plain,
+                siblings: async () => [],
+                record,
+                old: null,
+                client,
+            })
+            expect(made.record.total).toBe(0)
+        }
     })
 })
 

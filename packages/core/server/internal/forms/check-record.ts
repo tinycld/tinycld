@@ -36,6 +36,8 @@ export interface CheckInput {
     /**
      * For the write of a client: `oldForm` is the form of `old`, and null for a create. Null says that server code
      * writes, which may set each value. It is required so that no caller gets that trust by an omission.
+     * A computed built-in column over rows stays as the caller gives it, also for a client: a caller that stores with
+     * full authority must not copy such a column from the input of a visitor.
      */
     client: { oldForm: FormDefinition | null } | null
 }
