@@ -19,7 +19,8 @@ async function boxOf(locator: Locator) {
 /** Large enough for a finger, and not outside the screen of a phone. */
 async function expectForFinger(target: Locator) {
     const { x, width, height } = await boxOf(target)
-    expect(Math.min(width, height)).toBeGreaterThanOrEqual(44)
+    // While a sheet moves, the browser gives 43.9999 for 44
+    expect(Math.round(Math.min(width, height) * 100) / 100).toBeGreaterThanOrEqual(44)
     expect(x).toBeGreaterThanOrEqual(0)
     expect(x + width).toBeLessThanOrEqual(PHONE.width)
 }

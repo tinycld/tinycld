@@ -33,6 +33,8 @@ const drawer = (page: Page, title: string) => page.getByRole('dialog', { name: t
 const search = (page: Page) => page.getByRole('dialog', { name: 'Search help' })
 const searchField = (page: Page) => page.getByRole('combobox', { name: 'Search help' })
 const option = (page: Page, title: string) => search(page).getByRole('option', { name: title })
+/** With no app, the start page opens the settings. That change of the page closes a search that is open. */
+const startPage = (page: Page) => page.getByTestId('settings-index')
 
 for (const { layout, options, isPhone } of LAYOUTS) {
     test.describe(layout, () => {
@@ -279,14 +281,14 @@ test('a text loads by itself when the network is back', async ({ page, context }
 // An input was given the focus a frame after the search opened, so the first keys went to the page on a busy computer
 test('the first key after the shortcut reaches the search', async ({ page }) => {
     await slowAnimationFrames(page)
-    await login(page)
+    await login(page, { landed: startPage(page) })
     await page.keyboard.press(SEARCH_KEYS)
     await page.keyboard.type('servers')
     await expect(searchField(page)).toHaveValue('servers')
 })
 
 test('the keys of an input method stay with it', async ({ page }) => {
-    await login(page)
+    await login(page, { landed: startPage(page) })
     await page.keyboard.press(SEARCH_KEYS)
     const first = search(page).getByRole('option').first()
     await expect(first).toHaveAttribute('aria-selected', 'true')
@@ -312,8 +314,7 @@ test.describe('with reduced motion', () => {
     test.use({ contextOptions: { reducedMotion: 'reduce' } })
 
     test('the search opens with no animation', async ({ page }) => {
-        await login(page)
-        await expect(appShell(page)).toBeVisible()
+        await login(page, { landed: startPage(page) })
         // The layer: the backdrop and the search
         await watchFirstFrame(page, ':has(> [role="dialog"][aria-label="Search help"])')
         await page.keyboard.press(SEARCH_KEYS)
