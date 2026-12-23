@@ -166,7 +166,14 @@ export interface AutomationParts {
     triggers?: Record<string, TriggerParts>
     /** By action id. A native action must be here. */
     actions?: Record<string, ActionParts>
-    /** By collection: a send for this record is skipped with the reason. */
+    /**
+     * By collection: whether an email of a rule (`core:send-email`) may be sent for this record. A text is the reason
+     * why not, and the history shows it. Use it to stop a loop, such as for a mail that a machine wrote. It is not asked
+     * for a webhook.
+     *
+     * `record` is as for `files`. When it is gone, or the owner of a personal rule may not see it, the email is skipped
+     * with no call. When the function throws, the email is not sent, and the history does not show the text of the error.
+     */
     sendGuards?: Record<
         string,
         (record: Row, ctx: ReadContext) => string | null | Promise<string | null>

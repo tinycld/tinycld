@@ -168,8 +168,14 @@ export function checkAction(
         if (isRequired && String(value ?? '').trim() === '') {
             throw refusal('param_required', 'Enter a value.', field)
         }
-        // The value of a placeholder is known only at a run
         if (value === undefined || value === '') continue
+        const check = ownValue(ownValue(entry.sends, action.id)?.checks, param.key)
+        const checked = check?.safeParse(String(value))
+        if (checked?.success === false) {
+            const [issue] = checked.error.issues
+            throw refusal(`invalid_${param.key}`, issue?.message ?? 'Correct this value.', field)
+        }
+        // The value of a placeholder is known only at a run
         if (typeof value === 'string' && hasPlaceholder(value)) continue
         if (!isOfType(typeOfParam(entry.parts.schema, action, param), value)) {
             throw refusal('invalid_value', 'This value is not correct.', field)

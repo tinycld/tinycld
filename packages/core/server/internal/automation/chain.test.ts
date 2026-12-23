@@ -42,6 +42,7 @@ function bound(values: Partial<Trigger> = {}): BoundTrigger {
             parts,
             triggerParts: new Map(),
             waiting: new Set(),
+            sends: {},
         },
     }
 }

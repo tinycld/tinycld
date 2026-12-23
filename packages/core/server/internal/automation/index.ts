@@ -2,7 +2,9 @@ import { db, hooks, rpc } from 'ferrobase:server'
 import { refuseGuest } from '@tinycld/core/server/internal/automation/call-checks'
 import { catalog } from '@tinycld/core/server/internal/automation/catalog'
 import { CORE_SHAPE } from '@tinycld/core/server/internal/automation/core-shape'
+import { sendEmail } from '@tinycld/core/server/internal/automation/email'
 import { addEntries } from '@tinycld/core/server/internal/automation/entries'
+import { postWebhook } from '@tinycld/core/server/internal/automation/webhook'
 import {
     CORE_AUTOMATION,
     CORE_PKG_SLUG,
@@ -26,7 +28,10 @@ addEntries(
             'apply-label': { mayUseRecord: { label: async () => true } },
         },
     },
-    { waiting: ['form-submitted'] }
+    {
+        waiting: ['form-submitted'],
+        sends: { 'post-webhook': postWebhook, 'send-email': sendEmail },
+    }
 )
 
 export const automationCatalog = rpc.define(

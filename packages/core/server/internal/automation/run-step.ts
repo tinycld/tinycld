@@ -2,7 +2,8 @@
 // runs of one event keep their order and a job that runs again repeats no step.
 
 import type { Db, Tx } from 'ferrobase:server'
-import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
+import { dropClaim } from '@tinycld/core/server/internal/automation/budget'
+import { findTrigger, sendOf } from '@tinycld/core/server/internal/automation/entries'
 import { recordOfRun, tellRunEnded } from '@tinycld/core/server/internal/automation/evaluate-rule'
 import { countFailure, isFailed } from '@tinycld/core/server/internal/automation/failed-runs'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
@@ -210,7 +211,14 @@ export async function runStep(
             attempt < STEP_ATTEMPTS
                 ? await runAction(step)
                 : { ref: action.ref, status: 'error', message: 'The action did not end.' }
-        await db.transaction(tx => step.finish(tx, result), { key })
+        await db.transaction(
+            async tx => {
+                await step.finish(tx, result)
+                // The result does its work from now on
+                if (sendOf(action.ref) !== undefined) await dropClaim(server.kv, step)
+            },
+            { key }
+        )
     }
     // The last one: a transaction that called `finish` can roll back, and then `finish` runs again
     const end = ends.at(-1)

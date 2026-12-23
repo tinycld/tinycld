@@ -71,8 +71,7 @@ describe('core.automationCatalog', () => {
 
     test('has the actions of core with their params', async () => {
         const { actions } = await catalogOf(await clients.signIn('member'))
-        // The three native actions have no `run` yet
-        const native = { pkg: 'core', kind: 'native', available: false }
+        const native = { pkg: 'core', kind: 'native', available: true }
         const label = {
             key: 'label',
             label: 'Label',
@@ -96,6 +95,8 @@ describe('core.automationCatalog', () => {
             {
                 ...native,
                 ref: 'core:notify',
+                // It has no function yet
+                available: false,
                 label: 'Send me a notification',
                 params: [
                     param('title', 'Title', { required: true }),

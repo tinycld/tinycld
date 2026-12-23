@@ -2,6 +2,7 @@ import type { Address, RpcContext, Tx } from 'ferrobase:server'
 import {
     entryProblems,
     type OfCore,
+    ownValue,
     partsProblems,
 } from '@tinycld/core/server/internal/automation/checks'
 import type { ChangeContext } from '@tinycld/core/server/internal/automation/on-changes'
@@ -10,6 +11,7 @@ import type {
     CoreTriggerParts,
     Row,
 } from '@tinycld/core/server/internal/automation/parts'
+import type { CoreSend } from '@tinycld/core/server/internal/automation/run-action'
 import type {
     DryRunRequest,
     DryRunResponse,
@@ -29,6 +31,8 @@ export interface Entry {
     triggerParts: Map<string, CoreTriggerParts>
     /** The triggers that no rule can use before `provideTriggerParts` gives their parts. */
     waiting: ReadonlySet<string>
+    /** By action id: the actions of core that send a message out of the server. A package has none. */
+    sends: Readonly<Record<string, CoreSend>>
 }
 
 // Each start of the server code makes the same list, so it is no state that one call leaves for the next
@@ -155,6 +159,7 @@ export function addEntries(
         parts,
         triggerParts: new Map(Object.entries(parts.triggers ?? {})),
         waiting: new Set(ofCore?.waiting),
+        sends: ofCore?.sends ?? {},
     })
 }
 
@@ -208,6 +213,16 @@ export function findAction(ref: string) {
     const action = entry?.definitions.actions?.find(found => found.id === id)
     return entry && action ? { entry, action } : undefined
 }
+
+/** The function of an action of core that sends a message out of the server. None for each other action. */
+export function sendOf(ref: string): CoreSend | undefined {
+    const found = findAction(ref)
+    return found && ownValue(found.entry.sends, found.action.id)
+}
+
+/** Whether this server has the function of a native action. */
+export const canRun = ({ parts, sends }: Entry, actionId: string) =>
+    (ownValue(sends, actionId) ?? ownValue(parts.actions, actionId))?.run !== undefined
 
 /** The key of the param of the action that is a secret. An action has one at most. */
 export function secretParamOf(ref: string): string | undefined {

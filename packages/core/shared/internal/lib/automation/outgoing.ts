@@ -1,0 +1,34 @@
+// Where a message of a rule may go. The server and the rule builder have the same checks.
+
+import { z } from '@tinycld/core/shared/internal/lib/zod-config'
+
+const MAX_ADDRESS = 254
+// `trim` also takes away a line end, and a value with one is no address that a person typed
+const LINE_END = /[\r\n\v\f\u0085\u2028\u2029]/
+
+/** One address, with no name and no brackets. A comma or a semicolon is in no address, so a list is refused. */
+export const emailAddress = z
+    .string()
+    .refine(value => !LINE_END.test(value))
+    .trim()
+    .max(MAX_ADDRESS)
+    .pipe(z.email())
+
+// The host and the port must end before the first placeholder: a value of a record is data of another person, and it
+// must not choose who gets the message. No `@`, which would make a user name of the text before it.
+const FIXED_HOST = /^https?:\/\/[^\s{}\\@/?#]+(?:[/?#]|$)/i
+
+function isWebAddress(value: string) {
+    if (!FIXED_HOST.test(value)) return false
+    // React Native has no `URL.canParse`
+    try {
+        return new URL(value).host !== ''
+    } catch {
+        return false
+    }
+}
+
+/** The address of a webhook as the rule has it, with its placeholders. */
+export const webhookAddress = z.string().trim().refine(isWebAddress, {
+    error: 'Enter a web address that starts with https:// or http://. A placeholder can only be after the host.',
+})

@@ -4,6 +4,7 @@ import type {
     SchemaShape,
     TriggerParts,
 } from '@tinycld/core/server/internal/automation/parts'
+import type { CoreSend } from '@tinycld/core/server/internal/automation/run-action'
 import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core-defs'
 import { validateDefinitions } from '@tinycld/core/shared/internal/lib/automation/schemas'
 import type {
@@ -27,6 +28,8 @@ export interface NamedField {
 export interface OfCore {
     /** The ids of the triggers that no rule can use before `provideTriggerParts` gives their parts. */
     waiting: readonly string[]
+    /** By action id. */
+    sends?: Readonly<Record<string, CoreSend>>
 }
 type Given = Omit<AutomationParts, 'server'>
 

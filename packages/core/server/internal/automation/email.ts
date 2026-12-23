@@ -1,0 +1,104 @@
+// The action `core:send-email`.
+
+import { mail } from 'ferrobase:server'
+import { SkippedAction } from '@tinycld/core/server/internal/automation/action-params'
+import { type Budget, NotSent, sendOnce } from '@tinycld/core/server/internal/automation/budget'
+import { ownValue } from '@tinycld/core/server/internal/automation/checks'
+import { cutText } from '@tinycld/core/server/internal/automation/cut-text'
+import { allEntries } from '@tinycld/core/server/internal/automation/entries'
+import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
+import {
+    type CoreSend,
+    currentRecord,
+    type PlannedStep,
+} from '@tinycld/core/server/internal/automation/run-action'
+import { emailAddress } from '@tinycld/core/shared/internal/lib/automation/outgoing'
+
+const BUDGET: Budget = {
+    name: 'email',
+    limit: 20,
+    reached: 'This rule reached its limit of 20 emails an hour.',
+}
+
+// The limits of `mail.send`
+const MAX_SUBJECT_BYTES = 512
+const MAX_BODY_BYTES = 1024 * 1024
+// A line end would start a new header, and the others change how a text looks. `mail.send` refuses all of them.
+const NOT_IN_A_SUBJECT = /[\p{Cc}\u2028\u2029\u200b-\u200d\ufeff\u202a-\u202e\u2066-\u2069]+/gu
+
+function recipientOf(to: string) {
+    const address = emailAddress.safeParse(to)
+    if (address.success) return address.data
+    throw new Error('The recipient is not one email address.')
+}
+
+function subjectOf(subject: string) {
+    const line = subject.toWellFormed().replace(NOT_IN_A_SUBJECT, ' ').trim()
+    return cutText(line, MAX_SUBJECT_BYTES).trimEnd() || '(no subject)'
+}
+
+function textOf(body: string) {
+    const text = body.toWellFormed()
+    if (new TextEncoder().encode(text).length <= MAX_BODY_BYTES) return text
+    throw new Error('The email is too long.')
+}
+
+/** Asks the packages that know the record. No answer means that the email is not sent. */
+async function checkGuards(step: PlannedStep) {
+    const { collection } = step.trigger
+    if (collection === null || step.record === null) return
+    for (const entry of allEntries()) {
+        const guard = ownValue(entry.parts.sendGuards, collection)
+        if (guard === undefined) continue
+        const record = await currentRecord(step, entry)
+        if (record === null) {
+            throw new SkippedAction('The record of this email is not there now.')
+        }
+        let reason: string | null
+        try {
+            reason = await guard(record, { db: entry.parts.server.db })
+        } catch (error) {
+            // Its text can have a value that the author of the rule may not see
+            step.server.log.error('automation.send_guard', 'the check of an email failed', {
+                ruleId: step.rule.id,
+                pkg: entry.pkg,
+                ...kindOfError(error),
+            })
+            throw new Error('The check of this email failed, so it was not sent.')
+        }
+        if (reason !== null) throw new SkippedAction(reason)
+    }
+}
+
+async function send(message: { to: string; subject: string; text: string }, step: PlannedStep) {
+    try {
+        await mail.send(message)
+    } catch (error) {
+        const kind = kindOfError(error)
+        if (kind.code === 'rate_limited') {
+            throw new NotSent('The server sends too many emails now, so this one was not sent.')
+        }
+        if (kind.code === 'mail_refused') throw new Error('The mail server refused this email.')
+        step.server.log.error('automation.email', 'an email of a rule was not sent', {
+            ruleId: step.rule.id,
+            ...kind,
+        })
+        throw new Error('The email could not be sent.')
+    }
+}
+
+export const sendEmail: CoreSend = {
+    // The server continues the send, because `mail.send` takes no signal
+    tooLate: 'The mail server did not answer in time. The email can still arrive.',
+    async run(step, { params, signal }) {
+        const message = {
+            to: recipientOf(params.to ?? ''),
+            subject: subjectOf(params.subject ?? ''),
+            text: textOf(params.body ?? ''),
+        }
+        // Owed: here an email of a rule of the demo user is skipped, with `isDemoUser` of `server/demo` (G10). Before the
+        // guards and the claim, so that it takes no place in the hour.
+        await checkGuards(step)
+        await sendOnce(step, BUDGET, signal, () => send(message, step))
+    },
+}

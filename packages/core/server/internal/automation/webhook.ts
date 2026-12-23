@@ -1,0 +1,75 @@
+// The action `core:post-webhook`.
+
+import { type Budget, sendOnce } from '@tinycld/core/server/internal/automation/budget'
+import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
+import type { CoreSend, PlannedStep } from '@tinycld/core/server/internal/automation/run-action'
+import { webhookAddress } from '@tinycld/core/shared/internal/lib/automation/outgoing'
+
+const BUDGET: Budget = {
+    name: 'webhook',
+    limit: 60,
+    reached: 'This rule reached its limit of 60 webhook posts an hour.',
+}
+
+// One text for each failure of the network. Another one for a refused private address would show a person which addresses
+// the network of the server has.
+const NO_ANSWER = 'The address did not answer.'
+
+/** `filled` has the values of the record. The check is on the text of the rule, where the host must be fixed. */
+function addressOf(ofRule: unknown, filled: string) {
+    const address = filled.trim()
+    if (webhookAddress.safeParse(ofRule).success && URL.canParse(address)) return address
+    throw new Error('The web address of this action is not correct.')
+}
+
+/** What the rule may see of the event, and no more. */
+function bodyOf({ rule: { id, name }, trigger, fields }: PlannedStep) {
+    const rule = { id, name }
+    if (trigger.collection === null || fields === null) return { rule }
+    const record = Object.fromEntries(fields.map(({ key, value }) => [key, value]))
+    return { collection: trigger.collection, record, rule }
+}
+
+async function signatureOf(secret: string, bytes: Uint8Array<ArrayBuffer>) {
+    const algorithm = { name: 'HMAC', hash: 'SHA-256' }
+    const raw = new TextEncoder().encode(secret)
+    const key = await crypto.subtle.importKey('raw', raw, algorithm, false, ['sign'])
+    const signature = new Uint8Array(await crypto.subtle.sign(algorithm, key, bytes))
+    const hex = Array.from(signature, byte => byte.toString(16).padStart(2, '0'))
+    return `sha256=${hex.join('')}`
+}
+
+async function post(url: string, init: RequestInit, { rule, server }: PlannedStep) {
+    let response: Response
+    try {
+        response = await fetch(url, init)
+    } catch (error) {
+        // The operator can need the cause, such as `egress_refused`. Not the text, which has the address
+        const cause = error instanceof Error ? (error.cause ?? error) : error
+        server.log.warn('automation.webhook', 'a webhook of a rule got no answer', {
+            ruleId: rule.id,
+            ...kindOfError(cause),
+        })
+        throw new Error(NO_ANSWER)
+    }
+    if (!response.ok) throw new Error(`The address answered with status ${response.status}.`)
+}
+
+export const postWebhook: CoreSend = {
+    tooLate: NO_ANSWER,
+    checks: { url: webhookAddress },
+    async run(step, { params, signal }) {
+        const url = addressOf(step.action.params.url, params.url ?? '')
+        const body = new TextEncoder().encode(JSON.stringify(bodyOf(step)))
+        const headers: Record<string, string> = {
+            'Content-Type': 'application/json',
+            'User-Agent': 'TinyCld/1.0',
+        }
+        // A mark with no stored secret stopped the action before this, so an empty one is an action with no secret
+        if (params.secret) {
+            headers['X-TinyCld-Signature-256'] = await signatureOf(params.secret, body)
+        }
+        const init = { method: 'POST', headers, body, redirect: 'manual', signal } as const
+        await sendOnce(step, BUDGET, signal, () => post(url, init, step))
+    },
+}

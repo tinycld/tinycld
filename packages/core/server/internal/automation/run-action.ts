@@ -10,6 +10,7 @@ import {
 } from '@tinycld/core/server/internal/automation/action-params'
 import { ownValue } from '@tinycld/core/server/internal/automation/checks'
 import {
+    canRun,
     type Entry,
     findAction,
     findTrigger,
@@ -31,6 +32,7 @@ import {
 import type { ActionResult, PlannedField } from '@tinycld/core/server/internal/automation/runs'
 import { secretOfAction, withoutText } from '@tinycld/core/server/internal/automation/stored-secret'
 import type { RuleActionItem } from '@tinycld/core/shared/internal/lib/automation/api'
+import type { z } from '@tinycld/core/shared/internal/lib/zod-config'
 
 /** One action of a run, with all that it needs. Its values are those that the owner of the rule may see. */
 export interface PlannedStep {
@@ -62,10 +64,23 @@ export interface PlannedStep {
     finish(tx: Tx, result: ActionResult): Promise<void>
 }
 
+/**
+ * An action of core whose message leaves the server. It gets the step, which has full authority, so that it can count
+ * its sends and send one time at most. An action of a package gets an `ActionContext`.
+ */
+export interface CoreSend {
+    run(step: PlannedStep, given: Pick<ActionContext, 'params' | 'signal'>): Promise<void>
+    /** What the history shows when the action comes to its time limit. */
+    tooLate: string
+    /** By param: the check of its text when a person saves the rule. The text still has its placeholders. */
+    checks?: Readonly<Record<string, z.ZodType<string>>>
+}
+
 // A job has 10 s, and the result must still be written
 const ACTION_LIMIT_MS = 8_000
 const MAX_MESSAGE = 500
 
+/** Its message is for the history. */
 class ActionTimeLimit extends Error {}
 
 const MESSAGES: Readonly<Record<string, string>> = {
@@ -78,11 +93,10 @@ const MESSAGES: Readonly<Record<string, string>> = {
 /** What the history shows. The text of an error of the server or of a defect goes only to the log. */
 function messageOf(error: unknown, secret: string | null): string | undefined {
     if (!(error instanceof Error)) return undefined
-    if (error instanceof ActionTimeLimit) return 'The action took too long.'
     if (error instanceof RecordRefused) {
         return 'This action cannot use the record that the rule names.'
     }
-    if (error instanceof RecordInUse) return error.message
+    if (error instanceof ActionTimeLimit || error instanceof RecordInUse) return error.message
     const code = 'code' in error ? error.code : undefined
     const known = typeof code === 'string' ? ownValue(MESSAGES, code) : undefined
     if (known !== undefined) return known
@@ -93,22 +107,33 @@ function messageOf(error: unknown, secret: string | null): string | undefined {
     return line.slice(0, MAX_MESSAGE)
 }
 
+/**
+ * The trigger record as it is now, for a function of the package of `entry`. For a personal rule it is as the owner sees
+ * it: else a member could send a file, or a name from a field, that the read rules hide from this member.
+ */
+export async function currentRecord(
+    { trigger: { collection }, record, rule, owner }: PlannedStep,
+    entry: Entry
+): Promise<Row | null> {
+    if (record === null || collection === null) return null
+    return rule.scope === 'personal'
+        ? await entry.parts.server.db.as(owner).get(collection as Address, record.id)
+        : await storedRow(entry, collection, record.id)
+}
+
 /** The files of the record, for a rule that may see the record now. */
-async function filesOf({ trigger, record, rule, owner }: PlannedStep): Promise<TriggerFile[]> {
+async function filesOf(step: PlannedStep): Promise<TriggerFile[]> {
+    const { trigger, rule, owner } = step
     const found = findTrigger(trigger.ref)
-    if (found === undefined || record === null || trigger.collection === null) return []
+    if (found === undefined || trigger.collection === null) return []
     const { entry } = found
     const give =
         entry.triggerParts.get(found.trigger.id)?.files ??
         ownValue(entry.parts.files, trigger.collection)
     if (give === undefined) return []
-    const { db } = entry.parts.server
-    const isPersonal = rule.scope === 'personal'
-    // Else a member could send a file, or a name from a field, that the read rules hide from this member
-    const row = isPersonal
-        ? await db.as(owner).get(trigger.collection as Address, record.id)
-        : await storedRow(entry, trigger.collection, record.id)
-    return row === null ? [] : give(row, { db, ownerId: isPersonal ? owner.id : null })
+    const row = await currentRecord(step, entry)
+    const ownerId = rule.scope === 'personal' ? owner.id : null
+    return row === null ? [] : give(row, { db: entry.parts.server.db, ownerId })
 }
 
 interface Prepared {
@@ -171,7 +196,9 @@ async function perform(
     } else {
         // Reading the params can take all the time, and then the run has its result
         signal.throwIfAborted()
-        await ownValue(entry.parts.actions, action.id)?.run?.(ctx)
+        const send = ownValue(entry.sends, action.id)
+        if (send) await send.run(step, { params, signal })
+        else await ownValue(entry.parts.actions, action.id)?.run?.(ctx)
     }
 }
 
@@ -187,12 +214,13 @@ export async function runAction(step: PlannedStep): Promise<ActionResult> {
     }
     const { entry, action } = found
     const isNative = action.kind === 'native'
-    if (isNative && ownValue(entry.parts.actions, action.id)?.run === undefined) {
+    if (isNative && !canRun(entry, action.id)) {
         return { ref, status: 'error', message: 'This server cannot run this action.' }
     }
     const limit = new AbortController()
     const { signal } = limit
-    const timer = setTimeout(() => limit.abort(new ActionTimeLimit()), ACTION_LIMIT_MS)
+    const tooLate = ownValue(entry.sends, action.id)?.tooLate ?? 'The action took too long.'
+    const timer = setTimeout(() => limit.abort(new ActionTimeLimit(tooLate)), ACTION_LIMIT_MS)
     // An action can ignore the signal, and the run must still get its result
     const end = new Promise<never>((_, reject) => {
         signal.addEventListener('abort', () => reject(signal.reason), { once: true })

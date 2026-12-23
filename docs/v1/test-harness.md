@@ -13,7 +13,7 @@ This document lists each part of the test harness of today and gives its replace
 | `ferrobase test-server` | Built. A free port, a temporary data directory, the seed snapshot, `--prebuilt` | `README.md:1556`; run in the proof of `workspace.md` |
 | Control routes: `settled`, `jobs-idle`, `clock` (forward only), `user`, `session` | Built | `crates/ferrobase/src/test_server.rs:356-367` |
 | `@ferrobase/client/testing` (`startServer`, `signIn`, `signInAs`) for tests in Node | Built | `client/src/testing.ts`; 6 tests of the example passed |
-| Captured mail and push | The server captures them. A test cannot read them: the ready line does not give the data directory | `README.md:3275`, `README.md:3413`; `test_server.rs:118` |
+| Captured mail and push | The server captures them. A test cannot read them: the ready line does not give the data directory. `test-server` ignores the settings `mail.*`, so a server test that needs a mail starts `ferrobase serve` with an SMTP server of the test: `packages/core/server/internal/automation/outgoing.test.ts` | `README.md:3275`, `README.md:3413`; `test_server.rs:118` |
 | Reset to the snapshot, and routes that read mail and push | Not built. Planned | Master spec, line 548 |
 | `ferrobase test e2e` and `@ferrobase/playwright` | Not built. Planned | Master spec, lines 552 and 553; `ferrobase --help` has no `test` command |
 | `ferrobase check` | Not built. Planned | Master spec, line 499; `ferrobase --help` has no `check` command |
