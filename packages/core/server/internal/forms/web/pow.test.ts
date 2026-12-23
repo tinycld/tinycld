@@ -27,7 +27,11 @@ routes.post('/probe/stamp', run(async ({ publication }) => ({ stamp: await makeS
 routes.post('/probe/check-stamp', run(async ({ stamp, publication }) => ({
     result: await checkStamp(stamp, publication),
 })), open)
-routes.post('/probe/origin', request => Response.json({ same: isSameOrigin(request), url: request.url }), open)
+routes.post('/probe/origin', request => Response.json({
+    same: isSameOrigin(request),
+    host: request.headers.get('host'),
+    url: request.url,
+}), open)
 `
 
 let app: ScratchApp
@@ -190,7 +194,9 @@ describe('a stamp', () => {
 })
 
 // `fetch` of Node sets `Host` itself, and this test must send another one
-function post(headers: Record<string, string>): Promise<{ same: boolean; url: string }> {
+function post(
+    headers: Record<string, string>
+): Promise<{ same: boolean; host: string; url: string }> {
     return new Promise((resolve, reject) => {
         const url = `${server.url}/api/core/probe/origin`
         const sent = request(url, { method: 'POST', headers }, response => {
@@ -206,37 +212,39 @@ function post(headers: Record<string, string>): Promise<{ same: boolean; url: st
     })
 }
 
-// The public URL of a test server has no port, while the server listens on one. So these tests also show that the origin
-// does not come from the address of the connection
+// The public URL of a test server has no port, while the server listens on one: a second address of the same server
 const PUBLIC = 'http://127.0.0.1'
 
 describe('the origin of a request', () => {
-    test('the public URL of the server is the same origin', async () => {
-        expect(await post({ Origin: PUBLIC })).toEqual({
-            same: true,
-            url: `${PUBLIC}/api/core/probe/origin`,
-        })
+    test('a route gets the Host header with its port, and request.url has the public URL', async () => {
+        const { host, url } = await post({})
+        expect(host).toBe(new URL(server.url).host)
+        expect(url).toBe(`${PUBLIC}/api/core/probe/origin`)
     })
 
-    test('the Host header of the client does not change the origin', async () => {
-        const headers = { Host: 'other.example', Origin: 'http://other.example' }
-        expect(await post(headers)).toEqual({
-            same: false,
-            url: `${PUBLIC}/api/core/probe/origin`,
-        })
-        expect(await post({ Host: 'other.example', Origin: PUBLIC })).toMatchObject({ same: true })
+    test('the public URL and the address of the request are this server', async () => {
+        for (const own of [PUBLIC, server.url, server.url.toUpperCase()]) {
+            expect(await post({ Origin: own }), own).toMatchObject({ same: true })
+        }
+        const named = { Host: 'Forms.Example:81', Origin: 'HTTP://FORMS.EXAMPLE:81' }
+        expect(await post(named)).toMatchObject({ same: true })
     })
 
-    test('no Origin, null, another site, port, scheme or case is another origin', async () => {
+    test('no Origin, another host or port, and a text that is no URL are refused', async () => {
+        const { port } = new URL(server.url)
         expect(await post({})).toMatchObject({ same: false })
         for (const other of [
             'null',
             '',
+            'no url',
             'http://other.example',
-            server.url,
+            `http://other.example:${port}`,
+            `http://127.0.0.1:${Number(port) === 65535 ? 1 : Number(port) + 1}`,
+            `http://127.0.0.1:${port}.evil.example`,
+            `http://127.0.0.1.evil.example:${port}`,
+            `http://evil-127.0.0.1:${port}`,
+            `ftp://127.0.0.1:${port}`,
             'https://127.0.0.1',
-            'HTTP://127.0.0.1',
-            `${PUBLIC}/`,
             `${PUBLIC}.other.example`,
         ]) {
             expect(await post({ Origin: other }), other).toMatchObject({ same: false })
