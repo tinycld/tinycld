@@ -133,6 +133,7 @@ rules: { read: row => eq(row.user, user.id) }
 - A comparison with a null field denies. Test for null with `isNull(x)`.
 - A schema file imports another schema file of its package by a relative path. Ferrobase refuses a package name there.
 - Test each role and each action, also the ones that deny. Assert the `code` of the refusal: `unknown_collection` is a refusal too.
+- In a rule test of core, use the helpers of `@tinycld/core/server/internal/schema-client`. They take the address of a collection, such as `core/settings` or `users`.
 
 ## pbtsdb query to the Ferrobase adapter
 
@@ -315,13 +316,63 @@ export default function WidgetsLayout() {
 - **Each file in `routes/` has the line with `ErrorBoundary`,** also a page. When a page throws, the user then sees the error in the place of the page, with a button for another try, and the log gets it. Without the line, One shows a view of its own and nothing reports the error. `scripts/route-files.test.mjs` finds a file with no line. The root layout has `RootErrorBoundary` in place of the line.
 - **An `import()` in an event handler has no recovery.** One loads the page again when the file of a route is gone after a release, and an error boundary sees only an error of a render. So a handler catches the error of its own `import()` and shows it. The old `lib/use-chunk-load-recovery` is gone.
 - On a phone, the sidebar is a drawer. Open it with `setDrawerOpen(true)` of `useWorkspaceStore`. A press on a `SidebarItem` closes it.
-- Until G56, the settings page shows the link to each settings screen of a package to each role, also to a member and a guest. The old app showed the screens of the organization only to an owner or an admin. A screen that writes `settings` must read the role with `useCurrentRole` of `@tinycld/core/client/lib/use-current-role` and show a text to the others. The rules of the collection protect the data.
+- Until G56, the id of a settings screen gives its audience, for a screen of a package and of core. So a screen does not check the role itself:
+
+| Id | Who sees the link and the screen |
+|---|---|
+| `account-…` | Each role |
+| `system-…` | The owner |
+| Each other id | An owner or an admin |
+
+  Another role gets no link. At the address of the screen it gets a sentence, and the screen does not mount. This check is no access control: the rules of the collection protect the data.
 - The provider, the event source and the setup step of the old manifest become entries of a client slot. The lane that owns the part of core declares the slot: see "Client slot".
 - A package with a `nav` entry must have `routes/index.tsx`.
 - The frame remembers the last page of each package, and the rail goes back to it. When a record is gone, call `clearLastPackageHref('<name>')` of `useWorkspaceStore`.
 - A page has a safe area only at the edges that the frame touches. Do not add the inset of the status bar again.
 - The names of icons in `nav` are in `packages/core/client/internal/components/workspace/package-icon-map.ts`. For a name that is not there, the rail shows a question mark: add the icon to the map.
 - This example compiles. It did not run in a feature, because of G25. The same parts ran in a temporary page of the app, on web, iOS and Android.
+
+**A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`.
+
+1. The component, below `packages/core/client/internal/components/`. `CoreSettingsScreen` gives the title, the way back and the check of the role. The children bring their own scroll view. `help` takes the id of a help topic, which a later task shows. Hooks of the component that renders `CoreSettingsScreen` run before the check of the role, so put the content in its own component below the frame, with its queries and its `useForm` there.
+
+```tsx
+import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
+import { ScrollView, Text } from 'react-native'
+
+export function WidgetsSettings() {
+    return (
+        <CoreSettingsScreen id="widgets" title="Widgets">
+            <WidgetsForm />
+        </CoreSettingsScreen>
+    )
+}
+
+// The queries and the `useForm` go here: they run only for a role that may open the screen
+function WidgetsForm() {
+    return (
+        <ScrollView contentContainerClassName="p-4">
+            <Text className="text-foreground">The fields of the form</Text>
+        </ScrollView>
+    )
+}
+```
+
+2. The route file, `app/a/(app)/settings/widgets.tsx`, with the line of `ErrorBoundary` and the component as the default export.
+3. The row, in the list of the area: `packages/core/client/internal/components/settings/links/<area>.ts`. The areas are `org`, `forms`, `automation`, `notify`, `search` and `settings`. Each lane edits only its own list.
+
+```ts
+import type { CoreSettingsLink } from '@tinycld/core/client/internal/components/settings/links/link'
+import { Box } from 'lucide-react-native'
+
+export const orgSettingsLinks: readonly CoreSettingsLink[] = [
+    { id: 'widgets', path: 'widgets', label: 'Widgets', icon: Box, group: 'Organization' },
+]
+```
+
+The groups are `Account`, `This device`, `Organization`, `System` and `About`. The group must fit the id: `Organization` and `System` as in the table above, and `account-…` for each other group. A unit test checks this, the route file, and that no id or path is there two times. A row with `isVisible` shows only when that function gives true.
+
+The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the screen fails when no row has its id. A screen below another one, such as the screen of one record, takes the id of that row.
 
 ## Client slot
 
@@ -535,7 +586,145 @@ Server code is TypeScript. When a measured hot path is too slow, the fix is firs
 
 ## Go hook to TS hook
 
-No recipe yet. The first lane that needs it writes it.
+Examples: `packages/core/server/internal/org/labels.ts` (a check of the old and the new record) and `packages/core/server/audit/index.ts` (the audit log), with their test `packages/core/server/org-audit.test.ts`.
+
+**Do you need one?** A rule in the schema comes first. A hook is for what a rule cannot do: compare the old record with the new one, change a value, write another record, start work.
+
+`packages/widgets/server/index.ts`. The import of core works after G25:
+
+```ts
+import { hooks, jobs, log, reject } from 'ferrobase:server'
+import { auditCollection } from '@tinycld/core/server/audit'
+
+hooks.before('widgets/orders', 'create', ({ record }) => {
+    record.title = record.title.trim()
+    if (record.title === '') {
+        throw reject('title_required', 'An order needs a title.', { field: 'title' })
+    }
+})
+
+// A job and an `after` hook have no user, and they may change a closed order
+hooks.before('widgets/orders', 'update', ({ old, user }) => {
+    if (user !== null && old.status === 'closed') {
+        throw reject('order_closed', 'A closed order cannot change.', { field: 'status' })
+    }
+})
+
+jobs.define<{ order: string }>('order-notice', async ({ payload, db }) => {
+    const order = await db.get('widgets/orders', payload.order)
+    if (order !== null) log.info('widgets.notice', 'a new order', { id: order.id })
+})
+
+hooks.beforeCommit('widgets/orders', async ({ changes }) => {
+    for (const { operation, id } of changes) {
+        if (operation !== 'create') continue
+        await jobs.enqueue('order-notice', { order: id }, { key: `order-notice:${id}` })
+    }
+})
+
+// After the other `beforeCommit` hooks
+auditCollection({ hooks }, 'widgets/orders', { label: 'title' })
+auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
+```
+
+**The four kinds,** in the order in which they run:
+
+| Kind | Runs | It can |
+|---|---|---|
+| `guard` | Before the transaction, for a write of a client or of `db.as(user)`. It sees the values as sent | Refuse. Its `db` only reads, as the user |
+| `before` | In the transaction, for each record, after the rules | Change `record`, refuse, write other records |
+| `beforeCommit` | In the transaction, one time for all changes of one collection | Refuse, write other records, enqueue a job |
+| `after` | After the commit | Slow work, `fetch`, mail. An error goes only to the log |
+
+| Old | New |
+|---|---|
+| `OnRecordCreate`, `OnRecordUpdate`, `OnRecordDelete` | `hooks.before(address, 'create' \| 'update' \| 'delete', …)` |
+| `OnRecordCreateRequest` and the other `…Request` hooks | `hooks.before` that tests `user !== null`. `hooks.guard` only for a check of the values that the client sent |
+| `OnRecordAfterCreateSuccess` and the other `…Success` hooks, when the work can be lost | `hooks.after` |
+| The same, when the work must not be lost | `hooks.beforeCommit` with `jobs.enqueue`. The job exists only when the write commits |
+| `e.Record`, `e.Record.Original()` | `record`, `old`. A `before` hook of a delete has only `record`, the row that goes. In `beforeCommit`, `record` is null for a delete and `old` is null for a create |
+| `e.App` in a transaction | `db` of the context. The imported `db` throws `unavailable_here` in the first three kinds |
+| `validation.Errors` with many fields | One `throw reject('<code>', '<text for the user>', { field })`, for the first field that is wrong |
+| `return e.Next()` | Nothing. A `guard` or a `before` hook that returns a value fails the write with `server_error`: give an arrow function a body in `{ }` |
+| A map or a mutex in the package | A row, or `kv`. No state in a variable of the module: the next call can run in another runtime |
+
+**Check stored data in `before`, not in `guard`.** A `guard` runs before the transaction, so another write can change the row after the check. Its `old` is null when the user cannot read the row. It does not run for a write with full authority.
+
+**Who is `user`?** It is the person who caused the write, not the authority of the write:
+
+| Write | `user` in a `before` and a `beforeCommit` hook |
+|---|---|
+| Of a client | The user |
+| Of a function or a route that a user calls, through `ctx.db` | The user |
+| The same, through `ctx.admin.db` | The user, at the pin `b2088dee`. The types of Ferrobase (`server.d.ts`) say `null`, so this can change |
+| Of a `before` or `beforeCommit` hook, in the write of a user | The user |
+| Of a job or an `after` hook, also through `db.as(user)` | `null` |
+
+- So `user !== null` also stops a write of your own function through `ctx.admin.db`. Only a `guard` does not run for such a write.
+- **One change for each record.** In `beforeCommit`, several changes of one record in a transaction are one change, from the first `old` to the last `record`. A create and a delete of the same record give none.
+- **A cascade.** A row that goes with its parent (`onDelete: 'cascade'`) is in `beforeCommit` and `after`, but no `before` hook runs for it. The same is true for a row that loses its relation (`onDelete: 'setNull'`): it is an update. Put a cascade that you write yourself in `beforeCommit` too.
+- **Raw SQL** runs no hook.
+- **Order.** Hooks of one kind run in the order of their registration, and each `beforeCommit` hook runs one time. When a hook writes to a collection whose `beforeCommit` hook had its turn, the full write fails with `server_error`. So register the hook that writes first. The hooks of core and of your peers come before yours: a `beforeCommit` hook of a feature cannot write to `core/labels` or to another collection that core has in the log. Use a `before` hook or a job for this.
+
+**Limits:**
+
+| Limit | Value |
+|---|---|
+| The guards of one record | 100 ms |
+| The `before` hooks of one record | 100 ms |
+| All `beforeCommit` hooks of one collection, together | 100 ms |
+| All hooks of one transaction | 5 s |
+| One run of an `after` hook or of a job | 10 s |
+| A write of a hook that starts hooks again | 8 levels |
+| `fetch`, timers, `mail`, `push`, `convert` in the first three kinds | Refused: `unavailable_here` |
+
+The time is wall time, so a busy machine reaches a limit with less work. Above a hook limit, the write gets `hook_timeout`: nothing is saved, and the client sends the write again at most 5 times, after 1, 2, 4, 8 and 16 s. Then the write fails in the app with `hook_timeout`. So the user of a write that is always too slow waits about 31 s for the error, and the later writes wait too.
+
+**Jobs.** A job can run more than one time, so it must be safe to repeat. A run again does not repeat a write that committed, but only while it makes the same writes in the same order. From the first write that differs, it makes that write and each later one again. Put the writes that belong together in one `db.transaction` with a key of its own, `db.transaction(async tx => { … }, { key: 'close-order-and-log' })`: a run again always skips it when it committed. A key has 16 to 64 characters of `[A-Za-z0-9_-]`, and each write of one job needs a different one. Keys of two jobs do not meet. Only a job can give a key.
+
+**The audit log.** Each package puts its own collections in the log, as in the example. An owner or an admin reads the log (`core/audit_logs`), and no client writes it.
+
+- Each change by a user gives one entry: `created`, `updated` with the old and the new value of each changed field, or `deleted` with the last values. The entry is in the transaction of the change: with no entry, there is no change. An update that changes no value gives none.
+- **Name each secret field in `redact`,** and each field that has a `read` rule: `auditCollection({ hooks }, 'widgets/parts', { label: 'title', redact: ['token'] })`. The log then shows that the field changed, and `[redacted]` in place of the values. The old code hid a hidden field by itself. The new code cannot: a hook does not know the rules.
+- **Private rows need the same care.** When a manager cannot read each row of a collection, redact the fields that say something private. Example: `packages/core/server/internal/org/audit.ts` hides the `name` of a personal label.
+- A name in `redact` or `label` that is no field of the collection fails each write of a user with `server_error`. A wrong name from `redactRecord` fails only the writes of the records for which it returns that name. The server log has the name. So test one write of each collection in the log, and one of a record for each name that `redactRecord` can return.
+- When only some records have a secret, use `redactRecord: record => ['value']`. An update hides the fields that it gives for the old or the new record.
+- `label` is the field that names the record, or a list of fields, joined with `:`. Without it, the first of `name`, `title`, `label` and `address` that has a value is used. Give `[]` when that field is a relation: the entry would show an id. The label never shows a redacted field.
+- A write with no user (see the table above) gives no entry. When a person must see it in the log, call `auditEvent` with a `db` of full authority. Use it also for an event that is no change of a record, with a verb of your own:
+
+  ```ts
+  await auditEvent(db, {
+      verb: 'exported',
+      resourceType: 'widgets/orders',
+      resourceId: order.id,
+      label: order.title,
+      actor: userId,
+      metadata: { format: 'csv' },
+  })
+  ```
+
+- **`auditEvent` in a job** can give two entries when the job runs again. Put it in one `db.transaction` with the change that it tells of, give it the `tx`, and give the transaction a key of its own (see "Jobs" above). Then there is one entry:
+
+  ```ts
+  await db.transaction(
+      async tx => {
+          await tx.update('widgets/orders', order.id, { status: 'closed' })
+          await auditEvent(tx, {
+              verb: 'closed',
+              resourceType: 'widgets/orders',
+              resourceId: order.id,
+              label: order.title,
+              actor: null,
+          })
+      },
+      { key: 'close-order-and-log' }
+  )
+  ```
+
+- When the `actor` of an `auditEvent` does not exist, the entry has no actor.
+- **A write of many records.** Write at most 200 records of a collection with a log in one write. All `beforeCommit` hooks of the collection share the 100 ms, also those of your package. On a development machine (Apple Silicon, 14 cores, under load) the log alone took about 40 ms for 500 inserts and 55 ms for 500 updates. It is not measured on a slow server. See "Limits" for what happens above the limit.
+- Rows that a cascade deletes count too. For a parent that can have more than 200, delete the children first, in parts.
+- `audit.RegisterCollections` with many names is one call for each collection.
 
 ## Go route to route or RPC
 
@@ -1399,7 +1588,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | The updates of the native app: `connectUpdates`, and a message for each state of `@ferrobase/client/updates`. After a bad update the app goes back to the bundle before, which opens and is usable offline. **Check this:** the trial in `docs/v1/native-trial.md` saw the records as empty then. The server refuses its sync as stale (4005) until the operator runs `ferrobase ota rollback` or publishes a new release. This is intended. After 24 h the device tries the bad release one more time. The message "reload or update the app" is wrong on that device. The state is in the pin: `{ status: 'refused', reason: 'bad_update', stale: true }`. Then show "This update failed on this device. Wait until the server withdraws it." It must not show as "offline", and it must not load the app again and again. For the stale socket, call `checkAfterStale()` of `@ferrobase/client/updates` in `onStale`. See "A bad update" in `docs/v1/native-trial.md` | Lane 1g (versions and updates) |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
 | The pages for the links "verify an email" and "change an email". Today the native app shows `/a/unsupported-link` for them, and does not use the token. With the two pages: change their rows in `PAGES_OF_THE_SERVER` and add them to `LINK_PAGES` (`packages/core/client/internal/lib/link-token.ts`), and remove `app/a/unsupported-link.tsx`. Then the operator sets `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE` too | Lane 1a |
-| The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It already shows only to an owner or an admin (`isAdmin`): keep that check, and use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |
+| The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It shows only to an owner or an admin (`isAdmin`): `CoreSettingsScreen id="storage"` does this check, so the content needs none. Use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |
 | The total storage limit (old `core` / `org_storage_limit_bytes`) is a server setting that the operator sets, not a row of `settings` (owner decision). A `settings` row has no delete (owner decision). | Lane 1f, with `quota` |
 | The public key for Web Push. The old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more. Lane 1e gives it to the client | Lane 1e |
 | Check with two builds and `ferrobase serve` that an open page loads again after a release that changes only client files. The page now sends its build (G72, `packages/core/client/internal/lib/running-build.ts`), but a test server does not compare builds, so no test covers the reload | Before the switch |

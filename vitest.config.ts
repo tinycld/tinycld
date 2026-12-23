@@ -119,6 +119,8 @@ export default defineConfig({
     test: {
         include,
         passWithNoTests: true,
+        // Here and not in a project, so that the two projects share one build
+        globalSetup: inApp('tests/server-build-setup.ts'),
         projects: [
             project('web', { include, exclude: [...configDefaults.exclude, ...NATIVE_TESTS] }),
             project('native', { include: NATIVE_TESTS, exclude: configDefaults.exclude }),
