@@ -1,7 +1,13 @@
-import { noticeLabel } from '@tinycld/core/client/internal/lib/connection-indicator'
+import { UpdatePill } from '@tinycld/core/client/internal/components/UpdatePill'
+import {
+    type ConnectionIndicatorState,
+    noticeLabel,
+} from '@tinycld/core/client/internal/lib/connection-indicator'
 import { recordServerAnswer } from '@tinycld/core/client/internal/lib/connection-monitor'
 import { canSwitchInPlace } from '@tinycld/core/client/internal/lib/server-handoff'
 import { useConnectionStateStore } from '@tinycld/core/client/internal/lib/stores/connection-state-store'
+import { useUpdateStateStore } from '@tinycld/core/client/internal/lib/stores/update-state-store'
+import { connectionBeside, updateNotice } from '@tinycld/core/client/internal/lib/update-notice'
 import { useConnectionMonitor } from '@tinycld/core/client/internal/lib/use-connection-monitor'
 import {
     useServerAddress,
@@ -21,52 +27,71 @@ import { Pressable, Text, View } from 'react-native'
 const ICONS = { offline: WifiOff, reconnecting: RefreshCw, unreachable: ServerOff }
 
 /**
- * The connection notice at the top of the app. It never covers the app. After a longer loss the notice is a button that
- * opens the options.
+ * The notices at the top of the app: the one of the connection, and the one of the updates of the native app. They never
+ * cover the app. After a longer loss the notice of the connection is a button that opens the options.
  */
 export function ConnectionIndicator() {
     useConnectionMonitor()
     return (
         <>
-            <ConnectionPill />
+            <Notices />
             <ConnectionOptionsDialog />
         </>
     )
 }
 
-function ConnectionPill() {
-    const state = useConnectionStateStore(s => s.state)
+function useNotices() {
+    const connection = useConnectionStateStore(s => s.state)
+    const isStale = useConnectionStateStore(s => s.isStale)
+    const updates = useUpdateStateStore(s => s.state)
+    const closedReason = useUpdateStateStore(s => s.closedReason)
+    const isFirstCheck = useUpdateStateStore(s => s.isFirstCheck)
+    const update = updateNotice(updates, isStale, { closedReason, isFirstCheck })
+    return { update, connection: connectionBeside(connection, update) }
+}
+
+/** One column, so that no notice covers the other one. */
+function Notices() {
+    const { update, connection } = useNotices()
+    const { top } = useDeviceInsets()
+    // An open dialog makes the app inert, which would also hide the notices from a screen reader and block a press
+    const inertExemptRef = useInertExempt()
+    if (update === null && connection === 'hidden') return null
+    return (
+        <View
+            ref={inertExemptRef}
+            pointerEvents="box-none"
+            className="absolute left-0 right-0 z-50 items-center gap-1 px-4"
+            style={{ top: top + 8 }}
+        >
+            <UpdatePill notice={update} />
+            <ConnectionPill state={connection} />
+        </View>
+    )
+}
+
+function ConnectionPill({ state }: { state: ConnectionIndicatorState }) {
     const openOptions = useConnectionStateStore(s => s.openOptions)
     const iconColor = useThemeColor('warning')
-    const { top } = useDeviceInsets()
     const host = useServerHost()
-    // An open dialog makes the app inert, which would also hide the notice from a screen reader and block its press
-    const inertExemptRef = useInertExempt()
     if (state === 'hidden') return null
 
     const Icon = ICONS[state]
     const label = noticeLabel(state, canSwitchInPlace() ? host : null)
     const hasOptions = state === 'unreachable'
     return (
-        <View
-            ref={inertExemptRef}
-            pointerEvents="box-none"
-            className="absolute left-0 right-0 z-50 items-center"
-            style={{ top: top + 8 }}
+        <Pressable
+            disabled={!hasOptions}
+            onPress={openOptions}
+            accessibilityRole={hasOptions ? 'button' : 'alert'}
+            accessibilityLiveRegion="polite"
+            accessibilityLabel={label}
             testID="connection-indicator"
+            className="flex-row items-center gap-2 rounded-full border border-border bg-background px-3 py-1.5 shadow-sm"
         >
-            <Pressable
-                disabled={!hasOptions}
-                onPress={openOptions}
-                accessibilityRole={hasOptions ? 'button' : 'alert'}
-                accessibilityLiveRegion="polite"
-                accessibilityLabel={label}
-                className="flex-row items-center gap-2 rounded-full border border-border bg-background px-3 py-1.5 shadow-sm"
-            >
-                <Icon size={14} color={iconColor} />
-                <Text className="text-xs font-medium text-foreground">{label}</Text>
-            </Pressable>
-        </View>
+            <Icon size={14} color={iconColor} />
+            <Text className="text-xs font-medium text-foreground">{label}</Text>
+        </Pressable>
     )
 }
 

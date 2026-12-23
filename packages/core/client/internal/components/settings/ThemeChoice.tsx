@@ -1,4 +1,4 @@
-import { PreferenceFailure } from '@tinycld/core/client/internal/components/settings/PreferenceFailure'
+import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import {
     type ThemePreference,
     useThemePreference,
@@ -29,7 +29,7 @@ export function ThemeChoice() {
     ))
     return (
         <>
-            <PreferenceFailure testID="theme-failure" isVisible={isError} onRetry={retry} />
+            <LoadFailure testID="theme-failure" isVisible={isError} onRetry={retry} />
             <View accessibilityRole="radiogroup" accessibilityLabel="Theme">
                 {rows}
             </View>

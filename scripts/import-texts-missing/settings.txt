@@ -1,8 +1,6 @@
 # Lane 1g
-@tinycld/core/components/OrgLogo
 @tinycld/core/components/help/HelpIcon
 @tinycld/core/components/help/HelpSearchButton
-@tinycld/core/components/help/MarkdownRenderer
 @tinycld/core/components/setup/wizard/SetupBackButton
 @tinycld/core/components/setup/wizard/SetupContinueButton
 @tinycld/core/components/setup/wizard/SetupTabs
