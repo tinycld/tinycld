@@ -1,6 +1,6 @@
-import { eq } from '@tanstack/db'
 import { useIsMutating } from '@tanstack/react-query'
 import { usePhotoPick } from '@tinycld/core/client/internal/components/settings/profile/use-photo-pick'
+import type { Profile } from '@tinycld/core/client/internal/components/settings/profile/use-profile'
 import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
 import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { holdUser } from '@tinycld/core/client/internal/lib/hold-user'
@@ -13,7 +13,6 @@ import {
 import { performMutations, useMutation } from '@tinycld/core/client/lib/mutations'
 import { useAvatarUrl } from '@tinycld/core/client/lib/use-avatar-url'
 import { useFiles } from '@tinycld/core/client/lib/use-files'
-import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
 import { useUsers } from '@tinycld/core/client/lib/use-users'
 import {
     type AvatarColor,
@@ -24,18 +23,6 @@ import {
     serializeCrop,
 } from '@tinycld/core/shared/lib/avatar'
 import { useEffect, useRef } from 'react'
-
-/** The row of the signed-in user, live. The session has only the name and the email. */
-export function useProfile() {
-    const users = useUsers()
-    const { data, isReady, isLoadingError, isCrashed } = useMyLiveQuery(
-        (q, { userId }) => q.from({ user: users }).where(({ user }) => eq(user.id, userId)),
-        { queryKey: ['profile'] }
-    )
-    return { profile: data?.[0], isReady, isError: isLoadingError || isCrashed }
-}
-
-export type Profile = NonNullable<ReturnType<typeof useProfile>['profile']>
 
 // The message of the rule is for a developer
 const REFUSALS = { rule_denied: 'You cannot change this avatar.' }
