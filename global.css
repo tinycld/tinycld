@@ -44,7 +44,10 @@
             --popover: 255 255 255;
             --popover-foreground: 15 23 42;
             --muted: 100 116 139;
-            --muted-foreground: 100 116 139;
+            /* Text needs a contrast of 4.5 on each surface of its mode. This
+               is also so for a placeholder and for the text of the rail
+               (theme-colors.test.ts). */
+            --muted-foreground: 71 85 105;
             --destructive: 225 29 72;
             --foreground: 15 23 42;
             --border: 226 232 240;
@@ -64,7 +67,7 @@
 
             /* Fields */
             --field-background: 255 255 255;
-            --field-placeholder: 148 163 184;
+            --field-placeholder: 100 116 139;
 
             /* Overlay */
             --overlay: 255 255 255;
@@ -111,8 +114,6 @@
             --popover: 18 24 40;
             --popover-foreground: 226 232 240;
             --muted: 100 116 139;
-            /* Lighter than in light mode: the text needs a contrast of 4.5
-               on each dark surface (theme-colors.test.ts). */
             --muted-foreground: 148 163 184;
             --destructive: 251 113 133;
             --foreground: 226 232 240;
@@ -132,7 +133,7 @@
 
             /* Fields */
             --field-background: 15 22 41;
-            --field-placeholder: 100 116 139;
+            --field-placeholder: 148 163 184;
 
             /* Overlay */
             --overlay: 18 24 40;
@@ -154,8 +155,8 @@
             /* Custom app tokens */
             --rail-background: #0b0f1a;
             --color-rail-background: #0b0f1a;
-            --rail-text: #64748b;
-            --color-rail-text: #64748b;
+            --rail-text: #94a3b8;
+            --color-rail-text: #94a3b8;
             --rail-active-text: #ffffff;
             --color-rail-active-text: #ffffff;
             --sidebar-background: #121828;

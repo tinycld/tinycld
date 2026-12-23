@@ -73,15 +73,47 @@ function cssBlock(marker: string): string {
     return css.slice(start, css.indexOf('\n}', start))
 }
 
-// The token of the first dark block, which no color theme overrides for text and surfaces.
-function darkLuminance(token: string): number {
-    const start = css.indexOf('@variant dark {')
-    const block = css.slice(start, css.indexOf('}', start))
-    const [, value] = block.match(new RegExp(`--${token}: (\\d+ \\d+ \\d+);`)) ?? []
-    if (value === undefined) throw new Error(`no dark value of --${token}`)
+// The values of a token in one mode: the base, then the color themes that change it.
+function valuesOf(mode: string, token: string): string[] {
+    const blocks = [...css.matchAll(new RegExp(`@variant ${mode} \\{([^}]*)\\}`, 'g'))]
+    const value = new RegExp(`--${token}: ([^;]+);`)
+    const values = blocks.flatMap(([, block]) => block.match(value)?.[1] ?? [])
+    if (values.length === 0) throw new Error(`no ${mode} value of --${token}`)
+    return values
+}
+
+function luminance(value: string): number {
+    if (value.startsWith('#')) return relativeLuminance(value)
     const hex = value.split(' ').map(part => Number(part).toString(16).padStart(2, '0'))
     return relativeLuminance(`#${hex.join('')}`)
 }
+
+function contrast(one: string, other: string): number {
+    const [dark, light] = [luminance(one), luminance(other)].sort((a, b) => a - b)
+    return (light + 0.05) / (dark + 0.05)
+}
+
+const TEXT_ON: [text: string, surfaces: string[]][] = [
+    [
+        'muted-foreground',
+        [
+            'background',
+            'surface',
+            'card',
+            'popover',
+            'surface-secondary',
+            'secondary',
+            'accent',
+            'unread-background',
+            'sidebar-background',
+        ],
+    ],
+    ['field-placeholder', ['field-background', 'background', 'surface', 'card', 'popover']],
+    ['rail-text', ['rail-background']],
+]
+const TEXTS = ['light', 'dark'].flatMap(mode =>
+    TEXT_ON.flatMap(([text, surfaces]) => surfaces.map(surface => ({ mode, text, surface })))
+)
 
 describe('theme colors', () => {
     it('defines every color name the type offers, except the listed ones', () => {
@@ -104,18 +136,10 @@ describe('theme colors', () => {
     })
 
     // WCAG AA for text of a normal size
-    it.each([
-        'background',
-        'surface',
-        'card',
-        'popover',
-        'surface-secondary',
-        'secondary',
-        'accent',
-        'unread-background',
-    ])('gives muted text a contrast of 4.5 on %s in dark mode', surface => {
-        const text = darkLuminance('muted-foreground')
-        const ratio = (text + 0.05) / (darkLuminance(surface) + 0.05)
-        expect(ratio).toBeGreaterThanOrEqual(4.5)
+    it.each(TEXTS)('gives $text a contrast of 4.5 on $surface in $mode mode', texts => {
+        const [text] = valuesOf(texts.mode, texts.text)
+        for (const surface of valuesOf(texts.mode, texts.surface)) {
+            expect(contrast(text, surface), surface).toBeGreaterThanOrEqual(4.5)
+        }
     })
 })
