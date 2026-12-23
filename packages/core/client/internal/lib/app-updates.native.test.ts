@@ -1,12 +1,20 @@
 import type { UpdateState } from '@ferrobase/client/updates'
-import { startAppUpdates } from '@tinycld/core/client/internal/lib/app-updates'
+import { startAppUpdates, tryUpdateAgain } from '@tinycld/core/client/internal/lib/app-updates'
+import { clientBuild } from '@tinycld/core/client/internal/lib/client-build'
 import { useUpdateStateStore } from '@tinycld/core/client/internal/lib/stores/update-state-store'
 import { log } from '@tinycld/core/client/lib/logger'
 import { setActiveServer, useServersStore } from '@tinycld/core/client/lib/servers'
-import { beforeEach, expect, onTestFinished, test, vi } from 'vitest'
+import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 
 const CURRENT: UpdateState = { status: 'current', updateId: 'a' }
 const TOO_OLD: UpdateState = { status: 'refused', reason: 'update_app', message: 'Install it.' }
+const FAILED: UpdateState = { status: 'offline', code: 'E_UPDATES_CHECK', usable: true }
+const WAIT: UpdateState = {
+    status: 'refused',
+    reason: 'bad_update',
+    message: 'Wait.',
+    stale: true,
+}
 
 /** Stands in for `@ferrobase/client/updates`: it keeps the calls in order, and the test ends each one. */
 const fake = vi.hoisted(() => ({
@@ -15,12 +23,22 @@ const fake = vi.hoisted(() => ({
     failures: [] as ((error: unknown) => void)[],
     /** Ends the call of `startGate`. */
     gates: [] as ((state: unknown) => void)[],
+    /** Ends the call of `checkAfterStale`. */
+    checks: [] as ((state: unknown) => void)[],
     disconnects: [] as (() => void)[],
     listeners: new Set<(state: unknown) => void>(),
     /** The last state of the module. */
     last: undefined as unknown,
     line: undefined as ((line: string) => void) | undefined,
 }))
+
+/** As the module: it tells its listeners nothing when the state is equal to the last one. */
+const emit = vi.hoisted(() => (state: unknown) => {
+    const isEqual = JSON.stringify(state) === JSON.stringify(fake.last)
+    fake.last = state
+    if (isEqual) return
+    for (const listener of fake.listeners) listener(state)
+})
 
 vi.mock('@ferrobase/client/updates', () => ({
     connectUpdates: ({ server }: { server: string }) => {
@@ -30,6 +48,15 @@ vi.mock('@ferrobase/client/updates', () => ({
     startGate: () => {
         fake.calls.push('gate')
         return new Promise(resolve => fake.gates.push(resolve))
+    },
+    checkAfterStale: () => {
+        fake.calls.push('check')
+        return new Promise(resolve =>
+            fake.checks.push(state => {
+                emit(state)
+                resolve(state)
+            })
+        )
     },
     disconnectUpdates: () => {
         fake.calls.push('disconnect')
@@ -48,21 +75,61 @@ vi.mock('@ferrobase/client/updates', () => ({
         fake.line = line
     },
     applyUpdate: async () => {},
-    running: { updateId: '' },
+    running: { updateId: 'a' },
 }))
 vi.mock('one', () => ({ One: { Storage: localStorage } }))
-const reopenStaleDb = vi.hoisted(() => vi.fn())
-vi.mock('@tinycld/core/client/lib/data', () => ({ reopenStaleDb }))
+
+const app = vi.hoisted(() => ({
+    state: 'active',
+    listeners: new Set<(state: string) => void>(),
+}))
+vi.mock('react-native', () => ({
+    Platform: { OS: 'ios' },
+    AppState: {
+        get currentState() {
+            return app.state
+        },
+        addEventListener: (_event: string, listener: (state: string) => void) => {
+            app.listeners.add(listener)
+            return { remove: () => app.listeners.delete(listener) }
+        },
+    },
+}))
+const moveApp = (state: 'active' | 'background') => {
+    app.state = state
+    for (const listener of app.listeners) listener(state)
+}
+
+/** Stands in for the `Db` of the signed-in user. */
+const data = vi.hoisted(() => ({
+    db: null as { connection: { status: () => string } } | null,
+    reopens: 0,
+    listeners: new Set<() => void>(),
+}))
+vi.mock('@tinycld/core/client/lib/data', () => ({
+    currentDb: () => data.db,
+    subscribeDb: (listener: () => void) => {
+        data.listeners.add(listener)
+        return () => data.listeners.delete(listener)
+    },
+    reopenStaleDb: () => {
+        data.reopens += 1
+    },
+}))
+/** Another `Db`: of another user or server, or the one that took the place of a refused one. */
+function setDb(isSignedIn: boolean) {
+    const status = { value: 'open' }
+    data.db = isSignedIn ? { connection: { status: () => status.value } } : null
+    for (const listener of data.listeners) listener()
+    return status
+}
 
 const A = 'https://a.example.com'
 const B = 'https://b.example.com'
 
 const shown = () => useUpdateStateStore.getState().state
-const turn = () => new Promise<void>(resolve => setTimeout(resolve))
-const emit = (state: UpdateState) => {
-    fake.last = state
-    for (const listener of fake.listeners) listener(state)
-}
+const turn = () => vi.advanceTimersByTimeAsync(0)
+const checks = () => fake.calls.filter(call => call === 'check').length
 
 function start(server: string | null) {
     useServersStore.setState({ servers: [], active: null })
@@ -73,12 +140,22 @@ function start(server: string | null) {
 }
 
 beforeEach(() => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+        vi.useRealTimers()
+    })
     fake.calls.length = 0
     fake.failures.length = 0
     fake.gates.length = 0
+    fake.checks.length = 0
     fake.disconnects.length = 0
     fake.listeners.clear()
-    reopenStaleDb.mockClear()
+    fake.last = undefined
+    data.db = null
+    data.reopens = 0
+    data.listeners.clear()
+    app.state = 'active'
+    app.listeners.clear()
     vi.restoreAllMocks()
 })
 
@@ -139,29 +216,15 @@ test('a server that comes while the app disconnects waits for the end of that', 
 test('the end of the check at the start does not hide a newer state', async () => {
     start(A)
     // The server closes the connection during the check, so the module gives "wait" before the gate ends
-    const wait: UpdateState = {
-        status: 'refused',
-        reason: 'bad_update',
-        message: 'Wait.',
-        stale: true,
-    }
-    emit(wait)
+    emit(WAIT)
     fake.gates[0]?.({ status: 'offline', code: 'E_UPDATES_BAD_UPDATE', usable: true })
     await turn()
-    expect(shown()).toEqual(wait)
+    expect(shown()).toEqual(WAIT)
 })
 
-test('the connection opens again when the server names the version that runs', () => {
-    start(A)
-    emit({ status: 'refused', reason: 'bad_update', message: 'Wait.', stale: true })
-    expect(reopenStaleDb).not.toHaveBeenCalled()
-    emit(CURRENT)
-    expect(reopenStaleDb).toHaveBeenCalledTimes(1)
-})
-
-test('it logs a refusal one time, with its reason only, and no address of a line', () => {
+test('it logs a refusal one time, with its reason only', () => {
     const warn = vi.spyOn(log, 'warn').mockImplementation(() => {})
-    const debug = vi.spyOn(log, 'debug').mockImplementation(() => {})
+    const info = vi.spyOn(log, 'info').mockImplementation(() => {})
     start(A)
     emit(TOO_OLD)
     emit(CURRENT)
@@ -169,22 +232,42 @@ test('it logs a refusal one time, with its reason only, and no address of a line
     expect(warn.mock.calls).toEqual([
         ['core.updates', 'an update of the app was refused', { reason: 'update_app' }],
     ])
-    const info = vi.spyOn(log, 'info').mockImplementation(() => {})
     emit({ status: 'refused', reason: 'no_update', message: 'None.' })
     // A server with no native app is no failure, so it gives no report
     expect(warn).toHaveBeenCalledTimes(1)
     expect(info).toHaveBeenCalledTimes(1)
-    fake.line?.(`url ${A}/ota/v1/production/hbc-98`)
-    expect(debug.mock.calls).toEqual([['core.updates', 'url [address]']])
 })
 
-test('a failure of the module is in the log and shows no notice', async () => {
+test('no line and no error in the log names the server', async () => {
+    const debug = vi.spyOn(log, 'debug').mockImplementation(() => {})
     const error = vi.spyOn(log, 'error').mockImplementation(() => {})
-    start(A)
-    const failure = new Error('no space')
-    fake.failures[0]?.(failure)
+    start('https://a.example.com:8443')
+    fake.line?.('url https://a.example.com:8443/ota/v1/production/hbc-98')
+    fake.line?.('error code=E_UPDATES_CHECK message=no route to a.example.com:8443')
+    fake.line?.('error code=E_UPDATES_CHECK message=A.example.com was not found')
+    expect(debug.mock.calls.map(([, line]) => line)).toEqual([
+        'url [address]',
+        'error code=E_UPDATES_CHECK message=no route to [address]',
+        'error code=E_UPDATES_CHECK message=[address] was not found',
+    ])
+    fake.failures[0]?.(Object.assign(new Error('no route to a.example.com'), { code: 'E_WRITE' }))
     await turn()
-    expect(error).toHaveBeenCalledWith('core.updates', failure)
+    expect(error).toHaveBeenCalledTimes(1)
+    const [context, logged, extra] = error.mock.calls[0] ?? []
+    expect(context).toBe('core.updates')
+    expect(String(logged)).not.toContain('example')
+    expect(extra).toEqual({ code: 'E_WRITE' })
+})
+
+test('after a failed connect it shows no result, which can be the one of the old server', async () => {
+    vi.spyOn(log, 'error').mockImplementation(() => {})
+    start(A)
+    setActiveServer(B)
+    fake.failures[1]?.(new Error('no space'))
+    await turn()
+    emit(TOO_OLD)
+    fake.gates[1]?.(TOO_OLD)
+    await turn()
     expect(shown()).toBeNull()
 })
 
@@ -195,4 +278,162 @@ test('the end stops the watch and follows no server', () => {
     emit(CURRENT)
     expect(fake.calls).toEqual([`connect ${A}`, 'gate', 'watch', 'unwatch'])
     expect(shown()).toBeNull()
+})
+
+describe('a connection that the server refused', () => {
+    let status = { value: '' }
+
+    /** The app runs with server A, and its connection is open. */
+    function run() {
+        const stop = start(A)
+        status = setDb(true)
+        emit(CURRENT)
+        return stop
+    }
+
+    /**
+     * The server closes the connection, and Ferrobase tells the app. The second time it is the connection that must take
+     * the place of the first one, and `currentDb()` stays the same.
+     */
+    function refuse() {
+        status.value = 'stale'
+        clientBuild().onStale?.()
+    }
+
+    async function endCheck(state: UpdateState) {
+        fake.checks.at(-1)?.(state)
+        await turn()
+    }
+
+    test('tells the server the version and the platform', () => {
+        expect(clientBuild()).toMatchObject({ build: 'a', platform: 'ios' })
+    })
+
+    test('opens again when this version is still the right one, which changes no state', async () => {
+        run()
+        refuse()
+        expect(checks()).toBe(1)
+        expect(data.reopens).toBe(0)
+        await endCheck(CURRENT)
+        expect(data.reopens).toBe(1)
+    })
+
+    test('waits longer after each further refusal, until a connection opens', async () => {
+        run()
+        refuse()
+        await endCheck(CURRENT)
+        for (const pause of [3_000, 6_000, 12_000, 24_000, 30_000, 30_000]) {
+            const before = data.reopens
+            refuse()
+            await endCheck(CURRENT)
+            await vi.advanceTimersByTimeAsync(pause - 1)
+            expect(data.reopens).toBe(before)
+            await vi.advanceTimersByTimeAsync(1)
+            await endCheck(CURRENT)
+            expect(data.reopens).toBe(before + 1)
+        }
+        const before = data.reopens
+        status = setDb(true)
+        refuse()
+        await endCheck(CURRENT)
+        expect(data.reopens).toBe(before + 1)
+    })
+
+    test('does nothing with the result for an old server or an old user', async () => {
+        run()
+        refuse()
+        const endOld = fake.checks[0]
+        setActiveServer(B)
+        status = setDb(true)
+        // The new one has its own check, also while the old one runs
+        refuse()
+        expect(checks()).toBe(2)
+        endOld?.(CURRENT)
+        await turn()
+        expect(data.reopens).toBe(0)
+        await endCheck(CURRENT)
+        expect(data.reopens).toBe(1)
+    })
+
+    test('a pause ends with the user', async () => {
+        run()
+        refuse()
+        await endCheck(FAILED)
+        setDb(false)
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(checks()).toBe(1)
+    })
+
+    test('opens again when the operator withdrew the update that failed here', async () => {
+        run()
+        refuse()
+        await endCheck(WAIT)
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(checks()).toBe(1)
+        expect(data.reopens).toBe(0)
+        // The check of the module, when the app comes to the front
+        emit(CURRENT)
+        expect(data.reopens).toBe(1)
+    })
+
+    test('looks again after a check that failed, only with the app in the front', async () => {
+        run()
+        refuse()
+        await endCheck(FAILED)
+        await vi.advanceTimersByTimeAsync(3_000)
+        expect(checks()).toBe(2)
+        await endCheck(FAILED)
+        moveApp('background')
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(checks()).toBe(2)
+        moveApp('active')
+        expect(checks()).toBe(3)
+        await endCheck(CURRENT)
+        expect(data.reopens).toBe(1)
+    })
+
+    test('looks again at once when the user asks', async () => {
+        run()
+        refuse()
+        await endCheck(FAILED)
+        const isDone = vi.fn()
+        void tryUpdateAgain().then(isDone)
+        expect(checks()).toBe(2)
+        await turn()
+        expect(isDone).not.toHaveBeenCalled()
+        await endCheck(CURRENT)
+        expect(isDone).toHaveBeenCalled()
+        expect(data.reopens).toBe(1)
+        // The pause of the first check is gone
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(checks()).toBe(2)
+    })
+
+    test('connects to the server first when that failed before', async () => {
+        vi.spyOn(log, 'error').mockImplementation(() => {})
+        run()
+        fake.failures[0]?.(new Error('no space'))
+        await turn()
+        refuse()
+        // A check now would ask the server that the module knows from before
+        expect(fake.calls.at(-1)).toBe(`connect ${A}`)
+        expect(checks()).toBe(0)
+    })
+
+    test('sees a connection that the server refused before the root layout was there', () => {
+        setDb(true).value = 'stale'
+        start(A)
+        expect(checks()).toBe(1)
+    })
+
+    test('the end of the app ends the tries', async () => {
+        const stop = run()
+        refuse()
+        await endCheck(FAILED)
+        stop()
+        await vi.advanceTimersByTimeAsync(60_000)
+        refuse()
+        expect(checks()).toBe(1)
+        expect(app.listeners.size).toBe(0)
+    })
 })

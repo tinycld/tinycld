@@ -343,15 +343,34 @@ describe('the Db of the app', () => {
         const seen: (Db | null)[] = []
         onTestFinished(subscribeDb(() => seen.push(currentDb())))
         reopenStaleDb()
+        // The screens stay until the new connection works, because a new `Db` starts them again
+        expect(currentDb()).toBe(refused)
+        expect(seen).toEqual([])
+        await vi.waitFor(() => expect(currentDb()).not.toBe(refused), { timeout: 5_000 })
         const opened = currentDb()
-        if (opened === null) throw new Error('the user has no Db')
+        expect(opened?.connection.status()).toBe('open')
+        expect(opened?.userId).toBe(refused.userId)
         expect(refused.isClosed).toBe(true)
-        expect(opened.userId).toBe(refused.userId)
         expect(seen).toEqual([opened])
-        await settled(opened)
         await currentSession()?.auth.signOut()
         reopenStaleDb()
         expect(currentDb()).toBeNull()
+    })
+
+    test('a sign-out while it opens again ends the new one too', async () => {
+        setActiveServer(server.url)
+        await currentSession()?.auth.start()
+        const refused = await signIn(OWNER)
+        await settled(refused)
+        vi.spyOn(refused.connection, 'status').mockReturnValue('stale')
+        const seen: (Db | null)[] = []
+        onTestFinished(subscribeDb(() => seen.push(currentDb())))
+        reopenStaleDb()
+        await currentSession()?.auth.signOut()
+        const member = await signIn(MEMBER)
+        await settled(member)
+        expect(currentDb()).toBe(member)
+        expect(seen).toEqual([null, member])
     })
 
     // The change of the row can arrive before the answer of its write. The database then holds the row back until the

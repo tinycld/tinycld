@@ -44,7 +44,8 @@ function useNotices() {
     const connection = useConnectionStateStore(s => s.state)
     const isStale = useConnectionStateStore(s => s.isStale)
     const updates = useUpdateStateStore(s => s.state)
-    const update = updateNotice(updates, isStale)
+    const closedReason = useUpdateStateStore(s => s.closedReason)
+    const update = updateNotice(updates, isStale, closedReason)
     return { update, connection: connectionBeside(connection, update) }
 }
 

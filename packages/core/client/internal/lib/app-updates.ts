@@ -6,3 +6,5 @@ export function startAppUpdates(): () => void {
 }
 
 export const restartIntoUpdate = (): Promise<void> => Promise.resolve()
+
+export const tryUpdateAgain = (): Promise<void> => Promise.resolve()

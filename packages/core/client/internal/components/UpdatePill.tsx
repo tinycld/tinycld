@@ -1,8 +1,9 @@
-import { restartIntoUpdate } from '@tinycld/core/client/internal/lib/app-updates'
+import { restartIntoUpdate, tryUpdateAgain } from '@tinycld/core/client/internal/lib/app-updates'
+import { useUpdateStateStore } from '@tinycld/core/client/internal/lib/stores/update-state-store'
 import type { UpdateNotice } from '@tinycld/core/client/internal/lib/update-notice'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
-import { CircleArrowUp } from 'lucide-react-native'
+import { CircleArrowUp, X } from 'lucide-react-native'
 import { Pressable, Text, View } from 'react-native'
 
 /**
@@ -21,7 +22,9 @@ export function UpdatePill({ notice }: { notice: UpdateNotice | null }) {
         >
             <CircleArrowUp size={14} color={iconColor} />
             <Text className="shrink text-xs font-medium text-foreground">{notice.text}</Text>
-            <RestartButton isVisible={notice.canRestart} />
+            <RestartButton isVisible={notice.action === 'restart'} />
+            <TryAgainButton isVisible={notice.action === 'try-again'} />
+            <CloseButton isVisible={notice.canClose} />
         </View>
     )
 }
@@ -30,14 +33,62 @@ function RestartButton({ isVisible }: { isVisible: boolean }) {
     const restart = useMutation({ mutationFn: restartIntoUpdate })
     if (!isVisible) return null
     return (
+        <TextButton
+            testID="update-restart"
+            label="Restart"
+            isDisabled={restart.isPending}
+            onPress={() => restart.mutate()}
+        />
+    )
+}
+
+function TryAgainButton({ isVisible }: { isVisible: boolean }) {
+    const retry = useMutation({ mutationFn: tryUpdateAgain })
+    if (!isVisible) return null
+    return (
+        <TextButton
+            testID="update-try-again"
+            label={retry.isPending ? 'Checking…' : 'Try again'}
+            isDisabled={retry.isPending}
+            onPress={() => retry.mutate()}
+        />
+    )
+}
+
+function CloseButton({ isVisible }: { isVisible: boolean }) {
+    const closeNotice = useUpdateStateStore(s => s.closeNotice)
+    const iconColor = useThemeColor('muted-foreground')
+    if (!isVisible) return null
+    return (
         <Pressable
             accessibilityRole="button"
-            disabled={restart.isPending}
+            accessibilityLabel="Close the notice"
             hitSlop={12}
-            onPress={() => restart.mutate()}
-            testID="update-restart"
+            onPress={closeNotice}
+            testID="update-close"
         >
-            <Text className="text-xs font-semibold text-primary">Restart</Text>
+            <X size={14} color={iconColor} />
+        </Pressable>
+    )
+}
+
+interface TextButtonProps {
+    testID: string
+    label: string
+    isDisabled: boolean
+    onPress: () => void
+}
+
+function TextButton({ testID, label, isDisabled, onPress }: TextButtonProps) {
+    return (
+        <Pressable
+            accessibilityRole="button"
+            disabled={isDisabled}
+            hitSlop={12}
+            onPress={onPress}
+            testID={testID}
+        >
+            <Text className="text-xs font-semibold text-primary">{label}</Text>
         </Pressable>
     )
 }

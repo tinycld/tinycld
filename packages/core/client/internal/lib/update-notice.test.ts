@@ -9,31 +9,39 @@ const REFUSED_HERE: UpdateState = {
     stale: true,
 }
 const STAGED: UpdateState = { status: 'staged', updateId: 'b' }
+const PLAIN = { action: null, canClose: false, isSyncRefused: false }
 
 describe('updateNotice', () => {
-    it('offers a restart when a new version is ready, also while the server refuses the old one', () => {
-        const notice = { text: 'A new version is ready.', canRestart: true, isSyncRefused: false }
+    it('offers a restart when a new version is ready', () => {
+        const notice = { ...PLAIN, text: 'A new version is ready.', action: 'restart' }
         expect(updateNotice(STAGED, false)).toEqual(notice)
-        expect(updateNotice(STAGED, true)).toEqual(notice)
+        expect(updateNotice(STAGED, true)).toEqual({
+            ...notice,
+            text: 'A new version is ready. Until you restart, the app cannot load or save your data.',
+        })
     })
 
     it('tells the user to wait when the update of the server failed on this device', () => {
         expect(updateNotice(REFUSED_HERE, true)).toEqual({
+            ...PLAIN,
             text: `${REFUSED_HERE.message} Until then, the app cannot load or save your data.`,
-            canRestart: false,
             isSyncRefused: true,
         })
     })
 
-    it('gives the message of the module for a failed update and for an app that is too old', () => {
-        for (const reason of ['bad_update', 'update_app'] as const) {
-            const state: UpdateState = { status: 'refused', reason, message: 'What to do.' }
-            expect(updateNotice(state, false)).toEqual({
-                text: 'What to do.',
-                canRestart: false,
-                isSyncRefused: false,
-            })
-        }
+    it.each([
+        'bad_update',
+        'update_app',
+    ] as const)('gives the message of the module for %s, which the user can close while the app works', reason => {
+        const state: UpdateState = { status: 'refused', reason, message: 'What to do.' }
+        const notice = { ...PLAIN, text: 'What to do.', canClose: true }
+        expect(updateNotice(state, false)).toEqual(notice)
+        expect(updateNotice(state, false, reason)).toBeNull()
+        expect(updateNotice(state, false, 'another')).toEqual(notice)
+        expect(updateNotice(state, true, reason)).toEqual({
+            ...PLAIN,
+            text: 'What to do. Until then, the app cannot load or save your data.',
+        })
     })
 
     it.each<UpdateState>([
@@ -48,12 +56,28 @@ describe('updateNotice', () => {
         expect(updateNotice(state, false)).toBeNull()
     })
 
-    it('tells that nothing syncs when the server refuses this version and the update is not there', () => {
+    it('has no button while the app gets the new version', () => {
+        const state: UpdateState = { status: 'offline', code: 'E_UPDATES_GATE', usable: false }
+        expect(updateNotice(state, true)).toEqual({
+            ...PLAIN,
+            text: 'The server has another version of the app. Until this device has it, the app cannot load or save your data.',
+        })
+    })
+
+    it('says that the new version did not arrive, and lets the user try again', () => {
         const state: UpdateState = { status: 'offline', code: 'E_UPDATES_FETCH', usable: false }
         expect(updateNotice(state, true)).toEqual({
-            text: 'The server has another version of the app. Until this device has it, the app cannot load or save your data.',
-            canRestart: false,
-            isSyncRefused: false,
+            ...PLAIN,
+            text: 'The app did not get the version that the server needs. Until it has that version, the app cannot load or save your data.',
+            action: 'try-again',
+        })
+    })
+
+    it('names no other version when the server refuses the one that it names', () => {
+        expect(updateNotice({ status: 'current', updateId: 'a' }, true)).toEqual({
+            ...PLAIN,
+            text: 'The server does not accept this app at the moment. Until it does, the app cannot load or save your data.',
+            action: 'try-again',
         })
     })
 

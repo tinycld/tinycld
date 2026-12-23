@@ -165,6 +165,8 @@ export async function writeBatch(params: MutationFnParams): Promise<void> {
 type Auth = Session['auth']
 
 let db: Db | null = null
+/** Takes the place of `db`, whose connection the server refused, as soon as its own connection is open. */
+let successor: Db | null = null
 let followedAuth: Auth | null = null
 let followedUrl: string | null = null
 let stopFollowing: (() => void) | undefined
@@ -206,9 +208,10 @@ function notify(): void {
 
 /** `db` is null before anything can fail, so a closed `Db` is never the current one. */
 function closeDb(): void {
-    const closing = db
+    const closing = [db, successor]
     db = null
-    closing?.close()
+    successor = null
+    for (const old of closing) old?.close()
 }
 
 // A replaced `Auth` still says `signedIn` and holds a token. If its connection asked for a new token while the new `Auth`
@@ -231,13 +234,26 @@ function followSession(): void {
 }
 
 /**
- * Opens a new `Db` for the same user after the server refused the version of the app (close 4005) and then named it
- * again: a refused connection never opens again. The screens start again too. In each other case it does nothing.
+ * Connects the same user again after the server refused the version of the app (close 4005), because a refused connection
+ * never opens again. The screens start again with a new `Db`, so it takes the place of the old one only when it is
+ * connected: the server can refuse it too. In each other case, and while the new one still tries, it does nothing.
  */
 export function reopenStaleDb(): void {
-    if (db?.connection.status() !== 'stale') return
-    closeDb()
-    followUser()
+    const session = currentSession()
+    if (session === null || db?.connection.status() !== 'stale') return
+    if (successor !== null && successor.connection.status() !== 'stale') return
+    successor?.close()
+    const next = openDb(session, db.userId)
+    successor = next
+    const stopWaiting = next.connection.onReady?.(() => {
+        stopWaiting?.()
+        if (successor !== next) return
+        const refused = db
+        db = next
+        successor = null
+        refused?.close()
+        notify()
+    })
 }
 
 /** The `Db` of the signed-in user of the current server, or null. Another user, or another server, gives another one. */

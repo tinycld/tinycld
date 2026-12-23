@@ -3,35 +3,58 @@ import type { ConnectionIndicatorState } from '@tinycld/core/client/internal/lib
 
 export interface UpdateNotice {
     text: string
-    /** The notice has the button "Restart". */
-    canRestart: boolean
+    action: 'restart' | 'try-again' | null
+    /** The app works, so the user can close the notice. */
+    canClose: boolean
     /** The server waits for its operator, so the notice of the connection must not name another cause. */
     isSyncRefused: boolean
 }
 
-const plain = (text: string): UpdateNotice => ({ text, canRestart: false, isSyncRefused: false })
+const PLAIN = { action: null, canClose: false, isSyncRefused: false } as const
+
+// The app keeps no records on the device, so after a start its lists are empty
+const NO_DATA = 'the app cannot load or save your data.'
+
+/** The first check still runs. */
+const RUNNING_CODES = ['E_UPDATES_GATE', 'E_UPDATES_NOT_CHECKED']
 
 /**
  * What the user must know about the updates of the native app, or null while the app works. `isStale` is true after the
- * server refused the version that runs: nothing syncs until the app has another version.
+ * server refused the version that runs: the app has no data until the server accepts it. `closedReason` is the refusal
+ * whose notice the user closed.
  */
-export function updateNotice(state: UpdateState | null, isStale: boolean): UpdateNotice | null {
+export function updateNotice(
+    state: UpdateState | null,
+    isStale: boolean,
+    closedReason: string | null = null
+): UpdateNotice | null {
     if (state === null || state.status === 'disabled') return null
     if (state.status === 'staged') {
-        return { text: 'A new version is ready.', canRestart: true, isSyncRefused: false }
-    }
-    if (state.status === 'refused' && state.stale) {
-        // The app keeps no records on the device, so after a start its lists are empty
-        const text = `${state.message} Until then, the app cannot load or save your data.`
-        return { text, canRestart: false, isSyncRefused: true }
+        const loss = isStale ? ` Until you restart, ${NO_DATA}` : ''
+        return { ...PLAIN, text: `A new version is ready.${loss}`, action: 'restart' }
     }
     if (state.status === 'refused' && ['bad_update', 'update_app'].includes(state.reason)) {
-        return plain(state.message)
+        const isSyncRefused = state.stale === true
+        if (isStale || isSyncRefused) {
+            return { ...PLAIN, text: `${state.message} Until then, ${NO_DATA}`, isSyncRefused }
+        }
+        if (state.reason === closedReason) return null
+        return { ...PLAIN, text: state.message, canClose: true }
     }
-    if (!isStale) return null
-    return plain(
-        'The server has another version of the app. Until this device has it, the app cannot load or save your data.'
-    )
+    return isStale ? staleNotice(state) : null
+}
+
+function staleNotice(state: UpdateState): UpdateNotice {
+    if (state.status === 'current') {
+        const text = `The server does not accept this app at the moment. Until it does, ${NO_DATA}`
+        return { ...PLAIN, text, action: 'try-again' }
+    }
+    if (state.status === 'offline' && RUNNING_CODES.includes(state.code)) {
+        const text = `The server has another version of the app. Until this device has it, ${NO_DATA}`
+        return { ...PLAIN, text }
+    }
+    const text = `The app did not get the version that the server needs. Until it has that version, ${NO_DATA}`
+    return { ...PLAIN, text, action: 'try-again' }
 }
 
 /** What the notice of the connection shows beside the one of the updates. A device with no network stays offline. */
