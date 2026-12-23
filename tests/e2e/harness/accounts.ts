@@ -156,6 +156,16 @@ export async function disableUser(server: TestServer, userId: string): Promise<v
     await (await ownerOf(server)).admin.update(userId, { disabled: true })
 }
 
+/** Deletes the user with this email. The row stays in `users`, with no email. */
+export async function deleteUser(server: TestServer, email: string): Promise<void> {
+    const auth = await ownerOf(server)
+    const { users } = await auth.admin.users({ limit: 100 })
+    const user = users.find(row => row.email === email)
+    if (user === undefined) throw new Error('the server has no user with this email')
+    await auth.reauth({ password: TEST_USER_PASSWORD })
+    await auth.admin.remove(user.id)
+}
+
 /** The seeded owner invites, and a manager gives only a role below its own. A second owner is `admin@tinycld.org`. */
 export type NewMemberRole = 'admin' | 'member' | 'guest'
 

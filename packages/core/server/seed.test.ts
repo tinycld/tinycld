@@ -233,6 +233,14 @@ describe('the command `ferrobase seed`', () => {
         expect(run()).toEqual(first)
     })
 
+    // The limit that the first run stored refuses a counter that grows over it
+    test('a second run of `test-storage` is not refused', () => {
+        for (const step of ['first', 'again']) {
+            const { status, stderr } = seed('test-storage')
+            expect(status, `${step}: ${stderr}`).toBe(0)
+        }
+    })
+
     /** As a user of the app, who can ask for a new token of a link between two runs of the seed. */
     function changeLinkToken() {
         const database = new DatabaseSync(join(data, 'db/data.sqlite'))

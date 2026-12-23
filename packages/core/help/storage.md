@@ -1,0 +1,41 @@
+---
+title: Storage
+summary: Set a storage limit for each user, and see who uses the storage
+tags: [storage, quota, limit, space, files, full]
+order: 27
+---
+
+Only an owner or an admin can open the storage settings.
+
+## Set a limit for each user
+
+1. Open **Settings → Storage**.
+2. Type the limit in GB in **Limit (GB)**. You can use two decimals, for example `1.5`.
+3. Choose **Save Limit**, or press ⌘S.
+
+The limit is the same for each user. It counts all that a user owns in all
+apps. It does not count shared data that has no owner.
+
+To remove the limit, make the field empty and save.
+
+## See who uses the storage
+
+**Used by each user** shows the users with the largest use first. A user over
+the limit has the text **Over the limit**. This can occur when you set a lower
+limit. The user loses no data, but cannot add more.
+
+**Used by the organization** is the total. It can be larger than the sum of the
+users, because it includes shared data and the data of deleted users.
+
+## When the space is full
+
+The app refuses a new file that does not fit. A message shows how much storage
+is used, the limit, and how much is available.
+
+To make space, the user deletes files. An owner or an admin can also set a
+higher limit.
+
+The operator of the server can set a limit for the organization. When the
+message starts with **Organization**, the full organization has reached that
+limit. A higher limit for each user does not help then. Delete data, or ask the
+operator for more space.

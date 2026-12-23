@@ -1,5 +1,6 @@
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useCoveredInputProps } from '@tinycld/core/client/ui/overlay/covered'
+import { autoFocusDataSet } from '@tinycld/core/client/ui/overlay/focus'
 import { Minus, Plus } from 'lucide-react-native'
 import { type ReactNode, type Ref, useState } from 'react'
 import { type Control, type FieldValues, type Path, useController } from 'react-hook-form'
@@ -47,6 +48,7 @@ type NumberInputCommonProps = {
     keepFocusOnSubmit?: boolean
     /** Selects the whole text when the input takes focus, so a typed number replaces it. */
     selectTextOnFocus?: boolean
+    autoFocus?: boolean
     /** `end`: right aligned with tabular figures, for a column of numbers. Centered by default. */
     align?: 'center' | 'end'
     /** The input element, for a caller that moves focus to it (a table after a row action). */
@@ -173,8 +175,10 @@ function FieldNumberInput<T extends FieldValues>(
         props.onBlur?.()
     }
 
+    // The field holds the text itself while it is no number. Another value came from outside, such as a reset.
     const isTypedCurrent =
-        typed !== null && (typeof field.value !== 'number' || Number(typed) === field.value)
+        typed !== null &&
+        (typeof field.value === 'number' ? Number(typed) === field.value : typed === field.value)
     const displayValue = isTypedCurrent
         ? typed
         : field.value === '' || field.value === '-'
@@ -272,6 +276,7 @@ function NumberInputView({
     onSubmitEditing,
     keepFocusOnSubmit = false,
     selectTextOnFocus,
+    autoFocus,
     align = 'center',
     inputRef,
     onFocus,
@@ -288,7 +293,7 @@ function NumberInputView({
 }: NumberInputViewProps) {
     const placeholderColor = useThemeColor('field-placeholder')
     const iconColor = useThemeColor('foreground')
-    const { editable } = useCoveredInputProps({ editable: !disabled })
+    const focusProps = useCoveredInputProps({ autoFocus, editable: !disabled })
 
     const stepSize = isCompact ? 'size-8' : 'size-11'
     const rowClass = hideSteppers
@@ -335,7 +340,8 @@ function NumberInputView({
                     submitBehavior={submitBehavior}
                     blurOnSubmit={blurOnSubmit}
                     selectTextOnFocus={selectTextOnFocus}
-                    editable={editable}
+                    {...focusProps}
+                    dataSet={autoFocusDataSet(focusProps)}
                     accessibilityLabel={accessibilityLabel ?? label}
                     testID={inputTestID}
                     placeholder={placeholder}
