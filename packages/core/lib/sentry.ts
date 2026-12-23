@@ -36,6 +36,8 @@ let isOff = false
 let kept: KeptRecord[] = []
 /** It changes at each `endReports`, so that a start that was on its way ends. */
 let generation = 0
+/** The end of the last reports. */
+let ending: Promise<unknown> = Promise.resolve()
 
 /** True when the reports get each record. */
 export const isReporting = (): boolean => library !== null
@@ -103,10 +105,17 @@ function initialize(sentry: SentryLibrary, dsn: string, environment: string): vo
         beforeBreadcrumb: scrub,
         // The native library sends the report of a native crash itself, with no `beforeSend`. So it must make no
         // breadcrumb of its own: the one of a request has the address, and the one of a touch on iOS has the text of the
-        // view. The breadcrumbs of `send` are in that report too, and they are scrubbed.
+        // view. The breadcrumbs of `send` are in that report too, and they are scrubbed. The library has no option for
+        // the touches on Android.
         enableNetworkBreadcrumbs: false,
         enableAutoBreadcrumbTracking: false,
         enableSystemEventBreadcrumbs: false,
+        enableActivityLifecycleBreadcrumbs: false,
+        enableAppLifecycleBreadcrumbs: false,
+        enableNetworkEventBreadcrumbs: false,
+        enableAppComponentBreadcrumbs: false,
+        // The native library also sends the sessions with no scrub. They say when a person uses the app
+        enableAutoSessionTracking: false,
         integrations: defaults => [
             ...defaults.filter(({ name }) => name !== 'Breadcrumbs'),
             // `send` already makes a breadcrumb of each event. One of `dom` holds the label of the element, which can be
@@ -136,6 +145,8 @@ export async function startReports(
     }
     const started = generation
     const sentry = await load()
+    // On native, the end of `close` closes the native library, which would also end the reports that start here
+    await ending
     if (started !== generation) return
     try {
         initialize(sentry, sentryDsn, environment)
@@ -161,5 +172,7 @@ export async function endReports(): Promise<void> {
     kept = []
     // The breadcrumbs are in the scope, which stays when the client closes
     ended?.getIsolationScope().clear()
-    await ended?.close()
+    // `close` writes its failure in the console and does not reject
+    ending = Promise.all([ending, ended?.close()])
+    await ending
 }

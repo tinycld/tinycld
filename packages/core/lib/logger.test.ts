@@ -134,6 +134,30 @@ describe('the records before the answer of the server', () => {
         const [event] = await eventsAfter(1)
         expect(event?.exception?.values[0]?.value).toBe('of the second server')
     })
+
+    // On native, the end of `close` closes the native library, also when the next start came before it
+    test('wait until the reports to the last server ended', async () => {
+        const sentry = await import('@sentry/react-native')
+        const closing = Promise.withResolvers<void>()
+        const init = vi.fn(sentry.init)
+        const load = async () => ({ ...sentry, init, close: () => closing.promise })
+        const config = { sentryDsn: DSN, environment: 'production' }
+        await startReports(config, load)
+        const ended = endReports()
+        // A second change of the server, which has no reports to end
+        void endReports()
+        const started = startReports(config, load)
+        log.error('gizmos.send', new Error('of the next server'))
+        await new Promise(resolve => setTimeout(resolve, 20))
+        expect(init).toHaveBeenCalledTimes(1)
+        expect(sent).toEqual([])
+
+        closing.resolve()
+        await Promise.all([ended, started])
+        expect(init).toHaveBeenCalledTimes(2)
+        const [event] = await eventsAfter(1)
+        expect(event?.exception?.values[0]?.value).toBe('of the next server')
+    })
 })
 
 describe('the log', () => {
@@ -220,7 +244,7 @@ describe('the log', () => {
     })
 
     // The native library makes these itself, and the scrub does not see them
-    test('the breadcrumbs of the native library are off', async () => {
+    test('the breadcrumbs and the sessions of the native library are off', async () => {
         const sentry = await import('@sentry/react-native')
         const init = vi.fn(sentry.init)
         await startReports({ sentryDsn: DSN, environment: 'production' }, async () => ({
@@ -232,6 +256,11 @@ describe('the log', () => {
                 enableNetworkBreadcrumbs: false,
                 enableAutoBreadcrumbTracking: false,
                 enableSystemEventBreadcrumbs: false,
+                enableActivityLifecycleBreadcrumbs: false,
+                enableAppLifecycleBreadcrumbs: false,
+                enableNetworkEventBreadcrumbs: false,
+                enableAppComponentBreadcrumbs: false,
+                enableAutoSessionTracking: false,
             })
         )
     })
