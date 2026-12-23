@@ -1,0 +1,143 @@
+import { z } from '@tinycld/core/shared/internal/lib/zod-config'
+import { relativeLuminance } from '@tinycld/core/shared/lib/color-utils'
+
+/** The values of `users.avatar_color`. Each one has its color tokens `avatar-<name>` in `global.css`. */
+export const AVATAR_COLORS = [
+    'blue',
+    'green',
+    'purple',
+    'orange',
+    'pink',
+    'red',
+    'yellow',
+    'teal',
+] as const
+
+export type AvatarColor = (typeof AVATAR_COLORS)[number]
+
+const isAvatarColor = (value: unknown): value is AvatarColor =>
+    AVATAR_COLORS.some(name => name === value)
+
+function hashString(value: string): number {
+    let hash = 0
+    for (let i = 0; i < value.length; i++) {
+        hash = (hash << 5) - hash + value.charCodeAt(i)
+        hash |= 0
+    }
+    return Math.abs(hash)
+}
+
+/**
+ * The color of a person: the `chosen` one, or else always the same one for `key`. Pass an id as the key and not a name,
+ * so that a new name does not change the color. The server takes each text as a color, so an unknown one counts as none.
+ */
+export function avatarColor(key: string, chosen?: string | null): AvatarColor {
+    if (isAvatarColor(chosen)) return chosen
+    return AVATAR_COLORS[hashString(key) % AVATAR_COLORS.length]
+}
+
+/** The text color, black or white, with the higher contrast (WCAG) on a background of any color. */
+export function readableForegroundFor(backgroundColor: string): 'black' | 'white' {
+    const luminance = relativeLuminance(backgroundColor)
+    const ofBlack = (luminance + 0.05) / 0.05
+    const ofWhite = 1.05 / (luminance + 0.05)
+    return ofBlack >= ofWhite ? 'black' : 'white'
+}
+
+// By code point: half of an emoji is not a letter
+const firstLetters = (text: string) => [...text].slice(0, 2).join('').toUpperCase()
+const initialsOf = (first: string, last: string) =>
+    [first, last]
+        .map(word => [...word][0])
+        .join('')
+        .toUpperCase()
+
+/**
+ * Two letters for a person: the first and the last name, or else the part of the email before the `@`, which is often
+ * all that a share dialog knows.
+ */
+export function resolveInitials(name: string, email?: string | null): string {
+    const source = name.trim() || (email ?? '').trim()
+    if (!source) return '?'
+
+    const words = source.split(/\s+/)
+    if (words.length >= 2) return initialsOf(words[0], words[words.length - 1])
+
+    const [local] = source.split('@')
+    if (local === '' || local === source) return firstLetters(source)
+    const parts = local.split(/[._-]/).filter(Boolean)
+    return parts.length >= 2 ? initialsOf(parts[0], parts[1]) : firstLetters(local)
+}
+
+/**
+ * Where the picture is in the circle. `x` and `y` are the focal point, from 0 to 1. `zoom` 1 is a picture that just
+ * covers the circle.
+ */
+export interface CropRect {
+    x: number
+    y: number
+    zoom: number
+}
+
+export const DEFAULT_CROP: CropRect = { x: 0.5, y: 0.5, zoom: 1 }
+
+const MAX_ZOOM = 8
+
+function clampNumber(value: number, min: number, max: number): number {
+    if (!Number.isFinite(value)) return min
+    return Math.min(max, Math.max(min, value))
+}
+
+export function clampCrop(rect: CropRect): CropRect {
+    return {
+        x: clampNumber(rect.x, 0, 1),
+        y: clampNumber(rect.y, 0, 1),
+        zoom: clampNumber(rect.zoom, 1, MAX_ZOOM),
+    }
+}
+
+const storedCrop = z.object({ x: z.number(), y: z.number(), zoom: z.number() })
+
+/** The crop in `users.avatar_crop`. The server takes each text there, so a bad one gives the center of the picture. */
+export function parseCrop(raw: string | null | undefined): CropRect {
+    if (!raw) return DEFAULT_CROP
+    try {
+        return clampCrop(storedCrop.parse(JSON.parse(raw)))
+    } catch {
+        return DEFAULT_CROP
+    }
+}
+
+export function serializeCrop(rect: CropRect): string {
+    return JSON.stringify(clampCrop(rect))
+}
+
+/**
+ * The box of the picture in a frame of `size`, for `Avatar` and also for the dialog that sets the crop: what the user
+ * sees there must be what the others see later. The picture always covers the frame.
+ */
+export function cropToTransform(
+    rect: CropRect,
+    size: number
+): { width: number; height: number; translateX: number; translateY: number } {
+    const { x, y, zoom } = clampCrop(rect)
+    const scaled = size * zoom
+    const overflow = scaled - size
+    return {
+        width: scaled,
+        height: scaled,
+        // Not -0
+        translateX: -overflow * x || 0,
+        translateY: -overflow * y || 0,
+    }
+}
+
+/**
+ * The rules of a form for the three texts of an avatar. Null clears a field. The server checks no length: a text field of
+ * Ferrobase has no maximum. The limits are in UTF-16 units and not in characters: one emoji can have 15 of them.
+ */
+export const avatarTextsSchema = z.object({
+    avatar_crop: z.string().max(200).nullable(),
+    avatar_color: z.string().max(20).nullable(),
+    avatar_emoji: z.string().max(16).nullable(),
+})

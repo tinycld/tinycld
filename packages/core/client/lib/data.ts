@@ -14,6 +14,7 @@ import {
     recordServerResult,
     resetServerReachable,
 } from '@tinycld/core/client/lib/stores/connectivity-store'
+import appUsers from '@tinycld/core/schema/users'
 
 /** The connection and the records of one signed-in user. */
 export interface Db {
@@ -47,8 +48,11 @@ interface Origin {
     fields: ReadonlySet<string>
 }
 
-// The app adds no field to `users`. With a `users.ts` in the root of the app, its handle goes here in place of this one
-const builtins: Readonly<Record<string, CollectionHandle>> = ferrobaseSchema.collections
+// The handle of `useUsers`: a second handle for `users` would take the collection away from the first one
+const builtins: Readonly<Record<string, CollectionHandle>> = {
+    ...ferrobaseSchema.collections,
+    users: appUsers.users,
+}
 
 // A mutation knows only its collection. This tells `writeBatch` where the collection belongs.
 const origins = new WeakMap<object, Origin>()

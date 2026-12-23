@@ -21,6 +21,8 @@ export interface ImageProps {
     /** What a screen reader says. Without it, the reader skips the picture. */
     accessibilityLabel?: string
     testID?: string
+    /** Runs one time for each `url` that does not load. For a stored file, give `renew` of `useFileUrl`. */
+    onError?: () => void
 }
 
 interface CacheOwner {

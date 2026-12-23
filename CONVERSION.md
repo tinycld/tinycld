@@ -152,7 +152,7 @@ const { data, isLoadingError, isCrashed } = useLiveQuery(q =>
 | Old | New |
 |---|---|
 | `useStore('orders')` | `usePackage('widgets').collection(schema.orders)` |
-| `useStore('users')` | `useFerrobaseCollection({ collection: ferrobaseSchema.users })`, with no package |
+| `useStore('users')` | `useUsers()` of `@tinycld/core/client/lib/use-users`. Never `ferrobaseSchema.users`: it does not have the fields of the app, and two handles for `users` disturb each other |
 | `useMyLiveQuery((q, { userId }) => …)` | The same, from `@tinycld/core/client/lib/use-my-live-query` |
 | `useRecord(collection, id)` | The same, from `@tinycld/core/client/lib/use-record` |
 | `materialize()` | The same |
@@ -580,6 +580,37 @@ resetOnUserChange(useDraftStore)
 - On Android, a reload from `dev` during the start of the app gives a red screen (`Failed to install Nitro`): close the app and start it again (G81).
 - **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password` and `/a/setup`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
 - **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET` and `FERROBASE_AUTH_URLS_SETUP`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `packages/core/client/internal/lib/link-token.ts` has the list. A new page for a link needs a row there.
+
+## Avatar
+
+```tsx
+import { Avatar } from '@tinycld/core/client/components/Avatar'
+import { useRecord } from '@tinycld/core/client/lib/use-record'
+import { useUsers } from '@tinycld/core/client/lib/use-users'
+
+const { record: author } = useRecord(useUsers(), comment.author)
+return author ? <Avatar user={author} size={24} /> : null
+```
+
+| Old | New |
+|---|---|
+| `name`, `email`, `colorKey={user.id}`, `emoji`, `color={user.avatar_color}` and `avatar={useAvatarUrl(user)}` of `Avatar` | `user={user}`, the row of `users`. The component gets the picture itself |
+| A person with no account | `user={{ name, email }}` |
+| `color` for a person who only looks at a page | The same. It is only for a color that is not of the user |
+| `avatar={{ fileUrl, crop }}` for a logo, or for a file that is not saved yet | `AvatarCircle` of the same file, with `picture={{ url, crop }}` |
+| An item of `AvatarStack`: `{ key, name, color, colorKey }` | `{ key, user: { id, name }, color }` |
+| `avatarColor(key)`, a hex color | The name of a color, from `AVATAR_COLORS`. The class is `bg-avatar-<name>` |
+| `softAvatarColors(key)` | `palette="soft"`, or the classes `bg-avatar-<name>-soft` and `text-avatar-<name>-soft-foreground` |
+| `readableForegroundFor(color)` | The same, and it gives `'black'` or `'white'` |
+| `useAvatarUrl(user).fileUrl` | `useAvatarUrl(user)?.url` |
+
+- `users.avatar_color` holds a name of `AVATAR_COLORS`, and no hex color. An unknown text counts as no color.
+- The fields and their rules are in `packages/core/schema/users.ts`. A guest reads only the own avatar fields, so for a guest the others have initials.
+- The user alone writes `avatar_crop`, `avatar_color` and `avatar_emoji`. A manager can also write `avatar`. Check the texts in the form with `avatarTextsSchema` of `@tinycld/core/shared/lib/avatar`: the server checks no length.
+- On a page with no user (`/p/...`), give `Avatar` no `avatar`: a stored picture needs a signed-in user.
+- The server makes no thumbnail of a HEIC or SVG file, so such a picture shows the initials.
+- **Known cost.** On web, each load of the page and each renewal of the URL (one each hour) gives a new signed address. The cache of the browser then has no match, and each picture loads again. Native has a cache key that stays the same. Each picture also has its own sign request, so a list of 50 persons with a picture sends 50. Measure before the people list of lane 1a.
+
 ## Language of the server code
 
 Server code is TypeScript. When a measured hot path is too slow, the fix is first a generic feature of Ferrobase. Rust beside core (a second package, `core-native`) is the last choice: only for a measured hot path, only for code that is not generic, and only with the owner's approval for each use. Reason: a Rust package is compiled into the server binary, so a change needs a new binary and a restart. While core has no Rust, app updates stay fast.
@@ -827,6 +858,34 @@ export function useCloseOrder() {
 - Errors that the client gets: `rejected` with your code as `reason`, or the code of the server, such as `rule_denied` and `not_found`. Each other `throw` is `server_error` with no detail.
 - The client never sends a call again. After `unknown_outcome`, nobody knows if the function ran.
 - The server part of this example ran on a test server, and all of it compiles.
+
+**Limit the requests of a public route.** Call `allowRequest` before the work that the limit protects. When it gives false, answer with `tooManyRequests`. A refused request does not count. This is the public route of the example, with a limit. It reads the order before the limit, so the limit counts only requests for an order that exists. Without that read, each unknown id that a client guesses starts a new count. The import of core works after G25 and G50. Until then, the build of a feature refuses it (`server_cross_package_import`):
+
+```ts
+import { kv, routes } from 'ferrobase:server'
+import { allowRequest, tooManyRequests } from '@tinycld/core/server/rate-limit'
+
+// At most 60 requests each minute for one order. `name` keeps its counts apart from the counts of another limit
+const STATUS_LIMIT = { name: 'status', limit: 60, windowMs: 60_000 }
+
+routes.get(
+    '/orders/:id/status',
+    async (_request, ctx) => {
+        // No user, so the rules cannot apply. The visitor must know the id, and gets the status and nothing else.
+        const order = await ctx.admin.db.get('widgets/orders', ctx.params.id ?? '')
+        if (order === null) return new Response('Not found', { status: 404 })
+        // The function writes only its counts, in `kv` of this package
+        const allowed = await allowRequest({ db: ctx.admin.db, kv }, STATUS_LIMIT, order.id)
+        if (!allowed) return tooManyRequests(STATUS_LIMIT.windowMs)
+        return Response.json({ status: order.status })
+    },
+    { public: true }
+)
+```
+
+- A route cannot read the address of the client (G19). Thus the key is a value of the request, and all clients that send it share the count. Thus one client can use up the count, and then the route is closed to all clients until the window ends.
+- Do not use a key that a client can change at will. Each new key starts a new count.
+- Ferrobase builds `ctx.limit({ key, max, windowMs })`: atomic, and keyed by the network of the client. When `ctx.limit` is in the pin (planned for the third pin raise), the body of `allowRequest` becomes a call of it.
 
 ## Cron to job
 
@@ -1158,7 +1217,46 @@ No recipe yet. The first lane that needs it writes it.
 
 ## Multi-value field
 
-No recipe yet. The first lane that needs it writes it. For a list of files, see "File field".
+A field holds one value. A list of records or of files is a collection of its own, with one row for each entry.
+
+Example: `form_submission_files` in `packages/core/schema/forms.ts`.
+
+| Old | New |
+|---|---|
+| `file` with `maxSelect` above 1 | A collection with a `file` field and a relation to the parent: one row for each file |
+| `relation` with `maxSelect` above 1 | A collection with two relations, one to each side, and a unique index on the two |
+| `select` with `maxSelect` above 1 | A `json` field with a list of texts. When a query filters by a value, a collection with one row for each value |
+
+```ts
+// Old: `orders.attachments`, a file field with many files
+const order_files = collection({
+    fields: {
+        order_id: relation('orders', { required: true, onDelete: 'cascade' }),
+        file: file({ required: true, maxBytes: 20_000_000 }),
+        name: text({ required: true }),
+    },
+    indexes: [{ fields: ['order_id'] }],
+    rules: {
+        read: notGuest,
+        create: row =>
+            and(
+                notGuest(),
+                exists(orders, o => and(eq(o.id, row.order_id), eq(o.author, user.id)))
+            ),
+        delete: row =>
+            and(
+                notGuest(),
+                exists(orders, o => and(eq(o.id, row.order_id), eq(o.author, user.id)))
+            ),
+    },
+})
+```
+
+- The read rule of the new collection decides who gets the file. It must not be wider than the read rule of the parent.
+- `onDelete: 'cascade'` deletes the rows with the parent, and frees their files.
+- To show the files with their record, use `materialize()` in the query of the parent.
+- The order of the entries needs a field of its own, `position`.
+- For the upload, see "File field".
 
 ## File field
 
@@ -1376,40 +1474,18 @@ function UploadStatus({ isVisible, sent, onCancel }: UploadStatusProps) {
 
 **The URL**
 
-```ts
-import { useQuery } from '@tanstack/react-query'
-import type { FileUrl } from '@tinycld/core/client/lib/upload-file'
-import { useFiles } from '@tinycld/core/client/lib/use-files'
+```tsx
+import { Image } from '@tinycld/core/client/components/Image'
+import { useFileUrl } from '@tinycld/core/client/lib/use-file-url'
 
-const MARGIN_MS = 60_000
-
-/** How long a cache may give the URL again, by the clock of the device. A public file has a URL with no end. */
-const lifeOf = (data: FileUrl | undefined, gotAt: number) =>
-    data?.expiresAt == null ? Infinity : Math.max(0, data.expiresAt - gotAt - MARGIN_MS)
-
-/** `url` is null while there is none that works. Call `renew` one time for each `url` that fails to load. */
-export function useFileUrl(id: string) {
-    const { fileUrl } = useFiles()
-    const { data, dataUpdatedAt, refetch, isError } = useQuery({
-        queryKey: ['file-url', id],
-        queryFn: () => fileUrl(id),
-        staleTime: ({ state }) => lifeOf(state.data, state.dataUpdatedAt),
-        refetchInterval: ({ state }) => {
-            const life = lifeOf(state.data, state.dataUpdatedAt)
-            // Never without a pause, also when the clock of the device is ahead
-            return life === Infinity ? false : Math.max(life, MARGIN_MS)
-        },
-    })
-    const expiresAt = data?.expiresAt ?? Infinity
-    // A URL that was old when it came shows only that the clock of the device is ahead: it works
-    const isExpired = expiresAt <= Date.now() && expiresAt > dataUpdatedAt
-    return { url: data && !isExpired ? data.url : null, renew: () => refetch(), isError }
-}
+const { url, renew, isError } = useFileUrl(photo.image)
+return <Image url={url} cacheKey={photo.image} onError={renew} className="size-24" />
 ```
 
-- `useFileUrl` is not in core. The first lane that needs it adds it to core, in place of a copy in each feature.
+- `url` is null while there is none that works. The hook asks for a new URL before the old one ends.
+- For a thumbnail, put `/thumb/<size>` before the `?` of the URL. The size is one of `thumbs` of the field.
 - Never put the URL in the log, in a persisted store or in a record. Who has it can read the file.
-- When an image or a download fails, call `renew()` one time for that URL. Without the limit, a broken image asks without end.
+- When an image or a download fails, call `renew()`. It asks for one new URL, and then does nothing for a minute. Without this limit, a file that never loads asks without end, because each new URL fails too.
 - `expiresAt` is the time of the server, and the calculation uses the clock of the device. With a wrong clock, a URL can fail before its time. `renew()` repairs that.
 
 **What the file storage lane must measure and test**
@@ -1470,7 +1546,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 
 - `fit` is only `cover` (the default) or `contain`. The modes `stretch` and `center` of React Native have no match.
 - The box of the picture must have a size, from `className` or `style`.
-- `Image` has no prop for a load or an error. Give `fallback`: it shows when there is no `url`, or when the picture does not load.
+- `Image` has no prop for a load. Give `fallback`: it shows when there is no `url`, or when the picture does not load. `onError` runs one time for each `url` that does not load.
 - A `cacheKey` is the name of one content. Use the id of the file, not the id of the person. The component adds the server and the user. The address of a file changes with each signature, and the key stays the same.
 - On the web, the page policy refuses a picture of another origin.
 
@@ -1500,7 +1576,8 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 
 | Behavior | Owner |
 |---|---|
-| `Image` with `fallback` on the web | Base lane, Task 20 |
+| `Image` with `fallback` on the web | Base lane, Task 20. Done: `tests/e2e/avatar.spec.ts` |
+| `AvatarStack`: the `+N` badge, the overlap and the empty list | The first lane that shows it |
 | `ResponsiveToolbar`, emoji picker, reaction chip and names of the reactors | Lane 1e |
 | `PickMenu` | Lane 1d |
 | `PromptDialog`, and the return of the focus after a dialog | Lane 1a |

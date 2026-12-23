@@ -4,7 +4,3 @@
 # texts back. A line has a text, and after it a note if there is one: `rewrite-core-imports.mjs` prints both.
 # A lane that adds the new text to its list in packages/core/exports/ removes the line here: `pnpm run check` refuses a
 # text that is in both. The rules are in docs/v1/core-layout.md.
-@tinycld/core/components/Avatar
-@tinycld/core/components/AvatarStack
-@tinycld/core/lib/avatar
-@tinycld/core/lib/use-avatar-url
