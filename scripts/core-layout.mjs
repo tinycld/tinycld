@@ -34,10 +34,25 @@ const SERVER_MODULE = 'ferrobase:server'
 // `react`, `react-native`, `@tanstack/react-query`, `@ferrobase/client/react`, `lucide-react-native`, `one`
 const VIEW_MODULE = /(^|[/-])react([/-]|$)|^one(\/|$)/
 // The packages that the shared code and the server code of core import. An allow-list, because the name of a package does
-// not show that it needs a view or a browser (`zustand`, `moti`). A lane that needs a pure package adds it with its reason.
+// not show that it needs a view or a browser (`zustand`, `moti`). A lane that needs a pure package adds a line, in the
+// order of the alphabet, with its reason above it.
 const PACKAGES = {
-    shared: ['zod'],
-    server: [SERVER_MODULE, 'zod', '@ferrobase/client/seed'],
+    shared: [
+        // The schemas of data. It has no dependency
+        'zod',
+    ],
+    server: [
+        // The filters of `db.find` and of the field references. It imports nothing
+        '@ferrobase/client/filter',
+        // Only the types of rows, such as `InferRow`. Ferrobase refuses a value from it (`server_imports_schema`)
+        '@ferrobase/client/schema',
+        // `defineSeed` and the types of a seed. Its one import is of types
+        '@ferrobase/client/seed',
+        // The server gives this module at run time
+        SERVER_MODULE,
+        // The arguments of a function and the body of a route. It has no dependency
+        'zod',
+    ],
 }
 // Of the server folder, but only Node loads them: the helpers of the server tests, and `load-env`
 const NODE_ONLY =

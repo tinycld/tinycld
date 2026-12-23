@@ -216,6 +216,8 @@ test('shared and server code of core import only the packages of the list', () =
             [shared]: importing('zod/v4'),
             [server]: `${importing('ferrobase:server')}\n${importing('zod')}`,
             [seed]: importing('@ferrobase/client/seed'),
+            'packages/core/server/internal/fruit/b.ts': `${importing('@ferrobase/client/filter')}
+                import type { InferRow } from '@ferrobase/client/schema'`,
             // Only Node loads these
             'packages/core/server/internal/test-files.ts': importing('vitest'),
             'packages/core/server/lib/load-env.ts': importing('node:fs'),
