@@ -6,7 +6,7 @@ import { createLiveQueryCollection, eq } from '@tanstack/db'
 import { onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { currentDb, type Db, openDb, subscribeDb } from '@tinycld/core/client/lib/data'
-import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
+import { belongsToForm, handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { atomic, performMutations } from '@tinycld/core/client/lib/mutations'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession, openSession, type Session } from '@tinycld/core/client/lib/session'
@@ -209,6 +209,30 @@ describe('writes', () => {
         expect(await fieldsOf(onlyGroup)).toEqual([])
         expect(await fieldsOf(groupAndSetting, 'user_groups')).toEqual([])
         expect(heard).toHaveBeenCalledTimes(3)
+    })
+
+    test('a refused atomic write of a path in a column is of the collections with that column', async () => {
+        const db = await dbOf(OWNER)
+        const rules = db.context.collection({ package: 'core', collection: schema.rules })
+        const error = await atomic(() => {
+            rules.insert({
+                id: newId(),
+                name: 'r',
+                scope: 'personal',
+                owner: db.userId,
+                trigger_ref: 'core:manual',
+                trigger_config: {},
+                conditions: {},
+                actions: [],
+            })
+            collectionOf(db, 'settings').insert(setting('path'))
+        })
+            .when('settled')
+            .catch((reason: unknown) => reason)
+
+        expect(error).toMatchObject({ code: 'rejected', field: 'conditions.match' })
+        expect(belongsToForm(error, 'core/rules')).toBe(true)
+        expect(belongsToForm(error, 'core/settings')).toBe(false)
     })
 })
 
