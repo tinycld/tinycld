@@ -9,7 +9,12 @@ import { ScrollView, View } from 'react-native'
 export function BrandingScreen() {
     return (
         <CoreSettingsScreen id="org-branding" title="Branding" help="core:organization-branding">
-            <ScrollView contentContainerClassName="p-4" keyboardShouldPersistTaps="handled">
+            <ScrollView
+                contentContainerClassName="p-4"
+                keyboardShouldPersistTaps="handled"
+                // Without it, the keyboard of iOS covers the colors, and the page cannot scroll them above it
+                automaticallyAdjustKeyboardInsets
+            >
                 <View className="w-full max-w-[640px] gap-6 self-center">
                     <Branding />
                 </View>
