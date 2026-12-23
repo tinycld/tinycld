@@ -1,0 +1,245 @@
+import { createHash } from 'node:crypto'
+import { appendFileSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { join } from 'node:path'
+import { startServer, type TestServer } from '@ferrobase/client/testing'
+import { solveChallenge } from '@tinycld/core/client/internal/lib/web-forms/pow-solver'
+import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import type { PowChallenge, PowProof } from '@tinycld/core/shared/internal/lib/web-forms/proof'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+
+// The checks of a submit, in the engine of the server: the stamp, the proof of work and the origin. No route of the app
+// calls them yet, so routes of a copy of the app do.
+const PROBE = `
+import { routes, tokens } from 'ferrobase:server'
+import { makeChallenge, checkProof } from './internal/forms/web/pow'
+import { isSameOrigin } from './internal/forms/web/requests'
+import { checkStamp, makeStamp } from './internal/forms/web/stamp'
+
+const open = { public: true }
+const run = calls => async request => Response.json(await calls(await request.json()))
+
+routes.post('/probe/challenge', run(({ publication }) => makeChallenge(publication)), open)
+routes.post('/probe/proof', run(async ({ proof, publication }) => ({
+    key: await checkProof(proof, publication),
+})), open)
+routes.post('/probe/stamp', run(async ({ publication }) => ({ stamp: await makeStamp(publication) })), open)
+routes.post('/probe/check-stamp', run(async ({ stamp, publication }) => ({
+    result: await checkStamp(stamp, publication),
+})), open)
+routes.post('/probe/origin', request => Response.json({ same: isSameOrigin(request), url: request.url }), open)
+`
+
+let app: ScratchApp
+let server: TestServer
+
+beforeAll(async () => {
+    app = makeScratchApp({})
+    addPage(app)
+    writeFileSync(join(app.dir, 'packages/core/server/submit-probe.ts'), PROBE)
+    appendFileSync(join(app.dir, 'packages/core/server/index.ts'), "\nimport './submit-probe'\n")
+    server = await startServer({ app: app.dir, env: 'test', binary: app.binary })
+})
+
+afterAll(async () => {
+    await server?.stop()
+    app?.remove()
+})
+
+async function probe(name: string, body: unknown) {
+    const response = await server.fetch(`/api/core/probe/${name}`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+    })
+    expect(response.status, await response.clone().text()).toBe(200)
+    return response.json()
+}
+
+const challengeOf = (publication: string): Promise<PowChallenge> =>
+    probe('challenge', { publication })
+
+const keyOf = async (proof: unknown, publication = 'one'): Promise<string | null> =>
+    (await probe('proof', { proof, publication })).key
+
+const solved = async (publication = 'one') => {
+    const challenge = await challengeOf(publication)
+    return { challenge, proof: await solveChallenge(challenge) }
+}
+
+const stampOf = async (publication: string): Promise<string> =>
+    (await probe('stamp', { publication })).stamp
+
+const resultOf = async (stamp: unknown, publication = 'one') =>
+    (await probe('check-stamp', { stamp, publication })).result
+
+/** The signed data of a token, which each holder can read. */
+function readableParts(token: string) {
+    return token
+        .split('.')
+        .map(part => Buffer.from(part, 'base64url').toString('utf8'))
+        .join('\n')
+}
+
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
+
+/** The token with one character of one of its parts changed. */
+function forged(token: string) {
+    const at = Math.floor(token.length / 2)
+    return `${token.slice(0, at)}${token[at] === 'A' ? 'B' : 'A'}${token.slice(at + 1)}`
+}
+
+describe('a proof of work', () => {
+    test('of a solved challenge gives a key, the same one at each check', async () => {
+        const { challenge, proof } = await solved()
+        expect(sha256(`${challenge.salt}${proof.number}`)).toBe(challenge.challenge)
+        const key = await keyOf(proof)
+        expect(key).toBe(challenge.challenge)
+        expect(await keyOf(proof)).toBe(key)
+        // A JSON text of its own for the same number
+        expect(await keyOf({ ...proof, extra: 1 })).toBe(key)
+    })
+
+    test('two challenges have two keys', async () => {
+        const first = await solved()
+        const second = await solved()
+        expect(await keyOf(first.proof)).not.toBe(await keyOf(second.proof))
+    })
+
+    test('the token does not hold the number', async () => {
+        const { challenge, proof } = await solved()
+        const readable = readableParts(proof.token)
+        expect(readable).toContain(challenge.salt)
+        expect(readable).toContain(challenge.challenge)
+        expect(readable).not.toContain('number')
+        expect(Object.keys(challenge).sort()).toEqual([
+            'algorithm',
+            'challenge',
+            'maxnumber',
+            'salt',
+            'token',
+        ])
+    })
+
+    test('the numbers differ and are in the range', async () => {
+        const numbers: number[] = []
+        for (let i = 0; i < 5; i++) numbers.push((await solved()).proof.number)
+        expect(new Set(numbers).size).toBeGreaterThan(1)
+        for (const number of numbers) {
+            expect(Number.isInteger(number) && number >= 0 && number <= 50_000).toBe(true)
+        }
+    })
+
+    test('is refused with a wrong number, for another publication or with a changed token', async () => {
+        const { proof } = await solved()
+        const other = proof.number === 0 ? 1 : proof.number - 1
+        expect(await keyOf({ ...proof, number: other })).toBeNull()
+        expect(await keyOf(proof, 'two')).toBeNull()
+        expect(await keyOf({ ...proof, token: forged(proof.token) })).toBeNull()
+    })
+
+    test('a number that is no integer of the range is refused', async () => {
+        const { proof } = await solved()
+        const { number, token } = proof
+        for (const wrong of [-1, 50_001, number + 0.5, String(number), [number], null, {}]) {
+            expect(await keyOf({ token, number: wrong }), JSON.stringify(wrong)).toBeNull()
+        }
+        // JSON has no NaN, so the number is absent
+        expect(await keyOf({ token })).toBeNull()
+    })
+
+    test('a proof or a token that is no such thing is refused', async () => {
+        const stamp = await stampOf('one')
+        const wrong: unknown[] = [null, 'text', 7]
+        for (const token of ['', 'no token', 'x'.repeat(10_000), 'a\ud800', 7, null, stamp]) {
+            wrong.push({ number: 1, token } as unknown as PowProof)
+        }
+        for (const proof of wrong) expect(await keyOf(proof), JSON.stringify(proof)).toBeNull()
+    })
+
+    test('is refused after 10 minutes', async () => {
+        const { proof } = await solved()
+        await server.clock.advance(10 * 60 * 1000 - 5_000)
+        expect(await keyOf(proof)).not.toBeNull()
+        await server.clock.advance(5_000)
+        expect(await keyOf(proof)).toBeNull()
+    })
+})
+
+describe('a stamp', () => {
+    test('is too fast before 3 s, good until 2 h, and then invalid', async () => {
+        const stamp = await stampOf('one')
+        expect(await resultOf(stamp)).toBe('too_fast')
+        await server.clock.advance(3_000)
+        expect(await resultOf(stamp)).toBe('ok')
+        await server.clock.advance(2 * 60 * 60 * 1000 - 10_000)
+        expect(await resultOf(stamp)).toBe('ok')
+        await server.clock.advance(7_000)
+        expect(await resultOf(stamp)).toBe('invalid')
+    })
+
+    test('of another publication, another purpose or no token is invalid', async () => {
+        const stamp = await stampOf('one')
+        const { proof } = await solved()
+        await server.clock.advance(3_000)
+        expect(await resultOf(stamp, 'two')).toBe('invalid')
+        expect(await resultOf(forged(stamp))).toBe('invalid')
+        for (const wrong of [proof.token, '', 'no token', 'x'.repeat(10_000), 'a\ud800', 7, null]) {
+            expect(await resultOf(wrong), JSON.stringify(wrong)).toBe('invalid')
+        }
+    })
+})
+
+// `fetch` of Node sets `Host` itself, and this test must send another one
+function post(headers: Record<string, string>): Promise<{ same: boolean; url: string }> {
+    return new Promise((resolve, reject) => {
+        const url = `${server.url}/api/core/probe/origin`
+        const sent = request(url, { method: 'POST', headers }, response => {
+            let body = ''
+            response.setEncoding('utf8')
+            response.on('data', chunk => {
+                body += chunk
+            })
+            response.on('end', () => resolve(JSON.parse(body)))
+        })
+        sent.on('error', reject)
+        sent.end()
+    })
+}
+
+// The public URL of a test server has no port, while the server listens on one. So these tests also show that the origin
+// does not come from the address of the connection
+const PUBLIC = 'http://127.0.0.1'
+
+describe('the origin of a request', () => {
+    test('the public URL of the server is the same origin', async () => {
+        expect(await post({ Origin: PUBLIC })).toEqual({
+            same: true,
+            url: `${PUBLIC}/api/core/probe/origin`,
+        })
+    })
+
+    test('the Host header of the client does not change the origin', async () => {
+        const headers = { Host: 'other.example', Origin: 'http://other.example' }
+        expect(await post(headers)).toEqual({
+            same: false,
+            url: `${PUBLIC}/api/core/probe/origin`,
+        })
+        expect(await post({ Host: 'other.example', Origin: PUBLIC })).toMatchObject({ same: true })
+    })
+
+    test('no Origin, null, another site, port, scheme or case is another origin', async () => {
+        expect(await post({})).toMatchObject({ same: false })
+        for (const other of [
+            'null',
+            '',
+            'http://other.example',
+            server.url,
+            'https://127.0.0.1',
+            'HTTP://127.0.0.1',
+            `${PUBLIC}/`,
+            `${PUBLIC}.other.example`,
+        ]) {
+            expect(await post({ Origin: other }), other).toMatchObject({ same: false })
+        }
+    })
+})

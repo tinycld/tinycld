@@ -1,13 +1,6 @@
+import type { PowChallenge, PowProof } from '@tinycld/core/shared/internal/lib/web-forms/proof'
 import { digest as sha256 } from 'lib0/hash/sha256'
 import { Platform } from 'react-native'
-
-export interface PowChallenge {
-    algorithm: 'SHA-256'
-    challenge: string
-    maxnumber: number
-    salt: string
-    signature: string
-}
 
 const toHex = (bytes: Uint8Array) =>
     Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
@@ -34,7 +27,7 @@ const nextTick = () => new Promise<void>(resolve => setTimeout(resolve, 0))
 export async function solveChallenge(
     c: PowChallenge,
     opts: { batch?: number; digest?: (s: string) => Promise<string> } = {}
-): Promise<string> {
+): Promise<PowProof> {
     const batch = opts.batch ?? 500
     const digest = opts.digest ?? defaultDigest()
     for (let start = 0; start <= c.maxnumber; start += batch) {
@@ -42,16 +35,7 @@ export async function solveChallenge(
         const numbers = Array.from({ length: end - start + 1 }, (_, i) => start + i)
         const hashes = await Promise.all(numbers.map(n => digest(`${c.salt}${n}`)))
         const hit = hashes.indexOf(c.challenge)
-        if (hit !== -1) {
-            const solution = {
-                algorithm: c.algorithm,
-                challenge: c.challenge,
-                number: numbers[hit],
-                salt: c.salt,
-                signature: c.signature,
-            }
-            return btoa(JSON.stringify(solution))
-        }
+        if (hit !== -1) return { number: numbers[hit], token: c.token }
         await nextTick()
     }
     throw new Error('Proof of work: no solution in range')

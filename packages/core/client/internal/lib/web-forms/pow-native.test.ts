@@ -1,7 +1,12 @@
 import { createHash, webcrypto } from 'node:crypto'
+import { browserCanSolvePow } from '@tinycld/core/client/internal/lib/web-forms/pow-capability'
+import {
+    jsDigest,
+    solveChallenge,
+    subtleDigest,
+} from '@tinycld/core/client/internal/lib/web-forms/pow-solver'
+import type { PowChallenge } from '@tinycld/core/shared/internal/lib/web-forms/proof'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { browserCanSolvePow } from '../pow-capability'
-import { jsDigest, type PowChallenge, solveChallenge, subtleDigest } from '../pow-solver'
 
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
 
@@ -25,14 +30,14 @@ function stubNativeGlobals() {
 
 const nodeHex = (s: string) => createHash('sha256').update(s).digest('hex')
 
-// The server's challenge: sha256 hex of salt + decimal number (core/server/webforms/pow.go).
+// The server's challenge: sha256 hex of salt + decimal number.
 function challengeFor(salt: string, n: number): PowChallenge {
     return {
         algorithm: 'SHA-256',
         challenge: nodeHex(`${salt}${n}`),
         maxnumber: 50000,
         salt,
-        signature: 'sig',
+        token: 'signed',
     }
 }
 
@@ -65,8 +70,8 @@ describe('proof of work on native', () => {
         const viaSubtle = await solveChallenge(c, { digest: subtleDigest })
         stubNativeGlobals()
         const native = await solveChallenge(c)
-        expect(native).toBe(viaSubtle)
-        expect(JSON.parse(atob(native)).number).toBe(31337)
+        expect(native).toEqual(viaSubtle)
+        expect(native.number).toBe(31337)
     })
 
     it('solves the worst case of the default difficulty in a reasonable time', async () => {

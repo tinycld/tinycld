@@ -1,5 +1,5 @@
+import { canSolvePow } from '@tinycld/core/client/internal/lib/web-forms/pow-capability'
 import { describe, expect, it } from 'vitest'
-import { canSolvePow } from '../pow-capability'
 
 describe('canSolvePow', () => {
     it('needs a secure context with Web Crypto', () => {
