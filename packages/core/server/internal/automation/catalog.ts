@@ -6,6 +6,7 @@ import {
     readableFieldOf,
     targetOf,
 } from '@tinycld/core/server/internal/automation/checks'
+import { CORE_SHAPE } from '@tinycld/core/server/internal/automation/core-shape'
 import { allEntries, type Entry } from '@tinycld/core/server/internal/automation/entries'
 import type { SchemaShape } from '@tinycld/core/server/internal/automation/parts'
 import type {
@@ -29,12 +30,24 @@ function targetValues(schema: SchemaShape, address: string) {
     return { relationTarget: address, displayField: displayField ?? 'id' }
 }
 
-function catalogField(schema: SchemaShape, { key, label, shape }: NamedField): CatalogField {
+/**
+ * The roles that the maker of a rule picks from. `auth.roles()` of `ferrobase:server` replaces the body when the pin
+ * has it. Until then it is the list of the build, from the shape of core.
+ */
+function userRoles(): readonly string[] {
+    const role = CORE_SHAPE.users?.fields.role
+    if (role?.type !== 'select') throw new Error('the shape of core has no roles')
+    return role.options
+}
+
+function catalogField(schema: SchemaShape, collection: string, field: NamedField): CatalogField {
+    const { key, label, shape } = field
+    const isRole = collection === 'users' && key === 'role'
     return {
         key,
         label: label ?? humanizeFieldKey(key),
         type: shape.type,
-        ...(shape.type === 'select' && { options: [...shape.options] }),
+        ...(shape.type === 'select' && { options: [...(isRole ? userRoles() : shape.options)] }),
         ...(shape.type === 'relation' && targetValues(schema, shape.target)),
     }
 }
@@ -48,7 +61,7 @@ function catalogTrigger(entry: Entry, trigger: TriggerDef): CatalogTrigger {
         .filter(({ key }) => given?.offersField?.(key) ?? true)
         .map(({ key, label, type }) => ({ key: `fields.${key}`, label, type }))
     const fields = exposedFields(parts.schema, trigger).map(field =>
-        catalogField(parts.schema, field)
+        catalogField(parts.schema, trigger.collection, field)
     )
     return { ...shared, collection: trigger.collection, fields: [...fields, ...extra] }
 }
@@ -61,7 +74,7 @@ function paramField(schema: SchemaShape, action: ActionDef, param: ParamDef, lab
         if (shape === undefined) {
             throw new Error(`action '${action.id}': no rule can use the field '${param.field}'`)
         }
-        return catalogField(schema, { key: param.field, shape })
+        return catalogField(schema, collection, { key: param.field, shape })
     }
     const { key, type, options, relationMatch, relationCreate } = param
     const target = targetOf(schema, action, param)

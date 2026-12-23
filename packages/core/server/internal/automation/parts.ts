@@ -57,6 +57,9 @@ export interface FieldsContext extends ReadContext {
     record: Row
 }
 
+/** The transaction of an action. It has no `batch`: a batch does not give the versions of its records. */
+export type ActionTx = Pick<UserDb, 'get' | 'find' | 'create' | 'update' | 'delete'>
+
 export interface ActionContext {
     readonly rule: { id: string; name: string; scope: 'personal' | 'org' }
     readonly owner: { id: string; role: Role }
@@ -66,15 +69,20 @@ export interface ActionContext {
     readonly params: Readonly<Record<string, string>>
     /** Null for a run by hand or by a schedule. */
     readonly record: Row | null
-    /** It has the rules of the owner. */
-    readonly db: UserDb
+    /** It has the rules of the owner. It only reads: `write` gives the one that writes. */
+    readonly db: ReadDb
     /** It ends the action at its time limit. */
     readonly signal: AbortSignal
-    /** Writes `record`. A trigger that the write sets off knows how many rules came before it. */
-    write<T>(
-        record: { collection: string; id: string },
-        run: (tx: UserDb) => Promise<T>
-    ): Promise<T>
+    /**
+     * Writes in one transaction, with the rules of the owner. Each record that `tx` writes tells its triggers which rule
+     * wrote it. So the rule does not start itself, and rules that start each other stop.
+     *
+     * Open: a record that a hook of a package writes because of this write has no such mark. Its triggers start at depth
+     * 0, so a hook must not write a record that starts the same rule again.
+     *
+     * A write that is open at the time limit is rolled back.
+     */
+    write<T>(run: (tx: ActionTx) => Promise<T>): Promise<T>
     files(): Promise<TriggerFile[]>
     /**
      * The fields of the record that the trigger shows, then the dynamic fields, such as the answers of a form. With no
@@ -102,7 +110,10 @@ export interface TriggerParts {
     fields?(ctx: FieldsContext): DynamicField[] | Promise<DynamicField[]>
     /** Whether this server can fill the extra field. The catalog leaves out the others. */
     offersField?(key: string): boolean
-    /** Told after each run. */
+    /**
+     * Told after a run, at most one time. A stop of the server between the end of the run and the call loses it, so no
+     * data may need it.
+     */
     onRun?(outcome: RunOutcome, ctx: ReadContext): void | Promise<void>
 }
 
