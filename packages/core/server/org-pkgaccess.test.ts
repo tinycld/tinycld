@@ -1,6 +1,4 @@
 import type * as ferrobase from 'ferrobase:server'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import {
@@ -33,7 +31,7 @@ export default defineSchema({
 
 const SERVER = `
 import { hooks, reject, rpc } from 'ferrobase:server'
-import { guardPackageWrites, packageAccessOf, requirePackageWrite } from './pkgaccess'
+import { guardPackageWrites, packageAccessOf, requirePackageWrite } from '@tinycld/core/server/pkgaccess'
 
 guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/parts', 'widgets/tools'])
 
@@ -79,15 +77,7 @@ const readOnly = {
 }
 
 function makeWidgets(entry: string): ScratchApp {
-    const widgets = makeScratchApp({
-        'schema.ts': SCHEMA,
-        'server/index.ts': entry,
-        // A feature cannot import a file of core before G25 closes. Until then `widgets` gets a copy.
-        'server/pkgaccess.ts': readFileSync(
-            resolve(import.meta.dirname, 'pkgaccess/index.ts'),
-            'utf8'
-        ),
-    })
+    const widgets = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': entry })
     addPage(widgets)
     widgets.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
     return widgets
@@ -350,7 +340,7 @@ test('packageAccessOf with the rights of a user', async () => {
 test('a server with a guard for the wrong package does not start', async () => {
     const wrong = makeWidgets(`
 import { hooks, reject } from 'ferrobase:server'
-import { guardPackageWrites } from './pkgaccess'
+import { guardPackageWrites } from '@tinycld/core/server/pkgaccess'
 guardPackageWrites({ hooks, reject }, 'widget', ['widgets/parts'])
 `)
     onTestFinished(() => wrong.remove())

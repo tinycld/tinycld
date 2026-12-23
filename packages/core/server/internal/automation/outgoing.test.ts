@@ -13,17 +13,24 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { type Connection, newId, type Row } from '@ferrobase/client'
+import { EMAILS, POSTS } from '@tinycld/core/server/internal/automation/limits'
 import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
 import { type Client, insert, remove, rows } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { connectAs, untilPasses } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
-// `widgets` is a real package with a field that a member may not read. It gives its own objects through a global, because
-// a package cannot import core before G25 closes, and the packages of an app share the globals.
+// `widgets` is a real package with a field that a member may not read. It gives its own objects through a global, to
+// the code below that has the objects of core too: the packages of an app share the globals.
 const PROBE = `
 import { kv, rpc } from 'ferrobase:server'
 import { provideAutomation } from '@tinycld/core/server/automation/registry'
+import { provideWebhookSource } from '@tinycld/core/server/webhooks/registry'
+
+provideWebhookSource('inbox', {
+    secret: async () => 'the secret of the inbox',
+    handle: delivery => kv.set('inbox', delivery),
+})
 
 globalThis.provideWidgets = server =>
     provideAutomation(
@@ -77,7 +84,7 @@ import { db, hooks, rpc } from 'ferrobase:server'
 globalThis.provideWidgets({ db, hooks, rpc })
 `
 
-const LOOPBACK = { FERROBASE_FETCH_ALLOW_CIDR: '127.0.0.0/8' }
+const LOOPBACK = { FERROBASE_FETCH_ALLOW_CIDR: '127.0.0.1/32' }
 
 let app: ScratchApp
 let prebuilt: string
@@ -267,6 +274,13 @@ async function run(client: Client, action: Action, values: Row = {}, rule: Row =
 const probe = ({ connection }: Client, args: Record<string, unknown>) =>
     connection.call('core.probeOutgoing', args) as Promise<unknown>
 
+/** Fills an hour but for a few places, so that a test is as fast with each limit. Gives the number of free places. */
+async function leaveFree(client: Client, hour: string, { count }: { count: number }) {
+    const free = Math.min(5, count)
+    await probe(client, { op: 'fill', key: `budget:${hour}`, count: count - free })
+    return free
+}
+
 function dataDirectory() {
     const data = mkdtempSync(join(tmpdir(), 'tinycld-outgoing-'))
     endings.push(() => rmSync(data, { recursive: true, force: true }))
@@ -329,7 +343,7 @@ async function serve(
         return connect(id)
     }
 
-    return { signIn, connect, stop, log: () => lines }
+    return { url, signIn, connect, stop, log: () => lines }
 }
 
 describe('on a server that reaches the test servers', () => {
@@ -338,11 +352,12 @@ describe('on a server that reaches the test servers', () => {
     let boss: Client
     let member: Client
     let signIn: Awaited<ReturnType<typeof serve>>['signIn']
+    let url: string
 
     beforeAll(async () => {
         smtp = await smtpServer()
         hook = await httpServer()
-        ;({ signIn } = await serve({ ...LOOPBACK, ...mailTo(smtp) }))
+        ;({ signIn, url } = await serve({ ...LOOPBACK, ...mailTo(smtp) }))
         boss = await signIn('owner')
     })
 
@@ -381,7 +396,7 @@ describe('on a server that reaches the test servers', () => {
             await run(member, emailTo('ada@x.test', { subject: ' {{title}} ' }), { title: ' ' })
             expect(lastMail()?.data).toMatch(/^Subject: \(no subject\)$/m)
             const title = 'long '.repeat(200)
-            expect(await run(member, emailTo('ada@x.test'), { title })).toMatchObject({
+            expect(await run(await signIn(), emailTo('ada@x.test'), { title })).toMatchObject({
                 status: 'ok',
             })
         })
@@ -460,17 +475,18 @@ describe('on a server that reaches the test servers', () => {
             expect(smtp.connections).toBe(before)
         })
 
-        test('a rule sends 20 in one hour, and a skipped one takes no place', async () => {
+        test('a rule has its limit for one hour, and a skipped one takes no place', async () => {
             const rule = await makeRule(member, emailTo('limit@x.test'))
             const mails = () => smtp.messages.filter(({ to }) => to[0] === 'limit@x.test').length
+            const free = await leaveFree(member, `email:rule:${rule.id}`, EMAILS.ofRule)
             await fire(member, [part(member, { title: 'automatic' })])
             await fire(
                 member,
-                Array.from({ length: 21 }, () => part(member))
+                Array.from({ length: free + 1 }, () => part(member))
             )
-            const results = await resultsOf(member, rule.id, 22)
+            const results = await resultsOf(member, rule.id, free + 2)
             expect(results.map(({ status }) => status).sort()).toEqual([
-                ...Array(20).fill('ok'),
+                ...Array(free).fill('ok'),
                 'skipped',
                 'skipped',
             ])
@@ -478,40 +494,38 @@ describe('on a server that reaches the test servers', () => {
             expect(results).toContainEqual({
                 ref: 'core:send-email',
                 status: 'skipped',
-                message: 'This rule reached its limit of 20 emails an hour.',
+                message: EMAILS.ofRule.reached,
             })
-            expect(mails()).toBe(20)
-            // Each rule has its own limit
+            expect(mails()).toBe(free)
+            // Each rule has its own limit. The person can have the same number, so that hour starts again
+            await probe(member, { op: 'fill', key: `budget:email:person:${member.id}`, count: 0 })
             expect(await run(member, emailTo('other@x.test'))).toMatchObject({ status: 'ok' })
         })
 
-        test('all the rules of a person send 60 in one hour, also when they are made again', async () => {
+        test('all the rules of a person share a limit, also when they are made again', async () => {
             const overLimit = {
                 ref: 'core:send-email',
                 status: 'skipped',
-                message: 'Your rules reached their limit of 60 emails an hour.',
+                message: EMAILS.ofPerson.reached,
             }
+            const free = await leaveFree(member, `email:person:${member.id}`, EMAILS.ofPerson)
             const rules: { id: string }[] = []
-            for (let count = 0; count < 4; count++) {
+            for (let count = 0; count < free + 2; count++) {
                 rules.push(await makeRule(member, emailTo('person@x.test')))
             }
-            await fire(
-                member,
-                Array.from({ length: 16 }, () => part(member))
-            )
+            await fire(member, [part(member)])
             const results: ActionResult[] = []
-            for (const { id } of rules) results.push(...(await resultsOf(member, id, 16)))
-            expect(results.filter(({ status }) => status === 'ok')).toHaveLength(60)
-            expect(results.filter(({ status }) => status !== 'ok')).toEqual(
-                Array(4).fill(overLimit)
-            )
+            for (const { id } of rules) results.push(...(await resultsOf(member, id)))
+            expect(results.filter(({ status }) => status === 'ok')).toHaveLength(free)
+            expect(results.filter(({ status }) => status !== 'ok')).toEqual([overLimit, overLimit])
             for (const { id } of rules) await remove(member, 'core/rules', id)
             expect(await run(member, emailTo('person@x.test'))).toEqual(overLimit)
 
             // The limit is of this person only, and a rule of the organization has only its own
             const other = await signIn()
             expect(await run(other, emailTo('ada@x.test'))).toMatchObject({ status: 'ok' })
-            await probe(boss, { op: 'fill', key: `budget:email:person:${boss.id}`, count: 60 })
+            const { count } = EMAILS.ofPerson
+            await probe(boss, { op: 'fill', key: `budget:email:person:${boss.id}`, count })
             expect(await run(boss, emailTo('ada@x.test'))).toEqual(overLimit)
             expect(await run(boss, emailTo('ada@x.test'), {}, { scope: 'org' })).toMatchObject({
                 status: 'ok',
@@ -551,7 +565,6 @@ describe('on a server that reaches the test servers', () => {
                 const matched = (await runsOf(boss, rule.id)).filter(run => run.matched)
                 expect(matched).toMatchObject([{ results: [OK] }])
             })
-            await remove(boss, 'core/rules', rule.id)
             const post = lastPost()
             expect(post).toMatchObject({ method: 'POST', path: '/in' })
             expect(post?.body).toEqual({
@@ -559,14 +572,22 @@ describe('on a server that reaches the test servers', () => {
                 record: { name: 'Ada', username: 'ada' },
                 rule: { id: rule.id, name: rule.name },
             })
+            // The id is of the run and the place of the action, so it is the same when the step runs again
+            const matched = (await runsOf(boss, rule.id)).find(run => run.matched)
+            const id = `${matched?.id}-0`
+            const time = post?.headers['x-tinycld-timestamp']
             const signature = createHmac('sha256', 'k1')
-                .update(post?.raw ?? '')
+                .update(`v1\n${id}\n${time}\n\n${post?.raw}`)
                 .digest('hex')
             expect(post?.headers).toMatchObject({
                 'content-type': 'application/json',
                 'user-agent': 'TinyCld/1.0',
+                'x-tinycld-delivery': id,
                 'x-tinycld-signature-256': `sha256=${signature}`,
             })
+            // In seconds, and of now
+            expect(Math.abs(Date.now() / 1000 - Number(time))).toBeLessThan(60)
+            await remove(boss, 'core/rules', rule.id)
         })
 
         test('the secret is only in the signature, and there is none without a secret', async () => {
@@ -575,8 +596,32 @@ describe('on a server that reaches the test servers', () => {
             const signed = lastPost()
             expect(signed?.headers).toHaveProperty('x-tinycld-signature-256')
             expect(JSON.stringify(signed)).not.toContain('a-long-secret')
-            expect(await run(member, webhookTo(hook.url))).toEqual(OK)
-            expect(lastPost()?.headers).not.toHaveProperty('x-tinycld-signature-256')
+            expect(await run(await signIn(), webhookTo(hook.url))).toEqual(OK)
+            const { headers = {} } = lastPost() ?? {}
+            expect(headers).not.toHaveProperty('x-tinycld-signature-256')
+            expect(headers['x-tinycld-delivery']).toMatch(/-0$/)
+            expect(headers['x-tinycld-delivery']).not.toBe(signed?.headers['x-tinycld-delivery'])
+            expect(headers['x-tinycld-timestamp']).toMatch(/^\d+$/)
+        })
+
+        test('a source of the same kind of server takes the post', async () => {
+            const inbox = `${url}/api/core/webhooks/inbox`
+            const title = 'for the inbox ü'
+            const secret = 'the secret of the inbox'
+            expect(await run(member, webhookTo(inbox, { secret }), { title })).toEqual(OK)
+            const received = await untilPasses(async () => {
+                const row = (await probe(boss, { op: 'get', key: 'inbox' })) as Row
+                expect(row).not.toBeNull()
+                return row
+            })
+            expect(received).toMatchObject({ event: '', id: expect.stringMatching(/-0$/) })
+            expect(JSON.parse(String(received.body))).toMatchObject({ record: { title } })
+            const refused = { status: 'error', message: 'The address answered with status 403.' }
+            const wrong: Record<string, string>[] = [{ secret: 'another secret' }, {}]
+            for (const params of wrong) {
+                const result = await run(await signIn(), webhookTo(inbox, params))
+                expect(result).toMatchObject(refused)
+            }
         })
 
         test('has no value that the author of the rule may not see', async () => {
@@ -686,16 +731,22 @@ describe('on a server that reaches the test servers', () => {
             })
         })
 
-        test('a redirect is an error, and nothing follows it', async () => {
+        test.each([301, 302, 303, 307, 308])('nothing follows a redirect: %i', async status => {
+            // The server may reach the first one, so only the action itself can stop it
             const target = await httpServer()
-            const redirecting = await httpServer(response =>
-                response.writeHead(307, { Location: target.url }).end()
-            )
-            expect(await run(member, webhookTo(redirecting.url))).toMatchObject({
-                status: 'error',
-                message: 'The address answered with status 307.',
-            })
-            expect(redirecting.requests).toHaveLength(1)
+            for (const Location of [target.url, 'http://169.254.169.254/']) {
+                const redirecting = await httpServer(response =>
+                    response.writeHead(status, { Location }).end()
+                )
+                const result = await run(await signIn(), webhookTo(redirecting.url))
+                // A refused second request would have the text of a failed network
+                expect(result, Location).toEqual({
+                    ref: 'core:post-webhook',
+                    status: 'error',
+                    message: `The address answered with status ${status}.`,
+                })
+                expect(redirecting.requests).toHaveLength(1)
+            }
             expect(target.requests).toEqual([])
         })
 
@@ -725,7 +776,7 @@ describe('on a server that reaches the test servers', () => {
                 'http://name.invalid/',
                 silent.url,
             ]) {
-                expect(await run(member, webhookTo(url)), url).toMatchObject(noAnswer)
+                expect(await run(await signIn(), webhookTo(url)), url).toMatchObject(noAnswer)
             }
             expect(silent.requests).toHaveLength(1)
         })
@@ -744,32 +795,34 @@ describe('on a server that reaches the test servers', () => {
             expect(hook.requests).toHaveLength(before)
         })
 
-        test('a rule posts 60 in one hour', async () => {
+        test('a rule has its limit for one hour', async () => {
             const target = await httpServer()
             const { id } = await makeRule(member, webhookTo(target.url))
+            const free = await leaveFree(member, `webhook:rule:${id}`, POSTS.ofRule)
             await fire(
                 member,
-                Array.from({ length: 61 }, () => part(member))
+                Array.from({ length: free + 1 }, () => part(member))
             )
-            const results = await resultsOf(member, id, 61)
+            const results = await resultsOf(member, id, free + 1)
             expect(results.filter(({ status }) => status !== 'ok')).toEqual([
                 {
                     ref: 'core:post-webhook',
                     status: 'skipped',
-                    message: 'This rule reached its limit of 60 webhook posts an hour.',
+                    message: POSTS.ofRule.reached,
                 },
             ])
-            expect(target.requests).toHaveLength(60)
+            expect(target.requests).toHaveLength(free)
         })
 
-        test('all the rules of a person post 300 in one hour', async () => {
-            await probe(boss, { op: 'fill', key: `budget:webhook:person:${member.id}`, count: 299 })
+        test('all the rules of a person share a limit', async () => {
+            const count = POSTS.ofPerson.count - 1
+            await probe(boss, { op: 'fill', key: `budget:webhook:person:${member.id}`, count })
             const before = hook.requests.length
             expect(await run(member, webhookTo(hook.url))).toEqual(OK)
             expect(await run(member, webhookTo(hook.url))).toEqual({
                 ref: 'core:post-webhook',
                 status: 'skipped',
-                message: 'Your rules reached their limit of 300 webhook posts an hour.',
+                message: POSTS.ofPerson.reached,
             })
             expect(hook.requests).toHaveLength(before + 1)
         })
@@ -786,54 +839,87 @@ describe('on a server with no open range and a small limit of mails', () => {
         ;({ signIn, log } = await serve(mailTo(smtp, 1)))
     })
 
-    test('a webhook does not reach a private address', async () => {
-        const hook = await httpServer()
-        const member = await signIn()
+    describe('a webhook does not reach the private address', () => {
+        let hook: Awaited<ReturnType<typeof httpServer>>
+        let member: Client
+
+        beforeAll(async () => {
+            hook = await httpServer()
+        })
+
+        // All the hosts are more posts than one person can have in an hour with a lower limit
+        beforeEach(async () => {
+            member = await signIn()
+        })
+
         // A network failure has the same text, so only the log shows that the server did not try
         const refusals = () =>
             log().filter(
                 line => line.includes('automation.webhook') && line.includes('egress_refused')
             )
-        let count = 0
-        for (const url of [
-            'http://169.254.169.254/latest',
-            hook.url,
-            `http://localhost:${hook.port}/`,
-            `http://2130706433:${hook.port}/`,
-            `http://[::ffff:127.0.0.1]:${hook.port}/`,
-            `http://[::1]:${hook.port}/`,
-            `http://[fe80::1]:${hook.port}/`,
-            `http://[fd00::1]:${hook.port}/`,
-            `http://10.0.0.1:${hook.port}/`,
-        ]) {
-            expect(await run(member, webhookTo(url)), url).toEqual({
+
+        test.each([
+            '127.0.0.1',
+            '127.0.0.2',
+            // The only name here: the server looks it up
+            'localhost',
+            '2130706433',
+            '0x7f.1',
+            '0.0.0.0',
+            '10.0.0.1',
+            '172.16.0.1',
+            '192.168.0.1',
+            '100.64.0.1',
+            '169.254.169.254',
+            '[::1]',
+            '[::]',
+            '[fe80::1]',
+            '[fd00::1]',
+            // Each way to write an IPv4 address in an IPv6 one: mapped, compatible, NAT64, 6to4
+            '[::ffff:127.0.0.1]',
+            '[::127.0.0.1]',
+            '[64:ff9b::127.0.0.1]',
+            '[2002:7f00:1::]',
+            '[::ffff:10.0.0.1]',
+            '[::10.0.0.1]',
+            '[64:ff9b::10.0.0.1]',
+            '[2002:a00:1::]',
+            '[::ffff:169.254.169.254]',
+            '[::169.254.169.254]',
+            '[64:ff9b::169.254.169.254]',
+            '[2002:a9fe:a9fe::]',
+        ])('%s', async host => {
+            const [lines, requests] = [refusals().length, hook.requests.length]
+            const result = await run(member, webhookTo(`http://${host}:${hook.port}/`))
+            expect(hook.requests).toHaveLength(requests)
+            expect(result).toEqual({
                 ref: 'core:post-webhook',
                 status: 'error',
                 message: 'The address did not answer.',
             })
-            count += 1
-            await untilPasses(() => expect(refusals(), url).toHaveLength(count))
-        }
-        expect(hook.requests).toEqual([])
+            await untilPasses(() => expect(refusals()).toHaveLength(lines + 1))
+        })
     })
 
     test('a mail over the limit of the server is skipped, and takes no place of the rule', async () => {
-        const member = await signIn()
-        const { id } = await makeRule(member, emailTo('ada@x.test'))
-        await fire(member, [part(member), part(member)])
-        // The two events can run in each order
-        const results = await resultsOf(member, id, 2)
-        expect(results).toContainEqual({ ref: 'core:send-email', status: 'ok' })
-        expect(results).toContainEqual({
-            ref: 'core:send-email',
-            status: 'skipped',
-            message: 'The server sends too many emails now, so this one was not sent.',
-        })
-        expect(smtp.messages).toHaveLength(1)
-        for (const key of [`rule:${id}`, `person:${member.id}`]) {
-            const budget = await probe(member, { op: 'get', key: `budget:email:${key}` })
-            expect(budget, key).toHaveLength(1)
+        // Two members, because the limit of a rule or of a person can be 1
+        for (const isSent of [true, false]) {
+            const member = await signIn()
+            const { id } = await makeRule(member, emailTo('ada@x.test'))
+            await fire(member, [part(member)])
+            const skipped = {
+                status: 'skipped',
+                message: 'The server sends too many emails now, so this one was not sent.',
+            }
+            expect(await resultsOf(member, id)).toEqual([
+                { ref: 'core:send-email', ...(isSent ? { status: 'ok' } : skipped) },
+            ])
+            for (const key of [`rule:${id}`, `person:${member.id}`]) {
+                const budget = await probe(member, { op: 'get', key: `budget:email:${key}` })
+                expect(budget, key).toHaveLength(isSent ? 1 : 0)
+            }
         }
+        expect(smtp.messages).toHaveLength(1)
     })
 })
 
@@ -877,21 +963,22 @@ test('a server that starts again still counts the emails of the last hour', asyn
             client,
             Array.from({ length: count }, () => part(client))
         )
-    await fireMany(ada, 12)
-    await resultsOf(ada, id, 12)
+    const free = await leaveFree(ada, `email:rule:${id}`, EMAILS.ofRule)
+    await fireMany(ada, 1)
+    await resultsOf(ada, id)
     await first.stop()
-    expect(smtp.messages).toHaveLength(12)
+    expect(smtp.messages).toHaveLength(1)
 
     const second = await serve(mailTo(smtp), { data })
     const adaAgain = await second.connect(ada.id)
-    await fireMany(adaAgain, 9)
-    const results = await resultsOf(adaAgain, id, 21)
-    expect(smtp.messages).toHaveLength(20)
+    await fireMany(adaAgain, free)
+    const results = await resultsOf(adaAgain, id, free + 1)
+    expect(smtp.messages).toHaveLength(free)
     expect(results.filter(({ status }) => status !== 'ok')).toEqual([
         {
             ref: 'core:send-email',
             status: 'skipped',
-            message: 'This rule reached its limit of 20 emails an hour.',
+            message: EMAILS.ofRule.reached,
         },
     ])
 })

@@ -1477,6 +1477,7 @@ provideAutomation('widgets', definitions, {
 - **A check of each rule that a user saves** is `provideRuleCheck((rule, db) => …)` of the same module. An example is a rule that needs proof of work. It runs in the transaction of the write, on the row as it is stored, and it refuses with `reject`. It runs for each write of a user that leaves the rule on, also the one that turns it on. It does not run for a write that leaves the rule off (`enabled` false). It also runs when a user starts a rule that is off with "Run now": one time in the call and one time in the job. Then it gets the rule with `enabled` true. It does not run for a write of a job or of an `after` hook. `db` is the one of core, with full authority. All the checks share the 100 ms of the `beforeCommit` hooks of `core/rules`.
 - **The test of conditions in the rule builder** is the function `<package>.automationDryRun`. `provideAutomation` defines it for each package with a trigger, so do not define it. It reads the newest 50 records with the rules of the caller, then asks `accepts`, `owners`, `wantsRule` and `fields`. There, `db` of the context has the rules of the caller, and the record has no key for a field that the caller may not read. The `db` of `ferrobase:server` throws `unavailable_here` in it, so these four functions read only through the `db` that they get. `dryRunWhere` gives the filter for the config of the rule, as filter JSON: `({ form }) => (form ? { form: { _eq: form } } : null)`. Null reads no record. Without `owners`, the test reads only the records whose owner field is the caller. With `owners`, the newest 50 can all be of other users, and then the test finds none.
 - **What a save refuses** is in `server/internal/automation/rule-checks.ts`. A save checks only the parts that changed, so a rule of a package that is not installed any more can still be renamed or turned off. The conditions have a limit: 20 groups, 100 conditions in all the groups together, and 200 characters in a value. More gives the reason `too_large`, with a text for the user. The conditions of a rule also have 500 ms for one record. All the personal rules of one user have 1 s together for one event. A rule that uses its 500 ms ends with an error, which counts as a failure of the rule. When the 1 s of the user is used, no other personal rule of this user starts for the event. Each of these rules gets a run with the error "Your other rules used the time for this event.", which counts as no failure. The rules of the organization and of other users go on.
+- **The order of the rules of one event:** the rules of the organization by `position`, then the rules of each user, one user after the other. When the rules need more than one job (5 s, or 100 runs), a next job goes on after the last rule of the organization or the last user. The rules of one user are always in one job, so a save refuses too many of them that are on for one trigger (`too_many_rules`, with the number in `server/internal/automation/limits.ts`). That job does not wait for the actions of the part before it. It asks `accepts` and `owners` of the trigger again, so these two give the same answer for the same event.
 - **Each action of a rule has a `uid`.** It names the secret of the action, so a new action never takes the `uid` of another one.
 - **An area of core** that has the collection of a trigger in the definitions of core gives its parts with `provideTriggerParts('core:<id>', parts)`, imported from `@tinycld/core/server/internal/automation`. Until then, a trigger in `waiting` is not in the catalog.
 
@@ -1499,30 +1500,56 @@ import { db, secrets } from 'ferrobase:server'
 import { provideWebhookSource } from '@tinycld/core/server/webhooks/registry'
 import { z } from 'zod'
 
-const closedOrder = z.object({ order: z.string() })
+const acmeOrder = z.object({ order: z.string(), status: z.enum(['open', 'closed']) })
 
 provideWebhookSource('acme-orders', {
     secret: () => secrets.get('acmeWebhook'),
-    signatureHeader: 'X-Acme-Signature-256',
-    eventHeader: 'X-Acme-Event',
-    deliveryId: headers => headers.get('X-Acme-Delivery'),
-    // Safe to repeat without the `id`: a second run writes the same value
-    async handle({ event, body }) {
-        if (event !== 'order.closed') return
-        const { order } = closedOrder.parse(JSON.parse(body))
-        await db.update('widgets/orders', order, { status: 'closed' })
+    // Acme fixes this format. Without `external`, the source takes our own format
+    external: {
+        signatureHeader: 'X-Acme-Signature-256',
+        eventHeader: 'X-Acme-Event',
+        deliveryId: headers => headers.get('X-Acme-Delivery'),
+    },
+    // Safe to repeat, also with another `id`: a second run writes the same value. The status is from the body, because
+    // the signature does not cover the event
+    async handle({ body }) {
+        const { order, status } = acmeOrder.parse(JSON.parse(body))
+        await db.update('widgets/orders', order, { status })
     },
 })
 ```
 
-- **The signature** is `sha256=<hex>`, the HMAC-SHA-256 of the bytes of the body. A sender that signs in another way, or not at all, cannot use this registry: give it a public route of the package.
+- **A source has one of two forms.** Use our own format when you can choose what the sender does: give only `secret` and `handle`. The signature then covers the id, the time, the event and the body, and a delivery whose time is more than 5 minutes from the clock of the server is refused. `docs/automation.md`, "Receiving webhooks", has the headers and an example of a sender. The action `core:post-webhook` sends this format.
+- **`external` is for a sender that fixes its own format.** The signature is `sha256=<hex>`, the HMAC-SHA-256 of the bytes of the body only. This does not protect the id, the event and the time: a person who has one full signed request can send it again with another id or event, at any time. So `handle` must be safe to repeat for the same body too, also when it comes days later. When an old body can do harm, compare a time or a version that is in the body.
+- **Which sources use `external`:** the old code has one source, for the pull requests of GitHub: `X-Hub-Signature-256`, `X-GitHub-Event` and `X-GitHub-Delivery`. It becomes an `external` source in the lane of its package.
+- **A sender that signs in another way, or not at all,** cannot use this registry: give it a public route of the package.
+- **The mail lane gets its own public route for inbound mail, and does not use a webhook source,** for two reasons: Postmark does not sign its payload, and a mail with attachments can be larger than 1 MiB.
 - **Each delivery needs an id.** The old code took a delivery with none and never knew a repeat. Now the answer is 400.
 - **The sender gets its answer before `handle` runs.** The old code gave a 500 when `Handle` failed, and then took the repeat of the sender as a duplicate, so the delivery was lost. Now the job runs `handle` again, at most 12 times in 3.4 hours. Then core writes one error to the log and deletes the body.
 - **`handle` can run two times for one delivery,** so it must be safe to repeat, with `id` as the key. One run has 8 s. As in each job, give a `db.transaction` that only some runs make a `key` of its own.
 - **An error of `handle`** goes to the log with its name and its `code` only, because its text can have a part of the body.
-- **The answers:** 404 for an unknown source, 413 for a body over 1 MiB, 403 for a bad signature and also for a source with no secret, 429 after 300 signed deliveries of the source in a minute, 400 for no id and for a body that is not UTF-8 text. A repeat gets 200 with `duplicate: true`.
-- **The log has a line for a source with no secret, for a bad signature and for a 429,** each at most one time in an hour for each source.
-- **These stop the load:** a second source with the same name (the old code took the last one), a name with other characters than letters, digits and `-`, a header with a wrong name, `Authorization` or `Cookie` as a header (no route sees them), and a call after the load.
+- **The answers:** 404 for an unknown source, 413 for a body over 1 MiB, 403 for a bad signature, for a wrong time and for a source with no secret, 429 after 300 signed deliveries of the source in a minute, 400 for no id and for a body that is not UTF-8 text. A repeat gets 200 with `duplicate: true`.
+- **The log has a line for a source with no secret, for a bad signature, for a wrong time and for a 429,** each at most one time in an hour for each source.
+- **These stop the load:** a second source with the same name (the old code took the last one), a name with other characters than letters, digits and `-`, a part of `external` that is missing or not in it, a header with a wrong name, `Authorization` or `Cookie` as a header (no route sees them), and a call after the load.
+
+**The classifier.** A package that classified with `classifier.Classify` calls `@tinycld/core/server/classifier` in a job. `docs/classifier.md` has an example of the job, the codes and the limits. This is not a registry: core gives its engine to the module at the load, and the package calls the functions of the module.
+
+| Old | New |
+|---|---|
+| `classifier.Available(app)` | `await classifierAvailable()` |
+| `classifier.Classify(ctx, app, req)` | `startClassify(request)` one time, then `classifyStep(state)` in each run of the job |
+| `Request.FullEvidence`, a function | `body`, a text. Read it before `startClassify` |
+| `Request.NeedsFull`, a function | `needsFull: true`. Core then does what the function of mail did: it compares the confidence of a label with `autoAction` with the threshold |
+| `classifier.ErrorCode(err)` | `error` of the result |
+| `classifier.SaveRow(app, row)` | `saveClassification(tx, input)`, which gets the full result |
+| `LoadConfig(app).AutoActionThreshold` | `await autoActionThreshold(db)` |
+| `POST /api/classifier/verify`, `GET /api/classifier/status` | The functions `core.classifierVerify` and `core.classifierStatus` |
+| `classifier.api_key` of the settings | The secret `classifierApiKey` of core. Only the operator sets it, so the form for the key goes away |
+| `classifier.status` of the settings | `state` of `core.classifierStatus`. No client writes it |
+
+- **The manifest of the package needs `capabilities: { fetch: ['openrouter.ai'] }`.** The server checks a `fetch` for the package of the job, also when code of core makes it. Without the capability, each result is `unavailable`, and the log has `capability_missing`. A server with another `classifierEndpoint` needs the host of that address in the list.
+- **One step is one request at most.** The old call made up to four requests in one run, and a job has only 10 s.
+- **A setting is a JSON number.** The old code also took a number in a text. Now a text gives the default.
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 

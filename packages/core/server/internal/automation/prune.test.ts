@@ -79,7 +79,8 @@ async function addRules(kind: number, total: number) {
     const rows = Array.from({ length: total }, (_, index) => ({
         id: id(kind, index),
         name: 'rule',
-        scope: 'personal',
+        // One person cannot have so many personal rules
+        scope: 'org',
         owner: owner.id,
         trigger_ref: 'core:manual',
         conditions: { match: 'all', groups: [] },

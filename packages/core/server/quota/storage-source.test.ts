@@ -1,6 +1,6 @@
-import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { globSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { setImmediate } from 'node:timers/promises'
 import { newId } from '@ferrobase/client'
@@ -79,7 +79,7 @@ export default defineSchema({
 
 const SERVER = `
 import { cron, hooks, jobs, log, reject, rpc } from 'ferrobase:server'
-import { registerStorageSources } from '../../../lib/quota/storage-source'
+import { registerStorageSources } from '@tinycld/core/server/quota/storage-source'
 
 // Each hold keeps a part open after its sums and its writes. No timer works in a transaction, so it asks for rows.
 const holds = {
@@ -164,23 +164,6 @@ export default defineSeed(async ctx => {
 })
 `
 
-/**
- * A feature cannot import a file of core before G25 closes. A file outside `packages/` can be shared, so the copies go
- * to `lib/`: the objects of the package then work in a function that is not of the package, as they will after G25.
- */
-function addModules(app: ScratchApp): void {
-    const target = join(app.dir, 'lib/quota')
-    mkdirSync(target, { recursive: true })
-    for (const path of ['quota/storage-source', 'internal/quota/usage', 'internal/quota/recount']) {
-        const text = readFileSync(resolve(import.meta.dirname, '..', `${path}.ts`), 'utf8')
-        const name = path.split('/').at(-1)
-        writeFileSync(
-            join(target, `${name}.ts`),
-            text.replaceAll('@tinycld/core/server/internal/quota/', './')
-        )
-    }
-}
-
 let app: ScratchApp
 let server: TestServer
 let clients: ReturnType<typeof testClients>
@@ -233,7 +216,6 @@ beforeAll(async () => {
     // The data of the server goes there
     directory = mkdtempSync(join(tmpdir(), 'tinycld-quota-'))
     app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER, 'seed.ts': SEED })
-    addModules(app)
     addPage(app)
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
     await start(ORG_LIMIT)

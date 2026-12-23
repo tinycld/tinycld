@@ -21,8 +21,7 @@ import {
 import type { TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
-// A package cannot import a file of core before G25 closes, so the server code of core in the copy of the app is the
-// package `formsstub` here: its collections are in the schema of core, and it binds the hooks to them.
+// The server code of core in the copy of the app is the package `formsstub` here, with the imports that a package has: its collections are in the schema of core, and it binds the hooks to them.
 const SCHEMA = `
 import { and, collection, file, int, json, or, relation, text } from '@ferrobase/client/schema'
 

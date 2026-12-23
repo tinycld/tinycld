@@ -24,7 +24,19 @@ export default defineManifest({
     client: {
         slotTypes: { ...sidebarSlots, issueAddress: 'client/lib/help/types#IssueAddress' },
     },
+    secrets: {
+        classifierApiKey: {
+            description:
+                'The API key of OpenRouter, for the classifier. Each classification has a cost. Without it, the classifier is off',
+        },
+    },
     config: {
+        classifierEndpoint: {
+            type: 'string',
+            default: 'https://openrouter.ai/api/alpha/decisions',
+            description:
+                'The address that gets the requests of the classifier, with the key. It must be https, or http on this machine, with no user name in it. Default: OpenRouter',
+        },
         orgStorageLimitBytes: {
             type: 'int',
             default: 0,

@@ -4,6 +4,7 @@
 import { type Caller, type HookAuthority, hooks, reject, type Tx } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { ruleChecks } from '@tinycld/core/server/internal/automation/entries'
+import { RULES_OF_PERSON } from '@tinycld/core/server/internal/automation/limits'
 import { ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import {
     checkAction,
@@ -194,9 +195,44 @@ hooks.before('core/rules', 'delete', async ({ record, db }) => {
     await deleteSecrets(db, record.id)
 })
 
+/** Whether the write gives a person one more rule that is on for its trigger. */
+function isOneMore(record: Rule, old: Rule | null) {
+    if (record.scope !== 'personal' || !record.enabled) return false
+    return !old?.enabled || record.owner !== old.owner || record.trigger_ref !== old.trigger_ref
+}
+
+/**
+ * Refuses more than `RULES_OF_PERSON`, also for server code: the job of an event needs this limit. Call it in
+ * `beforeCommit`. The server has one writer, which holds this transaction from its first write to its commit, so no other
+ * write can come between the count and the commit. The count has all the changes of this write.
+ */
+async function checkNumbers(rules: readonly Rule[], db: Tx) {
+    const groups = new Map(
+        rules.map(({ owner, trigger_ref }) => [`${owner} ${trigger_ref}`, { owner, trigger_ref }])
+    )
+    for (const { owner, trigger_ref } of groups.values()) {
+        const [found] = await db.aggregate('core/rules', {
+            where: {
+                scope: { _eq: 'personal' },
+                owner: { _eq: owner },
+                trigger_ref: { _eq: trigger_ref },
+                enabled: { _eq: true },
+            },
+            measures: [{ fn: 'count', as: 'count' }],
+        })
+        if (Number(found?.values.count) > RULES_OF_PERSON.count) {
+            throw reject('too_many_rules', RULES_OF_PERSON.reached, { field: 'trigger_ref' })
+        }
+    }
+}
+
 // Here, and not in a `before` hook: it has the final row, and also a rule that goes with its owner, which no `before`
 // hook sees
 hooks.beforeCommit('core/rules', async ({ changes, user, db }) => {
+    const added = changes.flatMap(({ record, old }) =>
+        record !== null && isOneMore(record, old) ? [record] : []
+    )
+    await checkNumbers(added, db)
     for (const { id, record } of changes) {
         if (record === null) await deleteSecrets(db, id)
         // Not for a rule that is off: else a rule that no longer passes could not be turned off

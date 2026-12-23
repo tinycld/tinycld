@@ -82,6 +82,7 @@ globalThis.provideWidgets = server =>
             triggers: [
                 { id: 'part-added', label: 'A part', collection: 'widgets/parts', on: 'create', fields: ['title', 'pin'] },
                 { id: 'part-shared', label: 'Shared', collection: 'widgets/parts', on: 'create', fields: ['title'] },
+                { id: 'part-of-all', label: 'Of all', collection: 'widgets/parts', on: 'create', fields: ['title'] },
             ],
         },
         {
@@ -92,6 +93,22 @@ globalThis.provideWidgets = server =>
             },
             triggers: {
                 'part-shared': { ownerFields: ['keeper'], owners: ({ owner, keeper }) => [owner, keeper] },
+                // Each job of an event asks it one time
+                'part-of-all': {
+                    async owners(_record, { db }) {
+                        await kv.set('jobs of all', ((await kv.get('jobs of all')) ?? 0) + 1)
+                        return (await db.find('users')).map(({ id }) => id)
+                    },
+                    // Each rule takes 500 ms on the clock of its job, and nobody waits for it. The \`Date\` of the server
+                    // ignores a new \`now\`, so this puts another \`Date\` in its place
+                    wantsRule() {
+                        const before = Date
+                        const now = () => before.now() + 500
+                        const get = (target, key) => (key === 'now' ? now : target[key])
+                        globalThis.Date = new Proxy(before, { get })
+                        return true
+                    },
+                },
                 'part-added': {
                     accepts({ title }) {
                         if (title === 'broken') throw new Error('broken')
@@ -128,11 +145,11 @@ rpc.define('core.probeCalls', async ({ op, id, row, values, key, value, request 
 })
 `
 const WIDGETS_SCHEMA = `
-import { and, collection, defineSchema, eq, inList, or, relation, text, user } from '@ferrobase/client/schema'
+import { and, bool, collection, defineSchema, eq, inList, or, relation, text, user } from '@ferrobase/client/schema'
 export default defineSchema({
     parts: collection({
-        fields: { title: text(), pin: text(), owner: relation('users'), keeper: relation('users') },
-        rules: { read: row => or(eq(row.owner, user.id), eq(row.keeper, user.id)), create: () => and(), update: () => and(), delete: () => and() },
+        fields: { title: text(), pin: text(), owner: relation('users'), keeper: relation('users'), of_all: bool() },
+        rules: { read: row => or(eq(row.owner, user.id), eq(row.keeper, user.id), eq(row.of_all, true)), create: () => and(), update: () => and(), delete: () => and() },
         fieldRules: { pin: { read: () => inList(user.role, ['owner', 'admin']), write: () => and() } },
     }),
 })
@@ -589,6 +606,27 @@ describe('conditions that take too long', () => {
             refusal('too_slow', 'This test takes too long. Use fewer conditions.')
         )
     })
+})
+
+// With real slow conditions this takes 13 s, so the clock of the job moves in their place
+test('an event with slow rules of many persons goes on in new jobs, and each rule has one run', async () => {
+    const persons: { member: SignedInClient; ids: string[] }[] = []
+    for (let made = 0; made < 12; made++) {
+        const member = await clients.signIn('member')
+        const ofAll = { trigger_ref: 'widgets:part-of-all' }
+        const ids = [await makeRule(member, ofAll), await makeRule(member, ofAll)]
+        persons.push({ member, ids })
+    }
+    const part = { id: newId(), title: 'a part', owner: by.owner.id, of_all: true }
+    await insert(by.owner, 'widgets/parts', part)
+    await server.hooks.settled()
+    await server.jobs.idle()
+    // 12 s of rules, and a job starts no more of them after 5 s
+    expect(await probe({ op: 'get', key: 'jobs of all' })).toBeGreaterThanOrEqual(3)
+    const run = { record_id: part.id, matched: true, results: [OK], error: null }
+    for (const { member, ids } of persons) {
+        for (const id of ids) expect(await runsNow(member, id)).toMatchObject([run])
+    }
 })
 
 describe('the dry run', () => {

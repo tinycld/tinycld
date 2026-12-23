@@ -18,8 +18,7 @@ import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/i
 import { connectAs } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
-// The delivery in a real server, for a package that has its own jobs. A package cannot import core before G25 closes, so
-// `widgets` gets the functions of core through a global: the packages of an app share the globals.
+// The delivery in a real server, for a package that has its own jobs
 
 /** More users than two jobs can have. */
 const CROWD = 90
@@ -30,11 +29,7 @@ const MINUTE = 60_000
 
 const PROBE = `
 import { routes } from 'ferrobase:server'
-import { bindNotifications, isMuted } from '@tinycld/core/server/notify'
-import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
 import { notifyAdministrators } from '@tinycld/core/server/internal/notify'
-
-globalThis.coreNotify = { bindNotifications, isMuted, provideNotificationKinds }
 
 const failed = { type: 'core.web_form.delivery_failed', title: 'A form failed' }
 routes.post('/administrators', async (request, ctx) => {
@@ -55,7 +50,8 @@ export default defineSchema({
 
 const SERVER = `
 import { can, hooks, jobs, kv, log, newId, push, routes } from 'ferrobase:server'
-const { bindNotifications, isMuted, provideNotificationKinds } = globalThis.coreNotify
+import { bindNotifications, isMuted } from '@tinycld/core/server/notify'
+import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
 
 provideNotificationKinds('widgets', [
     {

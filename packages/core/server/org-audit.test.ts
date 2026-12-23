@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import {
@@ -235,7 +233,7 @@ export default defineSchema({
 
 const SERVER = `
 import { hooks, jobs, reject, routes, rpc } from 'ferrobase:server'
-import { auditCollection, auditEvent } from './audit'
+import { auditCollection, auditEvent } from '@tinycld/core/server/audit'
 
 hooks.beforeCommit('widgets/tools', async ({ changes, db }) => {
     for (const { record } of changes) {
@@ -306,18 +304,6 @@ routes.post('/visits/:id', async (_request, ctx) => {
 })
 `
 
-// A feature cannot import a file of core before G25 closes. Until then `widgets` gets a copy of the modules.
-function auditModules(): Record<string, string> {
-    const read = (path: string) => readFileSync(resolve(import.meta.dirname, path), 'utf8')
-    return {
-        'server/audit/index.ts': read('audit/index.ts').replace(
-            '@tinycld/core/server/internal/audit/diff',
-            './diff'
-        ),
-        'server/audit/diff.ts': read('internal/audit/diff.ts'),
-    }
-}
-
 describe('the collections of a feature package', () => {
     let app: ScratchApp
     let server: TestServer
@@ -326,7 +312,7 @@ describe('the collections of a feature package', () => {
     let member: SignedInClient
 
     beforeAll(async () => {
-        app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER, ...auditModules() })
+        app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
         addPage(app)
         app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
         server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })

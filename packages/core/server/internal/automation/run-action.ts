@@ -66,8 +66,8 @@ export interface PlannedStep {
 }
 
 /**
- * An action of core whose message leaves the server. It gets the step, which has full authority, so that it can count
- * its sends and send one time at most. An action of a package gets an `ActionContext`.
+ * An action of core that sends a message. It gets the step, which has full authority, so that it can count its sends and
+ * send one time at most. An action of a package gets an `ActionContext`.
  */
 export interface CoreSend {
     run(step: PlannedStep, given: Pick<ActionContext, 'params' | 'signal'>): Promise<void>
