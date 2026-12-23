@@ -1,0 +1,275 @@
+import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
+import { createEditorSession } from '@tinycld/core/client/internal/lib/editor/warm/editor-session'
+import { useWarmEditor } from '@tinycld/core/client/internal/lib/editor/warm/use-warm-editor'
+import type { SurfaceId } from '@tinycld/core/client/internal/lib/editor/warm/warm-editor-store'
+import type { EditorCommands, EditorToolbarState } from '@tinycld/core/client/lib/editor/types'
+import {
+    type ComponentType,
+    forwardRef,
+    type ReactNode,
+    useEffect,
+    useImperativeHandle,
+    useMemo,
+    useState,
+} from 'react'
+import { type GestureResponderEvent, Platform, Pressable, Text, View } from 'react-native'
+
+/** The part of a press event that has its place. */
+export interface PressPoint {
+    pageX?: number
+    pageY?: number
+}
+
+/**
+ * The point of the viewport that the user pressed, or undefined: a press of the keyboard or of a screen reader has none.
+ * A parent that decides itself when a surface edits gives it as `openAt`.
+ */
+export function pressPoint(event?: {
+    nativeEvent?: PressPoint
+}): { x: number; y: number } | undefined {
+    const { pageX, pageY } = event?.nativeEvent ?? {}
+    if (typeof pageX !== 'number' || typeof pageY !== 'number') return undefined
+    return { x: pageX, y: pageY }
+}
+
+export interface LazyEditorSlots {
+    EditorComponent: ComponentType
+    commands: EditorCommands
+    toolbarState: EditorToolbarState
+    submit: () => void
+    cancel: () => void
+}
+
+export interface LazyEditorHeaderState {
+    isEditing: boolean
+    /** Null while nobody edits: a toolbar has nothing to act on then. */
+    slots: LazyEditorSlots | null
+}
+
+/** Drives the surface from another place, such as a Reply button or a shortcut. It is the same object at each render. */
+export interface LazyEditorHandle {
+    /**
+     * Starts the edit, or takes the editor back for an edit that another surface interrupted. An edit that runs keeps
+     * its text. The caret goes to `at`, a point of the viewport, or to the end.
+     */
+    edit: (at?: { x: number; y: number }) => void
+    submit: () => void
+    /**
+     * Drops what the user typed in this edit, and ends it. A text that the server refused before stays for the next edit.
+     * Escape does it too, unless `onEscape` of `editorOptions` returns true.
+     */
+    cancel: () => void
+    /** The surface has an editor to type in, now and not at the last render. */
+    isEditing: () => boolean
+}
+
+export interface LazyEditorRenderSlots {
+    /** The row above the surface, or null without `renderHeader`. */
+    header: ReactNode
+    /** The read view, or the editor. */
+    body: ReactNode
+    handle: LazyEditorHandle
+}
+
+export interface LazyEditorProps {
+    /**
+     * Shown while this surface has no editor: nobody edits, another surface took the editor, or it still loads. The
+     * user presses it to edit, so it must show something, such as the placeholder of an empty text.
+     */
+    readView: ReactNode
+    /** The saved text, in `contentFormat`. */
+    value: string
+    contentFormat: 'markdown' | 'html'
+    editorOptions: UseRichEditorOptions
+    /** Another name for each surface that is on the screen at the same time. */
+    surfaceId: SurfaceId
+    canEdit: boolean
+    /**
+     * Saves the text when another surface takes the editor, or when this one goes away. For the edit of a record.
+     * Without it, `onRelease` gets the text.
+     */
+    commitOnDisplace?: boolean
+    /**
+     * Gets the text to save. When it throws, the edit goes on.
+     *
+     * Give back the promise of the save (`mutateAsync` of `useMutation`): the edit ends at once, and when the server
+     * refuses the text, it comes back at the next edit. Nobody can bring the text back when this returns nothing. A
+     * mutation of core has its own message for the user. Each other failure gets one here.
+     *
+     * The promise must end, with the time limit of the request at the latest: until then the text stays in memory.
+     *
+     * The type refuses the transaction of a collection. It has no `then`, so its failure would not come here.
+     */
+    onCommit: (content: string) => Promise<unknown> | undefined
+    /** The user dropped the edit, or changed nothing. */
+    onCancel?: () => void
+    /**
+     * Gets the changed text of an edit that ends with no save: a reply that someone began. Keep it (`useDraftStore`) and
+     * give it back as `value`. An empty text means that the user emptied the draft. Without this and without
+     * `commitOnDisplace`, the surface itself keeps the text until it opens again.
+     *
+     * A cancel does not come here. Clear the draft in `onCancel` too, or the dropped text shows again.
+     */
+    onRelease?: (content: string) => void
+    /**
+     * Edits from the start, with no press. For a surface that a parent shows when the edit begins and removes when it
+     * ends.
+     */
+    startOpen?: boolean
+    /** Where the user pressed, for `startOpen`. See `pressPoint`. */
+    openAt?: { x: number; y: number }
+    /** Empties the editor after a save and stays open, for the next message in the same box. */
+    stayOpenOnCommit?: boolean
+    renderEditor: (slots: LazyEditorSlots) => ReactNode
+    /** A row above the surface, in the place that the caller gives it. Only `useLazyEditor` returns it. */
+    renderHeader?: (state: LazyEditorHeaderState) => ReactNode
+    testID?: string
+    /** What the text is, such as "Description". It names the editor, and the button that starts the edit. */
+    accessibilityLabel?: string
+}
+
+/**
+ * Shows a text, and the one editor of the app in its place when someone edits it. It loses no typed character: each edit
+ * ends with a save, a cancel of the user, or a text that is kept.
+ *
+ * It does not know the format of the text. `readView` shows it, and `contentFormat` says how to read it.
+ */
+export const LazyEditor = forwardRef<LazyEditorHandle, LazyEditorProps>(
+    function LazyEditor(props, ref) {
+        const { body, handle } = useLazyEditor(props)
+        useImperativeHandle(ref, () => handle, [handle])
+        return <>{body}</>
+    }
+)
+
+/** `LazyEditor` for a caller that puts the header and the text in different parents, for example a header that sticks. */
+export function useLazyEditor(props: LazyEditorProps): LazyEditorRenderSlots {
+    const { surfaceId, value, contentFormat, editorOptions, startOpen = false } = props
+    const [isOpen, setIsOpen] = useState(startOpen)
+    const [session] = useState(() => createEditorSession(setIsOpen))
+
+    const lease = useWarmEditor(
+        surfaceId,
+        {
+            accessibilityLabel: props.accessibilityLabel,
+            ...editorOptions,
+            contentFormat,
+            initialContent: value,
+            onFocus: () => {
+                session.noteFocus(true)
+                editorOptions.onFocus?.()
+            },
+            // The edit goes on without the focus: a menu of the toolbar or a dialog takes it too
+            onBlur: () => {
+                session.noteFocus(false)
+                editorOptions.onBlur?.()
+            },
+            onEscape: () => {
+                if (!editorOptions.onEscape?.()) session.cancel()
+                return true
+            },
+            onSubmitShortcut: () => {
+                editorOptions.onSubmitShortcut?.()
+                session.submit()
+            },
+        },
+        session.leave
+    )
+
+    useEffect(() => {
+        session.sync(
+            {
+                ...props,
+                startOpen,
+                commitOnDisplace: props.commitOnDisplace ?? false,
+                stayOpenOnCommit: props.stayOpenOnCommit ?? false,
+            },
+            lease
+        )
+    })
+
+    const handle = useMemo<LazyEditorHandle>(
+        () => ({
+            edit: session.open,
+            submit: session.submit,
+            cancel: session.cancel,
+            isEditing: session.isEditing,
+        }),
+        [session]
+    )
+
+    const editor = isOpen ? lease.result : null
+    const slots: LazyEditorSlots | null = editor && {
+        EditorComponent: editor.EditorComponent,
+        commands: editor.commands,
+        toolbarState: editor.toolbarState,
+        submit: session.submit,
+        cancel: session.cancel,
+    }
+    return {
+        // Also while nobody edits: the row keeps its height, so the text does not move when the toolbar comes
+        header: props.renderHeader?.({ isEditing: slots !== null, slots }) ?? null,
+        body: slots ? props.renderEditor(slots) : <ReadView {...props} onEdit={session.open} />,
+        handle,
+    }
+}
+
+interface ReadViewProps
+    extends Pick<LazyEditorProps, 'readView' | 'canEdit' | 'testID' | 'accessibilityLabel'> {
+    onEdit: LazyEditorHandle['edit']
+}
+
+/** On the web a link of the text is an element of its own in the press target, and a press on it only follows it. */
+const isOnLink = (event: GestureResponderEvent) => {
+    const target: unknown = event.target
+    return Platform.OS === 'web' && target instanceof Element && target.closest('a[href]') !== null
+}
+
+/**
+ * The text is not in the button: a screen reader reads a button as one label, without the text and its links. So a press
+ * on the text is only for a pointer, and the button beside it is for all others.
+ */
+function ReadView({ readView, canEdit, onEdit, testID, accessibilityLabel }: ReadViewProps) {
+    if (!canEdit) return <>{readView}</>
+    return (
+        <View>
+            <Pressable
+                testID={testID}
+                accessible={false}
+                focusable={false}
+                tabIndex={-1}
+                onPress={event => {
+                    if (!isOnLink(event)) onEdit(pressPoint(event))
+                }}
+            >
+                {readView}
+            </Pressable>
+            <EditButton
+                label={accessibilityLabel ? `Edit: ${accessibilityLabel}` : 'Edit'}
+                onEdit={onEdit}
+            />
+        </View>
+    )
+}
+
+/** Shows only with the focus of the keyboard. A pointer passes through it to the text, also when it shows. */
+function EditButton({ label, onEdit }: { label: string; onEdit: LazyEditorHandle['edit'] }) {
+    return (
+        <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            // On native a screen reader cannot press what a finger cannot, so it calls the action
+            accessibilityActions={ACTIVATE}
+            onAccessibilityAction={() => onEdit()}
+            onPress={() => onEdit()}
+            pointerEvents="none"
+            className="absolute right-0 top-0 rounded-md border border-transparent px-2 py-0.5 web:outline-none web:focus-visible:border-border web:focus-visible:bg-background web:focus-visible:ring-2 web:focus-visible:ring-ring group"
+        >
+            <Text className="text-xs text-transparent web:group-focus-visible:text-foreground">
+                Edit
+            </Text>
+        </Pressable>
+    )
+}
+
+const ACTIVATE = [{ name: 'activate' }]

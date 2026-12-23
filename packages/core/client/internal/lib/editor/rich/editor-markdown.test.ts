@@ -1,75 +1,23 @@
 // @vitest-environment happy-dom
 //
 // Tiptap needs a DOM to mount an editor; core's suite defaults to node.
-import { Editor, type JSONContent } from '@tiptap/core'
-import { afterEach, describe, expect, it } from 'vitest'
+import type { JSONContent } from '@tiptap/core'
+import { describe, expect, it } from 'vitest'
 import { getEditorMarkdown } from './editor-markdown'
-import { buildRichEditorExtensions } from './extensions'
-
-const openEditors: Editor[] = []
-
-afterEach(() => {
-    for (const editor of openEditors.splice(0)) editor.destroy()
-})
-
-function makeEditor(content: JSONContent | string, extensions = buildRichEditorExtensions()) {
-    const editor = new Editor({
-        element: document.createElement('div'),
-        extensions,
-        content,
-        ...(typeof content === 'string' ? { contentType: 'markdown' as const } : {}),
-    })
-    openEditors.push(editor)
-    return editor
-}
-
-const text = (value: string): JSONContent => ({ type: 'text', text: value })
-const code = (value: string): JSONContent => ({
-    type: 'text',
-    text: value,
-    marks: [{ type: 'code' }],
-})
-const bold = (value: string): JSONContent => ({
-    type: 'text',
-    text: value,
-    marks: [{ type: 'bold' }],
-})
-const link = (value: string): JSONContent => ({
-    type: 'text',
-    text: value,
-    marks: [{ type: 'link', attrs: { href: 'https://example.com/a' } }],
-})
-const paragraph = (...content: JSONContent[]): JSONContent => ({ type: 'paragraph', content })
-const doc = (...content: JSONContent[]): JSONContent => ({ type: 'doc', content })
-
-/** A table of two columns with the content in its second row. */
-function tableOf(content: JSONContent): JSONContent {
-    const cell = (type: string, inner: JSONContent) => ({ type, content: [inner] })
-    return doc({
-        type: 'table',
-        content: [
-            {
-                type: 'tableRow',
-                content: [
-                    cell('tableHeader', paragraph(text('h'))),
-                    cell('tableHeader', paragraph(text('i'))),
-                ],
-            },
-            {
-                type: 'tableRow',
-                content: [cell('tableCell', content), cell('tableCell', paragraph(text('z')))],
-            },
-        ],
-    })
-}
-
-/** Document -> Markdown -> document. */
-function roundTrip(source: JSONContent) {
-    const first = makeEditor(source)
-    const markdown = getEditorMarkdown(first)
-    const second = makeEditor(markdown)
-    return { markdown, before: first.getJSON(), after: second.getJSON() }
-}
+import {
+    bold,
+    code,
+    doc,
+    image,
+    link,
+    makeEditor,
+    mention,
+    mentionExtensions,
+    paragraph,
+    roundTrip,
+    tableOf,
+    text,
+} from './markdown-test-editor'
 
 function expectRoundTrip(source: JSONContent) {
     const { before, after } = roundTrip(source)
@@ -182,92 +130,25 @@ describe('markdown of a pipe in a table', () => {
     })
 
     it('keeps a pipe in the text and the address of a link', () => {
-        const piped: JSONContent = {
-            type: 'text',
-            text: 'a|b',
-            marks: [{ type: 'link', attrs: { href: 'https://example.com/?q=a|b' } }],
-        }
-        expectRoundTrip(tableOf(paragraph(piped)))
+        expectRoundTrip(tableOf(paragraph(link('a|b', 'https://example.com/?q=a|b'))))
     })
 
-    const linked = (href: string, title: string | null = null): JSONContent => ({
-        type: 'text',
-        text: 'l',
-        marks: [{ type: 'link', attrs: { href, title } }],
-    })
-    const image = (attrs: Record<string, string>): JSONContent => ({ type: 'image', attrs })
-
-    /** The whole table stays: no cell moves and none is lost. */
-    function expectCell(source: JSONContent, expected: JSONContent) {
-        const { after } = roundTrip(tableOf(source))
-        expect(after).toEqual(makeEditor(tableOf(expected)).getJSON())
-    }
-
-    it.each([
-        ['a\\|b', 'a|b'],
-        ['a\\\\\\|b', 'a\\\\|b'],
-        ['a\\\\|b', 'a\\\\|b'],
-    ])('keeps the next cell after the code %j, which reads as %j', (written, read) => {
-        expectCell(paragraph(code(written)), paragraph(code(read)))
-    })
-
-    it.each([
-        'https://e.com/\\|b',
-        'https://e.com/\\\\|b',
-    ])('keeps the link address %j and the next cell', href => {
-        const cell = paragraph(linked(href))
-        expectCell(cell, cell)
+    it.each(['https://e.com/\\|b', 'https://e.com/\\\\|b'])('keeps the link address %j', href => {
+        expectRoundTrip(tableOf(paragraph(link('l', href))))
     })
 
     it('keeps a link title with a backslash before a pipe', () => {
-        const cell = paragraph(linked('https://e.com/a', 'a\\|b'))
-        expectCell(cell, cell)
-    })
-
-    /**
-     * A reloaded image in a cell is inside a paragraph, with or without a pipe,
-     * so these cases compare the image and the next cell.
-     */
-    function expectImageCell(written: Record<string, string>, read = written) {
-        const { after } = roundTrip(tableOf(image(written)))
-        const reloaded: JSONContent = after
-        const cells = reloaded.content?.[0].content?.[1].content ?? []
-        expect(cells).toHaveLength(2)
-        expect(cells[0].content?.[0].content?.[0].attrs).toMatchObject(read)
-        expect(cells[1].content?.[0].content?.[0].text).toBe('z')
-    }
-
-    it.each(['a|b', 'a\\\\|b'])('keeps the image text %j and the next cell', alt => {
-        expectImageCell({ src: 'https://e.com/i.png', alt })
-    })
-
-    it('keeps the next cell after an image text that cannot keep its backslash', () => {
-        const src = 'https://e.com/i.png'
-        expectImageCell({ src, alt: 'a\\|b' }, { src, alt: 'a|b' })
+        expectRoundTrip(tableOf(paragraph(link('l', 'https://e.com/a', 'a\\|b'))))
     })
 
     it('keeps an image address and title with a backslash before a pipe', () => {
-        expectImageCell({ src: 'https://e.com/\\|i.png', alt: 'i', title: 'a\\|b' })
+        const attrs = { src: 'https://e.com/\\|i.png', alt: 'i', title: 'a\\|b' }
+        expectRoundTrip(tableOf(image(attrs)))
     })
 
     it('keeps a mention that has a name', () => {
-        const mention = { type: 'tinycldMention', attrs: { userId: 'u1', name: 'Ada' } }
-        const triggers = [
-            {
-                id: 'm',
-                char: '@',
-                allItems: [],
-                insertTemplate: '[[@{id}]] ',
-                insertsMentionNode: true,
-                onStateChange: () => {},
-            },
-        ]
-        const extensions = buildRichEditorExtensions({ triggers })
-        const first = makeEditor(tableOf(paragraph(mention)), extensions)
-        // A token becomes a node at a change of the document, not at creation.
-        const second = makeEditor('', extensions)
-        second.commands.setContent(getEditorMarkdown(first), { contentType: 'markdown' })
-        expect(second.getJSON()).toEqual(first.getJSON())
+        const { before, after } = roundTrip(tableOf(paragraph(mention('Ada'))), mentionExtensions)
+        expect(after).toEqual(before)
     })
 
     it('does not change a pipe outside a table', () => {

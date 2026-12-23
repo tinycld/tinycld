@@ -1,12 +1,15 @@
 export interface EditorHandle {
+    // Each read below gives the text at the moment of the call. It rejects when
+    // the editor is gone: an empty text would be saved over the text of a
+    // record. The caller of a save catches that, and keeps the text.
     getHTML(): Promise<string>
     getText(): Promise<string>
     // Markdown serialization of the current document. Optional because an
     // editor of a feature can have only HTML.
     //
-    // Implementations MUST return `getEditorMarkdown` of rich/index.ts.
-    // `editor.getMarkdown()` damages a code span that holds a backtick, so it
-    // must never be persisted.
+    // The editor of core returns `getEditorMarkdown`, which is internal to it.
+    // `editor.getMarkdown()` of Tiptap damages a code span that holds a
+    // backtick, so an implementation must never return its text.
     getMarkdown?(): Promise<string>
     // Replace the document from markdown source. A no-op under collaboration,
     // where the shared document is the source of truth.
