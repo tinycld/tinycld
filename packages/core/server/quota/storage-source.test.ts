@@ -351,6 +351,15 @@ describe('a write over the limit', () => {
         expect(await counters()).toEqual({ '': 6 * GB, [a.id]: 6 * GB })
     })
 
+    test('passes exactly the bytes of the headroom that a client gets', async () => {
+        await setUserLimit(9)
+        await addFile(a, 4)
+        const headroom = await a.connection.call('core.storageHeadroom', null)
+        expect(headroom).toEqual({ limited: true, availableBytes: 5, scope: 'user' })
+        await expect(addFile(a, 6)).rejects.toMatchObject(full('size', /^User/))
+        await addFile(a, 5)
+    })
+
     test('is refused for a guest too', async () => {
         await setUserLimit(5)
         await expect(addFile(b, 6)).rejects.toMatchObject(full('size', /^User/))
