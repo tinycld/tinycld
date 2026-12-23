@@ -444,3 +444,12 @@ test('only a defect of a query is an error in the log', () => {
     reportQueryError(defect, key)
     expect(errors).toHaveBeenCalledWith('[query.error]', defect, { query: 'org-search' })
 })
+
+test('a query whose file of code did not load is a warning in the log', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warnings = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const text = 'Failed to fetch dynamically imported module: https://x.test/assets/a.js'
+    reportQueryError(new TypeError(text), ['core.help.topic', 'shop:orders'])
+    expect(errors).not.toHaveBeenCalled()
+    expect(warnings.mock.calls).toEqual([['[query.chunk]', text, { query: 'core.help.topic' }]])
+})

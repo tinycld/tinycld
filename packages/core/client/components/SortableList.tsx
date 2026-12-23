@@ -9,6 +9,8 @@ import { DraxHandle, SortableContainer, SortableItem, useSortableList } from 're
 interface SortableListProps<T> {
     data: T[]
     keyExtractor: (item: T, index: number) => string
+    /** The name of a row, for a screen reader. */
+    labelOf: (item: T) => string
     /** Committed on drop with the reordered array. */
     onReorder: (data: T[]) => void
     /**
@@ -33,6 +35,7 @@ interface SortableListProps<T> {
 export function SortableList<T>({
     data,
     keyExtractor,
+    labelOf,
     onReorder,
     renderItem,
     isDraggable,
@@ -58,6 +61,12 @@ export function SortableList<T>({
                         index={index}
                         dragHandle
                         fixed={isDraggable ? !isDraggable(item, index) : false}
+                        // Drax makes each row a slider ("Item 1 of 3") that a long press moves.
+                        // It has no such action, so a screen reader would offer a false one.
+                        accessibilityRole={undefined}
+                        accessibilityHint={undefined}
+                        role="group"
+                        accessibilityLabel={labelOf(item)}
                     >
                         {renderItem({ item, index })}
                     </SortableItem>
@@ -68,6 +77,8 @@ export function SortableList<T>({
 }
 
 interface SortableDragHandleProps {
+    /** The name of the row that it moves. */
+    label: string
     disabled?: boolean
     color?: string
     size?: number
@@ -80,6 +91,7 @@ interface SortableDragHandleProps {
  * a greyed-out grip and does not attach the drag gesture.
  */
 export function SortableDragHandle({
+    label,
     disabled,
     color,
     size = 18,
@@ -87,17 +99,23 @@ export function SortableDragHandle({
 }: SortableDragHandleProps) {
     const mutedColor = useThemeColor('muted-foreground')
     const iconColor = color ?? mutedColor
+    // An image and not a button: a press or a key does nothing
+    const a11y = {
+        accessible: true,
+        accessibilityRole: 'image',
+        accessibilityLabel: `Drag to move ${label}`,
+    } as const
 
     if (disabled) {
         return (
-            <View testID={testID} className="pr-3" style={{ opacity: 0.4 }}>
+            <View testID={testID} {...a11y} className="pr-3" style={{ opacity: 0.4 }}>
                 <GripVertical size={size} color={iconColor} />
             </View>
         )
     }
 
     return (
-        <View testID={testID}>
+        <View testID={testID} {...a11y}>
             <DraxHandle style={{ paddingRight: 12 }}>
                 <GripVertical size={size} color={iconColor} />
             </DraxHandle>

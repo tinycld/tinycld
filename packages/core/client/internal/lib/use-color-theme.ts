@@ -10,11 +10,12 @@ const isColorTheme = (value: unknown): value is ColorThemeSlug =>
 
 /** The colors that the signed-in user chose. It works only below `DataProvider`, as `useUserPreference` does. */
 export function useColorTheme() {
-    const [saved, setColorTheme, { isReady }] = useUserPreference<ColorThemeSlug>(
+    const [saved, setColorTheme, { isReady, isError, retry }] = useUserPreference<ColorThemeSlug>(
         'core',
         'color_theme',
         DEFAULT_COLOR_THEME
     )
     // The column takes each JSON value, and a wrong one must not reach the document
-    return { colorTheme: isColorTheme(saved) ? saved : DEFAULT_COLOR_THEME, setColorTheme, isReady }
+    const colorTheme = isColorTheme(saved) ? saved : DEFAULT_COLOR_THEME
+    return { colorTheme, setColorTheme, isReady, isError, retry }
 }

@@ -18,7 +18,7 @@ export function useResolvedTheme(preference: ThemePreference): ResolvedTheme {
 
 /** The theme that the signed-in user chose. It works only below `DataProvider`, as `useUserPreference` does. */
 export function useThemePreference() {
-    const [saved, setPreference, { isReady }] = useUserPreference<ThemePreference>(
+    const [saved, setPreference, { isReady, isError, retry }] = useUserPreference<ThemePreference>(
         'core',
         'theme',
         'system'
@@ -26,5 +26,5 @@ export function useThemePreference() {
     // The column takes each JSON value, and a wrong one must not reach the document
     const preference = isPreference(saved) ? saved : 'system'
     const resolved = useResolvedTheme(preference)
-    return { preference, resolved, setPreference, isReady }
+    return { preference, resolved, setPreference, isReady, isError, retry }
 }

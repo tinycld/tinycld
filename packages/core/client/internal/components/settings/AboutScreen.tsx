@@ -1,12 +1,11 @@
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
+import { appBinary } from '@tinycld/core/client/internal/lib/app-binary'
+import { usePublicLinks } from '@tinycld/core/client/internal/lib/use-public-links'
 import { useServerAddress } from '@tinycld/core/client/internal/lib/use-server-address'
 import { log } from '@tinycld/core/client/lib/logger'
 import { usePackages } from '@tinycld/core/client/lib/packages'
 import type { ReactNode } from 'react'
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native'
-
-const PRIVACY_URL = 'https://tinycld.org/privacy'
-const SOURCE_URL = 'https://github.com/tinycld/tinycld'
 
 export function AboutScreen() {
     return (
@@ -18,6 +17,8 @@ export function AboutScreen() {
 
 function AboutContent() {
     const address = useServerAddress()
+    const { privacyUrl, sourceUrl } = usePublicLinks()
+    const { bundle, build } = appBinary()
     const packages = usePackages()
     const version = packages.find(entry => entry.name === 'core')?.version ?? 'unknown'
     const features = packages.filter(entry => entry.name !== 'core')
@@ -27,8 +28,10 @@ function AboutContent() {
                 <Box>
                     <Row testID="about-server" label="Server" value={address ?? 'Not connected'} />
                     <Row testID="about-version" label="Version" value={version} />
-                    <ExternalLink label="Privacy policy" url={PRIVACY_URL} />
-                    <ExternalLink label="Source code (AGPL-3.0)" url={SOURCE_URL} />
+                    <OptionalRow testID="about-bundle" label="Bundle" value={bundle} />
+                    <OptionalRow testID="about-build" label="App build" value={build} />
+                    <ExternalLink label="Privacy policy" url={privacyUrl} />
+                    <ExternalLink label="Source code (AGPL-3.0)" url={sourceUrl} />
                 </Box>
                 <IncludedPackages features={features} />
             </View>
@@ -56,6 +59,12 @@ function IncludedPackages({ features }: { features: ReturnType<typeof usePackage
 
 function Box({ children }: { children: ReactNode }) {
     return <View className="gap-2 rounded-xl border border-border bg-surface p-4">{children}</View>
+}
+
+/** A row for a value that only some platforms have. */
+function OptionalRow({ value, ...row }: { testID: string; label: string; value: string | null }) {
+    if (value === null) return null
+    return <Row {...row} value={value} />
 }
 
 function Row({ testID, label, value }: { testID: string; label: string; value: string }) {

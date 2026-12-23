@@ -8,6 +8,7 @@ Phase 0 documents. Paths are from the root of this repo.
 - `docs/v1/core-go-triage.md`: the triage of the Go code in core.
 - `docs/v1/core-import-map.md`: the import map of core, with the old import texts.
 - `docs/v1/core-layout.md`: the folders of `packages/core/`, what a feature may import, how a lane adds a file, and the new path of each old file.
+- `docs/v1/forms-speed.md`: the times of a save of a large form.
 - `docs/v1/native-modules.md`: the native modules.
 - `docs/v1/native-trial.md`: the result of each native library on web, iOS and Android.
 - `docs/v1/schema-inventory.md`: the schema inventory.
@@ -122,6 +123,19 @@ The app sends its errors to the Sentry service of the operator, and to no other 
 3. Look for "report check" in the error-report service. If it is not there, look for a line about `Content Security Policy` in the console, and correct `connect-src`.
 
 The app does not tell the server about a refused report. No route takes a log line from a page, and one that works before the sign-in would let each visitor write in the log of the server.
+
+## Links of the About screen
+
+An operator who has a privacy policy of their own, or who runs changed code, sets these values. Each visitor can read them in `GET /api/core/public-config`.
+
+| Setting | Value |
+|---|---|
+| `FERROBASE_PKG_CORE_PRIVACY_URL` | The address of the privacy policy. The default is `https://tinycld.org/privacy` |
+| `FERROBASE_PKG_CORE_SOURCE_URL` | The address of the source code. The default is `https://github.com/tinycld/tinycld` |
+
+- Each address must start with `https://`. The server also refuses an address with a user name (`https://name@host`), and a host that is an IPv6 address or has letters that are not ASCII. For such a name, give its ASCII form (`xn--…`).
+- A refused value has no effect: the app uses the default, and the log of the server names the setting, and not the value, in one line (`core.public-config`). The line does not come again for the same value, also after a new start.
+- The defaults are only in `packages/core/client/internal/lib/use-public-links.ts`.
 
 ## Links in a mail
 

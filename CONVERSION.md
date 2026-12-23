@@ -366,7 +366,7 @@ export default function WidgetsLayout() {
 - The names of icons in `nav` are in `packages/core/client/internal/components/workspace/package-icon-map.ts`. For a name that is not there, the rail shows a question mark: add the icon to the map.
 - This example compiles. It did not run in a feature, because of G25. The same parts ran in a temporary page of the app, on web, iOS and Android.
 
-**A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`.
+**A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`. The frame `CoreSettingsScreen` is internal to core: a feature gives its screens in `client.settings` of its manifest. A public way for a feature to use the parts of the frame comes with the fixture packages (G25, G33).
 
 1. The component, below `packages/core/client/internal/components/`. `CoreSettingsScreen` gives the title, the way back and the check of the role. The children bring their own scroll view. `help` takes the id of a help topic, which a later task shows. Hooks of the component that renders `CoreSettingsScreen` run before the check of the role, so put the content in its own component below the frame, with its queries and its `useForm` there.
 
@@ -428,7 +428,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has six, one for each place in a sidebar. `SidebarSlot` draws the entries:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -516,6 +516,80 @@ const step = (await steps[0]?.load())?.default // SetupStep | undefined
 | `slot_entry_missing` | The path of the entry has no file |
 | `slot_type_missing` | The path of the type has no file |
 | `does not satisfy the expected type` of `tsc`, in `ferrobase-slots.ts` | The default export has the wrong type |
+
+## Help topic
+
+**The help viewer is not there yet.** The build reads and checks the topics, and the functions below work: `openHelp` changes the state of the drawer. No drawer, page or search box shows it yet. They come later in lane 1g, with `HelpIcon`.
+
+The files stay in `help/` of the package, one `<id>.md` for each topic. The manifest needs no key for them. An example, `packages/widgets/help/orders.md`:
+
+```markdown
+---
+title: Orders
+summary: Make an order and send it
+tags: [order, "new order"]
+order: 10
+hiddenWhen: pkg.widgets.noOrders
+---
+
+To make an order, press ⌘N. See [Servers](help://core:servers).
+
+The address is `{{server-host}}`, and the shop is at `{{widgets-host}}`.
+
+![The form of an order](images/order.png)
+```
+
+- **Front matter:** `title` and `summary` are necessary. `tags`, `order` and `hiddenWhen` are optional. Each other key stops the build, also the old `keyPrefix`.
+- **`hiddenWhen`** names a `bool` key in `config` of the manifest of the same package: `pkg.<package>.<key>` hides the topic when the value is true, and `!pkg.<package>.<key>` when it is false. The topic is then not in the list and not in the search, and its id finds nothing. Until the server gives the value, the topic shows. Each signed-in user can read the value of the key. This is no access control: the text is in the bundle, which each visitor can read.
+- **A link** names a topic of an installed package, else the build stops. So do not link to a topic of a package that can be absent. Core links only to its own topics. The build does not check a link in code.
+- **A token** is `{{server-host}}`, or one that an installed package declares. Each other `{{name}}` stops the build, also in code. With spaces, `{{ name }}` is plain text: write the placeholders of the rules and the forms in this way. `{{sender_name}}` is plain text too, because the name of a token has no `_`.
+- **A token of the package** is in the manifest. Its value is a `string` key of the `config` of the package. Each signed-in user can read it. A token with no value shows as `your-widgets-host`:
+
+  ```ts
+  config: { publicHost: { type: 'string', description: 'The host of the shop' } },
+  client: { helpTokens: { 'widgets-host': { setting: 'publicHost' } } },
+  ```
+
+- **Images** are below `help/`. The dark version of `images/order.png` is `images/order.dark.png`, and the viewer takes it by itself.
+- `ferrobase package check` does not read the topics. `ferrobase build` does, so `pnpm run check` finds these errors:
+
+| Error | Cause |
+|---|---|
+| `help_topic_invalid` | A key that is not permitted, such as `keyPrefix`, or no `title` or `summary` |
+| `help_link_unknown` | A link to a topic that does not exist, or whose package is not installed |
+| `help_token_unknown` | A token that no installed package declares |
+| `help_token_taken` | Two installed packages declare a token with the same name |
+| `help_condition_unknown` | `hiddenWhen` does not name a `bool` key of its own package |
+| `help_image_invalid` | The path of an image names no file below `help/` |
+
+**Report an issue.** `useReportIssue(name)` gives a function that opens the page for a new issue, with the versions filled in. It is null when the package is not installed, and also for an installed package that has only slots or entries of slots: `usePackages` does not give such a package. A package gives the address of its repository in the slot `core.issueAddress`. It must be an `https` URL. Without a good address, the issue goes to the repository of core:
+
+```ts
+// manifest.ts
+peerVersions: { ferrobase: '>=0.0.1 <1', core: '>=1.0.0 <2' },
+client: { slots: { 'core.issueAddress': 'lib/issue-address' } },
+```
+
+```ts
+// lib/issue-address.ts
+export default { url: 'https://github.com/tinycld/widgets', template: 'bug.yml' }
+```
+
+`template` is the file name of an issue template of the repository. It is optional.
+
+| Old | New |
+|---|---|
+| `@tinycld/core/lib/help/…`: `open-help`, `search-store`, `types`, `use-report-issue` | `@tinycld/core/client/lib/help/…`, with the same names. A feature can import them after G25 |
+| `openHelp('widgets:orders')`, `closeHelp()` | The same |
+| `openHelpPackage(pkgSlug)`, `useReportIssue(pkgSlug)` | The same, with the name of the package |
+| `pkgSlug`, `topicId` and `body` of a `HelpTopic` | `topic` is the part of the id after the `:`. A topic has no body: it is a file of its own, which loads when a reader opens the topic |
+| `packageName` and `pkgSlug` of a `HelpGroup` | `label` and `name` |
+| `keyPrefix: mail.` | `hiddenWhen`, with a `bool` key of the package |
+| `lib/help/tokens.ts` of core, with `{{mail-host}}` | `client.helpTokens` of the package that has the value. With no value, `{{mail-host}}` gave the host of the server. It now gives `your-mail-host` |
+| `useHelpGroupForPackage(pkgSlug)` | Core only: `useHelpGroups().find(group => group.name === name)` |
+| `parseHelpTopicId(id)` | `helpLinkTarget(href)` of `@ferrobase/client/packages` gives the id of a `help://` link, or null. The two parts of an id are `name` of the group and `topic` of the topic |
+| `repository: { url, issueTemplate }` of the manifest | The slot `core.issueAddress`, `{ url, template }` |
+| `help: { directory: 'help' }` of the manifest | Nothing: `help/` is the default |
 
 ## Mutation
 
@@ -682,7 +756,10 @@ Server code is TypeScript. When a measured hot path is too slow, the fix is firs
 
 ## Go hook to TS hook
 
-Examples: `packages/core/server/internal/org/labels.ts` (a check of the old and the new record) and `packages/core/server/audit/index.ts` (the audit log), with their test `packages/core/server/org-audit.test.ts`.
+Examples: `packages/core/server/internal/org/labels.ts` (a check of the old and the new record) and `packages/core/server/audit/index.ts` (the audit log), with their test `packages/core/server/org-audit.test.ts`. `packages/core/server/internal/branding/index.ts` corrects and checks the values of a record: the work is in a pure function in `shared/`, with a unit test of its own, and the hook only calls `reject` with the code, the message and the field of its error. `packages/core/server/internal/forms/definition-hooks.ts` has a check over many rows in `beforeCommit` (one default form for each host), and gives the first of many errors in one `reject`.
+
+- A rule about several rows goes in `beforeCommit`. A `before` hook that refuses "no default" also refuses the write that moves the flag to another row.
+- A write has no context value (`context.WithValue` in Go), so a hook cannot tell the write of another hook from a write of a client. An exception for such a write must be safe for both: see `isOnlyDefaultCleared` there.
 
 **Do you need one?** A rule in the schema comes first. A hook is for what a rule cannot do: compare the old record with the new one, change a value, write another record, start work.
 
@@ -988,7 +1065,7 @@ routes.get(
 
 - A route cannot read the address of the client (G19). Thus the key is a value of the request, and all clients that send it share the count. Thus one client can use up the count, and then the route is closed to all clients until the window ends.
 - Do not use a key that a client can change at will. Each new key starts a new count.
-- Ferrobase builds `ctx.limit({ key, max, windowMs })`: atomic, and keyed by the network of the client. When `ctx.limit` is in the pin (planned for the third pin raise), the body of `allowRequest` becomes a call of it.
+- Ferrobase builds `kv.limit({ key, max, windowMs })`, atomic. When it is in the pin (planned for the third pin raise), the body of `allowRequest` becomes a call of it, outside `db.transaction`. A limit for each network has `ctx.client.network` in its key.
 
 ## Cron to job
 
@@ -1149,6 +1226,7 @@ Example: `packages/core/seed.ts`, with its test `packages/core/server/seed.test.
 | `firstrun` | No user: a server that nobody has set up |
 | Each other name, also `demo` | Refused: the start stops |
 
+- Core also gives the organization the name `Test Organization`, except in `firstrun` and `test-setup`. `test-setup` has the users and makes no row in `core/org_branding`, for the setup steps. A row that is there stays, with its name.
 - A lane names its own environment `test-<word>`, such as `test-long-lists`. Core does not change. A spec uses it with `test.use({ seedEnv: 'test-long-lists' })` at the top of the file.
 - The seed of a feature returns at once on `firstrun`, because its users are not there. It must not throw on a name that it does not know, because the name can belong to another package. It then makes its normal rows.
 
