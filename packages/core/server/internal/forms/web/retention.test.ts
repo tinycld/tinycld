@@ -14,17 +14,10 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // The delete of the old submissions of a web form.
 const DAY = 24 * 60 * 60 * 1000
-// The hooks of one write have 100 ms of wall time. A busy machine passes that, and a row then stays until the next
-// night, so these tests give the hooks more: the `before` hook of the probe that makes a delete slow, and the
-// `beforeCommit` hook of automation, which runs one time for the 100 submissions of one transaction of the probe
-const HOOK_LIMITS = {
-    FERROBASE_SERVER_CODE_HOOK_LIMIT_MS: '4000',
-    FERROBASE_SERVER_CODE_BEFORE_COMMIT_LIMIT_MS: '4000',
-}
 
 /** A server with a signed-in admin. */
-async function start(env: Record<string, string> = {}) {
-    const forms = await startFormsServer({ ...HOOK_LIMITS, ...env })
+async function start(env?: Record<string, string>) {
+    const forms = await startFormsServer(env)
     const clients = testClients(forms.server)
     const admin = await clients.signIn('admin')
 
@@ -38,6 +31,12 @@ async function start(env: Record<string, string> = {}) {
         )
         return Number(row.n)
     }
+    const clientIds = ({ publication }: Form) =>
+        query(
+            forms.directory,
+            'SELECT client_id FROM core_form_submissions WHERE publication = ? ORDER BY client_id',
+            publication
+        ).map(row => row.client_id)
     /** Moves the clock, and waits for the jobs that are due then. */
     async function pass(ms: number) {
         await forms.server.clock.advance(ms)
@@ -47,7 +46,7 @@ async function start(env: Record<string, string> = {}) {
         clients.close()
         await forms.stop()
     }
-    return { forms, publish, now, count, pass, stop }
+    return { forms, publish, now, count, clientIds, pass, stop }
 }
 
 describe('old submissions', () => {
@@ -141,11 +140,44 @@ describe('old submissions', () => {
         expect(count(form)).toBe(201)
     })
 
+    test('a delete that gets a passing error is tried again, five times at most', async () => {
+        const { forms, publish, clientIds } = app
+        const form = await publish({ retention_days: 1 })
+        const created = await app.now()
+        await forms.submissions(form, { client: 'flaky2', count: 1, created })
+        await forms.submissions(form, { client: 'flaky5', count: 1, created: created + 1 })
+        await forms.submissions(form, { client: 'after', count: 1, created: created + 2 })
+
+        const { next, tries } = await forms.flaky({ now: created + 2 * DAY })
+
+        expect(next).toBeNull()
+        expect(tries).toEqual({ 'flaky2-0': 3, 'flaky5-0': 5 })
+        expect(clientIds(form)).toEqual(['flaky5-0'])
+        // Not for the tests after this one
+        await forms.prune(created + 2 * DAY)
+    })
+
+    test('a run that is late stops the tries, and the next run takes the row', async () => {
+        const { forms, publish, clientIds } = app
+        const form = await publish({ retention_days: 1 })
+        const created = await app.now()
+        await forms.submissions(form, { client: 'first', count: 1, created })
+        await forms.submissions(form, { client: 'flaky1', count: 1, created: created + 1 })
+        const now = created + 2 * DAY
+
+        const late = await forms.flaky({ now, lateAfterFailure: true })
+        expect(late.tries).toEqual({ 'flaky1-0': 1 })
+        expect(clientIds(form)).toEqual(['flaky1-0'])
+
+        await forms.flaky({ now, after: late.next })
+        expect(clientIds(form)).toEqual([])
+    })
+
     test('a delete that takes longer than one run goes on in a new run', async () => {
         const { forms, publish, count, pass } = app
         const form = await publish({ retention_days: 1 })
-        // Over 12 s of deletes, and one run has 10 s: a run that does not stop by itself is cut, and waits
-        await forms.submissions(form, { client: 'slow', count: 320, created: await app.now() })
+        // Over 5 s of deletes, after which a run stops and asks for a new one
+        await forms.submissions(form, { client: 'slow', count: 140, created: await app.now() })
 
         await pass(2 * DAY)
 
@@ -168,22 +200,18 @@ describe('a run that is cut', () => {
     test('runs again and deletes the rest', async () => {
         const { forms, publish, count, pass } = app
         const form = await publish({ retention_days: 1 })
-        // Over 4 s of deletes, and one run has 3 s here
-        await forms.submissions(form, { client: 'slow', count: 100, created: await app.now() })
+        // Over 3 s of deletes, and one run has 3 s here
+        await forms.submissions(form, { client: 'slow', count: 90, created: await app.now() })
 
         await pass(2 * DAY)
         const left = count(form)
         expect(left).toBeGreaterThan(0)
-        expect(left).toBeLessThan(100)
+        expect(left).toBeLessThan(90)
 
-        // The waits before the second and the third run of a job
-        await pass(10_000)
-        await pass(20_000)
-        // The delete that the cut stopped fails like any other. When it was the last one of a run, that run ends well
-        // with the row still there
-        expect(count(form)).toBeLessThanOrEqual(1)
-        // The next night takes it
-        await pass(DAY)
+        // So that the number of the next runs does not come from the speed of the machine
+        await forms.hurry()
+        // The waits before the other four runs of a job
+        for (const wait of [10_000, 20_000, 40_000, 80_000]) await pass(wait)
         expect(count(form)).toBe(0)
     })
 })

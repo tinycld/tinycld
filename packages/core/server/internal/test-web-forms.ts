@@ -28,18 +28,53 @@ hooks.before('core/form_submission_files', 'create', ({ record }) => {
     if (record.name === 'fail.pdf') throw reject('probe_failure', 'The probe refuses this file.')
 })
 
-hooks.before('core/form_submissions', 'delete', ({ record }) => {
+hooks.before('core/form_submissions', 'delete', async ({ record }) => {
     if (record.client_id.startsWith('stuck')) throw reject('probe_failure', 'The probe keeps this row.')
-    const end = Date.now() + (record.client_id.startsWith('slow') ? 40 : 0)
+    if (!record.client_id.startsWith('slow') || (await kv.get('probe:hurry'))) return
+    // Well below the 100 ms of the hook, so that a busy machine still passes. Many rows make a run late
+    const end = Date.now() + 40
     while (Date.now() < end);
 })
 
+// The slow deletes are fast from now on
+routes.post('/probe/hurry', async () => {
+    await kv.set('probe:hurry', true)
+    return Response.json(true)
+}, { public: true })
+
+// The delete of a row whose client id starts with \`flaky<n>\` gets \`hook_timeout\` n times, as a busy server gives it
+routes.post('/probe/flaky', async (request, ctx) => {
+    const { now, after, lateAfterFailure } = await request.json()
+    const real = ctx.admin.db
+    const tries = {}
+    let failures = 0
+    const db = {
+        find: (collection, query) => real.find(collection, query),
+        get: (collection, id) => real.get(collection, id),
+        delete: async (collection, id) => {
+            const { client_id } = await real.get(collection, id)
+            const flaky = /^flaky(\\d+)/.exec(client_id)
+            if (flaky) {
+                tries[client_id] = (tries[client_id] ?? 0) + 1
+                if (tries[client_id] <= Number(flaky[1])) {
+                    failures++
+                    const error = new Error('the server could not do this write in time')
+                    throw Object.assign(error, { code: 'hook_timeout' })
+                }
+            }
+            await real.delete(collection, id)
+        },
+    }
+    const next = await prune(db, now, after, () => lateAfterFailure && failures > 0)
+    return Response.json({ next, tries })
+}, { public: true })
+
 routes.post('/probe/submissions', async (request, ctx) => {
-    const { form, publication, client, count, created } = await request.json()
-    // In parts: one transaction has 1 s
-    for (let start = 0; start < count; start += 100) {
+    const { form, publication, client, from, count, created } = await request.json()
+    // In small parts: the \`beforeCommit\` hook of automation gets all rows of one transaction, and has 100 ms
+    for (let start = from; start < from + count; start += 20) {
         await ctx.admin.db.transaction(async tx => {
-            for (let i = start; i < Math.min(start + 100, count); i++) {
+            for (let i = start; i < Math.min(start + 20, from + count); i++) {
                 const client_id = client + '-' + i
                 const row = { form, publication, client_id, created, answers: { name: 'Ada' } }
                 await tx.create('core/form_submissions', row)
@@ -117,7 +152,27 @@ export interface FormsServer {
     submissions: (form: Form, rows: Submissions) => Promise<unknown>
     /** Deletes the submissions that are too old at `now`, as the job does, in one run. */
     prune: (now: number) => Promise<unknown>
+    /**
+     * Like `prune`, but the delete of a row with the client id `flaky<n>-…` gets a passing error n times. With
+     * `lateAfterFailure`, the run is late from the first of these errors on.
+     */
+    flaky: (run: FlakyRun) => Promise<Flaky>
+    /** Makes the deletes of the rows with a `slow` client id fast. */
+    hurry: () => Promise<unknown>
     stop: () => Promise<void>
+}
+
+export interface FlakyRun {
+    now: number
+    after?: unknown
+    lateAfterFailure?: boolean
+}
+
+export interface Flaky {
+    /** Where the run stopped, or null at the end. */
+    next: unknown
+    /** The deletes of each flaky row, by its client id. */
+    tries: Record<string, number>
 }
 
 export interface Submissions {
@@ -161,9 +216,17 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
     const hold = (ms: number) => probe('hold', { ms })
     const counted = ({ publication }: Form): Promise<number> => probe('counted', { publication })
 
-    const submissions = ({ id, publication }: Form, made: Submissions) =>
-        probe('submissions', { form: id, publication, ...made })
+    async function submissions({ id, publication }: Form, { count, ...made }: Submissions) {
+        // In parts: one call of a route has 10 s
+        for (let from = 0; from < count; from += 200) {
+            const part = { form: id, publication, from, count: Math.min(200, count - from) }
+            await probe('submissions', { ...part, ...made })
+        }
+    }
     const prune = (now: number) => probe('prune', { now })
+    const flaky = ({ now, after = null, lateAfterFailure = false }: FlakyRun) =>
+        probe('flaky', { now, after, lateAfterFailure })
+    const hurry = () => probe('hurry', {})
 
     async function tickets({ publication }: Form, client: string, field: string, count: number) {
         const response = await server.fetch('/api/core/probe/tickets', {
@@ -190,6 +253,8 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
         hold,
         submissions,
         prune,
+        flaky,
+        hurry,
         stop,
     }
 }

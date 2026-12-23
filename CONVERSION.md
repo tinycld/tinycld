@@ -1171,7 +1171,8 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 - **Time.** The five fields are in UTC. No other zone.
 - **At least one run.** A schedule whose time passed while the server was off runs one time at the next start, not once for each missed time. A run can occur two times, and two runs can be at the same time: a row that another run took first is no error.
 - **It stops and goes on.** A run has 10 s. A run that is longer is cut and starts again later, and after 5 runs the job fails. So a job over many rows stops after half of that time and enqueues itself with the place where it stopped. Keep the place as the last row that it looked at (its sort values and its id), not as an offset over rows that the job deletes. A row that fails is then behind the place, so it cannot make the job go on without end.
-- **One row that fails** must not stop the others: catch its error, log it with the name of the job, and go on. A busy machine can fail a write with `hook_timeout`, and so can the end of the time of a run: that row waits for the next time of the schedule.
+- **One row that fails** must not stop the others: catch its error, log it with the name of the job, and go on. 
+- **A passing error gets a new try.** `storage`, `hook_timeout` and `server_busy` say that the write did not happen and can pass at once (a busy machine gives them): try at most 5 times, and no more when the run is late. Each other error gets one try.
 - **Test.** `await server.clock.advance(ms)` past the time of the schedule, then `await server.jobs.idle()`. The clock never goes back, so make the old rows with dates from `server.clock.advance(0)`. `idle` does not wait for a run that is due later, such as the second run of a job that failed: advance the clock again.
 
 ## Registry registration

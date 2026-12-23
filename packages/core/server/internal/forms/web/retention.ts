@@ -6,6 +6,9 @@ const DAY = 24 * 60 * 60 * 1000
 const BATCH = 200
 // Half of the time that one run of a job has
 const RUN_BUDGET_MS = 5_000
+const TRIES = 5
+// The write did not happen, and it can pass at the next try: the codes that the client of Ferrobase sends again
+const PASSING_CODES = new Set(['storage', 'hook_timeout', 'server_busy'])
 
 /** The last row that a run looked at. The next run starts after it, so a row that cannot go is not read again. */
 export interface Cursor {
@@ -25,6 +28,7 @@ export async function prune(
     isLate: () => boolean
 ): Promise<Cursor | null> {
     let rest: { _gte: string } | { _gt: string } = { _gte: after?.publication ?? '' }
+    let handled = 0
     for (;;) {
         const [found] = await db.find('core/form_publications', {
             where: { id: rest },
@@ -56,7 +60,9 @@ export async function prune(
                 limit: BATCH,
             })
             for (const { id, created } of old) {
-                await remove(db, id)
+                // The first row of a run is not left for the next one, so that each run goes on
+                if (!(await remove(db, id, isLate, handled > 0))) return last
+                handled++
                 last = { publication, created, id }
                 if (isLate()) return last
             }
@@ -68,14 +74,24 @@ export async function prune(
     }
 }
 
-/** A submission that cannot go must not keep the others past their days, so its error is only logged. */
-async function remove(db: Db, id: string) {
-    try {
-        await db.delete('core/form_submissions', id)
-    } catch (error) {
-        // Another run, or an admin, can delete it first
-        if ((await db.get('core/form_submissions', id)) === null) return
-        log.error(JOB, 'delete failed', { submission: id, error: String(error) })
+/**
+ * A submission that cannot go must not keep the others past their days, so its error is only logged. False when the
+ * run got late between the tries and `mayWait`: the row then waits for the next run.
+ */
+async function remove(db: Db, id: string, isLate: () => boolean, mayWait: boolean) {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            await db.delete('core/form_submissions', id)
+            return true
+        } catch (error) {
+            // Another run, or an admin, can delete it first
+            if ((await db.get('core/form_submissions', id)) === null) return true
+            const isPassing = PASSING_CODES.has((error as { code?: string }).code ?? '')
+            if (isPassing && attempt < TRIES && !isLate()) continue
+            if (isPassing && mayWait && isLate()) return false
+            log.error(JOB, 'delete failed', { submission: id, error: String(error) })
+            return true
+        }
     }
 }
 
