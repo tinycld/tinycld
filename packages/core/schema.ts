@@ -1,5 +1,6 @@
 import { defineSchema } from '@ferrobase/client/schema'
 // A relative path: Ferrobase refuses an import by a package name in a schema
+import { forms } from './schema/forms'
 import { shell } from './schema/shell'
 
-export default defineSchema({ ...shell })
+export default defineSchema({ ...shell, ...forms })

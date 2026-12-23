@@ -969,7 +969,46 @@ No recipe yet. The first lane that needs it writes it.
 
 ## Multi-value field
 
-No recipe yet. The first lane that needs it writes it. For a list of files, see "File field".
+A field holds one value. A list of records or of files is a collection of its own, with one row for each entry.
+
+Example: `form_submission_files` in `packages/core/schema/forms.ts`.
+
+| Old | New |
+|---|---|
+| `file` with `maxSelect` above 1 | A collection with a `file` field and a relation to the parent: one row for each file |
+| `relation` with `maxSelect` above 1 | A collection with two relations, one to each side, and a unique index on the two |
+| `select` with `maxSelect` above 1 | A `json` field with a list of texts. When a query filters by a value, a collection with one row for each value |
+
+```ts
+// Old: `orders.attachments`, a file field with many files
+const order_files = collection({
+    fields: {
+        order_id: relation('orders', { required: true, onDelete: 'cascade' }),
+        file: file({ required: true, maxBytes: 20_000_000 }),
+        name: text({ required: true }),
+    },
+    indexes: [{ fields: ['order_id'] }],
+    rules: {
+        read: notGuest,
+        create: row =>
+            and(
+                notGuest(),
+                exists(orders, o => and(eq(o.id, row.order_id), eq(o.author, user.id)))
+            ),
+        delete: row =>
+            and(
+                notGuest(),
+                exists(orders, o => and(eq(o.id, row.order_id), eq(o.author, user.id)))
+            ),
+    },
+})
+```
+
+- The read rule of the new collection decides who gets the file. It must not be wider than the read rule of the parent.
+- `onDelete: 'cascade'` deletes the rows with the parent, and frees their files.
+- To show the files with their record, use `materialize()` in the query of the parent.
+- The order of the entries needs a field of its own, `position`.
+- For the upload, see "File field".
 
 ## File field
 
