@@ -15,7 +15,7 @@ The Go code is on `main` of `tinycld/tinycld`, at commit `f70f5a8d1251ab4c54b8cf
 
 By the two medians, the hook adds 0.052 ms to a write. This difference is smaller than the spread of each of the two cases, so it is not exact.
 
-**The times are not exact.** Other builds used the machine during the run. The load was 152 at the start and 223 at the end (1 minute), for 14 cores. The highest of the 5 counts is 21 % to 68 % above the median. On a quiet machine the times are possibly lower. Run Task 16 and a new run of the Go code on the same machine with the same load, if a result is near a target.
+**The times are not exact.** Other builds used the machine during the run. The load was 152 at the start and 223 at the end (1 minute), for 14 cores. The highest of the 5 counts is 21 % to 68 % above the median. On a quiet machine the times are possibly lower. If a result is near a target, measure the Go code and the TypeScript code again, one directly after the other, on the same machine.
 
 ## Machine
 
@@ -44,7 +44,7 @@ The first three cases use a collection `tickets` with the fields `title`, `statu
 
 **`BenchmarkDispatch10`.** The time is from the start of one write to the end of the tenth run that it starts. The next write starts after that.
 
-- 10 rules of one owner: `scope` is `personal`, `order` is 0 to 9, `stop_processing` is false.
+- 10 rules of one owner, who is the user of the ticket: `scope` is `personal`, `order` is 0 to 9, `stop_processing` is false.
 - Each rule has one group of 3 conditions, all of them necessary: `title` contains `urgent`, `status` equals `open`, and `title` contains a third text.
 - The third text is `disk` in one rule (order 4) and is in no title in the other 9. So each rule reads all 3 conditions, and one rule matches.
 - Each rule has one action, `core:notify`, with the title `Got {{title}}`. The user has no device for push messages, so no push goes out.
