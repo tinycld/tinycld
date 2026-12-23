@@ -41,7 +41,7 @@ export function selectedA11y(selected: boolean, disabled?: boolean): Accessibili
 
 /**
  * An input whose value is wrong: aria-invalid on web, and the id of the element with the error text. React Native has
- * no such state, so on native only the error text itself is spoken.
+ * no such state, so on native only the error text itself is spoken, by `FieldError`.
  */
 export function invalidA11y(isInvalid: boolean, errorId: string | undefined) {
     return isInvalid ? { 'aria-invalid': true, 'aria-describedby': errorId } : {}

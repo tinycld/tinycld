@@ -242,6 +242,7 @@ function HostCell({
     row,
     index,
 }: CellProps & { Component: ComponentType<BuiltinFieldProps>; label: string }) {
+    const errorId = useId()
     const rowKind = base.rowKinds && typeof row.kind === 'string' ? row.kind : null
     const context: TableCellContext = {
         columnKey: column.key,
@@ -272,8 +273,10 @@ function HostCell({
                         mode={base.mode}
                         disabled={!base.isEditable}
                         table={context}
+                        isInvalid={fieldState.invalid}
+                        errorId={errorId}
                     />
-                    <FieldError message={fieldState.error?.message} className="mt-1" />
+                    <FieldError message={fieldState.error?.message} id={errorId} className="mt-1" />
                 </View>
             )}
         />

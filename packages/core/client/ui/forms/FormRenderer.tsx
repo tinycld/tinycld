@@ -5,7 +5,14 @@ import { FormErrorSummary } from '@tinycld/core/client/ui/form'
 import type { FormDefinition, FormField, FormPage } from '@tinycld/core/shared/lib/forms/definition'
 import type { EvalContext, FormState, FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import type { HostSchemas } from '@tinycld/core/shared/lib/forms/values'
-import { type MutableRefObject, type ReactElement, type ReactNode, useRef, useState } from 'react'
+import {
+    type MutableRefObject,
+    type ReactElement,
+    type ReactNode,
+    useId,
+    useRef,
+    useState,
+} from 'react'
 import type { FieldErrors, UseFormReturn } from 'react-hook-form'
 import { type LayoutChangeEvent, ScrollView, Text, View } from 'react-native'
 import { FieldCell } from './FieldCell'
@@ -144,9 +151,12 @@ function fieldErrorText(errors: FieldErrors<FormValues>, key: string): string | 
 function Cell(props: CellProps) {
     const { field, state, containerWidth, host, ui, form, mode, recordId, collab, design } = props
     const hideLabel = rendersOwnLabel(host, field, ui, mode)
+    const isBare = rendersBare(host, field, ui, mode)
     const onCellMeasure = design?.onCellMeasure
     const fieldState = state.fields[field.key]
     const error = design?.errors?.[field.key] ?? fieldErrorText(form.formState.errors, field.key)
+    // An id is for the whole page, and two forms on it can have a field with the same key
+    const errorId = `${useId()}-error`
     return (
         <FieldCell
             fieldKey={field.key}
@@ -154,13 +164,14 @@ function Cell(props: CellProps) {
             description={field.description}
             required={fieldState?.required ?? false}
             error={error}
+            errorId={errorId}
             width={field.width}
             narrowWidth={field.narrowWidth}
             containerWidth={containerWidth}
             handle={design?.renderHandle?.(field.key)}
             isSelected={design?.selectedKey === field.key}
             hideLabel={hideLabel}
-            isBare={rendersBare(host, field, ui, mode)}
+            isBare={isBare}
             badge={design?.badges?.[field.key]}
             dropIndicator={dropSideFor(design, field.key)}
             isDragging={design?.draggingKey === field.key}
@@ -182,6 +193,7 @@ function Cell(props: CellProps) {
                 containerWidth={containerWidth}
                 computed={props.computed}
                 pendingFiles={props.pendingFiles}
+                errorId={isBare ? undefined : errorId}
             />
         </FieldCell>
     )

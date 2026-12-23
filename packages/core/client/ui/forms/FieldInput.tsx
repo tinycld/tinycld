@@ -29,7 +29,6 @@ import { CheckSquare, Square } from 'lucide-react-native'
 import type { ComponentType, ReactElement } from 'react'
 import type { UseFormGetValues } from 'react-hook-form'
 import { Pressable, Text, View } from 'react-native'
-import { cellErrorId } from './FieldCell'
 import { type FieldKindProps, fieldKinds } from './field-kinds'
 import { ChecklistField } from './fields/ChecklistField'
 import { DateField } from './fields/DateField'
@@ -56,6 +55,8 @@ export interface FieldInputProps {
     computed?: FormValues
     /** Create mode on a page with no session: hold picked files until submit. */
     pendingFiles?: boolean
+    /** The id of the error text of the cell, for a screen reader. */
+    errorId?: string
 }
 
 type KindProps = FieldKindProps
@@ -177,14 +178,14 @@ function CheckboxGroup({
     )
 }
 
-function NumberKind({ field, control, resolved, disabled, testID, label }: KindProps) {
+function NumberKind({ field, control, resolved, disabled, testID, label, errorId }: KindProps) {
     const { custom } = resolved
     const num = custom?.kind === 'number' ? custom : undefined
     return (
         <NumberInput
             control={control}
             hideError
-            errorId={cellErrorId(field.key)}
+            errorId={errorId}
             name={field.key}
             min={num?.min}
             max={num?.max}
@@ -287,6 +288,7 @@ function SelectKind({
     testID,
     label,
     mode,
+    errorId,
 }: KindProps) {
     const sel = resolved.custom?.kind === 'select' ? resolved.custom : undefined
     const opts = options ?? sel?.options ?? []
@@ -319,6 +321,7 @@ function SelectKind({
             <RadioInput
                 control={control}
                 hideError
+                errorId={errorId}
                 name={field.key}
                 label={label}
                 options={opts}
@@ -332,6 +335,7 @@ function SelectKind({
         <SelectInput
             control={control}
             hideError
+            errorId={errorId}
             name={field.key}
             label={label}
             options={opts}
@@ -342,7 +346,7 @@ function SelectKind({
     )
 }
 
-function DateKind({ field, control, resolved, disabled, testID, label }: KindProps) {
+function DateKind({ field, control, resolved, disabled, testID, label, errorId }: KindProps) {
     const withTime = resolved.custom?.kind === 'date' && resolved.custom.time
     return (
         <Uncontrolled<string | null>
@@ -357,7 +361,7 @@ function DateKind({ field, control, resolved, disabled, testID, label }: KindPro
                     testID={testID}
                     accessibilityLabel={label}
                     isInvalid={isInvalid}
-                    errorId={cellErrorId(field.key)}
+                    errorId={errorId}
                 />
             )}
         />
@@ -411,7 +415,7 @@ function HostMount({
         <Uncontrolled<unknown>
             name={field.key}
             control={control}
-            render={(value, onChange) => (
+            render={(value, onChange, isInvalid) => (
                 <Component
                     fieldKey={field.key}
                     label={field.label}
@@ -422,6 +426,8 @@ function HostMount({
                     disabled={disabled}
                     collab={collab}
                     fragment={fragment}
+                    isInvalid={isInvalid}
+                    errorId={props.errorId}
                 />
             )}
         />
@@ -591,14 +597,14 @@ function RegisteredKind({ kind, ...props }: KindProps & { kind: CustomKind }) {
 }
 
 function KindInput(props: KindProps) {
-    const { field, control, resolved, disabled, testID, label } = props
+    const { field, control, resolved, disabled, testID, label, errorId } = props
     switch (resolved.kind) {
         case 'text':
             return (
                 <TextInput
                     control={control}
                     hideError
-                    errorId={cellErrorId(field.key)}
+                    errorId={errorId}
                     name={field.key}
                     placeholder={field.placeholder}
                     editable={!disabled}
@@ -612,6 +618,7 @@ function KindInput(props: KindProps) {
                 <TextAreaInput
                     control={control}
                     hideError
+                    errorId={errorId}
                     name={field.key}
                     placeholder={field.placeholder}
                     editable={!disabled}
@@ -626,6 +633,7 @@ function KindInput(props: KindProps) {
                 <Toggle
                     control={control}
                     hideError
+                    errorId={errorId}
                     name={field.key}
                     label={label}
                     disabled={disabled}

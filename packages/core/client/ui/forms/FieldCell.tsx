@@ -12,6 +12,8 @@ export interface FieldCellProps {
     description?: string
     required: boolean
     error?: string
+    /** The id of the error text. The input in the cell gets the same `errorId`. */
+    errorId?: string
     width: FieldWidth
     /** The width below NARROW_BELOW; absent keeps the default mapping (see `effectiveWidth`). */
     narrowWidth?: FieldWidth
@@ -134,9 +136,6 @@ function DropBar({ fieldKey, side, isFullWidth }: DropBarProps) {
     )
 }
 
-/** The id of the error of a cell, for the input in it. */
-export const cellErrorId = (fieldKey: string) => `form-error-${fieldKey}`
-
 // Under the input, so the inputs of a row line up whether or not a field has a hint.
 function CellDescription({ text }: { text?: string }) {
     if (!text) return null
@@ -149,6 +148,7 @@ export function FieldCell({
     description,
     required,
     error,
+    errorId,
     width,
     narrowWidth,
     containerWidth,
@@ -203,7 +203,7 @@ export function FieldCell({
             <CellDescription text={description} />
             <FieldError
                 message={error}
-                id={cellErrorId(fieldKey)}
+                id={errorId}
                 testID={`${cellTestID}-error`}
                 className="mt-1"
             />
