@@ -91,6 +91,30 @@ describe('definitionProblems', () => {
         expect(got[`definition.fields.${at}.kind`]).toContain('not allowed')
     })
 
+    it('refuses a custom field with the key of a built-in', () => {
+        const without = { ...definitionWith(), fields: [...builtins().slice(0, -1), custom('due')] }
+        const got = problemsOf(without)
+        expect(got[`definition.fields.${at - 1}.key`]).toContain('is a built-in field')
+    })
+
+    it('refuses a collaborative field for a host without that support', () => {
+        const plain = hostDefSchema.parse({
+            ...widgetHost,
+            collaborative: undefined,
+            builtin: widgetHost.builtin.map(b => ({ ...b, collaborative: false })),
+        })
+        const got = problemsOf(
+            definitionWith([custom('body', { kind: 'markdown', collaborative: true })]),
+            plain
+        )
+        expect(got[`definition.fields.${at}.collaborative`]).toContain('collaborative')
+    })
+
+    it('refuses a page key that is used two times', () => {
+        const got = problemsOf({ ...definitionWith(), pages: [main, main] })
+        expect(Object.keys(got)).toEqual(['definition.pages.1.key'])
+    })
+
     it('names the operators of the kind', () => {
         const got = problemsOf(
             definitionWith(
