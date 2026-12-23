@@ -5,6 +5,7 @@ import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { holdWrites } from './held-writes'
 import {
+    layoutSizeOf,
     login,
     loginAs,
     openSettingsItem,
@@ -568,14 +569,14 @@ test.describe('on a small touch screen', () => {
         const inFrame = await colorsOf(frame(page))
         expect(inFrame[0][1]).toBeLessThan(before[1] - 10)
         for (const target of [zoom(page), save(page), page.getByTestId('avatar-cropper-cancel')]) {
-            expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+            expect((await layoutSizeOf(target)).height).toBeGreaterThanOrEqual(44)
         }
         await save(page).click()
         await expect(cropper(page)).toHaveCount(0)
         await expect(storedPicture(page)).toBeVisible()
         await expectColors(preview(page), inFrame)
         for (const target of [...targets, button(page, 'Reposition'), button(page, 'Remove')]) {
-            expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+            expect((await layoutSizeOf(target)).height).toBeGreaterThanOrEqual(44)
         }
     })
 
@@ -613,7 +614,7 @@ test.describe('on a small touch screen', () => {
             expect(frameBox.bottom).toBeLessThanOrEqual(saveBox.y)
             expect(zoomBox.bottom).toBeLessThanOrEqual(saveBox.y)
             expect(zoomBox.y >= frameBox.bottom || zoomBox.x >= frameBox.right).toBe(true)
-            expect(saveBox.height).toBeGreaterThanOrEqual(44)
+            expect((await layoutSizeOf(save(page))).height).toBeGreaterThanOrEqual(44)
             // The content is not larger than its sheet, which ends above the tab bar
             expect(saveBox.bottom).toBeLessThanOrEqual(dialogBox.bottom)
             await save(page).click()

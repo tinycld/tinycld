@@ -23,6 +23,18 @@ export const TEST_COLLABORATOR_PASSWORD = 'TestUser1234!'
 /** The viewport of a spec that covers the layout of a phone. */
 export const PHONE = { width: 390, height: 844 }
 
+/**
+ * The size that the layout gives to an element. Not `boundingBox`: while a sheet comes in, the rounding of its position
+ * makes a button of 44 px measure 43.99998 px in some frames.
+ */
+export async function layoutSizeOf(target: Locator): Promise<{ width: number; height: number }> {
+    await expect(target).toBeVisible()
+    return target.evaluate(element => {
+        const { width, height } = getComputedStyle(element)
+        return { width: Number.parseFloat(width), height: Number.parseFloat(height) }
+    })
+}
+
 /** The app after a sign-in: `nav-home` is of the wide layout, `nav-more` of the phone. */
 export const appShell = (page: Page): Locator =>
     page.getByTestId('nav-home').or(page.getByTestId('nav-more')).first()

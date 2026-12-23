@@ -3,6 +3,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import {
+    layoutSizeOf,
     login,
     newInvitedUser,
     openMembers,
@@ -15,10 +16,7 @@ import {
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
 
-async function heightOf(target: Locator): Promise<number> {
-    await expect(target).toBeVisible()
-    return (await target.boundingBox())?.height ?? 0
-}
+const heightOf = async (target: Locator) => (await layoutSizeOf(target)).height
 
 /** Opens each screen, and gives `check` the buttons of it. */
 async function visitButtons(page: Page, check: (target: Locator) => Promise<void>) {

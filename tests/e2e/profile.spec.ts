@@ -8,6 +8,7 @@ import { readableStores, recordPage } from './harness/readable'
 import { expect, test } from './harness/test'
 import { totpCode } from './harness/totp'
 import {
+    layoutSizeOf,
     loginAs,
     openSettingsItem,
     openUserMenu,
@@ -238,7 +239,8 @@ test.describe('the name', () => {
         await nameField(page).fill('Ada Test')
         await nameField(page).press('Enter')
         await expect.poll(() => sent).toEqual(['Ada Test'])
-        // Enter takes the focus away on the web. Both changes of the row must come while the field has it.
+        // Enter takes the focus away on the web, a moment later. Both changes of the row must come while the field has it.
+        await expect(nameField(page)).not.toBeFocused()
         await nameField(page).focus()
         release()
         await expect(initials).toHaveText('AT')
@@ -571,7 +573,7 @@ test.describe('on a touch screen', () => {
             const isWholeAndLarge = async (name: string | RegExp, scope = page.locator('body')) => {
                 const target = scope.getByRole('button', { name }).last()
                 await expect(target).toBeInViewport({ ratio: 1 })
-                expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+                expect((await layoutSizeOf(target)).height).toBeGreaterThanOrEqual(44)
             }
             await changeEmail(page).scrollIntoViewIfNeeded()
             await isWholeAndLarge('Change email')
