@@ -31,6 +31,7 @@ const HOUR_MS = 60 * 60 * 1000
 
 // Node cannot load the native modules. The files are real ones on the disk of the test.
 const device = vi.hoisted(() => ({
+    os: 'ios',
     cache: '',
     keys: new Map<string, string>(),
     /** The number of bytes of each write. */
@@ -104,7 +105,11 @@ vi.mock('one', () => {
     return { One: { Storage: localStorage, FileSystem, Share } }
 })
 vi.mock('react-native', () => ({
-    Platform: { OS: 'ios' },
+    Platform: {
+        get OS() {
+            return device.os
+        },
+    },
     AppState: {
         get currentState() {
             return device.appState
@@ -155,6 +160,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
     device.cache = mkdtempSync(join(tmpdir(), 'tinycld-cache-'))
+    device.os = 'ios'
     device.writes = []
     device.failWrite = false
     device.appState = 'active'
@@ -179,6 +185,7 @@ beforeEach(async () => {
 afterEach(() => {
     stopNotices()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
     rmSync(device.cache, { recursive: true, force: true })
 })
@@ -387,6 +394,88 @@ describe('a download that fails', () => {
         await currentSession()?.signIn(MEMBER, PASSWORD)
         await download
         expect([shared, notices, folders()]).toEqual([[], [], []])
+    })
+})
+
+describe('the memory of Android', () => {
+    const TOO_LARGE = 'This file is too large to download on this device. Open it on a computer.'
+    const download = () => downloadFromUrl(otherUrl(), 'a.bin', '')
+    /** The number of bytes on the disk at each collection. */
+    let collections: number[]
+
+    beforeEach(() => {
+        device.os = 'android'
+        collections = []
+        const written = () => device.writes.reduce((sum, size) => sum + size, 0)
+        vi.stubGlobal('gc', () => collections.push(written()))
+    })
+
+    const sendParts = (size: number) => {
+        const bytes = Buffer.alloc(size, 7)
+        answer = (response, request) => sendRange(response, bytes, String(request.headers.range))
+    }
+
+    test('is free again after each part', async () => {
+        sendParts(20 * MIB)
+        await download()
+        expect(collections).toEqual([8 * MIB, 16 * MIB, 20 * MIB])
+        expect(shared[0].bytes).toHaveLength(20 * MIB)
+        expect(notices).toEqual([])
+    })
+
+    test('needs no collection on iOS, and a full answer has no limit there', async () => {
+        device.os = 'ios'
+        answer = response => response.end(Buffer.alloc(9 * MIB))
+        await download()
+        expect(shared[0].bytes).toHaveLength(9 * MIB)
+        expect(collections).toEqual([])
+    })
+
+    test('a full answer of 8 MB is permitted', async () => {
+        answer = response => response.end(Buffer.alloc(8 * MIB))
+        await download()
+        expect(shared[0].bytes).toHaveLength(8 * MIB)
+    })
+
+    test('a larger full answer is refused before the first byte goes to the disk', async () => {
+        let isClosed = false
+        answer = response => {
+            response.on('close', () => {
+                isClosed = true
+            })
+            response.writeHead(200, { 'Content-Length': 8 * MIB + 1 })
+            response.write('abc')
+        }
+        await download()
+        expect(notices.map(({ body }) => body)).toEqual([TOO_LARGE])
+        expect([device.writes, shared, folders()]).toEqual([[], [], []])
+        // The rest of the answer must not come into the memory
+        await vi.waitFor(() => expect(isClosed).toBe(true))
+    })
+
+    test('a full answer that does not tell its size stops at the same number of bytes', async () => {
+        answer = response => {
+            response.writeHead(200)
+            for (let sent = 0; sent < 12; sent++) response.write(Buffer.alloc(MIB))
+            response.end()
+        }
+        await download()
+        expect(notices.map(({ body }) => body)).toEqual([TOO_LARGE])
+        const onDisk = device.writes.reduce((sum, size) => sum + size, 0)
+        expect(onDisk).toBeGreaterThan(7 * MIB)
+        expect(onDisk).toBeLessThanOrEqual(8 * MIB)
+        expect([shared, folders()]).toEqual([[], []])
+    })
+
+    test('an engine with no collection gets only a small file', async () => {
+        vi.stubGlobal('gc', undefined)
+        sendParts(8 * MIB)
+        await download()
+        expect(shared).toHaveLength(1)
+        sendParts(8 * MIB + 1)
+        await download()
+        expect(shared).toHaveLength(1)
+        expect(notices.map(({ body }) => body)).toEqual([TOO_LARGE])
     })
 })
 
