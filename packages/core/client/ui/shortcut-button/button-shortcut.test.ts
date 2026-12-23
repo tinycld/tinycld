@@ -8,11 +8,8 @@ import { useButtonShortcut } from '@tinycld/core/client/ui/shortcut-button/useBu
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-// A dialog or a screen mounts inside a route that has the focus, where `useFocusEffect` runs on mount
-vi.mock('one', async () => {
-    const { useEffect } = await import('react')
-    return { useFocusEffect: (effect: () => void) => useEffect(effect, [effect]) }
-})
+// A dialog or a screen mounts inside a route that has the focus
+vi.mock('one', () => import('../../../../../tests/focus-effect'))
 
 const KEYS = { keys: '$mod+Enter', allowInInputs: true }
 

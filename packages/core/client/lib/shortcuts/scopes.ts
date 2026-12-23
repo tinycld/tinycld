@@ -71,11 +71,26 @@ function insertEntry(entry: ScopeEntry) {
     if (entry.scope !== 'modal') {
         while (index > 0 && stack[index - 1].scope === 'modal') index -= 1
     }
-    const activeUnder = entry.activeUnder
-    if (activeUnder) {
-        while (index > 0 && activeUnder.includes(stack[index - 1].scope)) index -= 1
-    }
-    stack.splice(index, 0, entry)
+    stack.splice(belowNamed(entry, index), 0, entry)
+}
+
+/** Where an entry goes that would be at `index`: below the entries of the scopes that its `activeUnder` names. */
+function belowNamed({ activeUnder }: ScopeEntry, index: number): number {
+    let at = index
+    while (activeUnder && at > 0 && activeUnder.includes(stack[at - 1].scope)) at -= 1
+    return at
+}
+
+/**
+ * Give a new value to an entry that is on the stack. It does not take the entry off and put it on again, which would
+ * move it above the entries that are newer than it. It moves only down, when its new `activeUnder` names the entry
+ * below it.
+ */
+function updateEntry(entry: ScopeEntry) {
+    const index = stack.findIndex(e => e.id === entry.id)
+    if (index === -1) return
+    stack.splice(index, 1)
+    stack.splice(belowNamed(entry, index), 0, entry)
 }
 
 export function pushScope(scope: Scope, options?: ScopeOptions): number {
@@ -230,6 +245,9 @@ export function useScopeOwner(): ScopeOwner | null {
  *
  * `options.activeUnder` keeps this scope active under a newer entry of the
  * named scopes (see `activeScopeEntries`).
+ *
+ * The screen may give a new `scope` or `activeUnder` while it is open: the
+ * entry takes it in its place (`updateEntry`), with the same id.
  */
 export function useShortcutScope(scope: Scope, options?: ScopeOptions): ScopeOwner {
     // The id is assigned ONCE and kept for this instance's whole life. It is
@@ -241,9 +259,17 @@ export function useShortcutScope(scope: Scope, options?: ScopeOptions): ScopeOwn
     // the accessor closes over something stable — the register hooks list the
     // accessor in their effect deps, and a new function per render would
     // re-register on every render.
-    const [owner] = useState<{ id: number | null; read: ScopeOwner }>(() => {
-        const box: { id: number | null; read: ScopeOwner } = {
+    const [owner] = useState(() => {
+        const box: {
+            id: number | null
+            read: ScopeOwner
+            // The newest value of the arguments, for the focus effect
+            scope: Scope
+            activeUnder: readonly Scope[] | undefined
+        } = {
             id: null,
+            scope,
+            activeUnder: options?.activeUnder,
             // Assigned on first READ as well as on mount: a descendant that
             // registers through ScopeProvider runs its effect BEFORE this
             // component's own (React runs child effects first), and would
@@ -274,17 +300,25 @@ export function useShortcutScope(scope: Scope, options?: ScopeOptions): ScopeOwn
     }, [owner])
 
     // Keyed on the option's content, not its identity: a caller that passes a
-    // new array literal each render must not pop and re-push its entry (which
-    // would move it above a newer entry) on every render.
+    // new array literal each render must not change its entry on every render.
     const activeUnderKey = activeUnderKeyOf(options?.activeUnder)
 
+    // A new value changes the entry in its place. It is not a `deps` of the focus effect below, because that effect
+    // then pops the entry and puts it on top. Before the focus effect, which reads the value.
+    useEffect(() => {
+        owner.scope = scope
+        owner.activeUnder = activeUnderFromKey(activeUnderKey)
+        if (owner.id !== null) updateEntry(makeEntry(owner.id, owner.scope, owner.activeUnder))
+    }, [owner, scope, activeUnderKey])
+
+    // `useFocusEffect` of `one` keeps the first callback, so this one reads each value from `owner`
     useFocusEffect(
         useCallback(() => {
             const id = owner.read()
             if (id === null) return
-            insertEntry(makeEntry(id, scope, activeUnderFromKey(activeUnderKey)))
+            insertEntry(makeEntry(id, owner.scope, owner.activeUnder))
             return () => popScope(id)
-        }, [scope, owner, activeUnderKey])
+        }, [owner])
     )
 
     return owner.read
