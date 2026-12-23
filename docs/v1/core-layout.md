@@ -105,6 +105,7 @@ The paths are below `packages/core/`. The tests are not in the table: each is be
 | `components/RootErrorBoundary.tsx` | `client/internal/components/RootErrorBoundary.tsx` | client | internal | Only core and the shell use it |
 | `components/RowHoverActions.tsx` | `client/components/RowHoverActions.tsx` | client | public | A feature imports it |
 | `components/ScreenHeader.tsx` | `client/components/ScreenHeader.tsx` | client | public | A feature imports it |
+| `components/SlotEntries.tsx` | `client/components/SlotEntries.tsx` | client | public | New on `v1`: it draws the entries of a client slot, and replaces `SlotContribution` |
 | `components/SortableList.tsx` | `client/components/SortableList.tsx` | client | public | A feature imports it |
 | `components/StarIcon.tsx` | `client/components/StarIcon.tsx` | client | public | A feature imports it |
 | `components/SuretyGuard.tsx` | `client/components/SuretyGuard.tsx` | client | public | A feature imports it |

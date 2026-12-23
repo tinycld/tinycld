@@ -220,7 +220,7 @@ State after Task 19 of Plan 1 (2026-12-22). An import text is the full path that
 | `shell` | 52 | 30 | 22 |
 | `testing` | 3 | 3 | 0 |
 
-`packages/core/exports/base.txt` has 129 texts, each with its new path: 108 of the 112 texts that are on `v1`, four files that are new on `v1` (`components/PageStack`, `components/PressableLink`, `components/workspace/PackageSidebar` and `lib/packages`), and 17 files that the documents, the form kit or the code of the features need, which the table in `core-layout.md` gives with a reason. The other four, `lib/load-env` and the three of `testing`, are in `scripts/import-texts-testing.txt`, because only Node loads them.
+`packages/core/exports/base.txt` has 130 texts, each with its new path: 108 of the 112 texts that are on `v1`, five files that are new on `v1` (`components/PageStack`, `components/PressableLink`, `components/SlotEntries`, `components/workspace/PackageSidebar` and `lib/packages`), and 17 files that the documents, the form kit or the code of the features need, which the table in `core-layout.md` gives with a reason. The other four, `lib/load-env` and the three of `testing`, are in `scripts/import-texts-testing.txt`, because only Node loads them.
 
 These paths of `packages/core/` are missing. "Package lanes" means that no file comes back: the lane of each package that imports it changes the import.
 
@@ -233,6 +233,7 @@ These paths of `packages/core/` are missing. "Package lanes" means that no file 
 | `components/settings/SectionCard` | `shell` | 1a |
 | `components/setup/wizard/` (`SetupBackButton`, `SetupContinueButton`, `SetupTabs`, `SetupWizardShell`, `StepHeading`), `lib/setup/types`, `lib/setup/wizard-logic` | `shell` | 1g |
 | `lib/packages/derive-components` | `shell` | 1g, with the setup steps of a package. The setup step of `mail` uses it. `slot` of `ferrobase:packages` takes its place: see "Client slot" in `CONVERSION.md` |
+| The name `SlotContribution` of `components/sidebar-primitives/SidebarSlot`. The path itself is there, so the rewrite of the imports changes it with no message, and `tsc` then finds the name | `shell` | 1g, with the setup steps of a package. Only the setup step of `mail` uses it, for tabs with the `label` of each entry. The label goes in the default export of the entry, and `SlotEntryBoundary` of `components/SlotEntries` goes around the part: see "What the old slot had" in `CONVERSION.md` |
 | `lib/use-mail-host`, `lib/use-managed-settings` | `shell` | `mail`: no replacement in core |
 | `lib/event-sources/` (`registry`, `types`, `use-event-source-module`) | `shell` | 1e |
 | `lib/stores/comments-drawer-store` | `shell` | 1e, with the area `comments` |
