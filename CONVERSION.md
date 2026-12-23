@@ -873,7 +873,7 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 |---|---|
 | Of a client | The user |
 | Of a function or a route that a user calls, through `ctx.db` | The user |
-| The same, through `ctx.admin.db` | The user. The comment in `server.d.ts` of the pin `b2088dee` says `null`: it is wrong |
+| The same, through `ctx.admin.db` | The user. The comment in `server.d.ts` of the pin `b2088dee` says `null`: it is wrong. After that pin, the context also gets `authority: 'user' \| 'full'` (G82) and `origin: 'client' \| 'server' \| 'hook'` (G86) |
 | Of a `before` or `beforeCommit` hook, in the write of a user | The user |
 | That a job or an `after` hook makes itself, also through `db.as(user)` | `null` |
 | Of the command line or a seed | `null` |
@@ -881,7 +881,7 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 | Of `/api/auth`, such as an admin who changes the role of a user | Neither hook runs, only `after` on `users` |
 
 - **In an `after` hook**, `user` is the user whose write started it, also for a write through `ctx.admin.db` in a function or a route. But for a write of `/api/auth`, it is `null` at `b2088dee`, also when a manager made the call (G82).
-- So `user !== null` also stops a write of your own function through `ctx.admin.db`. Only a `guard` does not run for such a write. A later Ferrobase gives a hook the field `authority: 'user' | 'full'`, which tells the two apart (G82).
+- So `user !== null` also stops a write of your own function through `ctx.admin.db`. Only a `guard` does not run for such a write. For a column that no client writes, use a field write rule, not a hook: see "Computed field".
 - **One change for each record.** In `beforeCommit`, several changes of one record in a transaction are one change, from the first `old` to the last `record`. A create and a delete of the same record give none.
 - **A cascade.** A row that goes with its parent (`onDelete: 'cascade'`) is in `beforeCommit` and `after`, but no `before` hook runs for it. The same is true for a row that loses its relation (`onDelete: 'setNull'`): it is an update. Put a cascade that you write yourself in `beforeCommit` too.
 - **Raw SQL** runs no hook. The rows that go with a user whom a seed removes run none either. When a hook keeps a number that comes from other records, such as a sum, also define a job that computes it again. Do the read and the write in one `db.transaction`, so that no write comes between. Example: `packages/core/server/internal/quota/recount.ts`.
@@ -947,6 +947,84 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
 - **A write of many records.** Write at most 200 records of a collection with a log in one write. All `beforeCommit` hooks of the collection share the 100 ms, also those of your package. On a development machine (Apple Silicon, 14 cores, under load) the log alone took about 40 ms for 500 inserts and 55 ms for 500 updates. It is not measured on a slow server. See "Limits" for what happens above the limit.
 - Rows that a cascade deletes count too. For a parent that can have more than 200, delete the children first, in parts.
 - `audit.RegisterCollections` with many names is one call for each collection.
+
+## Computed field
+
+A column that only server code writes, such as a total. It needs a field write rule that no user passes, and no guard hook. Test: `packages/core/server/field-rule.test.ts`.
+
+`packages/widgets/schema.ts`:
+
+```ts
+import { and, collection, defineSchema, int, or, relation, text } from '@ferrobase/client/schema'
+
+const signedIn = { read: () => and(), create: () => and(), update: () => and(), delete: () => and() }
+
+export default defineSchema({
+    orders: collection({
+        fields: { title: text({ required: true }), total: int({ required: true, default: 0 }) },
+        // `or()` of nothing is false, so no user passes it
+        fieldRules: { total: { write: () => or() } },
+        rules: signedIn,
+    }),
+    order_lines: collection({
+        fields: {
+            parent: relation('orders', { required: true, onDelete: 'cascade' }),
+            amount: int({ required: true, default: 0 }),
+        },
+        rules: signedIn,
+    }),
+})
+```
+
+The hook that fills it, in `packages/widgets/server/index.ts`:
+
+```ts
+import { eq } from '@ferrobase/client/filter'
+import { hooks } from 'ferrobase:server'
+import { fields } from './ferrobase-fields.ts'
+
+const line = fields['widgets/order_lines']
+
+hooks.beforeCommit('widgets/order_lines', async ({ changes, db }) => {
+    // A line that moves changes the total of two orders
+    const parents = new Set<string>()
+    for (const { record, old } of changes) {
+        if (record !== null) parents.add(record.parent)
+        if (old !== null) parents.add(old.parent)
+    }
+    for (const parent of parents) {
+        // The lines of a deleted order go with it
+        if ((await db.get('widgets/orders', parent)) === null) continue
+        const [lines] = await db.aggregate('widgets/order_lines', {
+            where: eq(line.parent, parent),
+            measures: [{ fn: 'sum', field: 'amount', as: 'total' }],
+        })
+        // The sum of no rows is null
+        await db.update('widgets/orders', parent, { total: Number(lines?.values.total ?? 0) })
+    }
+})
+```
+
+- Sum with `db.aggregate`, in the database. A `db.find` with no `limit` loads each line, fails above 10,000 rows (`too_many_rows`), and counts in the 100 ms of the hook.
+- Register this hook before a `beforeCommit` hook of `widgets/orders`, such as `auditCollection`: see **Order** in "Go hook to TS hook".
+- A value from the columns of the same record needs no second collection: a `before` hook sets `record.<column>`, for `create` and for `update`.
+
+**Who can write the column:**
+
+| Write | Changes the column |
+|---|---|
+| Of a client, of `db.as(user)`, or through `ctx.db` of a function or a route | No: `rule_denied` |
+| Through `ctx.admin.db` | Yes |
+| A change of `record` in a `before` hook, also in the write of a client | Yes |
+| Through the `db` of a `before` or `beforeCommit` hook, also in the write of a user | Yes |
+| Through the `db` of a job or an `after` hook | Yes |
+
+**What the client gets:**
+
+- The column is in each row that the user reads. Leave it out of an insert: a field with a default, or one that can be null, can be left out.
+- The rule refuses a change of the value only. A write that sends the present value passes, and so does a create that sends the default. But a client that sends back an old value after the server changed it gets `rule_denied`. So send only the fields that the user changed, never the computed column.
+
+**A form host MUST have this rule** for each computed built-in column over rows, and for each computed column that reads one (a balance from the total): `formHostHooks` does not protect or compute such a column. With no rule, each client can set the total, and nothing tells you. Core cannot see the rule until G84 closes, so write a test for each such column: a client write with a value that is not the default gets `rule_denied`. `formHostHooks` does keep a computed key of the JSON column, which a field rule cannot name, so in the work of a user a job or an `after` hook writes that key, or a `before` hook that is registered after `formHostHooks`: it changes `record`, and nothing checks the value (G86).
 
 ## Package access
 
@@ -1090,6 +1168,7 @@ export function useCloseOrder() {
 - Check the arguments of a function, and the body of a route, with zod.
 - Errors that the client gets: `rejected` with your code as `reason`, or the code of the server, such as `rule_denied` and `not_found`. Each other `throw` is `server_error` with no detail.
 - The client never sends a call again. After `unknown_outcome`, nobody knows if the function ran.
+- **The address of the server.** The public routes of web forms take a request only from a page of this server. Its `Origin` is that of the public URL, or its host is the `Host` of the request. So a second public address works when the proxy keeps `Host`. Behind a proxy that rewrites `Host`, only the public URL works, and the second address is refused with 403. The operator sets the public URL with `http.publicUrl`: `--public-url`, or `FERROBASE_HTTP_PUBLIC_URL`. No header such as `X-Forwarded-Host` is read.
 - The server part of this example ran on a test server, and all of it compiles.
 
 **Limit the requests of a public route.** Call `allowRequest` before the work that the limit protects. When it gives false, answer with `tooManyRequests`. A refused request does not count. This is the public route of the example, with a limit. It reads the order before the limit, so the limit counts only requests for an order that exists. Without that read, each unknown id that a client guesses starts a new count. The import of core works after G25 and G50. Until then, the build of a feature refuses it (`server_cross_package_import`):
@@ -1122,7 +1201,32 @@ routes.get(
 
 ## Cron to job
 
-No recipe yet. The first lane that needs it writes it.
+`app.Cron().Add(…)` becomes a job of `jobs.define` and a schedule of `cron.schedule`. The example to copy: `packages/core/server/internal/forms/web/retention.ts`, with its test.
+
+```ts
+import { cron, jobs } from 'ferrobase:server'
+
+const JOB = 'widgets.cleanup'
+// Half of the 10 s that one run has
+const RUN_BUDGET_MS = 5_000
+
+jobs.define<{ after: string } | null>(JOB, async ({ payload, db }) => {
+    const end = Date.now() + RUN_BUDGET_MS
+    // `cleanUp` gives the place where it stopped, or null at the end
+    const next = await cleanUp(db, payload?.after ?? '', () => Date.now() >= end)
+    if (next !== null) await jobs.enqueue(JOB, { after: next }, { key: `${JOB}.next` })
+})
+
+cron.schedule(JOB, '30 3 * * *', JOB)
+```
+
+- **Name.** `<package>.<what it does>`, the same for the job and the schedule.
+- **Time.** The five fields are in UTC. No other zone.
+- **At least one run.** A schedule whose time passed while the server was off runs one time at the next start, not once for each missed time. A run can occur two times, and two runs can be at the same time: a row that another run took first is no error.
+- **It stops and goes on.** A run has 10 s. A run that is longer is cut and starts again later, and after 5 runs the job fails. So a job over many rows stops after half of that time and enqueues itself with the place where it stopped. Keep the place as the last row that it looked at (its sort values and its id), not as an offset over rows that the job deletes. A row that fails is then behind the place, so it cannot make the job go on without end.
+- **One row that fails** must not stop the others: catch its error, log it with the name of the job, and go on.
+- **A passing error gets a later round.** `storage`, `hook_timeout` and `server_busy` say that the write did not happen, and that it can succeed later (a busy machine gives them). A busy machine stays busy for some time, so do not try again at once: try each row one time, go on, and keep in the payload that rows are left. At the end, enqueue a new round from the start with a `delay` in milliseconds: `jobs.enqueue(JOB, payload, { delay, key })`. The waits grow (1, 5, 15 and 60 minutes). After 4 more rounds, write one `log.error` with the count, and the rows wait for the next run of the schedule. Give a round and a continuation two different keys, so that one does not swallow the other. Each other error gets its log line at once, and no new round.
+- **Test.** `await server.clock.advance(ms)` past the time of the schedule, then `await server.jobs.idle()`. The clock never goes back, so make the old rows with dates from `server.clock.advance(0)`. `idle` does not wait for a run that is due later, such as a later round, or the second run of a job that failed: advance the clock again. A busy machine can also give a passing error to the delete of an ordinary row, so pass the waits of the rounds before you expect that no row is left.
 
 ## Registry registration
 
@@ -1386,6 +1490,7 @@ export default defineSeed(async ctx => {
 
 - **Never run `ferrobase seed` or `ferrobase dev --seed` on the data directory of a server: the passwords of the seed users are public.** Core refuses a database that has users and no seeded account. It cannot refuse a server that has no user yet, or a database that a seed filled before: a new run sets the public passwords again.
 - Await each `ctx.put`. Puts in a `Promise.all` are refused.
+- **A form** (`core/forms`): put the parsed definition, `definition: definitionSchema.parse({ … })`, with `definitionSchema` of `@tinycld/core/shared/lib/forms/definition`. The server stores the parsed one, so with another text each run of the seed writes the row again. Example: `packages/core/server/internal/forms/seed-rows.ts`.
 - Do not read a setting or a variable of the process in a seed. It is not in the key of the snapshot, so a server can start with old rows.
 - A write through `ctx.db` is not recorded. A second run does not set it back or delete it.
 - To seed a new directory by hand: `FERROBASE_HTTP_PUBLIC_URL=http://127.0.0.1:7100 ../ferrobase/ferrobase seed --app . --data ../seed-check --env test`. Without the variable, the command stops.
@@ -2018,7 +2123,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `PickMenu` | Lane 1d |
 | `PromptDialog` | Lane 1a |
 | The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
-| The form inputs of `@tinycld/core/client/ui/form` | Lane 1b |
+| The form inputs of `@tinycld/core/client/ui/form` | Lane 1b, with the e2e of the public form page, which is the first screen with all inputs. The form kit (`client/ui/forms`) has unit tests of its hooks only |
 | `SortableList` | The first lane with a list that a user sorts |
 
 ## Text editor
