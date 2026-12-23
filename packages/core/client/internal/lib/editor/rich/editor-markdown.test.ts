@@ -12,10 +12,10 @@ afterEach(() => {
     for (const editor of openEditors.splice(0)) editor.destroy()
 })
 
-function makeEditor(content: JSONContent | string) {
+function makeEditor(content: JSONContent | string, extensions = buildRichEditorExtensions()) {
     const editor = new Editor({
         element: document.createElement('div'),
-        extensions: buildRichEditorExtensions(),
+        extensions,
         content,
         ...(typeof content === 'string' ? { contentType: 'markdown' as const } : {}),
     })
@@ -41,6 +41,27 @@ const link = (value: string): JSONContent => ({
 })
 const paragraph = (...content: JSONContent[]): JSONContent => ({ type: 'paragraph', content })
 const doc = (...content: JSONContent[]): JSONContent => ({ type: 'doc', content })
+
+/** A table of two columns with the content in its second row. */
+function tableOf(content: JSONContent): JSONContent {
+    const cell = (type: string, inner: JSONContent) => ({ type, content: [inner] })
+    return doc({
+        type: 'table',
+        content: [
+            {
+                type: 'tableRow',
+                content: [
+                    cell('tableHeader', paragraph(text('h'))),
+                    cell('tableHeader', paragraph(text('i'))),
+                ],
+            },
+            {
+                type: 'tableRow',
+                content: [cell('tableCell', content), cell('tableCell', paragraph(text('z')))],
+            },
+        ],
+    })
+}
 
 /** Document -> Markdown -> document. */
 function roundTrip(source: JSONContent) {
@@ -117,25 +138,13 @@ describe('markdown of a code text', () => {
     })
 
     it.each(['a|b', '|', 'a` | `b'])('keeps the code %j in a table cell', value => {
-        const cell = (type: string, content: JSONContent) => ({
-            type,
-            content: [paragraph(content)],
-        })
-        expectRoundTrip(
-            doc({
-                type: 'table',
-                content: [
-                    {
-                        type: 'tableRow',
-                        content: [cell('tableHeader', text('h')), cell('tableHeader', text('i'))],
-                    },
-                    {
-                        type: 'tableRow',
-                        content: [cell('tableCell', code(value)), cell('tableCell', text('z'))],
-                    },
-                ],
-            })
-        )
+        expectRoundTrip(tableOf(paragraph(code(value))))
+    })
+
+    it('writes thousands of distinct plain code spans', () => {
+        const spans = Array.from({ length: 6500 }, (_, i) => [code(`c${i}`), text(' ')]).flat()
+        const markdown = getEditorMarkdown(makeEditor(doc(paragraph(...spans, text('.')))))
+        expect(markdown).toContain('`c6499`')
     })
 
     it('keeps a private-use character of the content', () => {
@@ -152,5 +161,72 @@ describe('markdown of a code text', () => {
         const editor = makeEditor(source)
         expect(getEditorMarkdown(editor)).toBe(editor.getMarkdown())
         expect(getEditorMarkdown(editor)).toBe(source)
+    })
+})
+
+describe('markdown of a pipe in a table', () => {
+    it.each([
+        'a|b',
+        '|',
+        '||',
+        'a \\| b',
+        'a \\\\| b',
+        '\\|',
+        'a\\ |',
+    ])('keeps the text %j', value => {
+        expectRoundTrip(tableOf(paragraph(text(value))))
+    })
+
+    it.each(['a|b', 'a\\|b'])('keeps the bold text %j', value => {
+        expectRoundTrip(tableOf(paragraph(text('x '), bold(value), text(' y'))))
+    })
+
+    it('keeps a pipe in the text and the address of a link', () => {
+        const piped: JSONContent = {
+            type: 'text',
+            text: 'a|b',
+            marks: [{ type: 'link', attrs: { href: 'https://example.com/?q=a|b' } }],
+        }
+        expectRoundTrip(tableOf(paragraph(piped)))
+    })
+
+    it('keeps a mention that has a name', () => {
+        const mention = { type: 'tinycldMention', attrs: { userId: 'u1', name: 'Ada' } }
+        const triggers = [
+            {
+                id: 'm',
+                char: '@',
+                allItems: [],
+                insertTemplate: '[[@{id}]] ',
+                insertsMentionNode: true,
+                onStateChange: () => {},
+            },
+        ]
+        const extensions = buildRichEditorExtensions({ triggers })
+        const first = makeEditor(tableOf(paragraph(mention)), extensions)
+        // A token becomes a node at a change of the document, not at creation.
+        const second = makeEditor('', extensions)
+        second.commands.setContent(getEditorMarkdown(first), { contentType: 'markdown' })
+        expect(second.getJSON()).toEqual(first.getJSON())
+    })
+
+    it('does not change a pipe outside a table', () => {
+        expect(getEditorMarkdown(makeEditor('Run a | b now.'))).toBe('Run a | b now.')
+    })
+
+    it('does not change the text of a table without a pipe', () => {
+        const editor = makeEditor(tableOf(paragraph(text('a\\b'), code('c'))))
+        expect(getEditorMarkdown(editor)).toBe(editor.getMarkdown())
+    })
+})
+
+describe('markdown of other content', () => {
+    it('keeps a code block with backticks and pipes', () => {
+        const block = { type: 'codeBlock', attrs: { language: 'go' }, content: [text('`a|b`')] }
+        expectRoundTrip(doc(block))
+    })
+
+    it('keeps modifier glyphs', () => {
+        expect(getEditorMarkdown(makeEditor('Press ⌘K then ⇧⌥P.'))).toBe('Press ⌘K then ⇧⌥P.')
     })
 })

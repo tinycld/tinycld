@@ -74,7 +74,7 @@ describe('WebView markdown round-trip', () => {
     })
 
     it('preserves a code span containing a backtick', () => {
-        // One of the two serializer corruptions markdown-repair exists to fix.
+        // One of the two serializer corruptions getEditorMarkdown exists to fix.
         // Unrepaired output fences this wrongly and the source is corrupted on
         // save — so this asserts the repair runs inside the WebView path.
         const out = roundTrip('Use `` a`b `` here')

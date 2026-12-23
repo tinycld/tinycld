@@ -53,17 +53,9 @@ describe('markdown parity with the canonical corpus', () => {
         expect(files.length).toBeGreaterThan(0)
     })
 
-    // 070 exercises a table cell containing an escaped pipe, which
-    // @tiptap/markdown emits unescaped. That damage cannot be undone from the
-    // string (see findDamagedTableRows), so the file is excluded here and
-    // covered by the explicit expectation below instead. Excluding it silently
-    // would hide a real limitation, so it is named.
-    const KNOWN_TIPTAP_TABLE_PIPE_BUG = '070-glyphs-and-edges.md'
-
     it('agrees with the canonical spelling for every corpus file', () => {
         const differing: string[] = []
         for (const name of files) {
-            if (name === KNOWN_TIPTAP_TABLE_PIPE_BUG) continue
             const source = readFileSync(join(CORPUS, name), 'utf8')
             if (normalize(serialize(source)) !== normalize(source)) {
                 differing.push(name)
@@ -77,20 +69,11 @@ describe('markdown parity with the canonical corpus', () => {
         // it — the baseline of the save would never settle.
         const unstable: string[] = []
         for (const name of files) {
-            if (name === KNOWN_TIPTAP_TABLE_PIPE_BUG) continue
             const source = readFileSync(join(CORPUS, name), 'utf8')
             const once = serialize(source)
             if (serialize(once) !== once) unstable.push(name)
         }
         expect(unstable).toEqual([])
-    })
-
-    it('still loses an escaped pipe inside a table cell', () => {
-        // Pins the known upstream defect. If a tiptap upgrade fixes it, this
-        // test fails and the exclusions above should be removed.
-        const source = readFileSync(join(CORPUS, KNOWN_TIPTAP_TABLE_PIPE_BUG), 'utf8')
-        expect(source).toContain('pipe \\| inside')
-        expect(serialize(source)).toContain('pipe | inside')
     })
 })
 
