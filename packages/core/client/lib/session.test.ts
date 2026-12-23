@@ -18,7 +18,11 @@ import {
     type Session,
     subscribeSession,
 } from '@tinycld/core/client/lib/session'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    startCoreServer,
+    type TestServer,
+    untilPasses,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 
 // Node has no event for a change in another tab. The session listens from its import on.
@@ -113,10 +117,10 @@ test('a session that starts with no network continues when the server answers', 
     })
     const session = open(url, storageWithToken)
     expect(session.problem).toBeNull()
-    await vi.waitFor(() => expect(session.problem).toBe('unreachable'))
+    await untilPasses(() => expect(session.problem).toBe('unreachable'))
     expect(session.auth.state).toBe('unknown')
     answers = true
-    await vi.waitFor(() => expect(session.auth.state).toBe('signedOut'), { timeout: 5_000 })
+    await untilPasses(() => expect(session.auth.state).toBe('signedOut'))
     expect(session.problem).toBeNull()
 })
 
@@ -137,9 +141,9 @@ test('a session whose key store fails starts when the store answers again', asyn
     }
     const session = open(first.url, keyStore)
     const failed = session.auth
-    await vi.waitFor(() => expect(session.problem).toBe('storage'))
+    await untilPasses(() => expect(session.problem).toBe('storage'))
     // The second attempt fails too
-    await vi.waitFor(() => expect(session.auth).not.toBe(failed), { timeout: 5_000 })
+    await untilPasses(() => expect(session.auth).not.toBe(failed))
     const second = session.auth
     await expect(second.start()).rejects.toThrow('the device is locked')
     const lines = logged.mock.calls.filter(([context]) => context === '[core.session.storage]')
@@ -151,7 +155,7 @@ test('a session whose key store fails starts when the store answers again', asyn
     ])
 
     isLocked = false
-    await vi.waitFor(() => expect(session.auth.user?.email).toBe(EMAIL), { timeout: 5_000 })
+    await untilPasses(() => expect(session.auth.user?.email).toBe(EMAIL))
     expect(session.auth).not.toBe(second)
     expect(session.problem).toBeNull()
 })
@@ -301,7 +305,7 @@ test('a sign-in and a sign-out in another tab take effect when the last step of 
     expect(currentSession()?.auth).toBe(before)
     steps[1]?.resolve()
     await long
-    await vi.waitFor(() => expect(currentSession()?.auth.user?.id).toBe(otherTab.user?.id))
+    await untilPasses(() => expect(currentSession()?.auth.user?.id).toBe(otherTab.user?.id))
 
     const step = Promise.withResolvers<void>()
     const running = currentSession()?.runSignIn(() => step.promise)
@@ -310,7 +314,7 @@ test('a sign-in and a sign-out in another tab take effect when the last step of 
     expect(currentSession()?.auth.state).toBe('signedIn')
     step.resolve()
     await running
-    await vi.waitFor(() => expect(currentSession()?.auth.state).toBe('signedOut'))
+    await untilPasses(() => expect(currentSession()?.auth.state).toBe('signedOut'))
 })
 
 test('a change in another tab that this tab already has changes nothing', async () => {
@@ -354,7 +358,7 @@ test('a server that a full list drops loses its session', async () => {
 
     addServer('https://one-more.example.com')
     expect(readServers().map(server => server.origin)).not.toContain(first.url)
-    await vi.waitFor(() => expect(dropped?.state).toBe('signedOut'))
+    await untilPasses(() => expect(dropped?.state).toBe('signedOut'))
     await forgetAll()
 
     setActiveServer(first.url)

@@ -1,10 +1,11 @@
-import { appendFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { newId } from '@ferrobase/client'
 import { type SignedIn, startServer, type TestServer } from '@ferrobase/client/testing'
 import { FIT_TEXT_CASES } from '@tinycld/core/server/internal/notify/fit-text-cases'
 import type { Reader } from '@tinycld/core/server/internal/notify/kinds'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { failedHooksOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // These modules in the engine of the server, in routes of core. The engine has its own regular expressions, and only the
@@ -12,6 +13,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 /** More than one page of `activeUsers`. */
 const GUESTS = 501
+/** The `after` hooks of 501 users in one queue take all runtimes: hooks and routes then run out of time. */
+const BATCH = 20
 
 const PROBE = `
 import { routes } from 'ferrobase:server'
@@ -29,15 +32,6 @@ routes.post('/probe-paths', async request => Response.json(
 routes.post('/probe-users', async (request, ctx) => Response.json(
     await activeUsers(ctx.admin.db, await request.json())
 ), { public: true })
-`
-
-const SEED = `
-import { defineSeed } from '@ferrobase/client/seed'
-export default defineSeed(async ctx => {
-    for (let i = 0; i < ${GUESTS}; i++) {
-        await ctx.users.create({ email: 'g' + i + '@example.com', role: 'guest', password: 'probe-password' })
-    }
-})
 `
 
 let app: ScratchApp
@@ -61,10 +55,15 @@ beforeAll(async () => {
     app = makeScratchApp({})
     addPage(app)
     const core = join(app.dir, 'packages/core')
-    writeFileSync(join(core, 'seed.ts'), SEED)
+    // The seed of core makes users of its own
+    rmSync(join(core, 'seed.ts'))
     writeFileSync(join(core, 'server/internal/notify/probe.ts'), PROBE)
     appendFileSync(join(core, 'server/index.ts'), "import './internal/notify/probe'\n")
-    server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    // Beside the app, so `app.remove()` removes the log too
+    const logs = join(dirname(app.dir), 'logs')
+    mkdirSync(logs)
+    const { dir } = app
+    server = await startWithLog(logs, binary => startServer({ app: dir, binary, env: 'test' }))
     owner = await server.signIn({ role: 'owner' })
     admin = await server.signIn({ role: 'admin' })
     member = await server.signIn({ role: 'member' })
@@ -72,6 +71,14 @@ beforeAll(async () => {
     deleted = await server.signIn({ role: 'admin' })
     await changeUser(disabled, 'PATCH', { disabled: true })
     await changeUser(deleted, 'DELETE')
+    // Not in a seed: a seeded user has a password, and 501 password hashes take minutes on a busy machine
+    for (let made = 0; made < GUESTS; made += BATCH) {
+        const length = Math.min(BATCH, GUESTS - made)
+        await Promise.all(Array.from({ length }, () => server.signIn({ role: 'guest' })))
+        await server.hooks.settled()
+    }
+    // `settled` also counts a hook that failed
+    expect(failedHooksOf(logs)).toEqual([])
 })
 
 afterAll(async () => {

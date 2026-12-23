@@ -16,8 +16,9 @@ import {
     connectAs,
     startCoreServer,
     type TestServer,
+    untilPasses,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 
 /** The entries of a record, in no order: two can have the same millisecond. */
 async function entriesOf(manager: Client, record: string) {
@@ -468,7 +469,7 @@ describe('the collections of a feature package', () => {
         for (const actor of [null, member.id]) {
             const restock = newId()
             await insert(member, 'widgets/tools', tool({ restock, actor }))
-            await vi.waitFor(async () => expect(await entriesOf(owner, restock)).not.toEqual([]))
+            await untilPasses(async () => expect(await entriesOf(owner, restock)).not.toEqual([]))
             expect(await entriesOf(owner, restock)).toEqual([
                 expect.objectContaining({
                     actor,
