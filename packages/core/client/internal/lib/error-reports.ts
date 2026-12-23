@@ -1,5 +1,4 @@
 import {
-    type PublicConfig,
     PublicConfigBusyError,
     readPublicConfig,
 } from '@tinycld/core/client/internal/lib/public-config'
@@ -11,6 +10,7 @@ import {
     subscribeResolvedAddress,
 } from '@tinycld/core/client/lib/server-address'
 import { wait } from '@tinycld/core/client/lib/server-fetch'
+import type { PublicConfig } from '@tinycld/core/shared/internal/lib/public-config'
 
 declare const __DEV__: boolean
 

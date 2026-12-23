@@ -2,13 +2,10 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { configDefaults, defineConfig } from 'vitest/config'
 
-// A feature has its client code in the root of the package. Core has a folder for each side.
-const PACKAGE_LIBS = [
-    'packages/*/lib',
-    'packages/core/{client,shared}/lib',
-    'packages/core/{client,shared}/internal/lib',
-]
-const NATIVE_TESTS = PACKAGE_LIBS.map(lib => `${lib}/**/*.native.test.ts`)
+// A feature has its client code in the root of the package. Core has a folder for each side, and a test is beside its
+// module there.
+const CLIENT_CODE = ['packages/*/lib', 'packages/core/{client,shared}']
+const NATIVE_TESTS = CLIENT_CODE.map(folder => `${folder}/**/*.native.test.ts`)
 
 // Full paths: the config of a feature imports this one, from another directory
 const inApp = (path: string) => resolve(import.meta.dirname, path)
@@ -83,7 +80,7 @@ function project(name: 'web' | 'native', files: TestFiles) {
 const include = [
     'lib/**/*.test.ts',
     'packages/*/server/**/*.test.ts',
-    ...PACKAGE_LIBS.map(lib => `${lib}/**/*.test.ts`),
+    ...CLIENT_CODE.map(folder => `${folder}/**/*.test.ts`),
 ]
 
 // The server tests start `ferrobase test-server` (`FERROBASE_BIN`), so their limits are those of the Ferrobase

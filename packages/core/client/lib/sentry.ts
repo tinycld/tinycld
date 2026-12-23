@@ -1,9 +1,9 @@
 import { hideFailureTexts, textOfDetail } from '@tinycld/core/client/internal/lib/failure-text'
-import type { PublicConfig } from '@tinycld/core/client/internal/lib/public-config'
 import { runningBuild } from '@tinycld/core/client/internal/lib/running-build'
 import { loadSentry } from '@tinycld/core/client/internal/lib/sentry-library'
 import { scrub, scrubEvent } from '@tinycld/core/client/internal/lib/sentry-scrub'
 import type { LogLevel } from '@tinycld/core/client/lib/core-config'
+import type { PublicConfig } from '@tinycld/core/shared/internal/lib/public-config'
 
 // Only its types: `sentry-library` loads it
 type SentryLibrary = typeof import('@sentry/react-native')

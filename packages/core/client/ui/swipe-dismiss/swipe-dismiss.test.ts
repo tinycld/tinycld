@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { shouldDismissSwipe } from '../../ui/swipe-dismiss/should-dismiss'
+import { shouldDismissSwipe } from './should-dismiss'
 
 // The drag-to-dismiss decision is the one piece of non-RN logic in
 // useSwipeToDismiss worth pinning: a slow short drag should snap back, while a

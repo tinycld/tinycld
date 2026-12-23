@@ -1,4 +1,5 @@
 import { config, routes } from 'ferrobase:server'
+import type { PublicConfig } from '@tinycld/core/shared/internal/lib/public-config'
 
 /** The text of a setting of core, or null when the operator gave none. */
 function setting(key: 'sentryDsn' | 'environment'): string | null {
@@ -15,6 +16,6 @@ routes.get(
             product: 'tinycld',
             sentryDsn: setting('sentryDsn'),
             environment: setting('environment') ?? 'production',
-        }),
+        } satisfies PublicConfig),
     { public: true }
 )

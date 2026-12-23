@@ -220,9 +220,9 @@ its own Escape handling and its own hard unmount on close.
 
 ## Testing
 
-- `packages/core/client/lib/ui-logic/place-popover.test.ts` pins the placement
+- `packages/core/client/ui/popover/place-popover.test.ts` pins the placement
   function: flip, clamp, cap, alignment, submenu offset.
-- `packages/core/client/lib/overlay/overlay-dismiss.test.ts` pins the dismissal
+- `packages/core/client/ui/overlay/overlay-dismiss.test.ts` pins the dismissal
   predicate: inside the surface, inside a nested surface, on the trigger,
   outside.
 - No unit test renders a surface. Every package's e2e suite is the acceptance

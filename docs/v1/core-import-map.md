@@ -220,7 +220,7 @@ State after Task 19 of Plan 1 (2026-12-22). An import text is the full path that
 | `shell` | 52 | 29 | 23 |
 | `testing` | 3 | 3 | 0 |
 
-`packages/core/exports/base.txt` has 127 texts, each with its new path: 107 of the 111 texts that are on `v1`, four files that are new on `v1` (`components/PageStack`, `components/PressableLink`, `components/workspace/PackageSidebar` and `lib/packages`), and 16 files that the documents or the code of the features need, which the table in `core-layout.md` gives with a reason. The other four, `lib/load-env` and the three of `testing`, are in `scripts/import-texts-testing.txt`, because only Node loads them.
+`packages/core/exports/base.txt` has 128 texts, each with its new path: 107 of the 111 texts that are on `v1`, four files that are new on `v1` (`components/PageStack`, `components/PressableLink`, `components/workspace/PackageSidebar` and `lib/packages`), and 17 files that the documents, the form kit or the code of the features need, which the table in `core-layout.md` gives with a reason. The other four, `lib/load-env` and the three of `testing`, are in `scripts/import-texts-testing.txt`, because only Node loads them.
 
 These paths of `packages/core/` are missing. "Package lanes" means that no file comes back: the lane of each package that imports it changes the import.
 

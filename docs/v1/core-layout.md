@@ -23,7 +23,9 @@ In `client/` and `shared/`, the folders below have the names of the old code: `c
 - `server/internal/<area>/`: its hooks, routes and jobs, and each other file that reaches `ferrobase:server`. `server/index.ts` imports each area. The functions of `rpc.define` are the exception: their entry is `server/rpc.ts`.
 - `server/<area>/`: only pure functions that a feature calls. They do not reach `ferrobase:server`, also not through another file, so the feature gives them `ctx` or a function. An area with no such function does not have this folder.
 
-A test is beside its module.
+**Tests.** A unit test is beside its module, at each place in `client/` and `shared/`: Vitest reads each `*.test.ts` there. A test of more than one module is beside the module that it is about (`client/ui/drawer/escape-in-drawer.test.ts`), or in `client/lib/` when it is about none of them alone (`data-hooks.test.ts`). A test that starts a server is in `server/`. A test needs no line in a list.
+
+**Pure files that are still in `client/`.** The move left these there, because only client code used them. A lane that needs one in server code moves it to `shared/` in its own PR, with `git mv` and the line in the list: `client/lib/upload-file-types`, `client/lib/user-error`, `client/internal/lib/server-origin`, `client/internal/lib/server-text`, `client/internal/lib/color-themes`, `client/internal/lib/time-limit`, `client/ui/color-picker/palette` and `client/ui/color-picker/normalize-color`. The file then keeps its access: an internal one goes to `shared/internal/lib/`.
 
 These files stay in the root of the package:
 
@@ -36,6 +38,8 @@ These files stay in the root of the package:
 - **Internal, or below `client/ui/`:** put it there. It needs no line in a list.
 - **Public:** put it in `client/`, `server/` or `shared/`, and add its import text to the list of your area, `packages/core/exports/<area>.txt`. Make this file when your area has none. One file for each area keeps the lanes out of one another's changes. When the old text differs in more than the folder of the side, write it after the new one: `rewrite-core-imports.mjs` reads the lists.
 - **Public server module:** it does not reach `ferrobase:server`, also not through another file. A feature passes `ctx` or a function in.
+- **A package in shared or server code:** `shared/` imports only `zod` and files of `shared/`. The server code of core imports only `ferrobase:server`, `zod`, `@ferrobase/client/seed`, and files of `server/` and `shared/`. A lane that needs another pure package adds it to `PACKAGES` in `scripts/core-layout.mjs`, with a comment that gives the reason. An Expo module or a package that needs a view, a browser or Node never goes there.
+- **An internal name in a public file:** a public file of core may re-export a name of an internal file. The name is then public, and the file stays internal: a lane that changes the name must look for its users in the features. Six files do it today: `client/components/ResponsiveToolbar`, `client/components/sidebar-primitives`, `client/lib/gestures`, `client/lib/shortcuts`, `client/lib/upload-file` and `client/ui/form`.
 - **From internal to public:** the lane that owns the file moves it out of `internal/` with `git mv`, corrects the imports, adds the line, and corrects the row in the table below.
 
 When a feature used the file before, remove the line of its old text from `scripts/import-texts-missing/<area>.txt`. That directory has one file for each area, with the names of `exports/`: `org`, `forms`, `reports`, `automation`, `notify`, `search` and `settings` for lanes 1a to 1g, and `base`. `packages` has the texts that no lane of core brings back. The first line of a file names the lane.
@@ -49,7 +53,9 @@ When a feature used the file before, remove the line of its old text from `scrip
 | No import of an internal file of another package | `packages/` |
 | No way to server code or `ferrobase:server` | Client code: `app/`, and each package file that is not of the other rows. Also `shared/` and the root `lib/` |
 | No way to client code, to `react`, `react-native` or `one`, or to a package with `react` in its name | Server code: `server/`, `seed.ts`, `migrations/`. Also `shared/`, `schema.ts`, `schema/`, `manifest.ts` and the root `lib/` |
-| No module of Node | `shared/`, `schema.ts`, `schema/`, `manifest.ts` and the root `lib/` |
+| No module of Node, with or without `node:` | `shared/`, `schema.ts`, `schema/`, `manifest.ts` and the root `lib/` |
+| Only the packages of the list `PACKAGES` | `shared/`, `server/`, `seed.ts` and `migrations/` of `packages/core/`. Not `load-env` and the helpers of the server tests, which only Node loads |
+| No path through `node_modules/` to a package of the workspace | All |
 | A public server module does not reach `ferrobase:server` | `packages/core/server/` |
 | A file of core is in one of the three folders or at a path of the root above. A public file is in one list, and each line names a public file | `packages/core/` |
 | An old import text has a new text or is missing, not both, and is missing in one list only. A list of missing texts names its lane | `packages/core/exports/`, `scripts/import-texts-missing/` |
@@ -58,15 +64,19 @@ When a feature used the file before, remove the line of its old text from `scrip
 - **Exceptions:** a unit test, a spec, an e2e helper and a config run in Node and are in no build, so they can import both sides. Only the first rule holds for a test of a feature. The generated `ferrobase-rpc.ts` imports the types of server functions for the client.
 - An `import type` in the file itself counts. The types that another file imports do not count, because no build has them.
 - `scripts/prove-imports.mjs` also refuses an internal text. It builds a route of the shell, where an internal import is permitted, so without this a wrong line in a list would look proven. The rule for the code of the features is only in `core-layout.mjs`, because the proof reads lists and not code.
-- Ferrobase refuses server code in a client build too (`server_code_imported`). It does not refuse client code in the server bundle: see G77 in `FERROBASE-GAPS.md`.
+- The check reads each `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs` file.
+- Biome refuses the globals of a browser and of Node, and `fetch`, in `packages/core/shared/` (`noRestrictedGlobals` in `biome.json`).
+- **Not covered:** server code of a feature that imports a package for the client with no `react` in its name (`uniwind`, `zustand`, `@expo/ui`, `moti`). The list of packages holds only for core, because a feature decides which packages its server code has. G77 covers a part: such a package that imports `react-native` is then refused.
+- Ferrobase refuses server code in a client build too (`server_code_imported`), also through another file. It will also refuse client code in the server build: see G77 in `FERROBASE-GAPS.md`.
 
 ## Where each file went
 
-The paths are below `packages/core/`. The tests are not in the table: each went with its module. The table is of the move on 2026-12-22, made by a script outside the repo from the import texts of the feature repos. A file that is newer needs no row.
+The paths are below `packages/core/`. The tests are not in the table: each is beside its module. The table is of the move on 2026-12-22, made by a script outside the repo from the import texts of the feature repos. A file that is newer needs no row.
 
 | Old path | New path | Side | Access | Reason |
 |---|---|---|---|---|
 | `ui/` | `client/ui/` | client | public | The UI kit. A feature can use each part |
+| `ui/form/confirm-text-schema.ts` | `shared/lib/confirm-text-schema.ts` | shared | public | A zod schema. `client/ui/form` also exports it |
 | `components/AppErrorBoundary.tsx` | `client/components/AppErrorBoundary.tsx` | client | public | Used or named by: each route file |
 | `components/ChangeServerLink.tsx` | `client/internal/components/ChangeServerLink.tsx` | client | internal | Only core and the shell use it |
 | `components/ConnectionIndicator.tsx` | `client/internal/components/ConnectionIndicator.tsx` | client | internal | Only core and the shell use it |
@@ -86,9 +96,9 @@ The paths are below `packages/core/`. The tests are not in the table: each went 
 | `components/MiniCalendar.tsx` | `client/components/MiniCalendar.tsx` | client | public | A feature imports it |
 | `components/NavigationThemeProvider.tsx` | `client/internal/components/NavigationThemeProvider.tsx` | client | internal | Only core and the shell use it |
 | `components/OverlayErrorNotice.tsx` | `client/internal/components/OverlayErrorNotice.tsx` | client | internal | Only core and the shell use it |
-| `components/PageStack.native.tsx` | `client/components/PageStack.native.tsx` | client | public | A feature imports it |
-| `components/PageStack.tsx` | `client/components/PageStack.tsx` | client | public | A feature imports it |
-| `components/PressableLink.tsx` | `client/components/PressableLink.tsx` | client | public | A feature imports it |
+| `components/PageStack.native.tsx` | `client/components/PageStack.native.tsx` | client | public | New on `v1`: it replaces `FrozenStack` and `<Stack>` in the layout of a feature |
+| `components/PageStack.tsx` | `client/components/PageStack.tsx` | client | public | New on `v1`: the same |
+| `components/PressableLink.tsx` | `client/components/PressableLink.tsx` | client | public | New on `v1`: it replaces `<Link asChild>` around a `Pressable` |
 | `components/Providers.tsx` | `client/internal/components/Providers.tsx` | client | internal | Only core and the shell use it |
 | `components/ResponsiveToolbar.tsx` | `client/components/ResponsiveToolbar.tsx` | client | public | A feature imports it |
 | `components/RootErrorBoundary.tsx` | `client/internal/components/RootErrorBoundary.tsx` | client | internal | Only core and the shell use it |
@@ -148,7 +158,7 @@ The paths are below `packages/core/`. The tests are not in the table: each went 
 | `components/workspace/MobileTabBar.tsx` | `client/internal/components/workspace/MobileTabBar.tsx` | client | internal | Only core and the shell use it |
 | `components/workspace/MoreDrawer.tsx` | `client/internal/components/workspace/MoreDrawer.tsx` | client | internal | Only core and the shell use it |
 | `components/workspace/PackageRail.tsx` | `client/internal/components/workspace/PackageRail.tsx` | client | internal | Only core and the shell use it |
-| `components/workspace/PackageSidebar.tsx` | `client/components/workspace/PackageSidebar.tsx` | client | public | A feature imports it |
+| `components/workspace/PackageSidebar.tsx` | `client/components/workspace/PackageSidebar.tsx` | client | public | New on `v1`: it replaces `sidebar` of the manifest |
 | `components/workspace/ServersDrawerSection.tsx` | `client/internal/components/workspace/ServersDrawerSection.tsx` | client | internal | Only core and the shell use it |
 | `components/workspace/SignInScreen.tsx` | `client/internal/components/workspace/SignInScreen.tsx` | client | internal | Only core and the shell use it |
 | `components/workspace/SkeletonLayout.tsx` | `client/internal/components/workspace/SkeletonLayout.tsx` | client | internal | Only core and the shell use it |
@@ -217,12 +227,12 @@ The paths are below `packages/core/`. The tests are not in the table: each went 
 | `lib/org-routes.ts` | `client/lib/org-routes.ts` | client | public | A feature imports it |
 | `lib/other-tabs.native.ts` | `client/internal/lib/other-tabs.native.ts` | client | internal | Only core and the shell use it |
 | `lib/other-tabs.ts` | `client/internal/lib/other-tabs.ts` | client | internal | Only core and the shell use it |
-| `lib/packages.ts` | `client/lib/packages.ts` | client | public | A feature imports it |
+| `lib/packages.ts` | `client/lib/packages.ts` | client | public | New on `v1`: it replaces `lib/packages/use-packages` |
 | `lib/page-origin.native.ts` | `client/internal/lib/page-origin.native.ts` | client | internal | Only core and the shell use it |
 | `lib/page-origin.ts` | `client/internal/lib/page-origin.ts` | client | internal | Only core and the shell use it |
 | `lib/progress-fetch.native.ts` | `client/internal/lib/progress-fetch.native.ts` | client | internal | Only core and the shell use it |
 | `lib/progress-fetch.ts` | `client/internal/lib/progress-fetch.ts` | client | internal | Only core and the shell use it |
-| `lib/public-config.ts` | `client/internal/lib/public-config.ts` | client | internal | Only core and the shell use it |
+| `lib/public-config.ts` | `client/internal/lib/public-config.ts` | client | internal | Only core and the shell use it. Its schema is in `shared/internal/lib/public-config.ts`, for the server too |
 | `lib/query-client.ts` | `client/internal/lib/query-client.ts` | client | internal | Only core and the shell use it |
 | `lib/query-errors.ts` | `client/lib/query-errors.ts` | client | public | A feature imports it |
 | `lib/reactions/group.ts` | `shared/lib/reactions/group.ts` | shared | public | A feature imports it |

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import {
     borderProblems,
@@ -69,8 +70,33 @@ test('only core and the shell import an internal file of core', () => {
             refused,
         ])
     }
+    for (const form of [
+        '@tinycld/core/client/lib/../internal/lib/a',
+        '@tinycld/core/client/./internal/lib/a',
+        '@tinycld/core/client//internal/lib/a',
+        '~/packages/fruit/../core/client/internal/lib/a',
+    ]) {
+        assert.deepEqual(
+            problems({ [file]: '', 'packages/fruit/lib/b.ts': importing(form) }),
+            [refused],
+            form
+        )
+    }
     const inTest = { [file]: '', 'packages/fruit/lib/b.test.ts': `vi.mock('${text}')` }
     assert.match(problems(inTest)[0], /^an internal file of another package/)
+})
+
+test('no path goes through node_modules to a package of the workspace', () => {
+    const target = 'node_modules/@tinycld/core/client/internal/lib/a'
+    for (const [file, text] of [
+        ['packages/fruit/lib/b.ts', `../../../${target}`],
+        ['app/index.tsx', `~/${target}`],
+    ]) {
+        assert.deepEqual(problems({ [file]: importing(text) }), [
+            `a path through node_modules: ${file} > ${target}`,
+        ])
+    }
+    assert.deepEqual(problems({ 'app/index.tsx': importing('../node_modules/zod/index') }), [])
 })
 
 test('client code reaches no server code, and the error has the way', () => {
@@ -156,6 +182,8 @@ test('shared code reaches neither side, and both sides reach it', () => {
         '../../server/b': 'server code: packages/core/server/b.ts',
         'ferrobase:server': 'server code: ferrobase:server',
         'node:fs': 'a module of Node: node:fs',
+        fs: 'a module of Node: fs',
+        'fs/promises': 'a module of Node: fs/promises',
     }
     const others = { 'packages/core/client/lib/b.ts': '', 'packages/core/server/b.ts': '' }
     for (const [text, end] of Object.entries(refused)) {
@@ -169,6 +197,57 @@ test('shared code reaches neither side, and both sides reach it', () => {
         'packages/core/server/b.ts': importing('@tinycld/core/shared/lib/a'),
     }
     assert.deepEqual(problems({ ...users, [file]: importing('zod') }), [])
+})
+
+test('shared and server code of core import only the packages of the list', () => {
+    const refused = (file, text) => [`a package that is not in PACKAGES: ${file} > ${text}`]
+    const shared = 'packages/core/shared/lib/a.ts'
+    const server = 'packages/core/server/internal/fruit/a.ts'
+    for (const text of ['expo-localization', 'date-fns', 'zod-form-data']) {
+        assert.deepEqual(problems({ [shared]: importing(text) }), refused(shared, text))
+    }
+    for (const text of ['uniwind', 'zustand', '@expo/ui', 'moti']) {
+        assert.deepEqual(problems({ [server]: importing(text) }), refused(server, text))
+    }
+    const seed = 'packages/core/seed.ts'
+    assert.deepEqual(problems({ [seed]: importing('zustand') }), refused(seed, 'zustand'))
+    assert.deepEqual(
+        problems({
+            [shared]: importing('zod/v4'),
+            [server]: `${importing('ferrobase:server')}\n${importing('zod')}`,
+            [seed]: importing('@ferrobase/client/seed'),
+            // Only Node loads these
+            'packages/core/server/internal/test-files.ts': importing('vitest'),
+            'packages/core/server/lib/load-env.ts': importing('node:fs'),
+            // A feature decides which packages its server code has
+            'packages/fruit/server/index.ts': importing('date-fns'),
+            'packages/fruit/shared/a.ts': importing('date-fns'),
+        }),
+        []
+    )
+})
+
+test('a global of a browser or of Node is a lint error in the shared code of core', t => {
+    const globals = ['window', 'document', 'navigator', 'localStorage', 'process', 'Buffer']
+    const lines = [...globals, 'sessionStorage', 'location', 'fetch'].map(
+        (name, index) => `export const v${index} = () => ${name}`
+    )
+    const app = resolve(import.meta.dirname, '..')
+    const dir = appWith(t, {
+        'packages/core/shared/lib/a.ts': lines.join('\n'),
+        'packages/core/shared/lib/a.test.ts': lines.join('\n'),
+        'packages/core/client/lib/a.ts': lines[0],
+    })
+    cpSync(join(app, 'biome.json'), join(dir, 'biome.json'))
+    cpSync(join(app, 'biome-plugins'), join(dir, 'biome-plugins'), { recursive: true })
+    const biome = join(app, 'node_modules/.bin/biome')
+    const args = ['lint', '--max-diagnostics=none', '--reporter=github']
+    const { stdout } = spawnSync(biome, args, { cwd: dir, encoding: 'utf8' })
+    const refused = [...stdout.matchAll(/noRestrictedGlobals,file=([^,]+),line=(\d+),/g)]
+    assert.deepEqual(
+        refused.map(([, file, line]) => `${file}:${line}`).sort(),
+        lines.map((_, index) => `packages/core/shared/lib/a.ts:${index + 1}`)
+    )
 })
 
 test('a public server module of core does not reach ferrobase:server', () => {
@@ -231,21 +310,26 @@ test('a list names files that exist, no internal one, and each one time', () => 
     assert.deepEqual(listedTexts('# x\n\n@x/a @x/b\n@x/c\n'), ['@x/a', '@x/c'])
 })
 
-/** The problems of a small app directory that has `files` and what each app has. */
-function problemsInApp(t, files = {}) {
+/** A temporary directory that has `files`. */
+function appWith(t, files) {
     const dir = mkdtempSync(join(tmpdir(), 'tinycld-layout-test-'))
     t.after(() => rmSync(dir, { recursive: true, force: true }))
+    for (const [file, source] of Object.entries(files)) {
+        mkdirSync(dirname(join(dir, file)), { recursive: true })
+        writeFileSync(join(dir, file), source)
+    }
+    return dir
+}
+
+/** The problems of a small app directory that has `files` and what each app has. */
+function problemsInApp(t, files = {}) {
     const base = {
         'docs/v1/core-layout.md': '| `lib/a.ts` | `client/internal/a.ts` | |\n',
         'scripts/import-texts-testing.txt': '',
         'packages/core/client/internal/a.ts': '',
         'packages/fruit/package.json': '{ "name": "@tinycld/red-fruit" }',
     }
-    for (const [file, source] of Object.entries({ ...base, ...files })) {
-        mkdirSync(dirname(join(dir, file)), { recursive: true })
-        writeFileSync(join(dir, file), source)
-    }
-    return layoutProblems(dir)
+    return layoutProblems(appWith(t, { ...base, ...files }))
 }
 
 test('an app directory with no problem', t => {
@@ -267,6 +351,25 @@ test('the rules hold in each kind of source file', t => {
     assert.equal(problemsInApp(t, required).length, 1)
     // A test runs in Node, so it can import both sides
     assert.deepEqual(problemsInApp(t, { 'app/b.test.mjs': importing('ferrobase:server') }), [])
+})
+
+test('only the temporary files of prove-imports.mjs have no check', t => {
+    const source = importing('ferrobase:server')
+    const temporary = {
+        'app/import-proof.tsx': source,
+        'tests/e2e/import-proof-12.spec.ts': importing('@tinycld/core/client/internal/gone'),
+    }
+    assert.deepEqual(problemsInApp(t, temporary), [])
+    for (const file of [
+        'app/import-proof-of-payment.tsx',
+        'app/a/import-proof.tsx',
+        'packages/fruit/lib/import-proof.ts',
+        'packages/fruit/import-proof/a.ts',
+    ]) {
+        assert.deepEqual(problemsInApp(t, { [file]: source }), [
+            `client code reaches server code: ${file} > ferrobase:server`,
+        ])
+    }
 })
 
 test('the text of a JavaScript file also names its TypeScript file', t => {

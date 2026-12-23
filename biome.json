@@ -220,6 +220,31 @@
             "plugins": ["./biome-plugins/no-typeof-dom-global.grit"]
         },
         {
+            "includes": ["packages/core/shared/**"],
+            "linter": {
+                "rules": {
+                    "style": {
+                        "noRestrictedGlobals": {
+                            "level": "error",
+                            "options": {
+                                "deniedGlobals": {
+                                    "window": "The server also runs the code of shared/, and it has no browser.",
+                                    "document": "The server also runs the code of shared/, and it has no browser.",
+                                    "navigator": "The server also runs the code of shared/, and it has no browser.",
+                                    "location": "The server also runs the code of shared/, and it has no browser.",
+                                    "localStorage": "The server also runs the code of shared/, and it has no browser.",
+                                    "sessionStorage": "The server also runs the code of shared/, and it has no browser.",
+                                    "process": "The code of shared/ runs in the app and in the server, and neither is Node.",
+                                    "Buffer": "The code of shared/ runs in the app and in the server, and neither is Node.",
+                                    "fetch": "The code of shared/ is pure. A request is in client/ or in server/."
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
             "includes": [
                 "scripts/**/*",
                 "packages/**/scripts/**/*",

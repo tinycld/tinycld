@@ -1,5 +1,6 @@
 export { zodResolver } from '@hookform/resolvers/zod'
 export { z } from '@tinycld/core/shared/internal/lib/zod-config'
+export { confirmTextSchema } from '@tinycld/core/shared/lib/confirm-text-schema'
 export {
     type Control,
     Controller,
@@ -12,7 +13,6 @@ export {
     useWatch,
 } from 'react-hook-form'
 export { ButtonGroup, type ButtonGroupProps, type SelectOption } from './ButtonGroup'
-export { confirmTextSchema } from './confirm-text-schema'
 export { FormErrorSummary, type FormErrorSummaryProps } from './FormErrorSummary'
 export { isFormSubmittable } from './form-submittable'
 export { MultiSelectInput, type MultiSelectInputProps } from './MultiSelectInput'

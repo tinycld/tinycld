@@ -1,15 +1,8 @@
 import { isUnreachedStatus, ServerUnreachableError } from '@tinycld/core/client/lib/server-fetch'
-import { z } from 'zod'
-
-const publicConfigSchema = z.object({
-    product: z.literal('tinycld'),
-    /** Null when the operator wants no error reports. */
-    sentryDsn: z.string().nullable(),
-    environment: z.string(),
-})
-
-/** What a server tells each visitor about itself. */
-export type PublicConfig = z.infer<typeof publicConfigSchema>
+import {
+    type PublicConfig,
+    publicConfigSchema,
+} from '@tinycld/core/shared/internal/lib/public-config'
 
 /** The server refused for now: it is busy, or it has a failure. The same request can work later. */
 export class PublicConfigBusyError extends Error {

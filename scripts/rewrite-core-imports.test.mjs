@@ -118,6 +118,42 @@ test('names a text that it does not know, with its line, and rewrites the others
     })
 })
 
+test('names a core text that is not one whole string of an import', () => {
+    const forms = [
+        `\`@tinycld/core/lib/\${name}\``,
+        "'@tinycld/core/lib/' + name",
+        "'@tinycld/core/' + 'lib/' + name",
+        "'@tinycld/core' + '/lib/auth'",
+        "require.resolve('@tinycld/core/lib/auth')",
+        "import.meta.resolve('@tinycld/core/lib/auth')",
+    ]
+    for (const form of forms) {
+        const source = `import '@tinycld/core/lib/auth'\nconst a = ${form}\n`
+        assert.deepEqual(rewritten(source), {
+            source: source.replace('core/lib/auth', 'core/client/lib/auth'),
+            unknown: [{ line: 2, text: form, reason: 'change it by hand' }],
+        })
+    }
+    const others = [
+        `\`@tinycld/core/shared/lib/\${name}\``,
+        "require.resolve('@tinycld/core/client/lib/auth')",
+        "'@tinycld/other/' + name",
+        "name + '@tinycld/core/'",
+        "path.resolve('lib')",
+    ]
+    for (const form of others) assert.deepEqual(rewritten(`const a = ${form}`).unknown, [], form)
+})
+
+test('leaves a file with a syntax error as it is, and names the line', () => {
+    const source = "import { a } from '@tinycld/core/lib/auth'\n\nconst b = {\n"
+    assert.deepEqual(rewritten(source), {
+        source,
+        unknown: [{ line: 4, text: 'a syntax error', reason: "'}' expected." }],
+    })
+    const typed = "import '@tinycld/core/lib/auth'\nexport const a = <T,>(b: T) => <p>{b}</p>\n"
+    assert.deepEqual(rewritten(typed).unknown, [])
+})
+
 test('a line of the list has the new text, and the old one when more than the side is new', () => {
     const list = [
         '# x',
@@ -174,5 +210,11 @@ test('the command rewrites a directory, and fails when a text has no new one', t
     writeFileSync(join(dir, 'lib/b.ts'), missing)
     const bad = run()
     assert.equal(bad.status, 1)
-    assert.match(bad.stdout, /lib\/b\.ts:1: @tinycld\/core\/lib\/pocketbase: .*Package lanes/)
+    assert.match(bad.stdout, /lib\/b\.ts:1: @tinycld\/core\/lib\/pocketbase: Package lanes: use/)
+
+    writeFileSync(join(dir, 'lib/b.ts'), `${source}const b = {\n`)
+    const broken = run()
+    assert.equal(broken.status, 1)
+    assert.match(broken.stdout, /lib\/b\.ts:3: a syntax error: '}' expected/)
+    assert.equal(readFileSync(join(dir, 'lib/b.ts'), 'utf8'), `${source}const b = {\n`)
 })

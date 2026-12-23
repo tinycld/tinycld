@@ -36,6 +36,7 @@
 @tinycld/core/client/lib/a11y-state
 @tinycld/core/client/lib/auth
 @tinycld/core/shared/lib/color-utils
+@tinycld/core/shared/lib/confirm-text-schema  @tinycld/core/ui/form/confirm-text-schema
 @tinycld/core/client/lib/core-config
 @tinycld/core/client/lib/data
 @tinycld/core/client/lib/data-context

@@ -1,4 +1,4 @@
-import { confirmTextSchema } from '@tinycld/core/client/ui/form/confirm-text-schema'
+import { confirmTextSchema } from '@tinycld/core/shared/lib/confirm-text-schema'
 import { describe, expect, it } from 'vitest'
 
 describe('confirmTextSchema', () => {

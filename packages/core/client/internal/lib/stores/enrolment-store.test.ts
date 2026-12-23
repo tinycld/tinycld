@@ -9,7 +9,7 @@ import { setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession, type Session } from '@tinycld/core/client/lib/session'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
-import { totpCode } from '../../../../tests/e2e/harness/totp'
+import { totpCode } from '../../../../../../tests/e2e/harness/totp'
 
 const PASSWORD = 'TestUser1234!'
 const START = { isEnrolling: false, recoveryCodes: [], mustSignInAgain: false }

@@ -4,7 +4,7 @@ import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
 import type { ReactNode } from 'react'
 import { Platform } from 'react-native'
 import { afterEach, expect, it, vi } from 'vitest'
-import { h } from '../../../../../tests/element'
+import { h } from '../../../../tests/element'
 
 const useOrgInfo = vi.hoisted(() => vi.fn(() => ({ org: { id: 'o1', name: 'Acme' } })))
 

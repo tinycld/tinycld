@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { MobileDrawer } from '@tinycld/core/client/internal/components/workspace/MobileDrawer'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { afterEach, expect, it } from 'vitest'
-import { h } from '../../../../../tests/element'
+import { h } from '../../../../../../tests/element'
 
 const isOpen = () => useWorkspaceStore.getState().isDrawerOpen
 const setOpen = (open: boolean) => act(() => useWorkspaceStore.getState().setDrawerOpen(open))

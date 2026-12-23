@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-const OVERLAY_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'ui', 'overlay')
+const OVERLAY_DIR = dirname(fileURLToPath(import.meta.url))
 
 function source(file: string): string {
     return readFileSync(join(OVERLAY_DIR, file), 'utf8')

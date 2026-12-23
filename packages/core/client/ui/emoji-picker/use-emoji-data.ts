@@ -2,7 +2,7 @@
 //
 // A static import of the emoji table would put ~99KB in the first download of
 // every user, including deployments with no package that has a picker. So the
-// table is reached ONLY through import(), and lib/emoji/emoji-data-is-lazy.test.ts
+// table is reached ONLY through import(), and emoji-data-is-lazy.test.ts
 // asserts that no other module imports it.
 //
 // The chunk is fetched at most once per session: the promise itself is cached,

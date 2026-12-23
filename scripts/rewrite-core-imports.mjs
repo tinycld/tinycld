@@ -2,14 +2,16 @@
 //   node scripts/rewrite-core-imports.mjs <dir>
 // A lane runs it one time on the old code of a feature. The texts are in packages/core/exports/ and
 // import-texts-testing.txt.
-// Exit 1: a text has no new one. The output names it, with the lane that brings it back or what replaces it.
+// Exit 1: a text has no new one. The output names it, with the lane that brings it back or what replaces it. The output
+// also names code that builds a text, and a file with a syntax error, which stays as it is.
 import './node-version.mjs'
 import { existsSync, globSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 
-const CORE = '@tinycld/core/'
+const NAME = '@tinycld/core'
+const CORE = `${NAME}/`
 const NEW_TEXT = /^@tinycld\/core\/(client|server|shared)\//
 const MOCKS = new Set(['vi', 'jest'])
 
@@ -108,15 +110,64 @@ export function replaceModuleTexts(source, file, textOf) {
     return result
 }
 
+const isOldText = text => (text === NAME || text.startsWith(CORE)) && !NEW_TEXT.test(text)
+
+/** The first string of a template with a variable, of joined strings or of `x.resolve('…')`: code that builds a text. */
+function firstString(node) {
+    if (ts.isTemplateExpression(node)) return node.head.text
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+        const { left } = node
+        return ts.isStringLiteralLike(left) ? left.text : firstString(left)
+    }
+    if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return
+    const [first] = node.arguments
+    if (node.expression.name.text !== 'resolve' || !first) return
+    return ts.isStringLiteralLike(first) ? first.text : undefined
+}
+
+/** The code that builds an import text of core. The tool cannot know the new text. */
+function builtTexts(source) {
+    const found = []
+    const visit = node => {
+        const text = firstString(node)
+        if (text !== undefined && isOldText(text)) found.push(node)
+        else ts.forEachChild(node, visit)
+    }
+    visit(source)
+    return found
+}
+
+/** The first syntax error of a source, with its place. */
+function syntaxError(source, file) {
+    const host = {
+        ...ts.createCompilerHost({}),
+        getSourceFile: name => (name === file ? parse(source, file) : undefined),
+    }
+    const options = { allowJs: true, jsx: ts.JsxEmit.Preserve, noLib: true, noResolve: true }
+    const program = ts.createProgram([file], options, host)
+    return program.getSyntacticDiagnostics(program.getSourceFile(file))[0]
+}
+
+/** `unknown` has each place that a person must correct. A source with a syntax error stays as it is. */
 export function rewriteCoreImports(source, file, texts) {
-    const unknown = []
+    const parsed = parse(source, file)
+    const lineAt = position => parsed.getLineAndCharacterOfPosition(position).line + 1
+    const error = syntaxError(source, file)
+    if (error) {
+        const reason = ts.flattenDiagnosticMessageText(error.messageText, ' ')
+        return { source, unknown: [{ line: lineAt(error.start), text: 'a syntax error', reason }] }
+    }
+    const unknown = builtTexts(parsed).map(node => ({
+        line: lineAt(node.getStart()),
+        text: node.getText(),
+        reason: 'change it by hand',
+    }))
     const result = replaceModuleTexts(source, file, (text, node) => {
-        if (!text.startsWith(CORE) || NEW_TEXT.test(text)) return
+        if (!isOldText(text)) return
         if (texts.has(text)) return texts.get(text)
-        const { line } = node.getSourceFile().getLineAndCharacterOfPosition(node.getStart())
-        unknown.push({ line: line + 1, text })
+        unknown.push({ line: lineAt(node.getStart()), text })
     })
-    return { source: result, unknown }
+    return { source: result, unknown: unknown.sort((a, b) => a.line - b.line) }
 }
 
 function main() {
@@ -147,10 +198,8 @@ function main() {
             writeFileSync(path, source)
             count += 1
         }
-        for (const { line, text } of unknown) {
-            console.log(
-                `${file}:${line}: ${text}: ${reasons.get(text) ?? 'no file of core has this text'}`
-            )
+        for (const { line, text, reason = reasons.get(text) } of unknown) {
+            console.log(`${file}:${line}: ${text}: ${reason ?? 'no file of core has this text'}`)
             process.exitCode = 1
         }
     }

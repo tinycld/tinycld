@@ -2,6 +2,7 @@
 // and in each feature of packages/. `pnpm run check` runs them. The rules are in docs/v1/core-layout.md.
 import './node-version.mjs'
 import { existsSync, globSync, readFileSync } from 'node:fs'
+import { isBuiltin } from 'node:module'
 import { dirname, join, posix, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
@@ -32,6 +33,18 @@ const ALL_ENDS = ['', ...ENDS, ...ENDS.map(end => `/index${end}`)]
 const SERVER_MODULE = 'ferrobase:server'
 // `react`, `react-native`, `@tanstack/react-query`, `@ferrobase/client/react`, `lucide-react-native`, `one`
 const VIEW_MODULE = /(^|[/-])react([/-]|$)|^one(\/|$)/
+// The packages that the shared code and the server code of core import. An allow-list, because the name of a package does
+// not show that it needs a view or a browser (`zustand`, `moti`). A lane that needs a pure package adds it with its reason.
+const PACKAGES = {
+    shared: ['zod'],
+    server: [SERVER_MODULE, 'zod', '@ferrobase/client/seed'],
+}
+// Of the server folder, but only Node loads them: the helpers of the server tests, and `load-env`
+const NODE_ONLY =
+    /^packages\/core\/server\/(internal\/(scratch-app|test-files|test-server)|lib\/load-env)\.ts$/
+const THROUGH_NODE_MODULES = /(^|\/)node_modules\/(.+\/)?@tinycld\//
+// `prove-imports.mjs` makes these files, and removes them
+const IMPORT_PROOF = /^(app\/import-proof\.tsx|tests\/e2e\/import-proof-\d+\.spec\.ts)$/
 
 /** `client`, `server`, `shared`, or `node` for a file that no build of the app holds. A new kind of file is `client`. */
 export function sideOf(path) {
@@ -72,10 +85,11 @@ export function importsOf(files, packageNames = new Map()) {
     const pathOf = (text, file) => {
         const [plain] = text.split('?')
         if (plain.startsWith('.')) return posix.join(posix.dirname(file), plain)
-        if (plain.startsWith('~/')) return plain.slice(2)
-        const [, name, rest] = /^(@tinycld\/[^/]+)(\/.*)?$/.exec(plain) ?? []
+        if (plain.startsWith('~/')) return posix.normalize(plain.slice(2))
+        const [, name, rest = ''] = /^(@tinycld\/[^/]+)(\/.*)?$/.exec(plain) ?? []
         if (!name) return
-        return `packages/${packageNames.get(name) ?? name.slice('@tinycld/'.length)}${rest ?? ''}`
+        const directory = packageNames.get(name) ?? name.slice('@tinycld/'.length)
+        return posix.normalize(`packages/${directory}${rest}`)
     }
     const filesAt = path => ALL_ENDS.map(end => path + end).filter(name => files.has(name))
     const targetsOf = path => {
@@ -130,8 +144,21 @@ const BORDERS = {
     shared: [
         ['shared code reaches server code', isServerImport],
         ['shared code reaches client code', isClientImport],
-        ['shared code reaches a module of Node', text => text.startsWith('node:')],
+        ['shared code reaches a module of Node', text => isBuiltin(text)],
     ],
+}
+
+/** The packages that a file of core imports and that are not in `PACKAGES`. A text of another rule is not one of them. */
+function otherPackages(file, imports, borders) {
+    const allowed = PACKAGES[sideOf(file)]
+    const inside = file.slice(CORE.length)
+    const holds = /^(shared|server|migrations)\/|^seed\.ts$/.test(inside) && !NODE_ONLY.test(file)
+    if (!file.startsWith(CORE) || !holds || !allowed) return []
+    return imports
+        .filter(({ targets }) => targets.length === 0)
+        .map(({ text }) => text)
+        .filter(text => !allowed.some(name => text === name || text.startsWith(`${name}/`)))
+        .filter(text => !borders.some(([, refuses]) => refuses(text)))
 }
 
 export function borderProblems(graph) {
@@ -147,8 +174,14 @@ export function borderProblems(graph) {
                 }
             }
         }
-        for (const [rule, refuses] of BORDERS[sideOf(file)] ?? []) {
-            add(rule, wayTo(file, graph, refuses))
+        for (const target of imports.flatMap(({ targets }) => targets)) {
+            const isLinked = THROUGH_NODE_MODULES.test(target)
+            add('a path through node_modules', isLinked && [file, target])
+        }
+        const borders = BORDERS[sideOf(file)] ?? []
+        for (const [rule, refuses] of borders) add(rule, wayTo(file, graph, refuses))
+        for (const text of otherPackages(file, imports, borders)) {
+            add('a package that is not in PACKAGES', [file, text])
         }
         if (isPublicServer(file)) {
             const refuses = text => text === SERVER_MODULE
@@ -242,9 +275,9 @@ export function layoutProblems(appDir) {
     const glob = pattern =>
         globSync(pattern, { cwd: appDir, exclude: ['**/node_modules/**'] }).sort()
     const read = file => readFileSync(join(appDir, file), 'utf8')
-    const sources = glob(`{app,lib,packages,tests}/**/*.{${KINDS}}`)
-        // `prove-imports.mjs` makes these, and removes them
-        .filter(file => !file.includes('import-proof') && !file.endsWith('.d.ts'))
+    const sources = glob(`{app,lib,packages,tests}/**/*.{${KINDS}}`).filter(
+        file => !IMPORT_PROOF.test(file) && !file.endsWith('.d.ts')
+    )
     const names = new Map(
         glob('packages/*/package.json').map(file => [JSON.parse(read(file)).name, packageOf(file)])
     )
