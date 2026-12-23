@@ -14,6 +14,7 @@ import {
     update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import { type TestServer, untilPasses } from '@tinycld/core/server/internal/test-server'
 import { STORAGE_LIMIT } from '@tinycld/core/shared/internal/lib/quota/storage-limit'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -26,6 +27,28 @@ const ORG_LIMIT = 100 * GB
 const MAX = Number.MAX_SAFE_INTEGER
 const MINUTE = 60 * 1000
 const DAY = 24 * 60 * MINUTE
+/** The name of the folder and the size of the file that make the hook of the count slow. */
+const SLOW = 'slow count'
+const SLOW_SIZE = 7777
+/** The time that the clock of the server must go forward to end the hold of a recount. No test runs so long. */
+const HOLD = MINUTE
+
+/**
+ * The limits of time of the server code. A busy machine can pass the normal ones, and then the server refuses a write or
+ * runs a job again. A test that is not about them has limits that it cannot reach.
+ */
+const NO_LIMITS = {
+    HOOK_LIMIT_MS: 60 * MINUTE,
+    BEFORE_COMMIT_LIMIT_MS: 60 * MINUTE,
+    TRANSACTION_HOOK_LIMIT_MS: 60 * MINUTE,
+    TRANSACTION_LIMIT_MS: 60 * MINUTE,
+    SHARED_TURN_LIMIT_MS: 60 * MINUTE,
+    CALL_LIMIT_MS: 60 * MINUTE,
+    RUNTIME_LOAD_LIMIT_MS: 60 * MINUTE,
+    RUNTIME_QUEUE_WAIT_MS: 60 * MINUTE,
+    // The second run of a job must not start before the test moves the clock
+    JOB_RETRY_BASE_MS: MINUTE,
+}
 
 const SCHEMA = `
 import { and, collection, defineSchema, eq, int, relation, text, user } from '@ferrobase/client/schema'
@@ -58,26 +81,56 @@ const SERVER = `
 import { cron, hooks, jobs, log, reject, rpc } from 'ferrobase:server'
 import { registerStorageSources } from '../../../lib/quota/storage-source'
 
-// With { hold: true }, the first part stays open for 400 ms after its sums and its writes. No timer works there.
-const withHold = db => ({
+// Each hold keeps a part open after its sums and its writes. No timer works in a transaction, so it asks for rows.
+const holds = {
+    // Until the test moves the clock of the server
+    owners: {
+        key: 'storage-recount-owners-',
+        wait: async tx => {
+            const start = Date.now()
+            log.warn('widgets.test', 'the recount is open')
+            while (Date.now() < start + ${HOLD}) await tx.find('widgets/folders', { limit: 1 })
+        },
+    },
+    // Until the server ends the transaction at its limit
+    total: {
+        key: 'storage-recount-total',
+        wait: async tx => {
+            log.warn('widgets.test', 'the total is open')
+            while (true) await tx.find('widgets/folders', { limit: 1 })
+        },
+    },
+}
+const withHold = (db, { key, wait }) => ({
     transaction: (part, options) =>
         db.transaction(async tx => {
             const result = await part(tx)
-            if (options.key === 'storage-recount-owners-') {
-                log.warn('widgets.test', 'the recount is open')
-                const end = Date.now() + 400
-                while (Date.now() < end) {}
-            }
+            if (options.key === key) await wait(tx)
             return result
         }, options),
 })
+// Only the first run of a job has the hold
 const recountJobs = {
     define: (name, run) =>
-        jobs.define(name, ({ db, job, payload }) =>
-            run({ job, db: payload?.hold ? withHold(db) : db })
-        ),
+        jobs.define(name, ({ db, job, payload }) => {
+            const hold = job.attempt === 1 ? holds[payload?.hold] : undefined
+            return run({ job, db: hold ? withHold(db, hold) : db })
+        }),
 }
-registerStorageSources({ cron, hooks, jobs: recountJobs, log, reject }, [
+// While the folder ${SLOW} is there, a hook that counted a file of ${SLOW_SIZE} bytes ends only when the server stops it at
+// its limit. The loop uses CPU, so it passes a limit of CPU time too.
+const slowHooks = {
+    beforeCommit: (address, count) =>
+        hooks.beforeCommit(address, async context => {
+            await count(context)
+            if (!context.changes.some(({ record }) => record?.size === ${SLOW_SIZE})) return
+            const folders = await context.db.find('widgets/folders', { limit: 10 })
+            if (!folders.some(({ name }) => name === '${SLOW}')) return
+            log.warn('widgets.test', 'the count is open')
+            while (true) {}
+        }),
+}
+registerStorageSources({ cron, hooks: slowHooks, jobs: recountJobs, log, reject }, [
     { package: 'widgets', collection: 'widgets/files', sizeField: 'size', ownerField: 'owner' },
     { package: 'widgets', collection: 'widgets/notes', sizeField: 'bytes' },
     { package: 'widgets', collection: 'widgets/drafts', sizeField: 'size', ownerField: 'owner' },
@@ -92,7 +145,7 @@ jobs.define('add', async ({ payload, db }) => {
 rpc.define('widgets.addInJob', async file => {
     await jobs.enqueue('add', file)
 })
-rpc.define('widgets.recount', async ({ times, hold = false }) => {
+rpc.define('widgets.recount', async ({ times, hold = null }) => {
     for (let run = 0; run < times; run += 1) await jobs.enqueue('storage-recount', { hold })
 })
 `
@@ -148,25 +201,16 @@ function withDatabase<T>(run: (database: DatabaseSync) => T): T {
     }
 }
 
-const serverLog = () => readFileSync(join(directory, 'server.log'), 'utf8')
-
-/** The server binary with its log in a file: `startServer` does not give the log. */
-function loggedBinary(): string {
-    const path = join(directory, 'server.sh')
-    const log = join(directory, 'server.log')
-    // Without the file, a script that cannot run would show a file that is missing and not its own error
-    writeFileSync(log, '', { flag: 'a' })
-    writeFileSync(path, `#!/bin/sh\nexec '${app.binary}' "$@" 2>>'${log}'\n`, { mode: 0o755 })
-    return path
-}
-
-async function start(orgLimit: number) {
+async function start(orgLimit: number, limits: Partial<typeof NO_LIMITS> = {}) {
     vi.stubEnv('TMPDIR', directory)
     vi.stubEnv('FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES', String(orgLimit))
+    for (const [name, value] of Object.entries({ ...NO_LIMITS, ...limits })) {
+        vi.stubEnv(`FERROBASE_SERVER_CODE_${name}`, String(value))
+    }
     try {
-        server = await startServer({ app: app.dir, env: 'test', binary: loggedBinary() })
-    } catch (error) {
-        throw new Error(`the server did not start:\n${serverLog()}`, { cause: error })
+        server = await startWithLog(directory, binary =>
+            startServer({ app: app.dir, env: 'test', binary })
+        )
     } finally {
         vi.unstubAllEnvs()
     }
@@ -181,7 +225,7 @@ async function stop() {
     try {
         await server?.stop()
     } catch (error) {
-        throw new Error(`the server did not stop in order:\n${serverLog()}`, { cause: error })
+        throw new Error(`the server did not stop in order:\n${logOf(directory)}`, { cause: error })
     }
 }
 
@@ -208,8 +252,11 @@ afterAll(async () => {
 // deletes would keep its file and lose its bytes. A test must wait for each write that it sends, also after a refusal: a
 // write that lands later adds its file to the next test.
 let logStart = 0
-beforeEach(() => {
-    logStart = serverLog().length
+beforeEach(async () => {
+    // A test that passed its time can leave a recount that runs. It holds the writer, and its failure would be in the log
+    // of this test.
+    await server.jobs.idle()
+    logStart = logOf(directory).length
     withDatabase(database =>
         database.exec(`
             BEGIN IMMEDIATE;
@@ -242,6 +289,25 @@ async function counters() {
     )
 }
 
+/**
+ * Copies of the row of a user, past the server: 120 sign-ins take more than 30 s on a busy machine. Only the rows are
+ * there, not the accounts. It gives their ids.
+ */
+const copyUser = (user: string, count: number) =>
+    withDatabase(database => {
+        // A trigger of `users` asks the server with it if its sign-in system writes the row
+        database.function('ferrobase_auth_scope', () => 1)
+        database.exec('CREATE TEMP TABLE one AS SELECT * FROM users WHERE false; BEGIN IMMEDIATE')
+        database.prepare('INSERT INTO one SELECT * FROM users WHERE id = ?').run(user)
+        const ids = Array.from({ length: count }, () => newId())
+        for (const id of ids) {
+            database.prepare('UPDATE one SET id = ?').run(id)
+            database.exec('INSERT INTO users SELECT * FROM one')
+        }
+        database.exec('COMMIT')
+        return ids
+    })
+
 const setCounters = (bytes: number) =>
     withDatabase(database => database.prepare('UPDATE core_storage_usage SET bytes = ?').run(bytes))
 
@@ -272,7 +338,7 @@ const openRecounts = () =>
     )
 
 /** The log lines of the server since the start of this test. */
-const testLog = () => serverLog().slice(logStart).split('\n')
+const testLog = () => logOf(directory).slice(logStart).split('\n')
 
 /** The log line of each run of a recount that failed in this test, also of a job that ran again and passed. */
 const failedRuns = () =>
@@ -292,12 +358,27 @@ async function recount() {
     await recountsEndWell()
 }
 
-const burn = (steps: number) => `SELECT count(*) FROM (
-    WITH RECURSIVE number(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < ${steps}) SELECT n FROM number
-)`
-/** Statements for a trigger, about three times as long as the limit on a fast machine. Not longer: a busy one needs much more. */
-const PAST_HOOK_LIMIT = burn(4_000_000) // 100 ms
-const PAST_TRANSACTION_LIMIT = burn(40_000_000) // 1 s
+// The parts of a recount are transactions of their own, and the total is the last one. In the two functions below, a file
+// of 8 bytes is stored and each counter had 1.
+
+/** A recount whose first run fails at the total. */
+async function totalFails(error: RegExp, hold?: 'total') {
+    await owner.connection.call('widgets.recount', { times: 1, hold })
+    await server.jobs.idle()
+    expect(openRecounts()).toEqual([
+        { state: 'waiting', attempts: 1, error: expect.stringMatching(error) },
+    ])
+    expect(failedRuns()).toHaveLength(1)
+    expect(await counters()).toEqual({ '': 1, [a.id]: 8 })
+}
+
+async function nextRunEndsWell() {
+    await server.clock.advance(NO_LIMITS.JOB_RETRY_BASE_MS)
+    await server.jobs.idle()
+    expect(openRecounts()).toEqual([])
+    expect(failedRuns()).toHaveLength(1)
+    expect(await counters()).toEqual({ '': 8, [a.id]: 8 })
+}
 
 /** The bytes of each counter, read with no wait. */
 const countedBytes = () =>
@@ -318,10 +399,14 @@ const settled = async (write: Promise<unknown>) => {
     return status
 }
 
-/** `run` with a trigger on the counters: raw SQL is the one way to make a write of the server fail or wait. */
-async function withTrigger(when: string, body: string, run: () => Promise<void>) {
-    const trigger = `CREATE TRIGGER fault BEFORE UPDATE ON core_storage_usage WHEN ${when} BEGIN ${body}; END`
-    withDatabase(database => database.exec(trigger))
+/** `run` with a trigger that refuses each change of the total: raw SQL is the one way to make a write of the server fail. */
+async function withRefusedTotal(run: () => Promise<void>) {
+    withDatabase(database =>
+        database.exec(`
+            CREATE TRIGGER fault BEFORE UPDATE ON core_storage_usage WHEN NEW.user IS NULL
+            BEGIN SELECT RAISE(ABORT, 'no total'); END
+        `)
+    )
     try {
         await run()
     } finally {
@@ -575,15 +660,16 @@ describe('the recount', () => {
         await addFile(b, 1)
         setCounters(1000)
         // The answer of the call can come after the recount, so the test does not wait for it here
-        const call = settled(owner.connection.call('widgets.recount', { times: 1, hold: true }))
-        const isOpen = () => expect(testLog().join()).toContain('the recount is open')
-        await vi.waitFor(isOpen, { interval: 1, timeout: 10_000 })
+        const call = settled(owner.connection.call('widgets.recount', { times: 1, hold: 'owners' }))
+        await untilPasses(() => expect(testLog().join()).toContain('the recount is open'))
         const writes = [a, b].map(user =>
             Promise.all([2, 3, 4].map(size => settled(addFile(user, size))))
         )
-        // The messages are sent, and the recount has not stored its sums
+        // The messages are sent, and the recount has not stored its sums. It ends only after the clock moves.
         await setImmediate()
+        expect(stored()).toEqual({ '': 2, [a.id]: 1, [b.id]: 1 })
         expect(correctedCounters()).toBe(0)
+        await server.clock.advance(HOLD)
         for (const statuses of await Promise.all(writes)) expect(statuses).toContain('fulfilled')
         expect(await call).toBe('fulfilled')
         await recountsEndWell()
@@ -596,68 +682,24 @@ describe('the recount', () => {
         expect(await counters()).toEqual(stored())
     })
 
-    test('a write that did not end in time leaves no file and no bytes, and counts one time when it is sent again', async () => {
-        await addFile(a, 1)
-        let write: Promise<string> | undefined
-        await withTrigger('NEW.bytes - OLD.bytes = 7777', PAST_HOOK_LIMIT, async () => {
-            write = settled(addFile(a, 7777))
-            await untilPasses(() =>
-                expect(testLog().join()).toContain('a hook did not end in time; its batch fails')
-            )
-            // The client sends the write again 1 s after the refusal. It cannot do so between here and the end of the
-            // trigger, because no step there waits.
-            expect(stored()).toEqual({ '': 1, [a.id]: 1 })
-            expect(countedBytes()).toEqual([1, 1])
-        })
-        expect(await write).toBe('fulfilled')
-        expect(await counters()).toEqual({ '': 7778, [a.id]: 7778 })
-        expect(stored()).toEqual(await counters())
-    })
-
-    // The parts are transactions of their own, and the total is the last one
-    test.each([
-        ['is refused', "SELECT RAISE(ABORT, 'no total')", /no total/],
-        // The server does not stop the statement at the 1 s of the transaction, so on a slow machine the 10 s of the
-        // run can come first
-        [
-            'does not end in time',
-            PAST_TRANSACTION_LIMIT,
-            /in time|the transaction has ended|timeout: call/,
-        ],
-    ])('keeps the corrected owners when the total %s, and does the total again', async (_case, body, error) => {
+    test('keeps the corrected owners when the total is refused, and does the total again', async () => {
         await addFile(a, 8)
         setCounters(1)
-        await withTrigger('NEW.user IS NULL', body, async () => {
-            await owner.connection.call('widgets.recount', { times: 1 })
-            await server.jobs.idle()
-            expect(openRecounts()).toEqual([
-                { state: 'waiting', attempts: 1, error: expect.stringMatching(error) },
-            ])
-            expect(failedRuns()).toHaveLength(1)
-            expect(await counters()).toEqual({ '': 1, [a.id]: 8 })
-        })
-        // The second run of a job comes 10 s after the first
-        await server.clock.advance(11_000)
-        await server.jobs.idle()
-        expect(openRecounts()).toEqual([])
-        expect(failedRuns()).toHaveLength(1)
-        expect(await counters()).toEqual({ '': 8, [a.id]: 8 })
+        await withRefusedTotal(() => totalFails(/no total/))
+        await nextRunEndsWell()
     })
 
     // A filter has at most 100 values
     test('has no limit of the number of owners', async () => {
-        const users: { id: string }[] = []
-        while (users.length < 120) users.push(await server.signIn())
-        // The hooks of core after each new user are in the queue before the calls below
-        await server.hooks.settled()
+        const users = copyUser(b.id, 120)
         const folder = newId()
         await insert(a, 'widgets/folders', { id: folder, name: 'folder' })
-        const files = users.map(({ id }) => ({ ...fileOf(a, 2, folder), owner: id }))
+        const files = users.map(owner => ({ ...fileOf(a, 2, folder), owner }))
         await a.connection.write(
             files.map(row => ({ op: 'insert', collection: FILES, row })),
             { jsonFields: new Set() }
         )
-        const expected = Object.fromEntries(users.map(({ id }) => [id, 2]))
+        const expected = Object.fromEntries(users.map(id => [id, 2]))
         expect(await counters()).toEqual({ ...expected, '': 240 })
         setCounters(1)
         await recount()
@@ -683,6 +725,52 @@ describe('the recount', () => {
         await server.clock.advance(MINUTE)
         await recountsEndWell()
         expect(countedBytes()).toEqual([8, 8])
+    })
+})
+
+// A hold in the code of the package lasts until the limit ends it, so the length of the limit is not important. Each
+// limit is much longer than the time of the writes that must pass.
+describe('past a limit of time', () => {
+    beforeAll(async () => {
+        await stop()
+        await start(ORG_LIMIT, { BEFORE_COMMIT_LIMIT_MS: 500, TRANSACTION_LIMIT_MS: 2000 })
+    })
+
+    test('a write leaves no file and no bytes, and counts one time when it is sent again', async () => {
+        await addFile(a, 1)
+        await insert(a, 'widgets/folders', { id: newId(), name: SLOW })
+        const write = settled(addFile(a, SLOW_SIZE))
+        await untilPasses(() => {
+            const log = testLog()
+            const open = log.findIndex(line => line.includes('the count is open'))
+            expect(open, 'the hook counted the file').toBeGreaterThan(-1)
+            const refusals = log
+                .slice(open)
+                .filter(line => line.includes('a hook did not end in time; its batch fails'))
+            expect(refusals.join('\n')).toMatch(/collection="widgets\/files" .*limit="commit"/)
+        })
+        // The client sends the write again, but the server refuses it for as long as the folder is there
+        expect(stored()).toEqual({ '': 1, [a.id]: 1 })
+        expect(countedBytes()).toEqual([1, 1])
+        withDatabase(database => database.exec('DELETE FROM widgets_folders'))
+        expect(await write).toBe('fulfilled')
+        const size = SLOW_SIZE + 1
+        expect(await counters()).toEqual({ '': size, [a.id]: size })
+        expect(stored()).toEqual(await counters())
+    })
+
+    test('the total of a recount keeps the corrected owners, and is done again', async () => {
+        await addFile(a, 8)
+        setCounters(1)
+        await totalFails(/in time|the transaction has ended/, 'total')
+        // The hold came after the sums and the writes, and the limit of the transaction ended it
+        const log = testLog()
+        expect(log.join('\n')).toContain('the total is open')
+        const [failure] = log.filter(line => line.includes('a recount of the storage failed'))
+        expect(failure.replaceAll('\\', '')).toMatch(
+            /"part":"storage-recount-total".*"reason":"db_transaction"/
+        )
+        await nextRunEndsWell()
     })
 })
 
