@@ -1,5 +1,6 @@
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import {
@@ -14,7 +15,15 @@ import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { type ButtonShortcut, ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import { X } from 'lucide-react-native'
 import { createContext, type ReactNode, type RefObject, useContext, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native'
+import {
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Text,
+    useWindowDimensions,
+    View,
+    type ViewInstance,
+} from 'react-native'
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
 
 /**
@@ -36,6 +45,7 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
  */
 export type DialogSize = 'sm' | 'md' | 'lg' | 'xl' | 'full'
 export type DialogPresentation = 'auto' | 'dialog' | 'sheet'
+export type DialogPlacement = 'center' | 'top'
 
 export interface DialogProps {
     isOpen: boolean
@@ -53,6 +63,14 @@ export interface DialogProps {
     size?: DialogSize
     /** `auto` is a sheet on the mobile breakpoint. Pin `dialog` for a confirm that must stay centered. */
     presentation?: DialogPresentation
+    /**
+     * `top` is for a search: the field stays in its place while the list below
+     * it changes, and clear of the keyboard of a phone. The dialog then has no
+     * enter animation, because Reanimated hides it until the animation starts,
+     * and the first key after a shortcut would not reach the field. A sheet
+     * does not read it.
+     */
+    placement?: DialogPlacement
     /** On the content box, which is what an e2e test scopes to. */
     testID?: string
     /** Off for a dialog that must be answered — a confirm — rather than dismissed. */
@@ -75,16 +93,25 @@ export interface DialogProps {
 // Whether the surface is a sheet, for the footer's safe-area padding.
 const DialogPresentationContext = createContext<'dialog' | 'sheet'>('dialog')
 
-const SIZE_CLASS: Record<DialogSize, string> = {
-    sm: 'w-[90%] max-w-[360px] max-h-[90%]',
-    md: 'w-[90%] max-w-[420px] max-h-[90%]',
-    lg: 'w-[90%] max-w-[480px] max-h-[90%]',
-    xl: 'w-[90%] max-w-[640px] max-h-[90%]',
-    full: 'w-[95%] max-w-[1400px] h-[90%]',
+const WIDTH_CLASS: Record<DialogSize, string> = {
+    sm: 'w-[90%] max-w-[360px]',
+    md: 'w-[90%] max-w-[420px]',
+    lg: 'w-[90%] max-w-[480px]',
+    xl: 'w-[90%] max-w-[640px]',
+    full: 'w-[95%] max-w-[1400px]',
 }
 // A `full` dialog pinned to the dialog presentation on a phone is the whole
 // screen: a lightbox has no use for a windowed frame there.
 const FULL_MOBILE_CLASS = 'w-full h-full rounded-none border-0'
+
+function sizeClass(size: DialogSize, placement: DialogPlacement, isMobile: boolean): string {
+    if (size === 'full') return isMobile ? FULL_MOBILE_CLASS : `${WIDTH_CLASS.full} h-[90%]`
+    // At the top, the keyboard of a phone covers the lower half
+    return `${WIDTH_CLASS[size]} ${placement === 'top' ? 'max-h-[55%]' : 'max-h-[90%]'}`
+}
+
+/** The free part of the window above a dialog at the top. */
+const TOP_SPACE = 0.06
 
 function DialogRoot({
     isOpen: isOpenProp,
@@ -94,6 +121,7 @@ function DialogRoot({
     header,
     size = 'sm',
     presentation = 'auto',
+    placement = 'center',
     testID,
     hasCloseButton = true,
     initialFocusRef,
@@ -132,7 +160,8 @@ function DialogRoot({
         <DialogLayer
             onClose={onClose}
             label={title}
-            sizeClass={size === 'full' && isMobile ? FULL_MOBILE_CLASS : SIZE_CLASS[size]}
+            sizeClass={sizeClass(size, placement, isMobile)}
+            isAtTop={placement === 'top'}
             testID={testID}
             initialFocusRef={initialFocusRef}
             onRestoreFocus={onRestoreFocus}
@@ -158,6 +187,7 @@ function DialogLayer({
     onClose,
     label,
     sizeClass,
+    isAtTop,
     testID,
     initialFocusRef,
     onRestoreFocus,
@@ -168,6 +198,7 @@ function DialogLayer({
     /** The dialog's accessible name: its title, also when a custom header replaces the title row. */
     label: string
     sizeClass: string
+    isAtTop: boolean
     testID?: string
     initialFocusRef?: DialogProps['initialFocusRef']
     onRestoreFocus?: DialogProps['onRestoreFocus']
@@ -175,6 +206,12 @@ function DialogLayer({
     children: ReactNode
 }) {
     const backdropColor = useThemeColor('overlay-backdrop')
+    const { top } = useDeviceInsets()
+    const { height } = useWindowDimensions()
+    const entering = isAtTop ? undefined : FadeIn.duration(150)
+    const place = isAtTop
+        ? { className: 'justify-start', style: { paddingTop: top + height * TOP_SPACE } }
+        : { className: 'justify-center', style: null }
     // State from a callback ref: the surface mounts inside the host a commit
     // after this component does, and the focus effect must run then.
     const [surfaceNode, setSurfaceNode] = useState<ViewInstance | null>(null)
@@ -198,9 +235,12 @@ function DialogLayer({
     return (
         <OverlayPortal>
             <LayerScope onEscape={onClose}>
-                <View style={StyleSheet.absoluteFill} className="items-center justify-center">
+                <View
+                    style={[StyleSheet.absoluteFill, place.style]}
+                    className={`items-center ${place.className}`}
+                >
                     <Animated.View
-                        entering={FadeIn.duration(150)}
+                        entering={entering}
                         exiting={FadeOut.duration(150)}
                         style={StyleSheet.absoluteFill}
                     >
@@ -238,7 +278,7 @@ function DialogLayer({
                         dialog can never grow with its content. */}
                     <Animated.View
                         ref={setSurfaceNode}
-                        entering={FadeIn.duration(150)}
+                        entering={entering}
                         testID={testID}
                         role="dialog"
                         aria-modal

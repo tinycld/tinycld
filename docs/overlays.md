@@ -58,7 +58,9 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   initial focus of a surface that has an input: give the input `autoFocus`, and
   no timer. On the web, Reanimated hides a surface until its enter animation
   starts, and the browser gives no focus to a hidden element, so the engine
-  waits for that start.
+  waits for that start. When a row of one layer closes it and opens another (the
+  help search opens the help drawer), the second one gives the focus back to the
+  element that opened the first.
 - **Animation.** Only predefined Reanimated animations. A custom keyframe
   makes Reanimated pin the element's width and height on web after it runs,
   which is why dialogs could not grow with their content. An animated style of
@@ -90,6 +92,11 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   breakpoint `auto` renders the same title, body and footer as a bottom sheet
   with a drag handle. Pin `dialog` only for something that must stay centered
   on a phone (a confirm).
+- `placement="top"` is for a search with a list below its field, with
+  `presentation="dialog"`: the field keeps its place while the list changes, and
+  the keyboard of a phone does not cover it. The dialog is at most 55% of the
+  viewport height, and it has no enter animation, so the first key after a
+  shortcut reaches the field. Give the field `autoFocus`.
 - `hasCloseButton={false}` for a dialog that must be answered. Escape and the
   backdrop still dismiss.
 - `onRestoreFocus` moves the focus on close in place of the default restore to
@@ -213,6 +220,10 @@ from the anchor it already declares. Its thresholds and spring match `Sheet`'s
 so every edge surface settles identically, and `should-dismiss.ts` holds the
 threshold as a pure function because the gesture's `onEnd` is a UI-thread
 worklet and cannot call one.
+
+A `Drawer` draws below each Dialog, and an open Dialog makes it inert. The help
+drawer can open from a dialog, so `HelpDrawer` has a portal of its own in the
+root host. Another drawer that opens from a dialog needs the same.
 
 Migrating `Drawer` onto the overlay engine is still open; until then it keeps
 its own Escape handling and its own hard unmount on close.

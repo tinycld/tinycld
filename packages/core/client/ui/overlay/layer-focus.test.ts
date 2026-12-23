@@ -2,6 +2,7 @@
 import { cleanup, renderHook } from '@testing-library/react'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
+import { useLayoutEffect } from 'react'
 import { Platform } from 'react-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -136,6 +137,49 @@ describe('the focus on close', () => {
         close()
         expect(focus).not.toHaveBeenCalled()
         byId('opener').removeAttribute('inert')
+        await nextFrame()
+        expect(document.activeElement).toBe(byId('opener'))
+    })
+
+    // React focuses an `autoFocus` input when it puts the surface on the page, before the effects of the layer
+    it('goes back to the opener when an input of the layer takes the focus as it mounts', async () => {
+        const container = mountSurface()
+        const { rerender } = renderHook(
+            ({ isActive }) => {
+                useLayerFocus({ isActive, container })
+                useLayoutEffect(() => {
+                    if (isActive) byId('row').focus()
+                }, [isActive])
+            },
+            { initialProps: { isActive: true } }
+        )
+        expect(document.activeElement).toBe(byId('row'))
+        container.remove()
+        rerender({ isActive: false })
+        await nextFrame()
+        expect(document.activeElement).toBe(byId('opener'))
+    })
+
+    // A row of the help search closes the search and opens the drawer of the topic
+    it('goes to the opener of the first layer when that layer gives way to a second', async () => {
+        const first = mountSurface()
+        const second = document.createElement('div')
+        second.innerHTML = '<button id="second">Second</button>'
+        document.body.append(second)
+        const { rerender } = renderHook(
+            ({ open }: { open: 'first' | 'second' | null }) => {
+                useLayerFocus({ isActive: open === 'first', container: first })
+                useLayerFocus({ isActive: open === 'second', container: second })
+            },
+            { initialProps: { open: 'first' as 'first' | 'second' | null } }
+        )
+        expect(document.activeElement).toBe(byId('row'))
+        first.remove()
+        rerender({ open: 'second' })
+        await nextFrame()
+        expect(document.activeElement).toBe(byId('second'))
+        second.remove()
+        rerender({ open: null })
         await nextFrame()
         expect(document.activeElement).toBe(byId('opener'))
     })
