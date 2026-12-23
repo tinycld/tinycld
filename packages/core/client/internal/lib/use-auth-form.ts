@@ -1,33 +1,37 @@
 import { zodResolver } from '@hookform/resolvers/zod'
+import { isFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useForm } from '@tinycld/core/client/ui/form/use-form'
 import { type DefaultValues, type FieldValues, useFormState } from 'react-hook-form'
 import type { z } from 'zod'
 
-interface AuthFormOptions<TValues extends FieldValues> {
+interface AuthFormOptions<TValues extends FieldValues, TResult> {
     schema: z.ZodType<TValues, TValues>
     defaultValues: DefaultValues<TValues>
     /** What the form does, in a few words, for the logs. */
     operation: string
-    save: (values: TValues) => Promise<unknown>
-    onSaved?: () => void
-    /** The user can send the form again after a success. Without it the form stays busy until the next screen comes. */
+    save: (values: TValues) => Promise<TResult>
+    onSaved?: (result: TResult, values: TValues) => void
+    /**
+     * The user can send the form again after a success, or after a save that they cancelled. Without it the form stays
+     * busy until the next screen comes.
+     */
     isReusable?: boolean
 }
 
 /**
- * A form of the screens before the sign-in: it sends a password, a code or an address. A refusal goes to its field, or
- * to `error` for a message above the fields.
+ * A form that sends a password, a code or an address with the `auth` client, before the sign-in or in a dialog. A refusal
+ * goes to its field, or to `error` for a message above the fields.
  */
-export function useAuthForm<TValues extends FieldValues>({
+export function useAuthForm<TValues extends FieldValues, TResult = unknown>({
     schema,
     defaultValues,
     operation,
     save,
     onSaved,
     isReusable = false,
-}: AuthFormOptions<TValues>) {
+}: AuthFormOptions<TValues, TResult>) {
     const form = useForm<TValues>({ resolver: zodResolver(schema), defaultValues })
     const { control, setError, getValues, setValue } = form
     // Not `form.formState`: its object changes and `form` does not, so a compiled component can keep an old one
@@ -36,7 +40,7 @@ export function useAuthForm<TValues extends FieldValues>({
 
     const send = useMutation({
         mutationFn: save,
-        onSuccess: onSaved,
+        onSuccess: (result, values) => onSaved?.(result, values),
         onError: handleMutationErrorsWithForm({
             setError,
             getValues,
@@ -58,7 +62,11 @@ export function useAuthForm<TValues extends FieldValues>({
     return {
         control,
         setValue,
+        /** Empties the form. For a dialog that stays for a moment after its close, with a password in it. */
+        reset: () => form.reset(),
         isBusy,
+        /** The user left the form while it was busy. It must not take the focus then: on native that opens the keyboard. */
+        isGone: () => isFormGone(setError),
         error: errors.root?.message ?? null,
         // The button disables itself. This also stops the Enter key.
         submit: () => {

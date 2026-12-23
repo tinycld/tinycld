@@ -1,6 +1,6 @@
+import { copyText } from '@tinycld/core/client/internal/lib/copy-text'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { One } from 'one'
 import { Text, View } from 'react-native'
 
 type Props = {
@@ -14,7 +14,7 @@ type Props = {
  * is the user's one chance to save them.
  */
 export function RecoveryCodesPanel({ codes, doneLabel, onDone }: Props) {
-    const copy = useMutation({ mutationFn: () => One.Clipboard.setString(codes.join('\n')) })
+    const copy = useMutation({ mutationFn: () => copyText(codes.join('\n')) })
 
     return (
         <View className="gap-3" testID="recovery-codes">

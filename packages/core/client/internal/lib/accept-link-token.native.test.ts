@@ -325,6 +325,8 @@ test.each([
     ['reset', '/a/reset-password'],
     ['invite', '/a/accept-invite'],
     ['setup', '/a/setup'],
+    ['verify', '/a/verify-email'],
+    ['email-change', '/a/confirm-email'],
 ] as const)('the link of the server for "%s" opens the page %s', async (name, page) => {
     const search = `?server=${encodeURIComponent(SERVER)}`
     const { Linking, links } = await startApp(`tinycld://a/${name}${search}#token=${TOKEN}`)
@@ -346,24 +348,6 @@ test('a web address with a name of the server is no page of the app', async () =
     expect(links.keptLink('/a/reset-password')).toBeNull()
 })
 
-// The app has no page for these two. The token stays unused, so the link in the mail still works.
-test.each([
-    'verify',
-    'email-change',
-])('the link of the server for "%s" opens a page that says so', async name => {
-    const { Linking, links } = await startApp(null)
-    await Linking.getInitialURL()
-    links.letOneOpenLinks()
-    openLink(`${INVITE}#token=${TOKEN}`)
-    const number = links.lastLinkNumber()
-    const seen: string[] = []
-    Linking.addEventListener('url', ({ url }) => seen.push(url))
-    openLink(`tinycld://a/${name}?server=https%3A%2F%2Fother.example.com#token=second`)
-    expect(seen).toEqual(['tinycld://a/unsupported-link?server=https%3A%2F%2Fother.example.com'])
-    expect(links.hasOpened('second')).toBe(false)
-    expect(links.lastLinkNumber()).toBe(number)
-})
-
 // Without the refusal, the link would open on the current server, which would then get the password
 test.each([
     ['tinycld://a/accept-invite?server=http%3A%2F%2Fevil.example.com', 'needs https'],
@@ -380,13 +364,12 @@ test.each([
 })
 
 test.each([
-    'reset',
-    'verify',
-])('a slash at the end of the name "%s" changes nothing', async name => {
-    const page = name === 'reset' ? '/a/reset-password' : '/a/unsupported-link'
+    ['reset', '/a/reset-password'],
+    ['verify', '/a/verify-email'],
+] as const)('a slash at the end of the name "%s" changes nothing', async (name, page) => {
     const { Linking, links } = await startApp(`tinycld://a/${name}/#token=${TOKEN}`)
     expect(await Linking.getInitialURL()).toBe(`tinycld:/${page}`)
-    expect(links.keptLink('/a/reset-password')?.token).toBe(name === 'reset' ? TOKEN : undefined)
+    expect(links.keptLink(page)?.token).toBe(TOKEN)
 })
 
 // One would put the address in its navigation state, with the token

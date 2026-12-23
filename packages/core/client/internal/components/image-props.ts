@@ -1,3 +1,4 @@
+import type { PictureSize } from '@tinycld/core/client/internal/lib/picture-size'
 import type { ReactNode } from 'react'
 import type { StyleProp, ViewStyle } from 'react-native'
 
@@ -23,6 +24,8 @@ export interface ImageProps {
     testID?: string
     /** Runs one time for each `url` that does not load. For a stored file, give `renew` of `useFileUrl`. */
     onError?: () => void
+    /** Runs when a picture is there. An animated one on Android does not run it. */
+    onLoad?: (size: PictureSize) => void
 }
 
 interface CacheOwner {

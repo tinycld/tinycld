@@ -28,6 +28,7 @@ interface AuditRow {
     changes?: Record<string, unknown>
     snapshot?: Record<string, unknown>
     metadata?: Record<string, unknown> | null
+    event_key?: string | null
     created: number
 }
 
@@ -136,10 +137,28 @@ export function auditCollection(
     })
 }
 
-/** Writes one entry, for a change with no user or for an event that is no change of a record. */
+/** The refusal of the unique index: the entry of this event is there. No other field gives this error. */
+const isWritten = (error: unknown) =>
+    error instanceof Error &&
+    'code' in error &&
+    error.code === 'conflict' &&
+    'field' in error &&
+    error.field === 'event_key'
+
+/**
+ * Writes one entry, for a change with no user or for an event that is no change of a record. A second call with the
+ * same `key`, verb and resource writes nothing.
+ */
 export async function auditEvent(
     db: AuditDb,
     event: {
+        /**
+         * Names the event, because an `after` hook and a job can run again for it. In an `after` hook it is
+         * `${record.id}:${seq}` with the `seq` of the context, in a job the id of the job. Do not use a value that a
+         * client can choose: a client could then stop an entry. Managers read it, so put no secret in it. Null says that
+         * the code of the caller does not run again, as in a route: then each call writes an entry.
+         */
+        key: string | null
         verb: string
         resourceType: string
         resourceId: string
@@ -156,7 +175,17 @@ export async function auditEvent(
         resource_label: event.label ?? null,
         // Ferrobase refuses `undefined` in a json field
         metadata: event.metadata ?? null,
+        // Two events of one commit can have the same key. The JSON keeps the four texts apart.
+        event_key:
+            event.key === null
+                ? null
+                : JSON.stringify([event.resourceType, event.resourceId, event.verb, event.key]),
         created: Date.now(),
     }
-    await db.batch([{ create: 'core/audit_logs', record }])
+    try {
+        await db.batch([{ create: 'core/audit_logs', record }])
+    } catch (error) {
+        // The insert decides, and not a read before it: two runs can be at the same time
+        if (!isWritten(error)) throw error
+    }
 }

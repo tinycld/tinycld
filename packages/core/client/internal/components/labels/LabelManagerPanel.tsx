@@ -8,6 +8,7 @@ import {
     type OpenedDialog,
     useDialogs,
 } from '@tinycld/core/client/internal/components/settings/use-dialogs'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useLabelMutations } from '@tinycld/core/client/lib/labels/use-label-mutations'
 import {
     type Label,
@@ -35,6 +36,7 @@ type DialogKind = 'create' | 'edit' | 'delete'
 function LabelManager() {
     const { labels, isReady, isError } = useLabels()
     const { dialog, open, close } = useDialogs<DialogKind, Label>('create')
+    const touchTarget = useTouchTarget()
     const newButton = useRef<ViewInstance>(null)
     const deleteButton = useRef<ViewInstance>(null)
     // The delete takes the row away, with the button that opened the dialog. A refusal brings a new row and button
@@ -46,7 +48,7 @@ function LabelManager() {
                 // The type of the library says that the ref gets the props, and it gets the view
                 ref={newButton as unknown as Ref<never>}
                 size="sm"
-                className="self-start"
+                className={`self-start ${touchTarget}`}
                 onPress={() => open('create')}
             >
                 <ButtonIcon as={Plus} />
