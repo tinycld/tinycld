@@ -611,6 +611,38 @@ describe('on a server that reaches the test servers', () => {
             expect(lastPost()?.body).toMatchObject({ record: { title: '../x?y=1&z#q %2F' } })
         })
 
+        test.each([
+            ['/a/{{title}}/b', '..'],
+            ['/a/{{title}}/b', '.'],
+            ['/a/{{title}}', '..'],
+            ['/a/{{title}}', '.'],
+            ['/a/{{title}}?b=1', '..'],
+            ['/a/.{{title}}/b', '.'],
+            ['/a/%2e{{title}}/b', '.'],
+            ['/a/{{title}}{{title}}/b', '.'],
+        ])('the path %s with the value %s is not sent', async (path, title) => {
+            const before = hook.requests.length
+            expect(await run(member, webhookTo(`${hook.url}${path}`), { title })).toEqual({
+                ref: 'core:post-webhook',
+                status: 'error',
+                message: 'A value of the record changes the path of the web address.',
+            })
+            expect(hook.requests).toHaveLength(before)
+        })
+
+        test.each([
+            ['/a/{{title}}/b', 'v1.2..3', '/a/v1.2..3/b'],
+            ['/a/{{title}}/b', '...', '/a/.../b'],
+            ['/a/x{{title}}/b', '..', '/a/x../b'],
+            ['/a/{{title}}/b', '%2E%2e', '/a/%252E%252e/b'],
+            ['/a?b=/{{title}}/c', '..', '/a?b=/../c'],
+            // The dots of the rule itself
+            ['/a/../{{title}}', 'b', '/b'],
+        ])('the path %s with the value %s is %s', async (path, title, sent) => {
+            expect(await run(member, webhookTo(`${hook.url}${path}`), { title })).toEqual(OK)
+            expect(lastPost()?.path).toBe(sent)
+        })
+
         test('a rule with a bad address is not saved', async () => {
             const refusal = {
                 reason: 'invalid_url',

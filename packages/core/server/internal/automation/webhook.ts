@@ -18,11 +18,28 @@ const BUDGET: Budget = {
 // the network of the server has.
 const NO_ANSWER = 'The address did not answer.'
 
+/** The dot of a value, so that it differs from a dot of the rule. */
+const VALUE_DOT = '%2E'
+
+/**
+ * Whether the path has the same parts as with a letter in place of each dot of a value. A URL drops a part that is `.` or `..`,
+ * also when its dots are encoded, and `..` drops the part before it too. So no escape keeps such a value in the path.
+ */
+function keepsPath(address: string) {
+    const withLetters = (text: string) => text.replaceAll(VALUE_DOT, 'x')
+    return withLetters(new URL(address).pathname) === new URL(withLetters(address)).pathname
+}
+
 /** `filled` has the values of the record. The check is on the text of the rule, where the host must be fixed. */
 function addressOf(ofRule: unknown, filled: string) {
     const address = filled.trim()
-    if (webhookAddress.safeParse(ofRule).success && URL.canParse(address)) return address
-    throw new Error('The web address of this action is not correct.')
+    if (!webhookAddress.safeParse(ofRule).success || !URL.canParse(address)) {
+        throw new Error('The web address of this action is not correct.')
+    }
+    if (!keepsPath(address)) {
+        throw new Error('A value of the record changes the path of the web address.')
+    }
+    return address.replaceAll(VALUE_DOT, '.')
 }
 
 /** What the rule may see of the event, and no more. */
@@ -62,7 +79,9 @@ export const postWebhook: CoreSend = {
     tooLate: NO_ANSWER,
     checks: { url: webhookAddress },
     // A value is data of another person. It stays one part of the path, the query or the fragment
-    escapes: { url: value => encodeURIComponent(value.toWellFormed()) },
+    escapes: {
+        url: value => encodeURIComponent(value.toWellFormed()).replaceAll('.', VALUE_DOT),
+    },
     async run(step, { params, signal }) {
         const url = addressOf(step.action.params.url, params.url ?? '')
         // Owed: here a webhook of a rule of the demo user is skipped, with `isDemoUser` of `server/demo` (G10). Before
