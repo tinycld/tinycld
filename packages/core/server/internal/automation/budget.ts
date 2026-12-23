@@ -12,17 +12,17 @@ const HOUR_MS = 60 * 60 * 1000
 // off for days between the two. The result of the step deletes it.
 const CLAIM_TTL_MS = 30 * 24 * HOUR_MS
 
-interface Limit {
-    /** The sends in one hour, 4,000 at most: `kv` keeps the time of each one in one value, which has at most 64 KiB. */
+export interface Limit {
     count: number
-    /** What the history shows for a step over the limit. */
+    /** What a person reads at the limit: in the history for a step, or at a save. */
     reached: string
 }
 
+/** The sends in one hour, 4,000 at most: `kv` keeps the time of each one in one value, which has at most 64 KiB. */
 export interface Budget {
     name: 'email' | 'webhook'
     ofRule: Limit
-    /** For all the personal rules of one person together: the number of rules has no limit. */
+    /** For all the personal rules of one person together: a person can have many rules, and make more. */
     ofPerson: Limit
 }
 

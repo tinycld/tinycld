@@ -47,7 +47,9 @@ export function groupsOf(rules: readonly Rule[]): RuleGroup[] {
 /**
  * The groups that come after a place, all of them without one. It compares with the order and does not search for the
  * group of the place, whose rules can be gone now. A rule of the organization that gets another position between the two
- * jobs can move over the place. It then does not run for this event, or it runs two times.
+ * jobs can move over the place. It then does not run for this event, or it runs two times. The same is true for a
+ * personal rule that gets another owner, which only server code can do. No other change moves a rule: the owner has no
+ * part in the place of a rule of the organization, and a save refuses another scope.
  */
 export const groupsAfter = (groups: readonly RuleGroup[], after: Place | undefined) =>
     after === undefined ? groups : groups.filter(({ place }) => comparePlaces(place, after) > 0)

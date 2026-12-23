@@ -264,7 +264,14 @@ address.
 
 **The numbers of these limits are in one file,**
 `packages/core/server/internal/automation/limits.ts`. To change a limit, change
-its number there. The text in the history and the tests use the same number.
+its number there. The text for the person and the tests use the same number.
+
+**The file also has the number of rules of one person.** It is the number of
+personal rules that are on for one trigger. A save refuses one more with the
+code `too_many_rules`. The person must turn another rule off first. A rule that is
+off is not counted, and a rule of the organization has no such limit. The reason
+is that one job starts all the rules of a person for an event. With too many
+rules, this job would not end, and the persons after this one would get no runs.
 
 **Each of the two sends one time at most.** When the server stops during the
 send, nobody knows if the message left. So the run shows "The server stopped

@@ -1,5 +1,14 @@
-import { EMAILS, POSTS } from '@tinycld/core/server/internal/automation/limits'
+import { EMAILS, POSTS, RULES_OF_PERSON } from '@tinycld/core/server/internal/automation/limits'
+import { MAX_RUNS } from '@tinycld/core/server/internal/automation/runs'
 import { expect, test } from 'vitest'
+
+test('all the rules of a person fit in the transaction of one job, and the text names the limit', () => {
+    const { count, reached } = RULES_OF_PERSON
+    expect(Number.isInteger(count)).toBe(true)
+    expect(count).toBeGreaterThanOrEqual(1)
+    expect(count).toBeLessThanOrEqual(MAX_RUNS)
+    expect(reached).toContain(` ${count} `)
+})
 
 test.each([EMAILS, POSTS])('the limits of $name can be kept, and their texts name them', budget => {
     const { ofRule, ofPerson } = budget

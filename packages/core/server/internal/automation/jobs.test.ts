@@ -104,6 +104,30 @@ test('a large change whose record is gone before the job gives a warning', async
     expect(log.warn).toHaveBeenCalledExactlyOnceWith('automation.dispatch', expect.any(String), {
         trigger: 'stub:card-added',
         record: 'c',
+        after: null,
+    })
+})
+
+test('the warning says where the rules stopped when the record goes between two parts', async () => {
+    const { dispatch, db, server, log, create } = await prepare()
+    const after = { scope: 'personal' as const, owner: 'ada' }
+    const change = {
+        id: 'c',
+        collection: 'stub/cards',
+        operation: 'update' as const,
+        snapshot: null,
+        changed: ['title'],
+        after,
+    }
+    const changes = JSON.stringify([change])
+    const payload = { triggerRef: 'stub:card-added', changes, depth: 0, sourceRule: null }
+    await dispatch(payload, 1, db, server)
+    expect(create).not.toHaveBeenCalled()
+    expect(server.jobs.enqueue).not.toHaveBeenCalled()
+    expect(log.warn).toHaveBeenCalledExactlyOnceWith('automation.dispatch', expect.any(String), {
+        trigger: 'stub:card-added',
+        record: 'c',
+        after,
     })
 })
 
@@ -411,7 +435,9 @@ describe('a change with many rules', () => {
         expect(await countsOf(org(100))).toEqual([100])
         expect(await countsOf(org(101))).toEqual([100, 1])
         expect(await countsOf([...org(99), ...ofAda(5)])).toEqual([99, 5])
-        expect(await countsOf([...ofAda(101), of('eve', 'eve-1')])).toEqual([101, 1])
+        // The most rules of a person that a save permits
+        expect(await countsOf([...ofAda(100), of('eve', 'eve-1')])).toEqual([100, 1])
+        expect(await countsOf([...org(1), ...ofAda(100)])).toEqual([1, 100])
     })
 
     test('hands over the rest when no rule of the part has a run', async () => {

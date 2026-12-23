@@ -29,14 +29,13 @@ import {
 } from '@tinycld/core/server/internal/automation/rule-groups'
 import {
     JOB_TIME,
+    MAX_RUNS,
     type Rule,
     STEP_JOB,
     type StepPayload,
 } from '@tinycld/core/server/internal/automation/runs'
 
 const MAX_CHANGES = 50
-/** The most runs that one transaction writes: a transaction can take 1 s. Only one person with more rules passes it. */
-const MAX_RUNS = 100
 
 /** What each change of a job needs. */
 interface Dispatch {
@@ -83,6 +82,7 @@ async function evaluatePart(
     const runs: Part['runs'] = []
     let last: Place | undefined
     for (const { place, rules } of groups) {
+        // One group is never too much: a save refuses more rules of one person (`RULES_OF_PERSON`)
         const isFull = runs.length + rules.length > MAX_RUNS
         // The first group always runs, so the jobs come to an end
         if (last !== undefined && (isFull || Date.now() >= end)) {
@@ -118,10 +118,11 @@ async function dispatchChange(
     const isDeleted = operation === 'delete'
     const stored = isDeleted ? null : await storedRow(trigger.entry, collection, id)
     if (stored === null && snapshot === null) {
-        // It was too large for the job, and the row is gone
+        // It was too large for the job, and the row is gone. With `after`, the rules up to that place have their runs
         server.log.warn('automation.dispatch', 'the values of an event are lost', {
             trigger: trigger.ref,
             record: id,
+            after: after ?? null,
         })
         return
     }
