@@ -4,13 +4,15 @@
 import type { Db, kv } from 'ferrobase:server'
 
 export interface RateRule {
-    /** Keeps the counts of one limit apart from the counts of another. */
+    /** Keeps the counts of one limit apart from the counts of another. It has no `:`. */
     name: string
     limit: number
-    /** At most 30 days, the longest life of an entry of `kv`. */
+    /** A whole number, at most 30 days: the longest life of an entry of `kv`. */
     windowMs: number
     cost?: number
 }
+
+const LONGEST_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
 
 /** The most bytes of a key of `kv`. */
 const KV_KEY_BYTES = 512
@@ -19,13 +21,14 @@ const WINDOW_BYTES = 17
 
 /**
  * True when the request of `key` fits in the present window of the rule, and then it counts. A refused request does
- * not count.
+ * not count. It throws on a wrong rule: that is an error of the code of the caller.
  */
 export async function allowRequest(
     server: { db: Db; kv: typeof kv },
     { name, limit, windowMs, cost = 1 }: RateRule,
     key: string
 ): Promise<boolean> {
+    checkRule({ name, limit, windowMs, cost })
     const prefix = await entryPrefix(name, key)
     // In one transaction, so that requests at the same time cannot read the same count
     return server.db.transaction(async () => {
@@ -37,6 +40,18 @@ export async function allowRequest(
         await server.kv.set(entry, count, { ttl: (window + 1) * windowMs - now })
         return true
     })
+}
+
+// A wrong number must not reach the count: NaN passes each comparison, and a negative cost gives requests back
+function checkRule({ name, limit, windowMs, cost }: Required<RateRule>) {
+    const wrong = (problem: string) => new Error(`rate limit "${name}": ${problem}`)
+    // With `:`, a name and a key can give the entry of another name
+    if (name.includes(':')) throw wrong('name must not contain ":"')
+    if (!Number.isFinite(cost) || cost < 0) throw wrong('cost must be a finite number of 0 or more')
+    if (!Number.isFinite(limit)) throw wrong('limit must be a finite number')
+    if (!Number.isInteger(windowMs) || windowMs < 1 || windowMs > LONGEST_WINDOW_MS) {
+        throw wrong('windowMs must be a whole number from 1 to 30 days')
+    }
 }
 
 /**

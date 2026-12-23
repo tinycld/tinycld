@@ -11,10 +11,46 @@ const ROUTES = `
 import { kv, routes } from 'ferrobase:server'
 import { allowRequest, tooManyRequests } from './rate-limit'
 
+// JSON has no NaN and no Infinity, so a test sends such a number as text
+const numbers = rule =>
+    Object.fromEntries(
+        Object.entries(rule).map(([field, value]) => [field, field !== 'name' ? Number(value) : value])
+    )
+
 routes.post('/probe/allow', async (request, ctx) => {
     const { rule, key } = await request.json()
     // A route with no user has no transaction of its own rules, and these routes read and write no record
-    return Response.json({ passed: await allowRequest({ db: ctx.admin.db, kv }, rule, key) })
+    try {
+        return Response.json({ passed: await allowRequest({ db: ctx.admin.db, kv }, numbers(rule), key) })
+    } catch (error) {
+        return Response.json({ thrown: error.message }, { status: 500 })
+    }
+}, { public: true })
+// The clock of the server moves on, so only a fixed Date.now() can name the last millisecond of a window
+routes.post('/probe/last-ms', async (request, ctx) => {
+    const { rule } = await request.json()
+    const writes = []
+    const recorded = {
+        ...kv,
+        set: (entry, count, options) => {
+            writes.push({ count, ttl: options.ttl })
+            return kv.set(entry, count, options)
+        },
+    }
+    // The engine does not take a new \`Date.now\`, so the whole \`Date\` is replaced
+    const Real = Date
+    const last = (Math.floor(Real.now() / rule.windowMs) + 1) * rule.windowMs - 1
+    globalThis.Date = class extends Real {
+        static now() {
+            return last
+        }
+    }
+    try {
+        const passed = await allowRequest({ db: ctx.admin.db, kv: recorded }, rule, 'a')
+        return Response.json({ passed, writes })
+    } finally {
+        globalThis.Date = Real
+    }
 }, { public: true })
 routes.post('/probe/refuse', async request => tooManyRequests((await request.json()).windowMs), { public: true })
 routes.get('/probe/keys', async () => Response.json((await kv.list({ prefix: 'limit' })).map(row => row.key)), {
@@ -139,6 +175,61 @@ test('two long keys with the same start do not share a count', async () => {
     const start = 'x'.repeat(2000)
     expect(await allow(rule, `${start}a`)).toBe(true)
     expect(await allow(rule, `${start}b`)).toBe(true)
+})
+
+test('a cost larger than the limit does not pass an empty window', async () => {
+    const rule = newRule(2)
+    expect(await allow({ ...rule, cost: 3 })).toBe(false)
+    expect(await limits(rule, 3)).toEqual([true, true, false])
+})
+
+test('a request in the last millisecond of a window counts', async () => {
+    const response = await post('last-ms', { rule: newRule(2) })
+    expect(await response.json()).toEqual({ passed: true, writes: [{ count: 1, ttl: 1 }] })
+})
+
+test.each([
+    ['with a NUL', 'a\u0000b', 'a\u0000c'],
+    ['long', `${'x'.repeat(2000)}a`, 'x'.repeat(2000)],
+])('a key %s does not share the count of its neighbor', async (_case, key, neighbor) => {
+    const rule = newRule(1)
+    expect(await allow(rule, key)).toBe(true)
+    expect(await allow(rule, neighbor)).toBe(true)
+})
+
+async function thrown(rule: Record<string, string | number>) {
+    const response = await post('allow', { rule, key: 'a' })
+    expect(response.status).toBe(500)
+    return (await response.json()).thrown
+}
+
+// With `:` in a name, the rule `forms` with the key `submit:a` is the entry of the rule `forms:submit` with the key `a`
+test('a rule name with a colon throws', async () => {
+    expect(await thrown({ name: 'forms:submit', limit: 1, windowMs: 60_000 })).toBe(
+        'rate limit "forms:submit": name must not contain ":"'
+    )
+})
+
+test.each([
+    ['cost', -1],
+    ['cost', 'NaN'],
+    ['cost', 'Infinity'],
+    ['limit', 'NaN'],
+    ['limit', 'Infinity'],
+    ['windowMs', 0],
+    ['windowMs', 1.5],
+    ['windowMs', 'NaN'],
+    ['windowMs', 2_592_000_001],
+])('a rule with %s %s throws and counts nothing', async (field, value) => {
+    const rule = newRule(1)
+    expect(await thrown({ ...rule, [field]: value })).toContain(`${field} must be`)
+    expect(await limits(rule, 2)).toEqual([true, false])
+})
+
+test('a cost of zero and a window of 30 days are permitted', async () => {
+    const rule = newRule(1, 2_592_000_000)
+    expect(await allow({ ...rule, cost: 0 })).toBe(true)
+    expect(await limits(rule, 2)).toEqual([true, false])
 })
 
 test.each([
