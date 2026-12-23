@@ -1,13 +1,10 @@
 import { FerrobaseProvider } from '@ferrobase/client/react'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { createQueryClient } from '@tinycld/core/client/internal/lib/query-client'
+import { publicQueryClient } from '@tinycld/core/client/internal/lib/public-query-client'
 import { currentDb, type Db, subscribeDb } from '@tinycld/core/client/lib/data'
 import type { ServerFetch } from '@tinycld/core/client/lib/server-fetch'
 import { carryIntoOverlays } from '@tinycld/core/client/ui/overlay/carried-contexts'
 import { createContext, type ReactNode, useContext, useSyncExternalStore } from 'react'
-
-// For the screens above the sign-in. It never holds the answer of a route for a signed-in user.
-const publicQueryClient = createQueryClient()
 
 /** `useMutation` and `useQuery` for the screens that work with no user. The root layout has it. */
 export function PublicDataProvider({ children }: { children: ReactNode }) {

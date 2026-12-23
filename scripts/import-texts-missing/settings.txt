@@ -1,5 +1,4 @@
 # Lane 1g
-@tinycld/core/components/OrgLogo
 @tinycld/core/components/help/HelpIcon
 @tinycld/core/components/help/HelpSearchButton
 @tinycld/core/components/help/MarkdownRenderer

@@ -1,3 +1,4 @@
+import { OrgLogo } from '@tinycld/core/client/components/OrgLogo'
 import { CurrentUserAvatar } from '@tinycld/core/client/internal/components/workspace/CurrentUserAvatar'
 import {
     DrawerDivider,
@@ -12,6 +13,7 @@ import { appHref, packageReturnHref } from '@tinycld/core/client/lib/org-routes'
 import { type NavPackage, useSortedPackages } from '@tinycld/core/client/lib/packages'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { useOrgInfo } from '@tinycld/core/client/lib/use-org-info'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { LogOut, Settings, X } from 'lucide-react-native'
 import { router } from 'one'
@@ -37,6 +39,7 @@ export function MoreDrawer() {
             testID="more-drawer"
         >
             <DrawerHeader onClose={close} />
+            <DrawerOrg />
             {/* A sheet has a maximum height and does not scroll by itself: ten servers would cut off the sign-out */}
             <ScrollView
                 contentContainerClassName="px-2 pb-4"
@@ -77,6 +80,23 @@ function DrawerHeader({ onClose }: { onClose: () => void }) {
             >
                 <X size={20} color={textColor} />
             </Pressable>
+        </View>
+    )
+}
+
+/** A phone has no rail, so only this tells whose server the user is on. */
+function DrawerOrg() {
+    const { org } = useOrgInfo()
+    if (org === null) return null
+    return (
+        <View className="flex-row items-center gap-3 px-5 pb-3">
+            {/* As wide as the avatar above, so that the two texts begin at one line */}
+            <View className="w-9 items-center">
+                <OrgLogo org={org} size={28} />
+            </View>
+            <Text numberOfLines={1} className="flex-1 text-sm font-medium text-rail-text">
+                {org.name}
+            </Text>
         </View>
     )
 }

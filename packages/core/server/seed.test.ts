@@ -233,6 +233,27 @@ describe('the command `ferrobase seed`', () => {
         expect(run()).toEqual(first)
     })
 
+    test('a second run of `test-branding` keeps the logo of the organization and its file', () => {
+        const run = () => {
+            const { status, stderr } = seed('test-branding')
+            expect(status, stderr).toBe(0)
+            const database = new DatabaseSync(join(data, 'db/data.sqlite'), { readOnly: true })
+            try {
+                return {
+                    rows: database.prepare('SELECT * FROM "core_org_branding"').all(),
+                    files: database.prepare('SELECT id FROM _files').all(),
+                }
+            } finally {
+                database.close()
+            }
+        }
+        const first = run()
+        expect(first.files).toHaveLength(1)
+        const logo = first.files[0].id
+        expect(first.rows).toMatchObject([{ id: ORG_ROW_ID, name: 'Test Organization', logo }])
+        expect(run()).toEqual(first)
+    })
+
     test('runs again on a database that it filled, also after a person added a user', () => {
         for (const step of ['first', 'again', 'with a person']) {
             if (step === 'with a person') createPerson('person@example.test')

@@ -61,6 +61,16 @@ test('each form that takes an account names the server', async ({ page, server }
     await expect(page.getByText(`your account on ${host}`)).toBeVisible()
 })
 
+test('the sign-in names the organization, and offers no new account', async ({ page }) => {
+    await page.goto('/')
+    const org = page.getByTestId('sign-in-org')
+    await expect(org.getByTestId('org-logo')).toHaveAccessibleName('Test Organization')
+    await expect(org.getByText('Test Organization', { exact: true })).toBeVisible()
+    await expect(page).toHaveTitle('TinyCld: Test Organization — Sign in')
+    await expect(page.getByText("Don't have an account?")).toHaveCount(0)
+    await expect(page.getByText('Create one')).toHaveCount(0)
+})
+
 test('the session survives a reload', async ({ page }) => {
     await login(page)
     await page.reload()

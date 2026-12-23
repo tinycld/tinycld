@@ -12,7 +12,7 @@ The files of core move from `legacy/core/` to `packages/core/`, one area after t
 - Read the user with `useAuth()` from `@tinycld/core/client/lib/auth`.
 - A role check in a component only hides a control. The rule in `schema.ts` protects the data: `inList(user.role, ['owner', 'admin'])`.
 - The server reads the role when a client connects. A user with a new role gets it at the next connection.
-- `useOrgInfo()` gives the name and the logo of the organization, and no id.
+- `useOrgInfo()` from `@tinycld/core/client/lib/use-org-info` gives the name and the logo of the organization, and no id. It also works with no user. `org` is `null` before the server answers, and when there is no name and no logo. Show it with `OrgLogo`. After a change of a value of `/api/core/public-config`, core calls `refreshPublicConfig()`.
 
 ## Lint and format
 

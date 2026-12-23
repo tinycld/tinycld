@@ -1,4 +1,5 @@
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
+import { OrgLogo } from '@tinycld/core/client/components/OrgLogo'
 import { ChangeServerLink } from '@tinycld/core/client/internal/components/ChangeServerLink'
 import { FormMessage } from '@tinycld/core/client/internal/components/connect/FormMessage'
 import { PreAuthCard } from '@tinycld/core/client/internal/components/connect/PreAuthCard'
@@ -12,11 +13,12 @@ import {
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { useServerHost } from '@tinycld/core/client/internal/lib/use-server-address'
 import { signInStep, useAuth } from '@tinycld/core/client/lib/auth'
+import { useOrgInfo } from '@tinycld/core/client/lib/use-org-info'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import { TextInput } from '@tinycld/core/client/ui/form'
 import { loginSchema, resetRequestSchema } from '@tinycld/core/shared/internal/lib/sign-in-schemas'
 import { useState } from 'react'
-import { View } from 'react-native'
+import { Text, View } from 'react-native'
 
 export function SignInScreen() {
     const [isReset, setIsReset] = useState(false)
@@ -53,6 +55,7 @@ function SignInCard({ onForgotPassword }: { onForgotPassword: () => void }) {
     return (
         <PreAuthCard title="Sign in" description={`Sign in to ${host}`}>
             <DocumentTitle title="Sign in" />
+            <SignInOrg />
             <FormMessage testID="sign-in-notice" tone="info" text={notice} />
             <FormMessage testID="sign-in-error" text={error} />
             <TextInput
@@ -91,6 +94,23 @@ function SignInCard({ onForgotPassword }: { onForgotPassword: () => void }) {
                 <ChangeServerLink />
             </View>
         </PreAuthCard>
+    )
+}
+
+/**
+ * It is below the line with the host: the name is a text of the server, so it must not take the place of that line. It
+ * has its height also before the answer, because the form must not move under the finger of the user.
+ */
+function SignInOrg() {
+    const { org, isPending } = useOrgInfo()
+    if (org === null && !isPending) return null
+    return (
+        <View testID="sign-in-org" className="mb-5 h-11 flex-row items-center gap-3">
+            <OrgLogo org={org} size={44} />
+            <Text numberOfLines={2} className="flex-1 text-base font-semibold text-foreground">
+                {org?.name}
+            </Text>
+        </View>
     )
 }
 
