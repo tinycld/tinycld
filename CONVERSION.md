@@ -1148,7 +1148,31 @@ routes.get(
 
 ## Cron to job
 
-No recipe yet. The first lane that needs it writes it.
+`app.Cron().Add(…)` becomes a job of `jobs.define` and a schedule of `cron.schedule`. The example to copy: `packages/core/server/internal/forms/web/retention.ts`, with its test.
+
+```ts
+import { cron, jobs } from 'ferrobase:server'
+
+const JOB = 'widgets.cleanup'
+// Half of the 10 s that one run has
+const RUN_BUDGET_MS = 5_000
+
+jobs.define<{ after: string } | null>(JOB, async ({ payload, db }) => {
+    const end = Date.now() + RUN_BUDGET_MS
+    // `cleanUp` gives the place where it stopped, or null at the end
+    const next = await cleanUp(db, payload?.after ?? '', () => Date.now() >= end)
+    if (next !== null) await jobs.enqueue(JOB, { after: next }, { key: `${JOB}.next` })
+})
+
+cron.schedule(JOB, '30 3 * * *', JOB)
+```
+
+- **Name.** `<package>.<what it does>`, the same for the job and the schedule.
+- **Time.** The five fields are in UTC. No other zone.
+- **At least one run.** A schedule whose time passed while the server was off runs one time at the next start, not once for each missed time. A run can occur two times, and two runs can be at the same time: a row that another run took first is no error.
+- **It stops and goes on.** A run has 10 s. A run that is longer is cut and starts again later, and after 5 runs the job fails. So a job over many rows stops after half of that time and enqueues itself with the place where it stopped. Keep the place as the last row that it looked at (its sort values and its id), not as an offset over rows that the job deletes. A row that fails is then behind the place, so it cannot make the job go on without end.
+- **One row that fails** must not stop the others: catch its error, log it with the name of the job, and go on. A busy machine can fail a write with `hook_timeout`, and so can the end of the time of a run: that row waits for the next time of the schedule.
+- **Test.** `await server.clock.advance(ms)` past the time of the schedule, then `await server.jobs.idle()`. The clock never goes back, so make the old rows with dates from `server.clock.advance(0)`. `idle` does not wait for a run that is due later, such as the second run of a job that failed: advance the clock again.
 
 ## Registry registration
 

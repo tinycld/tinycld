@@ -14,16 +14,45 @@ import { vi } from 'vitest'
 // A hook that refuses the row of one file, so that a test can make the transaction of a submit fail. A route that
 // counts many requests of a limit in one, so that a test of its edge needs only two real requests. A route that stores
 // many files with their tickets in one, for a test that needs them for a submit. A route that counts the open uploads
-// of a form. And a route that holds the writer, so that a test can make two requests overlap.
+// of a form. And a route that holds the writer, so that a test can make two requests overlap. For the delete of old
+// submissions: a route that makes many of them with a date of the test, a route that deletes the old ones of a given
+// time, and a hook that refuses or slows the delete of a row by the start of its client id.
 const PROBE = `
 import { files, hooks, kv, reject, routes } from 'ferrobase:server'
 import { SUBMITS, UPLOAD_BYTES, UPLOADS } from './internal/forms/web/limits'
+import { prune } from './internal/forms/web/retention'
 import { makeTicket } from './internal/forms/web/ticket'
 import { allowRequest } from './rate-limit'
 
 hooks.before('core/form_submission_files', 'create', ({ record }) => {
     if (record.name === 'fail.pdf') throw reject('probe_failure', 'The probe refuses this file.')
 })
+
+hooks.before('core/form_submissions', 'delete', ({ record }) => {
+    if (record.client_id.startsWith('stuck')) throw reject('probe_failure', 'The probe keeps this row.')
+    const end = Date.now() + (record.client_id.startsWith('slow') ? 40 : 0)
+    while (Date.now() < end);
+})
+
+routes.post('/probe/submissions', async (request, ctx) => {
+    const { form, publication, client, count, created } = await request.json()
+    // In parts: one transaction has 1 s
+    for (let start = 0; start < count; start += 100) {
+        await ctx.admin.db.transaction(async tx => {
+            for (let i = start; i < Math.min(start + 100, count); i++) {
+                const client_id = client + '-' + i
+                const row = { form, publication, client_id, created, answers: { name: 'Ada' } }
+                await tx.create('core/form_submissions', row)
+            }
+        })
+    }
+    return Response.json(true)
+}, { public: true })
+
+routes.post('/probe/prune', async (request, ctx) => {
+    const { now } = await request.json()
+    return Response.json(await prune(ctx.admin.db, now, null, () => false))
+}, { public: true })
 
 const RULES = { submits: SUBMITS, uploads: UPLOADS, bytes: UPLOAD_BYTES }
 
@@ -84,7 +113,17 @@ export interface FormsServer {
     places: (form: Form) => Promise<number>
     /** Holds the one writer of the database for `ms`. The promise ends with the hold. */
     hold: (ms: number) => Promise<unknown>
+    /** Makes `count` submissions of a form, with the client ids `<client>-0` and after. */
+    submissions: (form: Form, rows: Submissions) => Promise<unknown>
+    /** Deletes the submissions that are too old at `now`, as the job does, in one run. */
+    prune: (now: number) => Promise<unknown>
     stop: () => Promise<void>
+}
+
+export interface Submissions {
+    client: string
+    count: number
+    created: number
 }
 
 /** A server of a copy of the app with the probe. `env` has settings of the server. */
@@ -122,6 +161,10 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
     const hold = (ms: number) => probe('hold', { ms })
     const counted = ({ publication }: Form): Promise<number> => probe('counted', { publication })
 
+    const submissions = ({ id, publication }: Form, made: Submissions) =>
+        probe('submissions', { form: id, publication, ...made })
+    const prune = (now: number) => probe('prune', { now })
+
     async function tickets({ publication }: Form, client: string, field: string, count: number) {
         const response = await server.fetch('/api/core/probe/tickets', {
             method: 'POST',
@@ -136,7 +179,19 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
         rmSync(directory, { recursive: true, force: true })
     }
 
-    return { server, directory, fill, fits, tickets, counted, places, hold, stop }
+    return {
+        server,
+        directory,
+        fill,
+        fits,
+        tickets,
+        counted,
+        places,
+        hold,
+        submissions,
+        prune,
+        stop,
+    }
 }
 
 const field = { page: 'main', width: 'full', required: false, hidden: false }
