@@ -1,9 +1,26 @@
-// Finds a generated type file that git keeps and that was not current. `ferrobase types` writes such a file again and
-// passes, so without this a commit with an old file passes too.
+// The generated type files: what `ferrobase types` needs before it, and what a check needs after it.
 import { spawnSync } from 'node:child_process'
-import { basename, dirname, resolve } from 'node:path'
+import { existsSync, globSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
 
-/** The paths of `printed`, the output of `ferrobase types`, that git does not ignore. */
+const GENERATED_PROJECT = 'tsconfig.ferrobase.json'
+
+/**
+ * Gives each feature the file that its `tsconfig.json` extends and that git ignores. `ferrobase types` writes that file,
+ * but in a new clone it stops because the file is not there. So it starts from an empty one.
+ */
+export function startProjects(appDir) {
+    for (const config of globSync('packages/*/tsconfig.json', { cwd: appDir })) {
+        const file = join(appDir, dirname(config), GENERATED_PROJECT)
+        const isUsed = readFileSync(join(appDir, config), 'utf8').includes(GENERATED_PROJECT)
+        if (isUsed && !existsSync(file)) writeFileSync(file, '{}\n')
+    }
+}
+
+/**
+ * The paths of `printed`, the output of `ferrobase types`, that git does not ignore: files that were not current. The
+ * command writes them again and passes, so without this a commit with an old file passes too.
+ */
 export function writtenAgain(appDir, printed) {
     const files = printed.split('\n').filter(line => line !== '')
     return files.filter(file => {

@@ -83,6 +83,9 @@ test('only core and the shell import an internal file of core', () => {
             form
         )
     }
+    // No other tool refuses this one: the build removes it, and `tsc` needs the types of the internal files of core
+    const ofType = { [file]: '', 'packages/fruit/lib/b.ts': `import type { X } from '${text}'` }
+    assert.deepEqual(problems(ofType), [refused])
     const inTest = { [file]: '', 'packages/fruit/lib/b.test.ts': `vi.mock('${text}')` }
     assert.match(problems(inTest)[0], /^an internal file of another package/)
 })
@@ -196,8 +199,37 @@ test('shared code reaches neither side, and both sides reach it', () => {
     const users = {
         'packages/core/client/lib/b.ts': importing('../../shared/lib/a'),
         'packages/core/server/b.ts': importing('@tinycld/core/shared/lib/a'),
+        'packages/fruit/server/b.ts': importing('@tinycld/core/shared/lib/a'),
     }
     assert.deepEqual(problems({ ...users, [file]: importing('zod') }), [])
+})
+
+test('server code of core imports shared/ only by the name of core', () => {
+    const shared = { 'packages/core/shared/lib/a.ts': '', 'packages/core/shared/internal/b.ts': '' }
+    const rule = 'server code imports shared/ with no @tinycld/core/shared/'
+    for (const [file, text] of [
+        ['packages/core/server/a.ts', '../shared/lib/a'],
+        ['packages/core/server/internal/a.ts', '../../shared/internal/b'],
+        ['packages/core/server/internal/a.ts', '~/packages/core/shared/lib/a'],
+        ['packages/core/server/a.ts', '@tinycld/core/client/../shared/lib/a'],
+        ['packages/core/seed.ts', './shared/lib/a'],
+    ]) {
+        assert.deepEqual(problems({ ...shared, [file]: importing(text) }), [
+            `${rule}: ${file} > ${text}`,
+        ])
+    }
+    assert.deepEqual(
+        problems({
+            ...shared,
+            'packages/core/server/a.ts': importing('@tinycld/core/shared/lib/a'),
+            'packages/core/server/internal/b.ts': importing('@tinycld/core/shared/internal/b'),
+            'packages/core/client/lib/a.ts': importing('../../shared/lib/a'),
+            // A feature has the rules of its own repo
+            'packages/fruit/shared/a.ts': '',
+            'packages/fruit/server/index.ts': importing('../shared/a'),
+        }),
+        []
+    )
 })
 
 test('shared and server code of core import only the packages of the list', () => {
