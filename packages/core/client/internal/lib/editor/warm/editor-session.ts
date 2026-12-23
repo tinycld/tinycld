@@ -67,6 +67,11 @@ interface Session {
     /** The kept texts that take the place of the value when the editor is there. */
     waiting: KeptText[]
     start: Start
+    /**
+     * The handle of the editor for this edit. It is there a moment before the surface can show the editor, and it stays
+     * while the page of the native editor starts again. A save reads from it in that time too.
+     */
+    handle: RichEditorHandle | null
     /** Where the user pressed. */
     at?: Point
     /** A save runs, or the edit ended. A second save then does nothing. */
@@ -115,7 +120,7 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
     let rules: SessionRules
     let lease: WarmEditorLease
     let session: Session | null = null
-    /** The editor, only while this surface has it. */
+    /** The editor, only while this surface has it and can show it. */
     let editor: RichEditorHandle | null = null
     let isFocused = false
     /** For which editor and record a surface with `startOpen` began its edit. */
@@ -145,6 +150,7 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
             // A shared document has its text from the server
             waiting: editorOptions.collab ? [] : textsToShow(surfaceId, value, hasDraft),
             start: { is: 'value' },
+            handle: null,
             isSettled: false,
         }
         session.at = at
@@ -238,14 +244,21 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
         if (!rules.startOpen) onOpenChange(false)
     }
 
-    /** Begins the read in this call: the surface can lose the editor after it (`isLast`). */
+    /**
+     * Begins the read in this call: the surface can lose the editor after it (`isLast`). Null when the edit never had an
+     * editor, so there is no text of the user.
+     */
     function startSave(
         own: Session,
-        from: RichEditorHandle,
         { isSent, isLast }: { isSent: boolean; isLast: boolean }
-    ): Save {
-        const { text, html } = from.readToSave(rules.contentFormat, isLast)
-        const saved = own.saved ?? Promise.resolve(own.value)
+    ): Save | null {
+        const { handle: from } = own
+        if (!from) return null
+        // Before the read for the save, which makes its text the start
+        const saved = own.saved ?? from.readStart(rules.contentFormat).catch(() => own.value)
+        const texts = from.readToSave(rules.contentFormat, isLast)
+        if (!texts) return null
+        const { text, html } = texts
         const reads = Promise.all([text, own.start.is === 'running' ? own.start.written : saved])
         noFailure(reads)
         const kept = holdText({
@@ -265,7 +278,8 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
     }
 
     /** The surface did not lose the editor since the save began. */
-    const isStillHere = (save: Save) => session === save.session && editor === save.editor
+    const isStillHere = (save: Save) =>
+        session === save.session && save.session.handle === save.editor
 
     function noteFailure(error: unknown, { rules: { surfaceId } }: Save, isInEditor: boolean) {
         // A mutation of core has its own message
@@ -382,13 +396,14 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
         }
     }
 
-    function leaveWith(own: Session, from: RichEditorHandle, reason: LeaveReason) {
+    function leaveWith(own: Session, reason: LeaveReason) {
         const { surfaceId, commitOnDisplace, onRelease, editorOptions } = rules
         // `submit` took the text already
         if (own.isSettled || isOtherUser(own, surfaceId)) return
         // A shared document has each character already
         if (editorOptions.collab && !onRelease && !commitOnDisplace) return
-        void saveOnLeave(startSave(own, from, { isSent: false, isLast: true }), reason)
+        const save = startSave(own, { isSent: false, isLast: true })
+        if (save) void saveOnLeave(save, reason)
     }
 
     return {
@@ -397,6 +412,7 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
             rules = nextRules
             lease = nextLease
             editor = session && nextLease.result ? nextLease.result.editor : null
+            if (session && nextLease.handle) session.handle = nextLease.handle
             // `acquire` is another function for another record or another user, and also when the provider comes later
             if (rules.startOpen && startedWith !== lease.acquire) {
                 startedWith = lease.acquire
@@ -407,15 +423,20 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
         open,
         submit() {
             if (session?.isSettled) return
-            if (!session || !editor) {
-                // An empty text here would replace the text of the record
-                log.warn('core.editor.lazy', 'a save with no editor', {
-                    surfaceId: rules.surfaceId,
-                })
+            const isSent = rules.stayOpenOnCommit || isDraft(rules)
+            const save = session && startSave(session, { isSent, isLast: false })
+            if (save) {
+                void submitWith(save)
                 return
             }
-            const isSent = rules.stayOpenOnCommit || isDraft(rules)
-            void submitWith(startSave(session, editor, { isSent, isLast: false }))
+            // An empty text here would replace the text of the record
+            log.warn('core.editor.lazy', 'a save with no editor', { surfaceId: rules.surfaceId })
+            if (!session) return
+            showErrorNotice({
+                title: 'The editor is not ready',
+                body: 'Nothing is saved. Try again in a moment.',
+                operation: 'core.editor.lazy.save',
+            })
         },
         cancel() {
             const { onCancel } = rules
@@ -430,7 +451,7 @@ export function createEditorSession(onOpenChange: (isOpen: boolean) => void) {
         /** The surface still has the editor in this call, and not after it. So each read of the text begins here. */
         leave(reason: LeaveReason) {
             const own = session
-            if (own && editor) leaveWith(own, editor, reason)
+            if (own) leaveWith(own, reason)
             session = null
             if (reason === 'unmounted') startedWith = null
             forgetEditor(own?.owner === ownerNow())

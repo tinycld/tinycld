@@ -129,8 +129,9 @@ export interface LazyEditorProps {
 }
 
 /**
- * Shows a text, and the one editor of the app in its place when someone edits it. It loses no typed character: each edit
- * ends with a save, a cancel of the user, or a text that is kept.
+ * Shows a text, and the one editor of the app in its place when someone edits it. It loses no text that is in the editor:
+ * each edit ends with a save, a cancel of the user, or a text that is kept. On native, the keys of about 200 ms are lost
+ * while the editor goes from one surface to another, because the keyboard has no text to write to (G22).
  *
  * It does not know the format of the text. `readView` shows it, and `contentFormat` says how to read it.
  */

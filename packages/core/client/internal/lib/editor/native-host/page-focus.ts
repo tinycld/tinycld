@@ -18,18 +18,26 @@ interface PageFocusOptions {
 export function createPageFocus({ place, give }: PageFocusOptions) {
     let wanted: FocusPosition | null = null
     let requests = 0
+    // The page got the focus, and it did not say yet that it has it
+    let isGiven = false
     let isFocused = false
     let hadFocus = false
     let places = 0
+    let isMoving = false
     let isSettled = false
     let timer: ReturnType<typeof setTimeout> | undefined
+
+    function giveNow(position: FocusPosition) {
+        isGiven = true
+        give(position)
+    }
 
     async function run() {
         if (wanted === null || !isSettled) return
         const position = wanted
         wanted = null
         if (typeof position === 'string') {
-            give(position)
+            giveNow(position)
             return
         }
         // The app knows where the user pressed in the window, and the page knows only its own coordinates
@@ -38,7 +46,18 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
         if (request !== requests) return
         // The editor moved again in the meantime
         if (!isSettled) wanted = position
-        else give(origin ? { x: position.x - origin.x, y: position.y - origin.y } : 'end')
+        else giveNow(origin ? { x: position.x - origin.x, y: position.y - origin.y } : 'end')
+    }
+
+    function settle() {
+        isSettled = false
+        clearTimeout(timer)
+        timer = setTimeout(() => {
+            isSettled = true
+            if (hadFocus) wanted ??= 'keep'
+            hadFocus = false
+            void run()
+        }, SETTLE_MS)
     }
 
     return {
@@ -50,31 +69,37 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
         /** The page has a place on the screen. Returns the end of that. */
         show() {
             places += 1
-            isSettled = false
-            clearTimeout(timer)
-            timer = setTimeout(() => {
-                isSettled = true
-                if (hadFocus) wanted ??= 'keep'
-                hadFocus = false
-                void run()
-            }, SETTLE_MS)
+            isMoving = true
+            settle()
             return () => {
                 places -= 1
                 // The next place can come before the last one goes
-                hadFocus ||= isFocused
+                hadFocus ||= isFocused || isGiven
                 if (places > 0) return
                 isSettled = false
                 clearTimeout(timer)
             }
         },
+        /**
+         * The web view got the size of its place. The first time is the end of the native move. On a slow device it comes
+         * after the page got the focus, and Android then takes the focus away.
+         */
+        noteLayout() {
+            if (places === 0 || !isMoving) return
+            isMoving = false
+            hadFocus ||= isFocused || isGiven
+            settle()
+        },
         /** What the page says. */
         note(next: boolean) {
             isFocused = next
+            if (next) isGiven = false
         },
         /** Another edit begins: it asks for the focus itself. */
         reset() {
             wanted = null
             requests += 1
+            isGiven = false
             isFocused = false
             hadFocus = false
         },

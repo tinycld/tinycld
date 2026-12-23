@@ -227,9 +227,56 @@ describe('a page that starts again', () => {
         start(1, markdown('one'))
         send(makeMessage('app', 'focus', 'end'))
         type('x')
+        posted = []
         editorNow().view.dom.blur()
         expect(ofType('last-text')).toHaveLength(1)
     })
+
+    test('the host has the written text and the start at once, and after another configuration', () => {
+        start(1, markdown('* a'))
+        expect(lastOf('last-text')).toMatchObject({
+            written: { markdown: '- a', html: '<ul><li><p>a</p></li></ul>' },
+            writtenStart: { markdown: '- a' },
+        })
+        const last = editorNow()
+        last.commands.insertContentAt(3, 'b')
+        configure(1, { placeholder: 'Other' })
+        expect(editorNow()).not.toBe(last)
+        expect(lastOf('last-text')).toMatchObject({
+            written: { markdown: '- ba' },
+            writtenStart: { markdown: '- a' },
+        })
+    })
+})
+
+describe('a press on a link', () => {
+    function press() {
+        const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+        document.querySelector('.ProseMirror a')?.dispatchEvent(event)
+        return event
+    }
+
+    test('never leaves the page, and tells the host only when nobody edits the text', () => {
+        start(1, markdown('[a](https://example.com/x)'))
+        expect(press().defaultPrevented).toBe(true)
+        expect(ofType('link')).toEqual([])
+        configure(1, { editable: false })
+        expect(press().defaultPrevented).toBe(true)
+        expect(ofType('link').map(({ payload }) => payload)).toEqual([
+            { address: 'https://example.com/x' },
+        ])
+    })
+})
+
+test('an error says what the page did, and not what the text is', () => {
+    start(1, markdown('a'))
+    Object.defineProperty(editorNow(), 'commands', {
+        get: () => {
+            throw new RangeError('Invalid content <secret>')
+        },
+    })
+    send(makeMessage('document', 'set', { generation: 1, format: 'html', text: 'secret' }))
+    expect(onError.mock.calls).toEqual([['document/set', expect.any(RangeError)]])
 })
 
 describe('an image', () => {
@@ -256,6 +303,23 @@ describe('an image', () => {
         expect(types.slice(0, asked)).toContain('last-text')
         const { document } = Object(lastOf('last-text'))
         expect(document).toContain('/api/files/f2')
+    })
+
+    test('that got no address asks again when it shows again, one time in a minute', () => {
+        const show = (generation: number) => start(generation, markdown('![Cat](/api/files/f1)'))
+        show(1)
+        send(makeMessage('app', 'image-address', { id: 'f1', address: null }))
+        show(2)
+        expect(ofType('image-wanted')).toHaveLength(1)
+        vi.advanceTimersByTime(61_000)
+        show(3)
+        show(4)
+        expect(ofType('image-wanted')).toHaveLength(2)
+        send(makeMessage('app', 'image-address', { id: 'f1', address: 'https://s.example/1' }))
+        vi.advanceTimersByTime(61_000)
+        show(5)
+        expect(ofType('image-wanted')).toHaveLength(2)
+        expect(picture()?.getAttribute('src')).toBe('https://s.example/1')
     })
 
     test('that is broken asks for another address one time in a minute', () => {

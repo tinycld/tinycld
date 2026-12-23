@@ -1,3 +1,4 @@
+import { followLink } from '@tinycld/core/client/internal/lib/editor/native-host/open-link'
 import { registerEditorOverlay } from '@tinycld/core/client/internal/lib/editor/overlay/editor-overlay-registry'
 import { publishUiMessage } from '@tinycld/core/client/internal/lib/editor/overlay/ui-message-bus'
 import { currentDb } from '@tinycld/core/client/lib/data'
@@ -108,6 +109,7 @@ export function useNativeRichEditor(options: UseRichEditorOptions = {}): RichEdi
             focus: position => page.current?.editor.focus(position === 'keep' ? 'end' : position),
             fileUrl: signedAddress,
             onKey,
+            onLink: followLink,
         })
     )
 

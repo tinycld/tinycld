@@ -1,7 +1,7 @@
 import { fileIdOf } from '@tinycld/core/shared/lib/editor/rich/authed-image'
 import type { NodeViewRenderer } from '@tiptap/core'
 
-/** A picture that is broken asks for a new address, but not again and again. */
+/** A picture that is broken or has no address asks for a new one, but not again and again. */
 const RETRY_AFTER_MS = 60_000
 
 /**
@@ -14,8 +14,9 @@ export function createPageImages(ask: (id: string, isRetry: boolean) => void) {
     const views = new Set<() => void>()
 
     function want(id: string, isRetry: boolean) {
+        if (addresses.get(id) && !isRetry) return
         const last = askedAt.get(id)
-        if (last !== undefined && (!isRetry || Date.now() - last < RETRY_AFTER_MS)) return
+        if (last !== undefined && Date.now() - last < RETRY_AFTER_MS) return
         askedAt.set(id, Date.now())
         ask(id, isRetry)
     }

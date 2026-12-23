@@ -1968,6 +1968,7 @@ onCommit={text => {
 - **A screen with an editor** has `EditorScrollView` in place of `ScrollView`. Without it, the keyboard covers the line in which the user types.
 - **What ends an edit:** a save or a cancel button of the screen, a press on another surface, or a change to another page. A phone has no Escape key, so each surface shows its own buttons to save and to cancel. A press outside and the back button of Android only close the keyboard, or do nothing.
 - **Keys during a move** to another surface are lost for about 200 ms (G22 in `FERROBASE-GAPS.md`).
+- **A page of a feature**, for an editor with a schema of its own: `buildEditorPage` of `scripts/build-editor-page.mjs` builds it, and `useWebViewEditor` shows it. The ask for the signed address of an image and the bridge for the list of a trigger are internal files of core, so the feature writes its own. Give the page only a signed address of a file that its text names, and never a session token.
 
 **Not there yet:** on the web, a reload of the page drops an open edit.
 

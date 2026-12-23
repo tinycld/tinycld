@@ -10,8 +10,10 @@ import type { WarmEditorStore } from './warm-editor-store'
 
 export interface BuiltEditor {
     result: RichEditorResult
-    /** The generation that `result` is built for, or null while it is still the one before. */
-    generation: number | null
+    /** The generation of `result`. */
+    generation: number
+    /** False while the page of the native editor still has the editor before, and when it stopped. */
+    isReady: boolean
 }
 
 export interface BootedEditorProps {
@@ -36,11 +38,10 @@ export function BootedEditor({ store, options, built }: BootedEditorProps) {
     })
 
     const isReady = result.isReady ?? true
-    const builtFor = isReady ? generation : null
     useEffect(() => {
         store.setReady(isReady)
-        built.set({ result, generation: builtFor })
-    }, [store, built, result, isReady, builtFor])
+        built.set({ result, generation, isReady })
+    }, [store, built, result, isReady, generation])
 
     return (
         <ParkedEditor isVisible={isParked}>

@@ -23,7 +23,7 @@ function createHost() {
         result,
         declareNeed: vi.fn(),
         /** What the editor does one render after the holder changed. */
-        build: () => built.set({ result, generation: store.generation() }),
+        build: () => built.set({ result, generation: store.generation(), isReady: true }),
     }
 }
 

@@ -81,18 +81,38 @@ export const imageAddressSchema = z.object({ id: z.string(), address: z.nullable
 export const APP_EDITOR_MOUNTED = 'editor-mounted'
 export const mountedSchema = z.object({ generation })
 
-/** Page to host, soon after each change: with this the next page goes on when this one stops. */
+/** A text as the editor writes it. Null for a format that cannot hold it. */
+const writtenText = z.object({ html: z.nullable(z.string()), markdown: z.nullable(z.string()) })
+export type WrittenText = z.infer<typeof writtenText>
+
+/**
+ * Page to host, at the start and soon after each change. When this page stops, the next one goes on with `document` and
+ * `start`. The host saves the written texts when the surface goes away before that: it cannot write a document itself.
+ */
 export const APP_LAST_TEXT = 'last-text'
-export const lastTextSchema = z.object({ generation, document: z.string(), start: z.string() })
+export const lastTextSchema = z.object({
+    generation,
+    document: z.string(),
+    start: z.string(),
+    written: writtenText,
+    writtenStart: writtenText,
+})
 export type LastText = z.infer<typeof lastTextSchema>
 
 /** Page to host: a key that the host handles. */
 export const APP_KEY = 'key'
 export const keySchema = z.object({ generation, key: z.enum(['submit', 'link', 'escape']) })
 
-/** Page to host: an error in the page, which nobody would see there. */
+/** Page to host: a press on a link in a text that the user cannot change. */
+export const APP_LINK = 'link'
+export const linkPressSchema = z.object({ address: z.string() })
+
+/**
+ * Page to host: an error in the page, which nobody would see there. `doing` is a fixed text, and `name` is the type of
+ * the error. The message and the stack of an error can have a part of the text of the user, so they stay in the page.
+ */
 export const APP_PAGE_ERROR = 'page-error'
-export const pageErrorSchema = z.object({ message: z.string(), stack: z.optional(z.string()) })
+export const pageErrorSchema = z.object({ doing: z.string(), name: z.string() })
 
 /** The messages of `document`: the host asks, and the page does it in one step and answers with `result`. */
 export const DOCUMENT_READ = 'read'

@@ -77,7 +77,7 @@ test('the page gets the init when it is ready, for each generation, and when it 
     expect(inits()).toEqual([{ text: 1 }, { text: 2 }])
     expect(onPageLost).not.toHaveBeenCalled()
 
-    act(() => editorPages.lose(key, 1))
+    act(() => editorPages.lose(key, pageOf(key).boot))
     expect(onPageLost).toHaveBeenCalledOnce()
     start()
     expect(inits()).toEqual([{ text: 1 }, { text: 2 }, { text: 2 }])
@@ -87,6 +87,17 @@ test('the page gets the init when it is ready, for each generation, and when it 
     says({ type: 'editor-ready' })
     expect(onPageLost).toHaveBeenCalledTimes(2)
     expect(inits()).toHaveLength(4)
+})
+
+test('a page that starts again gets the init only when it is ready, and then the one of now', () => {
+    const { hook, start, key } = mount()
+    start()
+    act(() => editorPages.lose(key, pageOf(key).boot))
+    editorPages.attach(key, pageOf(key).boot, view)
+    hook.rerender({ generation: 2 })
+    expect(inits()).toEqual([{ text: 1 }])
+    start()
+    expect(inits()).toEqual([{ text: 1 }, { text: 2 }])
 })
 
 test('the state and the focus come from the page of this generation', () => {
@@ -121,7 +132,7 @@ test('a page that stops has no focus any more', () => {
     const { says, start, key } = mount({ onFocusChange })
     start()
     says({ type: 'stateUpdate', payload: { isFocused: true } })
-    act(() => editorPages.lose(key, 1))
+    act(() => editorPages.lose(key, pageOf(key).boot))
     expect(onFocusChange.mock.calls).toEqual([[true], [false]])
     expect(isEditorFocused()).toBe(false)
 })
@@ -177,10 +188,11 @@ test('the view around a growing editor scrolls to the caret, until the page lose
 test('the page ends with the hook, and not with its place on the screen', () => {
     const { hook, start, show, key } = mount()
     start()
+    const { boot } = pageOf(key)
     const place = show()
     place.unmount()
     show()
-    expect(pageOf(key).boot).toBe(1)
+    expect(pageOf(key).boot).toBe(boot)
     expect(inits()).toHaveLength(1)
     hook.unmount()
     expect(editorPages.get()).toEqual([])

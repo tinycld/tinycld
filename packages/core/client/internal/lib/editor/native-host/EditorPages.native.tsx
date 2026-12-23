@@ -1,9 +1,8 @@
-import { log } from '@tinycld/core/client/lib/logger'
 import { One } from 'one'
 import { type RefObject, useCallback, useRef, useSyncExternalStore } from 'react'
 import {
     Keyboard,
-    Linking,
+    type LayoutChangeEvent,
     Platform,
     StyleSheet,
     TextInput,
@@ -11,7 +10,7 @@ import {
     View,
 } from 'react-native'
 import { WebView } from 'react-native-webview'
-import { navigationOf } from './link-policy'
+import { followLink } from './open-link'
 import { editorPages, type PooledPage } from './page-pool'
 
 /** The web views of all native editors. Each shows at the place with its name, or outside the screen with no place. */
@@ -31,22 +30,6 @@ export function EditorPages() {
             {Platform.OS === 'android' ? <TextInput ref={opener} caretHidden /> : null}
         </View>
     )
-}
-
-async function openOutside(url: string) {
-    try {
-        await Linking.openURL(url)
-    } catch (error) {
-        // The device can have no app for the address. The address is a text of the user, so it is not in the log.
-        log.warn('core.editor.webview', 'a link did not open', { error })
-    }
-}
-
-/** True when the web view may load the address. */
-function follow(url: string): boolean {
-    const navigation = navigationOf(url)
-    if (navigation === 'open') void openOutside(url)
-    return navigation === 'stay'
 }
 
 interface EditorPageProps {
@@ -79,16 +62,21 @@ function EditorPage({ page: { source, boot }, opener }: EditorPageProps) {
         [key, boot, opener]
     )
     const onLost = () => editorPages.lose(key, boot)
+    const onLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+        const isParked = layout.width === PARKED.width && layout.height === PARKED.height
+        if (!isParked) editorPages.noteLayout(key)
+    }
     return (
         <One.UI.Portal hostName={key} name={key} style={styles.page}>
             <WebView<object>
                 key={boot}
+                onLayout={onLayout}
                 ref={setView}
                 source={{ html }}
-                // Not a list of addresses: the library gives each other one to the device itself. `follow` decides.
+                // Not a list of addresses: the library gives each other one to the device. `followLink` decides.
                 originWhitelist={ANY}
-                onShouldStartLoadWithRequest={({ url }) => follow(url)}
-                onOpenWindow={({ nativeEvent }) => follow(nativeEvent.targetUrl)}
+                onShouldStartLoadWithRequest={({ url }) => followLink(url)}
+                onOpenWindow={({ nativeEvent }) => followLink(nativeEvent.targetUrl)}
                 onMessage={({ nativeEvent }) =>
                     editorPages.receive(key, boot, nativeEvent.url, nativeEvent.data)
                 }
@@ -111,9 +99,11 @@ function EditorPage({ page: { source, boot }, opener }: EditorPageProps) {
 
 const ANY = ['*']
 
+// With a real size, because a page with no size does not start
+const PARKED = { width: 320, height: 200 }
+
 const styles = StyleSheet.create({
-    // With a real size, because a page with no size does not start
-    parked: { position: 'absolute', left: -10000, top: 0, width: 320, height: 200 },
-    page: { width: 320, height: 200 },
+    parked: { position: 'absolute', left: -10000, top: 0, ...PARKED },
+    page: PARKED,
     view: { flex: 1 },
 })

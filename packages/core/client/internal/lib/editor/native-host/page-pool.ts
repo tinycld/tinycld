@@ -13,11 +13,16 @@ export interface PageSource {
     onMessage: (data: string) => void
     /** The page stopped, and all that it had is gone. It starts again by itself. */
     onLost: () => void
+    /** The web view got the size of its place on the screen. */
+    onLayout?: () => void
 }
 
 export interface PooledPage {
     source: PageSource
-    /** Another number for each start of the page. A web view with a new number is a new one. */
+    /**
+     * Another number for each start of a page, and never the same one again. A web view with a new number is a new one,
+     * also when a page goes away and comes back with the same key in one render.
+     */
     boot: number
 }
 
@@ -31,6 +36,7 @@ const isPageAddress = (url: string) => url === '' || url === 'null' || url === '
 export function createPagePool() {
     // One object until a change: `useSyncExternalStore` compares it by identity
     let pages: readonly PooledPage[] = []
+    let boots = 0
     const views = new Map<string, PageView>()
     const listeners = new Set<() => void>()
 
@@ -51,7 +57,7 @@ export function createPagePool() {
             }
         },
         add(source: PageSource): () => void {
-            change([...pages, { source, boot: 1 }])
+            change([...pages, { source, boot: ++boots }])
             return () => {
                 views.delete(source.key)
                 change(pages.filter(page => page.source.key !== source.key))
@@ -83,12 +89,16 @@ export function createPagePool() {
         receive(key: string, boot: number, url: string, data: string) {
             if (isCurrent(key, boot) && isPageAddress(url)) find(key)?.source.onMessage(data)
         },
+        noteLayout(key: string) {
+            find(key)?.source.onLayout?.()
+        },
         /** A web view that ends also says that its page stopped, and then the page is in the pool no more. */
         lose(key: string, boot: number) {
             const lost = find(key)
             if (lost?.boot !== boot) return
             views.delete(key)
-            change(pages.map(page => (page === lost ? { ...page, boot: boot + 1 } : page)))
+            const next = { ...lost, boot: ++boots }
+            change(pages.map(page => (page === lost ? next : page)))
             lost.source.onLost()
         },
     }

@@ -67,14 +67,15 @@ export function useWarmEditor(
     )
     // The surface is the holder one render before the editor is built for it. Until then the editor is the one of the
     // last holder, with its text.
-    const isBuilt = ready && built?.generation === generation
+    const own = holder === surfaceId && built?.generation === generation ? built : null
     return {
         isWarm: singleton !== null,
         ready,
         holder,
         acquire,
         release,
-        result: holder === surfaceId && isBuilt ? built.result : null,
+        result: ready && own?.isReady ? own.result : null,
+        handle: own?.result.editor ?? null,
         generation,
     }
 }

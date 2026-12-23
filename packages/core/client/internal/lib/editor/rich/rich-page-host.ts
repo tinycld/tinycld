@@ -20,6 +20,7 @@ import {
     APP_IMAGE_WANTED,
     APP_KEY,
     APP_LAST_TEXT,
+    APP_LINK,
     APP_PAGE_ERROR,
     APP_TRIGGER_ITEMS,
     DOCUMENT_READ,
@@ -32,6 +33,7 @@ import {
     keySchema,
     type LastText,
     lastTextSchema,
+    linkPressSchema,
     mountedSchema,
     type PageConfig,
     type PageContent,
@@ -66,6 +68,8 @@ export interface RichPageHostOptions {
     /** The signed address of a stored file. */
     fileUrl: (id: string) => Promise<string>
     onKey: (key: PageKey) => void
+    /** The user pressed a link in a text that nobody edits. */
+    onLink: (address: string) => void
 }
 
 interface Waiting {
@@ -90,12 +94,14 @@ export type RichPageHost = ReturnType<typeof createRichPageHost>
  *
  * At a change of the surface, the messages of the old editor still come until the page says that the new one is there.
  */
-export function createRichPageHost({ post, focus, fileUrl, onKey }: RichPageHostOptions) {
+export function createRichPageHost(options: RichPageHostOptions) {
+    const { post, focus, fileUrl, onKey, onLink } = options
     let surface: PageSurface | null = null
     /** The generation that the page was told to build, and the one that it has. */
     let asked: number | null = null
     let mounted: number | null = null
-    let lastText: LastText | null = null
+    /** By generation. An old one stays until the page has a newer editor: its surface can still read it. */
+    const lastTexts = new Map<number, LastText>()
     let sentConfig = ''
     /** For each trigger, the names that the page has: the list itself, and its text. A list can be long. */
     const sentItems = new Map<string, { items: TriggerItem[]; names: string }>()
@@ -117,15 +123,22 @@ export function createRichPageHost({ post, focus, fileUrl, onKey }: RichPageHost
         for (const listener of [...listeners]) listener()
     }
 
+    function endRelay(generation: number) {
+        const relay = relays.get(generation)
+        relays.delete(generation)
+        relay?.yjs.destroy()
+        relay?.awareness?.destroy()
+    }
+
     /** The page has the editor of `generation`, so the ones before it send nothing any more. */
     function endRelaysBefore(generation: number) {
-        for (const [old, relay] of [...relays]) {
-            if (old >= generation) continue
-            relays.delete(old)
-            relay?.yjs.destroy()
-            relay?.awareness?.destroy()
+        for (const old of [...relays.keys()]) {
+            if (old < generation) endRelay(old)
         }
     }
+
+    /** The page has the editor, or it builds it before it reads the next message. */
+    const isInPage = (generation: number) => asked === generation && relays.has(generation)
 
     function startRelay(
         generation: number,
@@ -142,6 +155,8 @@ export function createRichPageHost({ post, focus, fileUrl, onKey }: RichPageHost
     }
 
     function contentFor({ generation, format, text, collab }: PageSurface): PageContent {
+        // The page can stop before it gets the init, and then the same generation comes here again
+        endRelay(generation)
         const relay = collab ? startRelay(generation, collab) : null
         relays.set(generation, relay)
         if (collab && relay) {
@@ -155,20 +170,18 @@ export function createRichPageHost({ post, focus, fileUrl, onKey }: RichPageHost
                 ...(user ? { user } : {}),
             }
         }
-        if (lastText?.generation === generation) {
-            return { is: 'last', document: lastText.document, start: lastText.start }
-        }
-        lastText = null
+        const last = lastTexts.get(generation)
+        if (last) return { is: 'last', document: last.document, start: last.start }
         return { is: 'text', format, text }
     }
 
     /** True when the text of this editor has the file. The page cannot get the address of another one. */
     function isNamed(id: string): boolean {
         if (!surface || fileIdOf(fileSrc(id)) !== id) return false
-        const { collab, text } = surface
+        const { collab, text, generation } = surface
         const known = collab
             ? collab.document.getXmlFragment(collab.field).toString()
-            : `${text}\n${lastText?.document ?? ''}`
+            : `${text}\n${lastTexts.get(generation)?.document ?? ''}`
         // The next character ends the id, or it is the id of another file
         return new RegExp(`${fileSrc(id)}(?![A-Za-z0-9_-])`).test(known)
     }
@@ -223,6 +236,9 @@ export function createRichPageHost({ post, focus, fileUrl, onKey }: RichPageHost
         // Not only the last one: until that is there, what the page sends is from this one
         if (!relays.has(generation)) return
         endRelaysBefore(generation)
+        for (const old of [...lastTexts.keys()]) {
+            if (old < generation) lastTexts.delete(old)
+        }
         setMounted(generation)
         sendConfig()
         if (surface?.autofocus && surface.generation === generation && autofocused !== generation) {
@@ -263,7 +279,9 @@ export function createRichPageHost({ post, focus, fileUrl, onKey }: RichPageHost
                 const message = makeMessage('document', type, { generation, ...payload }, id)
                 if (!post(message)) end(gone())
             }
-            if (!whenMounted(generation, send)) end(gone())
+            // Not later: another surface can take the editor before the page says that this one is there
+            if (isInPage(generation)) send()
+            else if (!whenMounted(generation, send)) end(gone())
         })
     }
 
@@ -281,8 +299,8 @@ export function createRichPageHost({ post, focus, fileUrl, onKey }: RichPageHost
             if (message) noteMounted(message.generation)
         } else if (type === APP_LAST_TEXT) {
             const message = decode(lastTextSchema, payload)
-            if (message?.generation !== asked || !message) return
-            lastText = message
+            if (!message || !relays.has(message.generation)) return
+            lastTexts.set(message.generation, message)
             answerImages()
         } else if (type === APP_IMAGE_WANTED) {
             const message = decode(imageWantedSchema, payload)
@@ -295,7 +313,10 @@ export function createRichPageHost({ post, focus, fileUrl, onKey }: RichPageHost
             if (message && message.generation === surface?.generation) onKey(message.key)
         } else if (type === APP_PAGE_ERROR) {
             const message = decode(pageErrorSchema, payload)
-            if (message) log.error('core.editor.page', new Error(message.message), message)
+            if (message) log.error('core.editor.page', new Error('the page has an error'), message)
+        } else if (type === APP_LINK) {
+            const message = decode(linkPressSchema, payload)
+            if (message) onLink(message.address)
         }
     }
 
@@ -315,6 +336,33 @@ export function createRichPageHost({ post, focus, fileUrl, onKey }: RichPageHost
 
     const readOne = (generation: number, part: ReadRequest['wanted'][number]) =>
         partOf(read(generation, { wanted: [part], isSave: false, isLast: false }), 0)
+
+    /** The answer of the page, or `known` when the page is gone. */
+    async function readOrLast(
+        generation: number,
+        request: Omit<ReadRequest, 'generation'>,
+        known: (last: LastText) => (string | null)[]
+    ) {
+        try {
+            if (isInPage(generation)) return await read(generation, request)
+        } catch (error) {
+            // A page that hangs still has the text, and the user can try again when the editor stays here
+            if (isInPage(generation) && !request.isLast) throw error
+        }
+        const last = lastTexts.get(generation)
+        if (!last) throw gone()
+        return known(last)
+    }
+
+    /** The page is gone, and the next one must begin with an empty text. */
+    function emptyLast(generation: number): boolean {
+        if (isInPage(generation) || !lastTexts.has(generation)) return false
+        const empty = JSON.stringify({ type: 'doc', content: [{ type: 'paragraph' }] })
+        const written = { html: '<p></p>', markdown: '' }
+        const last = { document: empty, start: empty, written, writtenStart: written }
+        lastTexts.set(generation, { generation, ...last })
+        return true
+    }
 
     return {
         /** The surface of each render. */
@@ -389,17 +437,29 @@ export function createRichPageHost({ post, focus, fileUrl, onKey }: RichPageHost
                         return null
                     }
                 },
-                readStart: format => readOne(generation, `start-${format}`),
+                readStart(format) {
+                    const wanted = [`start-${format}` as const]
+                    const request = { wanted, isSave: false, isLast: false }
+                    const known = ({ writtenStart }: LastText) => [writtenStart[format]]
+                    return partOf(readOrLast(generation, request, known), 0)
+                },
                 readToSave(format, isLast) {
-                    const texts = read(generation, {
-                        wanted: [format, 'html'],
-                        isSave: true,
-                        isLast,
-                    })
+                    if (!isInPage(generation) && !lastTexts.has(generation)) return null
+                    const request = { wanted: [format, 'html' as const], isSave: true, isLast }
+                    const known = ({ written }: LastText) => [written[format], written.html]
+                    const texts = readOrLast(generation, request, known)
                     return { text: partOf(texts, 0), html: partOf(texts, 1) }
                 },
                 async replaceStart(html, format) {
-                    const answer = await ask(generation, DOCUMENT_REPLACE, { format, html })
+                    const isEmptied = () => html === '' && emptyLast(generation)
+                    if (isEmptied()) return { text: '', hasTyped: false }
+                    let answer: unknown
+                    try {
+                        answer = await ask(generation, DOCUMENT_REPLACE, { format, html })
+                    } catch (error) {
+                        if (isEmptied()) return { text: '', hasTyped: false }
+                        throw error
+                    }
                     const result = decode(replaceResultSchema, answer)
                     if (!result) throw new Error('the editor gave no text')
                     return result

@@ -13,6 +13,7 @@ let host: RichPageHost
 let sent: { type: string; payload: unknown }[]
 const focus = vi.fn()
 const onKey = vi.fn()
+const onLink = vi.fn()
 const fileUrl = vi.fn(async (id: string) => `https://s.example/${id}`)
 
 const DELAY = 5
@@ -83,6 +84,12 @@ const type = (text: string) => {
 const sentOf = (type: string) =>
     sent.filter(message => message.type === type).map(({ payload }) => payload)
 
+function saveOf(generation: number) {
+    const texts = host.handleOf(generation, false).readToSave('markdown', true)
+    if (!texts) throw new Error('the editor was never there')
+    return texts
+}
+
 function crash() {
     page?.destroy()
     page = null
@@ -93,7 +100,7 @@ beforeEach(() => {
     vi.useFakeTimers()
     vi.clearAllMocks()
     sent = []
-    host = createRichPageHost({ post, focus, fileUrl, onKey })
+    host = createRichPageHost({ post, focus, fileUrl, onKey, onLink })
     boot()
 })
 afterEach(() => {
@@ -127,7 +134,7 @@ describe('the text', () => {
         show(surface(1, 'a'))
         await pass()
         type('b')
-        const saved = host.handleOf(1, false).readToSave('markdown', true)
+        const saved = saveOf(1)
         await vi.advanceTimersByTimeAsync(DELAY - 1)
         type('c')
         await vi.advanceTimersByTimeAsync(1)
@@ -146,18 +153,64 @@ describe('the text', () => {
         show(surface(1, 'one'))
         await pass()
         type('!')
-        const first = host.handleOf(1, false).readToSave('markdown', true).text
+        const first = saveOf(1).text
         show(surface(2, 'two'))
         const second = host.handleOf(2, false).getMarkdown()
-        second.catch(() => {})
         show(surface(3, 'three'))
         await pass()
         expect(await first).toBe('one!')
+        // The page builds each editor in turn, so the second one can still be read
+        expect(await second).toBe('two')
         const third = host.handleOf(3, false).getMarkdown()
         await pass()
         expect(await third).toBe('three')
-        await pass(5000)
-        await expect(second).rejects.toThrow('did not answer')
+    })
+
+    test('for a save comes from the last text when the page stopped, and else there is none', async () => {
+        const handle = host.handleOf(1, false)
+        expect(handle.readToSave('markdown', true)).toBeNull()
+        show(surface(1, '* one'))
+        await pass()
+        editorNow().commands.insertContentAt(6, ' two')
+        await pass(300)
+        const waiting = saveOf(1)
+        crash()
+        for (const { text, html } of [waiting, saveOf(1)]) {
+            expect(await text).toBe('- one two')
+            expect(await html).toBe('<ul><li><p>one two</p></li></ul>')
+        }
+        expect(await handle.readStart('markdown')).toBe('- one')
+        boot()
+        show(surface(2, 'two'))
+        await pass()
+        expect(handle.readToSave('markdown', true)).toBeNull()
+    })
+
+    test('a page that hangs gives the last text only to a surface that goes away', async () => {
+        show(surface(1, 'one'))
+        await pass()
+        vi.spyOn(page ?? { receive: () => {} }, 'receive').mockImplementation(() => {})
+        const stays = host.handleOf(1, false).readToSave('markdown', false)
+        const failure = Promise.all([
+            expect(stays?.text).rejects.toThrow('did not answer'),
+            expect(stays?.html).rejects.toThrow('did not answer'),
+        ])
+        const goes = saveOf(1).text
+        await pass(4000)
+        await failure
+        expect(await goes).toBe('one')
+    })
+
+    test('a box that was emptied while the page is gone comes back empty', async () => {
+        show(surface(1, 'sent'))
+        await pass()
+        crash()
+        const emptied = await host.handleOf(1, false).replaceStart('', 'markdown')
+        expect(emptied).toEqual({ text: '', hasTyped: false })
+        boot()
+        show(surface(1, 'sent'))
+        await pass()
+        expect(editorNow().getText()).toBe('')
     })
 
     test('the handle of an old surface changes nothing, and reads nothing', async () => {
@@ -290,6 +343,19 @@ test('a key counts only for the surface in which it was pressed', async () => {
     expect(onKey).toHaveBeenCalledOnce()
 })
 
+test('a link of a text that nobody edits, and an error of the page, come to the app', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    host.receive(makeMessage('app', 'link', { address: 'https://example.com' }))
+    host.receive(makeMessage('app', 'link', { address: 1 }))
+    expect(onLink.mock.calls).toEqual([['https://example.com']])
+    const error = { doing: 'document/set', name: 'RangeError', message: 'secret' }
+    host.receive(makeMessage('app', 'page-error', error))
+    expect(logged).toHaveBeenCalledOnce()
+    expect(JSON.stringify(logged.mock.calls)).toContain('RangeError')
+    expect(JSON.stringify(logged.mock.calls)).not.toContain('secret')
+    logged.mockRestore()
+})
+
 describe('an image', () => {
     test('of the text gets its address', async () => {
         show(surface(1, '![Cat](/api/files/f\\_1)'))
@@ -374,6 +440,19 @@ describe('a shared document', () => {
         expect(one.textNow()).not.toContain('?')
         expect(two.textNow()).toBe('<paragraph>two</paragraph>')
         for (const { awareness } of [one, two]) awareness.destroy()
+    })
+
+    test('a second init of one generation leaves no listener of the first on the document', async () => {
+        const { document, collab, awareness } = shared('hello')
+        host.update(surface(1, '', { collab }))
+        // The page stopped before it got this one, and the app does not know it yet
+        host.init()
+        show(surface(1, '', { collab }))
+        await pass()
+        const before = sentOf('update').length
+        document.getXmlFragment('note').insert(1, [new Y.XmlElement('paragraph')])
+        expect(sentOf('update')).toHaveLength(before + 1)
+        awareness.destroy()
     })
 
     test('a page that stops takes the caret of the user away, and the text is still there', async () => {

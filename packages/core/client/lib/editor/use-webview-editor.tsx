@@ -78,17 +78,13 @@ export interface UseWebViewEditorOptions {
 }
 
 /** The init that the page got last. */
-export interface PostedInit {
+interface PostedInit {
     generation: number
     epoch: number
 }
 
 /** Each generation goes to each page one time. `epoch` counts the pages that were ready, and is 0 before the first. */
-export function shouldPostInit(
-    last: PostedInit | null,
-    generation: number,
-    epoch: number
-): boolean {
+function shouldPostInit(last: PostedInit | null, generation: number, epoch: number): boolean {
     if (epoch === 0) return false
     return last === null || generation > last.generation || epoch !== last.epoch
 }
@@ -251,8 +247,9 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
                 backgroundColor: firstColor,
                 onMessage: receive,
                 onLost: forgetPage,
+                onLayout: pageFocus.noteLayout,
             }),
-        [key, editorHtml, scrollEnabled, firstColor, receive, forgetPage]
+        [key, editorHtml, scrollEnabled, firstColor, receive, forgetPage, pageFocus]
     )
     useEffect(() => editorPages.restyle(key, backgroundColor), [key, backgroundColor])
     // An editor that goes away with the focus never says that it lost it
@@ -278,6 +275,8 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
             pageFocus.reset()
             noteFocus(false)
         }
+        // A page that starts again gets the init when it is ready. Before that, the message would go nowhere.
+        if (!hasPage.current) return
         if (!post(makeMessage('app', APP_INIT, latest.current.initPayload()))) return
         lastInit.current = { generation, epoch: pageEpoch }
         log.debug('core.editor.webview', 'init', { key, generation, pageEpoch })

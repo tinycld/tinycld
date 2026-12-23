@@ -25,9 +25,10 @@ export interface RichEditorHandle extends EditorHandle {
     readStart(format: EditorContentFormat): Promise<string>
     /**
      * The text of now, which is then the start. `isLast`: another surface takes the editor. What the user types after
-     * this read goes to that surface.
+     * this read goes to that surface. When the page of a native editor stopped, it is the last text that the app got.
+     * Null when the editor was never there, so nobody typed in it.
      */
-    readToSave(format: EditorContentFormat, isLast: boolean): TextsToSave
+    readToSave(format: EditorContentFormat, isLast: boolean): TextsToSave | null
     /**
      * Puts `html` in the place of the start, and what the user typed since then behind it. `text` is the new start, or
      * null when Markdown cannot hold it. The caret is behind the typed text, or else at the end.

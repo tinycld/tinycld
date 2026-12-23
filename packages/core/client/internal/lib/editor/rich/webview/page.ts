@@ -19,7 +19,7 @@ import {
     UI_CONTENT_HEIGHT,
 } from '@tinycld/core/client/lib/editor/rich/webview/protocol'
 import { Editor, type JSONContent } from '@tiptap/core'
-import { Slice } from '@tiptap/pm/model'
+import { type Node, Slice } from '@tiptap/pm/model'
 import { exitSuggestion } from '@tiptap/suggestion'
 import * as z from 'zod/mini'
 import {
@@ -41,6 +41,7 @@ import {
     APP_IMAGE_WANTED,
     APP_KEY,
     APP_LAST_TEXT,
+    APP_LINK,
     APP_TRIGGER_ITEMS,
     configureSchema,
     DOCUMENT_READ,
@@ -51,6 +52,7 @@ import {
     decode,
     imageAddressSchema,
     initSchema,
+    type LastText,
     type PageConfig,
     type PageInit,
     type ReadRequest,
@@ -59,6 +61,7 @@ import {
     selectionSchema,
     setSchema,
     triggerItemsSchema,
+    type WrittenText,
 } from './messages'
 import { createPageImages } from './page-images'
 import { createPageSharedDocument, type PageSharedDocument } from './page-shared-document'
@@ -101,8 +104,6 @@ interface Takeover {
 const builtFrom = ({ placeholder, characterLimit, triggers, hasSubmitShortcut }: PageConfig) =>
     JSON.stringify([placeholder, characterLimit, triggers, hasSubmitShortcut])
 
-const isImageWanted = (message: object) => 'type' in message && message.type === APP_IMAGE_WANTED
-
 const parsedDocument = z.record(z.string(), z.unknown())
 const readDocument = (json: string): JSONContent => decode(parsedDocument, JSON.parse(json)) ?? {}
 
@@ -136,6 +137,17 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
     }
     window.addEventListener('blur', noteLoss)
 
+    // The web view asks the app before it follows a link, but on Android it follows it when no answer comes in 250 ms,
+    // and the text would be gone. In a text that the user edits, a press on a link only moves the caret, as on the web.
+    const stopLink = (event: Event) => {
+        const link = event.target instanceof Element ? event.target.closest('a[href]') : null
+        if (!link) return
+        event.preventDefault()
+        const address = link.getAttribute('href')
+        if (mounted?.editor.isEditable === false) post(makeMessage('app', APP_LINK, { address }))
+    }
+    root.addEventListener('click', stopLink)
+
     let applied: PageConfig['variables'] = {}
     function applyVariables({ variables }: PageConfig) {
         const { style } = document.documentElement
@@ -156,9 +168,20 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
     function postLastText({ init: { generation, content }, editor, steps }: Mounted) {
         // The host has a shared document itself
         if (content.is === 'shared') return
-        const document = JSON.stringify(editor.getJSON())
-        const start = JSON.stringify(steps.start().toJSON())
-        post(makeMessage('app', APP_LAST_TEXT, { generation, document, start }))
+        const written = (node: Node): WrittenText => ({
+            html: steps.writeOrNull('html', node),
+            markdown: steps.writeOrNull('markdown', node),
+        })
+        const now = editor.state.doc
+        const start = steps.start()
+        const message: LastText = {
+            generation,
+            document: JSON.stringify(now.toJSON()),
+            start: JSON.stringify(start.toJSON()),
+            written: written(now),
+            writtenStart: written(start),
+        }
+        post(makeMessage('app', APP_LAST_TEXT, message))
     }
 
     function extensionsFor(init: PageInit, shared: PageSharedDocument | null) {
@@ -377,8 +400,9 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             held = null
             // Without an editor the host still sees the old one, and these are not from that
             if (mounted) {
-                // The id of an image is plain only in this form of the text: Markdown can escape it
-                if (waiting.some(isImageWanted)) postLastText(mounted)
+                // Before the questions for images: the id of an image is plain only in this form of the text, and Markdown
+                // can escape it. It also tells the host what "no change" is, and what the user typed before this.
+                postLastText(mounted)
                 for (const message of waiting) postNow(message)
             }
         }
@@ -407,6 +431,8 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
         const content = last.editor.getJSON()
         unmount(last)
         mounted = mount(next, { content, memory: last.memory, caret: { from, to } })
+        // The timer of the old editor had the last changes
+        postLastText(mounted)
         if (hadFocus) focusEditor(mounted.editor, 'keep')
     }
 
@@ -453,11 +479,17 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             const contentType = request.format === 'markdown' ? ('markdown' as const) : undefined
             editor.commands.setContent(request.text, { contentType })
             steps.markStart()
+            postLastText(of)
         } else if (type === DOCUMENT_REPLACE) {
             const request = decode(replaceSchema, payload)
             if (!isOwn(request)) return
-            if (shared) answer({ text: null, hasTyped: false })
-            else answer(steps.replaceStart(request.html, request.format))
+            if (shared) {
+                answer({ text: null, hasTyped: false })
+                return
+            }
+            answer(steps.replaceStart(request.html, request.format))
+            // At once: when this page stops, a message that was sent must not come back into its box
+            postLastText(of)
         }
     }
 
@@ -513,13 +545,14 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             try {
                 dispatch(message)
             } catch (error) {
-                onError(`${message.namespace}/${message.type}: ${String(error)}`, error)
+                onError(`${message.namespace}/${message.type}`, error)
             }
         },
         destroy() {
             if (mounted) unmount(mounted)
             mounted = null
             window.removeEventListener('blur', noteLoss)
+            root.removeEventListener('click', stopLink)
             sheet.remove()
         },
     }

@@ -66,6 +66,59 @@ test('a page that had the focus gets it back after a move, with the caret where 
     expect(give.mock.calls).toEqual([['keep']])
 })
 
+test('a page gets the focus again when its move ends after it got the focus', async () => {
+    const { focus, give } = setup()
+    focus.show()
+    focus.focus('end')
+    await settle()
+    // Before the page says that it has the focus, and after an older state of it
+    focus.note(false)
+    focus.noteLayout()
+    await settle()
+    expect(give.mock.calls).toEqual([['end'], ['keep']])
+    // The text grows
+    focus.noteLayout()
+    await settle()
+    expect(give).toHaveBeenCalledTimes(2)
+})
+
+test('a request waits for the end of a late move', async () => {
+    const { focus, give } = setup()
+    focus.show()
+    focus.focus('end')
+    await vi.advanceTimersByTimeAsync(SETTLE_MS - 1)
+    focus.noteLayout()
+    await vi.advanceTimersByTimeAsync(SETTLE_MS - 1)
+    expect(give).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(give.mock.calls).toEqual([['end']])
+})
+
+test('a layout gives no focus to a page that has none', async () => {
+    const { focus, give } = setup()
+    focus.noteLayout()
+    focus.show()
+    await settle()
+    focus.focus('end')
+    focus.note(true)
+    // The user goes to another input
+    focus.note(false)
+    focus.noteLayout()
+    await settle()
+    expect(give.mock.calls).toEqual([['end']])
+})
+
+test('a page that moves before it says that it has the focus gets it at the next place', async () => {
+    const { focus, give } = setup()
+    const leave = focus.show()
+    focus.focus('end')
+    await settle()
+    leave()
+    focus.show()
+    await settle()
+    expect(give.mock.calls).toEqual([['end'], ['keep']])
+})
+
 test('the next edit does not get the focus of the last one', async () => {
     const { focus, give } = setup()
     const leave = focus.show()

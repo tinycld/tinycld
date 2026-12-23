@@ -60,6 +60,7 @@ export function createDocumentSteps(editor: Editor, memory: StartMemory) {
 
     return {
         write,
+        writeOrNull,
         start,
         markStart() {
             memory.start = editor.state.doc

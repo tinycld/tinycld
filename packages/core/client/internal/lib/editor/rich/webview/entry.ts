@@ -2,6 +2,7 @@ import { makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
 import { EDITOR_READY } from '@tinycld/core/client/lib/editor/rich/webview/protocol'
 import { APP_PAGE_ERROR } from './messages'
 import { startEditorPage } from './page'
+import { pageErrorOf } from './page-error'
 
 declare global {
     interface Window {
@@ -12,14 +13,12 @@ declare global {
 
 const post = (message: object) => window.ReactNativeWebView?.postMessage(JSON.stringify(message))
 
-function postError(message: string, error: unknown) {
-    const stack = error instanceof Error ? error.stack?.slice(0, 800) : undefined
-    post(makeMessage('app', APP_PAGE_ERROR, { message, stack }))
-}
+const postError = (doing: string, error: unknown) =>
+    post(makeMessage('app', APP_PAGE_ERROR, pageErrorOf(doing, error)))
 
 // Nobody sees the console of the page
-window.addEventListener('error', ({ message, error }) => postError(message, error))
-window.addEventListener('unhandledrejection', ({ reason }) => postError(String(reason), reason))
+window.addEventListener('error', ({ error }) => postError('an event', error))
+window.addEventListener('unhandledrejection', ({ reason }) => postError('a promise', reason))
 
 const root = document.getElementById('root')
 if (root) {
