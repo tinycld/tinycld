@@ -191,7 +191,7 @@ pnpm run e2e --skip-build <files…>  # only when no source file changed since t
 - Give all spec files to one `e2e` command, because each command makes a build.
 - **When a check or a test fails, find the root cause and correct it there.** Do not ask if it is your fault, if it failed before, or if `v1` fails too: the answer does not change the work. Never get to green with a second run, a longer timeout, a serial run, a skip, a revert or a merge around it. A warning is a failure. When the correction is out of scope, stop and say so.
 - **Test UI behavior with e2e, not with unit tests.** Unit tests are for server code, for scripts, and for logic whose cases e2e cannot reach cheaply (order, merge, time). Do not mock our own components or functions.
-- Vitest runs only `lib/**/*.test.ts`, `packages/*/server/**/*.test.ts`, `packages/*/lib/**/*.test.ts`, and in core the `lib` folders of `client/`, `shared/` and their `internal/`. A `.test.ts` or `.test.tsx` file in another place does not run, and `pnpm run check` fails and names it. Tests of `scripts/` are `*.test.mjs`. A server test starts a real server with `startServer` of `@ferrobase/client/testing`.
+- Vitest runs only `lib/**/*.test.ts`, `packages/*/server/**/*.test.ts`, `packages/*/lib/**/*.test.ts`, and in core all of `client/` and `shared/`: a test is beside its module. A `.test.ts` or `.test.tsx` file in another place does not run, and `pnpm run check` fails and names it. Tests of `scripts/` are `*.test.mjs`. A server test starts a real server with `startServer` of `@ferrobase/client/testing`.
 
 ### e2e
 
