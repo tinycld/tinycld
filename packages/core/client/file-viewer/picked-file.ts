@@ -1,24 +1,20 @@
-import type { UploadFile } from '@tinycld/core/lib/upload-file-types'
+import type { UploadFile } from '@tinycld/core/client/lib/upload-file-types'
 
 /**
- * Pure helpers for normalizing file-picker results into an upload part.
+ * Pure helpers that make an upload file from the result of a file picker.
  *
- * The React/Expo bits live in `use-pick-files.ts`, which passes the native
- * `uploadFileFromUri` in as `toFile`; these helpers are split out so the unit
- * tests can run in vitest's node environment.
+ * `use-pick-files.ts` gives the native `uploadFileFromUri` as `toFile`. It is an argument because a unit test of the
+ * web loads the web file, which refuses a URI.
  */
 
-/** Wraps a picked file on disk as an upload part (core/lib/upload-file). */
+/** Makes an upload file from a picked file on the disk. */
 export type ToUploadFile = (uri: string, name: string, type: string) => UploadFile
 
 export interface PickedFile {
     name: string
     type: string
     size: number
-    /**
-     * The thing to put into FormData under the file field: the browser's
-     * `File` on web, an expo-file-system `File` on native.
-     */
+    /** What `uploadFile` takes: the `File` of the browser on web, a file on the disk on native. */
     file: UploadFile
 }
 
@@ -43,8 +39,8 @@ export function documentAssetToPickedFile(
 ): PickedFile {
     const name = asset.name ?? deriveNameFromUri(asset.uri) ?? 'document'
     const type = asset.mimeType ?? 'application/octet-stream'
-    const size = asset.size ?? 0
-    return { name, type, size, file: toFile(asset.uri, name, type) }
+    const file = toFile(asset.uri, name, type)
+    return { name, type, size: asset.size ?? file.size, file }
 }
 
 export function imageAssetToPickedFile(asset: ImageAssetLike, toFile: ToUploadFile): PickedFile {
@@ -52,8 +48,8 @@ export function imageAssetToPickedFile(asset: ImageAssetLike, toFile: ToUploadFi
     const name =
         asset.fileName ?? deriveNameFromUri(asset.uri) ?? `IMG_${Date.now()}.${fallbackExt}`
     const type = asset.mimeType ?? (asset.type === 'video' ? 'video/mp4' : 'image/jpeg')
-    const size = asset.fileSize ?? 0
-    return { name, type, size, file: toFile(asset.uri, name, type) }
+    const file = toFile(asset.uri, name, type)
+    return { name, type, size: asset.fileSize ?? file.size, file }
 }
 
 /** A browser File from an input or a drop, or any other UploadFile, as a PickedFile. */

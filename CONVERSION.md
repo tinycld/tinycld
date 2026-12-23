@@ -1276,42 +1276,21 @@ These examples compile. They did not run as a screen, for the reasons in "List s
 image: file({ required: true, types: ['image/*'], maxBytes: 5_000_000 }),
 ```
 
-**2. The choice of a file.** `FileField` comes with lane 1b. Until then, write two files with the same export. The native build takes the one with `.native`.
-
-`lib/pick-photo.ts`, for web:
+**2. The choice of a file.** `FileField` comes with lane 1b. Until then, use `pickFiles` of `usePickFiles()`. It works on web, iOS and Android:
 
 ```ts
-import type { UploadFile } from '@tinycld/core/client/lib/upload-file'
+import { usePickFiles } from '@tinycld/core/client/file-viewer/use-pick-files'
 
-/** Null when the user cancels. */
-export function pickPhoto(): Promise<UploadFile | null> {
-    return new Promise(resolve => {
-        const input = document.createElement('input')
-        input.type = 'file'
-        input.accept = 'image/*'
-        input.onchange = () => resolve(input.files?.[0] ?? null)
-        input.oncancel = () => resolve(null)
-        input.click()
-    })
-}
+const { pickFiles } = usePickFiles()
+const files = await pickFiles({ sources: ['photoLibrary'], mimeTypes: ['image/*'], multiple: false })
 ```
 
-`lib/pick-photo.native.ts`:
-
-```ts
-import { type UploadFile, uploadFileFromUri } from '@tinycld/core/client/lib/upload-file'
-import { One } from 'one'
-
-/** Null when the user cancels. */
-export async function pickPhoto(): Promise<UploadFile | null> {
-    const { assets } = await One.ImagePicker.launchLibrary({ mediaTypes: 'images' })
-    const photo = assets?.[0]
-    if (photo === undefined) return null
-    return uploadFileFromUri(photo.uri, photo.fileName ?? 'photo', photo.mimeType ?? '')
-}
-```
-
-- For a file that is not a photo, use `One.DocumentPicker.getDocument({ type })`. Its result has `uri`, `name`, `mimeType` and `size`. See the rows `expo-document-picker` and `expo-image-picker` in `docs/v1/native-modules.md`.
+- Each entry has `name`, `type`, `size` and `file`. Give `file` to `uploadFile`. A cancel gives `[]`, and a picker that fails rejects.
+- The default is all the sources (`photoLibrary`, `camera`, `documents`) and many files. Each entry of `mimeTypes` is a MIME type, such as `image/*` or `text/csv`. An extension (`.csv`) works on web only: native rejects it.
+- `mimeTypes` also limits the media kinds of the photo library. With no image type, the camera is not offered.
+- On web, it always opens a file input, so `sources` has no effect.
+- On native, two or more sources open a sheet. The root layout draws it, so it works on each page, also on a public one.
+- Call it from the press of the user, with no request or timer before it: a browser opens a file input only then.
 - **Do not use the pickers of One on the web for an upload.** They give a `blob:` address and not the `File`. The page policy of the server refuses a `fetch` of that address, so `uploadFileFromLocalUri` does not work on web. For an image that the app made on a canvas, keep the `Blob` of `toBlob` and make `new File([blob], name, { type })`.
 
 **3. The zod schema,** `lib/photo-schema.ts`. It checks the type and the size before the upload:
@@ -1339,6 +1318,7 @@ export type PhotoValues = z.infer<typeof photoSchema>
 ```tsx
 import { newId } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
+import { usePickFiles } from '@tinycld/core/client/file-viewer/use-pick-files'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { throttleProgress, type UploadFile } from '@tinycld/core/client/lib/upload-file'
@@ -1348,7 +1328,6 @@ import { FormErrorSummary, TextInput, useForm, useWatch, zodResolver } from '@ti
 import { useRef, useState } from 'react'
 import { Text, View } from 'react-native'
 import { type PhotoValues, photoSchema } from '../lib/photo-schema'
-import { pickPhoto } from '../lib/pick-photo'
 import schema from '../schema'
 
 function usePhotoForm(onSaved: () => void) {
@@ -1364,12 +1343,14 @@ function usePhotoForm(onSaved: () => void) {
     // When the save of the record fails, the next try must not upload the file again
     const uploadedId = useRef<string | null>(null)
 
+    const { pickFiles } = usePickFiles()
     const pick = useMutation({
-        mutationFn: pickPhoto,
-        onSuccess: file => {
-            if (file === null) return
+        mutationFn: () =>
+            pickFiles({ sources: ['photoLibrary'], mimeTypes: ['image/*'], multiple: false }),
+        onSuccess: ([picked]) => {
+            if (picked === undefined) return
             uploadedId.current = null
-            setValue('image', file, { shouldValidate: true })
+            setValue('image', picked.file, { shouldValidate: true })
         },
     })
 
