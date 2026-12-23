@@ -11,6 +11,8 @@
 @tinycld/core/shared/lib/file-naming @tinycld/core/file-viewer/file-naming
 @tinycld/core/shared/lib/thumbnail-address
 @tinycld/core/server/quota/storage-source
+@tinycld/core/server/search/define-search
+@tinycld/core/server/search/search-text
 @tinycld/core/server/sharing/downloads
 @tinycld/core/server/sharing/link
 @tinycld/core/server/sharing/refusal
