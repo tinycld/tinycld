@@ -5,3 +5,5 @@
 @tinycld/core/client/lib/quota/use-seat-usage
 @tinycld/core/client/lib/quota/use-storage-headroom
 @tinycld/core/shared/lib/quota/upload-refusal
+@tinycld/core/client/lib/use-api-search
+@tinycld/core/shared/lib/search/types

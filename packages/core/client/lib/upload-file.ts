@@ -8,7 +8,6 @@ import {
     uploadBody,
     uploadTimeLimit,
 } from '@tinycld/core/client/internal/lib/upload-source'
-import { createWorkQueue } from '@tinycld/core/client/internal/lib/work-queue'
 import type { Db } from '@tinycld/core/client/lib/data'
 import { isRecord, sessionEnded } from '@tinycld/core/client/lib/errors'
 import { log } from '@tinycld/core/client/lib/logger'
@@ -24,6 +23,7 @@ import type {
     UploadFile,
     UploadProgress,
 } from '@tinycld/core/client/lib/upload-file-types'
+import { createWorkQueue } from '@tinycld/core/shared/internal/lib/work-queue'
 
 export {
     uploadFileFromLocalUri,

@@ -1277,6 +1277,18 @@ files: collection({
 
 The total was not measured above 1,000,000 rows. When one part is too slow, its run fails and the job runs again. The log gets `job_attempt_failed` for each run, and after the last run the job is `failed`, with the error `job_failed` (`ferrobase logs --data <dir> --level warn --grep job_`). The total then stays as the writes made it, with no correction.
 
+## Search
+
+| Old | New |
+|---|---|
+| `@tinycld/core/lib/search/types` | `@tinycld/core/shared/lib/search/types`: `SearchRow`, `SourceRow`, `SearchRequest`, `SearchAnswer`, `SearchAdapterModule` |
+| `row.slug` of `SearchRow` | `row.package` |
+| No date in a row | `at`, the date that orders the rows, in ms, or null. The rows of all packages go from new to old |
+| `@tinycld/core/lib/use-api-search` | `@tinycld/core/client/lib/use-api-search`, with the same options and the same result |
+| `endpoint: '/api/search'` of `useApiSearch` | There is no route that asks all packages. `endpoint` is a route of the package itself |
+
+- `useApiSearch` shows the `message` of the error that the route gives, so write it for the user. For another failure it shows a general text.
+
 ## Seed
 
 Example: `packages/core/seed.ts`, with its test `packages/core/server/seed.test.ts`. For dates, read "Seed dates" below.

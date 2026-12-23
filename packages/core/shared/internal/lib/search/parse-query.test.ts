@@ -1,12 +1,12 @@
-import { chipsToText } from '@tinycld/core/lib/search/chip-text'
-import { parseQuery } from '@tinycld/core/lib/search/parse-query'
+import { chipsToText } from '@tinycld/core/shared/internal/lib/search/chip-text'
+import { parseQuery } from '@tinycld/core/shared/internal/lib/search/parse-query'
 import { describe, expect, it } from 'vitest'
 
-const SLUGS = ['gizmos', 'cogs', 'gadgets', 'doodads']
+const NAMES = ['gizmos', 'cogs', 'gadgets', 'doodads']
 
 describe('parseQuery — chips', () => {
     it('turns a matching word followed by a colon into a chip', () => {
-        expect(parseQuery('gizmos: budget', SLUGS)).toEqual({
+        expect(parseQuery('gizmos: budget', NAMES)).toEqual({
             chips: ['gizmos'],
             include: ['budget'],
             exclude: [],
@@ -15,7 +15,7 @@ describe('parseQuery — chips', () => {
     })
 
     it('leaves a non-matching word with a colon as literal text', () => {
-        expect(parseQuery('budget: q3', SLUGS)).toEqual({
+        expect(parseQuery('budget: q3', NAMES)).toEqual({
             chips: [],
             include: ['budget', 'q3'],
             exclude: [],
@@ -26,7 +26,7 @@ describe('parseQuery — chips', () => {
     // The regression test for "gizmos server migration": a package name typed
     // WITHOUT a colon must stay searchable text, or that email is unfindable.
     it('leaves a package name without a colon as searchable text', () => {
-        expect(parseQuery('gizmos server', SLUGS)).toEqual({
+        expect(parseQuery('gizmos server', NAMES)).toEqual({
             chips: [],
             include: ['gizmos', 'server'],
             exclude: [],
@@ -35,7 +35,7 @@ describe('parseQuery — chips', () => {
     })
 
     it('accepts multiple chips', () => {
-        expect(parseQuery('gizmos: cogs: budget', SLUGS)).toEqual({
+        expect(parseQuery('gizmos: cogs: budget', NAMES)).toEqual({
             chips: ['gizmos', 'cogs'],
             include: ['budget'],
             exclude: [],
@@ -44,7 +44,7 @@ describe('parseQuery — chips', () => {
     })
 
     it('ignores a duplicate chip but still consumes the word', () => {
-        expect(parseQuery('gizmos: gizmos: budget', SLUGS)).toEqual({
+        expect(parseQuery('gizmos: gizmos: budget', NAMES)).toEqual({
             chips: ['gizmos'],
             include: ['budget'],
             exclude: [],
@@ -52,8 +52,8 @@ describe('parseQuery — chips', () => {
         })
     })
 
-    it('matches a slug case-insensitively', () => {
-        expect(parseQuery('Gizmos: budget', SLUGS)).toEqual({
+    it('matches a package name case-insensitively', () => {
+        expect(parseQuery('Gizmos: budget', NAMES)).toEqual({
             chips: ['gizmos'],
             include: ['budget'],
             exclude: [],
@@ -74,7 +74,7 @@ describe('parseQuery — chip-after-text ordering (C1 regression)', () => {
     // very start of input, so a later `pkg:`-shaped token is parsed as plain
     // text — never promoted to a chip, and never dropped either.
     it('keeps free text that precedes a chip-forming token as literal words', () => {
-        expect(parseQuery('budget gizmos: q3', SLUGS)).toEqual({
+        expect(parseQuery('budget gizmos: q3', NAMES)).toEqual({
             chips: [],
             include: ['budget', 'gizmos', 'q3'],
             exclude: [],
@@ -87,7 +87,7 @@ describe('parseQuery — chip-after-text ordering (C1 regression)', () => {
     // second token must not be promoted to a chip (only the leading run
     // counts) and "budget" must not be lost.
     it('does not promote a second pkg: token once free text has broken the leading run', () => {
-        expect(parseQuery('gadgets: budget cogs: q3', SLUGS)).toEqual({
+        expect(parseQuery('gadgets: budget cogs: q3', NAMES)).toEqual({
             chips: ['gadgets'],
             include: ['budget', 'cogs', 'q3'],
             exclude: [],
@@ -104,16 +104,16 @@ describe('parseQuery — chip-after-text ordering (C1 regression)', () => {
     it('loses no word across a simulated keystroke round-trip', () => {
         let storeText = ''
         const type = (nextRemainder: string) => {
-            const parsed = parseQuery(storeText, SLUGS)
+            const parsed = parseQuery(storeText, NAMES)
             storeText = chipsToText(parsed.chips) + nextRemainder
         }
 
         type('budget gizmos:')
-        let parsed = parseQuery(storeText, SLUGS)
+        let parsed = parseQuery(storeText, NAMES)
         expect(parsed.include).toContain('budget')
 
         type(`${parsed.remainder} q3`)
-        parsed = parseQuery(storeText, SLUGS)
+        parsed = parseQuery(storeText, NAMES)
 
         expect(parsed.include).toEqual(['budget', 'gizmos', 'q3'])
         expect(parsed.chips).toEqual([])
@@ -122,7 +122,7 @@ describe('parseQuery — chip-after-text ordering (C1 regression)', () => {
 
 describe('parseQuery — negation', () => {
     it('splits a boundary hyphen into an exclusion', () => {
-        expect(parseQuery('budget -draft', SLUGS)).toEqual({
+        expect(parseQuery('budget -draft', NAMES)).toEqual({
             chips: [],
             include: ['budget'],
             exclude: ['draft'],
@@ -133,7 +133,7 @@ describe('parseQuery — negation', () => {
     // The hyphen is in the FTS strip set precisely because of filenames like
     // this one. A mid-token hyphen must stay literal.
     it('keeps a mid-token hyphen literal', () => {
-        expect(parseQuery('budget-2026.xlsx', SLUGS)).toEqual({
+        expect(parseQuery('budget-2026.xlsx', NAMES)).toEqual({
             chips: [],
             include: ['budget-2026.xlsx'],
             exclude: [],
@@ -142,7 +142,7 @@ describe('parseQuery — negation', () => {
     })
 
     it('excludes when the hyphen starts the input', () => {
-        expect(parseQuery('-draft', SLUGS)).toEqual({
+        expect(parseQuery('-draft', NAMES)).toEqual({
             chips: [],
             include: [],
             exclude: ['draft'],
@@ -151,7 +151,7 @@ describe('parseQuery — negation', () => {
     })
 
     it('drops a bare hyphen with no attached term', () => {
-        expect(parseQuery('budget - draft', SLUGS)).toEqual({
+        expect(parseQuery('budget - draft', NAMES)).toEqual({
             chips: [],
             include: ['budget', 'draft'],
             exclude: [],
@@ -160,7 +160,7 @@ describe('parseQuery — negation', () => {
     })
 
     it('strips all leading hyphens from exclusion terms', () => {
-        expect(parseQuery('--draft', SLUGS)).toEqual({
+        expect(parseQuery('--draft', NAMES)).toEqual({
             chips: [],
             include: [],
             exclude: ['draft'],
@@ -180,11 +180,11 @@ describe('parseQuery — operator stripping', () => {
         ['"quoted phrase"', ['quoted', 'phrase']],
         ['(grouped)', ['grouped']],
     ])('strips operators from %s', (input, expected) => {
-        expect(parseQuery(input, SLUGS).include).toEqual(expected)
+        expect(parseQuery(input, NAMES).include).toEqual(expected)
     })
 
     it('preserves operator words embedded in hyphenated literals', () => {
-        expect(parseQuery('plan-NOT-final.docx', SLUGS)).toEqual({
+        expect(parseQuery('plan-NOT-final.docx', NAMES)).toEqual({
             chips: [],
             include: ['plan-NOT-final.docx'],
             exclude: [],
@@ -195,7 +195,7 @@ describe('parseQuery — operator stripping', () => {
 
 describe('parseQuery — empty input', () => {
     it('returns empty arrays for blank input', () => {
-        expect(parseQuery('   ', SLUGS)).toEqual({
+        expect(parseQuery('   ', NAMES)).toEqual({
             chips: [],
             include: [],
             exclude: [],
