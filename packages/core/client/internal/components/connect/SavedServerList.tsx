@@ -8,9 +8,10 @@ import { Server, X } from 'lucide-react-native'
 import { router } from 'one'
 import { Pressable, Text, View } from 'react-native'
 
-function useServerRows() {
+function useServerRows(onRemove: SavedServerListProps['onRemove']) {
     const { servers, activeOrigin, switchTo, remove } = useSavedServers()
     const removal = useMutation({ mutationFn: remove })
+    const removeNow = ({ origin }: SavedServer) => removal.mutate(origin)
 
     function open(origin: string): void {
         if (origin === activeOrigin) {
@@ -29,16 +30,25 @@ function useServerRows() {
             // A web page is always on its own server
             canRemove: canSwitchInPlace() || !isActive,
             onOpen: () => open(server.origin),
-            onRemove: () => removal.mutate(server.origin),
+            onRemove: () => (onRemove ?? removeNow)(server),
         }
     })
 }
 
+interface SavedServerListProps {
+    /** False inside the app, where the user is already on the current server. */
+    canOpenCurrent?: boolean
+    /** In place of the removal, for a screen that asks a question first. */
+    onRemove?: (server: SavedServer) => void
+}
+
 /** The servers of this device. A press opens one. Each keeps its own sign-in. */
-export function SavedServerList() {
-    const rows = useServerRows()
+export function SavedServerList({ canOpenCurrent = true, onRemove }: SavedServerListProps) {
+    const rows = useServerRows(onRemove)
     if (rows.length === 0) return null
-    const items = rows.map(row => <ServerRow key={row.server.origin} {...row} />)
+    const items = rows.map(row => (
+        <ServerRow key={row.server.origin} canOpen={canOpenCurrent || !row.isActive} {...row} />
+    ))
     return (
         <View testID="saved-servers">
             <Text className="mb-1.5 text-sm font-semibold text-foreground">Your servers</Text>
@@ -50,18 +60,20 @@ export function SavedServerList() {
 interface ServerRowProps {
     server: SavedServer
     isActive: boolean
+    canOpen: boolean
     canRemove: boolean
     onOpen: () => void
     onRemove: () => void
 }
 
-function ServerRow({ server, isActive, canRemove, onOpen, onRemove }: ServerRowProps) {
+function ServerRow({ server, isActive, canOpen, canRemove, onOpen, onRemove }: ServerRowProps) {
     const color = useThemeColor('muted-foreground')
     return (
         <View className="flex-row items-center rounded-xl border border-border bg-surface">
             <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={server.label}
+                accessibilityLabel={isActive ? `${server.label} (current server)` : server.label}
+                disabled={!canOpen}
                 onPress={onOpen}
                 className="min-w-0 flex-1 flex-row items-center gap-3 px-4 py-3.5"
             >

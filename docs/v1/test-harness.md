@@ -143,7 +143,6 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1e notify and editor | `notify-registry` | The registry (G5) |
 | 1f search and sharing | `search-palette` | The search, and its fixture packages |
 | 1g settings and help | `help`, `org-brand-color`, `package-terms-owner`, `package-terms-blocked`, `admin`, `document-title` (the name of the organization, the help hub), `admin-role-access` (the other cases) | The screens of the lane, and the fixture package `termsstub` |
-| 1g settings and help | `server-switcher`: "Desktop: Settings → Servers → Add server". The other cases are ported, and the file is gone from `legacy/`: read it with `git show 9840b0c6:legacy/tests/e2e/server-switcher.spec.ts` | The screen "Servers" in the settings |
 | 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
 
 No plan of a lane named `sheet-swipe-refuse` and `sheet-in-drawer` before. They are in 1c because both use the screens or the stub of the reports.

@@ -98,14 +98,18 @@ export function clampCrop(rect: CropRect): CropRect {
 
 const storedCrop = z.object({ x: z.number(), y: z.number(), zoom: z.number() })
 
-/** The crop in `users.avatar_crop`. The server takes each text there, so a bad one gives the center of the picture. */
-export function parseCrop(raw: string | null | undefined): CropRect {
-    if (!raw) return DEFAULT_CROP
+/** The crop in a text of `serializeCrop`, or null when the text is no crop. */
+export function readCrop(raw: string): CropRect | null {
     try {
         return clampCrop(storedCrop.parse(JSON.parse(raw)))
     } catch {
-        return DEFAULT_CROP
+        return null
     }
+}
+
+/** The crop in `users.avatar_crop`. The server takes each text there, so a bad one gives the center of the picture. */
+export function parseCrop(raw: string | null | undefined): CropRect {
+    return (raw && readCrop(raw)) || DEFAULT_CROP
 }
 
 export function serializeCrop(rect: CropRect): string {

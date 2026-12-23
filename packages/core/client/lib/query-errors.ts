@@ -1,5 +1,6 @@
 import { isSessionEnd, isUnreached, logFailure } from '@tinycld/core/client/lib/errors'
 import { log } from '@tinycld/core/client/lib/logger'
+import { isChunkLoadError } from 'one'
 
 /**
  * A read that the server refused for a reason the person caused, which the screen shows as its own state. It is thrown,
@@ -23,6 +24,11 @@ export function reportQueryError(error: unknown, [query]: readonly unknown[]): v
     }
     if (isUnreached(error)) {
         log.info('query.offline', 'a query could not reach the server', { query })
+        return
+    }
+    if (isChunkLoadError(error)) {
+        // As for a page: the network is away, or the server has a new version. It is no defect of the code.
+        log.warn('query.chunk', error instanceof Error ? error.message : String(error), { query })
         return
     }
     logFailure('query.error', error, { query })
