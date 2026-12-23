@@ -292,10 +292,18 @@ async function recount() {
     await recountsEndWell()
 }
 
-/** A statement for a trigger: it takes more than 1 s, so a transaction or a hook with it always passes its limit. */
-const BURN = `SELECT count(*) FROM (
-    WITH RECURSIVE number(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < 40000000) SELECT n FROM number
+const burn = (steps: number) => `SELECT count(*) FROM (
+    WITH RECURSIVE number(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < ${steps}) SELECT n FROM number
 )`
+
+/** A statement for a trigger: it takes more than the 1 s of a transaction. */
+const BURN = burn(40_000_000)
+
+/**
+ * It takes more than the 100 ms of a hook, and not much more: the client sends the write again, and each time the
+ * statement holds the only writer. On a busy machine, `BURN` then takes all the time of a test.
+ */
+const BURN_OF_HOOK = burn(8_000_000)
 
 /** The counters that a recount corrected and stored. */
 const correctedCounters = () =>
@@ -591,7 +599,7 @@ describe('the recount', () => {
     test('a write that did not end in time leaves no file and no bytes, and counts one time when it is sent again', async () => {
         await addFile(a, 1)
         const slow = fileOf(a, 7777)
-        await withTrigger('NEW.bytes - OLD.bytes = 7777', BURN, async () => {
+        await withTrigger('NEW.bytes - OLD.bytes = 7777', BURN_OF_HOOK, async () => {
             // The client does not send the first write again after the second one is stored
             const writes = await Promise.allSettled([insert(a, FILES, slow), addFile(a, 2)])
             expect(writes).toMatchObject([
