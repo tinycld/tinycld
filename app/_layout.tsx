@@ -49,13 +49,13 @@ function App() {
         <Providers>
             {/* Always there, also while the sign-in or an error shows: it holds the address, so the page of a link opens
                 after them with all its params */}
-            <Navigator>
-                <BehindLayer holds={['sheet', 'page']}>
+            <BehindLayer holds={['sheet', 'page']}>
+                <Navigator>
                     <FrameErrorBoundary>
                         <Page />
                     </FrameErrorBoundary>
-                </BehindLayer>
-            </Navigator>
+                </Navigator>
+            </BehindLayer>
             {/* In no boundary: when it unmounts, the app takes that as the end of the root and reads its links again */}
             <LateLink />
             <RootErrorBoundary view={OverlayErrorNotice}>
