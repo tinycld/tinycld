@@ -1,3 +1,4 @@
+import { FerrobaseError } from '@ferrobase/client'
 import {
     type HelpValues,
     type HelpValuesLoader,
@@ -16,6 +17,37 @@ const VALUES_KEY = ['core.help.values']
 // One for each user of each server, as `Db`. It keeps an answer for the session.
 const loaders = new WeakMap<Db, HelpValuesLoader>()
 
+function isJson(text: string): boolean {
+    try {
+        JSON.parse(text)
+        return true
+    } catch {
+        return false
+    }
+}
+
+/**
+ * The request of the loader. After each failure the loader gives empty values and no error, so this writes the log: also
+ * for an answer with no JSON, such as the page of a proxy.
+ */
+async function requestValues(db: Db, path: string): Promise<Response> {
+    try {
+        const response = await db.fetch(path)
+        const { ok, status } = response
+        if (isUnreachedStatus(status)) {
+            throw new FerrobaseError('offline', 'A proxy did not reach the server')
+        }
+        const text = ok ? await response.text() : ''
+        // A new answer, because the body of one can be read one time only
+        if (isJson(text)) return new Response(text)
+        log.warn('core.help.values', 'the server gave no help values', { status })
+        return new Response(null, { status })
+    } catch (error) {
+        reportQueryError(error, VALUES_KEY)
+        throw error
+    }
+}
+
 function loaderOf(db: Db): HelpValuesLoader {
     const known = loaders.get(db)
     if (known) return known
@@ -23,18 +55,7 @@ function loaderOf(db: Db): HelpValuesLoader {
     const made = helpValuesLoader(
         '',
         () => '',
-        async path => {
-            // After a failure the loader gives empty values, so only the log can tell it
-            const response = await db.fetch(String(path)).catch(error => {
-                reportQueryError(error, VALUES_KEY)
-                throw error
-            })
-            if (!response.ok && !isUnreachedStatus(response.status)) {
-                const { status } = response
-                log.warn('core.help.values', 'the server gave no help values', { status })
-            }
-            return response
-        }
+        path => requestValues(db, String(path))
     )
     loaders.set(db, made)
     return made

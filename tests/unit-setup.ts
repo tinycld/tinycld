@@ -15,6 +15,9 @@ if (typeof document !== 'undefined') {
 // It starts the app when it loads. A test that needs more of it, or another answer, mocks it again in its own file.
 vi.mock('one', () => ({
     One: { Storage: globalThis.localStorage },
+    // The text of Chrome, which is enough here
+    isChunkLoadError: (error: unknown) =>
+        String(error).includes('Failed to fetch dynamically imported module'),
     router: { push: () => {}, replace: () => {} },
     useActiveParams: () => ({}),
     useFocusEffect: () => {},

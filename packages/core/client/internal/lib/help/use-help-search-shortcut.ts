@@ -5,7 +5,8 @@ const SEARCH: Shortcut = {
     id: 'core.help-search',
     keys: '$mod+/',
     scope: 'global',
-    group: 'Help',
+    // Not `Help`: the list of the shortcuts leaves that group out
+    group: 'General',
     description: 'Search the help',
     // Also while the user types in an editor
     allowInInputs: true,

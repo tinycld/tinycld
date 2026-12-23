@@ -3,6 +3,8 @@ import { cleanup, render } from '@testing-library/react'
 import { useHelpSearchShortcut } from '@tinycld/core/client/internal/lib/help/use-help-search-shortcut'
 import { ShortcutsProvider } from '@tinycld/core/client/internal/lib/shortcuts/provider.web'
 import { useHelpSearchStore } from '@tinycld/core/client/lib/help/search-store'
+import { helpGroups } from '@tinycld/core/client/lib/shortcuts/help-list'
+import { useShortcutRegistry } from '@tinycld/core/client/lib/shortcuts/registry'
 import { createElement } from 'react'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 
@@ -61,6 +63,14 @@ it('works while an editor has the focus', () => {
 it('works on a keyboard that types / with Shift', () => {
     press(document.body, { shiftKey: true })
     expect(isOpen()).toBe(true)
+})
+
+it('is one line in the list of the shortcuts', () => {
+    const groups = helpGroups(useShortcutRegistry.getState().shortcuts, null)
+    const lines = Object.values(groups).flat()
+    expect(lines.map(({ id, description }) => [id, description])).toEqual([
+        ['core.help-search', 'Search the help'],
+    ])
 })
 
 it('leaves a / alone that the user types', () => {

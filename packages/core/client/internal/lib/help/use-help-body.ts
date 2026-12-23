@@ -9,7 +9,6 @@ import {
     useResolvedTheme,
 } from '@tinycld/core/client/internal/lib/use-theme-preference'
 import type { HelpTopic } from '@tinycld/core/client/lib/help/types'
-import { useCallback } from 'react'
 import { Image } from 'react-native'
 
 const NO_IMAGES: HelpModule['images'] = {}
@@ -20,8 +19,10 @@ export const topicModuleQuery = (topic: HelpTopic) =>
         queryKey: ['core.help.topic', topic.id],
         queryFn: () => topic.load(),
         staleTime: Number.POSITIVE_INFINITY,
-        // The native bundle and the cache of a browser have it with no network
+        // The native bundle has each body with no network. A browser has only a body that it loaded before: the others
+        // fail at once, and `networkMode` alone would turn off the new try when the network is back.
         networkMode: 'always',
+        refetchOnReconnect: true,
     })
 
 function uriOf(images: HelpModule['images'], ref: string, theme: ResolvedTheme): string {
@@ -31,22 +32,32 @@ function uriOf(images: HelpModule['images'], ref: string, theme: ResolvedTheme):
     return Image.resolveAssetSource(image)?.uri ?? EMPTY_IMAGE_URI
 }
 
+type ImageUri = (ref: string) => string
+
+// Not a hook: a reader that mounts again must get the same function, because a renderer is kept for each function
+const imageUris = new WeakMap<HelpModule['images'], Partial<Record<ResolvedTheme, ImageUri>>>()
+
+function imageUriOf(images: HelpModule['images'], theme: ResolvedTheme): ImageUri {
+    const known = imageUris.get(images)
+    const imageUri = known?.[theme] ?? (ref => uriOf(images, ref, theme))
+    imageUris.set(images, { ...known, [theme]: imageUri })
+    return imageUri
+}
+
 /**
  * The body of a topic, with the values of this server in its tokens. It is null while it loads and when it does not load:
  * `isError` tells the second, and `retry` loads it again. `imageUri` gives the address of an image of the body, on web and
- * on native, for the theme of the app. It stays the same function until the topic or the theme changes.
+ * on native, for the theme of the app. It is one function for each topic and theme, also after the reader mounts again.
  */
 export function useHelpBody(topic: HelpTopic) {
     const { data, isError, refetch } = useQuery(topicModuleQuery(topic))
     const { tokens } = useHelpValues()
     // Not the preference of the user: the drawer is also above the pages that can read it
     const theme = useResolvedTheme(useThemeStore(state => state.preference))
-    const images = data?.images ?? NO_IMAGES
-    const imageUri = useCallback((ref: string) => uriOf(images, ref, theme), [images, theme])
     const serverHost = serverHostname()
     return {
         body: data ? substituteHelpTokens(data.default, { serverHost, tokens }) : null,
-        imageUri,
+        imageUri: imageUriOf(data?.images ?? NO_IMAGES, theme),
         isError,
         retry: () => void refetch(),
     }

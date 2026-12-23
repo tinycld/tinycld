@@ -489,7 +489,7 @@ The address is `{{server-host}}`, and the shop is at `{{widgets-host}}`.
 ```
 
 - **Front matter:** `title` and `summary` are necessary. `tags`, `order` and `hiddenWhen` are optional. Each other key stops the build, also the old `keyPrefix`.
-- **`hiddenWhen`** names a `bool` key in `config` of the manifest of the same package: `pkg.<package>.<key>` hides the topic when the value is true, and `!pkg.<package>.<key>` when it is false. The topic is then not in the list and not in the search, and its id finds nothing. Until the server gives the value, the topic shows. This is no access control: the text is in the bundle, which each visitor can read.
+- **`hiddenWhen`** names a `bool` key in `config` of the manifest of the same package: `pkg.<package>.<key>` hides the topic when the value is true, and `!pkg.<package>.<key>` when it is false. The topic is then not in the list and not in the search, and its id finds nothing. Until the server gives the value, the topic shows. Each signed-in user can read the value of the key. This is no access control: the text is in the bundle, which each visitor can read.
 - **A link** names a topic of an installed package, else the build stops. So do not link to a topic of a package that can be absent. Core links only to its own topics. The build does not check a link in code.
 - **A token** is `{{server-host}}`, or one that an installed package declares. Each other `{{name}}` stops the build, also in code. With spaces, `{{ name }}` is plain text: write the placeholders of the rules and the forms in this way. `{{sender_name}}` is plain text too, because the name of a token has no `_`.
 - **A token of the package** is in the manifest. Its value is a `string` key of the `config` of the package. Each signed-in user can read it. A token with no value shows as `your-widgets-host`:
@@ -507,10 +507,11 @@ The address is `{{server-host}}`, and the shop is at `{{widgets-host}}`.
 | `help_topic_invalid` | A key that is not permitted, such as `keyPrefix`, or no `title` or `summary` |
 | `help_link_unknown` | A link to a topic that does not exist, or whose package is not installed |
 | `help_token_unknown` | A token that no installed package declares |
+| `help_token_taken` | Two installed packages declare a token with the same name |
 | `help_condition_unknown` | `hiddenWhen` does not name a `bool` key of its own package |
 | `help_image_invalid` | The path of an image names no file below `help/` |
 
-**Report an issue.** `useReportIssue(name)` gives a function that opens the page for a new issue, with the versions filled in. It is null when the package is not installed. A package gives the address of its repository in the slot `core.issueAddress`. Without it, the issue goes to the repository of core:
+**Report an issue.** `useReportIssue(name)` gives a function that opens the page for a new issue, with the versions filled in. It is null when the package is not installed, and also for an installed package that has only slots or entries of slots: `usePackages` does not give such a package. A package gives the address of its repository in the slot `core.issueAddress`. It must be an `https` URL. Without a good address, the issue goes to the repository of core:
 
 ```ts
 // manifest.ts
@@ -533,7 +534,9 @@ export default { url: 'https://github.com/tinycld/widgets', template: 'bug.yml' 
 | `pkgSlug`, `topicId` and `body` of a `HelpTopic` | `topic` is the part of the id after the `:`. A topic has no body: it is a file of its own, which loads when a reader opens the topic |
 | `packageName` and `pkgSlug` of a `HelpGroup` | `label` and `name` |
 | `keyPrefix: mail.` | `hiddenWhen`, with a `bool` key of the package |
-| `lib/help/tokens.ts` of core, with `{{mail-host}}` | `client.helpTokens` of the package that has the value |
+| `lib/help/tokens.ts` of core, with `{{mail-host}}` | `client.helpTokens` of the package that has the value. With no value, `{{mail-host}}` gave the host of the server. It now gives `your-mail-host` |
+| `useHelpGroupForPackage(pkgSlug)` | Core only: `useHelpGroups().find(group => group.name === name)` |
+| `parseHelpTopicId(id)` | `helpLinkTarget(href)` of `@ferrobase/client/packages` gives the id of a `help://` link, or null. The two parts of an id are `name` of the group and `topic` of the topic |
 | `repository: { url, issueTemplate }` of the manifest | The slot `core.issueAddress`, `{ url, template }` |
 | `help: { directory: 'help' }` of the manifest | Nothing: `help/` is the default |
 

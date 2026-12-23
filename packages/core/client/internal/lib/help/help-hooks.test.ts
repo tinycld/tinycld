@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { HelpModule, PackageHelpTopic } from 'ferrobase:packages'
+import { onlineManager } from '@tanstack/react-query'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { useHelpBody } from '@tinycld/core/client/internal/lib/help/use-help-body'
 import { useHelpSearch } from '@tinycld/core/client/internal/lib/help/use-help-search'
@@ -62,6 +63,7 @@ const valuesOf = (noCards: boolean) =>
         tokens: { 'shop-host': 'shop.example.com' },
         conditions: { 'pkg.shop.noCards': noCards },
     })
+const CHUNK_ERROR = 'Failed to fetch dynamically imported module: https://x.test/assets/a.js'
 const moduleOf = (body: string): HelpModule => ({ default: body, images: {} })
 
 function openFakeDb(userId = 'u1'): Db {
@@ -148,6 +150,37 @@ describe('useHelpGroups', () => {
         )
     })
 
+    it('logs a server that a proxy did not reach as information', async () => {
+        const told = vi.spyOn(console, 'info').mockImplementation(() => {})
+        const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        answered.mockImplementation(async () => new Response(null, { status: 502 }))
+        render(topicIds)
+        const text = 'a query could not reach the server'
+        await waitFor(() =>
+            expect(told.mock.calls).toEqual([
+                ['[query.offline]', text, { query: 'core.help.values' }],
+            ])
+        )
+        expect(warned).not.toHaveBeenCalled()
+    })
+
+    it('logs an answer with no JSON, and the next reader asks again', async () => {
+        const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const db = openFakeDb()
+        answered.mockImplementation(async () => new Response('<html>', { status: 200 }))
+        const first = render(topicIds, db)
+        const text = 'the server gave no help values'
+        await waitFor(() =>
+            expect(warned.mock.calls).toEqual([['[core.help.values]', text, { status: 200 }]])
+        )
+        await waitFor(() => expect(db.queryClient.isFetching()).toBe(0))
+        first.unmount()
+
+        answered.mockImplementation(async () => valuesOf(true))
+        const second = render(topicIds, db)
+        await waitFor(() => expect(second.result.current).toEqual(['shop:orders']))
+    })
+
     it('asks one time for a session, and again for another user', async () => {
         const db = openFakeDb()
         const first = render(topicIds, db)
@@ -211,11 +244,39 @@ describe('useHelpBody', () => {
     })
 
     it('keeps the function of the images, because a renderer can be kept for each', async () => {
-        const { result, rerender } = render(useOrders)
-        await waitFor(() => expect(result.current.body).not.toBeNull())
-        const { imageUri } = result.current
-        rerender()
-        expect(result.current.imageUri).toBe(imageUri)
+        useThemeStore.setState({ preference: 'light' })
+        const db = openFakeDb()
+        const first = render(useOrders, db)
+        await waitFor(() => expect(first.result.current.body).not.toBeNull())
+        const { imageUri } = first.result.current
+        first.rerender()
+        expect(first.result.current.imageUri).toBe(imageUri)
+        act(() => useThemeStore.setState({ preference: 'dark' }))
+        expect(first.result.current.imageUri).not.toBe(imageUri)
+        first.unmount()
+
+        useThemeStore.setState({ preference: 'light' })
+        const second = render(useOrders, db)
+        expect(second.result.current.body).not.toBeNull()
+        expect(second.result.current.imageUri).toBe(imageUri)
+    })
+
+    it('loads the body again by itself when the network is back', async () => {
+        const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        onTestFinished(() => onlineManager.setOnline(true))
+        onlineManager.setOnline(false)
+        loadOrders.mockRejectedValue(new TypeError(CHUNK_ERROR))
+        const { result } = render(useOrders)
+        await waitFor(() => expect(result.current.isError).toBe(true))
+        expect(warned.mock.calls).toEqual([
+            ['[query.chunk]', CHUNK_ERROR, { query: 'core.help.topic' }],
+        ])
+        expect(logged).not.toHaveBeenCalled()
+
+        loadOrders.mockResolvedValue(moduleOf('Here now'))
+        act(() => onlineManager.setOnline(true))
+        await waitFor(() => expect(result.current.body).toBe('Here now'))
     })
 
     it('tells that a body did not load, and loads it again', async () => {
@@ -295,6 +356,49 @@ describe('useReportIssue', () => {
         ])
         result.current?.()
         expect(openURL.mock.calls[0][0]).toMatch(/^https:\/\/github\.com\/tinycld\/tinycld\//)
+    })
+
+    it.each([
+        'http://example.com/shop',
+        'javascript:alert(1)',
+        'example.com/shop',
+        '',
+    ])('takes the repository of core for the address "%s", and logs it', async url => {
+        const openURL = opened()
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        loadAddress.mockResolvedValue({ default: { url } })
+        const { result } = render(() => useReportIssue('shop'))
+        await waitFor(() => expect(logged).toHaveBeenCalled())
+        expect(logged.mock.calls).toEqual([
+            ['[core.help.issue-address]', expect.any(Error), { package: 'shop' }],
+        ])
+        result.current?.()
+        expect(openURL.mock.calls[0][0]).toMatch(/^https:\/\/github\.com\/tinycld\/tinycld\//)
+    })
+
+    it('takes the address of the package when the network is back', async () => {
+        const openURL = opened()
+        const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        onTestFinished(() => onlineManager.setOnline(true))
+        onlineManager.setOnline(false)
+        loadAddress.mockRejectedValue(new TypeError(CHUNK_ERROR))
+        const db = openFakeDb()
+        const { result } = render(() => useReportIssue('shop'), db)
+        await waitFor(() =>
+            expect(warned.mock.calls).toEqual([
+                ['[core.help.issue-address]', `TypeError: ${CHUNK_ERROR}`, { package: 'shop' }],
+            ])
+        )
+        expect(logged).not.toHaveBeenCalled()
+        await waitFor(() => expect(db.queryClient.isFetching()).toBe(0))
+
+        loadAddress.mockResolvedValue({ default: { url: 'https://example.com/shop' } })
+        act(() => onlineManager.setOnline(true))
+        await waitFor(() => expect(loadAddress).toHaveBeenCalledTimes(2))
+        await waitFor(() => expect(db.queryClient.isFetching()).toBe(0))
+        result.current?.()
+        expect(openURL.mock.calls[0][0]).toMatch(/^https:\/\/example\.com\/shop\//)
     })
 
     it('logs a browser that does not open', async () => {

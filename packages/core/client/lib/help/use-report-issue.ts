@@ -5,8 +5,9 @@ import { usePackages } from '@tinycld/core/client/lib/packages'
 import { Platform } from 'react-native'
 
 /**
- * A handler that opens the page for a new issue of the package `name`, with the versions filled in, or null when the
- * package is not installed. The package gives the address of its repository in the slot `core.issueAddress`.
+ * A handler that opens the page for a new issue of the package `name`, with the versions filled in. It is null for a
+ * package that `usePackages` does not give: one that is not installed, or one that has only slots or entries of slots.
+ * The package gives the address of its repository in the slot `core.issueAddress`.
  */
 export function useReportIssue(name: string): (() => void) | null {
     const packages = usePackages()
