@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { embedCode, publicFormURL } from '../embed-code'
-import cases from '../fixtures/embed-cases.json'
+import { embedCode, publicFormURL } from './embed-code'
+import cases from './fixtures/embed-cases.json'
 
 describe('embed code', () => {
     it('builds the public URL', () => {
