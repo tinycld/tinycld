@@ -18,6 +18,7 @@ export interface ComputeField {
 export interface ComputeIssue {
     path: (string | number)[]
     message: string
+    hint?: string
 }
 
 const NUMERIC_KINDS = new Set(['number', 'computed', 'toggle'])
@@ -71,6 +72,7 @@ function columnIssues(field: ComputeField, path: (string | number)[]): ComputeIs
 export function computedIssues(fields: ComputeField[], base: (string | number)[]): ComputeIssue[] {
     const issues: ComputeIssue[] = []
     const byKey = new Map(fields.map(f => [f.key, f]))
+    const hint = `Fields: ${[...byKey.keys()].filter(Boolean).sort().join(', ') || 'none'}`
     const deps = new Map<string, string[]>()
     fields.forEach((f, i) => {
         if (f.kind === 'table') issues.push(...columnIssues(f, [...base, i]))
@@ -79,7 +81,7 @@ export function computedIssues(fields: ComputeField[], base: (string | number)[]
         const refs = exprRefs(f.expression)
         for (const v of refs.vars) {
             const target = byKey.get(v)
-            if (!target) issues.push({ path: at, message: `unknown field ${v}` })
+            if (!target) issues.push({ path: at, message: `unknown field ${v}`, hint })
             else if (target.kind !== 'builtin' && !NUMERIC_KINDS.has(target.kind))
                 issues.push({
                     path: at,
@@ -89,7 +91,7 @@ export function computedIssues(fields: ComputeField[], base: (string | number)[]
         for (const a of refs.aggregates) {
             const target = byKey.get(a.table)
             if (!target) {
-                issues.push({ path: at, message: `unknown field ${a.table}` })
+                issues.push({ path: at, message: `unknown field ${a.table}`, hint })
                 continue
             }
             if (target.kind !== 'builtin' && target.kind !== 'table') {

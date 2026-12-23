@@ -24,14 +24,14 @@ export const CORE_FORM_HOSTS: FormHostDefInput[] = [
     {
         key: WEB_FORM_HOST_KEY,
         label: 'Web form',
-        collection: 'form_submissions',
+        collection: 'core/form_submissions',
         formColumn: 'form',
-        fieldsColumn: 'values',
+        fieldsColumn: 'answers',
         columns: [
             'id',
             'form',
             'publication',
-            'values',
+            'answers',
             'client_id',
             'ip_hash',
             'user_agent',
@@ -40,7 +40,7 @@ export const CORE_FORM_HOSTS: FormHostDefInput[] = [
         builtin: [],
         kinds: WEB_FORM_KINDS,
         files: {
-            collection: 'form_submission_files',
+            collection: 'core/form_submission_files',
             recordColumn: 'submission',
             fieldColumn: 'field',
             sizeColumn: 'size',

@@ -61,7 +61,7 @@ export const bugDefinition: FormDefinition = {
 export const widgetHost: FormHostDef = hostDefSchema.parse({
     key: 'gizmos:widget',
     label: 'Widget',
-    collection: 'gizmos_widgets',
+    collection: 'gizmos/widgets',
     formColumn: 'form',
     fieldsColumn: 'fields',
     columns: ['name', 'notes', 'due', 'owner', 'position'],
@@ -87,7 +87,7 @@ export const widgetHost: FormHostDef = hostDefSchema.parse({
         },
     ],
     files: {
-        collection: 'gizmos_files',
+        collection: 'gizmos/files',
         recordColumn: 'widget',
         fieldColumn: 'field',
         sizeColumn: 'size',

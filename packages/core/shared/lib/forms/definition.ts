@@ -238,10 +238,13 @@ export type BuiltinFieldRef = z.infer<typeof builtinRefSchema>
 // One discriminated union, not a union of two: zod then checks only the option the
 // kind names, so a bad property is reported at its own path (fields.0.maxLength),
 // not as "Invalid input" on the whole field.
-const fieldSchema = z.discriminatedUnion('kind', [...customFieldSchema.options, builtinRefSchema])
+export const fieldSchema = z.discriminatedUnion('kind', [
+    ...customFieldSchema.options,
+    builtinRefSchema,
+])
 export type FormField = z.infer<typeof fieldSchema>
 
-const pageSchema = z.object({
+export const pageSchema = z.object({
     key: keySchema,
     title: z.string().trim().min(1).max(120),
     description: z.string().max(500).optional(),
@@ -272,7 +275,7 @@ export const expressionSchema = z.union([
 export type FormExpression = z.infer<typeof expressionSchema>
 
 const conditionValue = z.union([z.string(), z.number(), z.boolean(), z.array(z.string())])
-const conditionSchema = z.object({
+export const conditionSchema = z.object({
     field: keySchema,
     op: z.enum(CONDITION_OPS),
     value: conditionValue.optional(),
@@ -282,20 +285,27 @@ export type RuleCondition = z.infer<typeof conditionSchema>
 const fieldTarget = z.object({ field: keySchema, page: z.undefined().optional() })
 const pageTarget = z.object({ page: keySchema, field: z.undefined().optional() })
 const target = z.union([fieldTarget, pageTarget])
-const actionSchema = z.union([
-    z.object({ action: z.literal('show') }).and(target),
-    z.object({ action: z.literal('hide') }).and(target),
-    z.object({ action: z.literal('require'), field: keySchema }),
-    z.object({
+export const actionSchemas = {
+    show: z.object({ action: z.literal('show') }).and(target),
+    hide: z.object({ action: z.literal('hide') }).and(target),
+    require: z.object({ action: z.literal('require'), field: keySchema }),
+    set_options: z.object({
         action: z.literal('set_options'),
         field: keySchema,
         options: z.array(optionSchema).min(1),
     }),
-    z.object({
+    set_value: z.object({
         action: z.literal('set_value'),
         field: keySchema,
         value: expressionSchema.default(null),
     }),
+}
+const actionSchema = z.union([
+    actionSchemas.show,
+    actionSchemas.hide,
+    actionSchemas.require,
+    actionSchemas.set_options,
+    actionSchemas.set_value,
 ])
 export type RuleAction = z.infer<typeof actionSchema>
 
@@ -318,128 +328,8 @@ export const definitionSchema = z
         submit: z.object({ required: z.array(keySchema).default([]) }).default({ required: [] }),
     })
     .superRefine((def, ctx) => {
-        const duplicateOptions = (options: SelectOption[], path: (string | number)[]) => {
-            const values = new Set<string>()
-            options.forEach((o, j) => {
-                if (values.has(o.value))
-                    ctx.addIssue({
-                        code: 'custom',
-                        path: [...path, j, 'value'],
-                        message: `duplicate option value ${o.value}`,
-                    })
-                values.add(o.value)
-            })
-        }
-        const pages = new Set<string>()
-        def.pages.forEach((p, i) => {
-            if (pages.has(p.key))
-                ctx.addIssue({
-                    code: 'custom',
-                    path: ['pages', i, 'key'],
-                    message: `duplicate page key ${p.key}`,
-                })
-            pages.add(p.key)
-        })
-        const ruleKeys = new Set<string>()
-        def.rules.forEach((r, i) => {
-            if (ruleKeys.has(r.key))
-                ctx.addIssue({
-                    code: 'custom',
-                    path: ['rules', i, 'key'],
-                    message: `duplicate rule key ${r.key}`,
-                })
-            ruleKeys.add(r.key)
-        })
-        const kinds = new Map<string, string>()
-        def.fields.forEach((f, i) => {
-            if (kinds.has(f.key))
-                ctx.addIssue({
-                    code: 'custom',
-                    path: ['fields', i, 'key'],
-                    message: `duplicate field key ${f.key}`,
-                })
-            kinds.set(f.key, f.kind)
-            if (f.kind === 'select') duplicateOptions(f.options, ['fields', i, 'options'])
-            if (f.kind === 'table')
-                f.columns.forEach((c, j) => {
-                    if (c.kind === 'select')
-                        duplicateOptions(c.options, ['fields', i, 'columns', j, 'options'])
-                })
-            if (f.kind === 'number' && f.min !== undefined && f.max !== undefined && f.min > f.max)
-                ctx.addIssue({
-                    code: 'custom',
-                    path: ['fields', i, 'min'],
-                    message: 'minimum is above maximum',
-                })
-            if (!pages.has(f.page))
-                ctx.addIssue({
-                    code: 'custom',
-                    path: ['fields', i, 'page'],
-                    message: `unknown page ${f.page}`,
-                })
-        })
-        const computeFields: ComputeField[] = def.fields.map(f => {
-            if (f.kind === 'computed') return { key: f.key, kind: f.kind, expression: f.expression }
-            if (f.kind === 'table') return { key: f.key, kind: f.kind, columns: f.columns }
-            return { key: f.key, kind: f.kind }
-        })
-        for (const issue of computedIssues(computeFields, ['fields']))
-            ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message })
-        const requireField = (key: string, path: (string | number)[]) => {
-            if (!kinds.has(key))
-                ctx.addIssue({ code: 'custom', path, message: `unknown field ${key}` })
-        }
-        def.rules.forEach((r, ri) => {
-            r.when.forEach((c, ci) => {
-                requireField(c.field, ['rules', ri, 'when', ci, 'field'])
-                const kind = kinds.get(c.field)
-                // A builtin's real kind is only known with the host; validateDefinitionForHost rechecks it.
-                if (kind && kind !== 'builtin' && !OPERATORS_BY_KIND[kind]?.includes(c.op)) {
-                    ctx.addIssue({
-                        code: 'custom',
-                        path: ['rules', ri, 'when', ci, 'op'],
-                        message: `${c.op} is not valid for a ${kind} field`,
-                    })
-                }
-                const valuePath = ['rules', ri, 'when', ci, 'value']
-                if ((c.op === 'contains' || c.op === 'starts_with') && typeof c.value !== 'string')
-                    ctx.addIssue({
-                        code: 'custom',
-                        path: valuePath,
-                        message: `${c.op} needs a text value`,
-                    })
-                if (
-                    c.op === 'is_any_of' &&
-                    !(
-                        Array.isArray(c.value) &&
-                        c.value.length > 0 &&
-                        c.value.every(x => typeof x === 'string')
-                    )
-                )
-                    ctx.addIssue({
-                        code: 'custom',
-                        path: valuePath,
-                        message: 'is_any_of needs a list',
-                    })
-            })
-            r.actions.forEach((a, ai) => {
-                if (a.action === 'set_options')
-                    duplicateOptions(a.options, ['rules', ri, 'actions', ai, 'options'])
-                if ('field' in a && a.field)
-                    requireField(a.field, ['rules', ri, 'actions', ai, 'field'])
-                if ('page' in a && a.page && !pages.has(a.page)) {
-                    ctx.addIssue({
-                        code: 'custom',
-                        path: ['rules', ri, 'actions', ai, 'page'],
-                        message: `unknown page ${a.page}`,
-                    })
-                }
-            })
-        })
-        for (const key of Object.keys(def.defaults)) requireField(key, ['defaults', key])
-        def.submit.required.forEach((key, i) => {
-            requireField(key, ['submit', 'required', i])
-        })
+        for (const { path, message } of definitionIssues(def))
+            ctx.addIssue({ code: 'custom', path, message })
     })
 
 export type FormDefinition = z.infer<typeof definitionSchema>
@@ -448,6 +338,147 @@ export type FormDefinitionInput = z.input<typeof definitionSchema>
 export interface DefinitionIssue {
     path: (string | number)[]
     message: string
+    /** What is allowed at the path, for a writer of the JSON. */
+    hint?: string
+}
+
+/**
+ * A field that is listed and cannot be read. The checks below count its key, so they report no reference to it, and
+ * they do not report it as absent. `key` is '' when it has none that can be read.
+ */
+export interface UnreadField {
+    key: string
+    kind: 'unread'
+    isBuiltin: boolean
+}
+
+/**
+ * What the checks across a definition read: a definition, or the parts of a wrong one that can be read. A part that
+ * cannot be read keeps its place, so each path keeps its index.
+ */
+export interface CheckedDefinition {
+    pages: { key: string }[]
+    fields: (FormField | UnreadField)[]
+    rules: {
+        key?: string
+        when: (RuleCondition | undefined)[]
+        actions: (RuleAction | undefined)[]
+    }[]
+    defaults: Record<string, unknown>
+    submit: { required: (string | undefined)[] }
+}
+
+function operatorHint(kind: string): string {
+    return `Use: ${OPERATORS_BY_KIND[kind]?.join(', ') || 'none'}`
+}
+
+/** The checks of `definitionSchema` that read more than one part of a definition. */
+export function definitionIssues(def: CheckedDefinition): DefinitionIssue[] {
+    const issues: DefinitionIssue[] = []
+    const duplicateOptions = (options: SelectOption[], path: (string | number)[]) => {
+        const values = new Set<string>()
+        options.forEach((o, j) => {
+            if (values.has(o.value))
+                issues.push({
+                    path: [...path, j, 'value'],
+                    message: `duplicate option value ${o.value}`,
+                })
+            values.add(o.value)
+        })
+    }
+    const pages = new Set<string>()
+    def.pages.forEach((p, i) => {
+        if (!p.key) return
+        if (pages.has(p.key))
+            issues.push({ path: ['pages', i, 'key'], message: `duplicate page key ${p.key}` })
+        pages.add(p.key)
+    })
+    const pageHint = `Pages: ${[...pages].join(', ') || 'none'}`
+    const ruleKeys = new Set<string>()
+    def.rules.forEach((r, i) => {
+        if (!r.key) return
+        if (ruleKeys.has(r.key))
+            issues.push({ path: ['rules', i, 'key'], message: `duplicate rule key ${r.key}` })
+        ruleKeys.add(r.key)
+    })
+    // The real kind of a built-in is only known with the host; validateDefinitionForHost checks it
+    const kinds = new Map<string, string>()
+    def.fields.forEach((f, i) => {
+        if (!f.key) return
+        if (kinds.has(f.key))
+            issues.push({ path: ['fields', i, 'key'], message: `duplicate field key ${f.key}` })
+        kinds.set(f.key, f.kind === 'unread' ? 'builtin' : f.kind)
+        if (f.kind === 'unread') return
+        if (f.kind === 'select') duplicateOptions(f.options, ['fields', i, 'options'])
+        if (f.kind === 'table')
+            f.columns.forEach((c, j) => {
+                if (c.kind === 'select')
+                    duplicateOptions(c.options, ['fields', i, 'columns', j, 'options'])
+            })
+        if (f.kind === 'number' && f.min !== undefined && f.max !== undefined && f.min > f.max)
+            issues.push({ path: ['fields', i, 'min'], message: 'minimum is above maximum' })
+        if (!pages.has(f.page))
+            issues.push({
+                path: ['fields', i, 'page'],
+                message: `unknown page ${f.page}`,
+                hint: pageHint,
+            })
+    })
+    const computeFields: ComputeField[] = def.fields.map(f => {
+        if (f.kind === 'computed') return { key: f.key, kind: f.kind, expression: f.expression }
+        if (f.kind === 'table') return { key: f.key, kind: f.kind, columns: f.columns }
+        return { key: f.key, kind: f.kind === 'unread' ? 'builtin' : f.kind }
+    })
+    issues.push(...computedIssues(computeFields, ['fields']))
+    const fieldHint = `Fields: ${[...kinds.keys()].sort().join(', ') || 'none'}`
+    const requireField = (key: string, path: (string | number)[]) => {
+        if (!kinds.has(key)) issues.push({ path, message: `unknown field ${key}`, hint: fieldHint })
+    }
+    def.rules.forEach((r, ri) => {
+        r.when.forEach((c, ci) => {
+            if (!c) return
+            requireField(c.field, ['rules', ri, 'when', ci, 'field'])
+            const kind = kinds.get(c.field)
+            if (kind && kind !== 'builtin' && !OPERATORS_BY_KIND[kind]?.includes(c.op)) {
+                issues.push({
+                    path: ['rules', ri, 'when', ci, 'op'],
+                    message: `${c.op} is not valid for a ${kind} field`,
+                    hint: operatorHint(kind),
+                })
+            }
+            const valuePath = ['rules', ri, 'when', ci, 'value']
+            if ((c.op === 'contains' || c.op === 'starts_with') && typeof c.value !== 'string')
+                issues.push({ path: valuePath, message: `${c.op} needs a text value` })
+            if (
+                c.op === 'is_any_of' &&
+                !(
+                    Array.isArray(c.value) &&
+                    c.value.length > 0 &&
+                    c.value.every(x => typeof x === 'string')
+                )
+            )
+                issues.push({ path: valuePath, message: 'is_any_of needs a list' })
+        })
+        r.actions.forEach((a, ai) => {
+            if (!a) return
+            if (a.action === 'set_options')
+                duplicateOptions(a.options, ['rules', ri, 'actions', ai, 'options'])
+            if ('field' in a && a.field)
+                requireField(a.field, ['rules', ri, 'actions', ai, 'field'])
+            if ('page' in a && a.page && !pages.has(a.page)) {
+                issues.push({
+                    path: ['rules', ri, 'actions', ai, 'page'],
+                    message: `unknown page ${a.page}`,
+                    hint: pageHint,
+                })
+            }
+        })
+    })
+    for (const key of Object.keys(def.defaults)) requireField(key, ['defaults', key])
+    def.submit.required.forEach((key, i) => {
+        if (key !== undefined) requireField(key, ['submit', 'required', i])
+    })
+    return issues
 }
 
 /**
@@ -456,13 +487,17 @@ export interface DefinitionIssue {
  * unique field keys, so "every builtin present exactly once" holds only after that check.
  */
 export function validateDefinitionForHost(
-    def: FormDefinition,
+    def: CheckedDefinition,
     host: FormHostDef
 ): DefinitionIssue[] {
     const issues: DefinitionIssue[] = []
     const builtins = new Map(host.builtin.map(b => [b.key, b]))
     const seen = new Set<string>()
     def.fields.forEach((f, i) => {
+        if (f.kind === 'unread') {
+            if (f.isBuiltin) seen.add(f.key)
+            return
+        }
         if (f.kind === 'builtin') {
             const b = builtins.get(f.key)
             if (!b)
@@ -506,11 +541,12 @@ export function validateDefinitionForHost(
     issues.push(...hiddenRequiredIssues(def, host))
     def.rules.forEach((r, ri) => {
         r.when.forEach((c, ci) => {
-            const b = builtins.get(c.field)
+            const b = c && builtins.get(c.field)
             if (b && !OPERATORS_BY_KIND[b.kind]?.includes(c.op)) {
                 issues.push({
                     path: ['rules', ri, 'when', ci, 'op'],
                     message: `${c.op} is not valid for a ${b.kind} field`,
+                    hint: operatorHint(b.kind),
                 })
             }
         })
@@ -524,7 +560,11 @@ export function validateDefinitionForHost(
     return issues
 }
 
-function computeFieldOf(f: FormField, builtins: Map<string, FormHostBuiltin>): ComputeField {
+function computeFieldOf(
+    f: FormField | UnreadField,
+    builtins: Map<string, FormHostBuiltin>
+): ComputeField {
+    if (f.kind === 'unread') return { key: f.key, kind: 'builtin' }
     if (f.kind === 'builtin') {
         const b = builtins.get(f.key)
         return {
@@ -550,7 +590,7 @@ function hideLock(b: FormHostBuiltin | undefined): 'required' | 'locked' | null 
  * A rule may not hide a built-in the host requires or locks, nor a page that
  * holds one.
  */
-function hiddenRequiredIssues(def: FormDefinition, host: FormHostDef): DefinitionIssue[] {
+function hiddenRequiredIssues(def: CheckedDefinition, host: FormHostDef): DefinitionIssue[] {
     const builtins = new Map(host.builtin.map(b => [b.key, b]))
     const heldOn = (page: string) =>
         def.fields.find(
@@ -559,7 +599,7 @@ function hiddenRequiredIssues(def: FormDefinition, host: FormHostDef): Definitio
     const issues: DefinitionIssue[] = []
     def.rules.forEach((r, ri) => {
         r.actions.forEach((a, ai) => {
-            if (a.action !== 'hide') return
+            if (a?.action !== 'hide') return
             const path = ['rules', ri, 'actions', ai]
             const held = a.page ? heldOn(a.page) : undefined
             if (held)

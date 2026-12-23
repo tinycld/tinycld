@@ -9,7 +9,7 @@ describe('hostDefSchema', () => {
     })
     it('accepts copyColumns on files and defaults it to empty', () => {
         const files = {
-            collection: 'gizmos_files',
+            collection: 'gizmos/files',
             recordColumn: 'widget',
             fieldColumn: 'field',
             sizeColumn: 'size',
@@ -184,7 +184,7 @@ describe('host kinds and built-ins', () => {
     const base = {
         key: 'gizmos:note',
         label: 'Note',
-        collection: 'gizmos_notes',
+        collection: 'gizmos/notes',
         formColumn: 'form',
         fieldsColumn: 'values',
         columns: ['id', 'form', 'values'],
@@ -192,6 +192,24 @@ describe('host kinds and built-ins', () => {
 
     it('accepts a host with no built-ins', () => {
         expect(hostDefSchema.safeParse({ ...base, builtin: [] }).success).toBe(true)
+    })
+
+    it('asks for the address of each collection', () => {
+        const files = {
+            collection: 'gizmos/files',
+            recordColumn: 'note',
+            fieldColumn: 'field',
+            sizeColumn: 'size',
+            uploaderColumn: 'uploaded_by',
+        }
+        const host = { ...base, builtin: [], files }
+        const paths = (input: unknown) =>
+            hostDefSchema.safeParse(input).error?.issues.map(i => i.path.join('.')) ?? []
+        expect(paths(host)).toEqual([])
+        expect(paths({ ...host, collection: 'gizmos_notes' })).toEqual(['collection'])
+        expect(paths({ ...host, files: { ...files, collection: 'gizmos_files' } })).toEqual([
+            'files.collection',
+        ])
     })
 
     it('rejects a kinds entry that is not a custom kind', () => {
@@ -204,7 +222,7 @@ describe('a text built-in with a maxLength', () => {
     const plaque = {
         key: 'gizmos:plaque',
         label: 'Plaque',
-        collection: 'gizmos_plaques',
+        collection: 'gizmos/plaques',
         formColumn: 'form',
         fieldsColumn: 'fields',
         columns: ['serial', 'lit', 'form', 'fields'],

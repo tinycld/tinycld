@@ -6,7 +6,7 @@ import { defaultDefinitionFor, hostDefSchema } from './host'
 const gadgetBase = {
     key: 'gizmos:gadget',
     label: 'Gadget',
-    collection: 'gizmos_gadgets',
+    collection: 'gizmos/gadgets',
     formColumn: 'form',
     fieldsColumn: 'fields',
     columns: ['name', 'first', 'last', 'due', 'notes', 'form', 'fields'],

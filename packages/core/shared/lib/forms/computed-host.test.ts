@@ -6,7 +6,7 @@ function host(builtin: unknown[]) {
     return {
         key: 'gizmos:invoice',
         label: 'Invoice',
-        collection: 'gizmos_invoices',
+        collection: 'gizmos/invoices',
         formColumn: 'form',
         fieldsColumn: 'fields',
         columns: ['title', 'subtotal', 'total', 'form', 'fields'],

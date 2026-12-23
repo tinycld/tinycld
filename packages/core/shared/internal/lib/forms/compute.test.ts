@@ -36,7 +36,7 @@ describe('applyComputed with host built-ins', () => {
     const host = hostDefSchema.parse({
         key: 'gizmos:invoice',
         label: 'Invoice',
-        collection: 'gizmos_invoices',
+        collection: 'gizmos/invoices',
         formColumn: 'form',
         fieldsColumn: 'fields',
         columns: ['title', 'subtotal', 'form', 'fields'],

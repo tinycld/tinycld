@@ -27,7 +27,7 @@ function hostInput(rowKinds: unknown[] = [itemKind, noteKind]): FormHostDefInput
     return {
         key: 'gizmos:bill',
         label: 'Bill',
-        collection: 'gizmos_bills',
+        collection: 'gizmos/bills',
         formColumn: 'form',
         fieldsColumn: 'fields',
         columns: ['name', 'form', 'fields'],

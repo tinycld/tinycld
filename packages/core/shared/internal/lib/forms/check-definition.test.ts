@@ -1,0 +1,350 @@
+import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
+import { defaultDefinitionFor, hostDefSchema } from '@tinycld/core/shared/lib/forms/host'
+import { describe, expect, it } from 'vitest'
+import { definitionProblems } from './check-definition'
+import { widgetHost } from './fixtures/widget'
+
+const main = { key: 'main', title: 'Main' }
+const builtins = () => defaultDefinitionFor(widgetHost).fields
+
+/** A valid form of the widget host, with `extra` fields after its built-ins. */
+function definitionWith(extra: unknown[] = [], rest: Record<string, unknown> = {}) {
+    return {
+        version: 1,
+        pages: [main],
+        fields: [...builtins(), ...extra],
+        ...rest,
+    }
+}
+
+const at = builtins().length
+const custom = (key: string, extra: Record<string, unknown> = {}) => ({
+    key,
+    kind: 'text',
+    page: 'main',
+    label: key,
+    ...extra,
+})
+const problemsOf = (raw: unknown, host = widgetHost) => definitionProblems(raw, host).problems
+const ruleWith = (when: unknown, action: unknown) => ({
+    rules: [{ key: 'r1', when: [when], actions: [action] }],
+})
+const nameEmpty = { field: 'name', op: 'is_empty' }
+
+describe('definitionProblems', () => {
+    it('gives the parsed definition and no problem for a valid one', () => {
+        const raw = definitionWith([custom('custom_a')])
+        expect(definitionProblems(raw, widgetHost)).toEqual({
+            definition: definitionSchema.parse(raw),
+            problems: {},
+        })
+    })
+
+    it('gives no definition for a definition with a problem', () => {
+        expect(definitionProblems({ version: 1 }, widgetHost).definition).toBeNull()
+        expect(
+            definitionProblems(definitionWith([custom('Bad')]), widgetHost).definition
+        ).toBeNull()
+    })
+
+    it('keys each problem by its path', () => {
+        const raw = definitionWith()
+        raw.fields = [
+            ...builtins().slice(0, 1),
+            custom('Email'),
+            custom('choice', { kind: 'select', options: [] }),
+            ...builtins().slice(1),
+        ]
+        expect(Object.keys(problemsOf(raw))).toEqual([
+            'definition.fields.1.key',
+            'definition.fields.2.options',
+        ])
+    })
+
+    it('names the bad value and what is allowed', () => {
+        const got = problemsOf({
+            version: 1,
+            pages: [main],
+            fields: [
+                custom('Email'),
+                custom('phone', { kind: 'telephone' }),
+                custom('notes2', { page: 'extra' }),
+            ],
+        })
+        expect(got['definition.fields.0.key']).toContain('"Email"')
+        expect(got['definition.fields.0.key']).toContain('lowercase')
+        expect(got['definition.fields.1.kind']).toContain('"telephone"')
+        expect(got['definition.fields.1.kind']).toContain('text, textarea, number')
+        expect(got['definition.fields.2.page']).toContain('Pages: main')
+    })
+
+    it('lists the kinds of this host only for an unknown kind', () => {
+        const narrow = hostDefSchema.parse({ ...widgetHost, kinds: ['text', 'number'] })
+        const got = problemsOf(definitionWith([custom('a', { kind: 'telephone' })]), narrow)
+        expect(got[`definition.fields.${at}.kind`]).toContain('Kinds: text, number;')
+        expect(got[`definition.fields.${at}.kind`]).not.toContain('markdown')
+    })
+
+    it('refuses a kind that the host does not allow', () => {
+        const narrow = hostDefSchema.parse({ ...widgetHost, kinds: ['text'] })
+        const got = problemsOf(definitionWith([custom('who', { kind: 'user' })]), narrow)
+        expect(got[`definition.fields.${at}.kind`]).toContain('not allowed')
+    })
+
+    it('names the operators of the kind', () => {
+        const got = problemsOf(
+            definitionWith(
+                [custom('when', { kind: 'date' })],
+                ruleWith(
+                    { field: 'when', op: 'contains', value: 'x' },
+                    { action: 'show', field: 'when' }
+                )
+            )
+        )
+        const message = got['definition.rules.0.when.0.op']
+        expect(message).toContain('contains is not valid for a date field')
+        expect(message).toContain('before')
+    })
+
+    it.each([
+        ['definition.fields.6.key', definitionWith([custom('position')])],
+        [
+            'definition.rules.0.when.0.op',
+            definitionWith(
+                [],
+                ruleWith(
+                    { field: 'due', op: 'contains', value: 'x' },
+                    { action: 'hide', field: 'owner' }
+                )
+            ),
+        ],
+        [
+            'definition.rules.0.actions.0.field',
+            definitionWith(
+                [],
+                ruleWith({ field: 'due', op: 'is_empty' }, { action: 'hide', field: 'ghost' })
+            ),
+        ],
+        ['definition.fields', { ...definitionWith(), fields: builtins().slice(0, -1) }],
+        ['definition.defaults.due', definitionWith([], { defaults: { due: { var: 'x' } } })],
+        ['definition.submit.required.0', definitionWith([], { submit: { required: ['ghost'] } })],
+        ['definition.version', { ...definitionWith(), version: 2 }],
+    ])('gives one problem at %s', (path, raw) => {
+        expect(Object.keys(problemsOf(raw))).toEqual([path])
+    })
+
+    const expressions = [
+        '2026-01-31',
+        3,
+        true,
+        null,
+        ['a', 'b'],
+        { today: [] },
+        { me: [] },
+        { addDays: [{ today: [] }, 21] },
+        { addDays: ['2026-01-31', -3] },
+    ]
+    const notExpressions = [
+        { var: 'x' },
+        { today: [1] },
+        { addDays: [{ me: [] }, 2] },
+        { addDays: [{ today: [] }, 1.5] },
+        { addDays: ['soon', 2] },
+        { today: [], me: [] },
+        [1],
+        { addDays: [{ addDays: [{ today: [] }, 1] }, 1] },
+    ]
+    const withExpression = (value: unknown) => [
+        definitionWith([], { defaults: { due: value } }),
+        definitionWith([], ruleWith(nameEmpty, { action: 'set_value', field: 'due', value })),
+    ]
+
+    it.each(expressions)('accepts the expression %j', value => {
+        for (const raw of withExpression(value)) expect(problemsOf(raw)).toEqual({})
+    })
+
+    it.each(notExpressions)('refuses the expression %j', value => {
+        const [asDefault, asSetValue] = withExpression(value).map(raw => problemsOf(raw))
+        expect(asDefault?.['definition.defaults.due']).toContain('supported expression')
+        expect(asSetValue?.['definition.rules.0.actions.0.value']).toContain('supported expression')
+    })
+
+    it('refuses a rule that hides a required built-in, also through its page', () => {
+        const pages = [main, { key: 'more', title: 'More' }]
+        const when = { field: 'due', op: 'is_empty' }
+        const hidden = (action: unknown) =>
+            problemsOf({ ...definitionWith([], ruleWith(when, action)), pages })
+        expect(hidden({ action: 'hide', field: 'name' })).toEqual({
+            'definition.rules.0.actions.0.field': 'cannot hide required field name',
+        })
+        expect(hidden({ action: 'hide', page: 'main' })).toEqual({
+            'definition.rules.0.actions.0.page': 'page main holds required field name',
+        })
+        expect(hidden({ action: 'hide', page: 'more' })).toEqual({})
+    })
+
+    it('reports a hidden required built-in one time, not also as missing', () => {
+        const raw = definitionWith()
+        raw.fields = builtins().map(f => (f.key === 'name' ? { ...f, hidden: true } : f))
+        expect(Object.keys(problemsOf(raw))).toEqual(['definition.fields.0.hidden'])
+    })
+
+    it('lists each missing built-in', () => {
+        const got = problemsOf({ version: 1, pages: [main], fields: [] })
+        for (const { key } of widgetHost.builtin) expect(got['definition.fields']).toContain(key)
+    })
+
+    it('reports only the problem of an invalid field, not the references to it', () => {
+        const got = problemsOf(
+            definitionWith([custom('phone', { kind: 'telephone' })], {
+                ...ruleWith(
+                    { field: 'phone', op: 'is_empty' },
+                    { action: 'require', field: 'phone' }
+                ),
+                defaults: { phone: 'x' },
+                submit: { required: ['phone'] },
+            })
+        )
+        expect(Object.keys(got)).toEqual([`definition.fields.${at}.kind`])
+    })
+
+    it('keeps the index of a field after an invalid field', () => {
+        const got = problemsOf(
+            definitionWith([
+                custom('Bad'),
+                custom('total', { kind: 'computed', expression: { mul: [{ var: 'ghost' }, 2] } }),
+            ])
+        )
+        expect(got[`definition.fields.${at + 1}.expression`]).toContain('Fields: ')
+    })
+
+    it('gives the problems of fields, rules, the submit list, computed values and tables together', () => {
+        const got = problemsOf(
+            definitionWith(
+                [
+                    custom('Bad'),
+                    custom('a', { kind: 'computed', expression: { var: 'a' } }),
+                    custom('lines', {
+                        kind: 'table',
+                        columns: [
+                            { key: 'id', kind: 'number', label: 'Id' },
+                            { key: 'c', kind: 'colour', label: 'C' },
+                        ],
+                    }),
+                    custom('parts', {
+                        kind: 'table',
+                        columns: [{ key: 'id', kind: 'number', label: 'Id' }],
+                    }),
+                ],
+                {
+                    rules: [
+                        {
+                            key: 'r1',
+                            when: [
+                                { field: 'ghost', op: 'is_empty' },
+                                { field: 'name', op: 'zz' },
+                            ],
+                            actions: [{ action: 'explode' }, { action: 'show', page: 'nope' }],
+                        },
+                        { key: 'r1', when: [], actions: [] },
+                    ],
+                    submit: { required: ['ghost'] },
+                }
+            )
+        )
+        expect(Object.keys(got).sort()).toEqual(
+            [
+                `definition.fields.${at}.key`,
+                `definition.fields.${at + 1}.expression`,
+                `definition.fields.${at + 2}.columns.1.kind`,
+                `definition.fields.${at + 3}.columns.0.key`,
+                'definition.rules.0.when.0.field',
+                'definition.rules.0.when.1.op',
+                'definition.rules.0.actions.0.action',
+                'definition.rules.0.actions.1.page',
+                'definition.rules.1.key',
+                'definition.rules.1.when',
+                'definition.rules.1.actions',
+                'definition.submit.required.0',
+            ].sort()
+        )
+        expect(got[`definition.fields.${at + 2}.columns.1.kind`]).toContain('Kinds: ')
+        expect(got['definition.rules.0.actions.0.action']).toContain(
+            'show, hide, require, set_options, set_value'
+        )
+        expect(got['definition.rules.0.actions.1.page']).toContain('Pages: main')
+        expect(got['definition.submit.required.0']).toContain('Fields: ')
+    })
+
+    it('names the allowed decimals and select displays', () => {
+        const got = problemsOf(
+            definitionWith([
+                custom('total', { kind: 'computed', expression: 1, decimals: 9 }),
+                custom('role', {
+                    kind: 'select',
+                    display: 'tiles',
+                    options: [{ value: 'a', label: 'A' }],
+                }),
+            ])
+        )
+        expect(got[`definition.fields.${at}.decimals`]).toContain('Use 0 to 6')
+        expect(got[`definition.fields.${at + 1}.display`]).toContain('"tiles"')
+        expect(got[`definition.fields.${at + 1}.display`]).toContain('dropdown, radio, checkbox')
+    })
+
+    it('limits a description and a label, also of a built-in', () => {
+        const raw = definitionWith([
+            custom('nick', { description: 'd'.repeat(501) }),
+            custom('alias', { label: 'l'.repeat(121) }),
+        ])
+        raw.fields[0] = { ...builtins()[0], description: 'd'.repeat(501) }
+        const got = problemsOf(raw)
+        expect(Object.keys(got)).toEqual([
+            'definition.fields.0.description',
+            `definition.fields.${at}.description`,
+            `definition.fields.${at + 1}.label`,
+        ])
+        expect(got['definition.fields.0.description']).toContain('500')
+        expect(got[`definition.fields.${at + 1}.label`]).toContain('120')
+    })
+
+    it('keeps the limits of a file field', () => {
+        const file = custom('cv', { kind: 'file', accept: ['application/pdf'], maxSizeMb: 5 })
+        const { definition } = definitionProblems(definitionWith([file]), widgetHost)
+        expect(definition?.fields.at(-1)).toMatchObject({
+            accept: ['application/pdf'],
+            maxSizeMb: 5,
+        })
+    })
+
+    const deep = (levels: number) => {
+        let value: unknown = 1
+        for (let i = 0; i < levels; i++) value = { add: [value, 1] }
+        return value
+    }
+
+    it.each([
+        ['null', null],
+        ['nothing', undefined],
+        ['a string', 'form'],
+        ['a number', 7],
+        ['an array', []],
+        ['an empty object', {}],
+        ['wrong lists', { version: 1, pages: 'main', fields: {}, rules: 3, defaults: [] }],
+        ['null entries', definitionWith([null], { rules: [null], submit: { required: [null] } })],
+        [
+            'null parts of a rule',
+            definitionWith([], { rules: [{ when: [null], actions: [null] }] }),
+        ],
+        ['a null submit', definitionWith([], { submit: null })],
+        [
+            'a deep formula',
+            definitionWith([custom('t', { kind: 'computed', expression: deep(20_000) })]),
+        ],
+    ])('gives problems and does not throw for %s', (_name, raw) => {
+        const { definition, problems } = definitionProblems(raw, widgetHost)
+        expect(definition).toBeNull()
+        expect(Object.keys(problems).length).toBeGreaterThan(0)
+        for (const key of Object.keys(problems)) expect(key).toMatch(/^definition(\.|$)/)
+    })
+})

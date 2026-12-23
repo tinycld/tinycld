@@ -9,7 +9,7 @@ const def = definitionSchema.parse(fixture.definition)
 const host = hostDefSchema.parse({
     key: 'gizmos:widget',
     label: 'Widget',
-    collection: 'gizmos_widgets',
+    collection: 'gizmos/widgets',
     formColumn: 'form',
     fieldsColumn: 'fields',
     columns: ['name', 'form', 'fields'],
@@ -62,7 +62,7 @@ describe('host table built-ins', () => {
     const tableHost = hostDefSchema.parse({
         key: 'gizmos:invoice',
         label: 'Invoice',
-        collection: 'gizmos_invoices',
+        collection: 'gizmos/invoices',
         formColumn: 'form',
         fieldsColumn: 'fields',
         columns: ['subtotal', 'form', 'fields'],

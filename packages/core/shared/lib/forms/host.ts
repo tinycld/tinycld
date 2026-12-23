@@ -264,6 +264,11 @@ const ruleListSchema = z.array(ruleSchema)
 
 type IssueSink = (path: (string | number)[], message: string) => void
 
+/** The server finds a collection by its address. */
+const addressSchema = z
+    .string()
+    .regex(/^[a-z][a-z0-9_-]*\/[a-z][a-z0-9_]*$/, 'collection is <package>/<collection>')
+
 /** Every key a layout names must be a built-in of the host or a page of the layout. */
 function layoutIssues(layout: FormHostLayout, builtins: Set<string>, report: IssueSink) {
     const pages = new Set<string>()
@@ -314,7 +319,7 @@ export const hostDefSchema = z
     .object({
         key: z.string().regex(/^[a-z][a-z0-9-]*:[a-z][a-z0-9_]*$/, 'host key is <slug>:<name>'),
         label: z.string().min(1).max(60),
-        collection: z.string().min(1),
+        collection: addressSchema,
         formColumn: z.string().min(1),
         fieldsColumn: z.string().min(1),
         /** Every column of the collection, so a custom key can never shadow one. */
@@ -324,7 +329,7 @@ export const hostDefSchema = z
         kinds: z.array(z.enum(CUSTOM_KINDS)).optional(),
         files: z
             .object({
-                collection: z.string().min(1),
+                collection: addressSchema,
                 recordColumn: z.string().min(1),
                 fieldColumn: z.string().min(1),
                 sizeColumn: z.string().min(1),

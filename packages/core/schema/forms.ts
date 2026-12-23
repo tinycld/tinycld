@@ -9,6 +9,7 @@ import {
     relation,
     text,
 } from '@ferrobase/client/schema'
+import type { FormDefinition } from '../shared/lib/forms/definition'
 import { isOwnerOrAdmin } from './roles'
 
 export const forms = {
@@ -17,7 +18,7 @@ export const forms = {
             host: text({ required: true }),
             name: text({ required: true }),
             slug: text({ required: true }),
-            definition: json<unknown>({ required: true }),
+            definition: json<FormDefinition>({ required: true }),
             is_default: bool({ required: true, default: false }),
             archived: bool({ required: true, default: false }),
             position: int({ required: true, default: 0 }),

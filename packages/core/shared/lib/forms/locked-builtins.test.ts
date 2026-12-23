@@ -6,7 +6,7 @@ import { defaultDefinitionFor, hostDefSchema } from './host'
 const host = hostDefSchema.parse({
     key: 'gizmos:bill',
     label: 'Bill',
-    collection: 'gizmos_bills',
+    collection: 'gizmos/bills',
     formColumn: 'form',
     fieldsColumn: 'fields',
     columns: ['name', 'terms', 'form', 'fields'],

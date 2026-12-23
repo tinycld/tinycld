@@ -20,7 +20,7 @@ export function asFormHost(def: FormHostDef) {
 export const orderHostInput: FormHostDefInput = {
     key: 'gizmos:order',
     label: 'Order',
-    collection: 'gizmos_orders',
+    collection: 'gizmos/orders',
     formColumn: 'form',
     fieldsColumn: 'fields',
     columns: ['name', 'subtotal', 'form', 'fields'],

@@ -263,7 +263,7 @@ describe('host kinds allowlist', () => {
     const host = hostDefSchema.parse({
         key: 'gizmos:note',
         label: 'Note',
-        collection: 'gizmos_notes',
+        collection: 'gizmos/notes',
         formColumn: 'form',
         fieldsColumn: 'values',
         columns: ['id', 'form', 'values'],

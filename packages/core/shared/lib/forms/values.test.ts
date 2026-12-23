@@ -329,7 +329,7 @@ describe('buildSchema, host component schemas', () => {
     const gadgetHost = hostDefSchema.parse({
         key: 'gizmos:gadget',
         label: 'Gadget',
-        collection: 'gizmos_gadgets',
+        collection: 'gizmos/gadgets',
         formColumn: 'form',
         fieldsColumn: 'fields',
         columns: ['title', 'amount', 'label'],
@@ -443,7 +443,7 @@ describe('buildSchema for a text built-in with a maxLength', () => {
     const plaque = hostDefSchema.parse({
         key: 'gizmos:plaque',
         label: 'Plaque',
-        collection: 'gizmos_plaques',
+        collection: 'gizmos/plaques',
         formColumn: 'form',
         fieldsColumn: 'fields',
         columns: ['serial', 'memo', 'form', 'fields'],
