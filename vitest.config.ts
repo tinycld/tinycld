@@ -22,17 +22,20 @@ interface TestFiles {
     exclude: string[]
 }
 
-const PACKAGE_LIST = 'ferrobase:packages'
-
-// The build of the app makes this module. A test that needs packages gives them with `vi.mock`, which works only for a
+// The build of the app makes these modules. A test that needs packages gives them with `vi.mock`, which works only for a
 // module that exists.
-const emptyPackageList = {
-    name: 'empty-package-list',
-    resolveId: (id: string) => (id === PACKAGE_LIST ? `\0${PACKAGE_LIST}` : undefined),
-    load: (id: string) =>
-        id === `\0${PACKAGE_LIST}`
-            ? 'export const packages = []; export default packages'
-            : undefined,
+const PACKAGE_MODULES = new Map([
+    [
+        'ferrobase:packages',
+        'export const packages = []; export const slots = {}; export const slot = () => []; export default packages',
+    ],
+    ['ferrobase:packages/schemas', 'export const schemas = {}; export default schemas'],
+])
+
+const emptyPackageModules = {
+    name: 'empty-package-modules',
+    resolveId: (id: string) => (PACKAGE_MODULES.has(id) ? `\0${id}` : undefined),
+    load: (id: string) => (id.startsWith('\0') ? PACKAGE_MODULES.get(id.slice(1)) : undefined),
 }
 
 // Vite must read these, not Node: they import `react-native`, and files with no extension
@@ -53,7 +56,7 @@ const withoutSourceMaps = {
 /** The tests of one platform. The files of the platform come first, as in its build. */
 function project(name: 'web' | 'native', files: TestFiles) {
     return {
-        plugins: [emptyPackageList, withoutSourceMaps],
+        plugins: [emptyPackageModules, withoutSourceMaps],
         resolve: {
             extensions: [
                 ...['tsx', 'ts', 'js'].map(extension => `.${name}.${extension}`),

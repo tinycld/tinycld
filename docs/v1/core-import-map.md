@@ -217,10 +217,10 @@ State after Task 19 of Plan 1 (2026-12-22). An import text is the full path that
 | `ui` | 60 | 60 | 0 |
 | `data` | 16 | 8 | 8 |
 | `lib` | 13 | 11 | 2 |
-| `shell` | 52 | 29 | 23 |
+| `shell` | 52 | 30 | 22 |
 | `testing` | 3 | 3 | 0 |
 
-`packages/core/exports/base.txt` has 128 texts, each with its new path: 107 of the 111 texts that are on `v1`, four files that are new on `v1` (`components/PageStack`, `components/PressableLink`, `components/workspace/PackageSidebar` and `lib/packages`), and 17 files that the documents, the form kit or the code of the features need, which the table in `core-layout.md` gives with a reason. The other four, `lib/load-env` and the three of `testing`, are in `scripts/import-texts-testing.txt`, because only Node loads them.
+`packages/core/exports/base.txt` has 129 texts, each with its new path: 108 of the 112 texts that are on `v1`, four files that are new on `v1` (`components/PageStack`, `components/PressableLink`, `components/workspace/PackageSidebar` and `lib/packages`), and 17 files that the documents, the form kit or the code of the features need, which the table in `core-layout.md` gives with a reason. The other four, `lib/load-env` and the three of `testing`, are in `scripts/import-texts-testing.txt`, because only Node loads them.
 
 These paths of `packages/core/` are missing. "Package lanes" means that no file comes back: the lane of each package that imports it changes the import.
 
@@ -228,11 +228,11 @@ These paths of `packages/core/` are missing. "Package lanes" means that no file 
 |---|---|---|
 | `lib/pocketbase`, `types/pbSchema`, `types/pbZodSchema` | `data` | Package lanes: the `schema.ts` of the package and `@ferrobase/client/react`. See "Schema" and "pbtsdb query to the Ferrobase adapter" in `CONVERSION.md` |
 | `lib/change-signal`, `lib/read-collection-cached`, `lib/realtime-enabled`, `lib/recover-live-queries`, `lib/server-rows` | `data` | Package lanes. The client of Ferrobase does this work |
-| `lib/contacts/use-contact-suggestions` | `lib` | `contacts`, after G5, G25, G32 and G35 |
+| `lib/contacts/use-contact-suggestions` | `lib` | `contacts`, after G5, G25 and G35 |
 | `lib/proxy-image-urls` | `lib` | `mail` |
 | `components/settings/SectionCard` | `shell` | 1a |
 | `components/setup/wizard/` (`SetupBackButton`, `SetupContinueButton`, `SetupTabs`, `SetupWizardShell`, `StepHeading`), `lib/setup/types`, `lib/setup/wizard-logic` | `shell` | 1g |
-| `components/sidebar-primitives/SidebarSlot`, `lib/packages/derive-components` | `shell` | 1g, with the setup steps of a package, after G32 (the gap is of lane 1b): `ferrobase:packages` has no list of entries for a slot. The sidebars of `mail` (`sidebar.after-labels`), `drive` (`sidebar.after-tree`), `calendar` (`sidebar.after-calendars`) and `books` (`sidebar.after-navigation`, `sidebar.after-new`, `sidebar.after-reports`) use `SidebarSlot`. The setup step of `mail` uses `derive-components`. Until then a sidebar leaves the slot out |
+| `lib/packages/derive-components` | `shell` | 1g, with the setup steps of a package. The setup step of `mail` uses it. `slot` of `ferrobase:packages` takes its place: see "Client slot" in `CONVERSION.md` |
 | `lib/use-mail-host`, `lib/use-managed-settings` | `shell` | `mail`: no replacement in core |
 | `lib/event-sources/` (`registry`, `types`, `use-event-source-module`) | `shell` | 1e |
 | `lib/stores/comments-drawer-store` | `shell` | 1e, with the area `comments` |
@@ -242,7 +242,7 @@ These paths of `packages/core/` are missing. "Package lanes" means that no file 
 | `lib/stores/auth-store` | `shell` | Package lanes: `useAuth`, or `currentSession()` of `lib/session` |
 | `lib/packages/use-packages` | `shell` | Package lanes: `lib/packages` |
 | `components/workspace/FrozenStack` | `shell` | Package lanes: `components/PageStack` |
-| `components/workspace/PackageProviderWrapper` | `shell` | `drive`, for its page of a shared link, after G32 |
+| `components/workspace/PackageProviderWrapper` | `shell` | `drive`, for its page of a shared link |
 
 ## Gate areas
 

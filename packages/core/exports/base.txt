@@ -24,6 +24,7 @@
 @tinycld/core/client/components/settings/security/QrCode
 @tinycld/core/client/components/sidebar-primitives
 @tinycld/core/client/components/sidebar-primitives/SidebarItem
+@tinycld/core/client/components/sidebar-primitives/SidebarSlot
 @tinycld/core/client/components/SortableList
 @tinycld/core/client/components/StarIcon
 @tinycld/core/client/components/SuretyGuard

@@ -42,6 +42,8 @@
             "!docs/superpowers",
             "!packages/**/docs/superpowers",
             "!packages/*/ferrobase-rpc.ts",
+            "!packages/*/ferrobase-slots.ts",
+            "!ferrobase-slots.ts",
             "!packages/*/server/ferrobase-*",
             "!packages/*/server/tsconfig.json",
             "!node_modules",

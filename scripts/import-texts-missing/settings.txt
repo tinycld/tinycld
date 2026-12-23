@@ -8,11 +8,10 @@
 @tinycld/core/components/setup/wizard/SetupTabs
 @tinycld/core/components/setup/wizard/SetupWizardShell
 @tinycld/core/components/setup/wizard/StepHeading
-@tinycld/core/components/sidebar-primitives/SidebarSlot  after G32. Until then leave the slot out
 @tinycld/core/lib/help/open-help
 @tinycld/core/lib/help/search-store
 @tinycld/core/lib/help/types
 @tinycld/core/lib/help/use-report-issue
-@tinycld/core/lib/packages/derive-components  after G32
+@tinycld/core/lib/packages/derive-components  read the slot with `slot` of `ferrobase:packages`: see "Client slot" in `CONVERSION.md`
 @tinycld/core/lib/setup/types
 @tinycld/core/lib/setup/wizard-logic

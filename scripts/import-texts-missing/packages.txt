@@ -1,10 +1,10 @@
 # Package lanes
 # No file of core comes back for these texts. The lane of each package that has one changes the import, as the note says.
 @tinycld/core/components/workspace/FrozenStack  use `PageStack` of `@tinycld/core/client/components/PageStack`
-@tinycld/core/components/workspace/PackageProviderWrapper  `drive`, after G32
+@tinycld/core/components/workspace/PackageProviderWrapper  `drive`
 @tinycld/core/file-viewer/upload-file  use `@tinycld/core/client/lib/upload-file`
 @tinycld/core/lib/change-signal  the client of Ferrobase does this work
-@tinycld/core/lib/contacts/use-contact-suggestions  `contacts`, after G5, G25, G32 and G35
+@tinycld/core/lib/contacts/use-contact-suggestions  `contacts`, after G5, G25 and G35
 @tinycld/core/lib/packages/use-packages  use `@tinycld/core/client/lib/packages`
 @tinycld/core/lib/pocketbase  use the `schema.ts` of the package and `@ferrobase/client/react`
 @tinycld/core/lib/proxy-image-urls  `mail`
