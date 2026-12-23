@@ -29,7 +29,7 @@ describe('parseNumberText', () => {
     })
 
     it('refuses a comma that can be the separator of thousands', () => {
-        for (const text of ['1,234', '-12,000', '1,234.5', '1,234,567', '1.234,5']) {
+        for (const text of ['1,000', '10,000', '-12,000', '1,234.5', '1,234,567', '1.234,5']) {
             expect(parseNumberText(text, decimal)).toBeNull()
         }
     })

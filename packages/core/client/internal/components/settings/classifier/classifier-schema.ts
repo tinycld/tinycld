@@ -11,7 +11,8 @@ const numberText = z
     .min(1, 'Enter a value')
     .refine(value => Number.isFinite(Number(value)), { error: 'Enter a number', abort: true })
 
-const hasCents = (value: string) => Number(Number(value).toFixed(2)) === Number(value)
+// It looks at the text: "1,000" can mean a thousand, and as a number it is 1 with no decimals
+const CENTS_TEXT = /^-?\d*\.?\d{0,2}$/
 
 const shareText = ({ min, max }: { min: number; max: number }) =>
     numberText.refine(
@@ -22,8 +23,10 @@ const shareText = ({ min, max }: { min: number; max: number }) =>
 export const classifierSchema = z.object({
     budgetUsd: numberText
         .refine(value => Number(value) >= 0, 'The budget cannot be negative')
-        // "1,234" can mean a thousand, and would be a budget of 1.234
-        .refine(hasCents, 'Use at most two decimals, and no separator for thousands'),
+        .refine(
+            value => CENTS_TEXT.test(value),
+            'Use at most two decimals, and no separator for thousands'
+        ),
     fullThreshold: shareText(CLASSIFIER_SETTINGS.fullThreshold),
     autoActionThreshold: shareText(CLASSIFIER_SETTINGS.autoActionThreshold),
 })

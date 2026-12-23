@@ -8,7 +8,13 @@ import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-ho
 import type { TaxonomyRowValues } from '@tinycld/core/client/lib/classifier/taxonomy-schema'
 import { type TaxonomyScope, useTaxonomy } from '@tinycld/core/client/lib/classifier/use-taxonomy'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
-import { insert, type Role, rows, update } from '@tinycld/core/server/internal/schema-client'
+import {
+    insert,
+    type Role,
+    remove,
+    rows,
+    update,
+} from '@tinycld/core/server/internal/schema-client'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 
@@ -247,6 +253,24 @@ test('a row that another manager removed comes back only when this user changed 
         { id: junk.id, name: junk.name },
         { id: bills.id, name: bills.name, assign_when: 'An invoice' },
     ])
+})
+
+test('a save that would leave one label is refused, and says which label is gone', async () => {
+    const { db, start, save, until, setError } = await open('admin', 'org')
+    const loaded = await start(`Reply ${app}`, `Junk ${app}`)
+    const [reply, junk] = loaded
+    await remove(clientOf(db), TAXONOMY, junk.id)
+    await until(({ rows }) => expect(rows).toHaveLength(1))
+
+    // The form still has two rows, so its own check passes
+    const next = [{ ...reply, assignWhen: 'It needs an answer' }, junk]
+    const message = `Someone else removed “${junk.name}”. Add another label: the list needs at least 2.`
+    expect(await save(next, loaded)).toMatchObject({ message })
+    expect(setError).toHaveBeenCalledWith('root', expect.objectContaining({ message }))
+    expect(await storedOf(db)).toMatchObject([{ id: reply.id, assign_when: reply.assignWhen }])
+
+    expect(await save([...next, makeRow(`Bills ${app}`)], loaded)).toBeNull()
+    expect(await storedOf(db)).toHaveLength(2)
 })
 
 test('a name that another manager used shows its refusal at the row, where the row is now', async () => {
