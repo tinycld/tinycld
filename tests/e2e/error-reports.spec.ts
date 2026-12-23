@@ -124,7 +124,10 @@ test.describe('a page that throws', () => {
     test('shows the error in its place, and works again after a retry', async ({ page }) => {
         await openBrokenSettings(page, '/')
         await expect(page.getByTestId('error-boundary')).toBeVisible()
-        await expect(page.getByTestId('error-boundary-stack')).toContainText('broken by the test')
+        const stack = page.getByTestId('error-boundary-stack')
+        await expect(stack).toContainText('broken by the test')
+        const background = await stack.evaluate(box => getComputedStyle(box).backgroundColor)
+        await expect(stack.getByText('broken by the test')).not.toHaveCSS('color', background)
         // The frame stays, so the user can go to another page
         await expect(page.getByTestId('nav-home')).toBeVisible()
 

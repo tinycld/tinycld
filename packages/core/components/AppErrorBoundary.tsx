@@ -42,7 +42,7 @@ export function AppErrorBoundary(props: ErrorBoundaryProps) {
                 {/* For a user who sends it to another person, so it has no secret */}
                 <ScrollView
                     testID="error-boundary-stack"
-                    className="max-h-40 w-full rounded-lg bg-muted p-3"
+                    className="max-h-40 w-full rounded-lg bg-surface-secondary p-3"
                 >
                     <Text className="text-xs text-muted-foreground" selectable>
                         {scrub(error.stack ?? error.message)}
