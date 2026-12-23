@@ -1,5 +1,5 @@
 import { HelpPage } from '@tinycld/core/client/internal/components/help/HelpPage'
-import { noMatch, SEARCHING } from '@tinycld/core/client/internal/components/help/help-texts'
+import { noTopicText } from '@tinycld/core/client/internal/components/help/help-texts'
 import { TopicLinks } from '@tinycld/core/client/internal/components/help/TopicRow'
 import {
     ListMessage,
@@ -29,14 +29,15 @@ function AllTopics({ isVisible }: { isVisible: boolean }) {
     const groups = useHelpGroups()
     if (!isVisible) return null
     if (groups.length === 0) return <ListMessage text="No help topics are available." />
-    return groups.map(({ name, label, topics }) => (
+    const lists = groups.map(({ name, label, topics }) => (
         <TopicLinks key={name} title={label} topics={topics} />
     ))
+    return <>{lists}</>
 }
 
 function FoundTopics({ isVisible, query }: { isVisible: boolean; query: string }) {
-    const { topics, isLoading } = useHelpSearch(query, { isActive: isVisible })
+    const { topics, ...state } = useHelpSearch(query, { isActive: isVisible })
     if (!isVisible) return null
-    if (topics.length === 0) return <ListMessage text={isLoading ? SEARCHING : noMatch(query)} />
+    if (topics.length === 0) return <ListMessage text={noTopicText({ query, ...state })} />
     return <TopicLinks title="Topics" topics={topics} />
 }

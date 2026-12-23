@@ -60,7 +60,8 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   starts, and the browser gives no focus to a hidden element, so the engine
   waits for that start. When a row of one layer closes it and opens another (the
   help search opens the help drawer), the second one gives the focus back to the
-  element that opened the first.
+  element that opened the first. When a row of a menu in a dialog closes both and
+  opens a third layer, that is the element that opened the dialog.
 - **Animation.** Only predefined Reanimated animations. A custom keyframe
   makes Reanimated pin the element's width and height on web after it runs,
   which is why dialogs could not grow with their content. An animated style of

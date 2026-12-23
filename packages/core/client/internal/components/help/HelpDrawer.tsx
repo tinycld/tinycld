@@ -28,8 +28,13 @@ import { ArrowLeft, X } from 'lucide-react-native'
 import { router } from 'one'
 import { Pressable, Text } from 'react-native'
 
+interface HelpDrawerProps {
+    /** Off where the pages of the help cannot open, such as in the setup of a new server. */
+    hasReadAllLink?: boolean
+}
+
 /** The help beside the page. The frame of the app mounts it one time, and `openHelp` opens it. */
-export function HelpDrawer() {
+export function HelpDrawer({ hasReadAllLink = true }: HelpDrawerProps) {
     const isOpen = useHelpStore(state => state.isOpen)
     // The hooks below ask the server for the values of the help, so they wait for the first opening
     if (!isOpen) return null
@@ -38,13 +43,13 @@ export function HelpDrawer() {
     return (
         <OverlayPortal>
             <DrawerPortalProvider>
-                <OpenDrawer />
+                <OpenDrawer hasReadAllLink={hasReadAllLink} />
             </DrawerPortalProvider>
         </OverlayPortal>
     )
 }
 
-function OpenDrawer() {
+function OpenDrawer({ hasReadAllLink }: Required<HelpDrawerProps>) {
     const close = useHelpStore(state => state.close)
     const { title, ...content } = useDrawerContent()
     // Four fifths of a phone leave too little of a line
@@ -56,13 +61,14 @@ function OpenDrawer() {
                 <Header title={title} />
                 <DrawerBody className="flex-1">
                     {/* The page stays when the text of a topic cannot show. The key gives another topic its own try. */}
-                    <RootErrorBoundary key={title} view={AppErrorBoundary}>
+                    <RootErrorBoundary
+                        key={content.topic?.id ?? content.packageName}
+                        view={AppErrorBoundary}
+                    >
                         <Content {...content} />
                     </RootErrorBoundary>
                 </DrawerBody>
-                <DrawerFooter className="border-t border-border">
-                    <ReadAllLink />
-                </DrawerFooter>
+                <ReadAllFooter isVisible={hasReadAllLink} />
             </DrawerContent>
         </Drawer>
     )
@@ -117,6 +123,15 @@ function BackButton() {
         >
             <ArrowLeft size={20} color={color} />
         </Pressable>
+    )
+}
+
+function ReadAllFooter({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return (
+        <DrawerFooter className="border-t border-border">
+            <ReadAllLink />
+        </DrawerFooter>
     )
 }
 

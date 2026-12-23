@@ -7,9 +7,11 @@ order: 10
 
 ## To find a topic
 
-Press ⌘/ on any page. Type one or more words, select a topic with the arrow keys, and press Enter. The search looks in the text of each topic too, not only in the title. Press Escape to close it.
+On a computer, press ⌘/. Type one or more words, select a topic with the arrow keys, and press Enter. The search looks in the text of each topic too, not only in the title. Press Escape to close it.
 
-The search button in the toolbar of an app opens the same search.
+The keys do nothing while you type in a text field. Select another part of the page first. They also do nothing in the Android app.
+
+Some apps have a search button, which opens the same search. The page with all topics has a search field too.
 
 ## To read about the page that you see
 

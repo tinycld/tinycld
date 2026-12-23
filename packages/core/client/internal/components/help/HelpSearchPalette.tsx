@@ -1,4 +1,3 @@
-import { noMatch, SEARCHING } from '@tinycld/core/client/internal/components/help/help-texts'
 import { useHelpPalette } from '@tinycld/core/client/internal/components/help/use-help-palette'
 import { ListMessage } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { useHelpSearchShortcut } from '@tinycld/core/client/internal/lib/help/use-help-search-shortcut'
@@ -118,7 +117,7 @@ function Field({ palette, listId }: PartProps) {
 const LIST_ROLE = Platform.OS === 'web' ? ({ role: 'listbox' } as object) : null
 
 function Results({ palette, listId }: PartProps) {
-    const { topics, query, isLoading, selected, list } = palette
+    const { topics, query, selected, list } = palette
     const rows = topics.map((topic, index) => (
         <ResultRow
             key={topic.id}
@@ -133,10 +132,7 @@ function Results({ palette, listId }: PartProps) {
     ))
     return (
         <>
-            <NoResult
-                isVisible={topics.length === 0}
-                text={isLoading ? SEARCHING : noMatch(query)}
-            />
+            <NoResult isVisible={topics.length === 0} text={palette.emptyText} />
             <ScrollView
                 {...LIST_ROLE}
                 id={listId}

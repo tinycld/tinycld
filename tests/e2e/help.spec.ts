@@ -5,12 +5,11 @@ import { readFirstFrame, watchFirstFrame } from './first-frame-helpers'
 import { expect, test } from './harness/test'
 import {
     appShell,
-    clearSession,
     login,
-    loginAs,
     openSettingsItem,
     openUserMenu,
     PHONE,
+    signInWith,
     signOut,
     TEST_COLLABORATOR_EMAIL,
     TEST_COLLABORATOR_PASSWORD,
@@ -194,7 +193,7 @@ test('the page of a package has its topics, and an address with no topic says so
     await expect(topicLink(page, 'Servers')).toBeVisible()
 })
 
-test('the drawer closes with a new page, and for the next user', async ({ page }) => {
+test('the drawer closes with a new page', async ({ page }) => {
     await login(page)
     await openSettingsItem(page, 'Servers')
     await helpIcon(page).click()
@@ -202,20 +201,23 @@ test('the drawer closes with a new page, and for the next user', async ({ page }
     await page.goBack()
     await expect(page.getByTestId('settings-index')).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(0)
+})
 
+test('the next user does not see the open drawer of the last one', async ({ page, context }) => {
+    await login(page)
     await openSettingsItem(page, 'Servers')
     await helpIcon(page).click()
     await expect(drawer(page, 'Servers')).toBeVisible()
-    await clearSession(page)
-    await loginAs(page, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD)
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    // The drawer covers the sign-out of its own tab
+    const other = await context.newPage()
+    await other.goto('/')
+    await expect(appShell(other)).toBeVisible()
+    await signOut(other)
+    await expect(page.getByTestId('identifier')).toBeVisible()
 
-    // In one load of the app, where the stores live longer than the user
-    await openSettingsItem(page, 'Servers')
-    await helpIcon(page).click()
-    await page.keyboard.press('Escape')
-    await signOut(page)
-    await login(page)
+    // With no new load of the page: the stores live on
+    await signInWith(page, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD)
+    await expect(appShell(page)).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
@@ -249,6 +251,19 @@ test('a text that did not load says so, and loads after another try', async ({ p
     await expect(topic.getByRole('alert')).toHaveCount(0)
 })
 
+test('a search that could not read each text says so', async ({ page }) => {
+    await login(page, { startAt: '/a/help' })
+    await expect(topicLink(page, 'Servers')).toBeVisible()
+    await page.route('**/assets/**', route => route.abort())
+    const text = 'No topics match “zebra”, but the text of some topics did not load.'
+    await hubField(page).fill('zebra')
+    await expect(page.getByTestId('help-topics').getByText(text)).toBeVisible()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press(SEARCH_KEYS)
+    await searchField(page).fill('zebra')
+    await expect(search(page).getByText(text)).toBeVisible()
+})
+
 test('a text loads by itself when the network is back', async ({ page, context }) => {
     await login(page)
     await openSettingsItem(page, 'Servers')
@@ -277,12 +292,18 @@ test('the keys of an input method stay with it', async ({ page }) => {
     await expect(first).toHaveAttribute('aria-selected', 'true')
     // Playwright cannot start a composition, so these are the events of one
     const wasTaken = await searchField(page).evaluate(field =>
-        ['ArrowDown', 'Enter'].map(key => {
-            const init = { key, isComposing: true, bubbles: true, cancelable: true }
-            return !field.dispatchEvent(new KeyboardEvent('keydown', init))
+        [
+            { key: 'ArrowDown', isComposing: true },
+            { key: 'Enter', isComposing: true },
+            { key: 'Escape', isComposing: true },
+            // Safari ends the composition before it sends the key
+            { key: 'Escape', keyCode: 229 },
+        ].map(init => {
+            const press = { ...init, bubbles: true, cancelable: true }
+            return !field.dispatchEvent(new KeyboardEvent('keydown', press))
         })
     )
-    expect(wasTaken).toEqual([false, false])
+    expect(wasTaken).toEqual([false, false, false, false])
     await expect(first).toHaveAttribute('aria-selected', 'true')
     await expect(search(page)).toBeVisible()
 })

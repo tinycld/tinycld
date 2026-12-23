@@ -213,22 +213,34 @@ export function useLayerFocus({
     }, [isActive, container, initialFocusRef, trap])
 }
 
-/** The layer that closed in this frame, and the element that opened it. */
-let closing: { container: HTMLElement; opener: HTMLElement | null } | null = null
+interface ClosingLayer {
+    container: HTMLElement
+    opener: HTMLElement | null
+}
+
+/** The layers that closed in this frame, each with the element that opened it. */
+let closing: readonly ClosingLayer[] = []
 
 /**
  * The element that gets the focus back from a layer that opens now. A layer
  * that opens from a row of a closing one (the help search, whose row opens the
- * drawer) takes the opener of the closing one: the row is gone by then.
+ * drawer) takes the opener of the closing one: the row is gone by then. That
+ * opener can be in a closing layer too (a menu in a dialog, whose row closes
+ * both), and then the opener of the outer layer counts.
  */
-function openerOf(active: HTMLElement | null): HTMLElement | null {
-    if (closing === null) return active
-    const isGone =
-        active === null ||
-        active === document.body ||
-        !active.isConnected ||
-        closing.container.contains(active)
-    return isGone ? closing.opener : active
+function openerOf(
+    active: HTMLElement | null,
+    layers: readonly ClosingLayer[] = closing
+): HTMLElement | null {
+    const isGone = active === null || active === document.body || !active.isConnected
+    const layer =
+        layers.find(({ container }) => container.contains(active)) ??
+        (isGone ? layers.at(-1) : undefined)
+    if (layer === undefined) return active
+    return openerOf(
+        layer.opener,
+        layers.filter(other => other !== layer)
+    )
 }
 
 /**
@@ -243,9 +255,9 @@ function restoreOnClose(
     // A layer whose surface never mounted never took the focus.
     if (!container) return
     const closed = { container, opener: previous }
-    closing = closed
+    closing = [...closing, closed]
     nextFrame(() => {
-        if (closing === closed) closing = null
+        closing = closing.filter(layer => layer !== closed)
     })
     const canRestorePrevious =
         previous?.isConnected === true && typeof previous.focus === 'function'

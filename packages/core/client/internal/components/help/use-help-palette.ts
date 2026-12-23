@@ -1,4 +1,6 @@
+import { noTopicText } from '@tinycld/core/client/internal/components/help/help-texts'
 import { useHelpSearch } from '@tinycld/core/client/internal/lib/help/use-help-search'
+import { isComposingKey } from '@tinycld/core/client/internal/lib/is-composing-key'
 import { openHelp } from '@tinycld/core/client/lib/help/open-help'
 import { useHelpSearchStore } from '@tinycld/core/client/lib/help/search-store'
 import type { HelpTopic } from '@tinycld/core/client/lib/help/types'
@@ -38,14 +40,10 @@ function useRowScroll() {
     }
 }
 
-/** A key of an input method, such as the Enter that takes a word, does not belong to the search. */
-const isComposing = ({ isComposing, keyCode }: { isComposing?: boolean; keyCode?: number }) =>
-    isComposing === true || keyCode === 229
-
 /** The rows of the help search, the selected one, and the keys of its field. */
 export function useHelpPalette() {
     const { query, selectedIndex, setQuery, setSelectedIndex, close } = useHelpSearchStore()
-    const { topics, isLoading } = useHelpSearch(query, { isActive: true })
+    const { topics, isLoading, isIncomplete } = useHelpSearch(query, { isActive: true })
     const { showRow, ...list } = useRowScroll()
     // A text that arrives can make the list shorter
     const selected = Math.max(0, Math.min(selectedIndex, topics.length - 1))
@@ -61,7 +59,7 @@ export function useHelpPalette() {
     }
     const onKeyPress = (event: TextInputKeyPressEvent) => {
         const native = event.nativeEvent as Partial<KeyboardEvent>
-        if (isComposing(native)) return
+        if (isComposingKey(native)) return
         const count = topics.length
         const isModified = native.metaKey === true || native.ctrlKey === true
         if (native.key === 'ArrowDown' && count > 0) select((selected + 1) % count)
@@ -75,7 +73,7 @@ export function useHelpPalette() {
         query,
         setQuery,
         topics,
-        isLoading,
+        emptyText: noTopicText({ query, isLoading, isIncomplete }),
         selected,
         setSelectedIndex,
         list,

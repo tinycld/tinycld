@@ -10,6 +10,8 @@ interface HelpSearch {
     readonly topics: readonly HelpTopic[]
     /** True while a body loads that can still add a topic. */
     readonly isLoading: boolean
+    /** True when a body did not load. The search then does not know its words. */
+    readonly isIncomplete: boolean
 }
 
 // Outside the hook, and a list in place of a map: React Query then keeps the same result until a body arrives
@@ -17,6 +19,7 @@ const bodiesOf = (results: UseQueryResult<HelpModule>[]) => ({
     bodies: results.map(({ data }) => data?.default ?? null),
     // Not `isLoading` of a result: React Query gives that one a render after the query becomes active
     isMissing: results.some(({ isPending }) => isPending),
+    isIncomplete: results.some(({ isError }) => isError),
 })
 
 /**
@@ -26,7 +29,7 @@ const bodiesOf = (results: UseQueryResult<HelpModule>[]) => ({
 export function useHelpSearch(query: string, { isActive }: { isActive: boolean }): HelpSearch {
     const groups = useHelpGroups()
     const topics = useMemo(() => topicsOf(groups), [groups])
-    const { bodies, isMissing } = useQueries({
+    const { bodies, isMissing, isIncomplete } = useQueries({
         queries: topics.map(topic => ({ ...topicModuleQuery(topic), enabled: isActive })),
         combine: bodiesOf,
     })
@@ -37,5 +40,5 @@ export function useHelpSearch(query: string, { isActive }: { isActive: boolean }
         })
         return searchTopics(groups, query, new Map(loaded))
     }, [groups, topics, bodies, query])
-    return { topics: found, isLoading: isActive && isMissing }
+    return { topics: found, isLoading: isActive && isMissing, isIncomplete }
 }

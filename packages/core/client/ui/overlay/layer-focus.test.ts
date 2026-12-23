@@ -184,6 +184,41 @@ describe('the focus on close', () => {
         expect(document.activeElement).toBe(byId('opener'))
     })
 
+    // A row of a menu in a dialog closes both, and opens a third layer
+    it.each([
+        ['the menu first', ['menu', 'dialog'] as const],
+        ['the dialog first', ['dialog', 'menu'] as const],
+    ])('goes to the opener of the dialog when a third layer opens, %s', async (_, order) => {
+        const surfaces = { dialog: mountSurface(), menu: mountSurface(), third: mountSurface() }
+        for (const [name, surface] of Object.entries(surfaces)) {
+            surface.innerHTML = `<button id="in-${name}">${name}</button>`
+        }
+        type Name = keyof typeof surfaces
+        const { rerender } = renderHook(
+            ({ open }: { open: readonly Name[] }) => {
+                const layerOf = (name: Name) => ({
+                    isActive: open.includes(name),
+                    container: surfaces[name],
+                })
+                useLayerFocus(layerOf(order[0]))
+                useLayerFocus(layerOf(order[1]))
+                useLayerFocus(layerOf('third'))
+            },
+            { initialProps: { open: ['dialog'] as readonly Name[] } }
+        )
+        rerender({ open: ['dialog', 'menu'] })
+        expect(document.activeElement).toBe(byId('in-menu'))
+        surfaces.dialog.remove()
+        surfaces.menu.remove()
+        rerender({ open: ['third'] })
+        await nextFrame()
+        expect(document.activeElement).toBe(byId('in-third'))
+        surfaces.third.remove()
+        rerender({ open: [] })
+        await nextFrame()
+        expect(document.activeElement).toBe(byId('opener'))
+    })
+
     it('stays where the closing action put it', async () => {
         const { close } = openLayer()
         byId('elsewhere').focus()

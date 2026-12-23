@@ -348,6 +348,15 @@ describe('useHelpSearch', () => {
             expect(result.current).toEqual({ ids: ['shop:cards'], isLoading: false })
         )
     })
+
+    it('tells that a body did not load', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        loadOrders.mockRejectedValue(new TypeError('no chunk'))
+        const { result } = render(() => useHelpSearch('zebra', { isActive: true }))
+        expect(result.current.isIncomplete).toBe(false)
+        await waitFor(() => expect(result.current.isIncomplete).toBe(true))
+        expect(result.current).toMatchObject({ topics: [], isLoading: false })
+    })
 })
 
 describe('useReportIssue', () => {
