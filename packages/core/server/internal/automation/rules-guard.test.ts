@@ -471,6 +471,58 @@ describe('the checks', () => {
         await make(adminA, onUser(when('role', 'is', 'admin')))
     })
 
+    const linkTo = (url: string) => ({
+        actions: [{ uid: 'a', ref: 'core:notify', params: { title: 'x', url } }],
+    })
+
+    test.each([
+        'https://example.org/a/widgets',
+        '//example.org/a/widgets',
+        'a/widgets',
+        '/settings',
+        '/api/core/x',
+        '{{name}}',
+        '/{{name}}',
+        '/a{{name}}',
+        '/p',
+        '/p{{name}}/x',
+        '/a/../api/x',
+        '/a/{{name}}/%2e%2E/x',
+        '/a//example.org',
+        '/a\\x',
+        '/a/x%2Fy',
+    ])('refuse the link %s', async url => {
+        await expect(make(adminA, linkTo(url))).rejects.toMatchObject({
+            ...refused('invalid_url', 'actions.0.params.url'),
+            message:
+                'Enter a page of this app, such as /a/settings. A placeholder can only be after /a/ or /p/.',
+        })
+    })
+
+    test.each(['/a/%{{name}}F', '/a/x?q=%2{{name}}'])('refuse the open escape in %s', async url => {
+        await expect(make(adminA, linkTo(url))).rejects.toMatchObject({
+            ...refused('invalid_url', 'actions.0.params.url'),
+            message: 'In a link, write the sign % as %25.',
+        })
+    })
+
+    test('accept a link to a page of the app, and no link', async () => {
+        for (const url of [
+            '/a',
+            '/a/widgets',
+            ' /a/widgets ',
+            '/a/{{name}}',
+            '/a?q={{name}}',
+            '/a#{{name}}',
+            '/p/form/{{ name }}?q=100%25',
+            '/p/{{name}}',
+            '',
+            ' ',
+        ]) {
+            await make(adminA, linkTo(url))
+        }
+    })
+
     // The forms of the builder: a text, but a number as a number
     test('accept a value of the type of its param, an empty one and a placeholder', async () => {
         const values: Record<string, string | number | boolean>[] = [

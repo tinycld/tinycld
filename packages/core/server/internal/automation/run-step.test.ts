@@ -72,11 +72,15 @@ function fakeDb() {
     }
 }
 
-/** A run with one action, `core:apply-label`. */
-async function prepare() {
+const APPLY_LABEL = { uid: 'a', ref: 'core:apply-label', params: { label: 'label' } }
+const NOTIFY = { uid: 'a', ref: 'core:notify', params: { title: 'Hello' } }
+
+/** A run with one action. */
+async function prepare(action: object = APPLY_LABEL, { hasNotify = true } = {}) {
     // The list of the entries is of the module, and it closes at the first read
     vi.resetModules()
     const { addEntries } = await import('@tinycld/core/server/internal/automation/entries')
+    const { notifyOwner } = await import('@tinycld/core/server/internal/automation/notify-owner')
     const { runStep } = await import('@tinycld/core/server/internal/automation/run-step')
     const fake = fakeDb()
     addEntries(
@@ -91,12 +95,11 @@ async function prepare() {
             schema: CORE_SHAPE,
             actions: { 'apply-label': { mayUseRecord: { label: async () => true } } },
         },
-        { waiting: ['form-submitted'] }
+        { waiting: ['form-submitted'], sends: hasNotify ? { notify: notifyOwner } : {} }
     )
     fake.put('users', { id: 'ada', role: 'admin' })
     fake.put('core/labels', { id: 'label', name: 'Red' })
     fake.put('core/rules', { id: 'rule', name: 'A', scope: 'org', owner: 'ada', enabled: true })
-    const action = { uid: 'a', ref: 'core:apply-label', params: { label: 'label' } }
     fake.put('core/rule_runs', {
         id: 'run',
         rule: 'rule',
@@ -116,10 +119,38 @@ async function prepare() {
         jobs: { enqueue: vi.fn() },
         kv: { set: vi.fn(async () => true), delete: vi.fn(async () => true) },
         log: { warn: vi.fn(), error: vi.fn() },
+        notify: { notifyUsers: vi.fn(), notifyAdministrators: vi.fn() },
     } as unknown as EngineServer
     const step = () => runStep({ runIds: ['run'], action: 0 }, 1, fake.db, server)
     return { ...fake, step, server }
 }
+
+test('a notification has the same key when its step runs again', async () => {
+    const { step, rows, server, refuseNextCommit } = await prepare(NOTIFY)
+    const { notifyUsers } = server.notify
+    refuseNextCommit()
+    await expect(step()).rejects.toThrow('the disk is full')
+    await step()
+    const record = { collection: 'users', id: 'new' }
+    const call = [
+        ['ada'],
+        { type: 'automation', title: 'Hello', record },
+        { key: 'automation:run:0' },
+    ]
+    // With one key, the delivery makes one notification
+    expect(vi.mocked(notifyUsers).mock.calls).toEqual([call, call])
+    expect(rows('core/rule_runs')).toMatchObject([
+        { results: [{ ref: 'core:notify', status: 'ok' }], run_plan: null },
+    ])
+})
+
+test('an action of core with no function is an error of the step', async () => {
+    const { step, rows } = await prepare(NOTIFY, { hasNotify: false })
+    await step()
+    expect(rows('core/rule_runs')).toMatchObject([
+        { results: [{ status: 'error', message: 'This server cannot run this action.' }] },
+    ])
+})
 
 const DONE = [{ ref: 'core:apply-label', status: 'ok' }]
 

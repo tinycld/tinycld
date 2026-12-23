@@ -23,7 +23,10 @@ export interface NotificationRequest {
 const TITLE = { characters: 200, bytes: 800 }
 const BODY = { characters: 1000, bytes: 4000 }
 /** The message of a push has a limit, and the path cannot be cut. */
-const MAX_PATH = 1000
+export const MAX_PATH = 1000
+
+/** The title as the delivery stores it. A title that is empty after this is refused. */
+export const fitTitle = (title: string) => fitText(title, TITLE)
 
 /**
  * The request with its texts in their limits. It throws for a mistake of the caller, which must not end as a message that
@@ -42,7 +45,7 @@ export function checkedRequest(pkg: string, request: NotificationRequest): Notif
     if (path !== undefined && (path.length > MAX_PATH || safePath(path) === null)) {
         throw wrong('has a path that is no page of the app, or that is too long')
     }
-    const fitted = fitText(title, TITLE)
+    const fitted = fitTitle(title)
     if (fitted.trim() === '') throw wrong('has no title')
     // The payload of a job must have no key with the value `undefined`
     return {

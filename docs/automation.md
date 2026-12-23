@@ -281,6 +281,31 @@ action.
 **A demo account must send nothing outside.** The two actions do not check this
 yet. Each one gets the check when G10 closes.
 
+## The action that sends a notification
+
+This section describes the server on Ferrobase.
+
+**`core:notify`** (`title`, `body`, `url`) sends one notification of the type
+`automation` to the owner of the rule, and to no other person.
+
+- The placeholders give only the values that the owner could read at the event.
+  A rule of the organization sees each field that the trigger declares. The
+  step sends nothing when the owner is disabled now, or may not use such a rule
+  any more.
+- A title that is empty after the placeholders have their values is an error of
+  the step. A title or a text that is too long loses its end.
+- The link is optional. It is a page of the app, which starts with `/a/` or
+  `/p/`. A placeholder can only be after that part, and its value is escaped
+  with `encodeURIComponent`. The sign `%` of the rule itself must be `%25`. The
+  save refuses each other text. When a value makes the link unsafe, such as
+  `..` or a value with a `/` in the path, the step is an error.
+- The notification has the record of the event as its subject, so a package that
+  takes the access away can withdraw it. After a delete there is no subject.
+- The step is done when the notification is in the queue. It is also done for a
+  person who switched this type off, who gets nothing.
+- A step that runs again sends no second notification. So this action has no
+  limit for an hour.
+
 ## Record-level authorization
 
 The engine runs actions with system authority: record-ops write with a

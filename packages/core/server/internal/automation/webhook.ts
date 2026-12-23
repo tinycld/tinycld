@@ -1,5 +1,6 @@
 // The action `core:post-webhook`.
 
+import { escapedForUrl } from '@tinycld/core/server/internal/automation/action-params'
 import { sendOnce } from '@tinycld/core/server/internal/automation/budget'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { POSTS } from '@tinycld/core/server/internal/automation/limits'
@@ -86,9 +87,7 @@ export const postWebhook: CoreSend = {
     tooLate: NO_ANSWER,
     checks: { url: webhookAddress },
     // A value is data of another person. It stays one part of the path, the query or the fragment
-    escapes: {
-        url: value => encodeURIComponent(value.toWellFormed()).replaceAll('.', VALUE_DOT),
-    },
+    escapes: { url: value => escapedForUrl(value).replaceAll('.', VALUE_DOT) },
     async run(step, { params, signal }) {
         const url = addressOf(step.action.params.url, params.url ?? '')
         // Owed: here a webhook of a rule of the demo user is skipped, with `isDemoUser` of `server/demo` (G10). Before

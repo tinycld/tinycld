@@ -26,9 +26,10 @@ import {
     SCHEDULES_JOB,
     type SchedulesPayload,
 } from '@tinycld/core/server/internal/automation/schedules'
+import { notifyAdministrators, notifyUsers } from '@tinycld/core/server/internal/notify'
 
 // The jobs and the marks belong to core, also when the hook of another package calls the engine
-const server = { jobs, kv, log }
+const server = { jobs, kv, log, notify: { notifyUsers, notifyAdministrators } }
 
 provideEngine((triggers, context) => onChanges(triggers, context, server))
 provideDryRun(dryRun)
