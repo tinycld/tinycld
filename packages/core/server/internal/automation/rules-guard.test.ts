@@ -19,6 +19,7 @@ import {
     type ScratchApp,
 } from '@tinycld/core/server/internal/scratch-app'
 import {
+    connectAs,
     settleJobs,
     startWithJobs,
     type TestServer,
@@ -798,14 +799,26 @@ describe('the number of rules of a person that are on for one trigger', () => {
     })
 
     test('two writes at one time do not pass it', async () => {
-        const person = await clients.signIn('member')
-        await makeMany(person, count - 1)
-        const writes = await Promise.allSettled(
-            Array.from({ length: 4 }, () => make(person, personal))
+        const user = await server.signIn({ role: 'member' })
+        // As the pages of a browser. On one connection, a write that a busy server ends is refused and not sent again
+        // when a later write is stored before it
+        const pages = await Promise.all(
+            Array.from({ length: 4 }, async () => ({
+                ...user,
+                connection: await connectAs(server, user),
+            }))
         )
-        const failed = writes.filter(write => write.status === 'rejected')
-        expect(failed.map(({ reason }) => reason)).toMatchObject(Array(3).fill(tooMany))
-        expect(await countOf(person)).toBe(count)
+        try {
+            const [first] = pages
+            if (first === undefined) throw new Error('no page is open')
+            await makeMany(first, count - 1)
+            const writes = await Promise.allSettled(pages.map(page => make(page, personal)))
+            const failed = writes.filter(write => write.status === 'rejected')
+            expect(failed.map(({ reason }) => reason)).toMatchObject(Array(3).fill(tooMany))
+            expect(await countOf(first)).toBe(count)
+        } finally {
+            for (const { connection } of pages) connection.close()
+        }
     })
 
     test('has no limit in a rule of the organization, and each person has an own number', async () => {
