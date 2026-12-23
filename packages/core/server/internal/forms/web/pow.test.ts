@@ -86,6 +86,12 @@ function readableParts(token: string) {
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 
+/** The data that `tokens.sign` got: `d` of the JSON claims that the token holds. */
+function signedData(token: string): object {
+    const claims = /\{"p":.*\}/.exec(readableParts(token))
+    return JSON.parse(claims?.[0] ?? 'null').d
+}
+
 /** The token with one character of one of its parts changed. */
 function forged(token: string) {
     const at = Math.floor(token.length / 2)
@@ -115,6 +121,8 @@ describe('a proof of work', () => {
         expect(readable).toContain(challenge.salt)
         expect(readable).toContain(challenge.challenge)
         expect(readable).not.toContain('number')
+        // The number under any name would be a third key
+        expect(Object.keys(signedData(proof.token)).sort()).toEqual(['challenge', 'salt'])
         expect(Object.keys(challenge).sort()).toEqual([
             'algorithm',
             'challenge',
@@ -153,8 +161,9 @@ describe('a proof of work', () => {
 
     test('a proof or a token that is no such thing is refused', async () => {
         const stamp = await stampOf('one')
-        const wrong: unknown[] = [null, 'text', 7]
-        for (const token of ['', 'no token', 'x'.repeat(10_000), 'a\ud800', 7, null, stamp]) {
+        const wrong: unknown[] = [null, undefined, {}, [], 'text', 7]
+        const tokens = ['', 'no token', 'x'.repeat(10_000), 'a\ud800', 7, null, undefined, {}, []]
+        for (const token of [...tokens, stamp]) {
             wrong.push({ number: 1, token } as unknown as PowProof)
         }
         for (const proof of wrong) expect(await keyOf(proof), JSON.stringify(proof)).toBeNull()
@@ -187,7 +196,8 @@ describe('a stamp', () => {
         await server.clock.advance(3_000)
         expect(await resultOf(stamp, 'two')).toBe('invalid')
         expect(await resultOf(forged(stamp))).toBe('invalid')
-        for (const wrong of [proof.token, '', 'no token', 'x'.repeat(10_000), 'a\ud800', 7, null]) {
+        const texts = [proof.token, '', 'no token', 'x'.repeat(10_000), 'a\ud800']
+        for (const wrong of [...texts, 7, null, undefined, {}, []]) {
             expect(await resultOf(wrong), JSON.stringify(wrong)).toBe('invalid')
         }
     })
