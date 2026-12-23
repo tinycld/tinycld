@@ -829,7 +829,7 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 |---|---|
 | Of a client | The user |
 | Of a function or a route that a user calls, through `ctx.db` | The user |
-| The same, through `ctx.admin.db` | The user. The comment in `server.d.ts` of the pin `b2088dee` says `null`: it is wrong. A new field `origin` of the context comes after that pin (G86) |
+| The same, through `ctx.admin.db` | The user. The comment in `server.d.ts` of the pin `b2088dee` says `null`: it is wrong. After that pin, the context also gets `authority: 'user' \| 'full'` (G82) and `origin: 'client' \| 'server' \| 'hook'` (G86) |
 | Of a `before` or `beforeCommit` hook, in the write of a user | The user |
 | Of a job or an `after` hook, also through `db.as(user)` | `null` |
 | Of the command line or a seed | `null` |
@@ -977,7 +977,7 @@ hooks.beforeCommit('widgets/order_lines', async ({ changes, db }) => {
 - The column is in each row that the user reads. Leave it out of an insert: a field with a default, or one that can be null, can be left out.
 - The rule refuses a change of the value only. A write that sends the present value passes, and so does a create that sends the default. But a client that sends back an old value after the server changed it gets `rule_denied`. So send only the fields that the user changed, never the computed column.
 
-**A form host** needs this rule for each computed built-in column over rows, and for each computed column that reads one (a balance from the total): `formHostHooks` does not protect or compute such a column. It does keep a computed key of the JSON column, which a field rule cannot name, so in the work of a user a job or an `after` hook writes that key, or a `before` hook that is registered after `formHostHooks`: it changes `record`, and nothing checks the value (G86).
+**A form host MUST have this rule** for each computed built-in column over rows, and for each computed column that reads one (a balance from the total): `formHostHooks` does not protect or compute such a column. With no rule, each client can set the total, and nothing tells you. Core cannot see the rule until G84 closes, so write a test for each such column: a client write with a value that is not the default gets `rule_denied`. `formHostHooks` does keep a computed key of the JSON column, which a field rule cannot name, so in the work of a user a job or an `after` hook writes that key, or a `before` hook that is registered after `formHostHooks`: it changes `record`, and nothing checks the value (G86).
 
 ## Package access
 
@@ -1115,6 +1115,7 @@ export function useCloseOrder() {
 - Check the arguments of a function, and the body of a route, with zod.
 - Errors that the client gets: `rejected` with your code as `reason`, or the code of the server, such as `rule_denied` and `not_found`. Each other `throw` is `server_error` with no detail.
 - The client never sends a call again. After `unknown_outcome`, nobody knows if the function ran.
+- **The address of the server.** The public routes of web forms take a request only from a page of this server. Its `Origin` is that of the public URL, or its host is the `Host` of the request. So a second public address works when the proxy keeps `Host`. Behind a proxy that rewrites `Host`, only the public URL works, and the second address is refused with 403. The operator sets the public URL with `http.publicUrl`: `--public-url`, or `FERROBASE_HTTP_PUBLIC_URL`. No header such as `X-Forwarded-Host` is read.
 - The server part of this example ran on a test server, and all of it compiles.
 
 **Limit the requests of a public route.** Call `allowRequest` before the work that the limit protects. When it gives false, answer with `tooManyRequests`. A refused request does not count. This is the public route of the example, with a limit. It reads the order before the limit, so the limit counts only requests for an order that exists. Without that read, each unknown id that a client guesses starts a new count. The import of core works after G25 and G50. Until then, the build of a feature refuses it (`server_cross_package_import`):
