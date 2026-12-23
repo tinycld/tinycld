@@ -71,6 +71,18 @@ async function settle({ db, options }: Caller, { place, costUsd, failure }: Sett
     }
 }
 
+/** The estimate is close to a real cost, so a larger factor is a mistake of the provider or a new price. */
+const MOST_ESTIMATES = 100
+
+/** Such a cost can use the budget of the month, and then nothing else says why each request is refused. */
+function logHighCost(costUsd: number, estimate: number) {
+    if (costUsd <= estimate * MOST_ESTIMATES) return
+    log.warn('classifier.cost', 'the provider gave a cost far above the estimate', {
+        costUsd,
+        estimate,
+    })
+}
+
 interface Asked {
     answer: Decision | Failure
     costUsd: number
@@ -102,6 +114,7 @@ async function askInBudget(
     const costUsd = costOf(http)
     const failure = 'error' in answer ? answer : null
     await settle(caller, { place, costUsd, failure })
+    if (costUsd !== null) logHighCost(costUsd, estimate)
     if (failure !== null) {
         const { error, pause: paused } = failure
         log.warn('classifier.request', 'a request to the provider failed', {

@@ -53,12 +53,22 @@ const { autoActionThreshold, classifierAvailable, classifyStep, saveClassificati
 
 jobs.define('classify', async ({ payload }) => {
     const { id, state, saves, crashes } = payload
+    const crash = async place => {
+        if (crashes !== place) return
+        if (await kv.set('crashed:' + id, true, { ifAbsent: true })) throw new Error('a crash')
+    }
+    for (const { user } of saves) {
+        if ((await db.get('users', user)) === null) return void (await kv.set('done:' + id, 'no user'))
+    }
     const step = await classifyStep(state)
-    if (crashes && (await kv.set('crashed:' + id, true, { ifAbsent: true }))) throw new Error('a crash')
+    await crash('after the answer')
     if ('next' in step) {
         const { next, delayMs } = step
         await kv.set('delay:' + id, delayMs)
-        await jobs.enqueue('classify', { ...payload, state: next }, { delay: delayMs })
+        await db.transaction(() => jobs.enqueue('classify', { ...payload, state: next }, { delay: delayMs }), {
+            key: 'classify-next-step',
+        })
+        await crash('after the enqueue')
         return
     }
     await db.transaction(async tx => {
@@ -70,7 +80,7 @@ jobs.define('classify', async ({ payload }) => {
 })
 
 routes.post('/start', async request => {
-    const { id, saves = [], crashes = false, ...asked } = await request.json()
+    const { id, saves = [], crashes = null, ...asked } = await request.json()
     const state = startClassify({ app: 'widgets', ...asked })
     await jobs.enqueue('classify', { id, state, saves, crashes })
     return Response.json(null)
@@ -140,7 +150,8 @@ let clients: ReturnType<typeof testClients>
 let boss: SignedInClient
 let member: SignedInClient
 /** Each has one wrong part of the configuration. */
-const others: Record<'noKey' | 'wrongEndpoint' | 'wrongKey' | 'noGrant', TestServer> = {} as never
+type Other = 'noKey' | 'cutKey' | 'wrongEndpoint' | 'wrongKey' | 'noGrant'
+const others: Record<Other, TestServer> = {} as never
 
 beforeAll(async () => {
     provider.listen(0, '127.0.0.1')
@@ -172,6 +183,7 @@ beforeAll(async () => {
     logs = join(app.dir, '../main')
     server = await start('main', endpoint, `${KEY}\n`)
     others.noKey = await start('noKey', endpoint, undefined)
+    others.cutKey = await start('cutKey', endpoint, 'first-part\nlast-part')
     others.wrongEndpoint = await start('wrongEndpoint', 'http://provider.example/decide', KEY)
     others.wrongKey = await start('wrongKey', endpoint, 'another-key')
     others.noGrant = await start('noGrant', endpoint.replace('127.0.0.1', 'localhost'), KEY)
@@ -219,7 +231,7 @@ interface Start {
     needsFull?: boolean
     labels?: typeof OPTIONS
     saves?: Row[]
-    crashes?: boolean
+    crashes?: 'after the answer' | 'after the enqueue'
     metadata?: Record<string, string>
 }
 
@@ -435,13 +447,40 @@ describe('a request that fails', () => {
     })
 
     test('in a job that runs again is asked and counted again', async () => {
-        const done = await classify({ subject: SURE, crashes: true })
+        const done = await classify({ subject: SURE, crashes: 'after the answer' })
         expect(done).toMatchObject({ label: 'Junk', costUsd: 0.00001 })
         expect(asked).toHaveLength(2)
         const [row] = await usage()
         expect(row).toMatchObject({ calls: 2 })
         expect(row.cost_usd).toBeCloseTo(0.00002, 12)
     })
+
+    test('in a job that runs again after its enqueue has one next job', async () => {
+        // Two costs, so the two runs have two payloads for the next job
+        for (const cost of [0.00001, 0.00002])
+            replies.push({ status: 503, json: { usage: { cost } } })
+        const done = await classify({ subject: SURE, crashes: 'after the enqueue' })
+        expect(done).toMatchObject({ label: 'Junk', error: null })
+        await server.clock.advance(HOUR)
+        await server.jobs.idle()
+        expect(asked).toHaveLength(3)
+    })
+})
+
+test('a classification for a user who is gone makes no request', async () => {
+    expect(await classify({ subject: SURE, saves: [{ user: newId() }] })).toBe('no user')
+    expect(asked).toEqual([])
+})
+
+test('a cost far above the estimate is counted and has a line in the log', async () => {
+    const text = 'the provider gave a cost far above the estimate'
+    const before = linesOf(logs, text).length
+    await classify({ subject: SURE })
+    expect(linesOf(logs, text)).toHaveLength(before)
+    replies.push({ json: { ...answerOf('L1', 0.9), usage: { cost: 1e9 } } })
+    expect(await classify({ subject: SURE })).toMatchObject({ label: 'Junk', costUsd: 1e9 })
+    expect(linesOf(logs, text)).toHaveLength(before + 1)
+    expect(await classify({ subject: SURE })).toMatchObject({ error: 'budget_exceeded' })
 })
 
 describe('a pause', () => {
@@ -578,6 +617,7 @@ describe('the check of the connection', () => {
 
     test.each([
         ['noKey', 'missing_key', { available: false, state: 'ok', hasKey: false }],
+        ['cutKey', 'missing_key', { available: false, state: 'ok', hasKey: false }],
         ['wrongEndpoint', 'invalid_endpoint', { available: false, state: 'ok', hasKey: true }],
         [
             'wrongKey',
@@ -596,6 +636,12 @@ describe('the check of the connection', () => {
             clientsOfOther.close()
         }
         expect(asked).toHaveLength(name === 'wrongKey' ? 1 : 0)
+    })
+
+    test('a key with a line end in it has one line in the log, with no part of the key', () => {
+        const directory = join(app.dir, '../cutKey')
+        expect(linesOf(directory, 'classifierApiKey', 'character')).toHaveLength(1)
+        expect(logOf(directory)).not.toMatch(/(first|last)-part/)
     })
 
     test('a wrong endpoint has one line in the log, with no address', () => {

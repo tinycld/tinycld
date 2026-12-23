@@ -1541,6 +1541,7 @@ provideWebhookSource('acme-orders', {
 | `classifier.status` of the settings | `state` of `core.classifierStatus`. No client writes it |
 
 - **The manifest of the package needs `capabilities: { fetch: ['openrouter.ai'] }`.** The server checks a `fetch` for the package of the job, also when code of core makes it. Without the capability, each result is `unavailable`, and the log has `capability_missing`. A server with another `classifierEndpoint` needs the host of that address in the list.
+- **An automatic action needs three things:** `autoAction` of the label, a confidence from `autoActionThreshold(db)`, and `argmaxMismatch` false. The old field was `ArgmaxMismatch`. When it is true, the answer contradicts itself, and a package must not act by itself.
 - **One step is one request at most.** The old call made up to four requests in one run, and a job has only 10 s.
 - **A setting is a JSON number.** The old code also took a number in a text. Now a text gives the default.
 

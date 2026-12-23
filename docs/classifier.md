@@ -20,7 +20,13 @@ To use another address, set `FERROBASE_PKG_CORE_CLASSIFIER_ENDPOINT`. It must be
 `https`, or `http` on the same machine, and it must have no user name. With
 another address the classifier is off, and the log names the setting one time in
 an hour. The key and the text of the records go to this address. Each package
-that classifies must also be permitted to reach its host (see below).
+that classifies must also be permitted to reach its host (see below). For an
+address on the same machine, start the server with
+`--fetch-allow-cidr 127.0.0.1/32`: it refuses a request to a private address,
+and each result is then `unavailable`.
+
+A key that has a space, a line end or another wrong character in it is the same
+as no key. The log then names the secret one time in an hour.
 
 ## What costs money
 
@@ -39,7 +45,9 @@ Each request to the provider has a cost.
 The spend of each month (UTC) is in `core/classifier_usage`. Before a request,
 the server adds its estimated cost, and it refuses the request when the sum is
 above the budget. After the answer, it puts the real cost in the place of the
-estimate. When no answer comes, the estimate stays.
+estimate. When no answer comes, the estimate stays. A cost of more than 100 times
+the estimate counts too, and the log has a warning with both numbers: such a cost
+can use the budget of the month.
 
 An owner or an admin sets these numbers. They are rows of `core/settings` with
 the `app` `core`. A wrong value gives the default.
@@ -61,7 +69,9 @@ classifier pauses, and makes no request.
 | 402 | `no_credits` | Add credits at the provider |
 | 403 | `access_denied` | Give the key access to the model |
 
-A pause has no end in time. Only a "Verify" that works ends it.
+A pause has no end in time. Only a "Verify" that works ends it. A request that
+started with the old key can still get its refusal after that "Verify", and the
+pause starts again. Then verify again.
 
 ## Classify a record of a package
 
@@ -118,12 +128,18 @@ async function startState(id: string, user: string): Promise<ClassifyState | nul
 
 jobs.define<Payload>('classify-order', async ({ payload }) => {
     const { order, user } = payload
+    // For a user who is gone, the save fails, and each run of the job would ask again
+    if ((await db.get('users', user)) === null) return
     const state = payload.state ?? (await startState(order, user))
     if (state === null) return
     const step = await classifyStep(state)
     if ('next' in step) {
         const next = { order, user, state: step.next }
-        await jobs.enqueue('classify-order', next, { delay: step.delayMs })
+        // With a key, a job that runs again after this line does not start a second chain
+        await db.transaction(
+            () => jobs.enqueue('classify-order', next, { delay: step.delayMs }),
+            { key: 'classify-order-next' }
+        )
         return
     }
     const input = { app: 'widgets', collection: 'widgets/orders', recordId: order, user }
@@ -136,8 +152,15 @@ jobs.define<Payload>('classify-order', async ({ payload }) => {
 
 Before you enqueue the first job, ask `classifierAvailable()`.
 
+- **A run that fails after its request asks again.** A job has 5 runs, so a save
+  that always fails costs up to 5 requests. Check before `classifyStep` what the
+  save needs, such as the user.
 - **The state** has the text of the record. Put it only in the payload of a job,
-  and never in a row or a log.
+  and never in a row or a log. The server keeps the payload of a failed job for 7
+  days, with this text.
+- **`argmaxMismatch`** is true when the model chose a label that does not have its
+  highest probability. The answer contradicts itself, so a package must not act by
+  itself then, also with a high confidence.
 - **`startClassify`** throws when there are fewer than two labels, or two labels
   with one name. It cuts each text to its limit: 512 bytes for a field, 1,200 for
   `snippet` and 5,000 for `body`.

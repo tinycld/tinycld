@@ -10,7 +10,8 @@ import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 export const USD_PER_TOKEN = 0.042 / 1_000_000
 
 const MAX_WAIT_MS = 10_000
-const MAX_MODEL_NAME = 200
+/** Another text could be a part of the record or of the request. A user reads this one. */
+const MODEL_NAME = /^[\w~.:/-]{1,200}$/
 /** How far the sum of the probabilities can be from 1. */
 const SUM_TOLERANCE = 0.01
 
@@ -130,7 +131,7 @@ function decisionOf(
             labels.map(({ name }, index) => [name, probabilities[index] ?? 0])
         ),
         argmaxMismatch: (probabilities[chosen] ?? 0) + 1e-9 < Math.max(...probabilities),
-        model: typeof model === 'string' && model !== '' ? model.slice(0, MAX_MODEL_NAME) : MODEL,
+        model: typeof model === 'string' && MODEL_NAME.test(model) ? model : MODEL,
     }
 }
 
