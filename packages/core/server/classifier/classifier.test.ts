@@ -20,7 +20,7 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
-import { untilPasses } from '@tinycld/core/server/internal/test-server'
+import { startWithJobs, untilPasses } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // `widgets` gets the module through a global, because a package cannot import core before G25 closes, and the packages of
@@ -306,8 +306,10 @@ beforeAll(async () => {
         vi.stubEnv('FERROBASE_PKG_CORE_CLASSIFIER_ENDPOINT', address)
         vi.stubEnv('FERROBASE_PKG_CORE_CLASSIFIER_API_KEY', key)
         try {
-            return await startWithLog(directory, binary =>
-                startServer({ app: app.dir, env: 'test', binary, prebuilt })
+            return await startWithJobs(() =>
+                startWithLog(directory, binary =>
+                    startServer({ app: app.dir, env: 'test', binary, prebuilt })
+                )
             )
         } finally {
             vi.unstubAllEnvs()
@@ -1392,7 +1394,7 @@ test('the key and the evidence are in no log and no stored value', async () => {
     const log = logOf(logs)
     // The log has the failures, so the next checks look at something
     expect(linesOf(logs, 'a request to the provider failed', '401')).not.toEqual([])
-    const files = globSync(join(logs, '*/db/**')).filter(path => statSync(path).isFile())
+    const files = globSync(join(logs, '**/db/**')).filter(path => statSync(path).isFile())
     expect(files.length).toBeGreaterThan(0)
     const stored = files.map(path => readFileSync(path))
     // The payloads are in these files
