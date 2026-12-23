@@ -1,4 +1,4 @@
-import { selectedA11y } from '@tinycld/core/lib/a11y-state'
+import { selectedA11y } from '@tinycld/core/client/lib/a11y-state'
 import { Pressable, Text, View } from 'react-native'
 
 export interface SetupTab<V extends string> {

@@ -1,11 +1,10 @@
-import type { CatalogField } from '@tinycld/core/lib/automation/api'
-import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
-import { Menu } from '@tinycld/core/ui/menu'
-import { PlainInput } from '@tinycld/core/ui/PlainInput'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { Menu } from '@tinycld/core/client/ui/menu'
+import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
+import type { CatalogField } from '@tinycld/core/shared/internal/lib/automation/api'
 import { ChevronDown } from 'lucide-react-native'
 import { useState } from 'react'
 import { Pressable, Text } from 'react-native'
-import { RelationRecordPicker } from './RelationRecordPicker'
 
 export interface ValueInputProps {
     field: CatalogField
@@ -162,19 +161,9 @@ export function ValueInput({ field, op, value, onChange, accessibilityLabel }: V
     if (kind === 'date') return <DateValueInput {...typed} />
     if (kind === 'select')
         return <SelectValueInput field={field} value={value} onChange={onChange} />
-    if (kind === 'relation') {
-        return (
-            <RelationRecordPicker
-                target={field.relationTarget ?? ''}
-                displayField={field.displayField ?? 'id'}
-                value={typeof value === 'string' ? value : ''}
-                onChange={onChange}
-                match={field.relationMatch}
-                create={field.relationCreate}
-                accessibilityLabel="Condition value"
-            />
-        )
-    }
+    // The id of the record, typed: the picker of records comes with the screens of automation
+    if (kind === 'relation')
+        return <TextValueInput {...typed} accessibilityLabel="Condition value" />
     // boolean ops (is_true/is_false) carry no value — caller already hides
     // ValueInput for NO_VALUE_OPS members, this is an unreachable fallback.
     return null

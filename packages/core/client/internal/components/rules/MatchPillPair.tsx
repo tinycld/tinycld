@@ -1,7 +1,7 @@
+import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
+import { selectedA11y } from '@tinycld/core/client/lib/a11y-state'
 import { Pressable, Text, View } from 'react-native'
 
-// Visual idiom copied from app/(app)/settings/audit-log.tsx's FilterChip —
-// the closest existing in-repo precedent for a two-option toggle pill.
 function MatchPill({
     label,
     isActive,
@@ -11,12 +11,16 @@ function MatchPill({
     isActive: boolean
     onPress: () => void
 }) {
+    // A finger needs a target of 44pt
+    const size = useCoarsePointer() ? 'min-h-11 min-w-11 items-center justify-center' : ''
     return (
         <Pressable
             onPress={onPress}
-            className={`px-2.5 py-1 rounded-md ${isActive ? 'bg-primary' : 'border border-border'}`}
+            accessibilityRole="button"
+            {...selectedA11y(isActive)}
+            className={`px-2.5 py-1 rounded-md ${size} ${isActive ? 'bg-primary' : 'border border-border'}`}
         >
-            <Text className={`text-xs ${isActive ? 'text-primary-foreground' : 'text-primary'}`}>
+            <Text className={`text-xs ${isActive ? 'text-primary-foreground' : 'text-link'}`}>
                 {label}
             </Text>
         </Pressable>
