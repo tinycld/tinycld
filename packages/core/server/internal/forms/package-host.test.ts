@@ -12,6 +12,7 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import { CUSTOM_KINDS } from '@tinycld/core/shared/lib/forms/definition'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
 // A host of a package, with built-in fields. A package cannot import a file of core before G25 closes, so the server
@@ -120,6 +121,20 @@ test('the default form has each built-in of the host', async () => {
         name: 'Widget',
         slug: 'widget',
         definition: definitionOf(nameField, notesField),
+    })
+})
+
+test('the list of hosts gives each custom kind for a host that names none', async () => {
+    const answer = await owner.fetch('/api/core/forms/hosts')
+    const { hosts } = await answer.json()
+    expect(hosts.find((host: { key: string }) => host.key === HOST)).toEqual({
+        key: HOST,
+        label: 'Widget',
+        kinds: [...CUSTOM_KINDS].sort(),
+        builtins: [
+            { key: 'name', label: 'Name', kind: 'text', required: true },
+            { key: 'notes', label: 'Notes', kind: 'textarea', required: false },
+        ],
     })
 })
 

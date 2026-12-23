@@ -18,6 +18,12 @@ export const ensureDefaultFormCall = rpc.define(
                 field: 'host',
             })
         }
+        // Most calls find the form. A transaction takes the one writer of the server, so a plain read comes first
+        const [current] = await ctx.db.find('core/forms', {
+            where: { host: { _eq: host.key }, is_default: { _eq: true } },
+            limit: 1,
+        })
+        if (current !== undefined) return { form: current.id }
         // A guest reads the forms and may not write them. The call writes only when the host has no default form, and
         // the caller chooses nothing but a host of an installed package.
         const form = await ctx.admin.db.transaction(tx => ensureDefaultForm(tx, host))

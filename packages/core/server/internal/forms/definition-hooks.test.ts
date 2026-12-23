@@ -12,7 +12,7 @@ import {
     syncUrl,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
 
 const HOST = 'core:web_form'
 
@@ -73,6 +73,29 @@ const formOf = async (id: string) => (await forms()).find(form => form.id === id
 
 const refused = (reason: string, field: string) => ({ code: 'rejected', reason, field })
 
+/**
+ * A client of an admin whose `answers` has each answer of the server to a write. The client sends a write that was too
+ * slow (`hook_timeout`) again, for about 30 s, so only the socket shows the first answer.
+ */
+async function watchedClient() {
+    const { token } = await server.signIn({ role: 'admin' })
+    const answers: unknown[] = []
+    const connection = connect({
+        url: syncUrl(server),
+        auth: () => token,
+        webSocketFactory: url => {
+            const socket = new WebSocket(url)
+            socket.addEventListener('message', ({ data }) => {
+                const message = JSON.parse(String(data))
+                if (message.t === 'writeResult') answers.push(message)
+            })
+            return socket
+        },
+    })
+    onTestFinished(() => connection.close())
+    return { client: { id: '', connection }, answers }
+}
+
 describe('the checks of a form', () => {
     test('refuses a host that no package provides', async () => {
         await expect(create({ host: 'x:y' })).rejects.toMatchObject(refused('unknown_host', 'host'))
@@ -121,33 +144,17 @@ describe('the checks of a form', () => {
     // about 30 s, so the test reads the first answer of the server from the socket, and ends the connection
     test('refuses 400,000 wrong fields, not with a server error', async () => {
         const before = await forms()
-        const { token } = await server.signIn({ role: 'admin' })
-        let answered: (answer: unknown) => void
-        const answer = new Promise(resolve => {
-            answered = resolve
-        })
-        const connection = connect({
-            url: syncUrl(server),
-            auth: () => token,
-            webSocketFactory: url => {
-                const socket = new WebSocket(url)
-                socket.addEventListener('message', ({ data }) => {
-                    const message = JSON.parse(String(data))
-                    if (message.t === 'writeResult') answered(message)
-                })
-                return socket
-            },
-        })
-        onTestFinished(() => connection.close())
+        const { client, answers } = await watchedClient()
         const row = newForm({ definition: { fields: new Array(400_000).fill(0) } })
         // The write ends with `closed` when the test ends the connection
-        const write = insert({ id: '', connection }, 'core/forms', row).catch(error => error)
+        const write = insert(client, 'core/forms', row).catch(error => error)
 
-        expect(await answer).toMatchObject({
+        await vi.waitUntil(() => answers.length > 0, { timeout: 20_000 })
+        expect(answers[0]).toMatchObject({
             ok: false,
             error: { code: expect.stringMatching(/^(rejected|hook_timeout)$/) },
         })
-        connection.close()
+        client.connection.close()
         await write
         expect(await forms()).toEqual(before)
     })
@@ -180,6 +187,14 @@ describe('the checks of a form', () => {
         )
     })
 
+    test('takes an empty slug only for a new form', async () => {
+        const { id, slug } = await create()
+        await expect(change(id, { slug: '' })).rejects.toMatchObject(
+            refused('invalid_slug', 'slug')
+        )
+        expect(await formOf(id)).toMatchObject({ slug })
+    })
+
     test('does not move a form to another host', async () => {
         const { id } = await create()
         await expect(change(id, { host: 'core:other' })).rejects.toMatchObject(
@@ -206,6 +221,21 @@ describe('the slug of a form', () => {
     test('comes from the name when the client gives none', async () => {
         const { id } = await create({ slug: '', name: 'Demandé à 2!' })
         expect(await formOf(id)).toMatchObject({ slug: 'demande_a_2' })
+    })
+
+    test('cannot change to the slug of another form of the host', async () => {
+        const taken = await create()
+        const { id, slug } = await create()
+        await expect(change(id, { slug: taken.slug })).rejects.toMatchObject({
+            ...refused('slug_taken', 'slug'),
+            message: 'Another form has this slug. Give another one.',
+        })
+        expect(await formOf(id)).toMatchObject({ slug })
+        // A free one, and the one that it has
+        const free = `free_${newId().toLowerCase()}`
+        await change(id, { slug: free })
+        await change(id, { slug: free, name: 'Renamed' })
+        expect(await formOf(id)).toMatchObject({ slug: free, name: 'Renamed' })
     })
 
     test('stays at an update of its form', async () => {
@@ -245,6 +275,21 @@ describe('the default form of a host', () => {
         expect(await formOf(id)).toBeUndefined()
     })
 
+    test('can be deleted in the write that makes another form the default', async () => {
+        const old = await create({ is_default: true })
+        const next = newForm({ is_default: true })
+        await admin.connection.write(
+            [
+                { op: 'insert', collection: 'core/forms', row: next },
+                { op: 'delete', collection: 'core/forms', id: old.id },
+            ],
+            { jsonFields: new Set(['definition']) }
+        )
+        expect((await forms()).filter(f => f.is_default).map(f => f.id)).toEqual([next.id])
+        expect(await formOf(old.id)).toBeUndefined()
+        defaultId = next.id
+    })
+
     test('changes in one write: a new default takes the place of the old one', async () => {
         const { id } = await create()
         const defaults = async () => (await forms()).filter(f => f.is_default).map(f => f.id)
@@ -268,15 +313,18 @@ test('saves a large form in the time of a hook', async () => {
         textField(`f${i}`, i < 10 ? { kind: 'table', columns } : {})
     )
     const definition = definitionOf(...fields)
-    const { id } = await create({ definition })
+    const { client, answers } = await watchedClient()
+    const { id } = await insert(client, 'core/forms', newForm({ definition }))
     const times: number[] = []
     for (let save = 0; save < 20; save++) {
         const start = performance.now()
-        await change(id, {
+        await update(client, 'core/forms', id, {
             definition: { ...definition, pages: [{ key: 'main', title: `${save}` }] },
         })
         times.push(performance.now() - start)
     }
+    // A write that was too slow has a refusal here, also when the client sent it again with success
+    expect(answers).toEqual(Array(21).fill(expect.objectContaining({ ok: true })))
     times.sort((a, b) => a - b)
     const median = ((times[9] ?? 0) + (times[10] ?? 0)) / 2
     process.stdout.write(

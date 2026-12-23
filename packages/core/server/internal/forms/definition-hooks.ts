@@ -19,7 +19,10 @@ const DEFINITION_MAX_BYTES = 1_000_000
 type Form = Rec<'core/forms'>
 
 /** The limits of the row. It gives the host of the form. */
-function checkRow({ name, host, slug, is_default, archived }: Form): FormHostDef {
+function checkRow(
+    { name, host, slug, is_default, archived }: Form,
+    operation: 'create' | 'update'
+): FormHostDef {
     const length = [...name].length
     if (length === 0 || length > NAME_MAX) {
         throw reject('invalid_name', `Give a name of 1 to ${NAME_MAX} characters.`, {
@@ -32,7 +35,8 @@ function checkRow({ name, host, slug, is_default, archived }: Form): FormHostDef
         })
     }
     // An empty slug of a new form takes one from the name
-    if (slug !== '' && (slug.length > SLUG_MAX || !SLUG.test(slug))) {
+    const isFromName = operation === 'create' && slug === ''
+    if (!isFromName && (slug.length > SLUG_MAX || !SLUG.test(slug))) {
         throw reject(
             'invalid_slug',
             `A slug has at most ${SLUG_MAX} characters: lowercase letters, digits, _ and -, starting with a letter.`,
@@ -97,7 +101,7 @@ async function clearOtherDefaults(db: Tx, { id, host }: Form) {
 }
 
 hooks.before('core/forms', 'create', async ({ record, db }) => {
-    const host = checkRow(record)
+    const host = checkRow(record, 'create')
     record.definition = checkedDefinition(record.definition, host)
     if (record.is_default) {
         await clearOtherDefaults(db, record)
@@ -131,7 +135,13 @@ hooks.before('core/forms', 'update', async ({ record, old, db }) => {
             field: 'host',
         })
     }
-    const host = checkRow(record)
+    const host = checkRow(record, 'update')
+    // A new form takes a free slug by itself. Here a person chose it, so they choose again
+    if (record.slug !== old.slug && (await isSlugTaken(db, record.host, record.slug))) {
+        throw reject('slug_taken', 'Another form has this slug. Give another one.', {
+            field: 'slug',
+        })
+    }
     // A stored definition follows the built-ins that its host has now, and this save stores the result. A definition
     // that the write sends is checked as it is
     const definition = isSameJson(record.definition, old.definition)
@@ -169,8 +179,8 @@ hooks.beforeCommit('core/forms', async ({ changes, db }) => {
             limit: 2,
         })
         if (defaults.length === 1) continue
-        const any = await db.find('core/forms', { where: { host: { _eq: host } }, limit: 1 })
-        if (any.length > 0) {
+        const anyForm = await db.find('core/forms', { where: { host: { _eq: host } }, limit: 1 })
+        if (anyForm.length > 0) {
             throw reject('default_required', 'Set another form as the default first.', {
                 field: 'is_default',
             })

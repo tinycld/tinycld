@@ -11,7 +11,8 @@ import {
 const hosts = new Map<string, FormHostDef>()
 
 // This file cannot ask the server if the load is over. But only hooks, routes and functions read the registry, and all
-// run after the load. So the first read closes it, and a later `provideFormHost` throws.
+// run after the load, so the first read closes it. This guard is only a help: in a runtime that did not read the
+// registry yet, a late call passes.
 let isClosed = false
 
 function add(input: FormHostDefInput): FormHostDef {
