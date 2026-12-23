@@ -1,0 +1,17 @@
+# The public modules of lane 1e (notify, comments and editor). The format is that of base.txt.
+@tinycld/core/client/lib/editor/derive-toolbar-state
+@tinycld/core/client/lib/editor/editor-mount
+@tinycld/core/client/lib/editor/message-bus/popover-protocol
+@tinycld/core/client/lib/editor/message-bus/types
+@tinycld/core/client/lib/editor/rich
+@tinycld/core/client/lib/editor/rich/triggers
+@tinycld/core/client/lib/editor/types
+@tinycld/core/client/lib/editor/webview-editor-commands
+@tinycld/core/client/lib/realtime/types
+@tinycld/core/client/lib/realtime/use-remote-awareness
+@tinycld/core/client/lib/realtime/use-y-undo-manager
+@tinycld/core/shared/lib/editor/editor-mount-types
+@tinycld/core/shared/lib/editor/rich/authed-image
+@tinycld/core/shared/lib/editor/rich/editor-scale
+@tinycld/core/shared/lib/editor/share-mount  @tinycld/core/lib/editor/use-share-editor-mount
+@tinycld/core/shared/lib/markdown-scale  @tinycld/core/components/help/markdown-purpose
