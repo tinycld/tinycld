@@ -1,6 +1,6 @@
+import { fileLimitIssues } from '@tinycld/core/shared/internal/lib/web-forms/file-limits'
+import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import { describe, expect, it } from 'vitest'
-import { definitionSchema } from '../../forms/definition'
-import { fileLimitIssues } from '../file-limits'
 
 const def = definitionSchema.parse({
     version: 1,

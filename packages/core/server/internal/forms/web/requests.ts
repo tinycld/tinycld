@@ -1,4 +1,24 @@
 // What the public routes of web forms do with a request and an answer.
+import type { RouteContext } from 'ferrobase:server'
+import { livePublication } from '@tinycld/core/server/internal/forms/web/publications'
+
+/** The form of the link of a public route, or null. */
+export function linkedForm(ctx: RouteContext<true>) {
+    // A visitor has no session, so no rule can give them the form. The token of the link is the access: it names one
+    // publication, and each route answers only with what a visitor of that form may see
+    return livePublication(ctx.admin.db, ctx.params.token)
+}
+
+// The same for each cause, so that a visitor cannot tell a form that is off from a link that never was
+export const unavailable = () => refusal(404, 'form_unavailable', 'This form is not available')
+
+export const foreignOrigin = () =>
+    refusal(403, 'forbidden_origin', 'Send this form from its own page')
+
+export const tooFast = () => refusal(400, 'too_fast', 'Please wait and try again')
+export const invalidStamp = () =>
+    refusal(400, 'invalid_stamp', 'Please reload the form and try again')
+export const invalidProof = () => refusal(400, 'invalid_proof', 'Please wait and try again')
 
 /**
  * True when a page of this server sent the request: its `Origin` is that of the public URL (`request.url` starts with

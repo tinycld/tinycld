@@ -1,7 +1,20 @@
-import type { FormDefinition } from '@tinycld/core/lib/forms/definition'
+// The limits of the files of a web form, and their texts. The page checks them before the upload, and the server with
+// each upload and submit.
+import { matchesAccept } from '@tinycld/core/shared/internal/lib/web-forms/accept'
+import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 
-const MB = 1024 * 1024
+export const MB = 1024 * 1024
 const DEFAULT_MAX_FILE_MB = 10
+
+/** The largest file of a field. No file is larger than all files of one submission together. */
+export const fieldLimitMb = (field: { maxSizeMb?: number }, maxUploadMb: number) =>
+    Math.min(field.maxSizeMb ?? DEFAULT_MAX_FILE_MB, maxUploadMb)
+
+export const wrongTypeText = (name: string) => `${name} is not an accepted type`
+export const fileTooLargeText = (name: string, limitMb: number) =>
+    `${name} is larger than ${limitMb} MB`
+export const filesTooLargeText = (maxUploadMb: number) =>
+    `The files together are larger than ${maxUploadMb} MB`
 
 export interface PendingFileInfo {
     name: string
@@ -17,20 +30,6 @@ export interface FileLimitIssue {
 function idsOf(raw: unknown): string[] {
     if (Array.isArray(raw)) return raw.map(String)
     return raw ? [String(raw)] : []
-}
-
-/** Reads accept entries as the HTML accept attribute does, like the server. */
-export function acceptMatches(accept: string[], file: PendingFileInfo): boolean {
-    if (accept.length === 0) return true
-    const type = file.type.toLowerCase()
-    const dot = file.name.lastIndexOf('.')
-    const ext = dot === -1 ? '' : file.name.slice(dot).toLowerCase()
-    return accept.some(raw => {
-        const a = raw.trim().toLowerCase()
-        if (a.startsWith('.')) return a === ext
-        if (a.endsWith('/*')) return type.startsWith(a.slice(0, -1))
-        return a === type
-    })
 }
 
 /**
@@ -53,23 +52,20 @@ export function fileLimitIssues(
             .map(id => files[id])
             .filter(f => f !== undefined)
         if (picked.length > 0) lastWithFiles = field.key
-        const limit = field.maxSizeMb ?? DEFAULT_MAX_FILE_MB
+        const limit = fieldLimitMb(field, maxUploadMb)
         for (const f of picked) {
             total += f.size
-            if (!acceptMatches(field.accept, f)) {
-                issues.push({ path: [field.key], message: `${f.name} is not an accepted type` })
+            if (!matchesAccept(field.accept, f.name, f.type)) {
+                issues.push({ path: [field.key], message: wrongTypeText(f.name) })
                 break
             }
             if (f.size > limit * MB) {
-                issues.push({ path: [field.key], message: `${f.name} is larger than ${limit} MB` })
+                issues.push({ path: [field.key], message: fileTooLargeText(f.name, limit) })
                 break
             }
         }
     }
     if (issues.length === 0 && lastWithFiles && total > maxUploadMb * MB)
-        issues.push({
-            path: [lastWithFiles],
-            message: `The files together are larger than ${maxUploadMb} MB`,
-        })
+        issues.push({ path: [lastWithFiles], message: filesTooLargeText(maxUploadMb) })
     return issues
 }
