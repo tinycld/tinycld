@@ -24,6 +24,9 @@ export const isRole = (role: string | null | undefined): role is Role =>
 export const rolesBelow = (role: string | null | undefined): Role[] =>
     isRole(role) ? ROLE_ORDER.slice(ROLE_ORDER.indexOf(role) + 1) : []
 
-/** True when a manager with the role `own` can change a user with the role `other`. The server has the same rule. */
+/**
+ * True when a manager with the role `own` can change a user with the role `other`. The server also looks at superusers,
+ * which the app does not know: a superuser can change each user, and no other manager can change a superuser.
+ */
 export const outranks = (own: string | null | undefined, other: string | null | undefined) =>
     rolesBelow(own).some(role => role === other)

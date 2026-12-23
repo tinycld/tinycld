@@ -1,7 +1,7 @@
 // An invite from the form of a manager to the first sign-in with the new password. `invite-links.spec.ts` covers the page of
 // a link, and `org-invite-mail.test.ts` the mail: a spec cannot read a mail of the server (G27).
 import type { Browser, Page } from '@playwright/test'
-import { newMemberOf } from './harness/accounts'
+import { acceptInvite, newMemberOf } from './harness/accounts'
 import { readableStores, recordPage } from './harness/readable'
 import { expect, test } from './harness/test'
 import {
@@ -69,9 +69,9 @@ test('the keys open the form and send it, and the errors show on the fields', as
 
     await page.getByTestId('invite-email').fill(TEST_COLLABORATOR_EMAIL)
     await page.keyboard.press('ControlOrMeta+Enter')
-    await expect(
-        form.getByText('A person in the organization has this email already.', { exact: true })
-    ).toBeVisible()
+    await expect(form.getByText('A person in the organization has this email')).toContainText(
+        'open the person in the list'
+    )
 
     // Without a name, the list shows the email
     const user = newInvitedUser('Nameless')
@@ -107,7 +107,7 @@ test('a new link stops the old one, and a withdrawn invite has no link', async (
     await row(page, user).click()
     const drawer = dialog(page, user.name)
     // The app does not keep the link
-    await expect(status(page)).toContainText('the old link stops')
+    await expect(status(page)).toContainText('An older link, if there is one, stops.')
     await button(page, 'Make a new link').click()
     await expect(page.getByTestId('invite-link-url')).toBeVisible()
     const second = await shownInvitePath(page)
@@ -127,6 +127,49 @@ test('a new link stops the old one, and a withdrawn invite has no link', async (
     await expect(row(page, user)).toBeVisible()
 })
 
+// The accept changes no field of the live row then: the link had no mail, and the name stays the same
+test('the drawer that opens knows that the person accepted', async ({ page, browser, server }) => {
+    await login(page)
+    await openMembers(page)
+    const user = newInvitedUser('Same')
+    await sendInvite(page, user)
+    await row(page, user).click()
+    await button(page, 'Make a new link').click()
+    const path = await shownInvitePath(page)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await withLink(browser, `${server.url}${path}`, async invited => {
+        await acceptInvite(invited, user.name)
+        await expect(shellUser(invited)).toHaveText(user.email)
+    })
+    await row(page, user).click()
+    await expect(dialog(page, user.name)).toContainText(user.email)
+    await expect(page.getByTestId('invite-link-panel')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(row(page, user)).not.toContainText('Invited')
+})
+
+test('a refusal of a new link shows why', async ({ page }) => {
+    // The server refuses it when the role of the manager or of the person changed a moment before
+    await page.route('**/api/auth/admin/users/*/invite', route =>
+        route.fulfill({
+            status: 403,
+            json: { error: { code: 'forbidden', message: 'text of the server' } },
+        })
+    )
+    await login(page)
+    await openMembers(page)
+    const user = newInvitedUser('Refused')
+    await sendInvite(page, user)
+    await row(page, user).click()
+    await button(page, 'Make a new link').click()
+    const text = 'Your role does not permit an invite for this person.'
+    await expect(page.getByTestId('toast-card')).toContainText(text)
+    await button(page, 'Email a new link').click()
+    await button(page, 'Send new link').click()
+    await expect(dialog(page, 'Email a new link').getByText(text)).toBeVisible()
+})
+
 test('a new link goes to another address, and the account keeps its email', async ({
     page,
     browser,
@@ -139,7 +182,7 @@ test('a new link goes to another address, and the account keeps its email', asyn
     await row(page, user).click()
     await button(page, 'Email a new link').click()
     const form = dialog(page, 'Email a new link')
-    await expect(form).toContainText('The old link then stops.')
+    await expect(form).toContainText('An older link then stops.')
     await expect(page.getByTestId('invite-link-email')).toHaveValue(user.email)
     await expect(page.getByTestId('invite-link-email')).toBeFocused()
     await page.getByTestId('invite-link-email').fill('no address')

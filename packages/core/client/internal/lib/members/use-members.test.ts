@@ -3,7 +3,7 @@
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
 import { newId } from '@ferrobase/client'
 import { act, cleanup, waitFor } from '@testing-library/react'
-import { useMembers } from '@tinycld/core/client/internal/lib/members/use-members'
+import { statesInterval, useMembers } from '@tinycld/core/client/internal/lib/members/use-members'
 import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
 import { currentDb, type Db } from '@tinycld/core/client/lib/data'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
@@ -94,6 +94,15 @@ test('an invite of another manager comes with its state, and the state follows t
     )
 })
 
+test('the states are read again each minute only while an invite is open', () => {
+    const states = (...all: ('active' | 'invited' | 'disabled')[]) =>
+        new Map(all.map((state, index) => [String(index), { state }]))
+    expect(statesInterval(undefined)).toBe(false)
+    expect(statesInterval(states())).toBe(false)
+    expect(statesInterval(states('active', 'disabled'))).toBe(false)
+    expect(statesInterval(states('active', 'invited'))).toBe(60_000)
+})
+
 test('it reads all pages of the states', async () => {
     const users = session.auth.admin.users.bind(session.auth.admin)
     const read = vi
@@ -138,17 +147,14 @@ test('a state that the server does not know does not start reads with no end', a
         expect(members.some(({ state }) => state === null)).toBe(true)
         expect(members.some(({ state }) => state !== null)).toBe(true)
     })
-    // The first read, and one more for the member with no state
-    await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
-    // Each change then costs one read, and one more when only the member with no state is left. A read for each answer
-    // would make many more before the changes come back.
-    for (const calls of [4, 6]) {
-        const { id, send } = newInvite()
-        await until(
-            ({ members }) =>
-                expect(members.find(member => member.id === id)?.state).toBe('invited'),
-            send
-        )
-        await waitFor(() => expect(read).toHaveBeenCalledTimes(calls))
-    }
+    const { id, send } = newInvite()
+    await until(
+        ({ members }) => expect(members.find(member => member.id === id)?.state).toBe('invited'),
+        send
+    )
+    // The reads that the changes start can still run. One read for each answer would go on during these.
+    for (let count = 0; count < 20; count += 1) await users({ limit: 100 })
+    await waitFor(() => expect(db.queryClient.isFetching()).toBe(0))
+    // The first read, one for the member with no state, and some for the invite: its row can come in more than one step
+    expect(read.mock.calls.length).toBeLessThanOrEqual(8)
 })

@@ -12,7 +12,7 @@ import { Pressable, Text, View } from 'react-native'
 
 interface MemberListProps {
     members: Member[]
-    onOpen: (memberId: string) => void
+    onOpen: (member: Member) => void
     /** What is above the rows. It scrolls with them. */
     header: ReactElement
     /** In place of the rows, when there are none. */
@@ -34,7 +34,7 @@ export function MemberList({ members, onOpen, header, empty, footer }: MemberLis
                         member={item}
                         isFirst={index === 0}
                         isLast={index === last}
-                        onOpen={() => onOpen(item.id)}
+                        onOpen={() => onOpen(item)}
                     />
                 </Column>
             )}

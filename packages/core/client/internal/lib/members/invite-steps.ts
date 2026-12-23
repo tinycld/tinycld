@@ -22,8 +22,10 @@ export function linkOf({ link, expiresAt }: IssuedInvite, mailedTo: string | nul
 type Refusals = Readonly<Record<string, { text: string; field?: string }>>
 
 const REFUSALS: Refusals = {
-    // One address gets three invites in an hour, and one client sends 30 in 15 minutes
-    rate_limited: { text: 'Too many invites in a short time. Try again in an hour.' },
+    // The code does not tell which limit it was: 30 in 15 minutes from one client, or three in an hour to one address
+    rate_limited: {
+        text: 'Too many invites in a short time. Try again in 15 minutes. For the same person, it can take an hour.',
+    },
     forbidden: { text: 'Your role does not permit an invite for this person.' },
     not_found: { text: 'This person is not in the organization now.' },
 }

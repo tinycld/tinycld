@@ -31,6 +31,17 @@ async function readStates(accountStep: AccountStep, signal: AbortSignal) {
 /** One more try: then the screen says that the states are absent, and the user has a button for the next one. */
 const shouldTryAgain = (failures: number, error: Error) => !isSessionEnd(error) && failures < 1
 
+const INVITE_CHECK_MS = 60_000
+
+/**
+ * The time to the next read of the states, or false for none. An accept can change no live field (`isOld`), so an open
+ * invite needs reads. React Query makes none while the page is not in front.
+ */
+export const statesInterval = (
+    states: ReadonlyMap<string, Pick<AdminUser, 'state'>> | undefined
+): number | false =>
+    [...(states?.values() ?? [])].some(({ state }) => state === 'invited') && INVITE_CHECK_MS
+
 function useMemberRows() {
     const users = useUsers()
     return useLiveQuery(query =>
@@ -66,7 +77,10 @@ export const memberName = ({ name, email }: Pick<MemberRow, 'name' | 'email'>) =
 const compareMembers = (a: MemberRow, b: MemberRow) =>
     rankOf(a) - rankOf(b) || NAMES.compare(memberName(a), memberName(b))
 
-/** The accept of an invite and each change by a manager also changes one of these fields, or adds the row. */
+/**
+ * Each change by a manager changes one of these fields, or adds the row. The accept of an invite does not always: it sets
+ * `email_verified` only when the link had a mail to the address of the account, and the person can keep the name.
+ */
 const isOld = (row: MemberRow, answer: AdminUser | undefined) =>
     answer === undefined ||
     answer.name !== row.name ||
@@ -94,8 +108,8 @@ export function useRefreshMemberStates() {
  * use it.
  *
  * `users` does not say who has an open invite, so the state comes from the server in an answer that is not live. The hook
- * reads it again when a row changes. `state` is null while it is not known: show nothing then, and `retry` when
- * `statesFailed` is true.
+ * reads it again when a row changes, and each minute while an invite is open. `state` is null while it is not known: show
+ * nothing then, and `retry` when `statesFailed` is true. With `hasStates` too, the states are those of an earlier read.
  */
 export function useMembers() {
     const accountStep = useAccountStep()
@@ -105,6 +119,7 @@ export function useMembers() {
         queryKey: STATES_KEY,
         queryFn: ({ signal }) => readStates(accountStep, signal),
         retry: shouldTryAgain,
+        refetchInterval: ({ state }) => statesInterval(state.data),
     })
     const { data: states, refetch } = query
 
@@ -132,6 +147,7 @@ export function useMembers() {
         members,
         isReady,
         isError: isLoadingError || isCrashed,
+        hasStates: states !== undefined,
         statesFailed: query.isError || (states === undefined && query.errorUpdateCount > 0),
         retry,
     }

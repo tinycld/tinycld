@@ -1,10 +1,11 @@
 import type { Profile } from '@tinycld/core/client/internal/components/settings/profile/use-profile'
+import { useOnLeave } from '@tinycld/core/client/internal/lib/use-on-leave'
 import { SignInError, useAccountStep } from '@tinycld/core/client/lib/auth'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useForm, z, zodResolver } from '@tinycld/core/client/ui/form'
 import { nameSchema } from '@tinycld/core/shared/internal/lib/sign-in-schemas'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 
 const UPDATE_NAME = 'settings.profile.name'
 
@@ -21,15 +22,6 @@ function useSaveName() {
             throw new SignInError(error.code, { text: error.message, field: 'name' })
         }
     }
-}
-
-/** Runs `work` of the last render when the screen goes. */
-function useOnLeave(work: () => void) {
-    const latest = useRef(work)
-    useEffect(() => {
-        latest.current = work
-    })
-    useEffect(() => () => latest.current(), [])
 }
 
 /** The name saves with no button: on Enter, when the user leaves the field, and when the screen goes. */

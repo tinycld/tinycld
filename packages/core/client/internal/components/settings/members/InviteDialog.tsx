@@ -1,5 +1,6 @@
 import { InviteForm } from '@tinycld/core/client/components/members/InviteForm'
 import { InviteLinkPanel } from '@tinycld/core/client/components/members/InviteLinkPanel'
+import { useOnLeave } from '@tinycld/core/client/internal/lib/use-on-leave'
 import {
     type InviteMemberOptions,
     type NewInvite,
@@ -38,15 +39,24 @@ export function InviteDialog({ isOpen, onClose, ...options }: InviteDialogProps)
     )
 }
 
+/** In the content of a dialog: a sheet keeps its content until it is off the screen. */
+function WhenGone({ run }: { run: () => void }) {
+    useOnLeave(run)
+    return null
+}
+
 interface NewLinkDialogProps {
     invite: NewInvite | undefined
     isOpen: boolean
     onClose: () => void
+    /** The dialog is closed and off the screen. The caller must forget the link then: it is a secret. */
+    onGone: () => void
     onRestoreFocus: () => void
 }
 
 /** The link of the invite that the form just sent. */
-export function NewLinkDialog({ invite, isOpen, onClose, onRestoreFocus }: NewLinkDialogProps) {
+export function NewLinkDialog(props: NewLinkDialogProps) {
+    const { invite, isOpen, onClose, onGone, onRestoreFocus } = props
     if (invite === undefined) return null
     return (
         <Dialog
@@ -57,6 +67,7 @@ export function NewLinkDialog({ invite, isOpen, onClose, onRestoreFocus }: NewLi
         >
             <Dialog.Body>
                 <InviteLinkPanel person={invite.person} link={invite.link} />
+                <WhenGone run={onGone} />
             </Dialog.Body>
             <Dialog.Footer>
                 <Dialog.ActionButton label="Done" onPress={onClose} requiresServer={false} />

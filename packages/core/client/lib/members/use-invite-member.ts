@@ -28,7 +28,10 @@ export interface NewInvite {
 }
 
 const REFUSALS = {
-    conflict: { text: 'A person in the organization has this email already.', field: 'email' },
+    conflict: {
+        text: 'A person in the organization has this email already. If the invite is still open, open the person in the list to make a new link.',
+        field: 'email',
+    },
 }
 
 function optionsFor(role: string | null, isAtLimit: boolean): RadioOption[] {
@@ -74,6 +77,7 @@ export function useInviteMember({ isAtLimit, onInvited }: InviteMemberOptions) {
         save: async ({ name, email, role: newRole }) => {
             const id = newId()
             const person = { id, email, ...(name === '' ? {} : { name }) }
+            // Owed: no mail when the manager is the demo user, with `isDemoUser` of `server/demo` (G10)
             const { invite } = await inviteStep(auth =>
                 auth.admin.invite({ ...person, role: newRole, sendMail: true })
             )

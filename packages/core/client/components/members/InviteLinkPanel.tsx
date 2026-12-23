@@ -66,7 +66,7 @@ function NoLink({ name, isWithdrawn, isVisible }: NoLinkProps) {
     if (!isVisible) return null
     const text = isWithdrawn
         ? `The invite is withdrawn. The old link does not work. To invite ${name} again, make a new link.`
-        : `${name} did not accept the invite yet. The app shows a link only when it is new. If you make a new link, the old link stops.`
+        : `${name} did not join yet. The app shows a link only when it is new. To invite this person again, make a new link. An older link, if there is one, stops.`
     return (
         <Text
             testID="invite-link-status"
@@ -137,7 +137,7 @@ function LinkActions({ isWithdrawn, onMake, onMail, onWithdraw }: LinkActionsPro
                 size="sm"
                 className={touchTarget}
                 onPress={onMake}
-                accessibilityHint="The old link then stops"
+                accessibilityHint="An older link then stops"
             >
                 <ButtonIcon as={RefreshCw} />
                 <ButtonText>Make a new link</ButtonText>

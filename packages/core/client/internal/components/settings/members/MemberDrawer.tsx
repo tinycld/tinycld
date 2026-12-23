@@ -1,5 +1,6 @@
 import { Avatar } from '@tinycld/core/client/components/Avatar'
 import { InviteLinkPanel } from '@tinycld/core/client/components/members/InviteLinkPanel'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import {
     roleLabel,
     StateBadge,
@@ -52,20 +53,24 @@ function OpenedMember({ member }: { member: Member | undefined }) {
 
 function MemberHeader({ member }: { member: Member }) {
     const mutedColor = useThemeColor('muted-foreground')
+    // Beside the avatar, a drawer of a phone has no place for a long name: it would break in a word
+    const isMobile = useBreakpoint() === 'mobile'
     const name = memberName(member)
     return (
         <DrawerHeader className="items-start gap-3">
-            <Avatar
-                user={{ ...member, name }}
-                size={44}
-                palette="soft"
-                dimmed={member.state === 'disabled'}
-            />
-            <View className="min-w-0 flex-1 gap-0.5">
-                <Text className="text-xl font-semibold text-foreground">{name}</Text>
-                <Email member={member} />
-                <View className="flex-row pt-1">
-                    <StateBadge state={member.state} />
+            <View className={`min-w-0 flex-1 gap-3 ${isMobile ? '' : 'flex-row'}`}>
+                <Avatar
+                    user={{ ...member, name }}
+                    size={44}
+                    palette="soft"
+                    dimmed={member.state === 'disabled'}
+                />
+                <View className={`min-w-0 gap-0.5 ${isMobile ? '' : 'flex-1'}`}>
+                    <Text className="text-xl font-semibold text-foreground">{name}</Text>
+                    <Email member={member} />
+                    <View className="flex-row pt-1">
+                        <StateBadge state={member.state} />
+                    </View>
                 </View>
             </View>
             <DrawerCloseButton className="-mr-3 -mt-2 p-3 web:focus-visible:ring-2 web:focus-visible:ring-ring">

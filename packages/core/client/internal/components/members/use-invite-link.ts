@@ -49,6 +49,7 @@ export function useMailInviteLink(userId: string) {
     const inviteStep = useInviteStep(REFUSALS)
     return async (email: string) =>
         linkOf(
+            // Owed: no mail when the manager is the demo user, with `isDemoUser` of `server/demo` (G10)
             await inviteStep(auth =>
                 auth.admin.inviteAgain(userId, { sendMail: true, sendTo: email })
             ),

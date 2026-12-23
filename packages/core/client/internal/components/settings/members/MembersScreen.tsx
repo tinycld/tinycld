@@ -11,7 +11,11 @@ import { LimitReachedNotice } from '@tinycld/core/client/internal/components/set
 import { MemberDrawer } from '@tinycld/core/client/internal/components/settings/members/MemberDrawer'
 import { MemberList } from '@tinycld/core/client/internal/components/settings/members/MemberList'
 import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
-import { type Member, useMembers } from '@tinycld/core/client/internal/lib/members/use-members'
+import {
+    type Member,
+    useMembers,
+    useRefreshMemberStates,
+} from '@tinycld/core/client/internal/lib/members/use-members'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import type { NewInvite } from '@tinycld/core/client/lib/members/use-invite-member'
 import { useSeatUsage } from '@tinycld/core/client/lib/quota/use-seat-usage'
@@ -44,9 +48,12 @@ function findMembers(members: Member[], search: string) {
 }
 
 function MemberManager() {
-    const { members, isReady, isError, statesFailed, retry } = useMembers()
+    const { members, isReady, isError, hasStates, statesFailed, retry } = useMembers()
+    const refreshStates = useRefreshMemberStates()
     const seats = useSeatUsage()
-    const { dialog, open, close } = useDialogs<'invite' | 'link' | 'member', Opened>('invite')
+    const { dialog, open, close, dropRow } = useDialogs<'invite' | 'link' | 'member', Opened>(
+        'invite'
+    )
     const [search, setSearch] = useState('')
     const inviteButton = useRef<ViewInstance>(null)
     const found = findMembers(members, useDeferredValue(search))
@@ -57,12 +64,21 @@ function MemberManager() {
     // From the live rows: the drawer closes when another manager removes the member
     const member = members.find(({ id }) => id === memberId)
     const isAlone = members.length === 1
+    const openMember = ({ id, state }: Member) => {
+        // The person can have accepted a moment ago, and the drawer has the actions on an open invite
+        if (state === 'invited') refreshStates()
+        open('member', { memberId: id })
+    }
 
     const header = (
         <View className="gap-3 pb-3">
             <InviteButton ref={inviteButton} onPress={() => open('invite')} />
             <LimitReachedNotice seats={seats} />
-            <StatesFailure isVisible={statesFailed && !isError} onRetry={retry} />
+            <StatesFailure
+                isVisible={statesFailed && !isError}
+                hasStates={hasStates}
+                onRetry={retry}
+            />
             <SearchField
                 label="Search members"
                 placeholder="Search by name or email"
@@ -75,7 +91,7 @@ function MemberManager() {
         <View className="flex-1">
             <MemberList
                 members={isError ? [] : found}
-                onOpen={id => open('member', { memberId: id })}
+                onOpen={openMember}
                 header={header}
                 empty={<NoRows isError={isError} isReady={isReady} />}
                 footer={<AloneHint isVisible={isReady && !isError && isAlone} />}
@@ -92,6 +108,7 @@ function MemberManager() {
                 invite={invite}
                 isOpen={dialog.isOpen && dialog.kind === 'link'}
                 onClose={close}
+                onGone={dropRow}
                 // The form that opened it is gone
                 onRestoreFocus={() => inviteButton.current?.focus()}
             />
@@ -120,13 +137,23 @@ function InviteButton({ ref, onPress }: { ref: Ref<ViewInstance>; onPress: () =>
     )
 }
 
-function StatesFailure({ isVisible, onRetry }: { isVisible: boolean; onRetry: () => void }) {
+interface StatesFailureProps {
+    isVisible: boolean
+    /** The list has the states of an earlier read. */
+    hasStates: boolean
+    onRetry: () => void
+}
+
+function StatesFailure({ isVisible, hasStates, onRetry }: StatesFailureProps) {
     const touchTarget = useTouchTarget()
     if (!isVisible) return null
+    const text = hasStates
+        ? 'The open invites in the list can be out of date, because the last update did not load.'
+        : 'The list does not show who has an open invite, because that did not load.'
     return (
         <View testID="member-states-failure" className="flex-row items-center gap-3">
             <Text accessibilityRole="alert" className="min-w-0 flex-1 text-sm text-foreground">
-                The list does not show who has an open invite, because that did not load.
+                {text}
             </Text>
             <Button variant="outline" size="sm" className={touchTarget} onPress={onRetry}>
                 <ButtonText>Try again</ButtonText>

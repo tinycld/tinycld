@@ -20,4 +20,4 @@
 @tinycld/core/server/audit
 @tinycld/core/server/pkgaccess
 @tinycld/core/shared/lib/roles
-@tinycld/core/shared/lib/usernames @tinycld/core/lib/derive-username
+@tinycld/core/shared/lib/usernames  @tinycld/core/lib/derive-username

@@ -101,6 +101,30 @@ test('without the states, the list says so and guesses nothing', async ({ page, 
     await expect(failure).toHaveCount(0)
 })
 
+test('after an update that failed, the list keeps the states and says that they can be old', async ({
+    page,
+    server,
+}) => {
+    const { email } = await inviteAsOwner(server, 'member')
+    let isRefused = false
+    await page.route('**/api/auth/admin/users?*', route =>
+        isRefused ? route.abort() : route.fallback()
+    )
+    await login(page)
+    await openMembers(page)
+    await search(page).fill(email)
+    await expect(row(page, email)).toContainText('Invited')
+    isRefused = true
+    // The new row starts the update
+    await inviteAsOwner(server, 'guest')
+    const failure = page.getByTestId('member-states-failure')
+    await expect(failure.getByRole('alert')).toContainText('can be out of date')
+    await expect(row(page, email)).toContainText('Invited')
+    isRefused = false
+    await failure.getByRole('button', { name: 'Try again' }).click()
+    await expect(failure).toHaveCount(0)
+})
+
 for (const role of ['member', 'guest'] as const) {
     test(`a ${role} does not open the members at their address`, async ({ page, newMember }) => {
         const { email, password } = await newMember(role)

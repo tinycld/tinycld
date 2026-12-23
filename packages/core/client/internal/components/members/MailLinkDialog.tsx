@@ -42,7 +42,7 @@ export function MailLinkDialog({ person, isOpen, onClose, onSent }: MailLinkDial
             isOpen={isOpen}
             onClose={close}
             title="Email a new link"
-            description="This makes a new link and sends it. The old link then stops."
+            description="This makes a new link and sends it. An older link then stops."
         >
             <Dialog.Body>
                 <Refusal message={error ?? undefined} />

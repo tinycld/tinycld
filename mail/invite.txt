@@ -6,6 +6,6 @@ You are invited to {{ issuer }}. To accept, open this link and set a password:
 
 {% if link is not none %}{{ link }}{% else %}{{ token }}{% endif %}
 
-The link works for {{ minutes // 1440 }} days.
+The link works for {{ minutes // 1440 }} day{% if minutes // 1440 != 1 %}s{% endif %}.
 
 If you did not expect this invite, do nothing.
