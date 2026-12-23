@@ -3,7 +3,7 @@
 import type { Db } from 'ferrobase:server'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { requestRun } from '@tinycld/core/server/internal/automation/request-run'
-import type { Rule } from '@tinycld/core/server/internal/automation/runs'
+import { JOB_TIME, type Rule } from '@tinycld/core/server/internal/automation/runs'
 import { nextRun, parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
 
 export const SCHEDULES_JOB = 'automation-schedules'
@@ -43,6 +43,7 @@ function runRule(id: string, at: number, db: Db, server: EngineServer) {
 }
 
 export async function runDueRules({ after }: SchedulesPayload, db: Db, server: EngineServer) {
+    const end = Date.now() + JOB_TIME
     const isLater = after && {
         _or: [
             { next_run_at: { _gt: after.at } },
@@ -63,6 +64,7 @@ export async function runDueRules({ after }: SchedulesPayload, db: Db, server: E
         ],
         limit: BATCH,
     })
+    let done = 0
     for (const { id: ruleId, next_run_at } of due) {
         try {
             const isRead = await runRule(ruleId, Number(next_run_at), db, server)
@@ -79,9 +81,12 @@ export async function runDueRules({ after }: SchedulesPayload, db: Db, server: E
                 error: String(error),
             })
         }
+        done += 1
+        if (Date.now() >= end) break
     }
-    const last = due.at(-1)
-    if (due.length < BATCH || !last) return
+    const last = due[done - 1]
+    const hasMore = done < due.length || due.length === BATCH
+    if (!hasMore || !last) return
     const next: SchedulesPayload = { after: { at: Number(last.next_run_at), id: last.id } }
     // With its own key: a job that runs again can find another batch
     await db.transaction(() => server.jobs.enqueue(SCHEDULES_JOB, next), {

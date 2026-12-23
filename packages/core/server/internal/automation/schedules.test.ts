@@ -237,4 +237,21 @@ describe('the warnings of the job', () => {
             error: 'Error: no run',
         })
     })
+
+    test('a job that has no more time hands the next rules to a new job', async () => {
+        let now = 10
+        vi.spyOn(Date, 'now').mockImplementation(() => now)
+        const rules = ['a', 'b', 'c'].map(id => due(id, '* * * * *'))
+        const { server, tx, run } = fake(rules)
+        // Each rule takes 3 s, so the job has time for two
+        tx.update.mockImplementation(() => {
+            now += 3_000
+        })
+        await run()
+        expect(tx.update).toHaveBeenCalledTimes(2)
+        expect(server.jobs.enqueue).toHaveBeenCalledWith('automation-schedules', {
+            after: { at: 1, id: 'b' },
+        })
+        vi.restoreAllMocks()
+    })
 })

@@ -176,7 +176,94 @@ describe('the prune', () => {
     })
 })
 
+interface Query {
+    limit: number
+    orderBy?: unknown
+    where: unknown
+}
+
+/**
+ * A `db` of rules that each have more runs than stay. A test server has no way to make a delete slow or to fail it.
+ * One delete of runs takes `time`, and it takes less than a full batch.
+ */
+function fake(ids: string[], { time = 0, failing = '' } = {}) {
+    let now = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const queries: Query[] = []
+    const pruned: string[] = []
+    const rows = (total: number) =>
+        Array.from({ length: total }, (_, index) => ({ id: `${index}` }))
+    let rule = ''
+    const tx = {
+        async find(collection: string, query: Query) {
+            if (collection === 'core/webhook_deliveries') {
+                if (failing === 'deliveries') throw new Error('no deliveries')
+                return []
+            }
+            rule = JSON.stringify(query.where).match(/"_eq":"(r\d+)"/)?.[1] ?? ''
+            if (rule === failing) throw new Error('no runs')
+            queries.push(query)
+            return rows(query.limit === 200 ? 200 : 60)
+        },
+        async batch() {
+            now += time
+            pruned.push(rule)
+        },
+    }
+    const db = {
+        find: async () => ids.map(id => ({ id })),
+        aggregate: async () => ids.map(id => ({ group: [id], values: { runs: 260 } })),
+        transaction: (work: (handle: typeof tx) => unknown) => work(tx),
+    }
+    const server = { jobs: { enqueue: vi.fn() }, log: { error: vi.fn() } }
+    const run = () => prune({}, ...([db, server] as unknown as [never, never]))
+    return { run, server, pruned, queries }
+}
+
+describe('the runs of one rule', () => {
+    test('are read in the order of the index', async () => {
+        const { run, queries } = fake(['r1'])
+        await run()
+        expect(queries.find(query => query.limit === 100)?.orderBy).toEqual([
+            { field: 'fired_at', direction: 'asc' },
+        ])
+        vi.restoreAllMocks()
+    })
+})
+
+describe('an error in the prune', () => {
+    test('of one rule does not stop the rules after it', async () => {
+        const { run, server, pruned } = fake(['r1', 'r2', 'r3'], { failing: 'r2' })
+        await run()
+        expect(pruned).toEqual(['r1', 'r3'])
+        expect(server.log.error).toHaveBeenCalledWith('automation.prune', expect.any(String), {
+            ruleId: 'r2',
+            error: 'Error: no runs',
+        })
+        vi.restoreAllMocks()
+    })
+
+    test('of the deliveries does not stop the prune of the runs', async () => {
+        const { run, server, pruned } = fake(['r1'], { failing: 'deliveries' })
+        await run()
+        expect(pruned).toEqual(['r1'])
+        expect(server.log.error).toHaveBeenCalledWith('automation.prune', expect.any(String), {
+            error: 'Error: no deliveries',
+        })
+        vi.restoreAllMocks()
+    })
+})
+
 describe('the time of a job', () => {
+    test('counts also the rules that have no full batch', async () => {
+        const ids = Array.from({ length: 100 }, (_, index) => `r${index}`)
+        const { run, server, pruned } = fake(ids, { time: 3_000 })
+        await run()
+        expect(pruned).toEqual(['r0', 'r1'])
+        expect(server.jobs.enqueue).toHaveBeenCalledWith('automation-prune', { afterRule: 'r1' })
+        vi.restoreAllMocks()
+    })
+
     test('a prune with more to do goes on in a new job', async () => {
         let now = 0
         vi.spyOn(Date, 'now').mockImplementation(() => now)
@@ -191,7 +278,8 @@ describe('the time of a job', () => {
             },
         }
         const db = { transaction: (work: (handle: typeof tx) => unknown) => work(tx) }
-        await prune({ afterRule: 'r1' }, db as never, { jobs: { enqueue } })
+        const server = { jobs: { enqueue }, log: { error: vi.fn() } }
+        await prune({ afterRule: 'r1' }, db as never, server as never)
         expect(deleted).toHaveLength(2)
         expect(enqueue).toHaveBeenCalledWith('automation-prune', { afterRule: 'r1' })
         vi.restoreAllMocks()

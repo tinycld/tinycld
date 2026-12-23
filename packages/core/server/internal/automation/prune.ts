@@ -2,6 +2,7 @@
 
 import type { Db } from 'ferrobase:server'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
+import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
 
 export const PRUNE_JOB = 'automation-prune'
 const KEPT_RUNS = 200
@@ -9,8 +10,6 @@ const KEPT_RUNS = 200
 const BATCH = 100
 const DAY = 24 * 60 * 60 * 1000
 const DELIVERY_AGE = 7 * DAY
-// A job ends at 10 s
-const JOB_TIME = 5_000
 
 export interface PrunePayload {
     /** The runs of each rule up to this id are done. */
@@ -77,6 +76,8 @@ function pruneRuns(db: Db, ruleId: string, batch: number) {
                         },
                     ],
                 },
+                // The order of the index. By the default order, by id, each batch would read and sort all old runs
+                orderBy: [{ field: 'fired_at', direction: 'asc' }],
                 limit: BATCH,
             })
             if (old.length > 0) {
@@ -99,11 +100,30 @@ async function longRules(db: Db, ids: string[]) {
     return new Set(long.map(({ group }) => String(group[0])))
 }
 
-/** A job with more to do than fits in its time starts the next one, which goes on after `afterRule`. */
+/** True when the time of the job ended before the last old delivery. */
+async function pruneAllDeliveries(db: Db, isLate: () => boolean) {
+    for (let batch = 0; (await pruneDeliveries(db, batch)) === BATCH; batch++) {
+        if (isLate()) return true
+    }
+    return false
+}
+
+/** True when the time of the job ended before the last old run of the rule. */
+async function pruneAllRuns(db: Db, ruleId: string, isLate: () => boolean) {
+    for (let batch = 0; (await pruneRuns(db, ruleId, batch)) === BATCH; batch++) {
+        if (isLate()) return true
+    }
+    return false
+}
+
+/**
+ * A job with more to do than fits in its time starts the next one, which goes on after `afterRule`. An error does not
+ * stop the job: each day it would stop at the same place, and the rows after it would stay.
+ */
 export async function prune(
     { afterRule }: PrunePayload,
     db: Db,
-    { jobs }: { jobs: Pick<EngineServer['jobs'], 'enqueue'> }
+    { jobs, log }: { jobs: Pick<EngineServer['jobs'], 'enqueue'>; log: EngineServer['log'] }
 ) {
     const end = Date.now() + JOB_TIME
     const isLate = () => Date.now() >= end
@@ -113,9 +133,15 @@ export async function prune(
             key: `prune-next-after-${done ?? 'none'}`,
         })
 
-    for (let batch = 0; (await pruneDeliveries(db, batch)) === BATCH; batch++) {
-        if (isLate()) return void (await goOn())
+    let hasMoreDeliveries = false
+    try {
+        hasMoreDeliveries = await pruneAllDeliveries(db, isLate)
+    } catch (error) {
+        log.error('automation.prune', 'old deliveries could not be deleted', {
+            error: String(error),
+        })
     }
+    if (hasMoreDeliveries) return void (await goOn())
     // In pages of rules: one aggregate gives at most 1,000 groups
     for (;;) {
         const rules = await db.find('core/rules', {
@@ -130,13 +156,19 @@ export async function prune(
         )
         for (const { id } of rules) {
             if (long.has(id)) {
-                for (let batch = 0; (await pruneRuns(db, id, batch)) === BATCH; batch++) {
-                    if (isLate()) return void (await goOn())
+                try {
+                    if (await pruneAllRuns(db, id, isLate)) return void (await goOn())
+                } catch (error) {
+                    log.error('automation.prune', 'old runs of a rule could not be deleted', {
+                        ruleId: id,
+                        error: String(error),
+                    })
                 }
             }
             done = id
+            // After each rule: a rule with less than a full batch takes a transaction too
+            if (isLate()) return void (await goOn())
         }
         if (rules.length < BATCH) return
-        if (isLate()) return void (await goOn())
     }
 }
