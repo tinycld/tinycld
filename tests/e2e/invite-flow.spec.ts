@@ -2,7 +2,7 @@
 // a link, and `org-invite-mail.test.ts` the mail: a spec cannot read a mail of the server (G27).
 import type { Browser, Page } from '@playwright/test'
 import { acceptInvite, newMemberOf } from './harness/accounts'
-import { readableStores, recordPage } from './harness/readable'
+import { reactStatesWith, readableStores, recordPage } from './harness/readable'
 import { expect, test } from './harness/test'
 import {
     createInvitedUser,
@@ -42,6 +42,25 @@ for (const { layout, viewport } of [
     { layout: 'wide', viewport: { width: 1280, height: 720 } },
     { layout: 'phone', viewport: PHONE },
 ]) {
+    // A phone has a sheet, which keeps its content until it is off the screen
+    test(`the app forgets the link when its dialog closes, ${layout}`, async ({ page }) => {
+        await page.setViewportSize(viewport)
+        await login(page)
+        await openMembers(page)
+        await page.getByTestId('members-invite').click()
+        await page.getByTestId('invite-email').fill(newInvitedUser('Forgotten').email)
+        await page.getByTestId('invite-send').click()
+        const token = (await shownInvitePath(page)).split('=')[1]
+        expect(token.length).toBeGreaterThan(20)
+        expect(await reactStatesWith(page, token)).toBeGreaterThan(0)
+
+        await button(page, 'Done').click()
+        await expect.poll(() => reactStatesWith(page, token)).toBe(0)
+        await page.getByTestId('members-invite').click()
+        await expect(page.getByTestId('invite-email')).toHaveValue('')
+        await expect(page.getByTestId('invite-link-url')).toHaveCount(0)
+    })
+
     test(`an invited person joins and signs in again, ${layout}`, async ({ page }) => {
         await page.setViewportSize(viewport)
         await login(page)
