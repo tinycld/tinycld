@@ -165,5 +165,7 @@ export async function recountOwners(
         }
     }
     const entries = ids.map(id => entryOf(pkg, id))
-    return { corrections: await correct(db, pkg, entries, counted), last: ids[ids.length - 1] }
+    const corrections = await correct(db, pkg, entries, counted)
+    // One more transaction would only find that no users remain
+    return { corrections, last: ids.length < OWNERS_PER_READ ? null : ids[ids.length - 1] }
 }

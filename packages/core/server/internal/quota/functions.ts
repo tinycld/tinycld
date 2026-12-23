@@ -1,6 +1,6 @@
 // What a client learns about the limits, so that it can refuse early. The check of each write stays the authority.
 import { reject, rpc } from 'ferrobase:server'
-import { readStorageLimits, serverLimit } from './limits'
+import { orgStorageLimit, readUserStorageLimit, serverLimit } from './limits'
 import { readUsed } from './used'
 
 export type StorageHeadroom =
@@ -14,7 +14,8 @@ export const storageHeadroom = rpc.define(
         // user. It is safe: the answer has only a number of free bytes, of the caller or with the scope
         // `organization` of the organization, and not a limit or a use.
         const { db } = ctx.admin
-        const { perOrg, perUser } = await readStorageLimits(db)
+        const perOrg = orgStorageLimit()
+        const perUser = await readUserStorageLimit(db)
         const free = async (limit: number, user: string | null) =>
             Math.max(0, limit - (await readUsed(user, db)))
         const org = perOrg === 0 ? null : await free(perOrg, null)

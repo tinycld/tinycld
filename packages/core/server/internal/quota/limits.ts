@@ -23,16 +23,19 @@ export function serverLimit(key: ServerLimit): number {
 
 const settings = fields['core/settings']
 
+/** The storage limit of the organization in bytes, 0 is "no limit". */
+export const orgStorageLimit = () => serverLimit('orgStorageLimitBytes')
+
 /**
- * The storage limits in bytes, 0 is "no limit". `db` needs full authority: a guest cannot read the row, and would get
- * no limit.
+ * The storage limit of each user in bytes, 0 is "no limit". `db` needs full authority: a guest cannot read the row, and
+ * would get no limit.
  */
-export async function readStorageLimits(db: ReadDb) {
+export async function readUserStorageLimit(db: ReadDb): Promise<number> {
     const where = and(eq(settings.app, STORAGE_LIMIT.app), eq(settings.name, STORAGE_LIMIT.name))
     const [row] = await db.find('core/settings', { where, limit: 1 })
     const perUser = row ? row.value : 0
     // Only a write with no hook can store such a value. To read it as "no limit" would hide the fault.
     if (!isStorageLimit(perUser))
         throw new Error('the storage limit of a user is not a number of bytes')
-    return { perUser, perOrg: serverLimit('orgStorageLimitBytes') }
+    return perUser
 }

@@ -8,8 +8,8 @@ import {
     type Change,
     type CounterDb,
     countChanges,
+    type LogLine,
     type StorageSource,
-    type Warn,
 } from '@tinycld/core/server/internal/quota/usage'
 
 export type { StorageSource }
@@ -35,11 +35,12 @@ export interface StorageServer {
                         options: { readonly key: string }
                     ): Promise<T>
                 }
+                readonly job: { readonly attempt: number }
             }) => Promise<void>
         ): void
     }
     cron: { schedule(name: string, spec: string, job: string): void }
-    log: { warn: Warn }
+    log: { warn: LogLine; error: LogLine }
     reject(code: string, message: string, options: { readonly field: string }): Error
 }
 
@@ -49,6 +50,13 @@ const LOGGED_CORRECTIONS = 20
 
 const isStorageFull = (error: unknown): error is Error =>
     error instanceof Error && 'reason' in error && error.reason === 'storage_full'
+
+/** The code and the reason of an error of Ferrobase name the limit that ended the write. */
+const causeOf = (error: unknown) => ({
+    error: String(error),
+    code: error instanceof Error && 'code' in error ? error.code : undefined,
+    reason: error instanceof Error && 'reason' in error ? error.reason : undefined,
+})
 
 /**
  * Counts the bytes of the package, and refuses a write that passes the storage limit of the organization or of the
@@ -85,21 +93,33 @@ export function registerStorageSources(
             corrections: corrections.slice(0, LOGGED_CORRECTIONS),
         })
     }
-    own.jobs.define(RECOUNT, async ({ db }) => {
+    own.jobs.define(RECOUNT, async ({ db, job }) => {
+        // With a key of its own, a job that runs again skips each part that is done
+        const runPart = async <T>(key: string, run: (tx: RecountDb) => Promise<T>) => {
+            try {
+                return await db.transaction(run, { key })
+            } catch (error) {
+                own.log.error('quota.recount', 'a recount of the storage failed', {
+                    package: pkg,
+                    part: key,
+                    attempt: job.attempt,
+                    ...causeOf(error),
+                })
+                // The job system runs the job again
+                throw error
+            }
+        }
         let after: string | null = ''
         while (after !== null) {
             const from: string = after
-            // With a key of its own, a job that runs again skips each part that is done
-            const part = await db.transaction(tx => recountOwners(tx, pkg, sources, from), {
-                key: `${RECOUNT}-owners-${from}`,
-            })
+            const part = await runPart(`${RECOUNT}-owners-${from}`, tx =>
+                recountOwners(tx, pkg, sources, from)
+            )
             report(part.corrections)
             after = part.last
         }
         // Last, because it reads each row: when it is too slow, the counters of the users are right
-        report(
-            await db.transaction(tx => recountTotal(tx, pkg, sources), { key: `${RECOUNT}-total` })
-        )
+        report(await runPart(`${RECOUNT}-total`, tx => recountTotal(tx, pkg, sources)))
     })
     own.cron.schedule(RECOUNT, '10 4 * * *', RECOUNT)
 }

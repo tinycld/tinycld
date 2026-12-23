@@ -140,13 +140,14 @@ describe('a rename into the storage limit', () => {
 // Core has no function yet that gives the limits, so the copy of the app gets a route that does
 const PROBE = `
 import { routes } from 'ferrobase:server'
-import { readStorageLimits, serverLimit } from './internal/quota/limits'
+import { orgStorageLimit, readUserStorageLimit, serverLimit } from './internal/quota/limits'
 
 routes.get(
     '/limits-probe',
     async (_request, ctx) =>
         Response.json({
-            ...(await readStorageLimits(ctx.admin.db)),
+            perOrg: orgStorageLimit(),
+            perUser: await readUserStorageLimit(ctx.admin.db),
             maxUsers: serverLimit('maxUsers'),
             perLink: serverLimit('shareDownloadsPerLink'),
             perLinkPerDay: serverLimit('shareDownloadsPerLinkPerDay'),

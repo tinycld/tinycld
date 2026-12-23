@@ -3,7 +3,7 @@
 import { hooks, log, type Rec, reject, type Tx } from 'ferrobase:server'
 import { limitExceeded } from '@tinycld/core/server/internal/quota/messages'
 import { MAX_BYTES } from '@tinycld/core/server/internal/quota/usage'
-import { readStorageLimits } from './limits'
+import { orgStorageLimit, readUserStorageLimit } from './limits'
 import { readUsed } from './used'
 
 type Counter = Readonly<Rec<'core/storage_usage'>>
@@ -16,8 +16,8 @@ async function check(record: Counter, old: Counter | null, db: Tx): Promise<void
     const isFull = requested === 0 && record.bytes === MAX_BYTES
     if ((requested <= 0 && !isFull) || isRecount) return
 
-    const { perOrg, perUser } = await readStorageLimits(db)
-    const limit = record.user === null ? perOrg : perUser
+    // Each read takes time of the hook, which has 100 ms, and the limit of the organization needs none
+    const limit = record.user === null ? orgStorageLimit() : await readUserStorageLimit(db)
     if (limit === 0) return
 
     const used = await readUsed(record.user, db)

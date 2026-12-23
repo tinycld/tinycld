@@ -52,7 +52,7 @@ export interface CounterDb {
     batch(operations: readonly CounterWrite[]): Promise<void>
 }
 
-export type Warn = (context: string, message: string, extra: Record<string, unknown>) => void
+export type LogLine = (context: string, message: string, extra: Record<string, unknown>) => void
 
 // Ferrobase permits this many values in one filter
 export const MAX_FILTER_VALUES = 100
@@ -120,7 +120,7 @@ export async function countChanges(
     db: CounterDb,
     source: StorageSource,
     changes: readonly Change[],
-    warn: Warn
+    warn: LogLine
 ): Promise<void> {
     const changed = [...counterChanges(source, changes)].filter(([, bytes]) => bytes !== 0)
     if (changed.length === 0) return

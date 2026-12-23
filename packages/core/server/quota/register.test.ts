@@ -1,3 +1,4 @@
+import type { RecountDb } from '@tinycld/core/server/internal/quota/recount'
 import {
     registerStorageSources,
     type StorageServer,
@@ -17,12 +18,19 @@ function register(sources: [StorageSource, ...StorageSource[]]) {
     const define = vi.fn<StorageServer['jobs']['define']>()
     const schedule = vi.fn<StorageServer['cron']['schedule']>()
     const warn = vi.fn<StorageServer['log']['warn']>()
+    const error = vi.fn<StorageServer['log']['error']>()
     const reject = (_code: string, message: string) => new Error(message)
     registerStorageSources(
-        { hooks: { beforeCommit }, jobs: { define }, cron: { schedule }, log: { warn }, reject },
+        {
+            hooks: { beforeCommit },
+            jobs: { define },
+            cron: { schedule },
+            log: { warn, error },
+            reject,
+        },
         sources
     )
-    return { define, warn }
+    return { define, warn, error }
 }
 
 test.each([
@@ -30,6 +38,55 @@ test.each([
     ['with another name of the package', { ...files, package: 'widget' }],
 ])('a collection %s is an error at the load', (_case, source) => {
     expect(() => register([files, source])).toThrow(/storage/)
+})
+
+// Each transaction holds the only writer, so none is opened only to find that no users remain
+test('a recount of a few users has one transaction for them and one for the total', async () => {
+    const { define } = register([files])
+    const users = [{ id: 'A' }, { id: 'B' }].map(user => ({ ...user, entry: '', bytes: 0 }))
+    const tx: RecountDb = {
+        find: (collection: string) => Promise.resolve(collection === 'users' ? users : []),
+        aggregate: () => Promise.resolve([]),
+        batch: () => Promise.resolve(),
+    }
+    const keys: string[] = []
+    const transaction = <T>(run: (db: RecountDb) => Promise<T>, { key }: { key: string }) => {
+        keys.push(key)
+        // More would be a loop with no end
+        if (keys.length > 3) throw new Error('too many transactions')
+        return run(tx)
+    }
+    await define.mock.calls[0]?.[1]({ db: { transaction }, job: { attempt: 1 } })
+    expect(keys).toEqual(['storage-recount-owners-', 'storage-recount-total'])
+})
+
+test('a recount that fails logs the part and the cause, and fails the job', async () => {
+    const { define, error } = register([files])
+    const cause = Object.assign(new Error('the transaction has ended'), {
+        code: 'transaction_closed',
+        reason: 'db_transaction',
+    })
+    const transaction = <T>(_run: unknown, { key }: { key: string }) =>
+        key === 'storage-recount-total'
+            ? Promise.reject<T>(cause)
+            : Promise.resolve({ corrections: [], last: null } as T)
+    const run = define.mock.calls[0]?.[1]({ db: { transaction }, job: { attempt: 2 } })
+    // The job system runs it again only when the job fails
+    await expect(run).rejects.toBe(cause)
+    expect(error.mock.calls).toEqual([
+        [
+            'quota.recount',
+            'a recount of the storage failed',
+            {
+                package: 'widgets',
+                part: 'storage-recount-total',
+                attempt: 2,
+                error: 'Error: the transaction has ended',
+                code: 'transaction_closed',
+                reason: 'db_transaction',
+            },
+        ],
+    ])
 })
 
 test('a recount gives a warning with the difference for each part that it corrected', async () => {
@@ -47,7 +104,7 @@ test('a recount gives a warning with the difference for each part that it correc
         keys.push(key)
         return Promise.resolve(parts.shift() as T)
     }
-    await define.mock.calls[0]?.[1]({ db: { transaction } })
+    await define.mock.calls[0]?.[1]({ db: { transaction }, job: { attempt: 1 } })
     // Two parts with one key: a job that runs again would skip the second
     expect(keys).toEqual([
         'storage-recount-owners-',
