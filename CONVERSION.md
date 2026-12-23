@@ -2396,6 +2396,7 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 - Extend `EditorImage`, and keep its name `image`. The list then reads the Markdown of an image correctly.
 - Give the way to draw a stored file with `imageNodeView`, or with `addNodeView` of the node. Without it, the address of a stored file loads no picture.
 - Read the Markdown with `getEditorMarkdown(editor)` of the same module, and not with `editor.getMarkdown()`: that one changes some texts.
+- An image does not keep a link or a mark around it: `[![a](/b)](/c)` and `**![a](/b)**` load as an image only, and the next save writes `![a](/b)`. The image of core does the same.
 
 **Not there yet:** on the web, a reload of the page drops an open edit.
 

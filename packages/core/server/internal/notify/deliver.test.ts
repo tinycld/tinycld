@@ -64,7 +64,9 @@ provideNotificationKinds('widgets', [
         access: 'record',
         isMutable: true,
         canRead: async (reader, { id }, db) => {
-            if ((await kv.get('mode')) === 'no-access-answer') throw new Error('no answer')
+            // The transaction of a delivery has 1 s, and no timer works in it
+            const end = (await kv.get('mode')) === 'slow-access' ? Date.now() + 2_000 : 0
+            while (Date.now() < end) await db.get('widgets/notes', id)
             return (await db.get('widgets/notes', id)) !== null && can(reader, 'read', 'widgets/notes', { id })
         },
     },
@@ -246,16 +248,46 @@ const dueJobsDone = async () => {
     await server.hooks.settled()
     await server.jobs.idle()
 }
+/** The texts of Ferrobase for the limit of a job, the limit of a transaction, and a queue that is full. */
+const TIME_LIMITS = [
+    'outcome="timeout"',
+    'the server could not do this write in time',
+    'the transaction has ended',
+    'the call ended before its transaction began',
+    'the server is busy',
+]
+let checkedLines = 0
+/** Only a limit of time is a good reason for a second run. Any other failure is a defect that a later run would hide. */
+function checkFailedRuns(expected?: string) {
+    const lines = serverLog().split('\n').slice(0, -1)
+    const failed = lines
+        .slice(checkedLines)
+        .filter(line => line.includes('job_attempt_failed') && isRowJob(line))
+    checkedLines = lines.length
+    const isAllowed = (line: string) =>
+        TIME_LIMITS.some(text => line.includes(text)) ||
+        (expected !== undefined && line.includes(expected))
+    const defect = failed.find(line => !isAllowed(line))
+    if (defect !== undefined) throw new Error(defect)
+}
 /** On a busy machine a job can pass a limit, and runs again some seconds later. `pass` gets the time until such a run. */
-async function rowJobsDone(pass: (ms: number) => Promise<unknown>) {
+async function rowJobsDone(pass: (ms: number) => Promise<unknown>, expected?: string) {
     await dueJobsDone()
+    checkFailedRuns(expected)
     for (let next = nextRowJob(); next !== undefined; next = nextRowJob()) {
         await pass(Math.max(0, next - (await server.clock.advance(0))))
         await dueJobsDone()
+        checkFailedRuns(expected)
     }
 }
-const jobsDone = () => rowJobsDone(ms => server.clock.advance(ms))
-const jobsDoneInRealTime = () => rowJobsDone(ms => new Promise(done => setTimeout(done, ms)))
+/** `expected` is a text of the failures that a test makes on purpose. */
+const jobsDone = (expected?: string) => rowJobsDone(ms => server.clock.advance(ms), expected)
+const jobsDoneInRealTime = () =>
+    rowJobsDone(async ms => {
+        // The wait after a second failure is 20 s, and a test has 30 s
+        if (ms > 12_000) throw new Error('a job passed its limit of time two times')
+        await new Promise(done => setTimeout(done, ms))
+    })
 const rowsOf = (user: { id: string }) =>
     post<Notification[]>('widgets/rows', { where: { user: { _eq: user.id } } })
 const titlesOf = async (user: { id: string }) => (await rowsOf(user)).map(({ title }) => title)
@@ -281,12 +313,14 @@ function waitingJobs(name: string): { payload: string; run_at: number }[] {
     }
 }
 
-/** The time of the first waiting job that writes or deletes rows. The pushes wait on purpose in some tests. */
+/** The jobs that write or delete rows. The pushes fail and wait on purpose in some tests. */
+const ROW_JOBS = ['core', 'widgets'].flatMap(pkg =>
+    ['administrators', 'deliver', 'withdraw'].map(name => `${pkg}.notify.${name}`)
+)
+const isRowJob = (line: string) => ROW_JOBS.some(name => line.includes(` name="${name}"`))
+/** The time of the first one that waits. */
 function nextRowJob(): number | undefined {
-    const names = ['core', 'widgets'].flatMap(pkg =>
-        ['administrators', 'deliver', 'withdraw'].map(name => `${pkg}.notify.${name}`)
-    )
-    const times = names.flatMap(name => waitingJobs(name).map(({ run_at }) => run_at))
+    const times = ROW_JOBS.flatMap(name => waitingJobs(name).map(({ run_at }) => run_at))
     return times.length === 0 ? undefined : Math.min(...times)
 }
 
@@ -402,14 +436,12 @@ describe('withdraw', () => {
         await post('widgets/many', { user: stranger.id, note: note.id, count: 2000 })
         const record = { collection: 'widgets/notes', id: note.id }
         const payload = { record, userIds: null, until: Date.now() }
-        const logBefore = serverLog().length
         await Promise.all([
             enqueue('widgets.notify.withdraw', payload),
             enqueue('widgets.notify.withdraw', payload),
         ])
         await jobsDoneInRealTime()
         expect(await titlesOf(stranger)).not.toContain('One of many')
-        expect(serverLog().slice(logBefore)).not.toContain('job_attempt_failed')
     })
 
     test('the row of a later job stays', async () => {
@@ -595,8 +627,9 @@ describe('the transaction of the caller', () => {
         expect(await titlesOf(reader)).toContain('crowd of a create')
     })
 
-    test('a crowd whose first delivery fails gets the row at the next run', async () => {
-        await setMode('no-access-answer')
+    // As on a busy server
+    test('a crowd whose first delivery passes its limit gets the row at the next run', async () => {
+        await setMode('slow-access')
         await makeNote('crowd that waits', reader)
         await dueJobsDone()
         expect(await titlesOf(reader)).not.toContain('crowd that waits')
@@ -669,7 +702,7 @@ describe('the switches', () => {
     })
 })
 
-// The tests from here always move the clock, and the sessions of the users end then.
+// The tests from here move the clock by minutes, and the sessions of the users end then.
 
 test('each user of a crowd gets one row and one push', async () => {
     const guests: SignedIn[] = []
@@ -742,7 +775,8 @@ describe('a push that fails', () => {
         await dueJobsDone()
         expect(await titlesOf(reader)).not.toContain('Breaks')
         // Also through the later runs of the one that has no answer, until its last one
-        expect(await newPushes([reader, stranger], jobsDone)).toEqual([1, 0])
+        const later = () => jobsDone('no answer')
+        expect(await newPushes([reader, stranger], later)).toEqual([1, 0])
         expect(await titlesOf(reader)).toContain('Breaks')
         expect(await titlesOf(stranger)).not.toContain('Breaks')
     })
