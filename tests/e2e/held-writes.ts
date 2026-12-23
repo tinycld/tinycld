@@ -10,12 +10,17 @@ interface Refusal {
     reason?: string
 }
 
+interface Held {
+    accept: () => void
+    refuse: (refusal: Refusal) => void
+}
+
 /**
- * Holds each write of the page until `refuse` answers it, for a refusal that no user can cause from the screen. Call it
- * before the page loads the app.
+ * Holds each write of the page until `refuse` or `accept` answers it, for a refusal that no user can cause from the
+ * screen, or for what a user does before the answer comes. Call it before the page loads the app.
  */
 export async function holdWrites(page: Page) {
-    const held: ((error: Refusal) => void)[] = []
+    const held: Held[] = []
     let isHolding = false
     await page.routeWebSocket('**/ws', socket => {
         const server = socket.connectToServer()
@@ -25,10 +30,13 @@ export async function holdWrites(page: Page) {
                 server.send(message)
                 return
             }
-            held.push(refusal => {
-                // As the server refuses a write. An `error` frame has no field.
-                const error = { message: 'text of the server', ...refusal }
-                socket.send(JSON.stringify({ t: 'writeResult', id, ok: false, error }))
+            held.push({
+                accept: () => server.send(message),
+                refuse: refusal => {
+                    // As the server refuses a write. An `error` frame has no field.
+                    const error = { message: 'text of the server', ...refusal }
+                    socket.send(JSON.stringify({ t: 'writeResult', id, ok: false, error }))
+                },
             })
         })
     })
@@ -41,7 +49,12 @@ export async function holdWrites(page: Page) {
         arrived,
         async refuse(refusal: string | Refusal) {
             await arrived()
-            held.pop()?.(typeof refusal === 'string' ? { code: refusal } : refusal)
+            held.pop()?.refuse(typeof refusal === 'string' ? { code: refusal } : refusal)
+        },
+        /** Sends the write to the server. */
+        async accept() {
+            await arrived()
+            held.pop()?.accept()
         },
     }
 }

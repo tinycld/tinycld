@@ -1,0 +1,46 @@
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
+import { Sheet } from '@tinycld/core/client/ui/sheet'
+import { X } from 'lucide-react-native'
+import type { ReactNode } from 'react'
+import { Pressable, ScrollView, Text, View } from 'react-native'
+import { useFingerTarget } from './use-finger-target'
+
+export interface EditorPanelProps {
+    isOpen: boolean
+    onClose: () => void
+    title: string
+    children: ReactNode
+}
+
+/** Inline column beside the canvas on tablet and desktop; a bottom sheet on a phone. */
+export function EditorPanel({ isOpen, onClose, title, children }: EditorPanelProps) {
+    const isMobile = useBreakpoint() === 'mobile'
+    const muted = useThemeColor('muted-foreground')
+    const finger = useFingerTarget()
+    if (isMobile) {
+        return (
+            <Sheet isOpen={isOpen} onClose={onClose} title={title} testID="form-panel-sheet">
+                <Sheet.Body>{children}</Sheet.Body>
+            </Sheet>
+        )
+    }
+    if (!isOpen) return null
+    return (
+        <View className="w-[400px] border-l border-border px-4" testID="form-panel">
+            <View className="flex-row items-center justify-between mb-2">
+                <Text className="text-base font-semibold text-foreground">{title}</Text>
+                <Pressable
+                    onPress={onClose}
+                    accessibilityLabel="Close"
+                    hitSlop={8}
+                    className={finger}
+                    testID="form-panel-close"
+                >
+                    <X size={16} color={muted} />
+                </Pressable>
+            </View>
+            <ScrollView>{children}</ScrollView>
+        </View>
+    )
+}

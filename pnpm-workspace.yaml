@@ -25,6 +25,10 @@ patchedDependencies:
     # On web, uniwind reads its colors from an element that it puts in the body. React takes out what it did not draw
     # when One draws the document, and each color of `useThemeColor` is then empty. The patch puts the element back.
     uniwind@1.14.0: patches/uniwind@1.14.0.patch
+    # On web, a gesture whose config has a shared value updates its handler one frame after the render. When the screen
+    # dropped the handler before that, the library threw "No handler for tag N". The patch makes a late update of a
+    # dropped handler do nothing: there is nothing left to change.
+    react-native-gesture-handler@3.5.0: patches/react-native-gesture-handler@3.5.0.patch
 # No install script runs: the packages work without theirs, and pnpm refuses an install that leaves a build script
 # without a decision.
 allowBuilds:

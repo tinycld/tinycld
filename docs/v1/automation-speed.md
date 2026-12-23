@@ -47,7 +47,7 @@ The first three cases use a collection `tickets` with the fields `title`, `statu
 - 10 rules of one owner, who is the user of the ticket: `scope` is `personal`, `order` is 0 to 9, `stop_processing` is false.
 - Each rule has one group of 3 conditions, all of them necessary: `title` contains `urgent`, `status` equals `open`, and `title` contains a third text.
 - The third text is `disk` in one rule (order 4) and is in no title in the other 9. So each rule reads all 3 conditions, and one rule matches.
-- Each rule has one action, `core:notify`, with the title `Got {{title}}`. The user has no device for push messages, so no push goes out.
+- Each rule has one action, `core:notify`, with the title `Got {{title}}`. The user has no device for push messages, so no push goes out. In the Go code, the run writes the notification before it ends. In the TypeScript code, the run only puts the notification in a job, which writes it after that. So the numbers above are still those of the Go code, but not of the same work. Task 16 measures `core:notify` in the TypeScript code, and says if its time has the job in it.
 - Each run writes one row of `rule_runs`. After 200 rows of a rule, each run also removes the oldest row. 200 events run before the timer starts, so each measured event removes rows.
 - The case checks that each event has 10 runs with no error, one match whose action has the state `ok`, and one new notification.
 

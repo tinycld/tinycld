@@ -601,3 +601,18 @@ The memory of the app on Android, before the download and at its highest (`dumps
 The date of this run is 2026-12-23, on the same simulator, with the region Germany. `new Intl.NumberFormat().format(1.5)` gives `1,5`, with the device in English and in German. In Settings, Storage, the text `1,5` in the limit gives 1.5. The app has only English, so `Intl` has the locale `en-DE` in both cases.
 
 **On Android the same step failed (G96).** The emulator had API 37, and the app had the language `en-DE`. `Intl` gives `1,5`, and the comma of the keyboard becomes a point in the field. But the digits and the delete key did nothing, also with `en-US`. A plain `TextInput` with `decimal-pad` or `numeric` does the same. So `1,5` in the limit was not tested there.
+
+## The form builder
+
+The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with iOS 26.5. The debug binary used the bundle of `ferrobase dev`. Maestro pressed. **Android was not run.**
+
+| Step | iOS |
+|---|---|
+| New form | the name has the focus |
+| Add two fields, "Move up" in the field sheet, Save, close and open the form | the order is saved |
+| The back button of the header, or a swipe back, with changes that are not saved | asks "Discard changes?" |
+| More, then Settings, with changes that are not saved | no question. The editor stays below, and a swipe back shows the changes |
+| Back after Save | no question |
+
+- Not run: a drag of a field, a real phone, a tablet, a release bundle.
+- `idb` cannot press on the simulator of Xcode 27.2: it does not find `SimulatorKit`.

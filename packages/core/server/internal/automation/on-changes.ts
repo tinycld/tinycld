@@ -9,9 +9,14 @@ import {
     type BoundTrigger,
     COLLECTION_OF_SIGN_IN,
 } from '@tinycld/core/server/internal/automation/entries'
+import type { Place } from '@tinycld/core/server/internal/automation/rule-groups'
+import type { Notifications } from '@tinycld/core/server/internal/notify/bind'
 
-/** The objects of `ferrobase:server` of core. The engine gets them, so that a test can give others. */
-export type EngineServer = Pick<typeof import('ferrobase:server'), 'jobs' | 'kv' | 'log'>
+/** The objects of `ferrobase:server` of core, and its delivery. The engine gets them, so that a test can give others. */
+export interface EngineServer
+    extends Pick<typeof import('ferrobase:server'), 'jobs' | 'kv' | 'log'> {
+    notify: Pick<Notifications, 'notifyUsers' | 'notifyAdministrators'>
+}
 
 type Values = Readonly<Record<string, unknown>>
 
@@ -42,6 +47,8 @@ export interface EventChange {
     snapshot: Record<string, unknown> | null
     /** The fields that an update changed. */
     changed: string[]
+    /** The last group of rules that an earlier job took for this change. This job goes on after it. */
+    after?: Place
 }
 
 export interface DispatchPayload {
