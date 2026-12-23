@@ -11,8 +11,9 @@ import {
     startCoreServer,
     syncUrl,
     type TestServer,
+    untilPasses,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 
 const HOST = 'core:web_form'
 
@@ -149,7 +150,7 @@ describe('the checks of a form', () => {
         // The write ends with `closed` when the test ends the connection
         const write = insert(client, 'core/forms', row).catch(error => error)
 
-        await vi.waitUntil(() => answers.length > 0, { timeout: 20_000 })
+        await untilPasses(() => expect(answers).not.toEqual([]))
         expect(answers[0]).toMatchObject({
             ok: false,
             error: { code: expect.stringMatching(/^(rejected|hook_timeout)$/) },
@@ -205,7 +206,9 @@ describe('the checks of a form', () => {
 
 describe('the slug of a form', () => {
     test('gets a number when another form of the host has it, also at the same time', async () => {
-        const made = await Promise.all([1, 2, 3].map(() => create({ slug: 'job' })))
+        const made = [1, 2, 3].map(() => newForm({ slug: 'job' }))
+        const writes = await Promise.allSettled(made.map(form => insert(admin, 'core/forms', form)))
+        expect(writes).toMatchObject(Array(3).fill({ status: 'fulfilled' }))
         const ids = made.map(form => form.id)
         const slugs = (await forms()).filter(f => ids.includes(String(f.id))).map(f => f.slug)
         expect(slugs.sort()).toEqual(['job', 'job_2', 'job_3'])

@@ -12,8 +12,8 @@ import {
     update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import type { TestServer } from '@tinycld/core/server/internal/test-server'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { type TestServer, untilPasses } from '@tinycld/core/server/internal/test-server'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 // `core:notify` has no function yet, and a package cannot import core before G25 closes. So the server code of core in
 // the copy of the app registers fictional packages. `gadgets` has the objects of core. `widgets` is a real package, and
@@ -462,6 +462,10 @@ async function settle() {
     await server.jobs.idle()
 }
 
+/** Waits until the action `hold` or `wait` runs. */
+const untilHeld = () =>
+    untilPasses(async () => expect(await probe({ op: 'get', key: 'held' })).toBe(true))
+
 async function runsOf(client: SignedInClient, ruleId: string) {
     await settle()
     const all = (await rows(client, 'core/rule_runs')) as Run[]
@@ -730,9 +734,7 @@ async function whileHeld(client: SignedInClient, during: () => Promise<unknown>)
     await probe({ op: 'delete', key: 'held' })
     await probe({ op: 'delete', key: 'released' })
     await addLabel(client)
-    await vi.waitFor(async () => expect(await probe({ op: 'get', key: 'held' })).toBe(true), {
-        timeout: 5_000,
-    })
+    await untilHeld()
     await during()
     await probe({ op: 'set', key: 'released', value: true })
     await settle()
@@ -765,9 +767,7 @@ describe('what a rule sees', () => {
         await settle()
         for (const key of ['seen', 'held', 'released']) await probe({ op: 'delete', key })
         const added = await server.signIn({ role: 'member' })
-        await vi.waitFor(async () => expect(await probe({ op: 'get', key: 'held' })).toBe(true), {
-            timeout: 5_000,
-        })
+        await untilHeld()
         // The run waits, so its plan is in the row that the member reads
         const planned = ((await rows(member, 'core/rule_runs')) as Run[]).find(
             ({ rule }) => rule === all
@@ -886,9 +886,7 @@ describe('a run', () => {
         const id = await makeRule(member, { actions: [stub('wait'), stub('nothing', 'b')] })
         await probe({ op: 'delete', key: 'held' })
         await addLabel(member)
-        await vi.waitFor(async () => expect(await probe({ op: 'get', key: 'held' })).toBe(true), {
-            timeout: 5_000,
-        })
+        await untilHeld()
         await server.clock.advance(8_000)
         expect(await runsOf(member, id)).toMatchObject([
             { results: [{ status: 'error', message: 'The action took too long.' }, OK] },
@@ -1242,7 +1240,8 @@ describe('a rule that fails', () => {
         const member = await clients.signIn('member')
         const id = await makeRule(member, { actions: [stub('fail')] })
         // One job for each write, so the runs do not wait for one another
-        await Promise.all(Array.from({ length: 6 }, () => addLabel(member)))
+        const writes = await Promise.allSettled(Array.from({ length: 6 }, () => addLabel(member)))
+        expect(writes).toMatchObject(Array(6).fill({ status: 'fulfilled' }))
         expect(await runsOf(member, id)).toHaveLength(6)
         expect((await ruleOf(member, id))?.failed_runs).toBe(6)
     })
@@ -1446,7 +1445,8 @@ describe('the hook of `users` that runs again', () => {
         await runsAs('two times')
         await setEmoji(member.id, 'b')
         expect(await counts()).toEqual([1, 1])
-        await Promise.all(['c', 'd'].map(emoji => setEmoji(member.id, emoji)))
+        const writes = await Promise.allSettled(['c', 'd'].map(emoji => setEmoji(member.id, emoji)))
+        expect(writes).toMatchObject(Array(2).fill({ status: 'fulfilled' }))
         expect(await counts()).toEqual([3, 3])
     })
 
@@ -1685,10 +1685,7 @@ describe('a feature package', () => {
         const withPart = async (during: (id: string) => Promise<unknown>) => {
             for (const key of ['held', 'released', 'files']) await probe({ op: 'delete', key })
             const { id } = await addPart(member)
-            await vi.waitFor(
-                async () => expect(await probe({ op: 'get', key: 'held' })).toBe(true),
-                { timeout: 5_000 }
-            )
+            await untilHeld()
             await during(id)
             await probe({ op: 'set', key: 'released', value: true })
             await settle()

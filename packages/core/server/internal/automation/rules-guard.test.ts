@@ -16,9 +16,9 @@ import {
     makeScratchApp,
     type ScratchApp,
 } from '@tinycld/core/server/internal/scratch-app'
-import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import { type TestServer, untilPasses } from '@tinycld/core/server/internal/test-server'
 import { nextRun, parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // No client reads a secret, a package cannot import core before G25 closes, and only raw SQL makes a rule of a
 // package that is not installed. So the server code of core in the copy of the app does these, and registers a
@@ -192,7 +192,7 @@ async function read(id: string, client = adminA) {
 /** A write with no user. It runs in a job. */
 async function serverChange(id: string, set: Row, seen: Row = set) {
     await probe({ op: 'job', id, set })
-    await vi.waitFor(async () => expect(await read(id)).toMatchObject(seen), { timeout: 10_000 })
+    await untilPasses(async () => expect(await read(id)).toMatchObject(seen))
 }
 
 const refused = (reason: string, field: string) => ({ code: 'rejected', reason, field })

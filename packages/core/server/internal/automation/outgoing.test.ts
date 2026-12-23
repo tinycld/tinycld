@@ -17,7 +17,7 @@ import type { ActionResult } from '@tinycld/core/server/internal/automation/runs
 import { type Client, insert, remove, rows } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { connectAs, untilPasses } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 // `widgets` is a real package with a field that a member may not read. It gives its own objects through a global, because
 // a package cannot import core before G25 closes, and the packages of an app share the globals.
@@ -249,14 +249,11 @@ async function runsOf(client: Client, ruleId: string) {
 
 /** The results of the actions of the rule, when `count` runs have ended. */
 const resultsOf = (client: Client, ruleId: string, count = 1) =>
-    vi.waitFor(
-        async () => {
-            const runs = await runsOf(client, ruleId)
-            expect(runs.filter(run => run.finished_at !== null)).toHaveLength(count)
-            return runs.flatMap(({ results }) => results)
-        },
-        { timeout: 20_000, interval: 50 }
-    )
+    untilPasses(async () => {
+        const runs = await runsOf(client, ruleId)
+        expect(runs.filter(run => run.finished_at !== null)).toHaveLength(count)
+        return runs.flatMap(({ results }) => results)
+    })
 
 /** The result of the action for a new part. The rule is gone after it, so that the next part does not start it. */
 async function run(client: Client, action: Action, values: Row = {}, rule: Row = {}) {
@@ -550,13 +547,10 @@ describe('on a server that reaches the test servers', () => {
                 },
             })
             await signIn('member', ['--name', 'Ada', '--username', 'ada'])
-            await vi.waitFor(
-                async () => {
-                    const matched = (await runsOf(boss, rule.id)).filter(run => run.matched)
-                    expect(matched).toMatchObject([{ results: [OK] }])
-                },
-                { timeout: 20_000, interval: 50 }
-            )
+            await untilPasses(async () => {
+                const matched = (await runsOf(boss, rule.id)).filter(run => run.matched)
+                expect(matched).toMatchObject([{ results: [OK] }])
+            })
             await remove(boss, 'core/rules', rule.id)
             const post = lastPost()
             expect(post).toMatchObject({ method: 'POST', path: '/in' })
