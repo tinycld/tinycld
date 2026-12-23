@@ -14,7 +14,11 @@ import {
     update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    settleJobs,
+    startWithJobs,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // Only server code can put a rule in a state that no save gives, and only it has the jobs
@@ -56,7 +60,9 @@ beforeAll(async () => {
     const entry = join(app.dir, 'packages/core/server/index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
-    server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    server = await startWithJobs(() =>
+        startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    )
     clients = testClients(server)
 })
 
@@ -65,11 +71,6 @@ afterAll(async () => {
     await server?.stop()
     app?.remove()
 })
-
-async function settle() {
-    await server.hooks.settled()
-    await server.jobs.idle()
-}
 
 /** The next 08:00 UTC of the clock of the server. */
 async function nextEight() {
@@ -81,7 +82,7 @@ async function nextEight() {
 async function advance(ms: number) {
     await server.clock.advance(ms)
     boss = undefined
-    await settle()
+    await settleJobs(server)
 }
 
 const advanceTo = async (time: number) => advance(time - (await server.clock.advance(0)))
@@ -118,7 +119,7 @@ async function makeRule(client: SignedInClient, values: Row = {}) {
 
 async function job(name: string, payload: Row) {
     await probe({ op: 'job', name, payload })
-    await settle()
+    await settleJobs(server)
 }
 
 describe('a schedule', () => {

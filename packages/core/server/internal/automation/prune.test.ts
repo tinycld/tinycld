@@ -5,7 +5,11 @@ import { startServer } from '@ferrobase/client/testing'
 import { prune } from '@tinycld/core/server/internal/automation/prune'
 import { type SignedInClient, testClients } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    settleJobs,
+    startWithJobs,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // No client writes a run or a delivery
@@ -42,7 +46,9 @@ beforeAll(async () => {
     const entry = join(app.dir, 'packages/core/server/index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
-    server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    server = await startWithJobs(() =>
+        startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    )
     clients = testClients(server)
 })
 
@@ -62,7 +68,7 @@ async function probe(args: Row) {
 
 async function job(name: string, payload: Row) {
     await probe({ op: 'job', name, payload })
-    await server.jobs.idle()
+    await settleJobs(server)
 }
 
 const add = (collection: string, rows: Row[]) => job('probe-rows', { collection, rows })
@@ -175,7 +181,7 @@ describe('the prune', () => {
         const at = now - (now % DAY) + DAY + 3 * HOUR + 17 * 60_000
         await server.clock.advance(at - now)
         boss = undefined
-        await server.jobs.idle()
+        await settleJobs(server)
         const left = await find('core/webhook_deliveries', { source: { _eq: 'widgets' } })
         expect(left.map(row => row.delivery_id).sort()).toEqual(['waiting', 'young'])
     })
