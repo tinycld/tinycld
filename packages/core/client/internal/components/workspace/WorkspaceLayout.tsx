@@ -2,6 +2,7 @@ import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBrea
 import { MobileTabBar } from '@tinycld/core/client/internal/components/workspace/MobileTabBar'
 import { MoreDrawer } from '@tinycld/core/client/internal/components/workspace/MoreDrawer'
 import { PackageRail } from '@tinycld/core/client/internal/components/workspace/PackageRail'
+import { FilePickerSheetHost } from '@tinycld/core/client/internal/file-viewer/FilePickerSheetHost'
 import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-package'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
@@ -37,6 +38,8 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
                         {children}
                     </View>
                     <MobileOverlays isVisible={isMobile} />
+                    {/* In the content box, so that on a phone the sheet ends at the tab bar */}
+                    <FilePickerSheetHost />
                 </View>
                 <MobileTabBar isVisible={isMobile} />
             </View>
