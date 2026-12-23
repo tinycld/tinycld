@@ -152,9 +152,10 @@ export async function writeBatch(params: MutationFnParams): Promise<void> {
         await writeMutations(connection)(params)
     } catch (error) {
         if (error instanceof FerrobaseError && error.field !== undefined) {
-            const { field } = error
+            // The field can be a path in a column, such as `fields.name` in a JSON column
+            const [column] = error.field.split('.')
             const owners = batch.flatMap(origin =>
-                origin?.fields.has(field) ? [origin.address] : []
+                origin?.fields.has(column) ? [origin.address] : []
             )
             noteBatchError(error, new Set(owners))
         }

@@ -13,7 +13,12 @@ import { widgetHost } from './widget'
 
 /** A fictional host as the renderer gets it: with its package and a UI loader. */
 export function asFormHost(def: FormHostDef) {
-    return { ...def, pkgSlug: 'gizmos', pkgName: 'Gizmos', ui: async () => ({ components: {} }) }
+    return {
+        ...def,
+        package: 'gizmos',
+        packageName: 'Gizmos',
+        ui: async () => ({ components: {} }),
+    }
 }
 
 /** A host whose lines live in its own collection, with a host-drawn Item cell. */

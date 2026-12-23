@@ -155,7 +155,11 @@ test('two rule names and two keys do not share a count', async () => {
 })
 
 // The transactions run one after the other, and each call of the server has a time limit. So the requests are few: with
-// many, a busy machine makes the last one too late, and the test is then about the machine
+// many, a busy machine makes the last one too late, and the test is then about the machine. 20 and 12 are sufficient:
+// with no transaction, all 20 read the count before the first write, and all 20 pass.
+//
+// To prove that the test sees the fault, call the body of `server.db.transaction` in `allowRequest` with no transaction
+// (`return (async () => { … })()`). The test must then fail in each of 5 runs. It did on 2026-12-23
 test('requests at the same time cannot pass the limit together', async () => {
     const rule = newRule(12)
     const passed = await Promise.all(Array.from({ length: 20 }, () => allow(rule)))
