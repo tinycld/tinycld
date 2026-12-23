@@ -11,7 +11,16 @@ import {
     pageKeys,
     propControl,
     select,
+    watchErrors,
 } from './web-forms-helpers'
+
+let errors: string[]
+
+test.beforeEach(({ page }) => {
+    errors = watchErrors(page)
+})
+
+test.afterEach(() => expect(errors).toEqual([]))
 
 const notices = (page: Page) => page.getByTestId('toast-card')
 
@@ -37,8 +46,8 @@ async function saveAndLeave(page: Page) {
 
 const REFUSALS = [
     { code: 'rejected', field: 'definition.fields.0.label', text: 'text of the server' },
-    { code: 'conflict', field: undefined, text: '' },
-    { code: 'offline', field: undefined, text: '' },
+    { code: 'conflict', field: undefined, text: 'text of the server' },
+    { code: 'offline', field: undefined, text: 'The server could not be reached.' },
 ]
 
 for (const refusal of REFUSALS) {
@@ -89,6 +98,20 @@ test('keeps the edits that are made while a save runs', async ({ page }) => {
     await page.getByTestId('form-back').click()
     await page.locator('[data-testid^="forms-open-"]').filter({ hasText: name }).click()
     await expect(canvas(page).getByText('Typed during the save', { exact: true })).toBeVisible()
+})
+
+test('keeps the error of an edit that is made while a save runs', async ({ page }) => {
+    const { writes } = await dirtyForm(page)
+    await page.getByTestId('form-save').click()
+    await writes.arrived()
+    await select(page, 'draft_note', 'Draft note')
+    const label = propControl(page, 'label').first()
+    await label.fill('')
+    await label.blur()
+    await expect(page.getByTestId('form-errors')).toBeVisible()
+    await writes.accept()
+    await expect(page.getByTestId('form-save')).toBeEnabled()
+    await expect(page.getByTestId('form-errors')).toBeVisible()
 })
 
 test('is clean after a save during which nothing changes', async ({ page }) => {

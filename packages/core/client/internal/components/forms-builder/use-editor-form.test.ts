@@ -289,6 +289,16 @@ describe('useEditorForm edits while a save runs', () => {
         expect(hook.result.current.isDirty).toBe(false)
     })
 
+    it('keeps the error of an edit', async () => {
+        const hook = await saveWith(editor => {
+            editor.form.setValue('fields.0.label', '', { shouldDirty: true })
+            editor.form.setError('fields.0.label', { message: 'Needs a label' })
+        })
+        expect(hook.result.current.form.getFieldState('fields.0.label').error?.message).toBe(
+            'Needs a label'
+        )
+    })
+
     it('is clean when an edit was taken back before the answer', async () => {
         const hook = await saveWith(editor => {
             const label = editor.form.getValues('fields.0.label')

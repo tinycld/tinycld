@@ -341,8 +341,11 @@ export function useEditorWithSave(row: EditorRow, host: FormHost, saveDefinition
             try {
                 await saveDefinition.mutateAsync({ id: row.id, definition })
                 const isUntouched = canonical(form.getValues()) === submitted
-                // With edits since the submit, only the base moves: they stay in the form, and it is dirty
-                form.reset(toDraft(definition), { keepValues: !isUntouched })
+                // With edits since the submit, only the base moves: they stay in the form with their errors, and it is dirty
+                form.reset(toDraft(definition), {
+                    keepValues: !isUntouched,
+                    keepErrors: !isUntouched,
+                })
                 setBase(definition)
                 isSaved = true
             } catch (error) {
