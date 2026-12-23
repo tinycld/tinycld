@@ -63,6 +63,31 @@ describe('useFormCreate', () => {
             tables: {},
         })
     })
+    it('does not send the text of a number field that a rule hides', async () => {
+        const count = { key: 'count', kind: 'number', page: 'main', label: 'Count' }
+        const rule = {
+            key: 'r',
+            when: [{ field: 'name', op: 'eq', value: 'Hide' }],
+            actions: [{ action: 'hide', field: 'count' }],
+        }
+        const definition = definitionSchema.parse({
+            ...plain.definition,
+            fields: [...plain.definition.fields, count],
+            rules: [rule],
+        })
+        const form = { id: 'f3', definition }
+        const { result } = renderCreate('f3', { name: 'Show', count: '1.2,5' }, gizmos, {
+            forms: [form],
+            defaultForm: form,
+            isReady: true,
+        })
+        expect(await result.current.submit()).toBeNull()
+        act(() => result.current.form.setValue('name', 'Hide'))
+        expect(await result.current.submit()).toMatchObject({
+            columns: { name: 'Hide' },
+            fields: {},
+        })
+    })
     it('returns null and sets errors when required fields are empty', async () => {
         const { result } = renderCreate('f2')
         const split = await result.current.submit()

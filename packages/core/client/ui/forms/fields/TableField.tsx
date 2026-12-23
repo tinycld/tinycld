@@ -17,6 +17,7 @@ import {
     Toggle,
     useController,
 } from '@tinycld/core/client/ui/form'
+import { FieldError } from '@tinycld/core/client/ui/form/FieldError'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import type { HostTableColumn } from '@tinycld/core/shared/lib/forms/definition'
@@ -24,7 +25,7 @@ import type { HostInsertShortcuts, HostRowKind } from '@tinycld/core/shared/lib/
 import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
 import { EllipsisVertical, Plus } from 'lucide-react-native'
-import { type ComponentType, type ReactNode, useState } from 'react'
+import { type ComponentType, type ReactNode, useId, useState } from 'react'
 import type { UseFormGetValues } from 'react-hook-form'
 import { type HostInstance, Platform, Pressable, Text, View, type ViewStyle } from 'react-native'
 import { NARROW_BELOW } from '../widths'
@@ -164,11 +165,6 @@ const spanSlotOf = (column: HostTableColumn): GridSlot => ({
 const spanSlots = (base: TableBase, row: TableRow): GridSlot[] =>
     rowColumns(base, row).map(spanSlotOf)
 
-function CellError({ message }: { message?: string }) {
-    if (!message) return null
-    return <Text className="text-xs text-danger mt-1">{message}</Text>
-}
-
 function DateCell({
     control,
     name,
@@ -189,6 +185,7 @@ function DateCell({
     inputRef?: (el: HostInstance | null) => void
 }) {
     const { field, fieldState } = useController({ control, name })
+    const errorId = useId()
     const value = typeof field.value === 'string' ? field.value : null
     return (
         <View>
@@ -202,8 +199,10 @@ function DateCell({
                 inputRef={inputRef}
                 testID={testID}
                 accessibilityLabel={label}
+                isInvalid={fieldState.invalid}
+                errorId={errorId}
             />
-            <CellError message={fieldState.error?.message} />
+            <FieldError message={fieldState.error?.message} id={errorId} className="mt-1" />
         </View>
     )
 }
@@ -274,7 +273,7 @@ function HostCell({
                         disabled={!base.isEditable}
                         table={context}
                     />
-                    <CellError message={fieldState.error?.message} />
+                    <FieldError message={fieldState.error?.message} className="mt-1" />
                 </View>
             )}
         />

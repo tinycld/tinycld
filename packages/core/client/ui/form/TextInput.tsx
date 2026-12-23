@@ -1,10 +1,12 @@
+import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useCoveredInputProps } from '@tinycld/core/client/ui/overlay/covered'
 import { autoFocusDataSet } from '@tinycld/core/client/ui/overlay/focus'
-import type { ComponentType, ReactNode, Ref } from 'react'
+import { type ComponentType, type ReactNode, type Ref, useId } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
 import type { TextInputProps as RNTextInputProps, TextInputInstance } from 'react-native'
 import { TextInput as RNTextInput, Text, View, type ViewProps } from 'react-native'
+import { FieldError } from './FieldError'
 import { iosInputCenteringStyle } from './ios-input-style'
 import { PasswordRevealButton, usePasswordReveal } from './PasswordRevealButton'
 import { useController } from './use-form'
@@ -47,6 +49,8 @@ export type TextInputProps<T extends FieldValues = Record<string, unknown>> = Om
     hint?: string
     /** The caller renders the error itself (a form cell does), so the input only colours its border. */
     hideError?: boolean
+    /** With `hideError`: the id of the element with the error, for a screen reader. */
+    errorId?: string
     wrapperProps?: ViewProps
     addon?: ReactNode
     onBlur?: () => void
@@ -66,6 +70,7 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
         labelIcon: LabelIcon,
         hint,
         hideError = false,
+        errorId,
         name,
         control,
         wrapperProps = {},
@@ -87,6 +92,7 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
     const reveal = usePasswordReveal(!!inputProps.secureTextEntry)
 
     const hasError = !!error
+    const ownErrorId = useId()
     const borderClass = hasError ? 'border-danger' : 'border-border'
     const revealPadding = reveal.isSecret ? 'pr-10' : ''
 
@@ -115,6 +121,7 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
                             onBlurProp?.()
                         }}
                         accessibilityLabel={accessibilityLabel ?? label}
+                        {...invalidA11y(hasError, hideError ? errorId : ownErrorId)}
                         testID={testID ?? name}
                         placeholderTextColor={placeholderColor}
                         className={`border rounded-lg px-3 py-2.5 text-base text-foreground bg-background ${borderClass} ${revealPadding}`}
@@ -127,9 +134,7 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
             {hint && !hasError ? (
                 <Text className="text-xs text-muted-foreground">{hint}</Text>
             ) : null}
-            {hasError && !hideError ? (
-                <Text className="text-xs text-danger">{error.message}</Text>
-            ) : null}
+            <FieldError message={hideError ? undefined : error?.message} id={ownErrorId} />
         </View>
     )
 }

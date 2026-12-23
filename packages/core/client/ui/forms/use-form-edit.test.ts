@@ -109,6 +109,44 @@ describe('useFormEdit', () => {
             written: { count: 3 },
         })
     })
+    it.each([
+        ['1.2,5'],
+        [11],
+    ])('does not send the wrong number %j of a hidden field', async count => {
+        const form = {
+            id: 'f2',
+            definition: definitionSchema.parse({
+                ...bug.definition,
+                rules: [
+                    {
+                        key: 'r',
+                        when: [{ field: 'name', op: 'eq', value: 'Hide' }],
+                        actions: [{ action: 'hide', field: 'count' }],
+                    },
+                ],
+            }),
+        }
+        const choices = { forms: [form], defaultForm: form, isReady: true }
+        const { result } = renderHook(() => useWidgetEdit(host, record, ctx, choices))
+        act(() => {
+            result.current.form.setValue('count', count, { shouldDirty: true })
+            result.current.form.setValue('name', 'Hide', { shouldDirty: true })
+        })
+        let split: Awaited<ReturnType<typeof result.current.patch>> = null
+        await act(async () => {
+            split = await result.current.patch()
+        })
+        expect(split).toMatchObject({ columns: { name: 'Hide' }, fields: {} })
+        expect(split).toHaveProperty('written', { name: 'Hide' })
+
+        // The rule shows it again, so the user gets its error
+        act(() => result.current.form.setValue('name', 'Show', { shouldDirty: true }))
+        await act(async () => {
+            split = await result.current.patch()
+        })
+        expect(split).toBeNull()
+        expect(result.current.form.getFieldState('count').error).toBeTruthy()
+    })
     it('keeps a key the form does not declare in the returned fields', async () => {
         const withOrphan = { ...record, fields: { severity: 'low', count: 2, legacy: 'kept' } }
         const { result } = renderHook(() => useWidgetEdit(host, withOrphan, ctx))

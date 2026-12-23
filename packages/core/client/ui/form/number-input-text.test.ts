@@ -1,5 +1,5 @@
-import { numberSigns } from '@tinycld/core/client/ui/form/decimal-sign'
-import { parseNumberText } from '@tinycld/core/client/ui/form/number-input-text'
+import { type NumberSigns, numberSigns } from '@tinycld/core/client/ui/form/decimal-sign'
+import { parseNumberText, plainNumber } from '@tinycld/core/client/ui/form/number-input-text'
 import { describe, expect, it, test } from 'vitest'
 
 const US = numberSigns('en-US')
@@ -98,6 +98,119 @@ describe('parseNumberText', () => {
     it('drops the space around a pasted number', () => {
         expect(parseNumberText(' 12.5\n', decimal, US)).toEqual({ text: '12.5', value: 12.5 })
     })
+})
+
+describe('the number is the one that the text means in the region, or none', () => {
+    const PARTS = ['0', '1', '12', '123', '001', '012', '500', '1234']
+
+    /** Each text of one to three parts with the two signs between them, with a minus and with a sign at the end. */
+    function textsOf({ decimal, group }: NumberSigns): string[] {
+        const signs = [decimal, group, '.']
+        const joined = [...PARTS]
+        for (const first of PARTS) {
+            for (const second of PARTS) {
+                for (const sign of signs) {
+                    joined.push(`${first}${sign}${second}`)
+                    for (const third of PARTS) {
+                        for (const last of signs) {
+                            joined.push(`${first}${sign}${second}${last}${third}`)
+                        }
+                    }
+                }
+            }
+        }
+        const all = joined.flatMap(text => [text, `${text}${decimal}`, `${decimal}${text}`])
+        return [...new Set(all.flatMap(text => [text, `-${text}`]))]
+    }
+
+    /**
+     * The ways to write `value` with the number of decimals of `text`: with no groups and a point or the sign of the
+     * region, and as the region groups it. India also reads groups of three, so its signs go with the groups of `en-US`.
+     */
+    function writingsOf(value: number, text: string, locale: string, signs: NumberSigns) {
+        const isNegative = text.startsWith('-')
+        const digits = text.replace(/\D+$/, '')
+        const waysFor = (sign: string) => {
+            const at = digits.lastIndexOf(sign)
+            const decimals = at < 0 ? 0 : digits.length - at - 1
+            const plain = Math.abs(value).toFixed(decimals)
+            const grouped = new Intl.NumberFormat(locale === 'en-IN' ? 'en-US' : locale, {
+                minimumFractionDigits: decimals,
+                maximumFractionDigits: decimals,
+            }).format(Math.abs(value))
+            return [plain, plain.replace('.', signs.decimal), grouped]
+        }
+        const ways = [...waysFor(signs.decimal), ...waysFor('.'), ...waysFor('no sign')]
+        return ways.map(way => (isNegative ? `-${way}` : way))
+    }
+
+    // A plain number can have zeros at the start, and nothing before the decimal sign. A group cannot.
+    const withoutZeros = (text: string, { decimal }: NumberSigns) => {
+        const bare = text.endsWith(decimal) || text.endsWith('.') ? text.slice(0, -1) : text
+        const [, minus, rest] = /^(-?)(.*)$/.exec(bare) ?? []
+        const signs = Array.from(rest).filter(sign => !/\d/.test(sign))
+        if (signs.length > 1 || (signs.length === 1 && ![decimal, '.'].includes(signs[0]))) {
+            return bare
+        }
+        return minus + rest.replace(/^0+(?=\d)/, '').replace(/^(?=\D)/, '0')
+    }
+
+    test.each([
+        ['en-US', true],
+        ['en-US', false],
+        ['de-DE', true],
+        ['de-DE', false],
+        ['fr-CH', true],
+        ['fr-CH', false],
+        ['en-IN', true],
+        ['en-IN', false],
+    ])('%s, with decimals: %s', (locale, allowDecimal) => {
+        const signs = numberSigns(locale)
+        const wrong: string[] = []
+        let numbers = 0
+        for (const text of textsOf(signs)) {
+            const { value } = parseNumberText(text, { allowDecimal }, signs)
+            if (value === null) continue
+            numbers += 1
+            const isWhole = allowDecimal || Number.isInteger(value)
+            const meant = withoutZeros(text, signs)
+            if (!isWhole || !writingsOf(value, meant, locale, signs).includes(meant)) {
+                wrong.push(`${text} gave ${value}`)
+            }
+        }
+        expect(wrong).toEqual([])
+        expect(numbers).toBeGreaterThan(20)
+    })
+
+    test.each([
+        ['0,123', US, false],
+        ['0.123', DE, false],
+        ['-0.500', DE, false],
+        ['0.123,5', DE, true],
+        ['012,345', US, true],
+    ])('%j has a zero before its first group sign, and is no number', (text, signs, allowDecimal) => {
+        expect(parseNumberText(text, { allowDecimal }, signs)).toEqual({ text, value: null })
+    })
+
+    test('a number that the region writes comes back', () => {
+        for (const locale of ['en-US', 'de-DE', 'fr-CH']) {
+            for (const value of [0, 7, 999, 1000, 12_345, 1_234_567, -1_234_567]) {
+                const text = new Intl.NumberFormat(locale).format(value)
+                expect(parseNumberText(text, {}, numberSigns(locale)).value).toBe(value)
+            }
+            const text = new Intl.NumberFormat(locale).format(1_234_567.25)
+            expect(parseNumberText(text, decimal, numberSigns(locale)).value).toBe(1_234_567.25)
+        }
+        expect(parseNumberText('12,34,567.5', decimal, numberSigns('en-IN')).value).toBeNull()
+    })
+})
+
+// The region of the device has no part in it: with a decimal comma, "1.234" could be 1234
+test('plainNumber reads the text of a caller with the point only', () => {
+    expect(plainNumber('1.234', decimal)).toBe(1.234)
+    expect(plainNumber('1.234', {})).toBeNull()
+    expect(plainNumber('1234', {})).toBe(1234)
+    for (const text of ['', '-', '1,5', '1.234,5']) expect(plainNumber(text, decimal)).toBeNull()
 })
 
 test('numberSigns gives the signs of the region', () => {

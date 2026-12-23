@@ -94,7 +94,7 @@ test('a region with a decimal comma: the comma and the point give the same numbe
     await login(page, { startAt: second.url })
     await openStorage(page)
     await limit(page).fill('')
-    // Key by key: the field refuses a key, and not a text
+    // Key by key, as a person types: the field reads the text again after each key
     await limit(page).pressSequentially('1,5')
     await expect(limit(page)).toHaveValue('1,5')
     await limit(page).blur()
@@ -115,8 +115,14 @@ test('a region with a decimal comma: the comma and the point give the same numbe
     await expect(saveButton(page)).toBeDisabled()
     await page.reload()
     await expect(limit(page)).toHaveValue('1234.5')
+    await expect(limit(page)).not.toHaveAttribute('aria-invalid')
     await limit(page).fill('1.2,5')
-    await expect(page.getByText('Enter a number, or leave the field empty')).toBeVisible()
+    // One element, with the role that a screen reader speaks, and the input names it
+    const text = 'Enter a number, or leave the field empty'
+    await expect(page.getByRole('alert').filter({ hasText: text })).toHaveCount(1)
+    await expect(page.getByText(text)).toHaveCount(1)
+    await expect(limit(page)).toHaveAttribute('aria-invalid', 'true')
+    await expect(limit(page)).toHaveAccessibleDescription(text)
     await limit(page).press('Enter')
     await expect(limit(page)).toHaveValue('1.2,5')
     await page.reload()

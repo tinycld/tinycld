@@ -11,6 +11,7 @@ import {
     mergeValues,
     prepareValues,
     splitValues,
+    withoutHiddenWrongNumbers,
 } from './values'
 
 const def = definitionSchema.parse({
@@ -341,6 +342,48 @@ describe('buildSchema messages', () => {
         expect(messageFor(values, 'count')).toBeUndefined()
         expect(prepareValues(def, widgetHost, values).count).toBeNull()
         expect(prepareValues(def, widgetHost, { name: 'n' })).not.toHaveProperty('count')
+    })
+})
+
+describe('withoutHiddenWrongNumbers', () => {
+    const lines = {
+        key: 'lines',
+        kind: 'table',
+        page: 'main',
+        label: 'Lines',
+        columns: [{ key: 'qty', kind: 'number', label: 'Qty', max: 10 }],
+    }
+    const form = definitionSchema.parse({ ...def, fields: [...def.fields, lines] })
+    const shown = evaluate(form, {}, ctx)
+    const hidden = {
+        ...shown,
+        fields: Object.fromEntries(
+            Object.keys(shown.fields).map(key => [key, { visible: false, required: false }])
+        ),
+    }
+    const row = (qty: unknown) => ({ name: 'n', lines: [{ id: 'r1', qty }] })
+
+    it.each([
+        { name: 'n', count: '1.2,5' },
+        { name: 'n', count: 11 },
+        row('12 kg'),
+        row(11),
+    ])('leaves out the field of %j only while it is hidden', values => {
+        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values)).toEqual({
+            name: 'n',
+        })
+        expect(withoutHiddenWrongNumbers(form, widgetHost, shown, values)).toEqual(values)
+    })
+    it.each([
+        { count: 5 },
+        { count: '' },
+        { count: null },
+        {},
+        row(5),
+        row(''),
+        { lines: null },
+    ])('keeps %j', values => {
+        expect(withoutHiddenWrongNumbers(form, widgetHost, hidden, values)).toEqual(values)
     })
 })
 

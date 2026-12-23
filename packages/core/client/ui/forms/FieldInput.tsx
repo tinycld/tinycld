@@ -29,6 +29,7 @@ import { CheckSquare, Square } from 'lucide-react-native'
 import type { ComponentType, ReactElement } from 'react'
 import type { UseFormGetValues } from 'react-hook-form'
 import { Pressable, Text, View } from 'react-native'
+import { cellErrorId } from './FieldCell'
 import { type FieldKindProps, fieldKinds } from './field-kinds'
 import { ChecklistField } from './fields/ChecklistField'
 import { DateField } from './fields/DateField'
@@ -67,13 +68,15 @@ function Uncontrolled<T>({
 }: {
     name: string
     control: Control<FormValues>
-    render: (value: T, onChange: (v: T) => void) => ReactElement
+    render: (value: T, onChange: (v: T) => void, isInvalid: boolean) => ReactElement
 }) {
     return (
         <Controller
             control={control}
             name={name}
-            render={({ field }) => render(field.value as T, field.onChange)}
+            render={({ field, fieldState }) =>
+                render(field.value as T, field.onChange, fieldState.invalid)
+            }
         />
     )
 }
@@ -181,6 +184,7 @@ function NumberKind({ field, control, resolved, disabled, testID, label }: KindP
         <NumberInput
             control={control}
             hideError
+            errorId={cellErrorId(field.key)}
             name={field.key}
             min={num?.min}
             max={num?.max}
@@ -344,7 +348,7 @@ function DateKind({ field, control, resolved, disabled, testID, label }: KindPro
         <Uncontrolled<string | null>
             name={field.key}
             control={control}
-            render={(v, set) => (
+            render={(v, set, isInvalid) => (
                 <DateField
                     value={v}
                     onChange={set}
@@ -352,6 +356,8 @@ function DateKind({ field, control, resolved, disabled, testID, label }: KindPro
                     disabled={disabled}
                     testID={testID}
                     accessibilityLabel={label}
+                    isInvalid={isInvalid}
+                    errorId={cellErrorId(field.key)}
                 />
             )}
         />
@@ -592,6 +598,7 @@ function KindInput(props: KindProps) {
                 <TextInput
                     control={control}
                     hideError
+                    errorId={cellErrorId(field.key)}
                     name={field.key}
                     placeholder={field.placeholder}
                     editable={!disabled}

@@ -1,8 +1,9 @@
+import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useCoveredInputProps } from '@tinycld/core/client/ui/overlay/covered'
 import { autoFocusDataSet } from '@tinycld/core/client/ui/overlay/focus'
 import { Minus, Plus } from 'lucide-react-native'
-import { type ReactNode, type Ref, useState } from 'react'
+import { type ReactNode, type Ref, useId, useState } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
 import {
     Platform,
@@ -15,8 +16,9 @@ import {
     type ViewProps,
 } from 'react-native'
 import { numberSigns } from './decimal-sign'
+import { FieldError } from './FieldError'
 import { iosInputCenteringStyle } from './ios-input-style'
-import { numberKeyboardType, parseNumberText } from './number-input-text'
+import { numberKeyboardType, parseNumberText, plainNumber } from './number-input-text'
 import { useController } from './use-form'
 
 type NumberInputCommonProps = {
@@ -24,6 +26,8 @@ type NumberInputCommonProps = {
     hint?: string
     /** The caller renders the error itself (a form cell does), so the input only colours its border. */
     hideError?: boolean
+    /** With `hideError`: the id of the element with the error, for a screen reader. */
+    errorId?: string
     increment?: number
     /** The limits of the steppers. The schema of the form must have them too: a typed number can be outside them. */
     min?: number
@@ -216,7 +220,7 @@ function FieldNumberInput<T extends FieldValues>(
 function TextNumberInput(props: NumberInputCommonProps & NumberInputTextProps) {
     const { value, onChangeText, min, max, disabled = false } = props
     const allowDecimal = props.allowDecimal ?? false
-    const current = parseNumberText(value, { allowDecimal }, numberSigns()).value
+    const current = plainNumber(value, { allowDecimal })
     const currentNumber = current ?? 0
     const canStep = !disabled && (current !== null || value === '')
 
@@ -279,6 +283,7 @@ function NumberInputView({
     label,
     hint,
     hideError = false,
+    errorId,
     increment = 1,
     min,
     allowDecimal = false,
@@ -326,7 +331,8 @@ function NumberInputView({
     const submitBehavior = keepFocusOnSubmit ? 'submit' : undefined
     const blurOnSubmit = keepFocusOnSubmit ? false : undefined
     const showHint = !!hint && !hasError
-    const showError = hasError && !hideError
+    const shownError = hasError && !hideError ? errorMessage : undefined
+    const ownErrorId = useId()
     const onDecrement = () => onStep(-increment)
     const onIncrement = () => onStep(increment)
     const keyboardType = numberKeyboardType({ allowDecimal, min }, Platform.OS)
@@ -358,6 +364,7 @@ function NumberInputView({
                     {...focusProps}
                     dataSet={autoFocusDataSet(focusProps)}
                     accessibilityLabel={accessibilityLabel ?? label}
+                    {...invalidA11y(hasError, hideError ? errorId : ownErrorId)}
                     testID={inputTestID}
                     placeholder={placeholder}
                     placeholderTextColor={placeholderColor}
@@ -375,7 +382,7 @@ function NumberInputView({
                 </Stepper>
             </View>
             <HintText isVisible={showHint} text={hint} />
-            <ErrorText isVisible={showError} text={errorMessage} />
+            <FieldError message={shownError} id={ownErrorId} />
         </View>
     )
 }
@@ -383,9 +390,4 @@ function NumberInputView({
 function HintText({ isVisible, text }: { isVisible: boolean; text: string | undefined }) {
     if (!isVisible) return null
     return <Text className="text-xs text-muted-foreground">{text}</Text>
-}
-
-function ErrorText({ isVisible, text }: { isVisible: boolean; text: string | undefined }) {
-    if (!isVisible) return null
-    return <Text className="text-xs text-danger">{text}</Text>
 }

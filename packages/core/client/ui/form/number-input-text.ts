@@ -24,6 +24,16 @@ function numberOf(plain: string): number | null {
     return /\d/.test(plain) && digits.length <= EXACT_DIGITS ? Number(plain) : null
 }
 
+const isPlain = (text: string, { allowDecimal = false }: NumberTextRules): boolean =>
+    (allowDecimal ? /^-?\d*\.?\d*$/ : /^-?\d*$/).test(text)
+
+/**
+ * The number of a `text` that `parseNumberText` gave. It has a point in each region: with the signs of a region with a
+ * decimal comma, "1.234" could be 1234.
+ */
+export const plainNumber = (text: string, rules: NumberTextRules): number | null =>
+    isPlain(text, rules) ? numberOf(text) : null
+
 // A region with a space can have two kinds of it, and one with an apostrophe too. A keyboard has only the first kind.
 const SAME_SIGNS = [/^\s$/, /^['’]$/]
 
@@ -32,12 +42,17 @@ const oneGroupSign = (text: string, group: string): string => {
     return kind ? Array.from(text, sign => (kind.test(sign) ? group : sign)).join('') : text
 }
 
-/** "1.234,5" of a region with a decimal comma as "1234.5". Null when a group has not 3 digits: then nothing is clear. */
+/**
+ * "1.234,5" of a region with a decimal comma as "1234.5". Null when nothing is clear: a group has not 3 digits, or the
+ * first one starts with a zero. Nobody writes "0.123" for 123, and it is more probably a fraction.
+ */
 function withoutGroups(text: string, { decimal, group }: NumberSigns): string | null {
     const [whole, fraction, ...more] = oneGroupSign(text, group).split(decimal)
     const [first, ...groups] = whole.split(group)
     const isGrouped =
-        /^-?\d{1,3}$/.test(first) && groups.length > 0 && groups.every(part => /^\d{3}$/.test(part))
+        /^-?[1-9]\d{0,2}$/.test(first) &&
+        groups.length > 0 &&
+        groups.every(part => /^\d{3}$/.test(part))
     if (!isGrouped || more.length > 0) return null
     const digits = [first, ...groups].join('')
     if (fraction === undefined) return digits
@@ -63,8 +78,7 @@ export function parseNumberText(
     const noNumber = { text: raw.trim(), value: null }
     const text = noNumber.text.replace(MINUS_SIGN, '-')
     const decimalText = allowDecimal ? text.replaceAll(signs.decimal, '.') : text
-    const isPlain = (allowDecimal ? /^-?\d*\.?\d*$/ : /^-?\d*$/).test(decimalText)
-    const plain = isPlain ? decimalText : withoutGroups(text, signs)
+    const plain = isPlain(decimalText, { allowDecimal }) ? decimalText : withoutGroups(text, signs)
     if (plain === null || (!allowDecimal && plain.includes('.'))) return noNumber
     const value = numberOf(plain)
     return value === null ? noNumber : { text: plain, value }

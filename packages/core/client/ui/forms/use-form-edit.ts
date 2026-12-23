@@ -20,6 +20,7 @@ import {
     splitValues,
     type TableRow,
     tableColumnsOf,
+    withoutHiddenWrongNumbers,
 } from '@tinycld/core/shared/lib/forms/values'
 import type { ZodTypeAny } from 'zod'
 import { withoutComputedColumns } from './client-columns'
@@ -160,17 +161,15 @@ export function useEditFromChoices(
 
     const patch = async (): Promise<PatchResult | null> => {
         if (!definition) return null
-        const current = prepareValues(definition, host, form.getValues())
-        schemaRef.current = buildSchema(
-            definition,
-            host,
-            evaluate(definition, current, context),
-            schemas,
-            recordSchema
-        )
+        const typed = form.getValues()
+        const state = evaluate(definition, prepareValues(definition, host, typed), context)
+        const sent = withoutHiddenWrongNumbers(definition, host, state, typed)
+        const current = prepareValues(definition, host, sent)
+        schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema)
+        // A field that is not sent stays dirty: when the rule shows it again, the user gets its error
         const dirtyKeys = definition.fields
             .map(f => f.key)
-            .filter(key => form.getFieldState(key).isDirty)
+            .filter(key => key in sent && form.getFieldState(key).isDirty)
         // Only the dirty keys are validated: a field an admin tightened later must not
         // block an unrelated edit.
         const ok = await form.trigger(dirtyKeys)

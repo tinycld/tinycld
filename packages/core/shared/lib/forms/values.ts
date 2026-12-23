@@ -391,6 +391,42 @@ export function computedKeysOf(def: FormDefinition, host: FormHostDef): string[]
     return def.fields.filter(f => resolveKind(host, f).kind === 'computed').map(f => f.key)
 }
 
+/** True when a number input holds a text that is no number, or a number outside its limits. */
+function hasWrongNumber(host: FormHostDef, field: FormField, value: unknown): boolean {
+    if (resolveKind(host, field).kind === 'number') {
+        return !schemaFor(host, field, false).safeParse(value).success
+    }
+    const numbers = (tableColumnsOf(host, field) ?? [])
+        .filter(column => column.kind === 'number')
+        .map(column => ({
+            key: column.key,
+            schema: columnSchemaFor({ ...column, required: false }),
+        }))
+    if (!Array.isArray(value)) return false
+    return (value as TableRow[]).some(row =>
+        numbers.some(({ key, schema }) => !schema.safeParse(row[key]).success)
+    )
+}
+
+/**
+ * The values without each hidden field that has a wrong number. The schema does not check a hidden field, but the
+ * server does: it would refuse the whole record for a field that the user cannot see. On an update, the stored value
+ * stays.
+ */
+export function withoutHiddenWrongNumbers(
+    def: FormDefinition,
+    host: FormHostDef,
+    state: FormState,
+    values: FormValues
+): FormValues {
+    const out: FormValues = { ...values }
+    for (const f of def.fields) {
+        const isVisible = state.fields[f.key]?.visible
+        if (!isVisible && hasWrongNumber(host, f, values[f.key])) delete out[f.key]
+    }
+    return out
+}
+
 /** What a write sends: every table's rows completed, a cleared number as null, then the computed values. */
 export function prepareValues(
     def: FormDefinition,

@@ -40,6 +40,14 @@ export function selectedA11y(selected: boolean, disabled?: boolean): Accessibili
 }
 
 /**
+ * An input whose value is wrong: aria-invalid on web, and the id of the element with the error text. React Native has
+ * no such state, so on native only the error text itself is spoken.
+ */
+export function invalidA11y(isInvalid: boolean, errorId: string | undefined) {
+    return isInvalid ? { 'aria-invalid': true, 'aria-describedby': errorId } : {}
+}
+
+/**
  * A toggle button that is on or off (Bold, Watch, a filter chip): aria-pressed
  * on web. React Native has no pressed state, so native keeps `selected`.
  */
