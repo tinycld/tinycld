@@ -221,16 +221,22 @@ describe('the labels of a record', () => {
         const recordId = newId()
         const { result, until } = render(() => useLabelMutations())
         const silent = vi.spyOn(db.connection, 'subscribe').mockReturnValue(() => {})
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        // Not fake timers: they also run the keep-alive of the connection, which then closes, and can lose its reconnect
+        const timers = vi.spyOn(globalThis, 'setTimeout')
         const target = { labelId, recordId, collection: PARTS }
-        await act(async () => {
+        act(() => {
             result.current.unassignLabel.mutate(target)
             result.current.assignLabel.mutate(target)
-            await vi.advanceTimersByTimeAsync(MAX_WRITE_WAIT_MS + 1000)
         })
-        vi.useRealTimers()
+        const endOfWait = await waitFor(() => {
+            const limit = timers.mock.calls.find(([, delay]) => delay === MAX_WRITE_WAIT_MS)
+            if (limit === undefined) throw new Error('The wait has no end')
+            return limit[0]
+        })
+        expect(result.current.unassignLabel.isPending).toBe(true)
         silent.mockRestore()
-        await waitFor(() => expect(result.current.unassignLabel.isError).toBe(true))
+        act(() => endOfWait())
+        await until(({ unassignLabel }) => expect(unassignLabel.isError).toBe(true))
         expect(notices.map(({ body }) => body)).toEqual([SERVER_UNREACHED_MESSAGE])
         await until(({ assignLabel }) => expect(assignLabel.isSuccess).toBe(true))
         expect(await savedLabels(recordId)).toEqual([labelId])
