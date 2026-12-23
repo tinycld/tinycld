@@ -11,7 +11,11 @@ import {
     unseen,
     update,
 } from '@tinycld/core/server/internal/schema-client'
-import { startCoreServer, syncUrl, type TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    startCoreServer,
+    syncUrl,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 
 let server: TestServer
