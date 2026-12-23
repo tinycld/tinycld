@@ -2,7 +2,7 @@
 
 The rules for work on `v1` are in [CLAUDE.md](CLAUDE.md). Read that file first. This file has only the detail that it links: users and roles, lint, forms, the UI kit, and dependency scans.
 
-The files of core move from `legacy/core/` to `packages/core/`, one area after the other. If a path below `packages/core/` does not exist yet, the same file is in `legacy/core/`.
+The files of core move from `legacy/core/` to `packages/core/`, one area after the other. If a path below `packages/core/client/`, `server/` or `shared/` does not exist yet, the file is in `legacy/core/`, at the path without that folder.
 
 ## Users and roles
 
@@ -65,7 +65,7 @@ Four plugins in `biome-plugins/` find errors that web and e2e runs do not show:
 
 ## UI kit
 
-The kit is Gluestack UI (headless parts) with Uniwind (Tailwind 4 for React Native). It is in `packages/core/ui/` and `packages/core/components/`. When a component of a feature can be useful to other packages, put it in core.
+The kit is Gluestack UI (headless parts) with Uniwind (Tailwind 4 for React Native). It is in `packages/core/client/ui/` and `packages/core/client/components/`. When a component of a feature can be useful to other packages, put it in core.
 
 ### Styles and colors
 
@@ -103,7 +103,9 @@ The kit is Gluestack UI (headless parts) with Uniwind (Tailwind 4 for React Nati
 
 ### Import paths
 
-`node scripts/prove-imports.mjs <file>` proves a list of import texts (one on each line) with the type check and with the web, iOS and Android builds. Use `--testing` for texts that only Node loads, and `--web` for the type check and the web build only. `pnpm run check` runs it with `--web` for `scripts/import-texts.txt`, and the CI job `import-proof` runs all four. See [Imports of core](docs/v1/workspace.md#imports-of-core).
+The import text of a file of core names its side: `@tinycld/core/client/…`, `@tinycld/core/server/…` or `@tinycld/core/shared/…`. Where a new file goes, and what a feature may import: [The layout of core](docs/v1/core-layout.md).
+
+`node scripts/prove-imports.mjs <file or directory>` proves a list of import texts (one on each line) with the type check and with the web, iOS and Android builds. Use `--testing` for texts that only Node loads, and `--web` for the type check and the web build only. `pnpm run check` runs it with `--web` for the lists in `packages/core/exports/`, and the CI job `import-proof` runs all four. See [Imports of core](docs/v1/workspace.md#imports-of-core).
 
 ### Buttons that write to the server
 

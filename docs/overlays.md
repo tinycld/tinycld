@@ -27,7 +27,7 @@ ScrollView that clipped submenus, the overlay that stole their clicks, the
 slot at the wrong origin, the keyboard-opened menu with no measured trigger,
 the custom keyframe that froze dialog size on web.
 
-The engine (`core/ui/overlay/`, internal) owns:
+The engine (`core/client/ui/overlay/`, not for a package) owns:
 
 - **The layer host.** One RN `Modal` per layer on native (full-screen, status
   bar translucent, so `measureInWindow` and the layer share a coordinate
@@ -139,7 +139,7 @@ The engine (`core/ui/overlay/`, internal) owns:
   `usePopoverContext().isSheet` and drops its own width — the emoji grid is the
   worked example. Do not size sheet content with `width`.
 
-Placement is a pure function, `placePopover()` in `core/ui/popover/place.ts`,
+Placement is a pure function, `placePopover()` in `core/client/ui/popover/place.ts`,
 with unit tests. Do not put positioning arithmetic anywhere else.
 
 ## Menu
@@ -200,7 +200,7 @@ edge.
 
 ## Drawer (the right-edge panel)
 
-`Drawer` (`core/ui/drawer`) predates this engine and is not built on it — it is
+`Drawer` (`core/client/ui/drawer`) predates this engine and is not built on it — it is
 gluestack's modal creator with an `anchor` prop. It is listed here because it is
 the one edge a `Sheet` cannot cover: `Sheet` is `top | bottom` only, and every
 `Drawer` in the ecosystem is `anchor="right"` (help, comments, members, the
@@ -208,7 +208,7 @@ detail panel of a file). If you need a right-edge panel, use `Drawer` — do not
 hand-roll a third one.
 
 On native it can be swiped toward its own edge to dismiss, via
-`useSwipeToDismiss` (`core/ui/swipe-dismiss`), which a panel of a feature can
+`useSwipeToDismiss` (`core/client/ui/swipe-dismiss`), which a panel of a feature can
 use too. The hook is anchor-aware, so a drawer on any edge gets the gesture
 from the anchor it already declares. Its thresholds and spring match `Sheet`'s
 so every edge surface settles identically, and `should-dismiss.ts` holds the

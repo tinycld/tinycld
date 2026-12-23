@@ -6,7 +6,8 @@ Phase 0 documents. Paths are from the root of this repo.
 
 - `FERROBASE-GAPS.md`: the gap list, with the gap rows and their briefs.
 - `docs/v1/core-go-triage.md`: the triage of the Go code in core.
-- `docs/v1/core-import-map.md`: the import map of core.
+- `docs/v1/core-import-map.md`: the import map of core, with the old import texts.
+- `docs/v1/core-layout.md`: the folders of `packages/core/`, what a feature may import, how a lane adds a file, and the new path of each old file.
 - `docs/v1/native-modules.md`: the native modules.
 - `docs/v1/native-trial.md`: the result of each native library on web, iOS and Android.
 - `docs/v1/schema-inventory.md`: the schema inventory.
@@ -77,7 +78,7 @@ Plan decisions. The design names seven lanes, and these parts had no lane:
 - **Plan decision:** `webhookin` goes to 1d. Reason: an inbound event is a source of automation, and the base lane has no user of it.
 - **Plan decision:** `addressbook` goes to 1f. Reason: it is a lookup over packages with the same registry (G5) as `search`.
 - **Plan decision:** `passkeys` go to 1a, not to the base lane. Reason: they wait for an open gap with no brief (G6), and sign-in works without them. The sign-in with a username or an email (G9) is in the base lane.
-- **Plan decision:** `labels` go to 1a. Reason: the import map puts their components in `org`. This lane also moves `ui/hooks` to `lib/labels/`.
+- **Plan decision:** `labels` go to 1a. Reason: the import map puts their components in `org`. This lane also moves `ui/hooks` to `client/lib/labels/`.
 - **Plan decision:** no lane converts the Go CLI (`cli/`). Reason: its generic half moves to Ferrobase (G34, decided by the owner, 2026-12-21). After G34, a small task of 1g writes the feature commands of core in TypeScript and deletes `cli/`, because 1g has the CLI downloads. Each package lane writes its own commands. The Go CLI does not build on `v1`.
 - **Plan decision:** the four avatar paths of `org` go to the base lane. Reason: they read the extra fields of `users` (G3), which the base lane declares (Plan 1, Task 20).
 
@@ -100,7 +101,7 @@ The app sends its errors to the Sentry service of the operator, and to no other 
 | `FERROBASE_HTTP_CSP` | `{"connect-src":["https://<host of the DSN>"]}`. Without it, the policy of the page refuses each report |
 
 - The app reads the first two from `GET /api/core/public-config` after the first paint. It keeps at most 100 log records until then.
-- The native app sends its reports in the same way. Its native library sends the report of a native crash itself, and `sentry-scrub.ts` does not see that one. So the native library makes no breadcrumb and no session: `lib/sentry.ts` turns them off. The library has no option for the breadcrumbs of touches on Android, and no test run had one.
+- The native app sends its reports in the same way. Its native library sends the report of a native crash itself, and `sentry-scrub.ts` does not see that one. So the native library makes no breadcrumb and no session: `packages/core/client/lib/sentry.ts` turns them off. The library has no option for the breadcrumbs of touches on Android, and no test run had one.
 - These stay in the native app, with no scrub of ours: the reports of a native crash, of a hang or an end for too much memory (iOS), and of an app that does not answer (Android). Each native report has a random id of the installation. It is not the id of an account.
 - A development build sends nothing.
 - `packages/core/client/internal/lib/sentry-scrub.ts` removes tokens, cookies, `Authorization` headers, signatures of file addresses, email addresses and private fields before a report goes out.

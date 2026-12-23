@@ -27,8 +27,8 @@
 //   - *.web.ts / *.web.tsx: Metro loads them only in the web bundle.
 //   - tests, __tests__, *.spec.ts, *.test.ts(x), scripts: Node and the
 //     Playwright browser.
-//   - core/lib/editor/rich/webview/** and **/webview-editor/**: bundled into
-//     the WebView page, which is a real browser DOM.
+//   - lib/editor/rich/webview/** of core/client and **/webview-editor/**:
+//     bundled into the WebView page, which is a real browser DOM.
 //   - lib/polyfill-dom-shim.ts: it makes the native `document` stub, so it
 //     must test what is there.
 or {

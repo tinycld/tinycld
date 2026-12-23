@@ -22,7 +22,9 @@ Differences from `core-go-triage.md`:
 - `editor` there holds document maps and versions. Here it also holds the rich editor, the Yjs rooms (`lib/realtime`) and presence.
 - `settings` is in a lane of the design, but no document gives it a directory. Here the settings and setup screens are in `shell`.
 
-A target area is a proposal. The planners can move a path between areas. An import path does not show its area: for example, `lib/forms` goes to `forms`. The client files keep their present paths, with a few exceptions (decided by the owner, 2026-12-21): see "Client files that move" in Plan 1.
+A target area is a proposal. The planners can move a path between areas. An import path does not show its area: for example, `lib/forms` goes to `forms`. A few client files move to another path: see "Client files that move" in Plan 1.
+
+**The paths in this document are the old import texts.** On `v1`, `client/`, `server/` or `shared/` comes after `@tinycld/core/` (`core-layout.md`). The table there gives the new path of each file. For the new text of each import of a feature, run `node scripts/rewrite-core-imports.mjs`: see "Imports of core" in `CONVERSION.md`.
 
 ## Import map
 
@@ -218,7 +220,7 @@ State after Task 19 of Plan 1 (2026-12-22). An import text is the full path that
 | `shell` | 52 | 29 | 23 |
 | `testing` | 3 | 3 | 0 |
 
-`scripts/import-texts.txt` has the texts that are on `v1`, without `lib/load-env` (Node only), and with four files that are new on `v1`: `components/PageStack`, `components/PressableLink`, `components/workspace/PackageSidebar` and `lib/packages`. `scripts/import-texts-testing.txt` has the three of `testing`.
+`packages/core/exports/base.txt` has 127 texts, each with its new path: 107 of the 111 texts that are on `v1`, four files that are new on `v1` (`components/PageStack`, `components/PressableLink`, `components/workspace/PackageSidebar` and `lib/packages`), and 16 files that the documents or the code of the features need, which the table in `core-layout.md` gives with a reason. The other four, `lib/load-env` and the three of `testing`, are in `scripts/import-texts-testing.txt`, because only Node loads them.
 
 These paths of `packages/core/` are missing. "Package lanes" means that no file comes back: the lane of each package that imports it changes the import.
 

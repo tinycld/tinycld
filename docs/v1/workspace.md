@@ -277,7 +277,7 @@ A package name matches `^[a-z][a-z0-9]{0,31}$` and must equal its directory name
 
 ## Shared client code of core
 
-The design keeps the import paths `@tinycld/core/ui/...`. The feature packages use 169 such paths (`core-import-map.md`). Ferrobase refuses them: a client file of a package can import its own files, npm modules and the schema of a required peer (`README.md:2084`).
+The design kept the import paths `@tinycld/core/ui/...`. The texts have a side now (`core-layout.md`), and the facts below stay. The feature packages use 169 such paths (`core-import-map.md`). Ferrobase refuses them: a client file of a package can import its own files, npm modules and the schema of a required peer (`README.md:2084`).
 
 A page of the package `notes` imported a file of a shared library. The library was in five places:
 
@@ -300,7 +300,7 @@ More facts from the same proof:
 - The shell can import client files of a package: `app/index.tsx` with `@tinycld/base/ui/label` gave exit 0.
 - The copy in `node_modules` can import the schema of the package `base`: exit 0.
 
-**Decision: G25 is a Ferrobase addition. Task 21 of Plan 1 and all package lanes need it.** A package publishes client modules, and a package that has it as a peer imports them by the npm name (`@tinycld/core/...`). The import of an optional peer has the marker `?optional`, and it is safe when that package is not present (decided by the owner, 2026-12-21). Then the UI of core stays in `packages/core/` and the import paths stay.
+**Decision: G25 is a Ferrobase addition. Task 21 of Plan 1 and all package lanes need it.** A package publishes client modules, and a package that has it as a peer imports them by the npm name (`@tinycld/core/...`). The import of an optional peer has the marker `?optional`, and it is safe when that package is not present (decided by the owner, 2026-12-21). Then the UI of core stays in `packages/core/`.
 
 **The copy is the fallback, not the plan.** `dev` watches nothing under `node_modules` (`README.md:2170`), so a change of a core component would not show in the running app. The lane that edits core has the largest cost.
 
@@ -308,11 +308,12 @@ More facts from the same proof:
 
 ## Imports of core
 
-A file of the app or of core imports core by name: `@tinycld/core/<path>`. The name finds `<path>.ts`, `<path>.tsx`, `<path>/index.ts` and `<path>/index.tsx`, and the `.web` or `.native` file of the platform.
+A file of the app or of core imports core by name, and the text names the side: `@tinycld/core/client/<path>`, `@tinycld/core/server/<path>` or `@tinycld/core/shared/<path>`. `core-layout.md` says what each folder holds and what a feature may import. The name finds `<path>.ts`, `<path>.tsx`, `<path>/index.ts` and `<path>/index.tsx`, and the `.web` or `.native` file of the platform.
 
 **Decision: `packages/core/package.json` has no `exports` map, and `tsconfig.json` has `"@tinycld/core/*": ["./packages/core/*"]` in `paths`.**
 
-- An entry with a list of targets does not work: the resolver of Ferrobase takes the first target and does not check that the file exists. A target with an extension also hides the `.web` and `.native` files.
+- **A list of targets works and was refused** (decided by the owner, 2026-12-22). With `["./packages/core/client/*", "./packages/core/shared/*", …]`, the old texts without a side stay valid. A trial at `27adc964` worked in `tsc`, the web, iOS and Android builds, `dev` on web and on an iOS simulator, Playwright, and Vitest with `resolve.tsconfigPaths`. `dev` on Android was not tried. The reason of the refusal: a text must show which file it imports.
+- There is no `exports` map, because with one the resolver of Ferrobase takes the first target and does not check that the file exists. A target with an extension also hides the `.web` and `.native` files. The map comes with G25: see "Next pin raise" in `FERROBASE-GAPS.md`.
 - Without the `paths` entry, Playwright and a config file fail: the module search of Node adds no extension.
 
 The proof (2026-12-22, Ferrobase `4f345674`) used one probe file for each form: a `.ts` file, a `.tsx` file, a directory with `index.tsx`, a file with `.web` and `.native` versions, and a pair with no plain file. The probe is not in the repo.
@@ -329,29 +330,27 @@ The proof (2026-12-22, Ferrobase `4f345674`) used one probe file for each form: 
 
 **One instance.** The probe module had a random id and a counter. Three importers read them: a route, a component of core that imports the module by name, and one that imports it by a relative path. All three got the same id, and the counts were 1, 2 and 3. So `preserveSymlinks` in `tsconfig.json` does not load a module of core two times.
 
-**Limit.** Vitest and Playwright run in Node, which cannot load `react-native` or `one`. A spec and an e2e helper import only files of core that do not reach these modules. For a unit test, `vitest.config.ts` puts React Native Web in place of `react-native`, and `tests/unit-setup.ts` has a stub of `one`. `lib/store` uses `localStorage` on web and in tests, and `One.Storage` only in the native file.
+**Limit.** Vitest and Playwright run in Node, which cannot load `react-native` or `one`. A spec and an e2e helper import only files of core that do not reach these modules. For a unit test, `vitest.config.ts` puts React Native Web in place of `react-native`, and `tests/unit-setup.ts` has a stub of `one`. `client/lib/store` uses `localStorage` on web and in tests, and `One.Storage` only in the native file.
 
 ### The list of import texts
 
-`scripts/import-texts.txt` has each text that the features import from the areas `ui`, `shell`, `lib` and `data` of core, for the files that are moved. `lib/load-env` is not in it, because it reads files with Node and no build of the app can hold it. It also has the new files of `shell` that the features need: `PageStack`, `PressableLink`, `PackageSidebar` and `lib/packages`. `scripts/prove-imports.mjs` builds a temporary route with all of them, because the build of the app reads only what a route imports. `pnpm run check` runs `tsc` and the web build, and the CI job `import-proof` also makes the iOS and the Android bundles.
+The lists in `packages/core/exports/` have the texts of the public modules of core, one file for each area. `base.txt` has the areas `ui`, `shell`, `lib` and `data`. Its texts are what the features import, and the modules that the documents tell them to use. `scripts/prove-imports.mjs` builds a temporary route with all of them, because the build of the app reads only what a route imports. `pnpm run check` runs `tsc` and the web build, and the CI job `import-proof` also makes the iOS and the Android bundles.
 
-`scripts/import-texts-testing.txt` has the texts of the area `testing`: `e2e-helpers`, `playwright-config` and `vitest-config`. Only Node loads these files. `pnpm run check` loads each one in its tool, with `prove-imports.mjs --testing`.
+`scripts/import-texts-testing.txt` has the texts of the area `testing` (`e2e-helpers`, `playwright-config` and `vitest-config`) and `server/lib/load-env`, which a script of `contacts` uses. Only Node loads these files. `pnpm run check` loads each one in its tool, with `prove-imports.mjs --testing`.
 
 **The proof checks that each path loads. It does not check the names that a feature imports from it.** On 2026-12-22, a script outside the repo compared the names in the feature repos with the files here. These were missing: `SidebarSlot` (G32), `serverFetch` and `setResolvedAddress` (replaced, see `CONVERSION.md`), `useSafeAreaInsets` of `lib/use-safe-area` (use `useDeviceInsets` of the same file), `urlFromState` of `lib/use-url` (it is in `lib/url-from-state`), `ORG_INFO_QUERY_KEY` of `lib/use-org-info` (`books` uses it; lane 1g adds it), and helpers of e2e specs: `publishForm` and `visitAnonymously` (lane 1b), `downloadReport`, `cellOf` and `hubRow` (lane 1c), and others of the reports and the forms. The type check of a feature in `packages/` finds each one.
 
-A lane that moves an area adds the texts of that area. To make the list again, set `REPOS` to the directory that holds the clones of the feature repos, and add the names of the areas that are moved to `AREAS`:
+A lane that moves an area adds the texts of that area: see "Add a file" in `core-layout.md`. To prove that each old text of the features has a new one, or a reason with a lane, set `REPOS` to the directory that holds the clones of the feature repos:
 
 ```bash
-REPOS=<directory> AREAS='ui|shell|lib|data' SCRATCH=$(mktemp -d)
+REPOS=<directory> SCRATCH=$(mktemp -d)
 for r in mail drive calendar contacts boards books text calc google-takeout-import; do
     git -C "$REPOS/$r" grep -hoE "@tinycld/core/[A-Za-z0-9/_.-]+['\"]" origin/main -- '*.ts' '*.tsx'
-done | tr -d "'\"" | sort -u > "$SCRATCH/texts.txt"
-grep -oE "^\| \`@tinycld/core/[^\`]+\` .*\| \`($AREAS)\` \|\$" docs/v1/core-import-map.md |
-    grep -oE '@tinycld/core/[^`]+' | sort -u > "$SCRATCH/paths.txt"
-awk 'NR==FNR{p[$0];next}{for(k in p) if($0==k||index($0,k"/")==1){print;next}}' "$SCRATCH/paths.txt" "$SCRATCH/texts.txt"
+done | tr -d "'\"" | sort -u | sed "s/.*/import '&'/" > "$SCRATCH/texts.ts"
+node scripts/rewrite-core-imports.mjs "$SCRATCH"
 ```
 
-Remove a text whose file is not on `v1`: "The areas of the base lane on v1" in `core-import-map.md` names its lane, which adds it. A feature that is ported has its code on `v1`: use `origin/v1` for it.
+The output has one line for each text with no new one: its reason from `scripts/import-texts-missing.txt`, or "no file of core has this text", which is an error in the lists. On 2026-12-22, the 281 old texts gave 115 new ones and 166 reasons. A feature that is ported has its code on `v1`: use `origin/v1` for it.
 
 ## Evidence
 

@@ -33,7 +33,11 @@ A lane that changes a rule, a command or a path changes this file in the same PR
             manifest.ts  schema.ts  seed.ts  migrations/
             schema/<area>.ts         # the collections of one area; schema.ts joins them
             server/<area>/           # the server code of one area; server/index.ts imports each one
-            components/ lib/ ui/ file-viewer/ reports/ help/    # client code
+            client/                  # client code: components/ lib/ ui/ file-viewer/ reports/
+            shared/                  # pure code for both sides
+            */internal/              # in each of the three: only for core and the shell
+            exports/<area>.txt       # the public modules of one area
+            help/
         packages/<name>/     # one feature: a git clone of its own repo, ignored by git here
             manifest.ts  schema.ts  seed.ts  migrations/  server/
             routes/  settings/  help/  tests/    # routes/ was tinycld/<name>/screens/
@@ -46,12 +50,12 @@ A lane that changes a rule, a command or a path changes this file in the same PR
 - Commit a feature with `git -C packages/<name> …`. `git status` of this repo does not show its changes.
 - **Danger:** `git clean -ffdx` in this repo deletes the feature clones.
 - A package name starts with a letter, has only lower-case letters and digits (at most 32 characters), and equals its directory name. The repo `google-takeout-import` is the package `gtakeout`.
-- To move old code, use `git mv` from `legacy/core/<path>` to `packages/core/<path>`. Most paths stay the same, so most imports in the features stay valid. These go away: the old database client, its generated types and `lib/server-rows` (use `@ferrobase/client/react` and the `schema.ts` of the package), `lib/stores/auth-store` (use `useAuth`, or `currentSession()` of `lib/session` outside a component) and `lib/packages/*` (use `lib/packages`). These move: `lib/notifications` to `lib/notify/`, `ui/hooks` to `lib/labels/`, `lib/editor/editor-focus-state` to `lib/shortcuts/`, `file-viewer/upload-file` and `file-viewer/send-form-data` to `lib/upload-file`, and the takeout store and its two components to `gtakeout`. Never import from `legacy/`.
+- To move old code, use `git mv` from `legacy/core/<path>` to `packages/core/client/<path>`, `server/<path>` or `shared/<path>`, below `internal/` when only core and the shell use it. See [The layout of core](docs/v1/core-layout.md). The rest of a path stays the same in most cases, and `scripts/rewrite-core-imports.mjs` corrects the imports of a feature. These go away: the old database client, its generated types and `lib/server-rows` (use `@ferrobase/client/react` and the `schema.ts` of the package), `lib/stores/auth-store` (use `useAuth`, or `currentSession()` of `client/lib/session` outside a component) and `lib/packages/*` (use `client/lib/packages`). These move: `lib/notifications` to `client/lib/notify/`, `ui/hooks` to `client/lib/labels/`, `lib/editor/editor-focus-state` to `client/lib/shortcuts/`, `file-viewer/upload-file` and `file-viewer/send-form-data` to `client/lib/upload-file`, and the takeout store and its two components to `gtakeout`. Never import from `legacy/`.
 - The old server code and migrations are not in `legacy/`. Read them with `git show origin/main:<path>`.
 
 ### Imports
 
-- Import core by name, `@tinycld/core/...`, also from a file of core, with no extension. See [Imports of core](docs/v1/workspace.md#imports-of-core). A spec and an e2e helper cannot import a file that reaches `react-native` or `one`. A unit test can: Vitest gives it React Native Web and the stub of `one` in `tests/unit-setup.ts`. Import the files of your own feature by a relative path. A schema file imports the other schema files of its package by a relative path, also in core: Ferrobase refuses a package name there. To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell, so it does not show what a feature may import before G25.
+- Import core by name, `@tinycld/core/client/...`, `@tinycld/core/server/...` or `@tinycld/core/shared/...`, also from a file of core, with no extension. See [Imports of core](docs/v1/workspace.md#imports-of-core). A spec and an e2e helper cannot import a file that reaches `react-native` or `one`. A unit test can: Vitest gives it React Native Web and the stub of `one` in `tests/unit-setup.ts`. Import the files of your own feature by a relative path. A schema file imports the other schema files of its package by a relative path, also in core: Ferrobase refuses a package name there. To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell, so it does not show what a feature may import before G25.
 - A client file of a package can import its own files, npm modules and the `schema.ts` of a required peer. After G25 it can also import what core and its other peers export. The build refuses each other file of a package or of the app.
 - Server code cannot import a file of another package. It can import `lib/seed/` and `lib/emoji/` of the app root by a relative path. A module there imports no file of `packages/` and no `ferrobase:server`. Client code can never import a file of `server/`. Packages meet through collections and registries.
 
@@ -187,7 +191,7 @@ pnpm run e2e --skip-build <files…>  # only when no source file changed since t
 - Give all spec files to one `e2e` command, because each command makes a build.
 - **When a check or a test fails, find the root cause and correct it there.** Do not ask if it is your fault, if it failed before, or if `v1` fails too: the answer does not change the work. Never get to green with a second run, a longer timeout, a serial run, a skip, a revert or a merge around it. A warning is a failure. When the correction is out of scope, stop and say so.
 - **Test UI behavior with e2e, not with unit tests.** Unit tests are for server code, for scripts, and for logic whose cases e2e cannot reach cheaply (order, merge, time). Do not mock our own components or functions.
-- Vitest runs only `lib/**/*.test.ts`, `packages/*/server/**/*.test.ts` and `packages/*/lib/**/*.test.ts`. A `.test.ts` or `.test.tsx` file in another place does not run, and `pnpm run check` fails and names it. Tests of `scripts/` are `*.test.mjs`. A server test starts a real server with `startServer` of `@ferrobase/client/testing`.
+- Vitest runs only `lib/**/*.test.ts`, `packages/*/server/**/*.test.ts`, `packages/*/lib/**/*.test.ts`, and in core the `lib` folders of `client/`, `shared/` and their `internal/`. A `.test.ts` or `.test.tsx` file in another place does not run, and `pnpm run check` fails and names it. Tests of `scripts/` are `*.test.mjs`. A server test starts a real server with `startServer` of `@ferrobase/client/testing`.
 
 ### e2e
 
@@ -228,7 +232,7 @@ Avoid `useState` and `useEffect`. There is nearly always a better tool:
 
 `useState` is for local UI state that no other component needs, such as an open accordion.
 
-**Zustand:** import `create`, `persist` and `asyncStorage` from `@tinycld/core/client/lib/store`. Stores are in `packages/core/lib/stores/` or in `stores/` of the feature. Read one field with a selector: `useMyStore(s => s.field)`. Save only some fields with `partialize`. Keep server data and mutations out of a store. A store that holds the content of a record (a draft, a dialog target, a search text) calls `resetOnUserChange` of `@tinycld/core/client/lib/store-reset`, so that the next user does not see it. Do not use React Context for new shared UI state.
+**Zustand:** import `create`, `persist` and `asyncStorage` from `@tinycld/core/client/lib/store`. Stores are in `packages/core/client/lib/stores/` or in `stores/` of the feature. Read one field with a selector: `useMyStore(s => s.field)`. Save only some fields with `partialize`. Keep server data and mutations out of a store. A store that holds the content of a record (a draft, a dialog target, a search text) calls `resetOnUserChange` of `@tinycld/core/client/lib/store-reset`, so that the next user does not see it. Do not use React Context for new shared UI state.
 
 ### Forms
 

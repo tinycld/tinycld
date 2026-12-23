@@ -260,14 +260,14 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 | `useRouter()`, `router` of `expo-router` | `router` of `one`: `push`, `replace`, `navigate`, `back` |
 | `usePathname`, `useSegments`, `useGlobalSearchParams` | `useUrl()` of `@tinycld/core/client/lib/use-url`. Lint refuses the hooks of `one` |
 | `useLocalSearchParams` for the parameters of its own route | `useParams` of `one` |
-| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `lib/landing-redirect`. It has no `isCancelled`: give null until the target is known |
-| `<Link asChild>` around a `Pressable` | `PressableLink` of `components/PressableLink`. With `<Link asChild>`, the browser loads the whole app again |
+| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known |
+| `<Link asChild>` around a `Pressable` | `PressableLink` of `@tinycld/core/client/components/PressableLink`. With `<Link asChild>`, the browser loads the whole app again |
 | `<Link>` with text | `Link` of `one` |
 | `orgHref('<package>')`, `/a/<package>` as text | `packageHref('<package>')` |
-| `orgHref('settings')` | the same, from `useOrgHref()` or `appHref` of `lib/org-routes`: only for the pages of the app itself |
+| `orgHref('settings')` | the same, from `useOrgHref()` or `appHref` of `@tinycld/core/client/lib/org-routes`: only for the pages of the app itself |
 | `activeSlugFromPathname` | `activePackageFromPathname` |
-| `usePackages` of `lib/packages/use-packages`, with `slug` | `usePackages` of `lib/packages`, with `name` |
-| `<Stack>` or `<Slot>` in a layout | `PageStack` of `components/PageStack`: a stack on native, so that the back swipe works, and one page at a time on web |
+| `usePackages` of `lib/packages/use-packages`, with `slug` | `usePackages` of `@tinycld/core/client/lib/packages`, with `name` |
+| `<Stack>` or `<Slot>` in a layout | `PageStack` of `@tinycld/core/client/components/PageStack`: a stack on native, so that the back swipe works, and one page at a time on web |
 | `sidebar` of the manifest | `PackageSidebar` in `routes/_layout.tsx`, as below |
 | A back control | `useNavigateBack(() => packageHref('<name>'))`. It also works when a link opened the page |
 
@@ -316,7 +316,7 @@ export default function WidgetsLayout() {
 - **Each file in `routes/` has the line with `ErrorBoundary`,** also a page. When a page throws, the user then sees the error in the place of the page, with a button for another try, and the log gets it. Without the line, One shows a view of its own and nothing reports the error. `scripts/route-files.test.mjs` finds a file with no line. The root layout has `RootErrorBoundary` in place of the line.
 - **An `import()` in an event handler has no recovery.** One loads the page again when the file of a route is gone after a release, and an error boundary sees only an error of a render. So a handler catches the error of its own `import()` and shows it. The old `lib/use-chunk-load-recovery` is gone.
 - On a phone, the sidebar is a drawer. Open it with `setDrawerOpen(true)` of `useWorkspaceStore`. A press on a `SidebarItem` closes it.
-- Until G56, the settings page shows the link to each settings screen of a package to each role, also to a member and a guest. The old app showed the screens of the organization only to an owner or an admin. A screen that writes `settings` must read the role with `useCurrentRole` of `lib/use-current-role` and show a text to the others. The rules of the collection protect the data.
+- Until G56, the settings page shows the link to each settings screen of a package to each role, also to a member and a guest. The old app showed the screens of the organization only to an owner or an admin. A screen that writes `settings` must read the role with `useCurrentRole` of `@tinycld/core/client/lib/use-current-role` and show a text to the others. The rules of the collection protect the data.
 - The provider, the event source and the setup step of the old manifest wait for G32.
 - A package with a `nav` entry must have `routes/index.tsx`.
 - The frame remembers the last page of each package, and the rail goes back to it. When a record is gone, call `clearLastPackageHref('<name>')` of `useWorkspaceStore`.
@@ -425,11 +425,11 @@ resetOnUserChange(useDraftStore)
 - The sign-in takes an email only, until G9.
 - Do your clean-up for a user when the id of the user changes, not only at a press of "Sign out". Another tab can sign the user out, and another user can sign in with no sign-out before.
 - **Other servers.** The user switches with `useSavedServers()`: `servers`, `activeOrigin`, `switchTo(origin)`, `remove(address)`. `connectToServer(address)` saves a typed address and goes to it.
-- On web, a page saves the server that the user came from with no question. The owner decided this (2026-12-22) and accepts the risk: see `acceptServerHandoff` in `lib/server-handoff`. Do not add a question.
+- On web, a page saves the server that the user came from with no question. The owner decided this (2026-12-22) and accepts the risk: see `acceptServerHandoff` in `packages/core/client/internal/lib/server-handoff.ts`. Do not add a question.
 - A web page cannot send a request to another server: the page policy refuses it. So `probeServer` is only for native.
 - The app refuses plain `http` to another machine. An Android emulator reaches a local server at `http://127.0.0.1:<port>`, after `adb reverse tcp:<port> tcp:<port>`.
 - **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password` and `/a/setup`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
-- **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET` and `FERROBASE_AUTH_URLS_SETUP`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `lib/link-token` has the list. A new page for a link needs a row there. In `ferrobase dev`, the page `/api/auth/open/<name>` gives 404 until G74 merges: open `/a/setup#token=…`, `/a/accept-invite#token=…` or `/a/reset-password#token=…` with the token of the link, or use `ferrobase serve`.
+- **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET` and `FERROBASE_AUTH_URLS_SETUP`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `packages/core/client/internal/lib/link-token.ts` has the list. A new page for a link needs a row there. In `ferrobase dev`, the page `/api/auth/open/<name>` gives 404 until G74 merges: open `/a/setup#token=…`, `/a/accept-invite#token=…` or `/a/reset-password#token=…` with the token of the link, or use `ferrobase serve`.
 
 ## Language of the server code
 
@@ -1087,7 +1087,7 @@ function UploadStatus({ isVisible, sent, onCancel }: UploadStatusProps) {
 **The upload**
 
 - Start all uploads at once. The app sends 1 at a time on native and 4 on web, and the others wait.
-- On native, `uploadFileFromUri(uri, name, type)` of `lib/upload-file` makes the file from the result of a picker. On web, a file input gives a `File`.
+- On native, `uploadFileFromUri(uri, name, type)` of `@tinycld/core/client/lib/upload-file` makes the file from the result of a picker. On web, a file input gives a `File`.
 - On native, the full file is in memory until G20. The limit is 50 MB on Android and 200 MB on iOS, and a larger file gives `too_large`. On web, only the server has a limit: `files.maxUploadMb`, 100 by default. An operator can raise it to 102,400 MB. Production will permit web uploads of several GB, so a file field for large files sets no small `maxBytes`.
 - `uploadFile` asks the server for its limit before the first file over 1 MB, one time for each sign-in. It refuses a larger file with `too_large` before a byte goes out, and the message has the limit. Do not write a check of your own for the limit of the server. When the app does not know the limit, the file goes out and the server refuses it with the same error.
 - On native, `onProgress` has only its last call until G20.
@@ -1143,13 +1143,36 @@ export function useFileUrl(id: string) {
 
 **Owners of two old sections:** `legacy/core/components/settings/OrgBrandingSection.tsx` is of lane 1g. `legacy/core/components/settings/AvatarSection.tsx` is of lane 1a.
 
+## Imports of core
+
+The import text of a file of core names its side. The rest of the path is the same as before:
+
+| Text | What is there | Who imports it |
+|---|---|---|
+| `@tinycld/core/client/<path>` | Components, hooks, stores, client state | Client code only |
+| `@tinycld/core/server/<path>` | Server code | Server code only |
+| `@tinycld/core/shared/<path>` | Pure code: dates, colors, schemas, emoji | Both |
+
+`@tinycld/core/e2e-helpers`, `@tinycld/core/playwright-config` and `@tinycld/core/vitest-config` have no side: only Node loads them.
+
+**Rewrite the imports of a feature with the tool,** one time, before you change its code:
+
+```sh
+node scripts/rewrite-core-imports.mjs packages/<name>
+```
+
+It changes each `import`, `export … from`, `import()`, `require()`, type import and mock of a test. It exits with 1 when a text has no new one, and prints the file, the line, and the lane that brings the module back or what replaces it. The other texts are then rewritten. Correct the printed ones by hand, or wait for the lane. A second run changes nothing more.
+
+- **Public** is each file of core with no `internal/` in its path. The lists in `packages/core/exports/` name the public modules, and all of `client/ui/` is public. A lane can move or change an internal file at any time.
+- **When the file that you need is internal, or is not there:** ask the lane that owns it to publish it. Never import a path with `internal/`, and never copy the file. `pnpm run check` refuses the import.
+- **Client code and server code meet only in `shared/`.** `pnpm run check` follows the imports through other files and shows the way. This also holds inside your feature: a file outside its `server/`, `migrations/`, `seed.ts`, `schema.ts`, `schema/`, `shared/` and `manifest.ts` is client code. For code that both sides need, make a folder `shared/`.
+- To put a file in core, read "Add a file" in `docs/v1/core-layout.md`.
+- To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell, so it does not show what a feature may import before G25.
+- `pnpm run check` proves the texts of `packages/core/exports/` with the type check and the web build. The CI job `import-proof` also makes the iOS and Android bundles. The texts that only Node loads are in `scripts/import-texts-testing.txt`.
+- **The proof checks the paths, not the names.** A path can be there without a name that your code imports. `tsc` shows it when the feature is in `packages/`.
+
 ## UI kit
 
-The import texts `@tinycld/core/ui/*` and `@tinycld/core/components/*` are the same as before.
-
-- To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell, so it does not show what a feature may import before G25.
-- `pnpm run check` proves the texts of `scripts/import-texts.txt` with the type check and the web build. The CI job `import-proof` also makes the iOS and Android bundles. The list has the areas `ui`, `shell`, `lib` and `data` now. The texts of configs and specs are in `scripts/import-texts-testing.txt`. A lane that moves an area adds the texts of that area. See "The list of import texts" in `docs/v1/workspace.md`.
-- **The proof checks the paths, not the names.** A path can be there without a name that your code imports. `tsc` shows it when the feature is in `packages/`.
 - `SidebarSlot` of `components/sidebar-primitives` waits for G32. Until then, leave the slot out of the sidebar of the feature. The old component also drew nothing when no package gave it an entry.
 
 | Old | New |
@@ -1200,7 +1223,7 @@ The import texts `@tinycld/core/ui/*` and `@tinycld/core/components/*` are the s
 | `ResponsiveToolbar`, emoji picker, reaction chip and names of the reactors | Lane 1e |
 | `PickMenu` | Lane 1d |
 | `PromptDialog`, and the return of the focus after a dialog | Lane 1a |
-| The form inputs of `ui/form` | Lane 1b |
+| The form inputs of `@tinycld/core/client/ui/form` | Lane 1b |
 | `SortableList` | The first lane with a list that a user sorts |
 
 ## Date and number fields
@@ -1211,7 +1234,7 @@ The import texts `@tinycld/core/ui/*` and `@tinycld/core/components/*` are the s
 | `type: 'number'` | `int()` or `real()` |
 | `new Date().toISOString()` as a value | `Date.now()` |
 | `''` as an empty date | `null` |
-| `formatDate(row.updated)` and the others of `lib/format-utils`, with a text | The same functions, with the number or null of a `date` field. For a `YYYY-MM-DD` text, use `fromDateString` of `lib/dates` |
+| `formatDate(row.updated)` and the others of `lib/format-utils`, with a text | The same functions, of `@tinycld/core/shared/lib/format-utils`, with the number or null of a `date` field. For a `YYYY-MM-DD` text, use `fromDateString` of `@tinycld/core/shared/lib/dates` |
 | `formatTimeAgo(iso, new Date())` | `formatTimeAgo(row.sent_at, Date.now())`. The second value can be left out |
 
 - A date is a number: milliseconds since 1970 UTC. For a day with no time, use a `text` field with `YYYY-MM-DD`.
@@ -1236,7 +1259,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Item | When, and by whom |
 |---|---|
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
-| One emoji normalizer in place of two copies with the same text: `lib/emoji/` and `packages/core/lib/emoji/` | After G50 |
+| One emoji normalizer in place of two copies with the same text: `lib/emoji/` and `packages/core/shared/lib/emoji/` | After G50 |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
@@ -1244,11 +1267,11 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Clean-up of the push registration at a sign-out | Lane 1e |
 | The updates of the native app: `connectUpdates`, and a message for each state of `@ferrobase/client/updates`. After a bad update the app goes back to the bundle before, which opens and is usable offline. **Check this:** the trial in `docs/v1/native-trial.md` saw the records as empty then. The server refuses its sync as stale (4005) until the operator runs `ferrobase ota rollback` or publishes a new release. This is intended. After 24 h the device tries the bad release one more time. The message "reload or update the app" is wrong on that device. Ferrobase builds a state for it: see "Next pin raise" in `FERROBASE-GAPS.md`, and "A bad update" in `docs/v1/native-trial.md` | Lane 1g (versions and updates) |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
-| The pages for the links "verify an email" and "change an email". Today the native app shows `/a/unsupported-link` for them, and does not use the token. With the two pages: change their rows in `PAGES_OF_THE_SERVER` and add them to `LINK_PAGES` (`lib/link-token`), and remove `app/a/unsupported-link.tsx`. Then the operator sets `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE` too | Lane 1a |
+| The pages for the links "verify an email" and "change an email". Today the native app shows `/a/unsupported-link` for them, and does not use the token. With the two pages: change their rows in `PAGES_OF_THE_SERVER` and add them to `LINK_PAGES` (`packages/core/client/internal/lib/link-token.ts`), and remove `app/a/unsupported-link.tsx`. Then the operator sets `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE` too | Lane 1a |
 | The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It already shows only to an owner or an admin (`isAdmin`): keep that check, and use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |
 | The total storage limit (old `core` / `org_storage_limit_bytes`) is a server setting that the operator sets, not a row of `settings` (owner decision). A `settings` row has no delete (owner decision). | Lane 1f, with `quota` |
-| The public key for Web Push. The old app read it from the build (`vapidPublicKey` of the core config), and `lib/core-config` has it no more. Lane 1e gives it to the client | Lane 1e |
-| Check with two builds and `ferrobase serve` that an open page loads again after a release that changes only client files. The page now sends its build (G72, `lib/running-build.ts`), but a test server does not compare builds, so no test covers the reload | Before the switch |
+| The public key for Web Push. The old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more. Lane 1e gives it to the client | Lane 1e |
+| Check with two builds and `ferrobase serve` that an open page loads again after a release that changes only client files. The page now sends its build (G72, `packages/core/client/internal/lib/running-build.ts`), but a test server does not compare builds, so no test covers the reload | Before the switch |
 | Upload the source maps to the error-report service, for the release `tinycld@<build>`. Without them, the stack of a web report has the names of the build. `tests/e2e/source-maps.spec.ts` shows that the maps of a build are right | Before the switch, with the release work |
 | `hooks/useAutoVersions.ts` of `drive` writes `auto_versions_default` in `settings`. It is a value of the organization too: the same control | `drive` lane |
 | The helper that makes an image smaller (`legacy/core/lib/downscale-image.web.ts`) gives a `blob:` address on web. It must give the `Blob`, and `avatar-upload.ts` makes a `File` from it. The section of the organization branding (lane 1g) uses the result | Lane 1a, with the avatar section |
