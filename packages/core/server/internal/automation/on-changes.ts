@@ -1,10 +1,13 @@
 // What the hook of a changed record does: it puts the changes that a rule waits for in jobs. It is in the transaction of
 // the write and shares the 100 ms of all the hooks of the collection, so it reads as little as it can.
 
-import type { Caller, ReadDb } from 'ferrobase:server'
+import type { Caller, Db, ReadDb } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { eventFields } from '@tinycld/core/server/internal/automation/checks'
-import type { BoundTrigger } from '@tinycld/core/server/internal/automation/entries'
+import {
+    type BoundTrigger,
+    COLLECTION_OF_SIGN_IN,
+} from '@tinycld/core/server/internal/automation/entries'
 
 /** The objects of `ferrobase:server` of core. The engine gets them, so that a test can give others. */
 export type EngineServer = Pick<typeof import('ferrobase:server'), 'jobs' | 'kv' | 'log'>
@@ -23,6 +26,11 @@ export interface ChangeContext {
     readonly changes: readonly Change[]
     readonly user: Caller | null
     readonly db: Pick<ReadDb, 'find'>
+    /**
+     * Only an `after` hook gives it: that hook can run again for the same commit. A `beforeCommit` hook runs in the
+     * transaction of the write, so its jobs are there one time or not at all.
+     */
+    readonly commit?: { readonly seq: number; readonly db: Pick<Db, 'transaction'> }
 }
 
 export interface EventChange {
@@ -57,8 +65,15 @@ export interface Mark {
 export const DISPATCH_JOB = 'automation-dispatch'
 
 const MAX_DEPTH = 3
-// The hook of `users` reads the mark after the commit
+/** A mark goes away after its transaction. This is for a server that stops before that. */
 const MARK_TTL_MS = 10_000
+/**
+ * For what the hook of `users` needs when it runs again: its keys and the marks of its writes. Five attempts of
+ * Ferrobase take a few minutes, but a hook that waits also runs again after the server was off. This covers seven days
+ * off. It is not longer, because Ferrobase keeps the version of a deleted id for seven days, and a mark has the version
+ * in its key.
+ */
+const AFTER_HOOK_TTL_MS = 7 * 24 * 60 * 60 * 1000
 // The most that `kv.list` gives
 const MARKS_OF_READ = 1000
 // A payload has at most 256 KiB
@@ -89,9 +104,20 @@ export async function markWrite(
 ): Promise<string> {
     // With the version, so that a later write does not replace a mark that the hook of `users` did not read yet
     const key = `${marksStart(collection)}${id}:${version}`
-    await kv.set(key, mark, { ttl: MARK_TTL_MS })
+    const ttl = collection === COLLECTION_OF_SIGN_IN ? AFTER_HOOK_TTL_MS : MARK_TTL_MS
+    await kv.set(key, mark, { ttl })
     return key
 }
+
+/**
+ * True for the first run of an `after` hook that starts this trigger for this change. Call it in the transaction that
+ * makes the jobs.
+ *
+ * The number of the commit names the change: a commit has one change of a record, and no other commit has the number.
+ * So it also names a delete, which has no version, and a record that is made again with the same id.
+ */
+const isFirstStart = (kv: EngineServer['kv'], ref: string, id: string, seq: number) =>
+    kv.set(`started:${ref}:${id}:${seq}`, true, { ifAbsent: true, ttl: AFTER_HOOK_TTL_MS })
 
 function isConcerned({ trigger }: BoundTrigger, { operation, old, record }: Change) {
     if (trigger.on !== operation) return false
@@ -137,7 +163,10 @@ async function marksOf(collection: string, changes: readonly Change[], kv: Engin
     } while (after !== null)
 
     const marks = new Map<string, Mark>()
-    for (const { id, old, record } of changes) {
+    for (const { operation, id, old, record } of changes) {
+        // An action writes as a user, who can neither make nor delete a user. The marks of `users` stay for days, so
+        // the open range of a create or a delete would find one of another write.
+        if (collection === COLLECTION_OF_SIGN_IN && operation !== 'update') continue
         const from = versionOf(old, 0)
         // A deleted record has no version
         const to = versionOf(record, Number.POSITIVE_INFINITY)
@@ -243,7 +272,7 @@ function chainsOf(changes: readonly Change[], marks: ReadonlyMap<string, Mark>) 
 /** The body of each hook that the entries bind. `triggers` are those of one collection. */
 export async function onChanges(
     triggers: readonly BoundTrigger[],
-    { changes, user, db }: ChangeContext,
+    { changes, user, db, commit }: ChangeContext,
     { jobs, kv, log }: EngineServer
 ): Promise<void> {
     const waiting: { bound: BoundTrigger; changes: Change[] }[] = []
@@ -271,7 +300,7 @@ export async function onChanges(
               kv
           )
 
-    for (const { bound, changes } of waiting) {
+    const start = async ({ bound, changes }: (typeof waiting)[number]) => {
         for (const { mark, changes: ofChain } of chainsOf(changes, marks)) {
             const depth = mark === undefined ? 0 : mark.depth + 1
             const sourceRule = mark?.ruleId ?? null
@@ -294,4 +323,19 @@ export async function onChanges(
             }
         }
     }
+
+    if (commit === undefined) {
+        for (const item of waiting) await start(item)
+        return
+    }
+    // One transaction for all the triggers: a stop leaves all the jobs and their keys, or nothing
+    await commit.db.transaction(async () => {
+        for (const { bound, changes } of waiting) {
+            const first: Change[] = []
+            for (const change of changes) {
+                if (await isFirstStart(kv, bound.ref, change.id, commit.seq)) first.push(change)
+            }
+            await start({ bound, changes: first })
+        }
+    })
 }

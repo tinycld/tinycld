@@ -167,6 +167,27 @@ describe('the chain of rules', () => {
         ])
     })
 
+    // The marks of `users` stay for days, and the versions of an id go on after a delete
+    test('a mark of `users` does not count for a user who is made or deleted', async () => {
+        const fake = fakeServer()
+        const user = (version: number) => ({ id: 'u', name: 'a', _version: version })
+        for (const version of [2, 9]) {
+            const write = { collection: 'users', id: 'u', version }
+            await markWrite(fake.server.kv, write, { ruleId: 'a', depth: 0 })
+        }
+        for (const change of [
+            { operation: 'create', id: 'u', old: null, record: user(4) },
+            { operation: 'delete', id: 'u', old: user(5), record: null },
+        ] as const) {
+            const triggers = [bound({ id: 'x', collection: 'users', on: change.operation })]
+            await run([change], { triggers, fake })
+        }
+        expect(fake.payloads).toMatchObject([
+            { depth: 0, sourceRule: null },
+            { depth: 0, sourceRule: null },
+        ])
+    })
+
     test('a write of many records makes few reads of the marks', async () => {
         const fake = fakeServer()
         const ids = Array.from({ length: 3000 }, (_, index) => `c${index}`)

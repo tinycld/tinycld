@@ -13,7 +13,7 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import type { TestServer } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // `core:notify` has no function yet, and a package cannot import core before G25 closes. So the server code of core in
 // the copy of the app registers fictional packages. `gadgets` has the objects of core. `widgets` is a real package, and
@@ -109,7 +109,6 @@ provideAutomation(
             { id: 'label-changed', label: 'Changed', collection: 'core/labels', on: 'update', watch: ['name'], fields: ['name'] },
             { id: 'label-gone', label: 'Gone', collection: 'core/labels', on: 'delete', fields: ['name'] },
             { id: 'person-added', label: 'A person', collection: 'users', on: 'create', fields: ['name', 'username', 'email', 'role'] },
-            { id: 'person-emoji', label: 'An emoji', collection: 'users', on: 'update', watch: ['avatar_emoji'], fields: ['name'] },
         ],
         actions: [
             stub,
@@ -162,7 +161,6 @@ provideAutomation(
                 },
             },
             'person-added': { owners: async () => (await kv.get('owners')) ?? [] },
-            'person-emoji': { owners: ({ id }) => [id] },
         },
         actions: {
             stub: { run: makeStub('core/labels', (ctx, id) => ({ name: 'by ' + ctx.rule.name, color: 'red', scope: 'personal', user: ctx.owner.id })) },
@@ -180,11 +178,37 @@ provideAutomation(
     }
 )
 
+// The hook of \`users\` of the engine, which widgets binds. A server gives no way to run a hook again
+let runHook
+const hooksThatRepeat = hooks => ({
+    beforeCommit: (...args) => hooks.beforeCommit(...args),
+    after(collection, on, run) {
+        runHook = run
+        hooks.after(collection, on, async ({ record, old, user, seq, db }) => {
+            const event = { record, old, user, seq }
+            const how = await kv.get('how the hook runs')
+            if (how === 'later' && record.avatar_emoji === 'by a rule') return void (await kv.set('held event', event))
+            if (how === 'stops first') {
+                const transaction = body => db.transaction(async tx => {
+                    await body(tx)
+                    throw new Error('the server stops')
+                })
+                await run({ ...event, db: { find: (...args) => db.find(...args), transaction } }).catch(error => kv.set('stopped', error.message))
+            }
+            await run({ ...event, db })
+            if (how === 'two times') await run({ ...event, db })
+        })
+    },
+})
+jobs.define('probe-held-event', async ({ db }) => runHook({ ...(await kv.get('held event')), db }))
+
 globalThis.provideWidgets = server =>
     provideAutomation(
         'widgets',
         {
             triggers: [
+                { id: 'person-emoji', label: 'An emoji', collection: 'users', on: 'update', watch: ['avatar_emoji'], fields: ['name'] },
+                { id: 'person-emoji-too', label: 'Too', collection: 'users', on: 'update', watch: ['avatar_emoji'], fields: ['name'] },
                 { id: 'part-added', label: 'A part', collection: 'widgets/parts', on: 'create', fields: ['title', 'pin'] },
                 { id: 'part-gone', label: 'No part', collection: 'widgets/parts', on: 'delete', fields: ['title', 'pin'] },
                 { id: 'part-changed', label: 'A change', collection: 'widgets/parts', on: 'update', watch: ['title', 'pin'], fields: ['title', 'pin'] },
@@ -226,7 +250,7 @@ globalThis.provideWidgets = server =>
             ],
         },
         {
-            server,
+            server: { ...server, hooks: hooksThatRepeat(server.hooks) },
             schema: {
                 'widgets/parts': {
                     fields: {
@@ -245,9 +269,11 @@ globalThis.provideWidgets = server =>
                         serial: { type: 'text' },
                     },
                 },
-                users: { fields: { name: { type: 'text' } } },
+                users: { fields: { name: { type: 'text' }, avatar_emoji: { type: 'text', hasReadRule: true } } },
             },
             triggers: {
+                'person-emoji': { owners: ({ id }) => [id] },
+                'person-emoji-too': { owners: ({ id }) => [id] },
                 'part-kept': {
                     async accepts({ title }) {
                         if (title === 'kept, fails one time' && (await kv.set('failed-kept', true, { ifAbsent: true }))) throw new Error('not now')
@@ -312,6 +338,7 @@ rpc.define('core.probeEngine', async ({ op, key, value, names, user, request, co
     if (op === 'many') return jobs.enqueue('probe-many', { user, count: value })
     if (op === 'update') return jobs.enqueue('probe-update', { collection, id, set })
     if (op === 'again') return jobs.enqueue('probe-again', { id, user, isThere: value })
+    if (op === 'held event') return jobs.enqueue('probe-held-event', {})
     if (op === 'overtaken') return jobs.enqueue('probe-overtaken', { id, ruleId: value })
     if (op === 'get') return kv.get(key)
     if (op === 'set') return kv.set(key, value)
@@ -1320,7 +1347,7 @@ describe('the chain', () => {
     test.each(['paint me', 'my emoji'])('of `users` is the same: %s', async what => {
         const member = await clients.signIn('member')
         const id = await makeRule(member, {
-            trigger_ref: 'gadgets:person-emoji',
+            trigger_ref: 'widgets:person-emoji',
             actions: [stub(what)],
         })
         for (const [index, avatar_emoji] of ['b', 'c'].entries()) {
@@ -1353,7 +1380,7 @@ describe('the chain', () => {
 
     test('a write of a rule does not take the earlier write of the same user', async () => {
         const member = await clients.signIn('member')
-        const id = await makeRule(member, { trigger_ref: 'gadgets:person-emoji' })
+        const id = await makeRule(member, { trigger_ref: 'widgets:person-emoji' })
         for (const count of [1, 2, 3]) {
             await probe({ op: 'overtaken', id: member.id, value: id })
             await settle()
@@ -1363,14 +1390,14 @@ describe('the chain', () => {
     })
 
     test.each([
-        ['label-changed', 'new name'],
-        ['person-emoji', 'new emoji'],
-    ])('two rules that write the same record stop at depth 3: %s', async (trigger, what) => {
+        ['gadgets:label-changed', 'new name'],
+        ['widgets:person-emoji', 'new emoji'],
+    ])('two rules that write the same record stop at depth 3: %s', async (trigger_ref, what) => {
         const member = await clients.signIn('member')
-        const values = { trigger_ref: `gadgets:${trigger}`, actions: [stub(what)] }
+        const values = { trigger_ref, actions: [stub(what)] }
         const ids = [await makeRule(member, values), await makeRule(member, values)]
         const row = await addLabel(member)
-        if (trigger === 'label-changed') {
+        if (trigger_ref === 'gadgets:label-changed') {
             await update(member, 'core/labels', row.id, { name: 'new' })
         } else {
             const set = { avatar_emoji: 'new' }
@@ -1386,6 +1413,69 @@ describe('the chain', () => {
         const id = await makeRule(member)
         await probe({ op: 'write', names: ['a', 'b'], user: member.id })
         expect(await runsOf(member, id)).toHaveLength(2)
+    })
+})
+
+describe('the hook of `users` that runs again', () => {
+    const runsAs = (how: string) => probe({ op: 'set', key: 'how the hook runs', value: how })
+    const setEmoji = (id: string, avatar_emoji: string) =>
+        probe({ op: 'update', collection: 'users', id, set: { avatar_emoji } })
+
+    afterEach(async () => {
+        for (const key of ['how the hook runs', 'stopped', 'held event']) {
+            await probe({ op: 'delete', key })
+        }
+    })
+
+    /** One rule for each of the two triggers of the change. */
+    async function twoRules() {
+        const member = await clients.signIn('member')
+        const ids: string[] = []
+        for (const id of ['person-emoji', 'person-emoji-too']) {
+            ids.push(await makeRule(member, { trigger_ref: `widgets:${id}` }))
+        }
+        const counts = async () => {
+            await settle()
+            return Promise.all(ids.map(async id => (await runsOf(member, id)).length))
+        }
+        return { member, counts }
+    }
+
+    test('starts each rule one time for each change', async () => {
+        const { member, counts } = await twoRules()
+        await runsAs('two times')
+        await setEmoji(member.id, 'b')
+        expect(await counts()).toEqual([1, 1])
+        await Promise.all(['c', 'd'].map(emoji => setEmoji(member.id, emoji)))
+        expect(await counts()).toEqual([3, 3])
+    })
+
+    test('starts each rule one time after a stop in its work', async () => {
+        const { member, counts } = await twoRules()
+        await runsAs('stops first')
+        await setEmoji(member.id, 'b')
+        expect(await counts()).toEqual([1, 1])
+        expect(await probe({ op: 'get', key: 'stopped' })).toBe('the server stops')
+    })
+
+    test('finds the mark of the rule an hour later', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, {
+            trigger_ref: 'widgets:person-emoji',
+            actions: [stub('my emoji')],
+        })
+        await runsAs('later')
+        await setEmoji(member.id, 'b')
+        await settle()
+        expect(await runsOf(member, id)).toMatchObject([{ results: [OK] }])
+        expect(await probe({ op: 'get', key: 'held event' })).toMatchObject({
+            record: { avatar_emoji: 'by a rule' },
+        })
+        await server.clock.advance(60 * 60 * 1000)
+        await probe({ op: 'held event' })
+        await settle()
+        // A rule does not start itself
+        expect(await runsOf(member, id)).toHaveLength(1)
     })
 })
 

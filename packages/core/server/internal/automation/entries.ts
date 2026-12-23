@@ -118,7 +118,7 @@ function bindHooks({ hooks }: AutomationParts['server'], definitions: Automation
             continue
         }
         // The types have one signature for each operation, and only an update has `old`
-        hooks.after(COLLECTION_OF_SIGN_IN, on as 'update', ({ record, old, user, db }) =>
+        hooks.after(COLLECTION_OF_SIGN_IN, on as 'update', ({ record, old, user, seq, db }) =>
             onChange(collection, {
                 changes: [
                     {
@@ -130,6 +130,7 @@ function bindHooks({ hooks }: AutomationParts['server'], definitions: Automation
                 ],
                 user,
                 db,
+                commit: { seq, db },
             })
         )
     }
