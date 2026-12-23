@@ -35,7 +35,7 @@ const ensure = ({ connection }: SignedInClient, host: string) =>
     connection.call('core.ensureDefaultForm', { host }) as Promise<{ form: string }>
 
 // First, while the server has no form
-test('refuses a connection with no session, and makes no form', async () => {
+test('a connection with no session sends no call, and no form is made', async () => {
     const connection = connect({ url: syncUrl(server), auth: () => 'no-session' })
     onTestFinished(() => connection.close())
     // The client sends no call on a connection that the server refused

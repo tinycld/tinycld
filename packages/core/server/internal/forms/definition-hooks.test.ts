@@ -303,8 +303,9 @@ describe('the default form of a host', () => {
 })
 
 // The server can answer a write of a large form with `hook_timeout`, and the client then sends it again. One version for
-// each save shows that the refused attempts stored nothing. `docs/v1/forms-speed.md` has the times of such a save
-test('stores a large form as it was sent, with one version for each save, also after a `hook_timeout`', async () => {
+// each save shows that a refused attempt stored nothing. A normal run has no such answer, so the test does not show
+// that case. `docs/v1/forms-speed.md` has the times of such a save
+test('stores a large form as it was sent, with one version for each save', async () => {
     const columns = Array.from({ length: 20 }, (_, i) => ({
         key: `c${i}`,
         kind: 'number',

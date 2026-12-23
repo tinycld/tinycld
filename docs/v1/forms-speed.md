@@ -2,7 +2,7 @@
 
 These are measurements. No test checks them.
 
-The form has 200 fields. 10 of them are tables with 20 columns. The JSON text of the definition has 30,435 characters. The time of a save is measured at the client, from the write to its answer.
+The form has 200 fields, `f0` to `f199`, on one page. `f0` to `f9` are tables with the columns `c0` to `c19`, each `{ "key": "c0", "kind": "number", "label": "Column" }`, with no other property. The other 190 are text fields. Each field is `{ "key": "f10", "kind": "text", "page": "main", "label": "Text", "width": "full", "required": false, "hidden": false }`; a table field has the kind `table` and also `columns`. The form has one page `{ "key": "main", "title": "Order" }`, `version` 1, empty `rules` and `defaults`, and `submit.required` empty. The JSON text of the definition has 30,435 characters. The time of a save is measured at the client, from the write to its answer.
 
 | Date | Load average (1 min) | Median of 20 saves | Largest | `hook_timeout` answers |
 |---|---|---|---|---|
