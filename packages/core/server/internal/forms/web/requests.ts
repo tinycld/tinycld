@@ -1,5 +1,6 @@
 // What the public routes of web forms do with a request and an answer.
 import type { RouteContext } from 'ferrobase:server'
+import { BUSY_RETRY_SECONDS } from '@tinycld/core/server/internal/forms/web/limits'
 import { livePublication } from '@tinycld/core/server/internal/forms/web/publications'
 
 /** The form of the link of a public route, or null. */
@@ -19,6 +20,13 @@ export const tooFast = () => refusal(400, 'too_fast', 'Please wait and try again
 export const invalidStamp = () =>
     refusal(400, 'invalid_stamp', 'Please reload the form and try again')
 export const invalidProof = () => refusal(400, 'invalid_proof', 'Please wait and try again')
+
+/** No place for the upload now. */
+export function busy() {
+    const response = refusal(503, 'busy', 'The server is busy. Try again in a moment.')
+    response.headers.set('Retry-After', String(BUSY_RETRY_SECONDS))
+    return response
+}
 
 /**
  * True when a page of this server sent the request: its `Origin` is that of the public URL (`request.url` starts with

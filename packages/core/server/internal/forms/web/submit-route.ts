@@ -27,6 +27,7 @@ import { WEB_FORM_HOST_KEY } from '@tinycld/core/shared/internal/lib/forms/core-
 import { filesTooLargeText, MB } from '@tinycld/core/shared/internal/lib/web-forms/file-limits'
 import { POW_LIFE_MS } from '@tinycld/core/shared/internal/lib/web-forms/proof'
 import {
+    isTooDeep,
     MAX_ANSWERS_BYTES,
     MAX_FILES,
     type Submission,
@@ -42,9 +43,11 @@ const unreadable = () => refusal(400, 'unreadable_submission', 'The submission c
 
 /** The body of a visitor in its shape, or null. */
 async function submissionOf(request: Request): Promise<Submission | null> {
+    const text = await request.text()
+    if (isTooDeep(text)) return null
     let body: unknown
     try {
-        body = await request.json()
+        body = JSON.parse(text)
     } catch (error) {
         if (error instanceof SyntaxError) return null
         throw error

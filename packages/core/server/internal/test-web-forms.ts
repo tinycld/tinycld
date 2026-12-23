@@ -1,6 +1,6 @@
 // For the server tests of web forms: a published form, what its page sends, and what the server holds.
 import { appendFileSync, globSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { request as httpRequest } from 'node:http'
+import { request as httpRequest, type IncomingHttpHeaders } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -12,8 +12,9 @@ import type { TestServer } from '@tinycld/core/server/internal/test-server'
 import { vi } from 'vitest'
 
 // A hook that refuses the row of one file, so that a test can make the transaction of a submit fail. A route that
-// counts many requests of a limit in one, so that a test of its edge needs only two real requests. And a route that
-// stores many files with their tickets in one, for a test that needs them for a submit.
+// counts many requests of a limit in one, so that a test of its edge needs only two real requests. A route that stores
+// many files with their tickets in one, for a test that needs them for a submit. A route that counts the open uploads
+// of a form. And a route that holds the writer, so that a test can make two requests overlap.
 const PROBE = `
 import { files, hooks, kv, reject, routes } from 'ferrobase:server'
 import { SUBMITS, UPLOAD_BYTES, UPLOADS } from './internal/forms/web/limits'
@@ -32,6 +33,27 @@ routes.post('/probe/fill', async (request, ctx) => {
     return Response.json({ passed: await allowRequest({ db: ctx.admin.db, kv }, rule, publication) })
 }, { public: true })
 
+routes.post('/probe/counted', async request => {
+    const { publication } = await request.json()
+    const hour = Math.floor(Date.now() / 3600000)
+    return Response.json((await kv.get('limit:forms.upload:' + publication + ':' + hour)) ?? 0)
+}, { public: true })
+
+routes.post('/probe/places', async request => {
+    const { publication } = await request.json()
+    const found = await kv.list({ prefix: 'forms.uploading:' + publication + ':' })
+    return Response.json(found.length)
+}, { public: true })
+
+routes.post('/probe/hold', async (request, ctx) => {
+    const { ms } = await request.json()
+    await ctx.admin.db.transaction(async tx => {
+        const end = Date.now() + ms
+        while (Date.now() < end) await tx.find('core/form_publications', { limit: 1 })
+    })
+    return Response.json(true)
+}, { public: true })
+
 routes.post('/probe/tickets', async request => {
     const { publication, client, field, count } = await request.json()
     const tickets = []
@@ -44,19 +66,29 @@ routes.post('/probe/tickets', async request => {
 }, { public: true })
 `
 
+type Limit = 'submits' | 'uploads' | 'bytes'
+
 export interface FormsServer {
     server: TestServer
     /** The directory of the database, for `query`. */
     directory: string
     /** Counts `cost` requests of one limit of a form. */
-    fill: (limit: 'submits' | 'uploads' | 'bytes', form: Form, cost: number) => Promise<void>
+    fill: (limit: Limit, form: Form, cost: number) => Promise<void>
+    /** Like `fill`, but false when the limit refuses `cost`, which then does not count. */
+    fits: (limit: Limit, form: Form, cost: number) => Promise<boolean>
     /** Stores `count` files for a field, and gives their tickets. */
     tickets: (form: Form, client: string, field: string, count: number) => Promise<string[]>
+    /** The uploads that the limit of the form has counted in this hour. */
+    counted: (form: Form) => Promise<number>
+    /** The uploads of the form that are open. */
+    places: (form: Form) => Promise<number>
+    /** Holds the one writer of the database for `ms`. The promise ends with the hold. */
+    hold: (ms: number) => Promise<unknown>
     stop: () => Promise<void>
 }
 
-/** A server of a copy of the app with the probe. */
-export async function startFormsServer(): Promise<FormsServer> {
+/** A server of a copy of the app with the probe. `env` has settings of the server. */
+export async function startFormsServer(env: Record<string, string> = {}): Promise<FormsServer> {
     const app = makeScratchApp({})
     addPage(app)
     writeFileSync(join(app.dir, 'packages/core/server/forms-probe.ts'), PROBE)
@@ -64,17 +96,31 @@ export async function startFormsServer(): Promise<FormsServer> {
     const directory = mkdtempSync(join(tmpdir(), 'tinycld-forms-'))
     // The server makes its data directory here
     vi.stubEnv('TMPDIR', directory)
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
     const server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
     vi.unstubAllEnvs()
 
-    async function fill(limit: string, { publication }: Form, cost: number) {
-        const response = await server.fetch('/api/core/probe/fill', {
+    async function probe(route: string, body: unknown) {
+        const response = await server.fetch(`/api/core/probe/${route}`, {
             method: 'POST',
-            body: JSON.stringify({ limit, publication, cost }),
+            body: JSON.stringify(body),
         })
         const answer = await response.text()
-        if (answer !== '{"passed":true}') throw new Error(`fill ${limit}: ${answer}`)
+        if (!response.ok) throw new Error(`${route}: ${answer}`)
+        return JSON.parse(answer)
     }
+
+    async function fits(limit: Limit, { publication }: Form, cost: number): Promise<boolean> {
+        return (await probe('fill', { limit, publication, cost })).passed
+    }
+
+    async function fill(limit: Limit, form: Form, cost: number) {
+        if (!(await fits(limit, form, cost))) throw new Error(`fill ${limit}: ${cost} is refused`)
+    }
+
+    const places = ({ publication }: Form): Promise<number> => probe('places', { publication })
+    const hold = (ms: number) => probe('hold', { ms })
+    const counted = ({ publication }: Form): Promise<number> => probe('counted', { publication })
 
     async function tickets({ publication }: Form, client: string, field: string, count: number) {
         const response = await server.fetch('/api/core/probe/tickets', {
@@ -90,7 +136,7 @@ export async function startFormsServer(): Promise<FormsServer> {
         rmSync(directory, { recursive: true, force: true })
     }
 
-    return { server, directory, fill, tickets, stop }
+    return { server, directory, fill, fits, tickets, counted, places, hold, stop }
 }
 
 const field = { page: 'main', width: 'full', required: false, hidden: false }
@@ -113,7 +159,8 @@ export interface Form {
 export async function publishForm(
     admin: SignedInClient,
     set: Row = {},
-    fields: Row[] = FIELDS
+    fields: Row[] = FIELDS,
+    rules: Row[] = []
 ): Promise<Form> {
     const id = newId()
     await insert(admin, 'core/forms', {
@@ -121,7 +168,7 @@ export async function publishForm(
         host: 'core:web_form',
         name: 'Order',
         slug: `order_${id.toLowerCase()}`,
-        definition: { version: 1, pages: [{ key: 'main', title: 'Order' }], fields },
+        definition: { version: 1, pages: [{ key: 'main', title: 'Order' }], fields, rules },
         is_default: false,
         archived: false,
         position: 1,
@@ -171,6 +218,46 @@ export const uploadFile = (server: TestServer, form: Form, key: string, upload: 
         body: upload.body,
     })
 
+export interface Answer {
+    status: number
+    headers: IncomingHttpHeaders
+    /** Each route has its own shape. */
+    body: { error?: { code: string; message: string }; [key: string]: unknown }
+}
+
+/**
+ * An upload that the test writes part by part, with no `Content-Length` unless `headers` of the upload gives one.
+ * `drop` is a client that goes away, and `answer` then never settles.
+ */
+export function openUpload(
+    server: TestServer,
+    form: Form,
+    key: string,
+    upload: Omit<Upload, 'body'>
+) {
+    const url = `${server.url}${form.path}/files/${key}`
+    const call = httpRequest(url, { method: 'POST', headers: uploadHeaders(server, upload) })
+    const answer = new Promise<Answer>((resolve, reject) => {
+        call.on('response', response => {
+            let text = ''
+            response.setEncoding('utf8')
+            response.on('data', part => {
+                text += part
+            })
+            response.on('end', () => {
+                const { statusCode = 0, headers } = response
+                resolve({ status: statusCode, headers, body: JSON.parse(text) })
+                call.destroy()
+            })
+        })
+        call.on('error', error => {
+            if (!call.destroyed) reject(error)
+        })
+    })
+    call.flushHeaders()
+    return { call, answer, drop: () => call.destroy() }
+}
+
 /**
  * An upload with no `Content-Length`. With `isWhole` false the body has no end, so an answer says that the server did
  * not wait for the rest. A test sends no byte that the server does not read: a server that closes the connection while
@@ -183,25 +270,11 @@ export function uploadStream(
     upload: Omit<Upload, 'body'>,
     bytes: Uint8Array,
     { isWhole }: { isWhole: boolean }
-): Promise<{ status: number; body: unknown }> {
-    return new Promise((resolve, reject) => {
-        const url = `${server.url}${form.path}/files/${key}`
-        const headers = uploadHeaders(server, upload)
-        const call = httpRequest(url, { method: 'POST', headers }, response => {
-            let text = ''
-            response.setEncoding('utf8')
-            response.on('data', part => {
-                text += part
-            })
-            response.on('end', () => {
-                call.destroy()
-                resolve({ status: response.statusCode ?? 0, body: JSON.parse(text) })
-            })
-        })
-        call.on('error', reject)
-        call.write(bytes)
-        if (isWhole) call.end()
-    })
+): Promise<Answer> {
+    const { call, answer } = openUpload(server, form, key, upload)
+    call.write(bytes)
+    if (isWhole) call.end()
+    return answer
 }
 
 export const submitForm = (

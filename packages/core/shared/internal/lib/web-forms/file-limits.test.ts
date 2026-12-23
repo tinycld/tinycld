@@ -37,6 +37,17 @@ describe('fileLimitIssues', () => {
         ])
     })
 
+    it('limits a file to the cap of all files when the field allows more', () => {
+        const files = { a: file('big.pdf', 'application/pdf', MB / 2 + 1) }
+        // The field allows 1 MB, and a field with no limit of its own 10 MB
+        expect(fileLimitIssues(def, { cv: 'a' }, files, 0.5)).toEqual([
+            { path: ['cv'], message: 'big.pdf is larger than 0.5 MB' },
+        ])
+        expect(fileLimitIssues(def, { docs: ['a'] }, files, 0.5)).toEqual([
+            { path: ['docs'], message: 'big.pdf is larger than 0.5 MB' },
+        ])
+    })
+
     it('names a file of a type the field does not accept', () => {
         const files = { a: file('notes.txt', 'text/plain', 10) }
         expect(fileLimitIssues(def, { cv: 'a' }, files, 25)).toEqual([

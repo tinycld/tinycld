@@ -27,7 +27,8 @@ let clients: ReturnType<typeof testClients>
 let admin: Awaited<ReturnType<ReturnType<typeof testClients>['signIn']>>
 
 beforeAll(async () => {
-    forms = await startFormsServer()
+    // Longer than the 1 s of a server, so that a test can hold the writer while two submits start
+    forms = await startFormsServer({ FERROBASE_SERVER_CODE_TRANSACTION_LIMIT_MS: '10000' })
     server = forms.server
     // At the start of a window of the limits, so that no test crosses into the next one
     const now = await server.clock.advance(0)
@@ -46,8 +47,8 @@ interface Visit {
     stamp: string
 }
 
-async function opened(set: Row = {}, fields: Row[] = FIELDS): Promise<Visit> {
-    const form = await publishForm(admin, set, fields)
+async function opened(set: Row = {}, fields: Row[] = FIELDS, rules?: Row[]): Promise<Visit> {
+    const form = await publishForm(admin, set, fields, rules)
     return { form, stamp: await oldStamp(server, form) }
 }
 
@@ -160,6 +161,34 @@ describe('a submit', () => {
         const answers = { name: 'A', cv: 'someFileId', nope: 1, constructor: 2 }
         expect((await submit(visit, fresh(visit, { answers }))).status).toBe(200)
         expect(stored(visit)[0].answers).toEqual({ name: 'A' })
+    })
+
+    test('keeps what is sent for a field that is hidden, and requires none', async () => {
+        const hidden = { page: 'main', width: 'full', required: true, hidden: true }
+        const unseen = [
+            ...FIELDS,
+            { ...hidden, key: 'code', label: 'Code', kind: 'text' },
+            { ...hidden, hidden: false, key: 'why', label: 'Why', kind: 'text' },
+        ]
+        const rules = [
+            {
+                key: 'short',
+                when: [{ field: 'age', op: 'eq', value: 1 }],
+                actions: [{ action: 'hide', field: 'why' }],
+            },
+        ]
+        const visit = await opened({}, unseen, rules)
+        // With the rule off, `why` is required, and the hidden `code` is not
+        const shown = await submit(visit, fresh(visit, { answers: { name: 'A', age: 2 } }))
+        expect(await errorsOf(shown)).toEqual({ 'answers.why': 'Why is required' })
+        const none = fresh(visit, { answers: { name: 'A', age: 1 } })
+        expect((await submit(visit, none)).status).toBe(200)
+        const sent = { name: 'B', age: 1, code: 'c', why: 'w' }
+        expect((await submit(visit, fresh(visit, { answers: sent }))).status).toBe(200)
+        const answers = stored(visit).map(row => row.answers)
+        expect(answers).toContainEqual({ name: 'A', age: 1 })
+        // The page does not show them, and the server does not drop them
+        expect(answers).toContainEqual(sent)
     })
 
     test('computes a computed value itself', async () => {
@@ -342,21 +371,31 @@ describe('a submit', () => {
         expect(stored(visit)).toHaveLength(2)
     })
 
+    /**
+     * Sends two submits that both pass the first look-up before either stores. The writer is held, and the count of the
+     * limit after that look-up needs it. Two counted submits show that both passed it.
+     */
+    async function together(visit: Visit, bodies: Body[]) {
+        const hold = forms.hold(2_000)
+        await new Promise(resolve => setTimeout(resolve, 200))
+        const sent = await Promise.all(bodies.map(body => submit(visit, body)))
+        await hold
+        expect(await forms.fits('submits', visit.form, 199)).toBe(false)
+        return sent.map(r => r.status).sort()
+    }
+
     test('two at the same time store one', async () => {
         const visit = await opened({ require_pow: true })
         const body = fresh(visit, { proof: await proofOf(visit) })
-        const sent = await Promise.all([submit(visit, body), submit(visit, body)])
-        expect(sent.map(r => r.status)).toEqual([200, 200])
+        expect(await together(visit, [body, body])).toEqual([200, 200])
         expect(stored(visit)).toHaveLength(1)
     })
 
     test('two at the same time with one proof store one', async () => {
         const visit = await opened({ require_pow: true })
         const proof = await proofOf(visit)
-        const sent = await Promise.all(
-            [fresh(visit, { proof }), fresh(visit, { proof })].map(body => submit(visit, body))
-        )
-        expect(sent.map(r => r.status).sort()).toEqual([200, 400])
+        const bodies = [fresh(visit, { proof }), fresh(visit, { proof })]
+        expect(await together(visit, bodies)).toEqual([200, 400])
         expect(stored(visit)).toHaveLength(1)
     })
 
@@ -434,6 +473,23 @@ describe('a submit', () => {
             )
         }
         expect((await submit(visit, { ...good, clientId: 'a'.repeat(64) })).status).toBe(200)
+    })
+
+    test('with values that are nested too deep cannot be read', async () => {
+        const visit = await opened()
+        const marked = JSON.stringify(fresh(visit, { answers: { name: 'DEEP' } }))
+        const nested = (depth: number) => '['.repeat(depth) + ']'.repeat(depth)
+        const bodies = [
+            marked.replace('"DEEP"', nested(200_000)),
+            marked.replace('"DEEP"', nested(20)),
+            JSON.stringify(fresh(visit)).replace('{', `{"x":${nested(200_000)},`),
+        ]
+        for (const body of bodies) {
+            expect(await answerOf(await submit(visit, body))).toMatchObject(
+                refused(400, 'unreadable_submission')
+            )
+        }
+        expect(stored(visit)).toEqual([])
     })
 
     test('has a limit for the answers', async () => {

@@ -1,9 +1,16 @@
 // One request for each file of a visitor: server code has no `FormData`.
 import { files, kv, type RouteContext, routes } from 'ferrobase:server'
-import { HOUR_MS, UPLOAD_BYTES, UPLOADS } from '@tinycld/core/server/internal/forms/web/limits'
+import {
+    HOUR_MS,
+    UPLOAD_BYTES,
+    UPLOAD_PLACE_MS,
+    UPLOADS,
+    UPLOADS_AT_ONCE,
+} from '@tinycld/core/server/internal/forms/web/limits'
 import { checkProof } from '@tinycld/core/server/internal/forms/web/pow'
 import type { LivePublication } from '@tinycld/core/server/internal/forms/web/publications'
 import {
+    busy,
     foreignOrigin,
     invalidProof,
     invalidStamp,
@@ -15,6 +22,7 @@ import {
 } from '@tinycld/core/server/internal/forms/web/requests'
 import { checkStamp } from '@tinycld/core/server/internal/forms/web/stamp'
 import { makeTicket } from '@tinycld/core/server/internal/forms/web/ticket'
+import { type BodyFault, watchedBody } from '@tinycld/core/server/internal/forms/web/upload-body'
 import { allowRequest, tooManyRequests } from '@tinycld/core/server/rate-limit'
 import { acceptProblem } from '@tinycld/core/shared/internal/lib/web-forms/accept'
 import {
@@ -55,44 +63,88 @@ function proofOf(header: string | null): PowProof | null {
     }
 }
 
-/** `body`, which fails at the first byte over `limit`. Its rest is not read. */
-function capped(body: ReadableStream<Uint8Array>, limit: number) {
-    const reader = body.getReader()
-    let read = 0
-    let isOver = false
-    const stream = new ReadableStream<Uint8Array>({
-        async pull(controller) {
-            const { done, value } = await reader.read()
-            if (done) return controller.close()
-            read += value.byteLength
-            if (read <= limit) return controller.enqueue(value)
-            isOver = true
-            controller.error(new Error('over the limit'))
-            await reader.cancel()
-        },
-    })
-    return { stream, isOver: () => isOver }
+type FileField = Extract<LivePublication['definition']['fields'][number], { kind: 'file' }>
+
+/** One file of a visitor for one field. */
+interface Sent {
+    field: FileField
+    client: string
+    name: string
+    limitMb: number
+    /** The bytes that the upload counts in the limit of its form. */
+    length: number
 }
 
-/** The stored file, or null when the body is over the limit: then no file is stored. */
-async function store(request: Request, name: string, limit: number) {
-    const { stream, isOver } = capped(request.body ?? new Blob([]).stream(), limit)
+const fileRefusal = ({ field }: Sent, status: number, code: string, text: string) =>
+    refusal(status, code, text, { [`answers.${field.key}`]: text })
+
+const overLimit = (sent: Sent) =>
+    fileRefusal(sent, 413, 'too_large', fileTooLargeText(sent.name, sent.limitMb))
+
+const codeOf = (error: unknown) => (error instanceof Error && 'code' in error ? error.code : null)
+
+/** The answer for a body that `files.put` did not store. It throws what is no fault of the upload. */
+function notStored(error: unknown, fault: BodyFault | null, sent: Sent): Response {
+    // The fault of the body that this route made, which `files.put` sees only as a cut
+    if (fault === 'over_limit') return overLimit(sent)
+    if (fault === 'too_slow') {
+        const text = `${sent.name} is uploading too slowly. Try again on a better connection.`
+        return fileRefusal(sent, 408, 'too_slow', text)
+    }
+    const code = codeOf(error)
+    // The limit of the server, which can be under the limit of the field
+    if (code === 'too_large')
+        return fileRefusal(sent, 413, 'too_large', `${sent.name} is too large`)
+    if (code === 'upload_cut') {
+        return fileRefusal(sent, 400, 'upload_cut', 'The upload was cut. Send the file again.')
+    }
+    if (code === 'limit_exceeded') return busy()
+    throw error
+}
+
+async function store(request: Request, sent: Sent) {
+    const body = request.body ?? new Blob([]).stream()
+    const { stream, fault } = watchedBody(body, sent.limitMb * MB)
     try {
-        return await files.put(stream, { name, type: UNKNOWN })
+        return await files.put(stream, { name: sent.name, type: UNKNOWN })
     } catch (error) {
-        if (isOver()) return null
-        throw error
+        return notStored(error, fault(), sent)
     }
 }
 
 /** True when the upload fits in both limits of the form. A visitor has no record to count on, so `kv` counts. */
 async function allowUpload(ctx: RouteContext<true>, publication: string, bytes: number) {
     const server = { db: ctx.admin.db, kv }
-    if (!(await allowRequest(server, UPLOADS, publication))) return false
-    return allowRequest(server, { ...UPLOAD_BYTES, cost: bytes }, publication)
+    // The bytes first: with the same window, a refusal of the bytes then uses up no upload
+    if (!(await allowRequest(server, { ...UPLOAD_BYTES, cost: bytes }, publication))) return false
+    return allowRequest(server, UPLOADS, publication)
 }
 
-type FileField = Extract<LivePublication['definition']['fields'][number], { kind: 'file' }>
+/** A free place for one upload of the form, as the key that frees it, or null. */
+async function takePlace(publication: string) {
+    for (let place = 0; place < UPLOADS_AT_ONCE; place++) {
+        const key = `forms.uploading:${publication}:${place}`
+        // It ends by itself for a call that could not free it
+        if (await kv.set(key, 1, { ttl: UPLOAD_PLACE_MS, ifAbsent: true })) return key
+    }
+    return null
+}
+
+async function receive(request: Request, ctx: RouteContext<true>, publication: string, sent: Sent) {
+    if (!(await allowUpload(ctx, publication, sent.length))) return tooManyRequests(HOUR_MS)
+    const stored = await store(request, sent)
+    if (stored instanceof Response) return stored
+    const claimed = request.headers.get('content-type') ?? ''
+    const { id: file, size, type } = stored
+    const { field, client, name } = sent
+    if (acceptProblem(field.accept, { name, claimed, found: type })) {
+        await files.delete(file)
+        return fileRefusal(sent, 400, 'invalid_file', wrongTypeText(name))
+    }
+    const data = { file, field: field.key, size, name }
+    const ticket = await makeTicket(publication, client, data)
+    return Response.json({ ticket, name, size, type })
+}
 
 async function upload(
     request: Request,
@@ -103,15 +155,11 @@ async function upload(
     const sender = senderOf(request.headers)
     if (sender === null) return unreadable()
     const limitMb = fieldLimitMb(field, publication.max_upload_mb)
-    const limit = limitMb * MB
-    const tooLarge = () => {
-        const text = fileTooLargeText(sender.name, limitMb)
-        return refusal(413, 'too_large', text, { [`answers.${field.key}`]: text })
-    }
     const header = request.headers.get('content-length')
     // With no length, the whole limit of the field counts
-    const length = header === null ? limit : Number(header)
-    if (length > limit) return tooLarge()
+    const length = header === null ? limitMb * MB : Number(header)
+    const sent: Sent = { field, ...sender, limitMb, length }
+    if (length > limitMb * MB) return overLimit(sent)
 
     const stamp = await checkStamp(request.headers.get('x-form-stamp') ?? '', publication.id)
     if (stamp === 'too_fast') return tooFast()
@@ -123,20 +171,14 @@ async function upload(
             return invalidProof()
         }
     }
-    if (!(await allowUpload(ctx, publication.id, length))) return tooManyRequests(HOUR_MS)
-
-    const stored = await store(request, sender.name, limit)
-    if (stored === null) return tooLarge()
-    const claimed = request.headers.get('content-type') ?? ''
-    const { id: file, size, type } = stored
-    if (acceptProblem(field.accept, { name: sender.name, claimed, found: type })) {
-        await files.delete(file)
-        const text = wrongTypeText(sender.name)
-        return refusal(400, 'invalid_file', text, { [`answers.${field.key}`]: text })
+    // Before the limits count, so that an upload with no place uses up nothing
+    const place = await takePlace(publication.id)
+    if (place === null) return busy()
+    try {
+        return await receive(request, ctx, publication.id, sent)
+    } finally {
+        await kv.delete(place)
     }
-    const data = { file, field: field.key, size, name: sender.name }
-    const ticket = await makeTicket(publication.id, sender.client, data)
-    return Response.json({ ticket, name: sender.name, size, type })
 }
 
 routes.post(

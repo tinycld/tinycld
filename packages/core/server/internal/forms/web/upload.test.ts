@@ -7,6 +7,7 @@ import {
     type Form,
     type FormsServer,
     oldStamp,
+    openUpload,
     publishForm,
     query,
     startFormsServer,
@@ -233,6 +234,27 @@ describe('an upload', () => {
         expect((await send(visit, 'docs', 'a')).status).toBe(429)
     })
 
+    test('counts its Content-Length, and a refusal of the bytes uses no upload', async () => {
+        const visit = await opened()
+        await forms.fill('uploads', visit.form, 399)
+        await forms.fill('bytes', visit.form, 2048 * MB - 100)
+        expect((await send(visit, 'docs', new Uint8Array(200))).status).toBe(429)
+        // 50 bytes fit, though the limit of the field does not, and upload 400 is still free
+        expect((await send(visit, 'docs', new Uint8Array(50))).status).toBe(200)
+        expect(await forms.fits('uploads', visit.form, 1)).toBe(false)
+    })
+
+    test('with a length over the limit is refused before one byte of it', async () => {
+        const visit = await opened()
+        const headers = { 'Content-Length': String(20 * MB) }
+        const sender = { stamp: visit.stamp, client: visit.client, headers }
+        const open = openUpload(server, visit.form, 'docs', sender)
+        expect(await open.answer).toMatchObject({
+            status: 413,
+            body: { error: { code: 'too_large' } },
+        })
+    })
+
     test('that no submit takes is deleted by the server', async () => {
         const visit = await opened()
         expect((await send(visit, 'cv', PDF, { name: 'unsent.pdf' })).status).toBe(200)
@@ -240,6 +262,6 @@ describe('an upload', () => {
         expect(unsent()).toHaveLength(1)
         await server.clock.advance(25 * HOUR)
         // The advance starts the hourly delete of the server, and does not wait for its end
-        await vi.waitFor(() => expect(unsent()).toEqual([]), { timeout: 60_000, interval: 100 })
+        await vi.waitFor(() => expect(unsent()).toEqual([]), { timeout: 20_000, interval: 100 })
     })
 })
