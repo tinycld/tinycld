@@ -1,3 +1,4 @@
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
@@ -12,7 +13,6 @@ import { useState } from 'react'
 import { type Control, get, useFormState } from 'react-hook-form'
 import { Pressable, Text, View } from 'react-native'
 import { firstMessage } from './editor-errors'
-import { useFingerTarget } from './use-finger-target'
 
 export type DraftRule = NonNullable<DraftDefinition['rules']>[number]
 export type DraftCondition = DraftRule['when'][number]

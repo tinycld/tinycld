@@ -17,15 +17,11 @@ import {
     unavailable,
 } from '@tinycld/core/server/internal/forms/web/requests'
 import { checkStamp } from '@tinycld/core/server/internal/forms/web/stamp'
-import {
-    readTicket,
-    TICKET_LIFE_MS,
-    type Ticket,
-} from '@tinycld/core/server/internal/forms/web/ticket'
+import { readTicket, type Ticket } from '@tinycld/core/server/internal/forms/web/ticket'
 import { allowRequest, tooManyRequests } from '@tinycld/core/server/rate-limit'
 import { WEB_FORM_HOST_KEY } from '@tinycld/core/shared/internal/lib/forms/core-hosts'
 import { filesTooLargeText, MB } from '@tinycld/core/shared/internal/lib/web-forms/file-limits'
-import { POW_LIFE_MS } from '@tinycld/core/shared/internal/lib/web-forms/proof'
+import { POW_LIFE_MS, TICKET_LIFE_MS } from '@tinycld/core/shared/internal/lib/web-forms/proof'
 import {
     isTooLargeToRead,
     MAX_ANSWERS_BYTES,

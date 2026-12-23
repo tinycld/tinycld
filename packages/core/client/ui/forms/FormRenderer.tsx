@@ -6,7 +6,11 @@ import type { FormDefinition, FormField, FormPage } from '@tinycld/core/shared/l
 import type { EvalContext, FormState, FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import type { HostSchemas } from '@tinycld/core/shared/lib/forms/values'
 import { type MutableRefObject, type ReactElement, type ReactNode, useRef, useState } from 'react'
-import type { FieldErrors, UseFormReturn } from 'react-hook-form'
+import {
+    type FieldErrors,
+    type UseFormReturn,
+    useFormState as useRhfFormState,
+} from 'react-hook-form'
 import { type LayoutChangeEvent, ScrollView, Text, View } from 'react-native'
 import { FieldCell } from './FieldCell'
 import { FieldInput, hasPinnedRow, PinnedHostRow, rendersBare, rendersOwnLabel } from './FieldInput'
@@ -145,7 +149,8 @@ function Cell(props: CellProps) {
     const hideLabel = rendersOwnLabel(host, field, ui, mode)
     const onCellMeasure = design?.onCellMeasure
     const fieldState = state.fields[field.key]
-    const error = design?.errors?.[field.key] ?? fieldErrorText(form.formState.errors, field.key)
+    const { errors } = useRhfFormState({ control: form.control, name: field.key })
+    const error = design?.errors?.[field.key] ?? fieldErrorText(errors, field.key)
     return (
         <FieldCell
             fieldKey={field.key}
@@ -271,7 +276,8 @@ function SubmitErrors({
     /** A wizard Next that failed counts as an attempt, before any submit. */
     attempted?: boolean
 }) {
-    const { errors, isSubmitted } = form.formState
+    // A subscription of its own: the compiler keeps this element while its props stay, and `form` stays for its life
+    const { errors, isSubmitted } = useRhfFormState({ control: form.control })
     const shown = submitSummary({ errors, isSubmitted, attempted }, summary)
     // The messages name the field by its label already ("Name is required"), so the key is noise.
     return (

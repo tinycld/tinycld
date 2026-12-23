@@ -1,11 +1,9 @@
-import { HelpIcon } from '@tinycld/core/components/help/HelpIcon'
-import { usePublication } from '@tinycld/core/lib/web-forms/use-publication'
-import { Button, ButtonText } from '@tinycld/core/ui/button'
-import { ConfirmDialog } from '@tinycld/core/ui/ConfirmDialog'
-import { FormErrorSummary, NumberInput, TextInput, Toggle } from '@tinycld/core/ui/form'
+import { usePublication } from '@tinycld/core/client/internal/lib/web-forms/use-publication'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
+import { FormErrorSummary, NumberInput, TextInput, Toggle } from '@tinycld/core/client/ui/form'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
-import { DestinationsSection } from './DestinationsSection'
 
 interface EmbedCodeProps {
     code: string | null
@@ -78,11 +76,8 @@ function PublishPanel({ formId, formName }: Omit<PublishTabProps, 'isVisible'>) 
         ? "The visitor's browser does about one second of work before it sends. Stops bulk spam."
         : 'Needs this server on https.'
     return (
-        <View className="gap-4 max-w-2xl" testID="web-form-publish">
-            <View className="flex-row items-center gap-2">
-                <Text className="text-foreground text-lg font-semibold">Publish</Text>
-                <HelpIcon topic="core:web-forms" />
-            </View>
+        <View className="gap-4 max-w-2xl pb-6" testID="web-form-publish">
+            <Text className="text-foreground text-lg font-semibold">Publish</Text>
             <FormErrorSummary errors={formState.errors} isEnabled={formState.isSubmitted} />
             <Toggle
                 control={control}
@@ -94,7 +89,7 @@ function PublishPanel({ formId, formName }: Omit<PublishTabProps, 'isVisible'>) 
                 control={control}
                 name="allowedDomains"
                 label="Websites that may show this form"
-                hint="Space separated, e.g. https://example.com. Leave empty to allow any website."
+                hint="Other sites only, space separated, e.g. https://example.com. Leave empty to allow any website."
                 autoCapitalize="none"
                 testID="web-form-domains"
             />
@@ -135,7 +130,7 @@ function PublishPanel({ formId, formName }: Omit<PublishTabProps, 'isVisible'>) 
                 className="self-start"
                 testID="web-form-save"
             >
-                <ButtonText>Save</ButtonText>
+                <ButtonText>{t.p.isSaving ? 'Saving…' : 'Save'}</ButtonText>
             </Button>
             <EmbedCode
                 code={t.p.embed}
@@ -143,7 +138,6 @@ function PublishPanel({ formId, formName }: Omit<PublishTabProps, 'isVisible'>) 
                 onCopy={t.p.copy}
                 onRegenerate={t.askRegenerate}
             />
-            <DestinationsSection formId={formId} formName={formName} />
             <ConfirmDialog
                 isOpen={t.isConfirming}
                 title="Regenerate the link?"

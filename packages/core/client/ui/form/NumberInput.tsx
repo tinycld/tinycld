@@ -338,6 +338,7 @@ function NumberInputView({
                     selectTextOnFocus={selectTextOnFocus}
                     editable={editable}
                     accessibilityLabel={accessibilityLabel ?? label}
+                    aria-invalid={hasError}
                     testID={inputTestID}
                     placeholder={placeholder}
                     placeholderTextColor={placeholderColor}

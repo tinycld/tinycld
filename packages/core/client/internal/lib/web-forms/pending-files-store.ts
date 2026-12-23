@@ -1,6 +1,6 @@
-import type { PickedFile } from '@tinycld/core/file-viewer/picked-file'
-import { create } from '@tinycld/core/lib/store'
-import { newRecordId } from 'pbtsdb/core'
+import { newId } from '@ferrobase/client'
+import type { PickedFile } from '@tinycld/core/client/file-viewer/picked-file'
+import { create } from '@tinycld/core/client/lib/store'
 
 interface PendingFilesState {
     files: Record<string, PickedFile>
@@ -17,7 +17,7 @@ interface PendingFilesState {
 export const usePendingFiles = create<PendingFilesState>()(set => ({
     files: {},
     add: picked => {
-        const entries = picked.map(file => [newRecordId(), file] as const)
+        const entries = picked.map(file => [newId(), file] as const)
         set(s => ({ files: { ...s.files, ...Object.fromEntries(entries) } }))
         return entries.map(([id]) => id)
     },

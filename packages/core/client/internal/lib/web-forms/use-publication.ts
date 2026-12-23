@@ -1,42 +1,36 @@
+import { newId } from '@ferrobase/client'
+import { usePackage } from '@ferrobase/client/react'
 import { eq } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
-import { PB_SERVER_ADDR } from '@tinycld/core/lib/config'
-import { handleMutationErrorsWithForm } from '@tinycld/core/lib/errors'
-import { useMutation } from '@tinycld/core/lib/mutations'
-import { useStore } from '@tinycld/core/lib/pocketbase'
-import { embedCode } from '@tinycld/core/lib/web-forms/embed-code'
-import { browserCanSolvePow } from '@tinycld/core/lib/web-forms/pow-capability'
+import { useServerAddress } from '@tinycld/core/client/internal/lib/use-server-address'
+import { browserCanSolvePow } from '@tinycld/core/client/internal/lib/web-forms/pow-capability'
+import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { useForm, zodResolver } from '@tinycld/core/client/ui/form'
+import schema from '@tinycld/core/schema'
+import { embedCode } from '@tinycld/core/shared/internal/lib/web-forms/embed-code'
 import {
     PUBLICATION_DEFAULTS,
     type PublicationValues,
     publicationSchema,
-} from '@tinycld/core/lib/web-forms/publication-schema'
-import type { FormPublications } from '@tinycld/core/types/pbSchema'
-import { useForm, zodResolver } from '@tinycld/core/ui/form'
-import * as Clipboard from 'expo-clipboard'
-import { newRecordId } from 'pbtsdb/core'
+} from '@tinycld/core/shared/internal/lib/web-forms/publication-schema'
+import { One } from 'one'
 import { useRef, useState } from 'react'
-import { Platform } from 'react-native'
 
 const COPIED_MS = 2000
 
-/** The origin visitors reach this server at. */
-function formsOrigin(): string {
-    if (Platform.OS === 'web' && typeof window !== 'undefined') return window.location.origin
-    return PB_SERVER_ADDR
+function usePublicationRow(formId: string) {
+    const collection = usePackage('core').collection(schema.form_publications)
+    const { data, isReady } = useLiveQuery({
+        queryKey: ['form-publication', formId],
+        query: q => q.from({ p: collection }).where(({ p }) => eq(p.form, formId)),
+    })
+    return { collection, row: data?.[0], isReady: Boolean(isReady) }
 }
 
-type PublicationColumns = Pick<
-    FormPublications,
-    | 'enabled'
-    | 'allowed_domains'
-    | 'require_pow'
-    | 'confirmation'
-    | 'retention_days'
-    | 'max_upload_mb'
->
+type Row = NonNullable<ReturnType<typeof usePublicationRow>['row']>
 
-function toValues(row: PublicationColumns | undefined): PublicationValues {
+function toValues(row: Row | undefined): PublicationValues {
     if (!row) return PUBLICATION_DEFAULTS
     return {
         enabled: row.enabled,
@@ -48,7 +42,7 @@ function toValues(row: PublicationColumns | undefined): PublicationValues {
     }
 }
 
-function toColumns(v: PublicationValues): PublicationColumns {
+function toColumns(v: PublicationValues) {
     return {
         enabled: v.enabled,
         allowed_domains: v.allowedDomains.trim(),
@@ -74,64 +68,60 @@ function useCopied() {
 }
 
 export function usePublication(formId: string, formName: string) {
-    const [publications] = useStore('form_publications')
-    const { data, isReady } = useLiveQuery({
-        query: query => query.from({ p: publications }).where(({ p }) => eq(p.form, formId)),
-    })
-    const row = data?.[0]
+    const { collection, row, isReady } = usePublicationRow(formId)
+    const origin = useServerAddress()
     const form = useForm<PublicationValues>({
         resolver: zodResolver(publicationSchema),
         values: toValues(row),
     })
+    const onError = handleMutationErrorsWithForm({
+        setError: form.setError,
+        getValues: form.getValues,
+    })
     const save = useMutation({
         mutationFn: function* (v: PublicationValues) {
             if (row) {
-                yield publications.update(row.id, d => {
-                    Object.assign(d, toColumns(v))
+                yield collection.update(row.id, draft => {
+                    Object.assign(draft, toColumns(v))
                 })
                 return
             }
-            yield publications.insert({
-                id: newRecordId(),
-                form: formId,
-                token: '',
-                ...toColumns(v),
-            })
+            // The server gives the link its token
+            yield collection.insert({ id: newId(), form: formId, token: '', ...toColumns(v) })
         },
-        onError: handleMutationErrorsWithForm({
-            setError: form.setError,
-            getValues: form.getValues,
-        }),
+        onError,
     })
     const regenerate = useMutation({
-        mutationFn: function* () {
-            if (!row) return
-            yield publications.update(row.id, d => {
-                d.token = ''
+        mutationFn: function* (id: string) {
+            // Empty asks the server for a new one
+            yield collection.update(id, draft => {
+                draft.token = ''
             })
         },
     })
     const copied = useCopied()
+    const copy = useMutation({
+        mutationFn: (code: string) => One.Clipboard.setString(code),
+        onSuccess: copied.mark,
+    })
     const token = row?.token ?? ''
-    const embed = token ? embedCode({ origin: formsOrigin(), token, title: formName }) : null
+    const embed = token && origin ? embedCode({ origin, token, title: formName }) : null
     return {
-        row,
-        isReady: Boolean(isReady),
-        // Saving before the row loads would create a second publication.
-        canSave: Boolean(isReady),
+        // A save before the row is there would make a second publication
+        canSave: isReady && (!row || form.formState.isDirty),
         powAvailable: browserCanSolvePow(),
         form,
         save: () => {
             void form.handleSubmit(v => save.mutate(v))()
         },
         isSaving: save.isPending,
-        regenerate: () => regenerate.mutate(),
+        regenerate: () => {
+            if (row) regenerate.mutate(row.id)
+        },
         embed,
         isCopied: copied.isCopied,
-        copy: async () => {
-            if (!embed) return
-            await Clipboard.setStringAsync(embed)
-            copied.mark()
+        copy: () => {
+            if (embed) copy.mutate(embed)
         },
     }
 }

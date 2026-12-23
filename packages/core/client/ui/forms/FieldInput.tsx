@@ -33,6 +33,7 @@ import { type FieldKindProps, fieldKinds } from './field-kinds'
 import { ChecklistField } from './fields/ChecklistField'
 import { DateField } from './fields/DateField'
 import { formatComputed } from './fields/format-computed'
+import { PendingFileField } from './fields/PendingFileField'
 import { TableField } from './fields/TableField'
 
 export interface FieldInputProps {
@@ -572,9 +573,31 @@ function TableKind(props: KindProps) {
     )
 }
 
-/** The input of a kind that `fieldKinds` gives. */
+/** A page with no session has no record to store a file in: the files wait in the page until the submit. */
+function PendingFileKind({ field, control, resolved, disabled, testID, label }: KindProps) {
+    const file = resolved.custom?.kind === 'file' ? resolved.custom : undefined
+    return (
+        <Uncontrolled<string | string[] | null>
+            name={field.key}
+            control={control}
+            render={(value, onChange) => (
+                <PendingFileField
+                    value={value}
+                    onChange={onChange}
+                    multiple={file?.multiple ?? false}
+                    accept={file?.accept ?? []}
+                    disabled={disabled}
+                    testID={testID}
+                    accessibilityLabel={label}
+                />
+            )}
+        />
+    )
+}
+
+/** The input of a kind that `fieldKinds` gives, and the file input of a public page. */
 function RegisteredKind({ kind, ...props }: KindProps & { kind: CustomKind }) {
-    const Component = fieldKinds[kind]
+    const Component = kind === 'file' && props.pendingFiles ? PendingFileKind : fieldKinds[kind]
     if (Component) return <Component {...props} />
     return (
         // No `accessibilityLabel`: a native screen reader would say it in place of the text
@@ -583,6 +606,8 @@ function RegisteredKind({ kind, ...props }: KindProps & { kind: CustomKind }) {
         </Text>
     )
 }
+
+const autofillOf = (key: string) => (key === 'name' || key === 'email' ? key : undefined)
 
 function KindInput(props: KindProps) {
     const { field, control, resolved, disabled, testID, label } = props
@@ -598,6 +623,8 @@ function KindInput(props: KindProps) {
                     testID={testID}
                     accessibilityLabel={label}
                     onSubmitEditing={props.onSubmitEditing}
+                    // A visitor types their own name and address. In a record of the app, they are another person's
+                    autoComplete={props.pendingFiles ? autofillOf(field.key) : undefined}
                 />
             )
         case 'textarea':

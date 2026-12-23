@@ -1,28 +1,35 @@
-import { DocumentTitle } from '@tinycld/core/components/DocumentTitle'
-import { MarkdownRenderer } from '@tinycld/core/components/help/MarkdownRenderer'
-import { toDateString } from '@tinycld/core/lib/dates'
-import { WEB_FORM_HOST_KEY } from '@tinycld/core/lib/forms/core-hosts'
+// The public page of a published form. It can be in a frame of another site (docs/v1/gaps/g11.md): it has no link into
+// the app and no sign-in, it uses no session, and it reads only the public routes of its form.
+import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
+import { reportHeight } from '@tinycld/core/client/internal/lib/web-forms/parent-messages'
+import { usePendingFiles } from '@tinycld/core/client/internal/lib/web-forms/pending-files-store'
+import { browserCanSolvePow } from '@tinycld/core/client/internal/lib/web-forms/pow-capability'
+import {
+    type PublicForm,
+    usePublicForm,
+} from '@tinycld/core/client/internal/lib/web-forms/use-public-form'
+import { usePublicSubmit } from '@tinycld/core/client/internal/lib/web-forms/use-public-submit'
+import { useFormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
+import { useForm, zodResolver } from '@tinycld/core/client/ui/form'
+import { FormRenderer, useSchemaRefResolver } from '@tinycld/core/client/ui/forms'
+import { WEB_FORM_HOST_KEY } from '@tinycld/core/shared/internal/lib/forms/core-hosts'
+import { fileLimitIssues } from '@tinycld/core/shared/internal/lib/web-forms/file-limits'
+import { MAX_FILES } from '@tinycld/core/shared/internal/lib/web-forms/submission'
+import { toDateString } from '@tinycld/core/shared/lib/dates'
 import {
     applyDefaults,
     type EvalContext,
     evaluate,
     type FormValues,
-} from '@tinycld/core/lib/forms/logic'
-import { useFormHost } from '@tinycld/core/lib/forms/use-form-hosts'
-import { buildSchema } from '@tinycld/core/lib/forms/values'
-import { fileLimitIssues } from '@tinycld/core/lib/web-forms/file-limits'
-import { reportHeight } from '@tinycld/core/lib/web-forms/parent-messages'
-import { usePendingFiles } from '@tinycld/core/lib/web-forms/pending-files-store'
-import { browserCanSolvePow } from '@tinycld/core/lib/web-forms/pow-capability'
-import { type PublicForm, usePublicForm } from '@tinycld/core/lib/web-forms/use-public-form'
-import { usePublicSubmit } from '@tinycld/core/lib/web-forms/use-public-submit'
-import { zodResolver } from '@tinycld/core/ui/form'
-import { FormRenderer, useSchemaRefResolver } from '@tinycld/core/ui/forms'
-import { useLocalSearchParams } from 'expo-router'
+} from '@tinycld/core/shared/lib/forms/logic'
+import { buildSchema } from '@tinycld/core/shared/lib/forms/values'
+import { useLocalSearchParams } from 'one'
 import type { ReactNode } from 'react'
-import { type Resolver, useForm } from 'react-hook-form'
+import type { Resolver } from 'react-hook-form'
 import { type LayoutChangeEvent, ScrollView, Text, TextInput, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ScopedTheme } from 'uniwind'
+import { ConfirmationText } from './Confirmation'
 
 type ThemeParam = 'light' | 'dark' | 'auto'
 
@@ -35,12 +42,15 @@ const onContentLayout = (e: LayoutChangeEvent) => reportHeight(e.nativeEvent.lay
 // Scrolls on its own when opened directly; inside an iframe the embedding
 // page sizes the frame to the reported content height.
 function Themed({ theme, children }: { theme: ThemeParam; children: ReactNode }) {
+    const insets = useSafeAreaInsets()
     const body = (
-        <ScrollView className="flex-1 bg-background">
-            <View className="p-4" onLayout={onContentLayout}>
-                {children}
-            </View>
-        </ScrollView>
+        <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
+            <ScrollView keyboardShouldPersistTaps="handled">
+                <View className="p-4" onLayout={onContentLayout}>
+                    {children}
+                </View>
+            </ScrollView>
+        </View>
     )
     if (theme === 'auto') return body
     return <ScopedTheme theme={theme}>{body}</ScopedTheme>
@@ -54,6 +64,20 @@ function Message({ text, testID }: { text: string; testID: string }) {
     )
 }
 
+/** More files than one submission can have, on the last field that has files. */
+function fileCountIssue(form: PublicForm, values: FormValues) {
+    let count = 0
+    let last: string | null = null
+    for (const field of form.definition.fields) {
+        if (field.kind !== 'file') continue
+        const picked = [values[field.key] ?? []].flat().length
+        count += picked
+        if (picked > 0) last = field.key
+    }
+    if (count <= MAX_FILES || last === null) return []
+    return [{ path: [last], message: `Send at most ${MAX_FILES} files` }]
+}
+
 // The renderer's schema plus the upload limits, checked before anything is
 // sent: the pending files live outside the form values, so the zod refine
 // reads them from their store.
@@ -63,17 +87,21 @@ function useWebFormResolver(
 ) {
     const resolver: Resolver<FormValues> = (values, context, options) => {
         const schema = schemaRef.current.superRefine((v, ctx) => {
-            const issues = fileLimitIssues(
-                form.definition,
-                v,
-                usePendingFiles.getState().files,
-                form.maxUploadMb
-            )
+            const files = usePendingFiles.getState().files
+            const issues = [
+                ...fileLimitIssues(form.definition, v, files, form.maxUploadMb),
+                ...fileCountIssue(form, v),
+            ]
             for (const issue of issues) ctx.addIssue({ code: 'custom', ...issue })
         })
         return zodResolver(schema)(values, context, options)
     }
     return resolver
+}
+
+function sendLabel(isSubmitting: boolean, percent: number | null) {
+    if (!isSubmitting) return 'Send'
+    return percent === null ? 'Sending…' : `Sending… ${percent}%`
 }
 
 function usePublicFormBody(token: string, form: PublicForm, receivedAt: number) {
@@ -88,7 +116,7 @@ function usePublicFormBody(token: string, form: PublicForm, receivedAt: number) 
     )
     const { schemaRef } = useSchemaRefResolver(initialSchema)
     const resolver = useWebFormResolver(form, schemaRef)
-    const rhf = useForm({ resolver, defaultValues: defaults })
+    const rhf = useForm<FormValues>({ resolver, defaultValues: defaults })
     const submit = usePublicSubmit({ token, form, receivedAt, host, rhf })
     return {
         host,
@@ -96,7 +124,7 @@ function usePublicFormBody(token: string, form: PublicForm, receivedAt: number) 
         schemaRef,
         rhf,
         submit,
-        submitLabel: submit.isSubmitting ? 'Sending…' : 'Send',
+        submitLabel: sendLabel(submit.isSubmitting, submit.percent),
     }
 }
 
@@ -118,17 +146,15 @@ function Honeypot({ onChangeText }: { onChangeText: (v: string) => void }) {
     )
 }
 
-function Confirmation({ body }: { body: string }) {
-    return (
-        <View testID="web-form-confirmation">
-            <MarkdownRenderer body={body} purpose="documentation" />
-        </View>
-    )
-}
-
 function PublicFormBody(p: { token: string; form: PublicForm; receivedAt: number }) {
     const b = usePublicFormBody(p.token, p.form, p.receivedAt)
-    if (b.submit.isDone) return <Confirmation body={p.form.confirmation} />
+    if (b.submit.isDone) {
+        return (
+            <View testID="web-form-confirmation">
+                <ConfirmationText body={p.form.confirmation} />
+            </View>
+        )
+    }
     return (
         <View>
             <Honeypot onChangeText={b.submit.honeypot.onChangeText} />
@@ -149,41 +175,44 @@ function PublicFormBody(p: { token: string; form: PublicForm; receivedAt: number
     )
 }
 
+type FormState = ReturnType<typeof usePublicForm>
+
+function Content({ token, state }: { token: string; state: FormState }) {
+    if (state.status === 'loading') return null
+    if (state.status === 'gone') {
+        return <Message text="This form is not available." testID="web-form-gone" />
+    }
+    if (state.status === 'error') {
+        return (
+            <Message
+                text="The form could not load. Please reload the page."
+                testID="web-form-error"
+            />
+        )
+    }
+    if (state.form.requirePow && !browserCanSolvePow()) {
+        return (
+            <Message
+                text="This form needs a secure (https) connection."
+                testID="web-form-insecure"
+            />
+        )
+    }
+    return (
+        <>
+            <DocumentTitle title={state.form.name} includeOrg={false} />
+            <PublicFormBody token={token} form={state.form} receivedAt={state.receivedAt} />
+        </>
+    )
+}
+
 export default function PublicFormScreen() {
     const params = useLocalSearchParams<{ token: string; theme?: string }>()
     const token = params.token ?? ''
     const state = usePublicForm(token)
-    const theme = themeOf(params.theme)
-    if (state.status === 'gone')
-        return (
-            <Themed theme={theme}>
-                <Message text="This form is not available." testID="web-form-gone" />
-            </Themed>
-        )
-    if (state.status === 'error')
-        return (
-            <Themed theme={theme}>
-                <Message
-                    text="The form could not load. Please reload the page."
-                    testID="web-form-error"
-                />
-            </Themed>
-        )
-    if (state.status === 'loading') return <Themed theme={theme}>{null}</Themed>
-    const isInsecure = state.form.requirePow && !browserCanSolvePow()
-    if (isInsecure)
-        return (
-            <Themed theme={theme}>
-                <Message
-                    text="This form needs a secure (https) connection."
-                    testID="web-form-insecure"
-                />
-            </Themed>
-        )
     return (
-        <Themed theme={theme}>
-            <DocumentTitle title={state.form.name} includeOrg={false} />
-            <PublicFormBody token={token} form={state.form} receivedAt={state.receivedAt} />
+        <Themed theme={themeOf(params.theme)}>
+            <Content key={token} token={token} state={state} />
         </Themed>
     )
 }

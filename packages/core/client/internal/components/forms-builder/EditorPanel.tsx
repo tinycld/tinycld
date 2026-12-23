@@ -1,10 +1,10 @@
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { X } from 'lucide-react-native'
 import type { ReactNode } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
-import { useFingerTarget } from './use-finger-target'
 
 export interface EditorPanelProps {
     isOpen: boolean

@@ -1,3 +1,4 @@
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useWatch } from '@tinycld/core/client/ui/form'
 import { Menu } from '@tinycld/core/client/ui/menu'
@@ -15,7 +16,6 @@ import { useFormState } from 'react-hook-form'
 import { Pressable, Text, View } from 'react-native'
 import { type Choice as ChipChoice, ChoiceChips, isMultipleField, optionsOf } from './rule-parts'
 import type { useEditorForm } from './use-editor-form'
-import { useFingerTarget } from './use-finger-target'
 
 type Editor = ReturnType<typeof useEditorForm>
 

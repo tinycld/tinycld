@@ -115,6 +115,7 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
                             onBlurProp?.()
                         }}
                         accessibilityLabel={accessibilityLabel ?? label}
+                        aria-invalid={hasError}
                         testID={testID ?? name}
                         placeholderTextColor={placeholderColor}
                         className={`border rounded-lg px-3 py-2.5 text-base text-foreground bg-background ${borderClass} ${revealPadding}`}

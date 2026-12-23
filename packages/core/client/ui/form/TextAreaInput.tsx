@@ -89,6 +89,7 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
                 onChangeText={field.onChange}
                 onBlur={field.onBlur}
                 accessibilityLabel={accessibilityLabel ?? label}
+                aria-invalid={hasError}
                 testID={testID ?? name}
                 placeholderTextColor={placeholderColor}
                 textAlignVertical="top"

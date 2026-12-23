@@ -12,6 +12,7 @@ import { useNavigateBack } from '@tinycld/core/client/lib/use-navigate-back'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
+import { WEB_FORM_HOST_KEY } from '@tinycld/core/shared/internal/lib/forms/core-hosts'
 import { toDateString } from '@tinycld/core/shared/lib/dates'
 import type { EvalContext } from '@tinycld/core/shared/lib/forms/logic'
 import { ArrowLeft } from 'lucide-react-native'
@@ -23,17 +24,23 @@ import { EditorPanel } from './EditorPanel'
 import { describePath, errorLeaves } from './editor-errors'
 import { FieldProperties } from './FieldProperties'
 import { PreviewDialog } from './PreviewDialog'
+import { PublishTab } from './PublishTab'
 import { RulesTab } from './RulesTab'
 import type { CanvasDrag } from './use-canvas-drag'
 import { useEditorForm } from './use-editor-form'
 
 type Editor = ReturnType<typeof useEditorForm>
-type Tab = 'fields' | 'rules'
+type Tab = 'fields' | 'rules' | 'publish'
 
 const TABS = [
     { value: 'fields', label: 'Fields' },
     { value: 'rules', label: 'Rules' },
 ] as const
+
+// Only a web form has a public page
+const WEB_FORM_TABS = [...TABS, { value: 'publish', label: 'Publish' }] as const
+
+const tabsOf = (host: FormHost) => (host.key === WEB_FORM_HOST_KEY ? WEB_FORM_TABS : TABS)
 
 const toList = () => appHref('settings/forms')
 
@@ -245,7 +252,12 @@ function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {
                     onSave={s.save}
                 />
                 <View className="px-5">
-                    <SetupTabs tabs={TABS} value={s.tab} onChange={s.setTab} testID="form-tab" />
+                    <SetupTabs
+                        tabs={tabsOf(host)}
+                        value={s.tab}
+                        onChange={s.setTab}
+                        testID="form-tab"
+                    />
                     <ChangedElsewhere
                         isVisible={editor.isChangedElsewhere}
                         onReload={editor.reload}
@@ -268,6 +280,11 @@ function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {
                             isVisible={s.tab === 'fields'}
                         />
                         <RulesTab editor={editor} isVisible={s.tab === 'rules'} />
+                        <PublishTab
+                            formId={row.id}
+                            formName={row.name}
+                            isVisible={s.tab === 'publish'}
+                        />
                     </ScrollView>
                     <EditorPanel
                         isOpen={s.tab === 'fields' && editor.selectedKey !== null}

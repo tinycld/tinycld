@@ -1,6 +1,10 @@
-import { usePickFiles } from '@tinycld/core/file-viewer/use-pick-files'
-import { usePendingFiles } from '@tinycld/core/lib/web-forms/pending-files-store'
-import { Button, ButtonText } from '@tinycld/core/ui/button'
+import { usePickFiles } from '@tinycld/core/client/file-viewer/use-pick-files'
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
+import { usePendingFiles } from '@tinycld/core/client/internal/lib/web-forms/pending-files-store'
+import { errorToString } from '@tinycld/core/client/lib/errors'
+import { log } from '@tinycld/core/client/lib/logger'
+import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Pressable, Text, View } from 'react-native'
 
 export interface PendingFileFieldProps {
@@ -9,7 +13,7 @@ export interface PendingFileFieldProps {
     multiple: boolean
     accept: string[]
     disabled?: boolean
-    testID?: string
+    testID: string
     accessibilityLabel?: string
 }
 
@@ -24,6 +28,16 @@ function mimeTypesOf(accept: string[]): string[] | undefined {
     return types.length ? types : undefined
 }
 
+function showPickerFailure(error: unknown) {
+    log.error('core.web_forms.pick', error)
+    useToastStore.getState().addToast({
+        title: 'The file could not be added',
+        body: errorToString(error),
+        variant: 'error',
+        duration: 5000,
+    })
+}
+
 function usePendingFileField(p: PendingFileFieldProps) {
     const { pickFiles } = usePickFiles()
     const files = usePendingFiles(s => s.files)
@@ -34,18 +48,20 @@ function usePendingFileField(p: PendingFileFieldProps) {
         if (p.multiple) p.onChange(next.length ? next : null)
         else p.onChange(next[0] ?? null)
     }
+    const take = async () => {
+        const picked = await pickFiles({
+            multiple: p.multiple,
+            mimeTypes: mimeTypesOf(p.accept),
+        })
+        if (picked.length === 0) return
+        const added = add(picked)
+        if (!p.multiple) for (const old of ids) remove(old)
+        emit(p.multiple ? [...ids, ...added] : added.slice(-1))
+    }
     return {
         rows: ids.map(id => ({ id, name: files[id]?.name ?? '' })),
-        pick: async () => {
-            const picked = await pickFiles({
-                multiple: p.multiple,
-                mimeTypes: mimeTypesOf(p.accept),
-                sources: ['documents', 'photoLibrary'],
-            })
-            if (picked.length === 0) return
-            const added = add(picked)
-            if (!p.multiple) for (const old of ids) remove(old)
-            emit(p.multiple ? [...ids, ...added] : added.slice(-1))
+        pick: () => {
+            take().catch(showPickerFailure)
         },
         drop: (id: string) => {
             remove(id)
@@ -63,20 +79,29 @@ function FileRow({
     onRemove: () => void
     testID: string
 }) {
+    const target = useFingerTarget()
     return (
         <View className="flex-row items-center gap-2 py-1">
             <Text className="text-foreground flex-1" numberOfLines={1}>
                 {name}
             </Text>
-            <Pressable onPress={onRemove} accessibilityLabel={`Remove ${name}`} testID={testID}>
+            <Pressable
+                onPress={onRemove}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove ${name}`}
+                testID={testID}
+                className={target}
+            >
                 <Text className="text-muted-foreground">Remove</Text>
             </Pressable>
         </View>
     )
 }
 
+/** The files of a field of a public page, which wait there until the visitor sends the form. */
 export function PendingFileField(p: PendingFileFieldProps) {
     const f = usePendingFileField(p)
+    const target = useFingerTarget()
     const rows = f.rows.map(r => (
         <FileRow
             key={r.id}
@@ -91,7 +116,7 @@ export function PendingFileField(p: PendingFileFieldProps) {
             <Button
                 variant="outline"
                 size="sm"
-                className="self-start"
+                className={`self-start ${target}`}
                 onPress={f.pick}
                 isDisabled={p.disabled}
                 testID={`${p.testID}-pick`}

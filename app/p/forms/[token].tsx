@@ -1,1 +1,2 @@
-export { default } from '@tinycld/core/components/web-forms/PublicFormScreen'
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
+export { default } from '@tinycld/core/client/internal/components/web-forms/PublicFormScreen'
