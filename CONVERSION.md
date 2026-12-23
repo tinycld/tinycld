@@ -1857,6 +1857,11 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 - `useAnimatedStyle`, `useAnimatedProps`, `useDerivedValue`, `useAnimatedScrollHandler` and `useAnimatedReaction` have no dependency array. Remove the array of the old code: the native app shows a warning for it in development, and lint refuses it. The builds and the unit tests run the worklets transform, which finds the values that the hook reads.
 - Drag and drop works on web, iOS and Android. This applies to `SortableList` and to each direct use of `react-native-drax`. The PR that adds the first screen with a `SortableList` adds an e2e test of the drag: `page.mouse` on the handle, in small steps.
 - `SortableList` needs `DraxProvider` and `GestureHandlerRootView` above it.
+- **A row of `SortableList` moves with a drag, a keyboard and a screen reader.** Give `labelOf`, the name of a row, and put `<SortableDragHandle/>` in `renderItem`. The handle takes the name from the list, so it has no `label`. It brings two buttons, "Move Shop up" and "Move Shop down", and on native the same two actions for a screen reader. After a step the focus stays on the item, and a screen reader says "Shop, position 2 of 5".
+    - Put the handle at the start of the row. Drax measures the grab from the handle and not from the row, so with a handle at the end the dragged copy is beside the list, and the drop changes nothing.
+    - The buttons use 88 px of a phone. Do not hide the handle to get the place back: the row then has no way to move.
+    - `disabled` of the handle also disables the buttons and the actions. Use it while the order loads. A row for which `isDraggable` is false has no buttons. Another row can go across it, by a drag and by a step.
+    - `onReorder` gets the full new array for each step. A step starts from the last array that the list gave, also before you give it back, so save each one.
 - A callback of a gesture runs on the UI thread. Do not write `runOnJS(true)`. Call JS with `runOnJS(fn)()`.
 - `useSwipeToDismiss` gives an empty style while it is disabled. Do not read a value from it.
 
@@ -1885,7 +1890,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `PromptDialog` | Lane 1a |
 | The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
 | The form inputs of `@tinycld/core/client/ui/form` | Lane 1b |
-| `SortableList` | The first lane with a list that a user sorts |
+| `SortableList` in a browser: the drag, and the steps by keyboard | Lane 1g, with the fixture packages (G25). `sortable-list.test.ts` has the steps, the focus and the text for a screen reader, without the browser and with a stub of Drax |
 
 ## Text editor
 

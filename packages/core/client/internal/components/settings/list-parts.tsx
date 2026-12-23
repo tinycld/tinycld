@@ -55,22 +55,25 @@ interface RowActionProps {
     ref?: Ref<ViewInstance>
     label: string
     icon: LucideIcon
+    isDisabled?: boolean
     onPress: () => void
 }
 
 /** An icon button at the end of a row. `label` has the name of the row. */
-export function RowAction({ ref, label, icon: Icon, onPress }: RowActionProps) {
+export function RowAction({ ref, label, icon: Icon, isDisabled, onPress }: RowActionProps) {
     const color = useThemeColor('muted-foreground')
     // 44 px for a finger. `hitSlop` has no effect in a browser
     const padding = useBreakpoint() === 'mobile' ? 'p-3.5' : 'p-2.5'
+    const state = isDisabled ? 'opacity-40' : 'hover:bg-foreground/10'
     return (
         <Pressable
             ref={ref}
             accessibilityRole="button"
             accessibilityLabel={label}
+            disabled={isDisabled}
             onPress={onPress}
             hitSlop={{ top: 4, bottom: 4 }}
-            className={`rounded-md ${padding} hover:bg-foreground/10 web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring`}
+            className={`rounded-md ${padding} ${state} web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring`}
         >
             <Icon size={16} color={color} />
         </Pressable>

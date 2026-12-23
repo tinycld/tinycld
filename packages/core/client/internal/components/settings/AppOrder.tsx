@@ -23,7 +23,8 @@ export function AppOrder() {
     return (
         <SettingsGroup title="Order of the apps">
             <Text className="px-4 pt-3.5 text-sm text-muted-foreground">
-                Drag an app to change its place in the sidebar and in the tab bar of a phone.
+                Drag an app, or use its arrows, to change its place in the sidebar and in the tab
+                bar of a phone.
             </Text>
             <LoadFailure testID="app-order-failure" isVisible={isError} onRetry={retry} />
             <SortableList
@@ -42,12 +43,8 @@ function AppRow({ entry, isDisabled }: { entry: NavPackage; isDisabled: boolean 
     const color = useThemeColor('foreground')
     const Icon = getIcon(entry.icon)
     return (
-        <View className="flex-row items-center gap-3 bg-surface px-4 py-3.5">
-            <SortableDragHandle
-                testID={`app-order-${entry.package}`}
-                label={entry.label}
-                disabled={isDisabled}
-            />
+        <View className="min-h-12 flex-row items-center gap-3 bg-surface px-4 py-1">
+            <SortableDragHandle testID={`app-order-${entry.package}`} disabled={isDisabled} />
             <Icon size={20} color={color} />
             <Text className="flex-1 text-base text-foreground">{entry.label}</Text>
         </View>
