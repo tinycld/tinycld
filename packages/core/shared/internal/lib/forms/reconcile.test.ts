@@ -203,6 +203,33 @@ describe('reconcileDefinition', () => {
         expect(before).toEqual(copy)
     })
 
+    it('adds a new built-in with the key of a formula that the same call removes', () => {
+        const definition = definitionOf({ fields: [ref('name'), ref('notes')] })
+        const before = {
+            ...definition,
+            fields: [
+                ...definition.fields,
+                {
+                    key: 'total',
+                    kind: 'computed',
+                    page: 'main',
+                    label: 'T',
+                    expression: { var: 'notes' },
+                },
+            ],
+        } as FormDefinition
+        const withTotal = hostOf([text('name'), text('total')])
+
+        const next = reconcileDefinition(before, withTotal)
+
+        expect(next.fields.map(f => [f.key, f.kind])).toEqual([
+            ['name', 'builtin'],
+            ['total', 'builtin'],
+        ])
+        expect(definitionProblems(next, withTotal).problems).toEqual({})
+        expect(reconcileDefinition(next, withTotal)).toBe(next)
+    })
+
     it('keeps a formula that reads a name that was never a field, so the check can name it', () => {
         const definition = definitionOf({ fields: [ref('name')] })
         const typo = {

@@ -16,9 +16,13 @@ import {
  * A built-in that the host now declares goes at the end, on the first page of the form and at full width. It takes the
  * help text and the narrow width of the layout, but not its page or width: the pages are those of the stored form.
  */
-function addedBuiltins(definition: FormDefinition, host: FormHostDef): FormField[] {
-    const present = new Set(definition.fields.map(f => f.key))
-    const page = definition.pages[0]?.key ?? 'main'
+function addedBuiltins(
+    pages: FormDefinition['pages'],
+    fields: FormField[],
+    host: FormHostDef
+): FormField[] {
+    const present = new Set(fields.map(f => f.key))
+    const page = pages[0]?.key ?? 'main'
     return defaultDefinitionFor(host)
         .fields.filter(f => !present.has(f.key))
         .map(f => ({ ...f, page, width: 'full' }))
@@ -117,7 +121,8 @@ export function reconcileDefinition(definition: FormDefinition, host: FormHostDe
     const present = definition.fields.filter(f => !gone.fields.has(f.key))
     // A formula or a column goes only after a built-in went
     const kept = gone.fields.size > 0 ? withoutBrokenFormulas(present, gone) : present
-    const fields = [...kept, ...addedBuiltins(definition, host)]
+    // A removed formula frees its key for a built-in of the host
+    const fields = [...kept, ...addedBuiltins(definition.pages, kept, host)]
     const builtins = new Set(fields.filter(f => f.kind === 'builtin').map(f => f.key))
     const rules = rulesWithout(definition.rules, gone.fields).filter(
         rule => !hasStaleOperator(rule, builtins, host)

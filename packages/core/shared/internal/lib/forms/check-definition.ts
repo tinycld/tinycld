@@ -52,6 +52,7 @@ function problemList() {
     const byPath = new Map<string, Set<string>>()
     const pathsOfKind = new Map<string, number>()
     const unlisted = new Set<string>()
+    const overflow = new Map<string, Set<string>>()
     const add = (path: PropertyKey[], message: string) => {
         const key = ['definition', ...path].map(String).join('.')
         let messages = byPath.get(key)
@@ -66,7 +67,12 @@ function problemList() {
             messages = new Set()
             byPath.set(key, messages)
         }
-        if (messages.size < MAX_MESSAGES_AT_ONE_PATH) messages.add(message)
+        if (messages.size < MAX_MESSAGES_AT_ONE_PATH || messages.has(message)) messages.add(message)
+        else overflow.set(key, (overflow.get(key) ?? new Set()).add(message))
+    }
+    const atPath = (key: string, messages: Set<string>) => {
+        const others = overflow.get(key)?.size
+        return [...messages, ...(others ? [`and ${others} more`] : [])].join('; ')
     }
     return {
         add,
@@ -75,7 +81,7 @@ function problemList() {
         isEmpty: () => byPath.size === 0,
         all: () => {
             const problems = Object.fromEntries(
-                [...byPath].map(([key, messages]) => [key, [...messages].join('; ')])
+                [...byPath].map(([key, messages]) => [key, atPath(key, messages)])
             )
             if (unlisted.size === 0) return problems
             const note = `${unlisted.size} more problems are not listed`

@@ -429,6 +429,20 @@ describe('definitionProblems', () => {
         expect(got.definition).toBe('30 more problems are not listed')
     })
 
+    it('counts the messages at one path that it does not list', () => {
+        const got = problemsOf(
+            definitionWith([
+                custom('total', {
+                    kind: 'computed',
+                    expression: { add: Array.from({ length: 25 }, (_, i) => ({ var: `g${i}` })) },
+                }),
+            ])
+        )
+        const message = got[`definition.fields.${at}.expression`] ?? ''
+        expect(message.match(/unknown field/g)).toHaveLength(20)
+        expect(message).toMatch(/; and 5 more$/)
+    })
+
     it('cuts a long value and a long list of names', () => {
         const fields = Array.from({ length: 100 }, (_, i) => custom(`f${i}`))
         const got = problemsOf(
