@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import { RULES_OF_PERSON } from '@tinycld/core/server/internal/automation/limits'
+import { MAX_PATH } from '@tinycld/core/server/internal/notify/request'
 import {
     insert,
     remove,
@@ -504,6 +505,21 @@ describe('the checks', () => {
             ...refused('invalid_url', 'actions.0.params.url'),
             message: 'In a link, write the sign % as %25.',
         })
+    })
+
+    test('refuse a link that is too long in each run', async () => {
+        const longest = `/a/${'x'.repeat(MAX_PATH - 3)}`
+        const tooLong = {
+            ...refused('invalid_url', 'actions.0.params.url'),
+            message: `A link has at most ${MAX_PATH} characters.`,
+        }
+        // With an empty value, the text of the rule stays
+        for (const url of [`${longest}x`, `${longest}{{name}}x`]) {
+            await expect(make(adminA, linkTo(url))).rejects.toMatchObject(tooLong)
+        }
+        for (const url of [longest, ` ${longest} `, `${longest}{{name}}`]) {
+            await make(adminA, linkTo(url))
+        }
     })
 
     test('accept a link to a page of the app, and no link', async () => {

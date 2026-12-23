@@ -737,14 +737,18 @@ describe('the owner of a rule', () => {
     })
 })
 
-/** Adds a label, and calls `during` while the action `hold` of its run waits. */
-async function whileHeld(client: SignedInClient, during: () => Promise<unknown>) {
+/** Adds a label, or what `add` adds, and calls `during` while the action `hold` of its run waits. */
+async function whileHeld(
+    client: SignedInClient,
+    during: (added: { id: string }) => Promise<unknown>,
+    add: (client: SignedInClient) => Promise<{ id: string }> = addLabel
+) {
     await settle()
     await probe({ op: 'delete', key: 'held' })
     await probe({ op: 'delete', key: 'released' })
-    await addLabel(client)
+    const added = await add(client)
     await untilHeld()
-    await during()
+    await during(added)
     await probe({ op: 'set', key: 'released', value: true })
     await settle()
 }
@@ -1259,17 +1263,45 @@ describe('core:notify', () => {
             if (scope === 'org') await remove(boss, 'core/rules', id)
         })
 
-        // As an email: it has the values that the owner could read at the event
-        test('sends the values of the event when the owner cannot read the record now', async () => {
-            const member = await clients.signIn('member')
-            const id = await makeRule(member, HELD)
-            await whileHeld(member, async () => {
-                for (const label of await rows(member, 'core/labels')) {
-                    await remove(member, 'core/labels', String(label.id))
-                }
-            })
-            expect(await runsOf(member, id)).toMatchObject([{ results: [OK, DONE] }])
-            expect(await notificationsOf(member)).toMatchObject([{ title: 'Got a label' }])
+        const skipped = (message: string) => ({ ref: 'core:notify', status: 'skipped', message })
+
+        // The package withdrew its notifications of the record before this step, so nothing would take this one away
+        test.each<['member' | 'admin', string, string]>([
+            [
+                'member',
+                'personal',
+                'The record of this notification is gone, or the author of this rule may not see it now.',
+            ],
+            ['admin', 'org', 'The record of this notification is gone.'],
+        ])('sends nothing to a %s with a %s rule for a record that is gone', async (role, scope, message) => {
+            const person = await clients.signIn(role)
+            const id = await makeRule(person, { ...HELD, scope })
+            await whileHeld(person, ({ id: added }) => remove(person, 'core/labels', added))
+            expect(await runsOf(person, id)).toMatchObject([{ results: [OK, skipped(message)] }])
+            expect(await notificationsOf(person)).toEqual([])
+            await remove(person, 'core/rules', id)
+        })
+
+        test('needs the access of the owner only for a personal rule', async () => {
+            const [member, admin] = [await clients.signIn('member'), await clients.signIn('admin')]
+            const actions = [stub('hold', 'a', 'widgets'), notify({ title: 'Got {{title}}' })]
+            const held = onPart({}, { actions })
+            const HELD_OK = { ref: 'widgets:stub', status: 'ok' }
+            const personal = await makeRule(member, held)
+            const org = await makeRule(admin, { ...held, scope: 'org' })
+            await whileHeld(
+                member,
+                // Now the part is of another user, and the admin could never read it
+                ({ id }) => update(member, 'widgets/parts', id, { owner: boss.id }),
+                addPart
+            )
+            expect(await runsOf(member, personal)).toMatchObject([
+                { results: [HELD_OK, { ref: 'core:notify', status: 'skipped' }] },
+            ])
+            expect(await notificationsOf(member)).toEqual([])
+            expect(await runsOf(admin, org)).toMatchObject([{ results: [HELD_OK, DONE] }])
+            expect(await notificationsOf(admin)).toMatchObject([{ title: 'Got bolt' }])
+            await remove(admin, 'core/rules', org)
         })
     })
 })

@@ -98,6 +98,7 @@ async function prepare(action: object = APPLY_LABEL, { hasNotify = true } = {}) 
         { waiting: ['form-submitted'], sends: hasNotify ? { notify: notifyOwner } : {} }
     )
     fake.put('users', { id: 'ada', role: 'admin' })
+    fake.put('users', { id: 'new', role: 'member' })
     fake.put('core/labels', { id: 'label', name: 'Red' })
     fake.put('core/rules', { id: 'rule', name: 'A', scope: 'org', owner: 'ada', enabled: true })
     fake.put('core/rule_runs', {

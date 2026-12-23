@@ -1,6 +1,7 @@
 import type { Db } from 'ferrobase:server'
 import type { TriggerParts } from '@tinycld/core/server/automation/registry'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
+import { MAX_RUNS } from '@tinycld/core/server/internal/automation/runs'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 const RULE = {
@@ -424,7 +425,7 @@ describe('a change with many rules', () => {
         expect(await runAll()).toEqual([['000', '001', '002', '003', 'ada-1'], ['eve-1']])
     })
 
-    test('writes at most 100 runs in one transaction, but never cuts a person', async () => {
+    test(`writes at most ${MAX_RUNS} runs in one transaction, but never cuts a person`, async () => {
         const countsOf = async (rules: TestRule[]) => {
             const { runAll, time } = await start(rules)
             time.each = 0
@@ -432,12 +433,12 @@ describe('a change with many rules', () => {
         }
         const org = (count: number) => many(count, name => ofOrg(name))
         const ofAda = (count: number) => many(count, name => of('ada', `ada-${name}`))
-        expect(await countsOf(org(100))).toEqual([100])
-        expect(await countsOf(org(101))).toEqual([100, 1])
-        expect(await countsOf([...org(99), ...ofAda(5)])).toEqual([99, 5])
-        // The most rules of a person that a save permits
-        expect(await countsOf([...ofAda(100), of('eve', 'eve-1')])).toEqual([100, 1])
-        expect(await countsOf([...org(1), ...ofAda(100)])).toEqual([1, 100])
+        expect(await countsOf(org(MAX_RUNS))).toEqual([MAX_RUNS])
+        expect(await countsOf(org(MAX_RUNS + 1))).toEqual([MAX_RUNS, 1])
+        expect(await countsOf([...org(MAX_RUNS - 1), ...ofAda(5)])).toEqual([MAX_RUNS - 1, 5])
+        // A person never has more: the limit of a save, `RULES_OF_PERSON`, is not above `MAX_RUNS`
+        expect(await countsOf([...ofAda(MAX_RUNS), of('eve', 'eve-1')])).toEqual([MAX_RUNS, 1])
+        expect(await countsOf([...org(1), ...ofAda(MAX_RUNS)])).toEqual([1, MAX_RUNS])
     })
 
     test('hands over the rest when no rule of the part has a run', async () => {

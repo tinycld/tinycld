@@ -297,10 +297,16 @@ This section describes the server on Ferrobase.
 - The link is optional. It is a page of the app, which starts with `/a/` or
   `/p/`. A placeholder can only be after that part, and its value is escaped
   with `encodeURIComponent`. The sign `%` of the rule itself must be `%25`. The
-  save refuses each other text. When a value makes the link unsafe, such as
-  `..` or a value with a `/` in the path, the step is an error.
+  save refuses each other text, and a link of more than 1,000 characters without
+  its placeholders. When a value makes the link unsafe, such as `..` or a value
+  with a `/` in the path, or too long, the step is an error.
 - The notification has the record of the event as its subject, so a package that
   takes the access away can withdraw it. After a delete there is no subject.
+- The step is skipped when the record is gone since the event. For a personal
+  rule, it is also skipped when the owner of the rule cannot read the record
+  now. The package withdrew its notifications before this step, so nothing would
+  take this one away. A rule on a delete and a run with no record do not have
+  this check.
 - The step is done when the notification is in the queue. It is also done for a
   person who switched this type off, who gets nothing.
 - A step that runs again sends no second notification. So this action has no

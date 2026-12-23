@@ -1,11 +1,19 @@
 // The action `core:notify`. It writes a notification in this server, and the delivery of core sends the push.
 
-import { escapedForUrl } from '@tinycld/core/server/internal/automation/action-params'
+import {
+    escapedForUrl,
+    SkippedAction,
+} from '@tinycld/core/server/internal/automation/action-params'
 import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
-import type { CoreSend, PlannedStep } from '@tinycld/core/server/internal/automation/run-action'
+import {
+    type CoreSend,
+    currentRecord,
+    type PlannedStep,
+} from '@tinycld/core/server/internal/automation/run-action'
 import { fitTitle, MAX_PATH } from '@tinycld/core/server/internal/notify/request'
 import { safePath } from '@tinycld/core/server/internal/notify/safe-path'
 import { hasOpenEscape } from '@tinycld/core/shared/internal/lib/automation/outgoing'
+import { renderTemplate } from '@tinycld/core/shared/internal/lib/automation/template'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 
 /**
@@ -20,6 +28,10 @@ const pageLink = z
         error: 'Enter a page of this app, such as /a/settings. A placeholder can only be after /a/ or /p/.',
     })
     .refine(link => !hasOpenEscape(link), { error: 'In a link, write the sign % as %25.' })
+    // Without its placeholders it has the length that no run can go below
+    .refine(link => renderTemplate(link, () => '').length <= MAX_PATH, {
+        error: `A link has at most ${MAX_PATH} characters.`,
+    })
 
 // The delivery throws for these mistakes too, with a text for a developer
 function titleOf(filled: string) {
@@ -38,12 +50,25 @@ function pathOf(filled: string) {
     return path
 }
 
-/** The subject, so that a package that takes the access away can withdraw the notification. None for a deleted record. */
-function subjectOf({ trigger: { ref, collection }, record }: PlannedStep) {
-    const trigger = findTrigger(ref)?.trigger
-    const isDelete = trigger !== undefined && 'on' in trigger && trigger.on === 'delete'
-    if (collection === null || record === null || isDelete) return undefined
-    return { collection, id: record.id }
+/**
+ * The subject, so that a package that takes the access away can withdraw the notification. None for a deleted record.
+ *
+ * The step can run after such a withdraw, and then nothing would take the notification away. So it is skipped when the
+ * record is gone, or when the owner of a personal rule cannot read it now.
+ */
+async function subjectOf(step: PlannedStep) {
+    const { trigger, record, rule } = step
+    const found = findTrigger(trigger.ref)
+    if (found === undefined || trigger.collection === null || record === null) return undefined
+    if ('on' in found.trigger && found.trigger.on === 'delete') return undefined
+    if ((await currentRecord(step, found.entry)) === null) {
+        throw new SkippedAction(
+            rule.scope === 'personal'
+                ? 'The record of this notification is gone, or the author of this rule may not see it now.'
+                : 'The record of this notification is gone.'
+        )
+    }
+    return { collection: trigger.collection, id: record.id }
 }
 
 export const notifyOwner: CoreSend = {
@@ -58,9 +83,10 @@ export const notifyOwner: CoreSend = {
      */
     async run(step, { params }) {
         const { runId, index, owner, server } = step
+        // First, so that a record that is gone never counts as a failure of the rule
+        const record = await subjectOf(step)
         const body = params.body?.trim()
         const path = pathOf(params.url ?? '')
-        const record = subjectOf(step)
         const request = {
             type: 'automation',
             title: titleOf(params.title ?? ''),
