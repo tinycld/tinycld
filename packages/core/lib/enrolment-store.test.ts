@@ -7,7 +7,7 @@ import {
     useEnrolmentStore,
 } from '@tinycld/core/lib/stores/enrolment-store'
 import { tokenStorage } from '@tinycld/core/lib/token-storage'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { totpCode } from '../../../tests/e2e/harness/totp'
 

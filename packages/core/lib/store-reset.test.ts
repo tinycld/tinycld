@@ -1,4 +1,4 @@
-import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
 const OWNER = 'user@tinycld.org'

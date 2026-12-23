@@ -7,7 +7,7 @@ import { type AuthUser, type LoginResult, signInStep, useAuth } from '@tinycld/c
 import { setActiveServer } from '@tinycld/core/lib/servers'
 import { currentSession, type SessionProblem } from '@tinycld/core/lib/session'
 import { tokenStorage } from '@tinycld/core/lib/token-storage'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'

@@ -2,7 +2,7 @@ import { globSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { vi } from 'vitest'
 
 export interface FileServer {

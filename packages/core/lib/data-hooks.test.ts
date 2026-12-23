@@ -18,7 +18,7 @@ import { useUserPreference } from '@tinycld/core/lib/use-user-preference'
 import { useServerActionState } from '@tinycld/core/lib/use-writes-available'
 import { UserError } from '@tinycld/core/lib/user-error'
 import schema from '@tinycld/core/schema'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { createElement, type ReactNode } from 'react'
 import {
     afterAll,

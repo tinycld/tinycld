@@ -1,8 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { startServer } from '@ferrobase/client/testing'
-import { makeScratchApp, type ScratchApp } from '@tinycld/core/server/scratch-app'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
+import { makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 const PATH = '/api/core/public-config'

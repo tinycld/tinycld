@@ -1,4 +1,4 @@
-import { makeScratchApp, type ScratchApp } from '@tinycld/core/server/scratch-app'
+import { makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
 // The seed modules in the engine of the server, in the seed of a feature package. Server code runs on UTC, also on a

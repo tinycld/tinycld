@@ -13,7 +13,7 @@ import {
     useConnectivityStore,
 } from '@tinycld/core/lib/stores/connectivity-store'
 import { tokenStorage } from '@tinycld/core/lib/token-storage'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 
 const OWNER = 'user@tinycld.org'

@@ -13,7 +13,11 @@ import { create } from '@tinycld/core/lib/store'
 import { resetOnUserChange } from '@tinycld/core/lib/store-reset'
 import { tokenStorage } from '@tinycld/core/lib/token-storage'
 import schema from '@tinycld/core/schema'
-import { connectAs, startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
+import {
+    connectAs,
+    startCoreServer,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
 
 // A browser tells a page of a change in another tab with an event, which Node does not have. The session listens from its

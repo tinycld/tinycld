@@ -16,8 +16,8 @@ import {
     uploadFileFromUri,
     uploadFileUri,
 } from '@tinycld/core/lib/upload-source'
-import { type FileServer, startFileServer } from '@tinycld/core/server/test-files'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
+import { type FileServer, startFileServer } from '@tinycld/core/server/internal/test-files'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const OWNER = 'user@tinycld.org'

@@ -8,7 +8,7 @@ import { setActiveServer } from '@tinycld/core/lib/servers'
 import { currentSession } from '@tinycld/core/lib/session'
 import { resetServerReachable } from '@tinycld/core/lib/stores/connectivity-store'
 import { filesOf } from '@tinycld/core/lib/upload-file'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import {
     afterAll,
     afterEach,

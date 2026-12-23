@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { loadEnv } from '@tinycld/core/lib/load-env'
+import { loadEnv } from '@tinycld/core/server/lib/load-env'
 import { expect, onTestFinished, test } from 'vitest'
 
 test('the shell wins over a file, and a near file wins over one above it', () => {

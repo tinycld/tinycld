@@ -1,4 +1,4 @@
-import { makeScratchApp, type ScratchApp } from '@tinycld/core/server/scratch-app'
+import { makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
 // The emoji modules in the engine of the server, in a hook of a feature package. A server file of a package cannot

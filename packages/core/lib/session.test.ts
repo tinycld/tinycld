@@ -18,7 +18,7 @@ import {
     subscribeSession,
 } from '@tinycld/core/lib/session'
 import { tokenStorage } from '@tinycld/core/lib/token-storage'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/test-server'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 
 // Node has no event for a change in another tab. The session listens from its import on.

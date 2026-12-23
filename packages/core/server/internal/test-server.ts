@@ -5,7 +5,7 @@ import { expect, vi } from 'vitest'
 
 export type { TestServer }
 
-const app = resolve(import.meta.dirname, '../../..')
+const app = resolve(import.meta.dirname, '../../../..')
 
 /** The server of a server test of core, with the seed of `env`. The test stops it in `afterAll`. */
 export const startCoreServer = (env = 'test'): Promise<TestServer> =>

@@ -441,7 +441,7 @@ No recipe yet. The first lane that needs it writes it.
 
 ## Go route to route or RPC
 
-Example: `packages/core/server/shell/public-config.ts`, with its test `packages/core/server/public-config.test.ts`.
+Example: `packages/core/server/internal/shell/public-config.ts`, with its test `packages/core/server/public-config.test.ts`.
 
 **Do you need one?** Take the first that is enough: a rule in the schema and a normal write of the client, then a hook, then a function (`rpc.define`), then a route.
 

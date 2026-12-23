@@ -4,7 +4,7 @@ import {
     startCoreServer,
     syncUrl,
     type TestServer,
-} from '@tinycld/core/server/test-server'
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { SEED_ANCHOR } from '../../../lib/seed/seed-anchor'
 
