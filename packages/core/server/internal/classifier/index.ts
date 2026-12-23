@@ -1,3 +1,7 @@
+import {
+    CLASSIFIER_ASSIGN_WHEN_MAX,
+    CLASSIFIER_NAME_MAX,
+} from '@tinycld/core/shared/internal/lib/classifier-limits'
 import { hooks, reject, type Tx } from 'ferrobase:server'
 
 interface Option {
@@ -5,7 +9,24 @@ interface Option {
     app: string
     name: string
     label: string
+    assign_when: string
     user?: string | null
+}
+
+// A text field of the schema has no maximum
+function refuseTooLong({ name, assign_when }: Option) {
+    if (name.length > CLASSIFIER_NAME_MAX) {
+        throw reject('name_too_long', `A name has at most ${CLASSIFIER_NAME_MAX} characters.`, {
+            field: 'name',
+        })
+    }
+    if (assign_when.length > CLASSIFIER_ASSIGN_WHEN_MAX) {
+        throw reject(
+            'assign_when_too_long',
+            `A condition has at most ${CLASSIFIER_ASSIGN_WHEN_MAX} characters.`,
+            { field: 'assign_when' }
+        )
+    }
 }
 
 const scopeOf = ({ user }: Option) => user || 'organization'
@@ -33,6 +54,7 @@ async function refuseDuplicate(db: Tx, record: Option) {
 }
 
 hooks.before('core/classifier_labels', 'create', async ({ record, db }) => {
+    refuseTooLong(record)
     record.scope = scopeOf(record)
     await refuseDuplicate(db, record)
 })
@@ -46,6 +68,7 @@ hooks.before('core/classifier_labels', 'update', async ({ record, old, db }) => 
             { field: 'user' }
         )
     }
+    refuseTooLong(record)
     record.scope = scopeOf(record)
     await refuseDuplicate(db, record)
 })

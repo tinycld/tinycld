@@ -180,16 +180,25 @@ describe('rules', () => {
         expect(await ids(as.owner, 'core/rules')).not.toContain(id)
     })
 
-    test.each([
-        'owner',
-        'admin',
-    ] as const)('%s moves an own rule to the organization and back', async role => {
+    // The read rule of a run looks at the scope of now, so a change would give old runs to other readers
+    test.each(['owner', 'admin'] as const)('%s cannot change the scope of a rule', async role => {
         const me = as[role]
-        const id = await make(me, 'core/rules', personalRule(me.id))
-        await update(me, 'core/rules', id, { scope: 'org' })
-        expect(await ids(as.member, 'core/rules')).toContain(id)
-        await update(me, 'core/rules', id, { scope: 'personal' })
-        expect(await ids(as.member, 'core/rules')).not.toContain(id)
+        const fixed = { code: 'rejected', reason: 'rule_scope_fixed', field: 'scope' }
+        const mine = await make(me, 'core/rules', personalRule(me.id))
+        await expect(update(me, 'core/rules', mine, { scope: 'org' })).rejects.toMatchObject(fixed)
+        const own = await make(me, 'core/rules', orgRule(me.id))
+        await expect(update(me, 'core/rules', own, { scope: 'personal' })).rejects.toMatchObject(
+            fixed
+        )
+        const other = role === 'owner' ? as.admin : as.owner
+        const foreign = await make(other, 'core/rules', orgRule(other.id))
+        await expect(
+            update(me, 'core/rules', foreign, { scope: 'personal', owner: me.id })
+        ).rejects.toMatchObject(fixed)
+        expect(await rowOf(as.member, 'core/rules', foreign)).toMatchObject({
+            scope: 'org',
+            owner: other.id,
+        })
     })
 
     test('a guest reads no rule, also not an own one', async () => {
@@ -205,14 +214,19 @@ describe('rule_runs', () => {
     const rulesOfRuns = async (client: Client) => {
         const rules = await rows(client, 'core/rules')
         const runs = await rows(client, 'core/rule_runs')
-        return runs.map(run => rules.find(rule => rule.id === run.rule)?.name)
+        return runs.map(run => rules.find(rule => rule.id === run.rule)?.name).sort()
     }
+    // One belongs to a member, as after an admin becomes a member: the owner of an organization rule reads no run
+    const organizationRuns = [
+        'Seeded organization rule of a member',
+        'Seeded rule of the organization',
+    ]
 
     test('a user reads the runs of own personal rules, a manager also those of organization rules', async () => {
         // A member sees the organization rule, and not its runs
         expect(await rulesOfRuns(seeded.member)).toEqual(['Seeded rule of a member'])
-        expect(await rulesOfRuns(seeded.owner)).toEqual(['Seeded rule of the organization'])
-        expect(await rulesOfRuns(as.admin)).toEqual(['Seeded rule of the organization'])
+        expect(await rulesOfRuns(seeded.owner)).toEqual(organizationRuns)
+        expect(await rulesOfRuns(as.admin)).toEqual(organizationRuns)
         expect(await ids(as.other, 'core/rule_runs')).toEqual([])
         expect(await ids(as.guest, 'core/rule_runs')).toEqual([])
         expect(await ids(seeded.guest, 'core/rule_runs')).toEqual([])
@@ -228,6 +242,18 @@ describe('rule_runs', () => {
                 { matched: false }
             )
         }
+    })
+
+    // The database refuses a run with no rule, so a delete that passes took the run with it
+    test('the delete of a rule deletes its runs', async () => {
+        const rule = (await rows(seeded.owner, 'core/rules')).find(
+            row => row.name === 'Seeded organization rule of a member'
+        )
+        const runsOfRule = async () =>
+            (await rows(seeded.owner, 'core/rule_runs')).filter(run => run.rule === rule?.id)
+        expect(await runsOfRule()).toHaveLength(1)
+        await remove(seeded.owner, 'core/rules', String(rule?.id))
+        expect(await runsOfRule()).toEqual([])
     })
 })
 
@@ -308,6 +334,20 @@ describe('classifier_labels', () => {
                 denied
             )
         }
+    })
+
+    test.each([
+        ['name', 60],
+        ['assign_when', 2000],
+    ])('a %s has at most %i characters', async (field, max) => {
+        const tooLong = { code: 'rejected', reason: `${field}_too_long`, field }
+        const label = await newLabel(as.owner, null)
+        const row = option(label, { [field]: 'x'.repeat(max), app: `limit-${field}` })
+        await insert(as.owner, address, row)
+        const values = { [field]: 'y'.repeat(max + 1) }
+        await expect(update(as.owner, address, row.id, values)).rejects.toMatchObject(tooLong)
+        const second = option(await newLabel(as.owner, null), values)
+        await expect(insert(as.owner, address, second)).rejects.toMatchObject(tooLong)
     })
 
     test('a user reads the organization rows and the own rows, and a guest none', async () => {

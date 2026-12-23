@@ -22,6 +22,7 @@ CREATE TABLE "core_classifications" (
 ) STRICT;
 CREATE UNIQUE INDEX "ix_core_classifications:collection,record_id,user" ON "core_classifications" ("collection", "record_id", "user");
 CREATE INDEX "ix_core_classifications:user,app,created" ON "core_classifications" ("user", "app", "created");
+CREATE INDEX "ix_core_classifications:classifier_label" ON "core_classifications" ("classifier_label");
 CREATE INDEX "ix_core_classifications:_seq" ON "core_classifications" ("_seq");
 CREATE TABLE "core_classifier_labels" (
     "id" TEXT PRIMARY KEY NOT NULL,

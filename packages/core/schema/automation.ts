@@ -197,6 +197,8 @@ const classifications = collection({
     indexes: [
         { fields: ['collection', 'record_id', 'user'], unique: true },
         { fields: ['user', 'app', 'created'] },
+        // The delete of an option clears this field, and would else read the full table
+        { fields: ['classifier_label'] },
     ],
     rules: {
         read: row => and(notGuest(), eq(row.user, user.id)),

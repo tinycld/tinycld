@@ -25,6 +25,13 @@ export async function seedAutomation(ctx: SeedContext) {
         { key: 'member', name: 'Seeded rule of a member', scope: 'personal', owner: member },
         { key: 'org', name: 'Seeded rule of the organization', scope: 'org', owner },
         { key: 'guest', name: 'Seeded rule of a guest', scope: 'personal', owner: guest },
+        // An admin who became a member can still own one
+        {
+            key: 'org-of-member',
+            name: 'Seeded organization rule of a member',
+            scope: 'org',
+            owner: member,
+        },
     ] as const
     for (const { key, ...rule } of rules) {
         const id = ctx.id(`automation-rule-${key}`)
