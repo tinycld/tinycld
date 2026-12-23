@@ -5,16 +5,22 @@ import {
 import type { Extensions, NodeViewRenderer } from '@tiptap/core'
 import Collaboration from '@tiptap/extension-collaboration'
 import CollaborationCaret from '@tiptap/extension-collaboration-caret'
-import { Image } from '@tiptap/extension-image'
-import { TaskItem, TaskList } from '@tiptap/extension-list'
+import { TaskItem } from '@tiptap/extension-list'
 import Placeholder from '@tiptap/extension-placeholder'
-import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
+import { TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import { CharacterCount } from '@tiptap/extensions'
-import { Markdown } from '@tiptap/markdown'
 import StarterKit from '@tiptap/starter-kit'
 import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
 import { LinkShortcut } from './link-shortcut'
+import { MarkdownWithImages } from './markdown-images'
+import {
+    MarkdownImage,
+    MarkdownListItem,
+    MarkdownTable,
+    MarkdownTaskList,
+    SpaceReference,
+} from './markdown-readers'
 import { MentionNode, setMentionLabels } from './mention-node'
 import { SubmitShortcut } from './submit-shortcut'
 
@@ -86,6 +92,8 @@ export function buildRichEditorExtensions(
     const extensions: Extensions = [
         StarterKit.configure({
             link: { openOnClick: false },
+            // MarkdownListItem takes its place.
+            listItem: false,
             // Yjs owns history under collaboration; StarterKit's would undo
             // other people's edits.
             undoRedo: collab ? false : undefined,
@@ -105,15 +113,17 @@ export function buildRichEditorExtensions(
             // so nothing is lost by not also materialising a paragraph.
             trailingNode: false,
         }),
-        TaskList,
+        MarkdownListItem,
+        MarkdownTaskList,
         TaskItem.configure({ nested: true }),
-        Table,
+        MarkdownTable,
         TableRow,
         TableHeader,
         TableCell,
-        imageNodeView ? Image.extend({ addNodeView: () => imageNodeView }) : Image,
+        SpaceReference,
+        imageNodeView ? MarkdownImage.extend({ addNodeView: () => imageNodeView }) : MarkdownImage,
         Placeholder.configure({ placeholder: placeholder ?? '' }),
-        Markdown.configure({ markedOptions: { gfm: true } }),
+        MarkdownWithImages.configure({ markedOptions: { gfm: true } }),
     ]
 
     if (typeof characterLimit === 'number') {
