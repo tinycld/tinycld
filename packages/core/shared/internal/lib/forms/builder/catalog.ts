@@ -1,3 +1,4 @@
+import type { CatalogField } from '@tinycld/core/shared/internal/lib/automation/api'
 import {
     type ConditionOp,
     type FormDefinitionInput,
@@ -5,17 +6,6 @@ import {
     type RuleAction,
 } from '@tinycld/core/shared/lib/forms/definition'
 import { type FormHostDef, findBuiltin } from '@tinycld/core/shared/lib/forms/host'
-
-/** A field as a value editor reads it: the shape of a field of an automation catalog. */
-export interface CatalogField {
-    key: string
-    label: string
-    type: 'text' | 'number' | 'boolean' | 'date' | 'select' | 'relation'
-    options?: string[]
-    relationTarget?: string
-    displayField?: string
-    relationMatch?: Record<string, string | number | boolean>
-}
 
 export function kindOf(
     def: FormDefinitionInput,
