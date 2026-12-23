@@ -186,6 +186,52 @@ test('an error inside a file is of the texts that reach it', async () => {
     assert.deepEqual(reports, ['bad1: e', 'bad2: e'])
 })
 
+/** Runs the proof of `texts` while the type check gives `outputOf(texts of the route)`, and counts its runs. */
+async function typeCheck(texts, outputOf) {
+    let built
+    let checks = 0
+    const write = (_file, source) => {
+        built = [...source.matchAll(/ from '([^']+)'/g)].map(([, text]) => text)
+    }
+    const run = async command => {
+        if (!command.endsWith('/tsc')) return { ok: true }
+        checks += 1
+        const stdout = outputOf(built)
+        return { ok: stdout === '', stdout, stderr: '', end: 'tsc: exit code 2' }
+    }
+    const dirs = { outDir: 'out', serverApp: '/copy' }
+    const proof = proveApp(texts, dirs, { write, run }, 'web')
+    const result = await proof.catch(error => error.message)
+    return { result, checks }
+}
+
+test('a type error outside the proof stops it at once, with the output of tsc', async () => {
+    const texts = ['a', 'b', 'c', 'd'].map(name => `@tinycld/core/client/lib/${name}`)
+    const others = [
+        'packages/core/client/lib/x.ts(3,7): error TS2322: Not assignable\n',
+        `${ROUTE}(2,21): error TS2307: Cannot find module\nlib/y.ts(1,1): error TS1005: x\n`,
+        // An error of the config has no file
+        "error TS5023: Unknown compiler option 'x'.\n",
+    ]
+    for (const output of others) {
+        const { result, checks } = await typeCheck(texts, () => output)
+        assert.equal(checks, 1)
+        assert.match(result, /not an error of an import/)
+        assert.ok(result.includes(output.trim()), result)
+    }
+})
+
+test('a type error of an import does not stop the proof of the others', async t => {
+    t.mock.method(console, 'log', () => {})
+    const [good, bad] = [`${CLIENT}-good`, `${CLIENT}-bad`]
+    const { result, checks } = await typeCheck([good, bad], built => {
+        const index = built.indexOf(bad)
+        return index === -1 ? '' : `${ROUTE}(${index + 1},21): error TS2307: Cannot find module\n`
+    })
+    assert.equal(result, false)
+    assert.equal(checks, 2)
+})
+
 test('the temporary files go away after a success and after a failure', async t => {
     const dir = scratchApp(t)
     const seen = await withTemporaryFiles(dir, async ({ write }) => {
