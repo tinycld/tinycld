@@ -80,16 +80,12 @@ export function sideOf(path) {
 const isInternal = path => /^packages\/[^/]+\/(client|server|shared)\/internal\//.test(path)
 const packageOf = path => /^packages\/([^/]+)\//.exec(path)?.[1]
 
+// `import { type X }` is not one: Ferrobase keeps the import of the module
 function isTypeOnly(node) {
     const { parent } = node
     if (ts.isExportDeclaration(parent)) return parent.isTypeOnly
-    if (!ts.isImportDeclaration(parent)) return ts.isLiteralTypeNode(parent)
-    const clause = parent.importClause
-    if (!clause) return false
-    if (clause.isTypeOnly) return true
-    const names = clause.namedBindings
-    if (clause.name || !names || !ts.isNamedImports(names)) return false
-    return names.elements.length > 0 && names.elements.every(name => name.isTypeOnly)
+    if (ts.isImportDeclaration(parent)) return parent.importClause?.isTypeOnly ?? false
+    return ts.isLiteralTypeNode(parent) || ts.isModuleDeclaration(parent)
 }
 
 /**
@@ -129,18 +125,19 @@ export function importsOf(files, packageNames = new Map()) {
 
 /**
  * The first way from `file` to an import that `refuses(import, target)` names. The types that another file imports do not
- * count: no build has them.
+ * count: no build has them. With `ownTypes: false`, those of `file` do not count too. It goes on only through a target
+ * that `follows`.
  */
-function wayTo(file, graph, refuses) {
+function wayTo(file, graph, refuses, { ownTypes = true, follows = () => true } = {}) {
     const seen = new Set([file])
     const queue = [[file]]
     for (const way of queue) {
         for (const { text, isType, targets } of graph.get(way.at(-1)) ?? []) {
-            if (isType && way.length > 1) continue
+            if (isType && (way.length > 1 || !ownTypes)) continue
             if (targets.length === 0 && refuses(text)) return [...way, text]
             for (const target of targets) {
                 if (refuses(text, target)) return [...way, target]
-                if (seen.has(target)) continue
+                if (seen.has(target) || !follows(target)) continue
                 seen.add(target)
                 queue.push([...way, target])
             }
@@ -163,17 +160,20 @@ const BORDERS = {
     ],
 }
 
-/** The packages that a file of core imports and that are not in `PACKAGES`. A text of another rule is not one of them. */
-function otherPackages(file, imports, borders) {
+/**
+ * The way from a file of core to a package that is not in `PACKAGES`, also through the root `lib/`. A text of another rule
+ * is not one of them.
+ */
+function wayToOtherPackage(file, graph, borders) {
     const allowed = PACKAGES[sideOf(file)]
     const inside = file.slice(CORE.length)
     const holds = /^(shared|server|migrations)\/|^seed\.ts$/.test(inside) && !NODE_ONLY.test(file)
-    if (!file.startsWith(CORE) || !holds || !allowed) return []
-    return imports
-        .filter(({ targets }) => targets.length === 0)
-        .map(({ text }) => text)
-        .filter(text => !allowed.some(name => text === name || text.startsWith(`${name}/`)))
-        .filter(text => !borders.some(([, refuses]) => refuses(text)))
+    if (!file.startsWith(CORE) || !holds || !allowed) return
+    const refuses = (text, target) =>
+        target === undefined &&
+        !allowed.some(name => text === name || text.startsWith(`${name}/`)) &&
+        !borders.some(([, isRefused]) => isRefused(text))
+    return wayTo(file, graph, refuses, { follows: target => target.startsWith('lib/') })
 }
 
 export function borderProblems(graph) {
@@ -195,12 +195,12 @@ export function borderProblems(graph) {
         }
         const borders = BORDERS[sideOf(file)] ?? []
         for (const [rule, refuses] of borders) add(rule, wayTo(file, graph, refuses))
-        for (const text of otherPackages(file, imports, borders)) {
-            add('a package that is not in PACKAGES', [file, text])
-        }
+        add('a package that is not in PACKAGES', wayToOtherPackage(file, graph, borders))
         if (isPublicServer(file)) {
             const refuses = text => text === SERVER_MODULE
-            add(`a public server module reaches ${SERVER_MODULE}`, wayTo(file, graph, refuses))
+            // `RouteContext` and the other types of `ctx` are only there
+            const way = wayTo(file, graph, refuses, { ownTypes: false })
+            add(`a public server module reaches ${SERVER_MODULE}`, way)
         }
     }
     return problems

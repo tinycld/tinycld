@@ -37,8 +37,8 @@ These files stay in the root of the package:
 
 - **Internal, or below `client/ui/`:** put it there. It needs no line in a list.
 - **Public:** put it in `client/`, `server/` or `shared/`, and add its import text to the list of your area, `packages/core/exports/<area>.txt`. Make this file when your area has none. One file for each area keeps the lanes out of one another's changes. When the old text differs in more than the folder of the side, write it after the new one: `rewrite-core-imports.mjs` reads the lists.
-- **Public server module:** it does not reach `ferrobase:server`, also not through another file. A feature passes `ctx` or a function in.
-- **A package in shared or server code:** `shared/` imports only `zod` and files of `shared/`. The server code of core imports only `ferrobase:server`, `zod`, `@ferrobase/client/seed`, and files of `server/` and `shared/`. A lane that needs another pure package adds it to `PACKAGES` in `scripts/core-layout.mjs`, with a comment that gives the reason. An Expo module or a package that needs a view, a browser or Node never goes there.
+- **Public server module:** it does not reach `ferrobase:server`, also not through another file. A feature passes `ctx` or a function in. The types are an exception: `import type { RouteContext } from 'ferrobase:server'` in the file itself is permitted, because no build has it. `import { type RouteContext }` is refused.
+- **A package in shared or server code:** `shared/` and the server code of core import only the packages of the list `PACKAGES` in `scripts/core-layout.mjs`, for example `zod`. A lane that needs another pure package adds one line there, with a comment that gives the reason. An Expo module or a package that needs a view, a browser or Node never goes there.
 - **An internal name in a public file:** a public file of core may re-export a name of an internal file. The name is then public, and the file stays internal: a lane that changes the name must look for its users in the features. Six files do it today: `client/components/ResponsiveToolbar`, `client/components/sidebar-primitives`, `client/lib/gestures`, `client/lib/shortcuts`, `client/lib/upload-file` and `client/ui/form`.
 - **From internal to public:** the lane that owns the file moves it out of `internal/` with `git mv`, corrects the imports, adds the line, and corrects the row in the table below.
 
@@ -54,7 +54,7 @@ When a feature used the file before, remove the line of its old text from `scrip
 | No way to server code or `ferrobase:server` | Client code: `app/`, and each package file that is not of the other rows. Also `shared/` and the root `lib/` |
 | No way to client code, to `react`, `react-native` or `one`, or to a package with `react` in its name | Server code: `server/`, `seed.ts`, `migrations/`. Also `shared/`, `schema.ts`, `schema/`, `manifest.ts` and the root `lib/` |
 | No module of Node, with or without `node:` | `shared/`, `schema.ts`, `schema/`, `manifest.ts` and the root `lib/` |
-| Only the packages of the list `PACKAGES` | `shared/`, `server/`, `seed.ts` and `migrations/` of `packages/core/`. Not `load-env` and the helpers of the server tests, which only Node loads |
+| Only the packages of the list `PACKAGES`, also through the root `lib/` | `shared/`, `server/`, `seed.ts` and `migrations/` of `packages/core/`. Not `load-env` and the helpers of the server tests, which only Node loads |
 | No path through `node_modules/` to a package of the workspace | All |
 | A public server module does not reach `ferrobase:server` | `packages/core/server/` |
 | A file of core is in one of the three folders or at a path of the root above. A public file is in one list, and each line names a public file | `packages/core/` |
@@ -63,6 +63,7 @@ When a feature used the file before, remove the line of its old text from `scrip
 
 - **Exceptions:** a unit test, a spec, an e2e helper and a config run in Node and are in no build, so they can import both sides. Only the first rule holds for a test of a feature. The generated `ferrobase-rpc.ts` imports the types of server functions for the client.
 - An `import type` in the file itself counts. The types that another file imports do not count, because no build has them.
+- `scripts/prove-imports.mjs` builds each text on its side: `client/` in a route, `server/` in the server code of core in a copy of the app, and `shared/` in both. The type check has all of them.
 - `scripts/prove-imports.mjs` also refuses an internal text. It builds a route of the shell, where an internal import is permitted, so without this a wrong line in a list would look proven. The rule for the code of the features is only in `core-layout.mjs`, because the proof reads lists and not code.
 - The check reads each `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs` file.
 - Biome refuses the globals of a browser and of Node, and `fetch`, in `packages/core/shared/` (`noRestrictedGlobals` in `biome.json`).

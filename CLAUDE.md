@@ -232,7 +232,7 @@ Avoid `useState` and `useEffect`. There is nearly always a better tool:
 
 `useState` is for local UI state that no other component needs, such as an open accordion.
 
-**Zustand:** import `create`, `persist` and `asyncStorage` from `@tinycld/core/client/lib/store`. Stores are in `packages/core/client/lib/stores/` or in `stores/` of the feature. Read one field with a selector: `useMyStore(s => s.field)`. Save only some fields with `partialize`. Keep server data and mutations out of a store. A store that holds the content of a record (a draft, a dialog target, a search text) calls `resetOnUserChange` of `@tinycld/core/client/lib/store-reset`, so that the next user does not see it. Do not use React Context for new shared UI state.
+**Zustand:** import `create`, `persist` and `asyncStorage` from `@tinycld/core/client/lib/store`. Stores are in `packages/core/client/lib/stores/`, in `packages/core/client/internal/lib/stores/` when only core and the shell use them, or in `stores/` of the feature. Read one field with a selector: `useMyStore(s => s.field)`. Save only some fields with `partialize`. Keep server data and mutations out of a store. A store that holds the content of a record (a draft, a dialog target, a search text) calls `resetOnUserChange` of `@tinycld/core/client/lib/store-reset`, so that the next user does not see it. Do not use React Context for new shared UI state.
 
 ### Forms
 

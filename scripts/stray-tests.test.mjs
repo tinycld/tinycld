@@ -26,6 +26,12 @@ test('names each unit test that the Vitest config does not include', t => {
         'lib/seed/days.test.ts',
         'lib/view.test.tsx',
         'legacy/core/old.test.ts',
+        'app/a/index.test.tsx',
+        'tests/e2e/harness/totp.test.ts',
+        'tests/e2e/smoke.spec.ts',
+        'native/view.test.ts',
+        'root.test.ts',
+        'node_modules/dep/dep.test.ts',
     ]) {
         mkdirSync(join(appDir, dirname(file)), { recursive: true })
         writeFileSync(join(appDir, file), '')
@@ -36,9 +42,13 @@ test('names each unit test that the Vitest config does not include', t => {
         'packages/fruit/sort.test.ts',
     ]
     assert.deepEqual(strayTests({ appDir, include }), [
+        'app/a/index.test.tsx',
         'lib/view.test.tsx',
+        'native/view.test.ts',
         ...fruit,
         'packages/veg/ui/leaf.test.tsx',
+        'root.test.ts',
+        'tests/e2e/harness/totp.test.ts',
     ])
     assert.deepEqual(strayTests({ appDir, include, root: 'packages/fruit' }), fruit)
 })

@@ -1161,16 +1161,16 @@ The import text of a file of core names its side. The rest of the path is the sa
 node scripts/rewrite-core-imports.mjs packages/<name>
 ```
 
-It changes each `import`, `export … from`, `import()`, `require()`, type import and mock of a test. It exits with 1 when a text has no new one, and prints the file, the line, and the lane that brings the module back or what replaces it. The other texts are then rewritten. Correct the printed ones by hand, or wait for the lane. A second run changes nothing more.
+It changes each `import`, `export … from`, `import()`, `require()`, type import and mock of a test. It exits with 1 when a text has no new one, and prints the file, the line, and the lane that brings the module back or what replaces it. The other texts are then rewritten. Correct the printed ones by hand, or wait for the lane. A file with a syntax error stays unchanged, and code that builds a text is only named. A second run changes nothing more.
 
 - **Public** is each file of core with no `internal/` in its path. The lists in `packages/core/exports/` name the public modules, and all of `client/ui/` is public. A lane can move or change an internal file at any time.
 - **When the file that you need is internal, or is not there:** ask the lane that owns it to publish it. Never import a path with `internal/`, and never copy the file. `pnpm run check` refuses the import.
 - **Client code and server code meet only in `shared/`.** `pnpm run check` follows the imports through other files and shows the way. This also holds inside your feature: a file outside its `server/`, `migrations/`, `seed.ts`, `schema.ts`, `schema/`, `shared/` and `manifest.ts` is client code. For code that both sides need, make a folder `shared/`.
 - To put a file in core, read "Add a file" in `docs/v1/core-layout.md`. Server code of core has two places:
     - **Hooks, routes and jobs** are in `server/internal/<area>/`, and `server/index.ts` imports them. Example: the route in `packages/core/server/internal/shell/public-config.ts`, with the line `import './internal/shell/public-config'` in `packages/core/server/index.ts`.
-    - **A public pure function** is in `server/<area>/`, with a line in `packages/core/exports/<area>.txt`. Example: `packages/core/server/quota/storage-source.ts`, which lane 1f adds and a feature imports as `@tinycld/core/server/quota/storage-source`. It does not reach `ferrobase:server`: the hook of the feature gives it `ctx`.
-- To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell, so it does not show what a feature may import before G25.
-- `pnpm run check` proves the texts of `packages/core/exports/` with the type check and the web build. The CI job `import-proof` also makes the iOS and Android bundles. The texts that only Node loads are in `scripts/import-texts-testing.txt`.
+    - **A public pure function** is in `server/<area>/`, with a line in `packages/core/exports/<area>.txt`. Example: `packages/core/server/quota/storage-source.ts`, which lane 1f adds and a feature imports as `@tinycld/core/server/quota/storage-source`. It does not reach `ferrobase:server`: the hook of the feature gives it `ctx`. Only the type of `ctx` comes from there, with `import type { RouteContext } from 'ferrobase:server'`. `import { type RouteContext }` is refused.
+- To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell and, for the texts of `server/` and `shared/`, the server code of core. So it does not show what a feature may import before G25.
+- `pnpm run check` proves the texts of `packages/core/exports/` with the type check, the web build and the server build. The CI job `import-proof` also makes the iOS and Android bundles. The texts that only Node loads are in `scripts/import-texts-testing.txt`.
 - **The proof checks the paths, not the names.** A path can be there without a name that your code imports. `tsc` shows it when the feature is in `packages/`.
 
 ## UI kit

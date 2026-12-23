@@ -61,6 +61,11 @@ const becomes = [
         "jest.mock('@tinycld/core/client/lib/auth')",
     ],
     [
+        'the declaration of a module',
+        "declare module '@tinycld/core/lib/auth' {\n    interface Events { a: import('@tinycld/core/lib/dates').Day }\n}",
+        "declare module '@tinycld/core/client/lib/auth' {\n    interface Events { a: import('@tinycld/core/shared/lib/dates').Day }\n}",
+    ],
+    [
         'a mock with the import of its type, which is after the callee and before the argument',
         "vi.importActual<typeof import('@tinycld/core/lib/auth')>('@tinycld/core/lib/auth')",
         "vi.importActual<typeof import('@tinycld/core/client/lib/auth')>('@tinycld/core/client/lib/auth')",

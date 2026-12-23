@@ -59,6 +59,7 @@ export function moduleTexts(source) {
     const visit = node => {
         if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) add(node.moduleSpecifier)
         else if (ts.isImportTypeNode(node)) add(node.argument.literal)
+        else if (ts.isModuleDeclaration(node)) add(node.name)
         else if (ts.isExternalModuleReference(node)) add(node.expression)
         else if (ts.isCallExpression(node) && namesModule(node.expression)) add(node.arguments[0])
         ts.forEachChild(node, visit)

@@ -229,6 +229,23 @@ test('shared and server code of core import only the packages of the list', () =
     )
 })
 
+test('the list of packages also holds for the root lib/ when core reaches it', () => {
+    const server = 'packages/core/server/internal/fruit/a.ts'
+    const files = {
+        [server]: importing('~/lib/fruit/a'),
+        'lib/fruit/a.ts': importing('./b'),
+        'lib/fruit/b.ts': importing('zustand'),
+    }
+    const way = `${server} > lib/fruit/a.ts > lib/fruit/b.ts > zustand`
+    assert.deepEqual(problems(files), [`a package that is not in PACKAGES: ${way}`])
+    // A feature decides which packages its server code has
+    const feature = { ...files, [server]: '', 'packages/fruit/server/index.ts': files[server] }
+    assert.deepEqual(problems(feature), [])
+    // The other file of core has the error, and not each file that reaches it
+    const inCore = { ...files, 'packages/core/server/index.ts': importing('./internal/fruit/a') }
+    assert.equal(problems(inCore).length, 1)
+})
+
 test('a global of a browser or of Node is a lint error in the shared code of core', t => {
     const globals = ['window', 'document', 'navigator', 'localStorage', 'process', 'Buffer']
     const lines = [...globals, 'sessionStorage', 'location', 'fetch'].map(
@@ -262,6 +279,30 @@ test('a public server module of core does not reach ferrobase:server', () => {
         'a public server module reaches ferrobase:server: packages/core/server/audit.ts > ' +
             'packages/core/server/internal/hooks.ts > ferrobase:server',
     ])
+})
+
+test('a public server module of core may import the types of ferrobase:server', () => {
+    const file = 'packages/core/server/fruit/a.ts'
+    for (const source of [
+        "import type { RouteContext } from 'ferrobase:server'",
+        "export type { RouteContext } from 'ferrobase:server'",
+        "type Context = import('ferrobase:server').RouteContext",
+    ]) {
+        assert.deepEqual(problems({ [file]: source }), [], source)
+    }
+    for (const source of [
+        "import { db } from 'ferrobase:server'",
+        "import { db, type RouteContext } from 'ferrobase:server'",
+        // The import stays in the build, with no name
+        "import { type RouteContext } from 'ferrobase:server'",
+        "import type { RouteContext } from 'ferrobase:server'\nimport 'ferrobase:server'",
+    ]) {
+        const refused = `a public server module reaches ferrobase:server: ${file} > ferrobase:server`
+        assert.deepEqual(problems({ [file]: source }), [refused], source)
+    }
+    // For the client, a type of the server is still an error
+    const client = { 'app/index.tsx': "import type { RouteContext } from 'ferrobase:server'" }
+    assert.equal(problems(client).length, 1)
 })
 
 const LIST = 'packages/core/exports/base.txt'
