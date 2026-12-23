@@ -1,76 +1,31 @@
-import { type Connection, connect, FerrobaseError, newId, type Row } from '@ferrobase/client'
-import type { SignedIn } from '@ferrobase/client/testing'
+import { connect, FerrobaseError, newId, type Row } from '@ferrobase/client'
 import {
-    connectAs,
+    type Client,
+    denied,
+    insert,
+    remove,
+    rows,
+    type SignedInClient,
+    taken,
+    testClients,
+    unseen,
+    update,
+} from '@tinycld/core/server/internal/schema-client'
+import {
     startCoreServer,
     syncUrl,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-
-type Role = 'owner' | 'admin' | 'member' | 'guest'
-type Name = 'settings' | 'user_preferences' | 'users'
-
-interface Client {
-    id: string
-    connection: Connection
-    fetch: SignedIn['fetch']
-}
+import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 
 let server: TestServer
-const connections: Connection[] = []
-
-async function signIn(role: Role): Promise<Client> {
-    const user = await server.signIn({ role })
-    const connection = await connectAs(server, user)
-    connections.push(connection)
-    return { id: user.id, connection, fetch: user.fetch }
-}
-
-const options = { jsonFields: new Set(['value', 'metadata']) }
-
-// `users` is a collection of Ferrobase, which has no package
-const addressOf = (name: Name) => (name === 'users' ? name : `core/${name}`)
-
-async function insert({ connection }: Client, name: Name, row: Row) {
-    await connection.write([{ op: 'insert', collection: addressOf(name), row }], options)
-    return row
-}
-
-const update = ({ connection }: Client, name: Name, id: string, set: Row) =>
-    connection.write([{ op: 'update', collection: addressOf(name), id, set }], options)
-
-const remove = ({ connection }: Client, name: Name, id: string) =>
-    connection.write([{ op: 'delete', collection: addressOf(name), id }])
-
-const rows = (client: Client, name: Name) => rowsAt(client, addressOf(name))
+let clients: ReturnType<typeof testClients>
 
 /** The row of one user, as `client` gets it. */
 async function userRow(client: Client, id: string): Promise<Row> {
     const row = (await rows(client, 'users')).find(user => user.id === id)
     if (row === undefined) throw new Error(`the server gives no user ${id}`)
     return row
-}
-
-/** The rows that the server gives to this user. */
-function rowsAt({ connection }: Client, address: string): Promise<Row[]> {
-    return new Promise((resolve, reject) => {
-        const end = connection.subscribe(
-            address,
-            { where: null },
-            {
-                onSnapshot(found) {
-                    resolve(found)
-                    queueMicrotask(() => end())
-                },
-                onDelta() {},
-                onInsert() {},
-                onUpdate() {},
-                onDelete() {},
-                onError: reject,
-            }
-        )
-    })
 }
 
 async function changeUser({ id }: Client, request: { method: string; body?: string }) {
@@ -93,25 +48,22 @@ const preference = (user: string, name: string) => ({ ...setting(name), user })
 
 const emptyNames: Row[] = [{ app: '' }, { name: '' }]
 
-const denied = { code: 'rule_denied' }
-const unseen = { code: 'not_found' }
-const taken = { code: 'conflict' }
-
-let owner: Client
-let admin: Client
-let member: Client
-let guest: Client
+let owner: SignedInClient
+let admin: SignedInClient
+let member: SignedInClient
+let guest: SignedInClient
 
 beforeAll(async () => {
     server = await startCoreServer()
-    owner = await signIn('owner')
-    admin = await signIn('admin')
-    member = await signIn('member')
-    guest = await signIn('guest')
+    clients = testClients(server)
+    owner = await clients.signIn('owner')
+    admin = await clients.signIn('admin')
+    member = await clients.signIn('member')
+    guest = await clients.signIn('guest')
 })
 
 afterAll(async () => {
-    for (const connection of connections) connection.close()
+    clients?.close()
     await server?.stop()
 })
 
@@ -121,14 +73,14 @@ describe('settings', () => {
     test('an owner and an admin create, read, update and rename', async () => {
         for (const [role, client] of Object.entries({ owner, admin })) {
             const row = setting(`by-${role}`)
-            await expect(insert(client, 'settings', row)).resolves.toBeDefined()
-            await update(client, 'settings', row.id, { value: [role] })
-            expect(await rows(client, 'settings')).toContainEqual(
+            await expect(insert(client, 'core/settings', row)).resolves.toBeDefined()
+            await update(client, 'core/settings', row.id, { value: [role] })
+            expect(await rows(client, 'core/settings')).toContainEqual(
                 expect.objectContaining({ ...row, value: [role] })
             )
             const names = { app: `app-${role}`, name: `renamed-${role}` }
-            await update(client, 'settings', row.id, names)
-            expect(await rows(client, 'settings')).toContainEqual(
+            await update(client, 'core/settings', row.id, names)
+            expect(await rows(client, 'core/settings')).toContainEqual(
                 expect.objectContaining({ ...row, ...names, value: [role] })
             )
         }
@@ -136,20 +88,26 @@ describe('settings', () => {
 
     test('a manager updates the row of another manager', async () => {
         const row = setting('shared')
-        await insert(owner, 'settings', row)
-        await expect(update(admin, 'settings', row.id, { value: 'new' })).resolves.toBeUndefined()
+        await insert(owner, 'core/settings', row)
+        await expect(
+            update(admin, 'core/settings', row.id, { value: 'new' })
+        ).resolves.toBeUndefined()
     })
 
     test('a member reads each row and writes none', async () => {
         const row = setting('read-only-for-member')
-        await insert(owner, 'settings', row)
-        expect(await rows(member, 'settings')).toEqual(await rows(owner, 'settings'))
-        await expect(insert(member, 'settings', setting('by-member'))).rejects.toMatchObject(denied)
+        await insert(owner, 'core/settings', row)
+        expect(await rows(member, 'core/settings')).toEqual(await rows(owner, 'core/settings'))
+        await expect(insert(member, 'core/settings', setting('by-member'))).rejects.toMatchObject(
+            denied
+        )
         for (const change of [{ value: 'new' }, ...renames]) {
-            await expect(update(member, 'settings', row.id, change)).rejects.toMatchObject(denied)
+            await expect(update(member, 'core/settings', row.id, change)).rejects.toMatchObject(
+                denied
+            )
         }
-        await expect(remove(member, 'settings', row.id)).rejects.toMatchObject(denied)
-        expect(await rows(owner, 'settings')).toContainEqual(expect.objectContaining(row))
+        await expect(remove(member, 'core/settings', row.id)).rejects.toMatchObject(denied)
+        expect(await rows(owner, 'core/settings')).toContainEqual(expect.objectContaining(row))
     })
 
     // The rules read the role of the user, so a user must not choose it
@@ -167,43 +125,49 @@ describe('settings', () => {
 
     test('a guest reads, creates, updates, renames and deletes nothing', async () => {
         const row = setting('hidden-from-guest')
-        await insert(owner, 'settings', row)
-        expect(await rows(guest, 'settings')).toEqual([])
-        await expect(insert(guest, 'settings', setting('by-guest'))).rejects.toMatchObject(denied)
+        await insert(owner, 'core/settings', row)
+        expect(await rows(guest, 'core/settings')).toEqual([])
+        await expect(insert(guest, 'core/settings', setting('by-guest'))).rejects.toMatchObject(
+            denied
+        )
         for (const change of [{ value: 1 }, ...renames]) {
-            await expect(update(guest, 'settings', row.id, change)).rejects.toMatchObject(unseen)
+            await expect(update(guest, 'core/settings', row.id, change)).rejects.toMatchObject(
+                unseen
+            )
         }
-        await expect(remove(guest, 'settings', row.id)).rejects.toMatchObject(unseen)
-        expect(await rows(owner, 'settings')).toContainEqual(expect.objectContaining(row))
+        await expect(remove(guest, 'core/settings', row.id)).rejects.toMatchObject(unseen)
+        expect(await rows(owner, 'core/settings')).toContainEqual(expect.objectContaining(row))
     })
 
     test('nobody deletes', async () => {
         const row = setting('permanent')
-        await insert(owner, 'settings', row)
+        await insert(owner, 'core/settings', row)
         for (const client of [owner, admin, member]) {
-            await expect(remove(client, 'settings', row.id)).rejects.toMatchObject(denied)
+            await expect(remove(client, 'core/settings', row.id)).rejects.toMatchObject(denied)
         }
     })
 
     test('one row for each app and name', async () => {
         const row = setting('unique')
-        await insert(owner, 'settings', row)
-        await expect(insert(owner, 'settings', { ...row, id: newId() })).rejects.toMatchObject(
+        await insert(owner, 'core/settings', row)
+        await expect(insert(owner, 'core/settings', { ...row, id: newId() })).rejects.toMatchObject(
             taken
         )
         await expect(
-            insert(owner, 'settings', { ...row, id: newId(), app: 'other' })
+            insert(owner, 'core/settings', { ...row, id: newId(), app: 'other' })
         ).resolves.toBeDefined()
     })
 
     test('no empty app or name', async () => {
         const row = setting('not-empty')
-        await insert(owner, 'settings', row)
+        await insert(owner, 'core/settings', row)
         for (const empty of emptyNames) {
             await expect(
-                insert(owner, 'settings', { ...setting('other'), ...empty })
+                insert(owner, 'core/settings', { ...setting('other'), ...empty })
             ).rejects.toMatchObject(denied)
-            await expect(update(owner, 'settings', row.id, empty)).rejects.toMatchObject(denied)
+            await expect(update(owner, 'core/settings', row.id, empty)).rejects.toMatchObject(
+                denied
+            )
         }
     })
 })
@@ -211,79 +175,86 @@ describe('settings', () => {
 describe('user_preferences', () => {
     test('each role creates, reads, updates and deletes its own row', async () => {
         for (const role of ['owner', 'admin', 'member', 'guest'] as const) {
-            const client = await signIn(role)
+            const client = await clients.signIn(role)
             const row = preference(client.id, 'theme')
-            await expect(insert(client, 'user_preferences', row)).resolves.toBeDefined()
-            await update(client, 'user_preferences', row.id, { value: 'dark' })
-            expect(await rows(client, 'user_preferences')).toEqual([
+            await expect(insert(client, 'core/user_preferences', row)).resolves.toBeDefined()
+            await update(client, 'core/user_preferences', row.id, { value: 'dark' })
+            expect(await rows(client, 'core/user_preferences')).toEqual([
                 expect.objectContaining({ ...row, value: 'dark' }),
             ])
-            await remove(client, 'user_preferences', row.id)
-            expect(await rows(client, 'user_preferences')).toEqual([])
+            await remove(client, 'core/user_preferences', row.id)
+            expect(await rows(client, 'core/user_preferences')).toEqual([])
         }
     })
 
     test('nobody reads or changes the row of another user', async () => {
         const row = preference(member.id, 'private')
-        await insert(member, 'user_preferences', row)
+        await insert(member, 'core/user_preferences', row)
         for (const client of [owner, admin, guest]) {
-            expect(await rows(client, 'user_preferences')).toEqual([])
+            expect(await rows(client, 'core/user_preferences')).toEqual([])
             await expect(
-                update(client, 'user_preferences', row.id, { value: 1 })
+                update(client, 'core/user_preferences', row.id, { value: 1 })
             ).rejects.toMatchObject(unseen)
-            await expect(remove(client, 'user_preferences', row.id)).rejects.toMatchObject(unseen)
+            await expect(remove(client, 'core/user_preferences', row.id)).rejects.toMatchObject(
+                unseen
+            )
         }
     })
 
     test('nobody makes a row for another user, or gives a row away', async () => {
         await expect(
-            insert(member, 'user_preferences', preference(owner.id, 'planted'))
+            insert(member, 'core/user_preferences', preference(owner.id, 'planted'))
         ).rejects.toMatchObject(denied)
         const row = preference(member.id, 'kept')
-        await insert(member, 'user_preferences', row)
+        await insert(member, 'core/user_preferences', row)
         await expect(
-            update(member, 'user_preferences', row.id, { user: owner.id })
+            update(member, 'core/user_preferences', row.id, { user: owner.id })
         ).rejects.toMatchObject(denied)
     })
 
     test('one row for each user, app and name', async () => {
         const row = preference(member.id, 'unique')
-        await insert(member, 'user_preferences', row)
+        await insert(member, 'core/user_preferences', row)
         await expect(
-            insert(member, 'user_preferences', { ...row, id: newId() })
+            insert(member, 'core/user_preferences', { ...row, id: newId() })
         ).rejects.toMatchObject(taken)
         await expect(
-            insert(admin, 'user_preferences', preference(admin.id, 'unique'))
+            insert(admin, 'core/user_preferences', preference(admin.id, 'unique'))
         ).resolves.toBeDefined()
     })
 
     test('no empty app or name', async () => {
         const row = preference(member.id, 'not-empty')
-        await insert(member, 'user_preferences', row)
+        await insert(member, 'core/user_preferences', row)
         for (const empty of emptyNames) {
             await expect(
-                insert(member, 'user_preferences', { ...preference(member.id, 'other'), ...empty })
+                insert(member, 'core/user_preferences', {
+                    ...preference(member.id, 'other'),
+                    ...empty,
+                })
             ).rejects.toMatchObject(denied)
-            await expect(update(member, 'user_preferences', row.id, empty)).rejects.toMatchObject(
-                denied
-            )
+            await expect(
+                update(member, 'core/user_preferences', row.id, empty)
+            ).rejects.toMatchObject(denied)
         }
     })
 
     // The row of the user stays, so no cascade runs, and no package hears of the delete (G78)
     test('the rows of a deleted user stay, and nobody reads or changes them', async () => {
-        const leaver = await signIn('member')
+        const leaver = await clients.signIn('member')
         const row = preference(leaver.id, 'theme')
-        await insert(leaver, 'user_preferences', row)
+        await insert(leaver, 'core/user_preferences', row)
         await deleteUser(leaver)
         // Nobody can read the row, but its id shows that it is there
         const sameId = { ...preference(admin.id, 'same-id'), id: row.id }
-        await expect(insert(admin, 'user_preferences', sameId)).rejects.toMatchObject(taken)
+        await expect(insert(admin, 'core/user_preferences', sameId)).rejects.toMatchObject(taken)
         for (const client of [owner, admin, member, guest]) {
-            expect(await rows(client, 'user_preferences')).not.toContainEqual(
+            expect(await rows(client, 'core/user_preferences')).not.toContainEqual(
                 expect.objectContaining({ id: row.id })
             )
-            await expect(remove(client, 'user_preferences', row.id)).rejects.toMatchObject(unseen)
+            await expect(remove(client, 'core/user_preferences', row.id)).rejects.toMatchObject(
+                unseen
+            )
         }
     })
 })
@@ -295,17 +266,22 @@ const PNG = Buffer.from(
 )
 
 /** Stores a file of this user that no record holds yet, and gives its id. */
-async function upload(client: Client, name: string, type: string, body: BodyInit): Promise<string> {
+async function upload(
+    client: SignedInClient,
+    name: string,
+    type: string,
+    body: BodyInit
+): Promise<string> {
     const headers = { 'Content-Type': type, 'X-File-Name': name }
     const answer = await client.fetch('/api/files', { method: 'POST', headers, body })
     expect(answer.ok).toBe(true)
     return ((await answer.json()) as { id: string }).id
 }
 
-const uploadPicture = (client: Client) => upload(client, 'me.png', 'image/png', PNG)
+const uploadPicture = (client: SignedInClient) => upload(client, 'me.png', 'image/png', PNG)
 
 /** The signed URL that the server gives to this user for a file. Undefined when the user may not read it. */
-async function signedUrl(client: Client, file: string): Promise<string | undefined> {
+async function signedUrl(client: SignedInClient, file: string): Promise<string | undefined> {
     const answer = await client.fetch('/api/files/sign', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -339,7 +315,7 @@ describe('the avatar of a user', () => {
 
     test('only the user writes the crop, the color and the emoji', async () => {
         for (const role of ['owner', 'admin', 'member', 'guest'] as const) {
-            const user = await signIn(role)
+            const user = await clients.signIn(role)
             const own = { avatar_crop: '{"x":0,"y":1,"zoom":2}', avatar_color: 'pink' }
             await update(user, 'users', user.id, { ...own, avatar_emoji: '🦖' })
             expect(await userRow(user, user.id)).toMatchObject({ ...own, avatar_emoji: '🦖' })
@@ -363,7 +339,7 @@ describe('the avatar of a user', () => {
         expect((await userRow(guest, guest.id)).avatar).toBe(own)
         await update(guest, 'users', guest.id, { avatar: null })
 
-        const user = await signIn('member')
+        const user = await clients.signIn('member')
         for (const client of [user, owner, admin]) {
             const file = await uploadPicture(client)
             await update(client, 'users', user.id, { avatar: file })
@@ -399,7 +375,7 @@ describe('the avatar of a user', () => {
     })
 
     test('who reads the field gets the picture and its thumbnail, and a guest gets none', async () => {
-        const user = await signIn('member')
+        const user = await clients.signIn('member')
         const file = await uploadPicture(user)
         await update(user, 'users', user.id, { avatar: file })
         for (const client of [user, owner, admin, member]) {
@@ -479,7 +455,7 @@ describe('users', () => {
     // A list of people leaves the deleted ones out, and an old row still shows the name of its author
     // Ferrobase empties only its own fields, and no hook of ours runs (G78): the fields of the app stay.
     test('of a deleted user, only the name, the avatar, the metadata and the state stay', async () => {
-        const leaver = await signIn('member')
+        const leaver = await clients.signIn('member')
         await changeUser(leaver, { method: 'PATCH', body: JSON.stringify({ name: 'Ann Leaver' }) })
         const file = await uploadPicture(leaver)
         await update(leaver, 'users', leaver.id, { avatar: file, avatar_color: 'pink' })
@@ -522,15 +498,17 @@ describe('users', () => {
 
 test('a connection with no valid session gets no row and writes none', async () => {
     const connection = connect({ url: syncUrl(server), auth: () => 'no-session' })
-    connections.push(connection)
-    const nobody = { ...owner, connection }
-    await expect(rows(nobody, 'settings')).rejects.toMatchObject({ code: 'signed_out' })
+    onTestFinished(() => connection.close())
+    const nobody = { id: owner.id, connection }
+    await expect(rows(nobody, 'core/settings')).rejects.toMatchObject({ code: 'signed_out' })
     const signedOut = { code: 'signed_out' }
     const row = setting('by-nobody')
-    await expect(insert(nobody, 'settings', row)).rejects.toMatchObject(signedOut)
+    await expect(insert(nobody, 'core/settings', row)).rejects.toMatchObject(signedOut)
     const changes: Row[] = [{ value: 1 }, { app: 'other' }, { name: 'renamed' }]
     for (const change of changes) {
-        await expect(update(nobody, 'settings', row.id, change)).rejects.toMatchObject(signedOut)
+        await expect(update(nobody, 'core/settings', row.id, change)).rejects.toMatchObject(
+            signedOut
+        )
     }
-    await expect(remove(nobody, 'settings', row.id)).rejects.toMatchObject(signedOut)
+    await expect(remove(nobody, 'core/settings', row.id)).rejects.toMatchObject(signedOut)
 })

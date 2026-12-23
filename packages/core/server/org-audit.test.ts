@@ -1,0 +1,473 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { newId, type Row } from '@ferrobase/client'
+import { startServer } from '@ferrobase/client/testing'
+import {
+    type Client,
+    denied,
+    insert,
+    remove,
+    rows,
+    testClients,
+    update,
+} from '@tinycld/core/server/internal/schema-client'
+import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import {
+    connectAs,
+    startCoreServer,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
+import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
+
+/** The entries of a record, in no order: two can have the same millisecond. */
+async function entriesOf(manager: Client, record: string) {
+    const all = await rows(manager, 'core/audit_logs')
+    return all.filter(entry => entry.resource_id === record)
+}
+
+/** The one entry of a record with this verb. */
+async function entryOf(manager: Client, record: string, verb: string) {
+    const found = (await entriesOf(manager, record)).filter(entry => entry.verb === verb)
+    expect(found, `the entries "${verb}" of ${record}`).toHaveLength(1)
+    return found[0]
+}
+
+const redacted = { before: '[redacted]', after: '[redacted]', redacted: true }
+
+describe('the collections of core', () => {
+    let server: TestServer
+    let clients: ReturnType<typeof testClients>
+    let owner: Client
+    let admin: Client
+    let member: Client
+
+    beforeAll(async () => {
+        server = await startCoreServer()
+        clients = testClients(server)
+        owner = await clients.signIn('owner')
+        admin = await clients.signIn('admin')
+        member = await clients.signIn('member')
+    })
+
+    afterAll(async () => {
+        clients?.close()
+        await server?.stop()
+    })
+
+    const shared = () => ({
+        id: newId(),
+        name: 'Urgent',
+        color: 'red',
+        scope: 'shared',
+        user: null,
+    })
+    const personal = (user: Client) => ({ ...shared(), scope: 'personal', user: user.id })
+    const setting = (app: string, name: string) => ({ id: newId(), app, name, value: 'one' })
+
+    test('an entry has the person, the record and the time', async () => {
+        // A user of the seed: a user of `signIn` has no name
+        const user = await server.signInAs('user@tinycld.org')
+        const connection = await connectAs(server, user)
+        onTestFinished(() => connection.close())
+        const before = Date.now()
+        const label = await insert({ id: user.id, connection }, 'core/labels', shared())
+        const [entry] = await entriesOf(owner, label.id)
+        expect(entry).toMatchObject({
+            actor: user.id,
+            actor_name: 'Test User',
+            verb: 'created',
+            resource_type: 'core/labels',
+            resource_id: label.id,
+            resource_label: 'Urgent',
+            changes: null,
+            snapshot: null,
+            metadata: null,
+        })
+        expect(entry?.created).toBeGreaterThanOrEqual(before)
+        expect(entry?.created).toBeLessThanOrEqual(Date.now())
+    })
+
+    test('a label, a setting, a group and the rows of a user give entries', async () => {
+        const label = await insert(owner, 'core/labels', shared())
+        const group = { id: newId(), name: 'Designers', description: '' }
+        const cases: [Client, string, Row & { id: string }, string | null][] = [
+            [owner, 'core/labels', { ...shared(), name: 'Later' }, 'Later'],
+            [owner, 'core/settings', setting('widgets', 'theme'), 'widgets:theme'],
+            [owner, 'user_groups', group, 'Designers'],
+            [owner, 'group_members', { id: newId(), group_id: group.id, user: member.id }, null],
+            [
+                owner,
+                'core/org_pkg_access',
+                { id: newId(), user: member.id, pkg: 'widgets', access: 'none' },
+                null,
+            ],
+            [
+                member,
+                'core/label_assignments',
+                {
+                    id: newId(),
+                    label: label.id,
+                    user: member.id,
+                    collection: 'widgets/parts',
+                    record_id: newId(),
+                },
+                null,
+            ],
+        ]
+        for (const [client, address, row, resource_label] of cases) {
+            await insert(client, address, row)
+            expect(await entriesOf(owner, row.id), address).toEqual([
+                expect.objectContaining({
+                    actor: client.id,
+                    verb: 'created',
+                    resource_type: address,
+                    resource_label,
+                }),
+            ])
+        }
+    })
+
+    test('the delete of a label gives an entry for each assignment that goes with it', async () => {
+        const label = await insert(owner, 'core/labels', shared())
+        const values = {
+            label: label.id,
+            user: member.id,
+            collection: 'widgets/parts',
+            record_id: newId(),
+        }
+        const row = await insert(member, 'core/label_assignments', { id: newId(), ...values })
+        await remove(owner, 'core/labels', label.id)
+        expect(await entryOf(owner, row.id, 'deleted')).toMatchObject({
+            actor: owner.id,
+            snapshot: values,
+        })
+    })
+
+    test('a setting whose app or name tells of a secret does not show its value', async () => {
+        for (const [app, name] of [
+            ['widgets', 'API_Token'],
+            ['widgets', 'smtp_password'],
+            ['Secrets', 'one'],
+        ] as const) {
+            const row = await insert(owner, 'core/settings', setting(app, name))
+            await update(owner, 'core/settings', row.id, { value: 'two' })
+            expect((await entryOf(owner, row.id, 'updated'))?.changes).toEqual({
+                value: redacted,
+            })
+        }
+    })
+
+    test('a rename to or from a secret name does not show the value', async () => {
+        for (const [before, after] of [
+            ['renamed_token', 'plain'],
+            ['also_plain', 'new_token'],
+        ] as const) {
+            const row = await insert(owner, 'core/settings', setting('widgets', before))
+            await update(owner, 'core/settings', row.id, { name: after, value: 'two' })
+            expect((await entryOf(owner, row.id, 'updated'))?.changes).toEqual({
+                name: { before, after },
+                value: redacted,
+            })
+        }
+    })
+
+    test('a label stays shared or personal', async () => {
+        const fixed = { code: 'rejected', reason: 'label_scope_fixed' }
+        const ofAll = await insert(admin, 'core/labels', shared())
+        const own = await insert(admin, 'core/labels', personal(admin))
+        await expect(
+            update(admin, 'core/labels', ofAll.id, { scope: 'personal', user: admin.id })
+        ).rejects.toMatchObject(fixed)
+        await expect(
+            update(admin, 'core/labels', own.id, { scope: 'shared', user: null })
+        ).rejects.toMatchObject(fixed)
+        for (const label of [ofAll, own]) {
+            // The refused change has no entry
+            expect(await entriesOf(owner, label.id)).toHaveLength(1)
+            await update(admin, 'core/labels', label.id, { name: 'Renamed' })
+            expect(await entriesOf(owner, label.id)).toHaveLength(2)
+        }
+        expect(await entryOf(owner, ofAll.id, 'updated')).toMatchObject({
+            resource_label: 'Renamed',
+            changes: { name: { before: 'Urgent', after: 'Renamed' } },
+        })
+    })
+
+    // Each manager reads the log, and no manager reads the personal label of another user
+    test('the log does not show the name of a personal label', async () => {
+        const { id } = await insert(member, 'core/labels', {
+            ...personal(member),
+            name: 'Private 1',
+        })
+        await update(member, 'core/labels', id, { name: 'Private 2' })
+        await remove(member, 'core/labels', id)
+        const entry = { actor: member.id, resource_label: null }
+        expect(await entryOf(owner, id, 'created')).toMatchObject(entry)
+        expect(await entryOf(owner, id, 'updated')).toMatchObject({
+            ...entry,
+            changes: { name: redacted },
+        })
+        expect(await entryOf(owner, id, 'deleted')).toMatchObject({
+            ...entry,
+            snapshot: { name: '[redacted]', color: 'red', scope: 'personal', user: member.id },
+        })
+        expect(JSON.stringify(await entriesOf(owner, id))).not.toContain('Private')
+    })
+})
+
+const SCHEMA = `
+import { and, collection, date, defineSchema, eq, json, relation, text, user } from '@ferrobase/client/schema'
+const own = row => eq(row.owner, user.id)
+export default defineSchema({
+    parts: collection({
+        fields: { title: text({ required: true }), token: text(), tags: json(), owner: relation('users'), updated: date() },
+        rules: { read: () => and(), create: own, update: own, delete: own },
+    }),
+    tools: collection({
+        fields: { name: text(), title: text(), address: text(), label_name: text(), restock: text(), actor: relation('users') },
+        rules: { read: () => and(), create: () => and(), update: () => and() },
+    }),
+})
+`
+
+const SERVER = `
+import { hooks, reject, rpc } from 'ferrobase:server'
+import { auditCollection, auditEvent } from './audit'
+
+hooks.beforeCommit('widgets/tools', async ({ changes, db }) => {
+    for (const { record } of changes) {
+        if (record?.label_name === 'part') await db.create('widgets/parts', { title: 'From a tool' })
+        if (record?.label_name === 'label') {
+            await db.create('core/labels', { name: 'x', color: 'red', scope: 'shared' })
+        }
+    }
+})
+auditCollection({ hooks }, 'widgets/parts', { label: 'title', redact: ['token'] })
+auditCollection({ hooks }, 'widgets/tools', { redact: ['name'] })
+hooks.beforeCommit('widgets/parts', ({ changes }) => {
+    if (changes.some(({ record }) => record?.title === 'Too late')) throw reject('too_late', 'Too late')
+})
+
+rpc.define('widgets.make', async ({ id }, ctx) => {
+    // Full authority: no rule permits a part with no owner
+    await ctx.admin.db.create('widgets/parts', { id, title: 'Made' })
+})
+rpc.define('widgets.report', ({ id, actor }, ctx) =>
+    auditEvent(ctx.admin.db, { verb: 'reported', resourceType: 'widgets/parts', resourceId: id, actor })
+)
+rpc.define('widgets.changeLabel', async ({ id, set }, ctx) => {
+    // Full authority: no rule permits these changes
+    await ctx.admin.db.update('core/labels', id, set)
+})
+hooks.after('widgets/tools', 'create', async ({ record, db }) => {
+    const { restock: id, actor } = record
+    if (id === null) return
+    const writer = actor === null ? db : db.as({ id: actor, role: 'member' })
+    await writer.create('widgets/parts', { id, title: 'Restocked', owner: actor })
+    await auditEvent(db, {
+        verb: 'restocked', resourceType: 'widgets/parts', resourceId: id, label: 'Bolt', actor, metadata: { from: 'depot' },
+    })
+})
+`
+
+// A feature cannot import a file of core before G25 closes. Until then `widgets` gets a copy of the modules.
+function auditModules(): Record<string, string> {
+    const read = (path: string) => readFileSync(resolve(import.meta.dirname, path), 'utf8')
+    return {
+        'server/audit/index.ts': read('audit/index.ts').replace(
+            '@tinycld/core/server/internal/audit/diff',
+            './diff'
+        ),
+        'server/audit/diff.ts': read('internal/audit/diff.ts'),
+    }
+}
+
+describe('the collections of a feature package', () => {
+    let app: ScratchApp
+    let server: TestServer
+    let clients: ReturnType<typeof testClients>
+    let owner: Client
+    let member: Client
+
+    beforeAll(async () => {
+        app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER, ...auditModules() })
+        addPage(app)
+        app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
+        server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+        clients = testClients(server)
+        owner = await clients.signIn('owner')
+        member = await clients.signIn('member')
+    })
+
+    afterAll(async () => {
+        clients?.close()
+        await server?.stop()
+        app?.remove()
+    })
+
+    const part = (user: Client) => ({
+        id: newId(),
+        title: 'Bolt',
+        token: 'secret-1',
+        tags: ['a,b'],
+        owner: user.id,
+    })
+    const tool = (values: Row) => ({ id: newId(), ...values })
+
+    test('a create, an update and a delete give an entry each, with no secret', async () => {
+        const { id } = await insert(member, 'widgets/parts', part(member))
+        const change = { title: 'Nut', token: 'secret-2', tags: ['a', 'b'] }
+        await update(member, 'widgets/parts', id, change)
+        await remove(member, 'widgets/parts', id)
+        const entry = { actor: member.id, resource_type: 'widgets/parts', resource_id: id }
+        expect(await entryOf(owner, id, 'created')).toMatchObject({
+            ...entry,
+            resource_label: 'Bolt',
+            changes: null,
+            snapshot: null,
+        })
+        const updated = await entryOf(owner, id, 'updated')
+        expect(updated).toMatchObject({ ...entry, resource_label: 'Nut', snapshot: null })
+        expect(updated?.changes).toEqual({
+            title: { before: 'Bolt', after: 'Nut' },
+            token: redacted,
+            tags: { before: ['a,b'], after: ['a', 'b'] },
+        })
+        const deleted = await entryOf(owner, id, 'deleted')
+        expect(deleted).toMatchObject({ ...entry, resource_label: 'Nut', changes: null })
+        expect(deleted?.snapshot).toEqual({
+            title: 'Nut',
+            token: '[redacted]',
+            tags: ['a', 'b'],
+            owner: member.id,
+        })
+        const log = await entriesOf(owner, id)
+        expect(log).toHaveLength(3)
+        expect(JSON.stringify(log)).not.toContain('secret-')
+    })
+
+    // The log refuses a field name that a record does not have, so each record must have all its fields
+    test('a record that leaves fields out has them as null', async () => {
+        const id = newId()
+        await insert(member, 'widgets/parts', { id, title: 'Bolt', owner: member.id })
+        await update(member, 'widgets/parts', id, { title: 'Nut' })
+        await remove(member, 'widgets/parts', id)
+        expect((await entryOf(owner, id, 'updated'))?.changes).toEqual({
+            title: { before: 'Bolt', after: 'Nut' },
+        })
+        expect((await entryOf(owner, id, 'deleted'))?.snapshot).toEqual({
+            title: 'Nut',
+            token: '[redacted]',
+            tags: null,
+            owner: member.id,
+        })
+    })
+
+    test('a refused change gives no entry', async () => {
+        const { id } = await insert(owner, 'widgets/parts', part(owner))
+        const change = { title: 'x' }
+        await expect(update(member, 'widgets/parts', id, change)).rejects.toMatchObject(denied)
+        expect(await entriesOf(owner, id)).toHaveLength(1)
+    })
+
+    test('a change of only the date of the row gives no entry', async () => {
+        const { id } = await insert(member, 'widgets/parts', part(member))
+        await update(member, 'widgets/parts', id, { updated: 5 })
+        expect(await rows(member, 'widgets/parts')).toContainEqual(
+            expect.objectContaining({ id, updated: 5 })
+        )
+        expect(await entriesOf(owner, id)).toHaveLength(1)
+    })
+
+    test('a refusal after the entry is written leaves no entry', async () => {
+        const row = { ...part(member), title: 'Too late' }
+        await expect(insert(member, 'widgets/parts', row)).rejects.toMatchObject({
+            reason: 'too_late',
+        })
+        expect(await entriesOf(owner, row.id)).toEqual([])
+    })
+
+    test('an event of a user who does not exist has no actor', async () => {
+        const id = newId()
+        await member.connection.call('widgets.report', { id, actor: newId() })
+        expect(await entriesOf(owner, id)).toMatchObject([{ actor: null, actor_name: null }])
+    })
+
+    test('no code changes the scope or the user of a label, also with full authority', async () => {
+        const id = newId()
+        const label = { id, name: 'Mine', color: 'red', scope: 'personal', user: member.id }
+        await insert(member, 'core/labels', label)
+        for (const set of [
+            { user: owner.id },
+            { scope: 'shared' },
+            { scope: 'shared', user: null },
+        ]) {
+            await expect(
+                member.connection.call('widgets.changeLabel', { id, set }),
+                JSON.stringify(set)
+            ).rejects.toMatchObject({ reason: 'label_scope_fixed' })
+        }
+        await member.connection.call('widgets.changeLabel', { id, set: { color: 'blue' } })
+    })
+
+    test('one write of many records gives an entry for each', async () => {
+        const parts = [part(member), part(member), part(member)]
+        await member.connection.write(
+            parts.map(row => ({ op: 'insert', collection: 'widgets/parts', row })),
+            { jsonFields: new Set(['tags']) }
+        )
+        for (const { id } of parts) expect(await entriesOf(owner, id)).toHaveLength(1)
+    })
+
+    test('the label is the first name field that has a value and is not redacted', async () => {
+        for (const [values, label] of [
+            [{ name: 'hidden', title: 'Hammer', address: 'Shelf 1' }, 'Hammer'],
+            [{ name: 'hidden', title: '', address: 'Shelf 1' }, 'Shelf 1'],
+            [{ name: 'hidden' }, null],
+        ] as [Row, string | null][]) {
+            const { id } = await insert(member, 'widgets/tools', tool(values))
+            expect(await entriesOf(owner, id)).toMatchObject([{ resource_label: label }])
+        }
+    })
+
+    test('a write with full authority in a call of a user gives an entry of that user', async () => {
+        const id = newId()
+        await member.connection.call('widgets.make', { id })
+        expect(await entriesOf(owner, id)).toMatchObject([{ verb: 'created', actor: member.id }])
+    })
+
+    // Also a write through `db.as(user)`: the hook gets no user for it
+    test('a write of an after hook gives an entry only through auditEvent', async () => {
+        for (const actor of [null, member.id]) {
+            const restock = newId()
+            await insert(member, 'widgets/tools', tool({ restock, actor }))
+            await vi.waitFor(async () => expect(await entriesOf(owner, restock)).not.toEqual([]))
+            expect(await entriesOf(owner, restock)).toEqual([
+                expect.objectContaining({
+                    actor,
+                    verb: 'restocked',
+                    resource_type: 'widgets/parts',
+                    resource_label: 'Bolt',
+                    metadata: { from: 'depot' },
+                }),
+            ])
+        }
+    })
+
+    test('a record that a hook makes for a user gives an entry of that user', async () => {
+        await insert(member, 'widgets/tools', tool({ label_name: 'part' }))
+        const made = (await rows(owner, 'widgets/parts')).find(row => row.title === 'From a tool')
+        expect(await entriesOf(owner, String(made?.id))).toMatchObject([
+            { verb: 'created', actor: member.id },
+        ])
+    })
+
+    // The hooks of core run first, so the entry of the label would be lost
+    test('a beforeCommit hook cannot write to a collection that core has in the log', async () => {
+        const row = tool({ label_name: 'label' })
+        await expect(insert(member, 'widgets/tools', row)).rejects.toMatchObject({
+            code: 'server_error',
+        })
+        expect(await entriesOf(owner, row.id)).toEqual([])
+    })
+})

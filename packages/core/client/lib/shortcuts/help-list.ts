@@ -73,11 +73,16 @@ export function helpGroups(
         // keys a newer active scope owns.
         const winner = pickFiring(sameKeys, top)
         const winningRank = winner ? firingRank(winner, top) : null
+        // Two mounted instances of one component register the same entry:
+        // list it one time, whether or not one of them can fire now.
+        const listed = new Set<string>()
         for (const s of sameKeys) {
             if (firingRank(s, top) !== winningRank) continue
             // Left out only here, after the winner is picked, so an unlisted
             // guard still hides the keys it shadows, as the matcher does.
             if (s.isUnlisted) continue
+            if (listed.has(s.description)) continue
+            listed.add(s.description)
             addToGroup(groups, s)
         }
     }
@@ -93,18 +98,12 @@ export function helpGroups(
  * so a lone registration is listed whatever its `when` returns. In a group,
  * the ones that can fire now win, so a guard registered on the same keys
  * neither lists a second copy nor shadows the one that can fire. When none
- * can fire, the group lists one entry per distinct description.
+ * can fire, all of them stay.
  */
 function settleByWhen(sameKeys: Shortcut[]): Shortcut[] {
     if (sameKeys.length < 2) return sameKeys
     const firing = sameKeys.filter(canFireNow)
-    if (firing.length > 0) return firing
-    const seen = new Set<string>()
-    return sameKeys.filter(s => {
-        if (seen.has(s.description)) return false
-        seen.add(s.description)
-        return true
-    })
+    return firing.length > 0 ? firing : sameKeys
 }
 
 /** A `when` that throws is treated as false, and logged so the bug is seen. */

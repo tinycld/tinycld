@@ -1,0 +1,44 @@
+type Values = Readonly<Record<string, unknown>>
+
+const REDACTED = '[redacted]'
+
+const UNCOUNTED = new Set(['id', 'created', 'updated'])
+
+// Ferrobase adds fields such as `_version`. The name of a field of a schema cannot start with `_`.
+const isCounted = (name: string) => !UNCOUNTED.has(name) && !name.startsWith('_')
+
+function isSame(a: unknown, b: unknown): boolean {
+    if (a === b) return true
+    if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+    if (Array.isArray(a) !== Array.isArray(b)) return false
+    const left = a as Values
+    const right = b as Values
+    const names = Object.keys(left)
+    return (
+        names.length === Object.keys(right).length &&
+        names.every(name => Object.hasOwn(right, name) && isSame(left[name], right[name]))
+    )
+}
+
+/** The fields with another value in `record` than in `old`. A field of `redact` shows only that it changed. */
+export function diffOf(old: Values, record: Values, redact: readonly string[]) {
+    const diff: Record<string, { before: unknown; after: unknown; redacted?: true }> = {}
+    for (const name of new Set([...Object.keys(old), ...Object.keys(record)])) {
+        const before = old[name] ?? null
+        const after = record[name] ?? null
+        if (!isCounted(name) || isSame(before, after)) continue
+        diff[name] = redact.includes(name)
+            ? { before: REDACTED, after: REDACTED, redacted: true }
+            : { before, after }
+    }
+    return diff
+}
+
+/** The values of a deleted record. */
+export function snapshotOf(record: Values, redact: readonly string[]): Record<string, unknown> {
+    return Object.fromEntries(
+        Object.entries(record)
+            .filter(([name]) => isCounted(name))
+            .map(([name, value]) => [name, redact.includes(name) ? REDACTED : value])
+    )
+}

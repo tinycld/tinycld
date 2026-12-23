@@ -2,6 +2,7 @@ import { findSettingsScreen } from '@ferrobase/client/packages'
 import { useQuery } from '@tanstack/react-query'
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { LoadingState } from '@tinycld/core/client/components/LoadingState'
+import { AudienceGate } from '@tinycld/core/client/internal/components/settings/AudienceGate'
 import { SettingsPage } from '@tinycld/core/client/internal/components/settings/SettingsPage'
 import { usePackages } from '@tinycld/core/client/lib/packages'
 
@@ -22,7 +23,9 @@ export function PackageSettingsScreen({ packageName, id }: PackageSettingsScreen
     }
     return (
         <SettingsPage title={screen.label}>
-            <ScreenContent packageName={packageName} screen={screen} />
+            <AudienceGate id={screen.id}>
+                <ScreenContent packageName={packageName} screen={screen} />
+            </AudienceGate>
         </SettingsPage>
     )
 }
