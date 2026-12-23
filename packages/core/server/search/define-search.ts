@@ -1,7 +1,7 @@
-import type { ReadDb, RpcContext, User, UserDb } from 'ferrobase:server'
+import type { ReadDb, RpcContext, User } from 'ferrobase:server'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
-import { cleanTerms } from '@tinycld/core/server/internal/search/clean-term'
-import { searchText } from '@tinycld/core/server/search/search-text'
+import { cleanTerms } from '@tinycld/core/shared/internal/lib/search/clean-term'
+import { isInSearchLimits, MAX_SEARCH_TERMS } from '@tinycld/core/shared/lib/search/request-limits'
 import {
     type SearchAnswer,
     type SearchRequest,
@@ -10,9 +10,6 @@ import {
 } from '@tinycld/core/shared/lib/search/types'
 import { z } from 'zod'
 
-const MAX_TERMS = 16
-// The limit of Ferrobase for the text of a search, with the quotes and the spaces of `searchText`
-const MAX_TEXT_BYTES = 256
 const MAX_LIMIT = 100
 const DEFAULT_LIMIT = 20
 
@@ -31,32 +28,28 @@ export interface SearchServer {
 
 /**
  * Finds the rows of a request, the newest first. It asks for `limit + 1` rows, so that the search knows if there are more.
- * `db` has the rules of the caller.
+ *
+ * `db` has the rules of the caller for each read. Its type has only reads, because a search does not write. Only the type
+ * says this: the object is the full `db` of the call, whose writes also have the rules of the caller.
  */
 export type RunSearch = (
     request: SearchRequest,
-    ctx: { user: User; db: UserDb & ReadDb }
+    ctx: { user: User; db: ReadDb }
 ) => Promise<SourceRow[]>
-
-// A text has at least as many bytes as its length, so this refuses a very long term before any work on it
-const termsSchema = z.array(z.string().max(MAX_TEXT_BYTES)).max(MAX_TERMS)
 
 const requestSchema = z
     .object({
-        include: termsSchema,
-        exclude: termsSchema,
+        // A longer list ends here, before the check below makes one list of both
+        include: z.array(z.string()).max(MAX_SEARCH_TERMS),
+        exclude: z.array(z.string()).max(MAX_SEARCH_TERMS),
         limit: z.int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT),
     })
-    .refine(({ include, exclude }) => {
-        const count = include.length + exclude.length
-        return count >= 1 && count <= MAX_TERMS
-    })
+    .refine(isInSearchLimits)
     .transform(({ include, exclude, limit }) => ({
         include: cleanTerms(include),
         exclude: cleanTerms(exclude),
         limit,
     }))
-    .refine(request => new TextEncoder().encode(searchText(request)).length <= MAX_TEXT_BYTES)
 
 /**
  * Defines the function `<name>.search`, which the search of the app calls. `name` is the name of the package. Call it one
@@ -83,7 +76,15 @@ export function defineSearch(
             const rows = await run(request, { user, db })
             return { rows: rows.slice(0, request.limit), more: rows.length > request.limit }
         } catch (error) {
-            throw failed('the search of a package failed', kindOfError(error))
+            const kind = kindOfError(error)
+            // The text of the user is the cause: a word in very many records. So it is no fault for the log
+            if (kind.code === 'too_many_rows') {
+                throw reject(
+                    'too_many_matches',
+                    'This search finds too much. Use more words, or rarer words.'
+                )
+            }
+            throw failed('the search of a package failed', kind)
         }
     }
 
@@ -92,7 +93,10 @@ export function defineSearch(
         async (args, ctx) => {
             const { data: request } = requestSchema.safeParse(args)
             if (!request) {
-                throw reject('bad_search', 'This search is too long. Use fewer or shorter words.')
+                throw reject(
+                    'bad_search',
+                    `This search is not valid. Use 1 to ${MAX_SEARCH_TERMS} short words.`
+                )
             }
             if (request.include.length === 0) return { rows: [], more: false }
             const { data, error } = searchAnswerSchema.safeParse(await rowsOf(request, ctx))

@@ -1684,7 +1684,7 @@ The total was not measured above 1,000,000 rows. When a run fails, the job runs 
 ```ts
 import { log, reject, rpc } from 'ferrobase:server'
 import { defineSearch } from '@tinycld/core/server/search/define-search'
-import { searchText } from '@tinycld/core/server/search/search-text'
+import { searchText } from '@tinycld/core/shared/lib/search/search-text'
 
 defineSearch({ rpc, log, reject }, 'widgets', async (request, { db }) => {
     const orders = await db.find('widgets/orders', {
@@ -1699,9 +1699,12 @@ defineSearch({ rpc, log, reject }, 'widgets', async (request, { db }) => {
 - **Write it after G59.** At the pin `b2088dee`, `find` in server code has no `search`, so this example does not run. The import of core works after G25. Until then, a feature has no search function: put it in the list of open work of its lane. Do not read many rows and filter them in code. Only the tests of core do this, with a few rows.
 - **`db` has the rules of the caller,** also for an owner of the organization. `run` gets no `admin`. Never read for a search with full authority: the title of a hidden record is content.
 - **Ask for `request.limit + 1` rows, the newest first.** The helper cuts the last one and sets `more`. The answer has no number of matches.
-- **`request` is checked.** It has 1 to 16 terms in all, at most 256 bytes in the text of `searchText`, and a limit from 1 to 100 (20 when the client gives none). Another request gets `rejected` with the reason `bad_search`. The terms have no quotes, no hyphen at the start, and none is empty. With no included term the answer is empty, and `run` is not called.
-- **`searchText` needs `prefix: true`.** The last included term then also matches the start of a word that has two characters or more. Each other term is a whole word. A term with white space matches its words side by side, and also as the last term it has only whole words.
-- **An error of `run`, or a malformed row,** gives the caller `rejected` with the reason `search_failed`. The log has the package and the kind of the error. It does not have the text of the error, because that can have the words of the user.
+- **`request` is checked.** It has 1 to 16 terms in all, at most 256 bytes in the text of `searchText`, and a limit from 1 to 100 (20 when the client gives none). Another request gets `rejected` with the reason `bad_search`. The terms have no quotes, no hyphen at the start, and none is empty. With no included term the answer is empty, and `run` is not called. The limits and their check, `isInSearchLimits`, are in `@tinycld/core/shared/lib/search/request-limits`, so the client can refuse a text before it asks each package.
+- **`searchText` needs `prefix: true`, and is for the analyzer `words`,** the default. The last included term then also matches the start of a word, when the last word of the term has two or more letters or digits. Each other term is a whole word. A term with white space matches its words side by side, and also as the last term it has only whole words.
+- **With `trigram`,** a term matches a part of a word. The index ignores a term of 1 or 2 characters, so it does not limit the result, and alone it finds nothing.
+- **With `english`,** a term also matches the other forms of a word: `plans` finds `plan`.
+- **A text that finds too much** (the error `too_many_rows` of `run`) gives the caller `rejected` with the reason `too_many_matches`, and no line in the log.
+- **Each other error of `run`, or a malformed row,** gives the caller `rejected` with the reason `search_failed`. The log has the package and the kind of the error. It does not have the text of the error, because that can have the words of the user.
 - **The answer has only the keys of `SourceRow`.** The app adds the name of the package. Put a value that only your package needs in `fields`.
 
 ## Share links

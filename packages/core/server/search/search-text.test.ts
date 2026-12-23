@@ -6,11 +6,12 @@ import {
     testClients,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import { searchText } from '@tinycld/core/server/search/search-text'
+import { searchText } from '@tinycld/core/shared/lib/search/search-text'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 const NEXT_LINE = String.fromCodePoint(0x85)
 const NUL = String.fromCodePoint(0)
+const ESCAPE = String.fromCodePoint(0x1b)
 const LONE_SURROGATE = String.fromCharCode(0xd83e)
 
 test.each<[string, string[], string[], string]>([
@@ -27,12 +28,17 @@ test.each<[string, string[], string[], string]>([
     // Bare, it would be two terms, which match in any order and place
     ['the last term is in quotes when it has white space', ['brown fo'], [], '"brown fo"'],
     ['white space of each kind', [`\ta \n${NEXT_LINE} b `, `\u00a0c${NEXT_LINE}`], [], '"a b" c'],
-    ['no character that the engine refuses', [`a${NUL}b`, `c${LONE_SURROGATE}`], [], '"a b" c'],
+    [
+        'a control character and half of a surrogate pair separate words',
+        [`a${NUL}b`, `c${ESCAPE}d${LONE_SURROGATE}e`, 'f'],
+        [],
+        '"a b" "c d e" f',
+    ],
     ['a pair of surrogates stays', ['🦊'], [], '🦊'],
     ['a term with nothing left goes away', ['plan', '"', ' ', '-'], ['""', '-'], 'plan'],
     ['no term', [], [], ''],
 ])('%s', (_case, include, exclude, text) => {
-    expect(searchText({ include, exclude, limit: 20 })).toBe(text)
+    expect(searchText({ include, exclude })).toBe(text)
 })
 
 // The texts above are only right when the engine reads them so
@@ -42,7 +48,11 @@ import { and, collection, defineSchema, text } from '@ferrobase/client/schema'
 const everyone = { read: () => and(), create: () => and(), update: () => and(), delete: () => and() }
 const withIndex = analyzer =>
     collection({ fields: { title: text() }, rules: everyone, search: { fields: ['title'], analyzer } })
-export default defineSchema({ words: withIndex('words'), parts: withIndex('trigram') })
+export default defineSchema({
+    words: withIndex('words'),
+    parts: withIndex('trigram'),
+    forms: withIndex('english'),
+})
 `
     const TITLES = [
         'brown fox',
@@ -71,6 +81,7 @@ export default defineSchema({ words: withIndex('words'), parts: withIndex('trigr
         for (const title of TITLES) {
             await insert(member, 'widgets/words', { id: newId(), title })
             await insert(member, 'widgets/parts', { id: newId(), title })
+            await insert(member, 'widgets/forms', { id: newId(), title })
         }
     })
 
@@ -89,7 +100,7 @@ export default defineSchema({ words: withIndex('words'), parts: withIndex('trigr
                 `widgets/${collection}`,
                 {
                     where: null,
-                    search: { text: searchText({ include, exclude, limit: 20 }), prefix: true },
+                    search: { text: searchText({ include, exclude }), prefix: true },
                     orderBy: [{ field: 'title', direction: 'asc', nulls: 'last' }],
                     limit: 20,
                 },
@@ -127,7 +138,7 @@ export default defineSchema({ words: withIndex('words'), parts: withIndex('trigr
         ['words side by side', ['brown fox'], [], ['brown fox']],
         ['a last term with white space has only whole words', ['brown fo'], [], []],
         [
-            'a term with characters that the engine refuses',
+            'a term with a control character and half of a surrogate pair',
             [`brown${NUL}fox${LONE_SURROGATE}`],
             [`${NEXT_LINE}draft`],
             ['brown fox'],
@@ -167,7 +178,15 @@ export default defineSchema({ words: withIndex('words'), parts: withIndex('trigr
         ['a part of a word', ['row', 'fox'], ['draft'], ['brown fox', 'fox, then brown']],
         // A sign in place of the space would find nothing here
         ['words side by side', ['brown fo'], ['raf'], ['brown fox']],
+        ['a term of two characters limits nothing', ['zz', 'foal'], ['br'], ['brown foal draft']],
+        ['nothing for a term of two characters alone', ['fo'], [], []],
     ])('with an index of parts: %s', async (_case, include, exclude, titles) => {
         expect((await find('parts', include, exclude)).sort()).toEqual(titles.sort())
+    })
+
+    test('with an English index, a term finds the forms of a word', async () => {
+        const titles = ['say "hi" plan', 'say it, hi plan']
+        expect((await find('forms', ['plans', 'say'], [])).sort()).toEqual(titles)
+        expect(await find('words', ['plans', 'say'], [])).toEqual([])
     })
 })

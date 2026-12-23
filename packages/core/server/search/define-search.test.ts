@@ -51,7 +51,10 @@ function define(run: RunSearch) {
 }
 
 const request = { include: ['plan'], exclude: [], limit: 2 }
-const badSearch = { reason: 'bad_search' }
+const badSearch = {
+    reason: 'bad_search',
+    message: 'This search is not valid. Use 1 to 16 short words.',
+}
 
 test('the objects of `ferrobase:server` fit', () => {
     expectTypeOf<Pick<typeof ferrobase, 'rpc' | 'log' | 'reject'>>().toExtend<SearchServer>()
@@ -159,7 +162,7 @@ describe('the answer', () => {
 describe('a failure', () => {
     test('of `run` is in the log without the text of the user, and the caller gets no content', async () => {
         const { search, error } = define(async ({ include }) => {
-            throw Object.assign(new TypeError(`no match for ${include}`), { code: 'too_many_rows' })
+            throw Object.assign(new TypeError(`no match for ${include}`), { code: 'busy' })
         })
         const failure = await search({ ...request, include: ['hidden words'] }).catch(e => e)
         expect(failure).toBeInstanceOf(Rejection)
@@ -167,9 +170,20 @@ describe('a failure', () => {
         expect(error).toHaveBeenCalledExactlyOnceWith('search', expect.any(String), {
             package: 'widgets',
             error: 'TypeError',
-            code: 'too_many_rows',
+            code: 'busy',
         })
         expect(`${failure} ${failure.cause}`).not.toContain('hidden')
+    })
+
+    test('is not a text that finds too much: the user can correct it, so the log has no line', async () => {
+        const { search, error } = define(async () => {
+            throw Object.assign(new Error('hidden'), { code: 'too_many_rows' })
+        })
+        await expect(search(request)).rejects.toMatchObject({
+            reason: 'too_many_matches',
+            message: 'This search finds too much. Use more words, or rarer words.',
+        })
+        expect(error).not.toHaveBeenCalled()
     })
 
     test('of `run` that throws before it waits is the same', async () => {
@@ -188,6 +202,17 @@ describe('a failure', () => {
         expect(error).toHaveBeenCalledExactlyOnceWith('search', expect.any(String), {
             package: 'widgets',
             places: ['rows.1.title', 'rows.1.fields'],
+        })
+    })
+
+    test('of many malformed rows has the first 10 places in the log', async () => {
+        const rows = Array.from({ length: 12 }, (_, index) => ({ ...row(String(index)), id: '' }))
+        const { search, error } = define(async () => rows)
+        const failure = search({ ...request, limit: 100 })
+        await expect(failure).rejects.toMatchObject({ reason: 'search_failed' })
+        expect(error).toHaveBeenCalledExactlyOnceWith('search', expect.any(String), {
+            package: 'widgets',
+            places: Array.from({ length: 10 }, (_, index) => `rows.${index}.id`),
         })
     })
 })
@@ -261,9 +286,10 @@ function addModules(app: ScratchApp): void {
     mkdirSync(target, { recursive: true })
     const modules = [
         'server/search/define-search',
-        'server/search/search-text',
-        'server/internal/search/clean-term',
         'server/internal/automation/error-kind',
+        'shared/internal/lib/search/clean-term',
+        'shared/lib/search/request-limits',
+        'shared/lib/search/search-text',
         'shared/lib/search/types',
     ]
     for (const path of modules) {

@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 /** What the search function of a package gets. */
 export interface SearchRequest {
-    /** Terms that must match. */
+    /** Terms that must match. A search index ignores a term that it cannot hold, such as one with only signs. */
     include: string[]
     /** Terms that must not match. */
     exclude: string[]
