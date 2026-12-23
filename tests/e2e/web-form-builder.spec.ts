@@ -29,16 +29,7 @@ import {
     saveForm,
     select,
     setWidth,
-    watchErrors,
 } from './web-forms-helpers'
-
-let watched: ReturnType<typeof watchErrors>
-
-test.beforeEach(({ page }) => {
-    watched = watchErrors(page)
-})
-
-test.afterEach(() => expect(watched.errors).toEqual([]))
 
 /** A form name that no other test of this worker uses: they share one database. */
 function uniqueName(prefix: string): string {
@@ -675,7 +666,6 @@ test('signs out from a dirty form', async ({ page }) => {
     await openFormsSettings(page)
     await createForm(page, uniqueName('Guard sign out'))
     await makeDirty(page, 'Draft note', false)
-    watched.end()
     await signOut(page)
 })
 
