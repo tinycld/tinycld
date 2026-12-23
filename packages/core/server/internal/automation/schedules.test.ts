@@ -218,8 +218,9 @@ describe('the job with a fake database', () => {
         // Each call gives the next rules, as the database does with the cursor of the call
         const rest = [...rules]
         const db = {
-            find: vi.fn(async (_: string, { limit }: { limit: number; where: unknown }) =>
-                rest.splice(0, limit)
+            find: vi.fn(
+                async (_: string, { limit }: { limit: number; where: unknown; orderBy: unknown }) =>
+                    rest.splice(0, limit)
             ),
             transaction: (run: (handle: typeof tx) => unknown) => run(tx),
         }
@@ -239,6 +240,11 @@ describe('the job with a fake database', () => {
         await run()
         expect(tx.update).toHaveBeenCalledTimes(100)
         const after = { at: 1, id: 'rule-1099' }
+        // With another order, the filter of the cursor passes over rules that did not run
+        expect(db.find.mock.calls[0]?.[1].orderBy).toEqual([
+            { field: 'next_run_at', direction: 'asc' },
+            { field: 'id', direction: 'asc' },
+        ])
         expect(server.jobs.enqueue.mock.calls).toEqual([['automation-schedules', { after }]])
         await run({ after })
         expect(JSON.stringify(db.find.mock.calls[1]?.[1].where)).toContain('rule-1099')
