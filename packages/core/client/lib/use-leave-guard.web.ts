@@ -90,19 +90,25 @@ function useBrowserGuard(
 
         // A capture listener at the target runs before the other listeners, also before the older ones of `one`
         const onPopState = (event: PopStateEvent) => {
+            const now = api?.currentEntry
+            const from = api?.entries().find(entry => entry.key === own)?.index
+            const delta = now && from !== undefined ? now.index - from : 0
             if (restoring !== null) {
                 event.stopImmediatePropagation()
+                if (delta !== 0) {
+                    // A further move of the user came before the steps back ran: go again, and hold the longer move
+                    if (Math.abs(delta) > Math.abs(restoring)) restoring = delta
+                    window.history.go(-delta)
+                    return
+                }
                 hold({ kind: 'browser', delta: restoring })
                 restoring = null
                 return
             }
-            const now = api?.currentEntry
-            if (!api || !now || now.key === own || !navigation.isFocused()) return
-            const from = api.entries().find(entry => entry.key === own)?.index
-            if (from === undefined) return
+            if (delta === 0 || !navigation.isFocused()) return
             event.stopImmediatePropagation()
-            restoring = now.index - from
-            window.history.go(-restoring)
+            restoring = delta
+            window.history.go(-delta)
         }
         const onUnload = (event: BeforeUnloadEvent) => event.preventDefault()
 

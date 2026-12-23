@@ -623,6 +623,34 @@ test('asks before a jump of two steps in the history, and Discard makes the whol
     await expect(page.getByTestId('settings-index')).toBeVisible()
 })
 
+test('asks once for two presses of Back that come before the answer of the first', async ({
+    page,
+}) => {
+    await login(page)
+    await openFormsSettings(page)
+    await createForm(page, uniqueName('Guard twice'))
+    const editorUrl = page.url()
+    const { question, cancel, discard, draft } = leaveDialog(page)
+    await makeDirty(page, 'Draft note', false)
+
+    const twice = () =>
+        page.evaluate(() => {
+            window.history.back()
+            window.history.back()
+        })
+    await twice()
+    await expect(question).toBeVisible()
+    await expect(page).toHaveURL(editorUrl)
+    await cancel.click()
+    await expect(draft).toBeVisible()
+    await expect(page).toHaveURL(editorUrl)
+
+    // Discard makes the move of both presses: two steps back is the settings page
+    await twice()
+    await discard.click()
+    await expect(page.getByTestId('settings-index')).toBeVisible()
+})
+
 test('a dirty form that stays on the screen asks nothing', async ({ page }) => {
     await login(page)
     await openFormsSettings(page)
