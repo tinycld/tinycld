@@ -1,4 +1,4 @@
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import type { LucideIcon } from 'lucide-react-native'
 import type { Ref } from 'react'
@@ -17,8 +17,8 @@ export interface RowActionProps {
 /** An icon button in a row of a list. `label` has the name of the row. */
 export function RowAction({ ref, label, icon: Icon, isDisabled, ...events }: RowActionProps) {
     const color = useThemeColor('muted-foreground')
-    // 44 px for a finger. `hitSlop` has no effect in a browser
-    const padding = useBreakpoint() === 'mobile' ? 'p-3.5' : 'p-2.5'
+    // 44 px for a finger
+    const padding = useCoarsePointer() ? 'p-3.5' : 'p-2.5'
     const state = isDisabled ? 'opacity-40' : 'hover:bg-foreground/10'
     return (
         <Pressable
@@ -26,7 +26,6 @@ export function RowAction({ ref, label, icon: Icon, isDisabled, ...events }: Row
             accessibilityRole="button"
             accessibilityLabel={label}
             disabled={isDisabled}
-            hitSlop={{ top: 4, bottom: 4 }}
             className={`rounded-md ${padding} ${state} web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring`}
             {...events}
         >

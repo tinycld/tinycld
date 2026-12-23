@@ -88,7 +88,7 @@ function TextButton({ testID, label, isDisabled, onPress }: TextButtonProps) {
             onPress={onPress}
             testID={testID}
         >
-            <Text className="text-xs font-semibold text-primary">{label}</Text>
+            <Text className="text-xs font-semibold text-link">{label}</Text>
         </Pressable>
     )
 }

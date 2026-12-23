@@ -1,5 +1,9 @@
-import { chipsToText, createPickQueue, runHandlerFor } from '@tinycld/core/lib/search/chip-text'
-import type { SearchRow } from '@tinycld/core/lib/search/types'
+import {
+    chipsToText,
+    createPickQueue,
+    runHandlerFor,
+} from '@tinycld/core/shared/internal/lib/search/chip-text'
+import type { SearchRow } from '@tinycld/core/shared/lib/search/types'
 import { describe, expect, it, vi } from 'vitest'
 
 describe('chipsToText', () => {
@@ -16,20 +20,10 @@ describe('chipsToText', () => {
     })
 })
 
-// The former "text after chips" behavior (slicing the raw text by
-// chipsToText(chips).length) is now covered as part of parseQuery's
-// `remainder` field — see search-parse-query.test.ts. There is no standalone
-// helper left to test here: computing the remainder by length assumed chips
-// are always a leading prefix, which is exactly the assumption that broke
-// once a chip could be created after free text.
+const row: SearchRow = { package: 'gizmos', id: 'm1', title: 'Q3 Budget', at: null }
 
-const row: SearchRow = { slug: 'gizmos', id: 'm1', title: 'Q3 Budget' }
-
-// Regression guard (I2): the palette used to close unconditionally after
-// `handlers[row.slug]?.(row)`, so a row whose package's adapter module never
-// registered a handler (e.g. it failed to load) made Enter a silent dismiss
-// — indistinguishable from a working selection. runHandlerFor's return value
-// is what SearchPalette's selectRow gates the close on.
+// The palette closes only when a handler ran. If not, Enter on a row of a package with no handler looks like a selection
+// that worked.
 describe('runHandlerFor', () => {
     it('runs the matching handler and reports that one ran', () => {
         const onSelect = vi.fn()
@@ -39,7 +33,7 @@ describe('runHandlerFor', () => {
         expect(ran).toBe(true)
     })
 
-    it('does nothing and reports false when no handler is registered for the slug', () => {
+    it('does nothing and reports false when no handler is registered for the package', () => {
         const onSelect = vi.fn()
         const ran = runHandlerFor(row, { cogs: onSelect })
 
@@ -53,8 +47,6 @@ describe('runHandlerFor', () => {
 })
 
 describe('createPickQueue', () => {
-    const row: SearchRow = { id: 'r1', slug: 'gizmos', title: 'Gizmo' }
-
     it('runs a pick at once when the package has a handler', () => {
         const queue = createPickQueue()
         const onSelect = vi.fn()
