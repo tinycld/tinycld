@@ -5,6 +5,7 @@ import {
     insert,
     remove,
     rows,
+    type SignedInClient,
     testClients,
     unseen,
     update,
@@ -20,7 +21,7 @@ type StoredRow = Row & { id: string }
 
 interface World {
     server: TestServer
-    as: Record<'owner' | 'admin' | 'member' | 'guest', Client>
+    as: Record<'owner' | 'admin' | 'member' | 'guest', SignedInClient>
     seeded: {
         form: StoredRow
         publication: StoredRow
@@ -104,7 +105,7 @@ const newSubmission = ({ seeded }: World) => ({
 })
 
 /** A row with an upload of its own: without one, the server could refuse it for its file and not for the rule. */
-async function newFileRow({ seeded }: World, client: Client) {
+async function newFileRow({ seeded }: World, client: SignedInClient) {
     const answer = await client.fetch('/api/files', {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain', 'X-File-Name': 'note.txt' },
@@ -131,7 +132,7 @@ let nobody: Client
 beforeAll(async () => {
     world = await startWorld()
     const connection = connect({ url: syncUrl(world.server), auth: () => 'no-session' })
-    nobody = { id: '', connection, fetch: world.server.fetch }
+    nobody = { id: '', connection }
 })
 
 afterAll(async () => {

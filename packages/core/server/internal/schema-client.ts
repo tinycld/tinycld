@@ -12,6 +12,10 @@ export type Role = 'owner' | 'admin' | 'member' | 'guest'
 export interface Client {
     id: string
     connection: Connection
+}
+
+/** A client of `signIn`. A test that connects a user of its own needs no `fetch`. */
+export interface SignedInClient extends Client {
     /** A request with the session of the user, for a route of the server such as `/api/files`. */
     fetch: TestServer['fetch']
 }
@@ -19,7 +23,7 @@ export interface Client {
 export function testClients(server: TestServer) {
     const connections: Connection[] = []
     return {
-        async signIn(role: Role): Promise<Client> {
+        async signIn(role: Role): Promise<SignedInClient> {
             const user = await server.signIn({ role })
             const connection = await connectAs(server, user)
             connections.push(connection)
