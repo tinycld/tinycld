@@ -578,6 +578,29 @@ for (const viewport of [
     })
 }
 
+// On its side, a large phone is wide enough for a centered dialog in place of the sheet
+test('a turn of the phone keeps the frame', async ({ page, newMember }) => {
+    await page.setViewportSize(PHONE)
+    await openProfile(page, newMember)
+    const sheetHandle = page.getByTestId('sheet-handle')
+    await pickFile(uploadButton(page), await drawPicture(page, { width: 400, height: 400 }))
+    await zoom(page).fill('3')
+    await drag(page, 0, 120)
+    const inFrame = await colorsOf(frame(page))
+    await expect(sheetHandle).toBeVisible()
+    await page.setViewportSize({ width: PHONE.height, height: PHONE.width })
+    await expect(sheetHandle).toHaveCount(0)
+    await expect(save(page)).toBeInViewport({ ratio: 1 })
+    await expect(zoom(page)).toHaveValue('3')
+    await page.setViewportSize(PHONE)
+    await expect(sheetHandle).toBeVisible()
+    await expect(zoom(page)).toHaveValue('3')
+    await expectColors(frame(page), inFrame)
+    await save(page).click()
+    await expect(storedPicture(page)).toBeVisible()
+    await expectColors(preview(page), inFrame)
+})
+
 test.describe('with a finger', () => {
     test.use({ viewport: PHONE, hasTouch: true })
 

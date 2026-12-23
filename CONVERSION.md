@@ -761,9 +761,11 @@ return author ? <Avatar user={author} size={24} /> : null
 | `AvatarCropper` with its own modal | `AvatarCropper` is the content of a `Dialog`. It brings the footer. `shape="squircle"` is for a logo |
 | The upload in the record | `uploadFile(avatarUploadFile(image, 'avatar'))`, then one write with the file and the crop |
 
-- Call `image.release()` one time, when nothing uses the picture: after a cancel, at the end of the upload, and when the screen goes away with the dialog open. Also when no dialog takes it: the user changed while the app read the photo, or a newer photo is there already. `use-photo-pick.ts` beside the example does that.
+- Call `image.release()` one time, when nothing uses the picture: after a cancel, at the end of the upload, and when the screen goes away with the dialog open. Also when no dialog takes it: the user changed or went to another page while the app read the photo, or a newer photo is there already. `use-photo-pick.ts` beside the example does that.
 - A large photo needs some seconds. `pickAvatarImage(onPicked)` calls `onPicked` when the user chose the file: show a text from then on, and disable the button.
 - For a new crop of a stored file, keep the id of the file from the opening of the dialog. When the row has another id at the save, write nothing and tell the user.
+- `prepareAvatarImage(picked)` deletes the file of the picker on a device: it is a copy of the full photo in the cache. Do not use `picked` after it.
+- Keep the crop above the `Dialog`, with `onCropChange`, and give it back as `initialCrop`. When a turn of the phone changes the sheet to a centered dialog, the content of the dialog starts again.
 - Do not set the height of the content of the dialog: `AvatarCropper` measures the room, and puts the controls beside the frame on a low screen.
 - **Write the id of a new file with `{ optimistic: false }`** when the row then shows a thumbnail. The server gives a thumbnail only when the record has the file. An optimistic row asks for it too early, gets a 404, and shows the initials.
 - An update after an upload needs the row in the store, and the user can leave the screen before that. Hold the row with a live query from the press until the write ends, as `holdUser` of `packages/core/client/internal/lib/hold-user.ts` does.

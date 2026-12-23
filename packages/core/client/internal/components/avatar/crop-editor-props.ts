@@ -9,6 +9,8 @@ export interface CropEditorHandle {
 export interface CropEditorProps extends Pick<CropLayoutProps, 'isLow' | 'onFrameAreaLayout'> {
     imageUri: string
     initialCrop: CropRect
+    /** The crop after each move, or after each gesture on a device. */
+    onCropChange: ((crop: CropRect) => void) | undefined
     /** The side of the frame in pixels. */
     size: number
     /** The radius of its corners. */

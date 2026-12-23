@@ -13,6 +13,11 @@ export interface AvatarCropperProps {
     imageUri: string
     /** Read one time. Give the cropper a new `key` for another picture. */
     initialCrop?: CropRect
+    /**
+     * Runs after each move. Keep the crop above the `Dialog`, and give it back as `initialCrop`: when a turn of the phone
+     * changes the sheet to a centered dialog, the content of the dialog starts again.
+     */
+    onCropChange?: (crop: CropRect) => void
     /** The shape that the picture has later. `squircle` is for a logo. */
     shape?: 'circle' | 'squircle'
     onCommit: (crop: CropRect) => void
@@ -23,13 +28,22 @@ export interface AvatarCropperProps {
  * Sets the part of a picture that `Avatar` shows. It writes no new picture. It is the content of a `Dialog`, and brings
  * the footer with the buttons. Do not put it in `Dialog.Body`, which scrolls and would take the drag.
  *
+ *     const [crop, setCrop] = useState(DEFAULT_CROP)
  *     <Dialog isOpen={isOpen} onClose={close} title="Frame your logo">
- *         <AvatarCropper imageUri={uri} shape="squircle" onCommit={save} onCancel={close} />
+ *         <AvatarCropper
+ *             imageUri={uri}
+ *             initialCrop={crop}
+ *             onCropChange={setCrop}
+ *             shape="squircle"
+ *             onCommit={save}
+ *             onCancel={close}
+ *         />
  *     </Dialog>
  */
 export function AvatarCropper({
     imageUri,
     initialCrop = DEFAULT_CROP,
+    onCropChange,
     shape = 'circle',
     onCommit,
     onCancel,
@@ -53,6 +67,7 @@ export function AvatarCropper({
                     hasFailed={hasFailed}
                     imageUri={imageUri}
                     initialCrop={initialCrop}
+                    onCropChange={onCropChange}
                     isLow={isLow}
                     size={size}
                     radius={shape === 'circle' ? size / 2 : size * 0.32}

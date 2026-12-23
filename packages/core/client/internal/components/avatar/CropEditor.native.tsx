@@ -12,6 +12,7 @@ import { type Ref, useImperativeHandle } from 'react'
 import { AccessibilityInfo, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
+    runOnJS,
     type SharedValue,
     useAnimatedStyle,
     useSharedValue,
@@ -22,6 +23,7 @@ export function CropEditor({
     ref,
     imageUri,
     initialCrop,
+    onCropChange,
     size,
     radius,
     onLoadError,
@@ -30,8 +32,10 @@ export function CropEditor({
     const crop = useSharedValue(clampCrop(initialCrop))
     useImperativeHandle(ref, () => ({ crop: () => crop.value }), [crop])
 
+    const reportCrop = (next: CropRect) => onCropChange?.(next)
     const change = (next: CropRect) => {
         crop.value = next
+        reportCrop(next)
         AccessibilityInfo.announceForAccessibility(cropText(next))
     }
     const zoomBy = (step: number) => change(zoomedTo(crop.value, crop.value.zoom + step))
@@ -48,7 +52,7 @@ export function CropEditor({
         return { transform: [{ translateX }, { translateY }, { scale: width / size }] }
     })
     const frame = (
-        <GestureDetector gesture={useCropGesture(size, crop)}>
+        <GestureDetector gesture={useCropGesture(size, crop, reportCrop)}>
             <View
                 testID="avatar-cropper-viewport"
                 accessible
@@ -88,17 +92,28 @@ const MOVES = [
     { name: 'down', label: 'Move down' },
 ]
 
-function useCropGesture(size: number, crop: SharedValue<CropRect>) {
+function useCropGesture(
+    size: number,
+    crop: SharedValue<CropRect>,
+    onEnd: (crop: CropRect) => void
+) {
     return Gesture.Simultaneous(
         // It starts before the drag that closes a sheet, which needs 10 points
         Gesture.Pan()
             .minDistance(1)
             .onChange(({ changeX, changeY }) => {
                 crop.value = panned(crop.value, changeX, changeY, size)
+            })
+            .onFinalize(() => {
+                runOnJS(onEnd)(crop.value)
             }),
-        Gesture.Pinch().onChange(({ scaleChange }) => {
-            crop.value = zoomedTo(crop.value, crop.value.zoom * scaleChange)
-        })
+        Gesture.Pinch()
+            .onChange(({ scaleChange }) => {
+                crop.value = zoomedTo(crop.value, crop.value.zoom * scaleChange)
+            })
+            .onFinalize(() => {
+                runOnJS(onEnd)(crop.value)
+            })
     )
 }
 

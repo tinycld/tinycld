@@ -12,7 +12,7 @@ import {
     cropToTransform,
     MAX_ZOOM,
 } from '@tinycld/core/shared/lib/avatar'
-import { type Ref, useImperativeHandle, useState } from 'react'
+import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useState } from 'react'
 import { Text, View, type ViewProps } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import { runOnJS } from 'react-native-reanimated'
@@ -22,6 +22,7 @@ export function CropEditor({
     ref,
     imageUri,
     initialCrop,
+    onCropChange,
     size,
     radius,
     onLoadError,
@@ -30,6 +31,9 @@ export function CropEditor({
     const [crop, setCrop] = useState(() => clampCrop(initialCrop))
     const [spoken, setSpoken] = useState('')
     useImperativeHandle(ref, () => ({ crop: () => crop }), [crop])
+    const reportCrop = useEffectEvent((next: CropRect) => onCropChange?.(next))
+    // Not in each handler: two steps of a drag can come before one render, and only the state has both
+    useEffect(() => reportCrop(crop), [crop])
 
     const moveByKey = (dx: number, dy: number) => {
         const next = panned(crop, dx, dy, size)

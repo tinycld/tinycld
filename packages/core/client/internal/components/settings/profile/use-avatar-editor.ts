@@ -138,7 +138,7 @@ function useNewPhoto() {
     }
 }
 
-interface FramedPicture {
+export interface FramedPicture {
     uri: string
     crop: CropRect
     /** The id of the stored photo. A new photo has none. */

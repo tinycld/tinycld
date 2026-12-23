@@ -4,6 +4,7 @@ import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBrea
 import { ListMessage } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { ColorChoice } from '@tinycld/core/client/internal/components/settings/profile/ColorChoice'
 import {
+    type FramedPicture,
     type Profile,
     useAvatarEditor,
     useProfile,
@@ -13,7 +14,7 @@ import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { EmojiPicker } from '@tinycld/core/client/ui/emoji-picker'
-import { type Ref, type RefObject, useEffect, useRef } from 'react'
+import { type Ref, type RefObject, useEffect, useRef, useState } from 'react'
 import { Platform, Text, View, type ViewInstance } from 'react-native'
 
 /** The picture, the emoji and the color of the signed-in user. */
@@ -153,15 +154,24 @@ function RemoveButton({ isVisible, ...props }: PictureButtonProps) {
     )
 }
 
-function CropDialog({ editor, uploadButton }: EditorPartProps) {
-    const { id, kind, isOpen, row: picture } = editor.dialog
+function CropDialog(props: EditorPartProps) {
+    const { id, row: picture } = props.editor.dialog
     if (picture === undefined) return null
+    return <OpenedCropDialog key={id} picture={picture} {...props} />
+}
+
+interface OpenedCropDialogProps extends EditorPartProps {
+    picture: FramedPicture
+}
+
+function OpenedCropDialog({ editor, uploadButton, picture }: OpenedCropDialogProps) {
+    const { kind, isOpen } = editor.dialog
+    const [crop, setCrop] = useState(picture.crop)
     const focusUpload = () => {
         if (uploadButton.current) moveFocus(uploadButton.current)
     }
     return (
         <Dialog
-            key={id}
             isOpen={isOpen}
             onClose={editor.closeDialog}
             title="Frame your photo"
@@ -170,7 +180,8 @@ function CropDialog({ editor, uploadButton }: EditorPartProps) {
         >
             <AvatarCropper
                 imageUri={picture.uri}
-                initialCrop={picture.crop}
+                initialCrop={crop}
+                onCropChange={setCrop}
                 onCommit={editor.saveCrop}
                 onCancel={editor.closeDialog}
             />
