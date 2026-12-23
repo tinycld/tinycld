@@ -1,4 +1,4 @@
-import { appendFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId } from '@ferrobase/client'
 import { type SignedIn, startServer, type TestServer } from '@ferrobase/client/testing'
@@ -31,15 +31,6 @@ routes.post('/probe-users', async (request, ctx) => Response.json(
 ), { public: true })
 `
 
-const SEED = `
-import { defineSeed } from '@ferrobase/client/seed'
-export default defineSeed(async ctx => {
-    for (let i = 0; i < ${GUESTS}; i++) {
-        await ctx.users.create({ email: 'g' + i + '@example.com', role: 'guest', password: 'probe-password' })
-    }
-})
-`
-
 let app: ScratchApp
 let server: TestServer
 let owner: SignedIn
@@ -61,7 +52,8 @@ beforeAll(async () => {
     app = makeScratchApp({})
     addPage(app)
     const core = join(app.dir, 'packages/core')
-    writeFileSync(join(core, 'seed.ts'), SEED)
+    // The seed of core makes users of its own
+    rmSync(join(core, 'seed.ts'))
     writeFileSync(join(core, 'server/internal/notify/probe.ts'), PROBE)
     appendFileSync(join(core, 'server/index.ts'), "import './internal/notify/probe'\n")
     server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
@@ -72,6 +64,10 @@ beforeAll(async () => {
     deleted = await server.signIn({ role: 'admin' })
     await changeUser(disabled, 'PATCH', { disabled: true })
     await changeUser(deleted, 'DELETE')
+    // Not in a seed: a seeded user has a password, and 501 password hashes take minutes on a busy machine
+    for (let made = 0; made < GUESTS; made++) await server.signIn({ role: 'guest' })
+    // The `after` hooks of 501 new users take all runtimes, and a route that waits for one runs out of time
+    await server.hooks.settled()
 })
 
 afterAll(async () => {
