@@ -1,19 +1,19 @@
 import { resolve } from 'node:path'
 import { type Connection, connect } from '@ferrobase/client'
 import { type SignedIn, startServer, type TestServer } from '@ferrobase/client/testing'
-import { expect, vi } from 'vitest'
+import { serverBuild } from '@tinycld/core/server/internal/server-build'
+import { expect, inject, vi } from 'vitest'
 
 export type { TestServer }
 
 const app = resolve(import.meta.dirname, '../../../..')
 
 /** The server of a server test of core, with the seed of `env`. The test stops it in `afterAll`. */
-export const startCoreServer = (env = 'test'): Promise<TestServer> =>
-    startServer({
-        app,
-        env,
-        binary: process.env.FERROBASE_BIN ?? resolve(app, '../ferrobase/ferrobase'),
-    })
+export async function startCoreServer(env = 'test'): Promise<TestServer> {
+    const binary = process.env.FERROBASE_BIN ?? resolve(app, '../ferrobase/ferrobase')
+    const prebuilt = await serverBuild(inject('serverBuildDir'), binary)
+    return startServer({ app, env, binary, prebuilt })
+}
 
 /** The address that `connect` needs: it takes no HTTP address. */
 export const syncUrl = ({ url }: Pick<TestServer, 'url'>) => `${url.replace(/^http/, 'ws')}/ws`
