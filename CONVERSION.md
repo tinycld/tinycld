@@ -352,6 +352,7 @@ client: { slots: { 'core.sidebarAfterTree': 'components/TreePart' } },
 - An entry can import components of core only after G25. Until then, a part with `SidebarItem` does not build in a feature.
 - A Rust package gives no entry.
 - An entry that does not load, or that throws, draws nothing. `SlotEntries` reports it as `core.slot` with the name of the package, and the page of the owner stays.
+- After a failed load, the entry stays empty until the slot mounts again, for example when the user opens the sidebar or the drawer again. It then loads again. Measured in Chromium with a production build: the request of the file was stopped one time, and the next mount asked again and showed the entry. Safari, Firefox and the native apps are not measured.
 - The entries are in the order of `order`, then of the package, then of the manifest.
 - Each entry is a file of its own, which loads when the slot shows. So data that the owner needs before that goes in the default export of a small module: an entry has only `slot`, `package`, `order` and `load`.
 - An edit of an entry shows in `ferrobase dev` with no new load of the page.
