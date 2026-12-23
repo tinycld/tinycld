@@ -1,5 +1,4 @@
 # Lane 1a
-@tinycld/core/components/settings/SectionCard
 @tinycld/core/lib/audit-log-page
 @tinycld/core/lib/groups/group-panel
 @tinycld/core/lib/groups/removal-notice

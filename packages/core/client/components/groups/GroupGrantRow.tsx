@@ -1,5 +1,5 @@
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import type { GroupGrant, GroupRoleOption } from '@tinycld/core/client/lib/groups/types'
 import { memberLabel, useGroupSummary } from '@tinycld/core/client/lib/groups/use-group-summary'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
@@ -68,7 +68,7 @@ interface RoleControlProps<Role extends string> {
 function RoleControl<Role extends string>(props: RoleControlProps<Role>) {
     const { name, roles, current, canManage, onSelect } = props
     const mutedColor = useThemeColor('muted-foreground')
-    const minHeight = useBreakpoint() === 'mobile' ? 'min-h-11' : 'min-h-8'
+    const minHeight = useTouchTarget() || 'min-h-8'
     const currentLabel = roles.find(({ value }) => value === current)?.label ?? current
     if (!canManage) return <Text className="text-sm text-muted-foreground">{currentLabel}</Text>
     const items = roles.map(({ value, label }) => (

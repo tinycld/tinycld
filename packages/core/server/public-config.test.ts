@@ -22,7 +22,7 @@ const PNG = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
     'base64'
 )
-const CROP = '{"x":0,"y":0,"zoom":2}'
+const CROP = '{"x":0,"y":0,"zoom":2,"aspect":1.5}'
 const PATH = '/api/core/public-config'
 const DSN = 'https://public@reports.test/7'
 const DEFAULTS = {

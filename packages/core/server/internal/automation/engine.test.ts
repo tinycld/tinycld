@@ -311,12 +311,6 @@ jobs.define('probe-write', async ({ payload, db }) => {
     })
 })
 
-jobs.define('probe-many', async ({ payload: { user, count }, db }) => {
-    const record = { name: 'one of many', color: 'red', scope: 'personal', user }
-    const batch = Array.from({ length: count }, () => ({ create: 'core/labels', record }))
-    await kv.set('many', await db.batch(batch).then(() => 'ok', error => String(error)))
-})
-
 jobs.define('probe-update',async ({ payload: { collection, id, set }, db }) => {
     await db.update(collection, id, set)
 })
@@ -337,7 +331,6 @@ jobs.define('probe-overtaken', async ({ payload: { id, ruleId }, db }) => {
 
 rpc.define('core.probeEngine', async ({ op, key, value, names, user, request, collection, where, id, set }, ctx) => {
     if (op === 'find') return ctx.admin.db.find(collection, { where })
-    if (op === 'many') return jobs.enqueue('probe-many', { user, count: value })
     if (op === 'update') return jobs.enqueue('probe-update', { collection, id, set })
     if (op === 'again') return jobs.enqueue('probe-again', { id, user, isThere: value })
     if (op === 'held event') return jobs.enqueue('probe-held-event', {})
@@ -583,10 +576,19 @@ describe('an event', () => {
 
     test('of 1,000 records in one write is not too much for the hook', async () => {
         const member = await clients.signIn('member')
-        const id = await makeRule(member, { conditions: when('name', 'equals', 'never') })
-        await probe({ op: 'many', user: member.id, value: 1000 })
+        const id = await makeRule(member, {
+            trigger_ref: 'widgets:part-added',
+            conditions: when('title', 'equals', 'never'),
+        })
+        // Not labels: their audit log has the same limit of time, and permits only 200 records in one write
+        await member.connection.write(
+            Array.from({ length: 1000 }, () => ({
+                op: 'insert' as const,
+                collection: 'widgets/parts',
+                row: { id: newId(), title: 'one of many', owner: member.id },
+            }))
+        )
         await settle()
-        expect(await probe({ op: 'get', key: 'many' })).toBe('ok')
         // A job that runs again must not give a change a second run
         const runs = await runsOf(member, id)
         expect(runs).toHaveLength(1000)

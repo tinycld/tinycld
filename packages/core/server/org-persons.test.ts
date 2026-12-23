@@ -181,6 +181,21 @@ test('each change of a user gives a signal with no data to a member and to a gue
     }
 })
 
+// A hook that runs again for one change also gives a signal with no change of the list
+test('a second signal gives the same list', async () => {
+    const user = await clients.signIn('member')
+    await server.hooks.settled()
+    const before = await personsFor(member)
+    const signals = await signalsOf(member)
+    // The list does not tell an admin from a member
+    for (const role of ['admin', 'member']) {
+        const count = signals.length
+        await changeUser(user, 'PATCH', { role })
+        await untilPasses(() => expect(signals.length, role).toBeGreaterThan(count))
+        expect(await personsFor(member)).toEqual(before)
+    }
+})
+
 test('no client sends the signal', async () => {
     const heard = await signalsOf(guest)
     const refused = await new Promise(resolve => {

@@ -145,15 +145,17 @@ An operator who has a privacy policy of their own, or who runs changed code, set
 
 ## Links in a mail
 
-The setup line and each mail link go to a page of the server that offers "Open in the app". The operator sets three values, so that the page also offers "Continue in the browser":
+The setup line and each mail link go to a page of the server that offers "Open in the app". The operator sets five values, so that the page also offers "Continue in the browser":
 
 | Setting | Value |
 |---|---|
 | `FERROBASE_AUTH_URLS_SETUP` | `https://<server>/a/setup#token={token}` |
 | `FERROBASE_AUTH_URLS_INVITE` | `https://<server>/a/accept-invite#token={token}` |
 | `FERROBASE_AUTH_URLS_RESET` | `https://<server>/a/reset-password#token={token}` |
+| `FERROBASE_AUTH_URLS_VERIFY` | `https://<server>/a/verify-email#token={token}` |
+| `FERROBASE_AUTH_URLS_EMAIL_CHANGE` | `https://<server>/a/confirm-email#token={token}` |
 
-Without a value, the page of that link offers only the app. A user with only a browser then cannot set up the server, accept the invite or set a new password from the link.
+Without a value, the page of that link offers only the app. A user with only a browser then cannot set up the server, accept the invite, set a new password, or confirm or change an email from the link.
 
 ## Write runtimes of the server
 

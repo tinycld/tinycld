@@ -15,7 +15,8 @@ export function SubmitButton({ label, isBusy, onPress, testID }: SubmitButtonPro
     return (
         <Button
             testID={testID}
-            className="mt-2 w-full"
+            // 44 px for a finger
+            className="mt-2 min-h-11 w-full"
             size="lg"
             onPress={onPress}
             isDisabled={isBusy}

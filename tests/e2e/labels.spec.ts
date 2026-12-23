@@ -2,7 +2,14 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { holdWrites } from './held-writes'
-import { login, loginAs, openSettingsItem, PHONE, signInAsCollaborator } from './helpers'
+import {
+    layoutSizeOf,
+    login,
+    loginAs,
+    openSettingsItem,
+    PHONE,
+    signInAsCollaborator,
+} from './helpers'
 
 const row = (page: Page, name: string) => page.getByTestId(`label-row-${name}`)
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -18,8 +25,9 @@ async function boxOf(locator: Locator) {
 
 /** Large enough for a finger, and not outside the screen of a phone. */
 async function expectForFinger(target: Locator) {
-    const { x, width, height } = await boxOf(target)
-    expect(Math.min(width, height)).toBeGreaterThanOrEqual(44)
+    const { x, width } = await boxOf(target)
+    const size = await layoutSizeOf(target)
+    expect(Math.min(size.width, size.height)).toBeGreaterThanOrEqual(44)
     expect(x).toBeGreaterThanOrEqual(0)
     expect(x + width).toBeLessThanOrEqual(PHONE.width)
 }

@@ -1,5 +1,5 @@
 import { FerrobaseError } from '@ferrobase/client'
-import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import { LEFT_FORM_TITLE, showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { failureText } from '@tinycld/core/client/internal/lib/failure-text'
 import { isFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
 import { log } from '@tinycld/core/client/lib/logger'
@@ -18,9 +18,11 @@ function textForUser(error: unknown): string | null {
 
 /**
  * The text of `error` for the user: the message of a `FerrobaseError` or a `UserError`, a text of its own for a server
- * that did not answer, and `fallback` for the rest.
+ * that did not answer, and `fallback` for the rest. It is empty when the user closed the dialog of `useReauth`: they know
+ * that, so nothing must show.
  */
 export function errorToString(error: unknown, fallback = 'An unexpected error occurred'): string {
+    if (isProofCancelled(error)) return ''
     // First: the message of these errors is the text of the network layer
     if (isUnreached(error)) return 'The server could not be reached.'
     return textForUser(error) ?? fallback
@@ -54,12 +56,16 @@ const SESSION_END_CODES = new Set(['closed', 'signed_out', 'other_user'])
 export const isSessionEnd = (error: unknown): boolean =>
     error instanceof FerrobaseError && SESSION_END_CODES.has(error.code)
 
+/** The user closed the dialog of `useReauth`, or left its screen. */
+const isProofCancelled = (error: unknown): boolean =>
+    error instanceof FerrobaseError && error.code === 'reauth_cancelled'
+
 /**
  * The user cancelled the request, so there is nothing to tell. The time limit of the `auth` client of Ferrobase has the
- * same name: a mutation must call that client through `signInStep`, which gives it a text.
+ * same name: a mutation must call that client through `useAccountStep` or `signInStep`, which give it a text.
  */
 export const isCancelled = (error: unknown): boolean =>
-    isRecord(error) && error.name === 'AbortError'
+    isProofCancelled(error) || (isRecord(error) && error.name === 'AbortError')
 
 /** The error of a save whose user is gone. `original` is its own error, if it had one: the log gets only the code. */
 export function sessionEnded(original?: unknown): FerrobaseError {
@@ -175,7 +181,7 @@ function showLostRefusal<T extends FieldValues>(
     )
     const body = texts.join('\n') || errorToString(error)
     const operation = form.operation ?? 'unknown'
-    showErrorNotice({ title: 'Something went wrong in the form you left', body, operation })
+    showErrorNotice({ title: LEFT_FORM_TITLE, body, operation })
 }
 
 function setRootError<T extends FieldValues>(

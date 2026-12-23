@@ -1,4 +1,4 @@
-// Users that a spec makes for itself, with the admin API: the screens that invite a user come with a later lane.
+// Users that a spec makes for itself, with the admin API. `createInvitedUser` of `helpers.ts` goes through the screens.
 import { randomBytes } from 'node:crypto'
 import { type Auth, createAuth, memoryStorage } from '@ferrobase/client/auth'
 import type { Page } from '@playwright/test'
@@ -124,8 +124,8 @@ export async function setPassword(page: Page, password: string): Promise<void> {
 }
 
 /** Fills the page of an invite link and sends it. */
-export async function acceptInvite(page: Page): Promise<void> {
-    await page.getByTestId('name').fill('Invited User')
+export async function acceptInvite(page: Page, name = 'Invited User'): Promise<void> {
+    await page.getByTestId('name').fill(name)
     await setPassword(page, NEW_PASSWORD)
 }
 
@@ -171,14 +171,42 @@ export async function newMemberOf(
     return { id, email, password: NEW_PASSWORD }
 }
 
+async function enrolTotp(auth: Auth) {
+    const { secret } = await auth.startMfaEnrol()
+    const { recoveryCodes } = await auth.confirmMfaEnrol(totpCode(secret))
+    return { secret, recoveryCodes }
+}
+
 /** A new user with a second factor. The code of the current time step is used. */
 export async function userWithTotp(server: TestServer) {
     const { email, token } = await inviteAsOwner(server, 'member')
     const auth = authOf(server)
     await auth.acceptInvite(token, 'New User', NEW_PASSWORD)
-    const { secret } = await auth.startMfaEnrol()
-    const { recoveryCodes } = await auth.confirmMfaEnrol(totpCode(secret))
-    return { email, password: NEW_PASSWORD, secret, recoveryCodes }
+    return { email, password: NEW_PASSWORD, ...(await enrolTotp(auth)) }
+}
+
+/**
+ * Gives a user a second factor from a session of its own. A page that is signed in as this user stays signed in, and its
+ * next request that needs a proof gets `reauth_required`. The code of the current time step is used.
+ */
+export async function addTotp(
+    server: TestServer,
+    { email, password }: { email: string; password: string }
+) {
+    const auth = authOf(server)
+    await auth.signIn(email, password)
+    return enrolTotp(auth)
+}
+
+/** Changes the name of a user from a session of its own, as another device does. */
+export async function renameElsewhere(
+    server: TestServer,
+    { email, password }: { email: string; password: string },
+    name: string
+): Promise<void> {
+    const auth = authOf(server)
+    await auth.signIn(email, password)
+    await auth.updateProfile({ name })
 }
 
 /** A password reset link of a new user. */

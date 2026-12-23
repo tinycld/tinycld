@@ -88,7 +88,6 @@ describe('the collections of core', () => {
     })
 
     test('a label, a setting, a group and the rows of a user give entries', async () => {
-        const label = await insert(owner, 'core/labels', shared())
         const group = { id: newId(), name: 'Designers', description: '' }
         const cases: [Client, string, Row & { id: string }, string | null][] = [
             [owner, 'core/labels', { ...shared(), name: 'Later' }, 'Later'],
@@ -99,18 +98,6 @@ describe('the collections of core', () => {
                 owner,
                 'core/org_pkg_access',
                 { id: newId(), user: member.id, pkg: 'widgets', access: 'none' },
-                null,
-            ],
-            [
-                member,
-                'core/label_assignments',
-                {
-                    id: newId(),
-                    label: label.id,
-                    user: member.id,
-                    collection: 'widgets/parts',
-                    record_id: newId(),
-                },
                 null,
             ],
         ]
@@ -127,20 +114,36 @@ describe('the collections of core', () => {
         }
     })
 
-    test('the delete of a label gives an entry for each assignment that goes with it', async () => {
-        const label = await insert(owner, 'core/labels', shared())
-        const values = {
-            label: label.id,
-            user: member.id,
-            collection: 'widgets/parts',
-            record_id: newId(),
-        }
-        const row = await insert(member, 'core/label_assignments', { id: newId(), ...values })
-        await remove(owner, 'core/labels', label.id)
+    test('the delete of a group gives an entry for each member that goes with it', async () => {
+        const group = { id: newId(), name: 'Drivers', description: '' }
+        await insert(owner, 'user_groups', group)
+        const values = { group_id: group.id, user: member.id }
+        const row = await insert(owner, 'group_members', { id: newId(), ...values })
+        await remove(owner, 'user_groups', group.id)
         expect(await entryOf(owner, row.id, 'deleted')).toMatchObject({
             actor: owner.id,
             snapshot: values,
         })
+    })
+
+    test('a label on a record gives no entry, and the delete of the label gives its own', async () => {
+        const label = await insert(owner, 'core/labels', shared())
+        const assignment = () => ({
+            id: newId(),
+            label: label.id,
+            user: member.id,
+            collection: 'widgets/parts',
+            record_id: newId(),
+        })
+        const removed = await insert(member, 'core/label_assignments', assignment())
+        await remove(member, 'core/label_assignments', removed.id)
+        const deletedWithLabel = await insert(member, 'core/label_assignments', assignment())
+        await remove(owner, 'core/labels', label.id)
+        // The entry of the last write is there, so an entry of an earlier one would be there too
+        expect(await entryOf(owner, label.id, 'deleted')).toMatchObject({ actor: owner.id })
+        for (const { id } of [removed, deletedWithLabel]) {
+            expect(await entriesOf(owner, id)).toEqual([])
+        }
     })
 
     test('a setting whose app or name tells of a secret does not show its value', async () => {
@@ -269,24 +272,46 @@ rpc.define('widgets.makeInJob', async ({ id }) => {
     await jobs.enqueue('make', { id })
 })
 rpc.define('widgets.report', ({ id, actor }, ctx) =>
-    auditEvent(ctx.admin.db, { verb: 'reported', resourceType: 'widgets/parts', resourceId: id, actor })
+    auditEvent(ctx.admin.db, {
+        key: null, verb: 'reported', resourceType: 'widgets/parts', resourceId: id, actor,
+    })
 )
 rpc.define('widgets.changeLabel', async ({ id, set }, ctx) => {
     // Full authority: no rule permits these changes
     await ctx.admin.db.update('core/labels', id, set)
 })
-hooks.after('widgets/tools', 'create', async ({ record, db }) => {
+hooks.after('widgets/tools', 'create', async ({ record, seq, db }) => {
     const { restock: id, actor } = record
     if (id === null) return
     const writer = actor === null ? db : db.as({ id: actor, role: 'member' })
     await writer.create('widgets/parts', { id, title: 'Restocked', owner: actor })
     await auditEvent(db, {
+        key: record.id + ':' + seq,
         verb: 'restocked', resourceType: 'widgets/parts', resourceId: id, label: 'Bolt', actor, metadata: { from: 'depot' },
     })
 })
 
-const noteCaller = ({ user, record, db }) =>
+// What two runs of a hook for one commit do: at the same time, and one after the other
+const checkTwice = async ({ record, seq, db }) => {
+    if (record.label_name !== 'twice') return
+    const run = (to, verb) =>
+        auditEvent(to, {
+            key: record.id + ':' + seq, verb, resourceType: 'widgets/tools', resourceId: record.id, actor: null,
+        })
+    await Promise.all([run(db, 'checked'), run(db, 'checked')])
+    await run(db, 'counted')
+    await db.transaction(async tx => {
+        await run(tx, 'counted')
+        // It is there only when the entry that exists did not end the hook or the transaction
+        await tx.create('widgets/parts', { title: 'Done ' + record.id })
+    })
+}
+hooks.after('widgets/tools', 'create', checkTwice)
+hooks.after('widgets/tools', 'update', checkTwice)
+
+const noteCaller = ({ user, record, seq, db }) =>
     auditEvent(db, {
+        key: record.id + ':' + seq,
         verb: 'seen', resourceType: 'widgets/visits', resourceId: record.id, actor: null,
         metadata: { caller: user === null ? null : user.id },
     })
@@ -490,6 +515,32 @@ describe('the collections of a feature package', () => {
                 }),
             ])
         }
+    })
+
+    test('an after hook that runs two times for a change gives one entry', async () => {
+        const row = await insert(member, 'widgets/tools', tool({ label_name: 'twice' }))
+        const verbs = async () => {
+            await server.hooks.settled()
+            const found = await entriesOf(owner, row.id)
+            return found.map(({ verb }) => verb).filter(verb => verb !== 'created')
+        }
+        const runs = async () => {
+            const parts = await rows(owner, 'widgets/parts')
+            return parts.filter(({ title }) => title === `Done ${row.id}`).length
+        }
+        expect((await verbs()).sort()).toEqual(['checked', 'counted'])
+        expect(await runs()).toBe(1)
+        // The same record in another commit is another event
+        await update(member, 'widgets/tools', row.id, { address: 'Shelf 2' })
+        const expected = ['checked', 'checked', 'counted', 'counted', 'updated']
+        expect((await verbs()).sort()).toEqual(expected)
+        expect(await runs()).toBe(2)
+    })
+
+    test('each event with no key gives an entry', async () => {
+        const id = newId()
+        for (const _ of [1, 2]) await member.connection.call('widgets.report', { id, actor: null })
+        expect(await entriesOf(owner, id)).toHaveLength(2)
     })
 
     /** The callers that the `after` hooks saw for the writes of a record. */
