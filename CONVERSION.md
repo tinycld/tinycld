@@ -159,7 +159,7 @@ const { data, isLoadingError, isCrashed } = useLiveQuery(q =>
 | `relations`, `alwaysFetchRelations` | `orders.fetchRelations('author')` in `q.from(...)` |
 | `isError` of a live query | `isLoadingError \|\| isCrashed` |
 | A new start after an error | See "A crashed collection" below |
-| `collectionByName(name)` | `useCollectionByName('widgets/orders')` of `@ferrobase/client/react`, for a collection whose name is data. A collection of core has no package in its address: `'settings'`. An unknown address gives `undefined`. The rules of the collection apply |
+| `collectionByName(name)` | `useCollectionByName('widgets/orders')` of `@ferrobase/client/react`, for a collection whose name is data. A collection of core is `'core/settings'`. Only a built-in collection of Ferrobase has no package: `'users'`. An unknown address gives `undefined`. The rules of the collection apply |
 | `insertByName` | `insert` of that collection |
 | A live query on a page with no user (`/p/...`) | Gone. The page reads from a public route |
 | `accept`, `evict` and `reload` of `server-rows` | Nothing. A write of the server reaches each live query through the socket |
@@ -336,24 +336,53 @@ A slot is a place where other packages add client modules: a part of a sidebar, 
 | `sidebar.after-navigation`, `sidebar.after-new`, `sidebar.after-reports` of `books` | `core.sidebarAfterNavigation`, `core.sidebarAfterNew`, `core.sidebarAfterReports` |
 | `sidebar.after-tree` of `drive` | `core.sidebarAfterTree` |
 
-**Give an entry.** The module has the part as its default export, with no props:
+Each of the six has one owner: only `calendar` draws `core.sidebarAfterCalendars`, only `mail` draws `core.sidebarAfterLabels`, only `books` draws the three of its row, and only `drive` draws `core.sidebarAfterTree`. A slot has no `target`, so two sidebars that draw the same slot show the same entries. A package that needs another place declares its own slot.
+
+**Give an entry.** The module, here `components/TreePart.tsx`, has the part as its default export, with no props:
 
 ```ts
 // manifest.ts
-client: { slots: { 'core.sidebarAfterTree': 'client/tree-part' } },
+peerVersions: { ferrobase: '>=0.0.1 <1', core: '>=1.0.0 <2' },
+client: { slots: { 'core.sidebarAfterTree': 'components/TreePart' } },
 ```
 
-- The path has no extension. `{ module: 'client/tree-part', order: 5 }` gives a place in the list. A list of 1 to 16 entries is also permitted.
+- The owner of the slot must be in `peerVersions`, also when it is core.
+- The path has no extension. `{ module: 'components/TreePart', order: 5 }` gives a place in the list. A list of 1 to 16 entries is also permitted.
+- When there is a file with no platform in its name, `ferrobase types` checks only that one. It checks a `.web` or `.native` file only when there is no such file. So give both files the same type.
+- An entry can import components of core only after G25. Until then, a part with `SidebarItem` does not build in a feature.
+- A Rust package gives no entry.
+- An entry that does not load, or that throws, draws nothing. `SlotEntries` reports it as `core.slot` with the name of the package, and the page of the owner stays.
 - The entries are in the order of `order`, then of the package, then of the manifest.
 - Each entry is a file of its own, which loads when the slot shows. So data that the owner needs before that goes in the default export of a small module: an entry has only `slot`, `package`, `order` and `load`.
 - An edit of an entry shows in `ferrobase dev` with no new load of the page.
 
-**Declare a slot.** The type is an exported type of a public file, because the generated file of each giver imports it:
+**Declare a slot of components.** The type is an exported type of a public file, because the generated file of each giver imports it. The owner draws the entries with `SlotEntries`, which gives the props to each entry:
 
 ```ts
 // manifest.ts
-client: { slotTypes: { setupSteps: 'client/lib/setup/types#SetupStep' } },
+client: { slotTypes: { orderPanels: 'lib/order-panel#OrderPanel' } },
 ```
+
+```ts
+// lib/order-panel.ts
+import type { ComponentType } from 'react'
+
+export interface OrderPanelProps {
+    orderId: string
+}
+export type OrderPanel = ComponentType<OrderPanelProps>
+```
+
+```tsx
+import { SlotEntries } from '@tinycld/core/client/components/SlotEntries'
+
+<SlotEntries name="widgets.orderPanels" props={{ orderId }} />
+```
+
+- `tsc` compares `props` with the type of the slot. For a component with no necessary prop, leave `props` out.
+- Do not write another reader for components: `SlotEntries` keeps one `lazy` component for each entry, and has an error boundary around each.
+
+**Declare a slot of data.** The type can be another one, for example an object. Then read the entries with `slot`, and catch the error of `load`, because each package can fail:
 
 ```ts
 import { slot } from 'ferrobase:packages'
@@ -362,10 +391,19 @@ const steps = slot('core.setupSteps') // [] when no package gives one
 const step = (await steps[0]?.load())?.default // SetupStep | undefined
 ```
 
-- Make a `lazy` component one time for each entry, as `SidebarSlot.tsx` does. A new one in each render mounts again.
 - A slot name is camelCase, and a package can declare 64.
 - Only client code can read slots.
-- The old terms gate of an entry is not here: the lane that brings the terms of a package back (1g) decides where it goes.
+
+**What the old slot had**
+
+| Old | New | Lane |
+|---|---|---|
+| `props` of `SidebarSlot`: `member-drawer`, `group-drawer` and `group-member-removal` of core | One slot of core for each, for example `core.memberDrawer`, with its own type: `ComponentType<MemberDrawerPanelProps>`, `ComponentType<GroupDrawerPanelProps>` and `ComponentType<GroupMemberRemovalNoticeProps>`. The drawer draws `<SlotEntries name="core.memberDrawer" props={{ userId }} />` | 1a, with the drawers |
+| `slot="setup-team"` of core, with no props | A slot of core of the type `ComponentType` | 1g, with the setup steps |
+| `target` | Nothing. The name of a slot has its owner, and one place draws each slot | None |
+| `label` of an entry in a drawer | Nothing: the old slot did not draw it. The part draws its own heading | 1a |
+| `SlotContribution` and `label` for tabs: `setup-domain-options` of `mail` | A slot of `mail` whose default export is an object, `{ label, Panel }`. The step loads the entries, leaves out and reports each one that fails, and puts `SlotEntryBoundary` of `SlotEntries.tsx` around each `Panel` | 1g, and `mail` for its step |
+| The terms gate: no entry of a package whose terms are not accepted | Not here yet | 1g decides where it goes, with the terms of a package |
 
 **Generated files.** `ferrobase types` writes `packages/<name>/ferrobase-slots.ts`, and `tsc` then compares the type of each entry with the type of the slot. The file of core is committed. The file of a feature depends on the peers that are present, so put `ferrobase-slots.ts` in the `.gitignore` of its repo, as the other generated type files. Git also ignores the file in the root of the app. `pnpm run check` fails when a file that git keeps is not current.
 
@@ -1247,7 +1285,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 
 **Motion and gestures**
 
-- `useAnimatedStyle`, `useAnimatedProps`, `useDerivedValue` and `useAnimatedReaction` need a dependency array with each shared value. It is the third argument of `useAnimatedReaction` and the second of the others. The builds do not need it, but the unit tests do: Vitest runs no worklets transform, and the hook then throws. Lint checks it. In development, the native app shows one warning about these arrays. It has no effect.
+- `useAnimatedStyle`, `useAnimatedProps`, `useDerivedValue`, `useAnimatedScrollHandler` and `useAnimatedReaction` have no dependency array. Remove the array of the old code: the native app shows a warning for it in development, and lint refuses it. The builds and the unit tests run the worklets transform, which finds the values that the hook reads.
 - Drag and drop works on web, iOS and Android. This applies to `SortableList` and to each direct use of `react-native-drax`. The PR that adds the first screen with a `SortableList` adds an e2e test of the drag: `page.mouse` on the handle, in small steps.
 - `SortableList` needs `DraxProvider` and `GestureHandlerRootView` above it.
 - A callback of a gesture runs on the UI thread. Do not write `runOnJS(true)`. Call JS with `runOnJS(fn)()`.
