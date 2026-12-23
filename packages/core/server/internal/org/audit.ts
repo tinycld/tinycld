@@ -17,3 +17,11 @@ auditCollection({ hooks }, 'core/settings', {
 auditCollection({ hooks }, 'core/org_pkg_access')
 auditCollection({ hooks }, 'user_groups', { label: 'name' })
 auditCollection({ hooks }, 'group_members')
+auditCollection({ hooks }, 'core/rules', {
+    label: 'name',
+    // Only its user reads a personal rule
+    redactRecord: ({ scope }) =>
+        scope === 'personal'
+            ? ['name', 'trigger_ref', 'trigger_config', 'conditions', 'actions']
+            : [],
+})

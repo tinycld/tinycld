@@ -1,0 +1,40 @@
+export interface RecordRef {
+    collection: string
+    id: string
+}
+
+export interface Reader {
+    id: string
+    role: string
+    disabled: boolean
+}
+
+interface KindBase {
+    /** It starts with `<package>_`, or it is the shared type `comment_mention`. */
+    type: string
+    package: string
+    /** False for a message that no user may switch off. */
+    isMutable: boolean
+}
+
+export type NotificationKind =
+    | (KindBase & { access: 'self' | 'administrators' })
+    | (KindBase & {
+          access: 'record'
+          /** The owner of the collection answers, with the stored record. False when the record is gone. */
+          canRead(reader: Reader, record: RecordRef): Promise<boolean>
+      })
+
+/** Each package can give a kind of this type, so that one switch of the user is for the mentions of all packages. */
+export const SHARED_TYPE = 'comment_mention'
+
+export const CORE_KINDS: readonly NotificationKind[] = [
+    { type: 'automation', package: 'core', access: 'self', isMutable: true },
+    { type: 'automation_disabled', package: 'core', access: 'self', isMutable: true },
+    {
+        type: 'core.web_form.delivery_failed',
+        package: 'core',
+        access: 'administrators',
+        isMutable: true,
+    },
+]

@@ -54,11 +54,16 @@ export interface UseRichEditorOptions {
     /** ⌘/Ctrl+Enter handler. See SubmitShortcut for why this is not a DOM listener. */
     onSubmitShortcut?: () => void
     /**
-     * Escape handler. Return true when handled, to stop the key bubbling to a
-     * surrounding dialog — an editor that closes the panel on the first Escape
-     * mid-sentence loses the sentence.
+     * Escape handler. Return true when handled: the key then does not reach the
+     * page around the editor. The open list of a trigger takes the key first.
+     * So does an open dialog: with the editor in a dialog, Escape closes the
+     * dialog, and this does not run.
+     *
+     * `LazyEditor` ends its edit with Escape, unless this returns true.
      */
     onEscape?: () => boolean
+    /** The name of the editor for a screen reader. */
+    accessibilityLabel?: string
     /**
      * Focus/blur of the editing surface itself, not the container view.
      *

@@ -4,7 +4,8 @@
 import { Editor } from '@tiptap/core'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildRichEditorExtensions } from './extensions'
-import { resetMentionLabels, serializeMentionToken, setMentionLabels } from './mention-node'
+import { resetMentionLabels, setMentionLabels } from './mention-node'
+import { serializeMentionToken } from './mention-token'
 
 // The mention node shows a NAME while storing an ID. Both halves matter: the
 // name is what makes a description readable, and the id is what the server

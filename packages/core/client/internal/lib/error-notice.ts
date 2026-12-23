@@ -6,6 +6,8 @@ export interface ErrorNotice {
     body: string
     /** What the user was doing, for the logs. */
     operation: string
+    /** A button in the message, for what the user can do about it. */
+    action?: { label: string; onPress: () => void }
 }
 
 const listeners = new Set<(notice: ErrorNotice) => void>()

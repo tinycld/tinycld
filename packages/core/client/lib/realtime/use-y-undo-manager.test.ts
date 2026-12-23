@@ -4,27 +4,12 @@ import { LOCAL_ORIGIN, useYUndoManager } from '@tinycld/core/client/lib/realtime
 import { helpGroups } from '@tinycld/core/client/lib/shortcuts/help-list'
 import { createMatcher } from '@tinycld/core/client/lib/shortcuts/matcher'
 import { useShortcutRegistry } from '@tinycld/core/client/lib/shortcuts/registry'
-import { type Context, createContext, createElement, type ReactNode } from 'react'
+import { createElement, type ReactNode } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
+import { ScreenFocus } from '../../../../../tests/focus-effect'
 
-// Says to the mock of `useFocusEffect` if the screen of a hook has the focus
-const screen = vi.hoisted(() => ({ focus: null as Context<boolean> | null }))
-
-// As One does: the effect runs while the screen has the focus, and its result runs when the focus goes
-vi.mock('one', async () => {
-    const { use, useEffect, useState } = await import('react')
-    return {
-        useFocusEffect: (effect: () => undefined | (() => void)) => {
-            const isFocused = use(screen.focus as Context<boolean>)
-            const [first] = useState(() => effect)
-            useEffect(() => (isFocused ? first() : undefined), [isFocused, first])
-        },
-    }
-})
-
-const Focus = createContext(true)
-screen.focus = Focus
+vi.mock('one', () => import('../../../../../tests/focus-effect'))
 
 afterEach(cleanup)
 
@@ -37,7 +22,7 @@ interface Props {
 const render = (initial: Y.Doc | null, props: Omit<Props, 'doc'> = {}) => {
     const focus = { current: props.isFocused ?? true }
     const wrapper = ({ children }: { children: ReactNode }) =>
-        createElement(Focus.Provider, { value: focus.current }, children)
+        createElement(ScreenFocus.Provider, { value: focus.current }, children)
     const hook = renderHook(
         ({ doc, captureTimeoutMs }: Props) =>
             // A new function on each render, as a caller writes it

@@ -1,5 +1,6 @@
 import { NavigationThemeProvider } from '@tinycld/core/client/internal/components/NavigationThemeProvider'
 import { ThemedStatusBar } from '@tinycld/core/client/internal/components/ThemedStatusBar'
+import { EditorSingletonProvider } from '@tinycld/core/client/internal/lib/editor/warm/editor-singleton'
 import { useThemeStore } from '@tinycld/core/client/internal/lib/stores/theme-store'
 import { useResolvedTheme } from '@tinycld/core/client/internal/lib/use-theme-preference'
 import { PublicDataProvider } from '@tinycld/core/client/lib/data-context'
@@ -27,7 +28,10 @@ export function Providers({ children }: { children: ReactNode }) {
                         <NavigationThemeProvider resolved={resolved}>
                             {/* Inside all others: Drax draws the dragged copy of an item in a layer of its own provider,
                                 and that copy needs the overlay host and the theme */}
-                            <DraxProvider style={styles.fill}>{children}</DraxProvider>
+                            <DraxProvider style={styles.fill}>
+                                {/* Above the routes, so that the editor stays when the user goes to another section */}
+                                <EditorSingletonProvider>{children}</EditorSingletonProvider>
+                            </DraxProvider>
                         </NavigationThemeProvider>
                     </GluestackUIProvider>
                 </ShortcutsProvider>

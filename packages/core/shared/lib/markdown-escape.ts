@@ -16,8 +16,11 @@
  * punctuation, and enumerating "just the harmful ones" is how the next
  * construct gets missed — `[` and `(` alone would still leave `!` free to pair
  * with an already-escaped bracket in a later edit.
+ *
+ * The colon is for bare addresses: the renderer links `https://…` from the text
+ * even when its dots are escaped, and `https\://…` is not a scheme.
  */
-const MARKDOWN_PUNCTUATION = /[\\`*_{}[\]()#+\-.!<>|~]/g
+const MARKDOWN_PUNCTUATION = /[\\`*_{}[\]()#+\-.!<>|~:]/g
 
 export function escapeMarkdown(value: string): string {
     return value.replace(MARKDOWN_PUNCTUATION, '\\$&')
