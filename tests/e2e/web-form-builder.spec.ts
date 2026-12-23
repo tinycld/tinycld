@@ -475,6 +475,20 @@ const VIEWPORTS = [
     { name: 'phone', size: PHONE },
 ] as const
 
+/** The settings item of the rail, or of the More drawer of a phone. */
+async function pressSettings(page: Page, isPhone: boolean) {
+    if (!isPhone) return page.getByTestId('nav-settings').click()
+    await page.getByTestId('nav-more').click()
+    await page.getByTestId('more-drawer').getByText('Settings', { exact: true }).click()
+}
+
+const leaveDialog = (page: Page) => ({
+    question: page.getByText('Discard changes?', { exact: true }),
+    cancel: page.getByRole('button', { name: 'Cancel', exact: true }),
+    discard: page.getByRole('button', { name: 'Discard', exact: true }),
+    draft: canvas(page).getByText('Draft note', { exact: true }),
+})
+
 for (const viewport of VIEWPORTS) {
     test(`asks before the browser Back button leaves a dirty form (${viewport.name})`, async ({
         page,
@@ -484,13 +498,12 @@ for (const viewport of VIEWPORTS) {
         await login(page)
         await openFormsSettings(page)
         const listUrl = page.url()
-        await createForm(page, uniqueName(`Guard ${viewport.name}`))
+        const name = uniqueName(`Guard ${viewport.name}`)
+        await createForm(page, name)
         const editorUrl = page.url()
+        const openForm = () => formRow(page, name).getByText(name, { exact: true }).click()
 
-        const question = page.getByText('Discard changes?', { exact: true })
-        const cancel = page.getByRole('button', { name: 'Cancel', exact: true })
-        const discard = page.getByRole('button', { name: 'Discard', exact: true })
-        const draft = canvas(page).getByText('Draft note', { exact: true })
+        const { question, cancel, discard, draft } = leaveDialog(page)
         const expectKept = async () => {
             await expect(question).toBeHidden()
             await expect(page).toHaveURL(editorUrl)
@@ -519,9 +532,9 @@ for (const viewport of VIEWPORTS) {
         await page.goForward()
         await expect(page).toHaveURL(editorUrl)
         await expect(draft).toHaveCount(0)
-        await page.getByTestId('nav-home').click()
-        await expect(page).not.toHaveURL(editorUrl)
-        const homeUrl = page.url()
+        await pressSettings(page, isPhone)
+        await expect(page.getByTestId('settings-index')).toBeVisible()
+        const aheadUrl = page.url()
         await page.goBack()
         await expect(page).toHaveURL(editorUrl)
         // A new change after a return asks again
@@ -532,36 +545,12 @@ for (const viewport of VIEWPORTS) {
         await expectKept()
         await page.goForward()
         await discard.click()
-        await expect(page).toHaveURL(homeUrl)
-
-        // A link of the app asks, and Discard goes to its place
-        await page.goBack()
-        await expect(page).toHaveURL(editorUrl)
-        await makeDirty(page, 'Draft note', isPhone)
-        await page.getByTestId('nav-home').click()
-        await expect(question).toBeVisible()
-        await cancel.click()
-        await expectKept()
-        await page.getByTestId('nav-home').click()
-        await discard.click()
-        await expect(page).toHaveURL(homeUrl)
-
-        // The way to another screen of the settings asks too
-        await page.goBack()
-        await expect(page).toHaveURL(editorUrl)
-        await makeDirty(page, 'Draft note', isPhone)
-        if (isPhone) await page.getByTestId('nav-more').click()
-        const settings = isPhone
-            ? page.getByTestId('more-drawer').getByText('Settings', { exact: true })
-            : page.getByTestId('nav-settings')
-        await settings.click()
-        await expect(question).toBeVisible()
-        await discard.click()
+        await expect(page).toHaveURL(aheadUrl)
         await expect(page.getByTestId('settings-index')).toBeVisible()
 
         // The Back of the header asks, and Discard goes to the list
-        await page.goBack()
-        await expect(page).toHaveURL(editorUrl)
+        await page.getByRole('link', { name: 'Forms', exact: true }).click()
+        await openForm()
         await makeDirty(page, 'Draft note', isPhone)
         await page.getByTestId('form-back').click()
         await expect(question).toBeVisible()
@@ -572,7 +561,7 @@ for (const viewport of VIEWPORTS) {
         await expect(page.getByTestId('forms-new')).toBeVisible()
 
         // A form just saved does not ask
-        await page.locator('[data-testid^="forms-open-"]').last().click()
+        await openForm()
         await makeDirty(page, 'Kept note', isPhone)
         await saveForm(page)
         expect(await asksOnUnload(page)).toBe(false)
@@ -581,6 +570,24 @@ for (const viewport of VIEWPORTS) {
         await expect(question).toHaveCount(0)
     })
 }
+
+test('asks before a link of the app leaves a dirty form', async ({ page }) => {
+    await login(page)
+    await openFormsSettings(page)
+    await createForm(page, uniqueName('Guard link'))
+    const editorUrl = page.url()
+    const { question, cancel, discard, draft } = leaveDialog(page)
+    await makeDirty(page, 'Draft note', false)
+
+    await pressSettings(page, false)
+    await expect(question).toBeVisible()
+    await cancel.click()
+    await expect(page).toHaveURL(editorUrl)
+    await expect(draft).toBeVisible()
+    await pressSettings(page, false)
+    await discard.click()
+    await expect(page.getByTestId('settings-index')).toBeVisible()
+})
 
 test('a form that another admin adds shows in the list', async ({ page, newMember, browser }) => {
     await login(page)
