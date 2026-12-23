@@ -28,6 +28,22 @@ startErrorReports()
 
 export default function Layout() {
     return (
+        <html lang="en-US">
+            {/* React removes the `meta` elements of the served page when it draws the document. One takes these elements
+                apart, and native uses only what is in `body`. */}
+            <head>
+                <meta charSet="utf-8" />
+                <meta name="viewport" content="width=device-width, initial-scale=1" />
+            </head>
+            <body>
+                <App />
+            </body>
+        </html>
+    )
+}
+
+function App() {
+    return (
         <Providers>
             {/* Always there, also while the sign-in or an error shows: it holds the address, so the page of a link opens
                 after them with all its params */}

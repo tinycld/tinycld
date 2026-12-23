@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { writtenAgain } from './type-files.mjs'
+
+// `ferrobase types` prints the path of each file that it wrote
+test('a file that git keeps must be current, and one that git ignores must not', t => {
+    const app = mkdtempSync(join(tmpdir(), 'tinycld-type-files-'))
+    t.after(() => rmSync(app, { recursive: true, force: true }))
+    const feature = join(app, 'packages/fruit')
+    mkdirSync(join(app, 'packages/core/server'), { recursive: true })
+    mkdirSync(feature, { recursive: true })
+    for (const directory of [app, feature]) execFileSync('git', ['init', '-q', directory])
+    writeFileSync(
+        join(app, '.gitignore'),
+        '/packages/fruit\n/slots.ts\npackages/core/server/fields.ts\n'
+    )
+    writeFileSync(join(feature, '.gitignore'), 'env.d.ts\n')
+
+    const printed = [
+        './slots.ts',
+        './packages/core/slots.ts',
+        './packages/core/server/fields.ts',
+        // A feature is a git repo of its own, and its own list of ignored files counts
+        './packages/fruit/slots.ts',
+        './packages/fruit/env.d.ts',
+        '',
+    ].join('\n')
+    assert.deepEqual(writtenAgain(app, printed), [
+        './packages/core/slots.ts',
+        './packages/fruit/slots.ts',
+    ])
+    assert.deepEqual(writtenAgain(app, ''), [])
+})
+
+test('a directory with no git repo is an error, not a pass', t => {
+    const app = mkdtempSync(join(tmpdir(), 'tinycld-type-files-'))
+    t.after(() => rmSync(app, { recursive: true, force: true }))
+    assert.throws(() => writtenAgain(app, './slots.ts\n'), /not a git repository/)
+})

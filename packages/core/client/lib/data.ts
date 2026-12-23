@@ -1,6 +1,7 @@
+import { schemas } from 'ferrobase:packages/schemas'
 import { type Connection, connect, FerrobaseError, writeMutations } from '@ferrobase/client'
 import { createFerrobaseContext, type FerrobaseContextValue } from '@ferrobase/client/react'
-import type { CollectionHandle } from '@ferrobase/client/schema'
+import { type CollectionHandle, ferrobaseSchema } from '@ferrobase/client/schema'
 import type { Collection, MutationFnParams } from '@tanstack/db'
 import type { QueryClient } from '@tanstack/react-query'
 import { clientBuild } from '@tinycld/core/client/internal/lib/client-build'
@@ -46,6 +47,9 @@ interface Origin {
     fields: ReadonlySet<string>
 }
 
+// The app adds no field to `users`. With a `users.ts` in the root of the app, its handle goes here in place of this one
+const builtins: Readonly<Record<string, CollectionHandle>> = ferrobaseSchema.collections
+
 // A mutation knows only its collection. This tells `writeBatch` where the collection belongs.
 const origins = new WeakMap<object, Origin>()
 
@@ -68,7 +72,7 @@ export function openDb({ url, auth }: Pick<Session, 'url' | 'auth'>, userId: str
 
     const queryClient = createQueryClient()
     const made = new Set<Collection>()
-    const context = createFerrobaseContext(connection, userId)
+    const context = createFerrobaseContext(connection, userId, { schemas, builtins })
 
     function collection<C extends CollectionHandle>(options: { package?: string; collection: C }) {
         const found = context.collection(options)
@@ -81,6 +85,15 @@ export function openDb({ url, auth }: Pick<Session, 'url' | 'auth'>, userId: str
             origins.set(store, { connection, address, fields })
         }
         return found
+    }
+
+    // Through `collection`, so that `writeBatch` and `close` know this one too
+    function collectionByName(address: string) {
+        if (context.collectionByName(address) === undefined) return undefined
+        const [name, inPackage] = address.split('/')
+        return inPackage === undefined
+            ? collection({ collection: builtins[name] })
+            : collection({ package: name, collection: schemas[name].collections[inPackage] })
     }
 
     let isClosed = false
@@ -109,7 +122,7 @@ export function openDb({ url, auth }: Pick<Session, 'url' | 'auth'>, userId: str
         key: `${userId}-${opened}`,
         url,
         userId,
-        context: { connection, userId, collection },
+        context: { connection, userId, collection, collectionByName },
         connection,
         queryClient,
         fetch: serverFetchOf({ auth, userId }),

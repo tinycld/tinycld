@@ -15,9 +15,10 @@ const TESTING_TEXTS = 'scripts/import-texts-testing.txt'
 const MISSING_TEXTS = 'scripts/import-texts-missing/*.txt'
 
 const TEST = /\.(test|spec)\.[cm]?[jt]sx?$/
-// `ferrobase types` writes these. `ferrobase-rpc.ts` imports the types of the server functions for the client.
+// `ferrobase types` writes these. `ferrobase-rpc.ts` imports the types of the server functions for the client, and
+// `ferrobase-slots.ts` the types and the entries of the client slots, also those of a peer.
 const GENERATED =
-    /^packages\/[^/]+\/(ferrobase-rpc\.ts|server\/(ferrobase-[\w.-]+|tsconfig\.json))$/
+    /^packages\/[^/]+\/(ferrobase-(rpc|slots)\.ts|server\/(ferrobase-[\w.-]+|tsconfig\.json))$/
 // Ferrobase reads the first line at these paths. Only Node loads the files of the second line.
 const FIXED = [
     /^(manifest\.ts|schema\.ts|seed\.ts|package\.json|(help|migrations|schema|seed-assets)\/.+)$/,
@@ -64,7 +65,7 @@ const IMPORT_PROOF = /^(app\/import-proof\.tsx|tests\/e2e\/import-proof-\d+\.spe
 /** `client`, `server`, `shared`, or `node` for a file that no build of the app holds. A new kind of file is `client`. */
 export function sideOf(path) {
     if (GENERATED.test(path) || TEST.test(path)) return 'node'
-    // The seed and the emoji modules, for the server code of each package
+    // The emoji modules, for the server code of each package
     if (path.startsWith('lib/')) return 'shared'
     if (path.startsWith('app/')) return 'client'
     const inPackage = /^packages\/([^/]+)\/(.+)$/.exec(path)

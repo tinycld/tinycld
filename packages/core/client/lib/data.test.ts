@@ -28,6 +28,11 @@ const browser = vi.hoisted(() => {
     return events
 })
 
+vi.mock('ferrobase:packages/schemas', async () => {
+    const { default: core } = await import('@tinycld/core/schema')
+    return { schemas: { core } }
+})
+
 const OWNER = 'user@tinycld.org'
 const MEMBER = 'collaborator@tinycld.org'
 const PASSWORD = 'TestUser1234!'
@@ -202,6 +207,48 @@ describe('writes', () => {
         expect(await fieldsOf(onlyGroup)).toEqual([])
         expect(await fieldsOf(groupAndSetting, 'user_groups')).toEqual([])
         expect(heard).toHaveBeenCalledTimes(3)
+    })
+})
+
+describe('a collection by its address', () => {
+    test('is the collection of its handle', async () => {
+        const { context } = await dbOf(OWNER)
+        expect(context.collectionByName('core/settings')).toBe(
+            context.collection({ package: 'core', collection: schema.settings })
+        )
+        expect(context.collectionByName('users')).toBe(
+            context.collection({ collection: ferrobaseSchema.users })
+        )
+    })
+
+    test.each([
+        'core/none',
+        'none/settings',
+        'settings',
+        'none',
+        'core/settings/more',
+        'core/constructor',
+        'constructor',
+    ])('is undefined for %s', async address => {
+        const { context } = await dbOf(OWNER)
+        expect(context.collectionByName(address)).toBeUndefined()
+    })
+
+    test('saves in a transaction, and holds no row after the end of the user', async () => {
+        const db = await dbOf(OWNER)
+        const settings = db.context.collectionByName('core/settings')
+        if (settings === undefined) throw new Error('core has the collection settings')
+        const live = createLiveQueryCollection({
+            query: q => q.from({ row: settings }),
+            startSync: true,
+        })
+        onTestFinished(() => live.cleanup())
+        await live.preload()
+        await atomic(() => settings.insert(setting('by-address'))).when('settled')
+        expect(await namesOf(db, 'by-address')).toEqual(['theme'])
+        expect(settings.size).toBeGreaterThan(0)
+        db.close()
+        expect(settings.size).toBe(0)
     })
 })
 

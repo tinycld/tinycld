@@ -89,10 +89,7 @@ function DrawerPanel({ children }: { children: ReactNode }) {
     const pressBackdrop = useDrawerLayer(isOpen, () => setDrawerOpen(false))
     const wasOpened = useWasOpened(isOpen)
     const { left } = useDeviceInsets()
-    const panelStyle = useAnimatedStyle(
-        () => ({ transform: [{ translateX: position.value }] }),
-        [position]
-    )
+    const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateX: position.value }] }))
 
     return (
         <>
@@ -150,10 +147,9 @@ interface BackdropProps {
 }
 
 function Backdrop({ position, onPress }: BackdropProps) {
-    const style = useAnimatedStyle(
-        () => ({ opacity: (position.value + PANEL_WIDTH) / PANEL_WIDTH }),
-        [position]
-    )
+    const style = useAnimatedStyle(() => ({
+        opacity: (position.value + PANEL_WIDTH) / PANEL_WIDTH,
+    }))
     return (
         <Animated.View style={[StyleSheet.absoluteFill, style]}>
             <Pressable

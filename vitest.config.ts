@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { configDefaults, defineConfig } from 'vitest/config'
 
@@ -22,17 +23,20 @@ interface TestFiles {
     exclude: string[]
 }
 
-const PACKAGE_LIST = 'ferrobase:packages'
-
-// The build of the app makes this module. A test that needs packages gives them with `vi.mock`, which works only for a
+// The build of the app makes these modules. A test that needs packages gives them with `vi.mock`, which works only for a
 // module that exists.
-const emptyPackageList = {
-    name: 'empty-package-list',
-    resolveId: (id: string) => (id === PACKAGE_LIST ? `\0${PACKAGE_LIST}` : undefined),
-    load: (id: string) =>
-        id === `\0${PACKAGE_LIST}`
-            ? 'export const packages = []; export default packages'
-            : undefined,
+const PACKAGE_MODULES = new Map([
+    [
+        'ferrobase:packages',
+        'export const packages = []; export const slots = {}; export const slot = () => []; export default packages',
+    ],
+    ['ferrobase:packages/schemas', 'export const schemas = {}; export default schemas'],
+])
+
+const emptyPackageModules = {
+    name: 'empty-package-modules',
+    resolveId: (id: string) => (PACKAGE_MODULES.has(id) ? `\0${id}` : undefined),
+    load: (id: string) => (id.startsWith('\0') ? PACKAGE_MODULES.get(id.slice(1)) : undefined),
 }
 
 // Vite must read these, not Node: they import `react-native`, and files with no extension
@@ -50,10 +54,34 @@ const withoutSourceMaps = {
             : undefined,
 }
 
+// Babel is a peer of the package that has the plugin, and not of this app
+const ofWorklets = createRequire(inApp('node_modules/react-native-worklets/package.json'))
+const { transformSync } = ofWorklets('@babel/core')
+const WORKLETS_PLUGIN = ofWorklets.resolve('react-native-worklets/plugin')
+
+// The build of the app does the same. Without it, a hook of Reanimated on the web does not know what its worklet reads,
+// and it throws.
+const worklets = {
+    name: 'worklets',
+    enforce: 'pre' as const,
+    transform(code: string, id: string) {
+        const isOfApp = /\.tsx?$/.test(id) && !id.includes('/node_modules/')
+        if (!isOfApp || !/react-native-reanimated|['"]worklet['"]/.test(code)) return
+        return transformSync(code, {
+            filename: id,
+            babelrc: false,
+            configFile: false,
+            sourceMaps: true,
+            parserOpts: { plugins: ['typescript', 'jsx'] },
+            plugins: [WORKLETS_PLUGIN],
+        })
+    },
+}
+
 /** The tests of one platform. The files of the platform come first, as in its build. */
 function project(name: 'web' | 'native', files: TestFiles) {
     return {
-        plugins: [emptyPackageList, withoutSourceMaps],
+        plugins: [emptyPackageModules, withoutSourceMaps, worklets],
         resolve: {
             extensions: [
                 ...['tsx', 'ts', 'js'].map(extension => `.${name}.${extension}`),

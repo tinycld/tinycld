@@ -23,6 +23,7 @@ import { pinProblem } from './get-ferrobase.mjs'
 import { checkLockfile } from './lockfile.mjs'
 import { coreOutcome, sourcesOf } from './one-core.mjs'
 import { strayTests } from './stray-tests.mjs'
+import { writtenAgain } from './type-files.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const FERROBASE_DIR = resolve(APP_DIR, '../ferrobase')
@@ -66,6 +67,19 @@ const skipped = reason => ({ status: 'skipped', reason })
 const bin = (name, commandArgs, options) =>
     run(join(APP_DIR, 'node_modules/.bin', name), commandArgs, options)
 const ferrobase = (...commandArgs) => run(FERROBASE, [...commandArgs, '--app', '.'])
+
+function types() {
+    const result = spawnSync(FERROBASE, ['types', '--app', '.'], {
+        cwd: APP_DIR,
+        encoding: 'utf8',
+    })
+    const outcome = outcomeOf(result)
+    if (outcome.status === 'failed') return outcome
+    const files = writtenAgain(APP_DIR, result.stdout)
+    if (files.length === 0) return outcome
+    const rule = 'These files were not current. They are written again: commit them.'
+    return { status: 'failed', output: [rule, ...files].join('\n') }
+}
 
 function listSpecs() {
     if (!existsSync(join(APP_DIR, 'playwright.config.ts')))
@@ -153,7 +167,7 @@ if (problem) {
 }
 
 const steps = [
-    ['ferrobase types', () => ferrobase('types')],
+    ['ferrobase types', types],
     ['ferrobase package check', () => ferrobase('package', 'check')],
     ['ferrobase ota patch --check', () => ferrobase('ota', 'patch', '--check')],
     ['ferrobase migrate check', () => ferrobase('migrate', 'check')],

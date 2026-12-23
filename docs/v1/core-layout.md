@@ -29,7 +29,7 @@ In `client/` and `shared/`, the folders below have the names of the old code: `c
 
 These files stay in the root of the package:
 
-- Ferrobase reads `manifest.ts`, `schema.ts`, `seed.ts`, `migrations/`, `help/` and `seed-assets/` there. `schema/` has the parts of `schema.ts`. `ferrobase types` writes files in `server/`, and `server/index.ts` is the entry of the server.
+- Ferrobase reads `manifest.ts`, `schema.ts`, `seed.ts`, `migrations/`, `help/` and `seed-assets/` there. `schema/` has the parts of `schema.ts`. `ferrobase types` writes files in `server/`, and `ferrobase-slots.ts` in the root. `server/index.ts` is the entry of the server.
 - Only Node loads `e2e-helpers.ts`, `playwright-config.ts`, `vitest-config.ts` and `scripts/`.
 - `exports/` has the lists of the public modules.
 
@@ -61,8 +61,8 @@ When a feature used the file before, remove the line of its old text from `scrip
 | An old import text has a new text or is missing, not both, and is missing in one list only. A list of missing texts names its lane | `packages/core/exports/`, `scripts/import-texts-missing/` |
 | Each new path of the table below names a file | This file |
 
-- **Exceptions:** a unit test, a spec, an e2e helper and a config run in Node and are in no build, so they can import both sides. Only the first rule holds for a test of a feature. The generated `ferrobase-rpc.ts` imports the types of server functions for the client.
-- An `import type` in the file itself counts. The types that another file imports do not count, because no build has them.
+- **Exceptions:** a unit test, a spec, an e2e helper and a config run in Node and are in no build, so they can import both sides. Only the first rule holds for a test of a feature. The generated `ferrobase-rpc.ts` imports the types of server functions for the client, and the generated `ferrobase-slots.ts` imports the types and the entries of the client slots.
+- An `import type` in the file itself counts, except in the rule for public server modules. `import { type X }` is a value import in every rule, also in another file. The types that another file imports do not count, because no build has them.
 - `scripts/prove-imports.mjs` builds each text on its side: `client/` in a route, `server/` in the server code of core in a copy of the app, and `shared/` in both. The type check has all of them.
 - `scripts/prove-imports.mjs` also refuses an internal text. It builds a route of the shell, where an internal import is permitted, so without this a wrong line in a list would look proven. The rule for the code of the features is only in `core-layout.mjs`, because the proof reads lists and not code.
 - The check reads each `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs` file.
@@ -105,6 +105,7 @@ The paths are below `packages/core/`. The tests are not in the table: each is be
 | `components/RootErrorBoundary.tsx` | `client/internal/components/RootErrorBoundary.tsx` | client | internal | Only core and the shell use it |
 | `components/RowHoverActions.tsx` | `client/components/RowHoverActions.tsx` | client | public | A feature imports it |
 | `components/ScreenHeader.tsx` | `client/components/ScreenHeader.tsx` | client | public | A feature imports it |
+| `components/SlotEntries.tsx` | `client/components/SlotEntries.tsx` | client | public | New on `v1`: it draws the entries of a client slot, and replaces `SlotContribution` |
 | `components/SortableList.tsx` | `client/components/SortableList.tsx` | client | public | A feature imports it |
 | `components/StarIcon.tsx` | `client/components/StarIcon.tsx` | client | public | A feature imports it |
 | `components/SuretyGuard.tsx` | `client/components/SuretyGuard.tsx` | client | public | A feature imports it |
@@ -150,6 +151,7 @@ The paths are below `packages/core/`. The tests are not in the table: each is be
 | `components/sidebar-primitives/SidebarHeading.tsx` | `client/internal/components/sidebar-primitives/SidebarHeading.tsx` | client | internal | Only core and the shell use it |
 | `components/sidebar-primitives/SidebarItem.tsx` | `client/components/sidebar-primitives/SidebarItem.tsx` | client | public | A feature imports it |
 | `components/sidebar-primitives/SidebarNav.tsx` | `client/internal/components/sidebar-primitives/SidebarNav.tsx` | client | internal | Only core and the shell use it |
+| `components/sidebar-primitives/SidebarSlot.tsx` | `client/components/sidebar-primitives/SidebarSlot.tsx` | client | public | A feature imports it |
 | `components/sidebar-primitives/index.ts` | `client/components/sidebar-primitives/index.ts` | client | public | A feature imports it |
 | `components/toolbar/fit-toolbar-items.ts` | `client/internal/components/toolbar/fit-toolbar-items.ts` | client | internal | Only core and the shell use it |
 | `components/workspace/AuthGate.tsx` | `client/internal/components/workspace/AuthGate.tsx` | client | internal | Only core and the shell use it |

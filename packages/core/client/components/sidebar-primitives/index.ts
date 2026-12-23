@@ -3,3 +3,4 @@ export { SidebarDivider } from '../../internal/components/sidebar-primitives/Sid
 export { SidebarHeading } from '../../internal/components/sidebar-primitives/SidebarHeading'
 export { SidebarNav } from '../../internal/components/sidebar-primitives/SidebarNav'
 export { SidebarItem } from './SidebarItem'
+export { type SidebarContribution, SidebarSlot, type SidebarSlotName } from './SidebarSlot'
