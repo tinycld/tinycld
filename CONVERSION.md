@@ -678,16 +678,16 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 | A write of a hook that starts hooks again | 8 levels |
 | `fetch`, timers, `mail`, `push`, `convert` in the first three kinds | Refused: `unavailable_here` |
 
-The time is wall time, so a busy machine reaches a limit with less work. Above a hook limit, the write gets `hook_timeout`: nothing is saved, and the client sends the write again with no end. A write that is always too slow is never saved.
+The time is wall time, so a busy machine reaches a limit with less work. Above a hook limit, the write gets `hook_timeout`: nothing is saved, and the client sends the write again at most 5 times, after 1, 2, 4, 8 and 16 s. Then the write fails in the app with `hook_timeout`. So the user of a write that is always too slow waits about 31 s for the error, and the later writes wait too.
 
-**Jobs.** A job can run more than one time, so it must be safe to repeat. A run again does not repeat a write that committed, but only while it makes the same writes in the same order. Put the writes that belong together in one `db.transaction`: a run again skips a transaction that committed.
+**Jobs.** A job can run more than one time, so it must be safe to repeat. A run again does not repeat a write that committed, but only while it makes the same writes in the same order. From the first write that differs, it makes that write and each later one again. Put the writes that belong together in one `db.transaction` with a key of its own, `db.transaction(async tx => { … }, { key: 'close-order-and-log' })`: a run again always skips it when it committed. A key has 16 to 64 characters of `[A-Za-z0-9_-]`, and each write of one job needs a different one. Keys of two jobs do not meet. Only a job can give a key.
 
 **The audit log.** Each package puts its own collections in the log, as in the example. An owner or an admin reads the log (`core/audit_logs`), and no client writes it.
 
 - Each change by a user gives one entry: `created`, `updated` with the old and the new value of each changed field, or `deleted` with the last values. The entry is in the transaction of the change: with no entry, there is no change. An update that changes no value gives none.
 - **Name each secret field in `redact`,** and each field that has a `read` rule: `auditCollection({ hooks }, 'widgets/parts', { label: 'title', redact: ['token'] })`. The log then shows that the field changed, and `[redacted]` in place of the values. The old code hid a hidden field by itself. The new code cannot: a hook does not know the rules.
 - **Private rows need the same care.** When a manager cannot read each row of a collection, redact the fields that say something private. Example: `packages/core/server/internal/org/audit.ts` hides the `name` of a personal label.
-- A name in `redact`, `redactRecord` or `label` that is no field of the collection fails each write of a user with `server_error`. The server log has the name. So test one write of each collection that you put in the log.
+- A name in `redact` or `label` that is no field of the collection fails each write of a user with `server_error`. A wrong name from `redactRecord` fails only the writes of the records for which it returns that name. The server log has the name. So test one write of each collection in the log, and one of a record for each name that `redactRecord` can return.
 - When only some records have a secret, use `redactRecord: record => ['value']`. An update hides the fields that it gives for the old or the new record.
 - `label` is the field that names the record, or a list of fields, joined with `:`. Without it, the first of `name`, `title`, `label` and `address` that has a value is used. Give `[]` when that field is a relation: the entry would show an id. The label never shows a redacted field.
 - A write with no user (see the table above) gives no entry. When a person must see it in the log, call `auditEvent` with a `db` of full authority. Use it also for an event that is no change of a record, with a verb of your own:
@@ -703,19 +703,22 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
   })
   ```
 
-- **`auditEvent` in a job** can give two entries when the job runs again. Put it in one `db.transaction` with the change that it tells of, and give it the `tx`. Then there is one entry:
+- **`auditEvent` in a job** can give two entries when the job runs again. Put it in one `db.transaction` with the change that it tells of, give it the `tx`, and give the transaction a key of its own (see "Jobs" above). Then there is one entry:
 
   ```ts
-  await db.transaction(async tx => {
-      await tx.update('widgets/orders', order.id, { status: 'closed' })
-      await auditEvent(tx, {
-          verb: 'closed',
-          resourceType: 'widgets/orders',
-          resourceId: order.id,
-          label: order.title,
-          actor: null,
-      })
-  })
+  await db.transaction(
+      async tx => {
+          await tx.update('widgets/orders', order.id, { status: 'closed' })
+          await auditEvent(tx, {
+              verb: 'closed',
+              resourceType: 'widgets/orders',
+              resourceId: order.id,
+              label: order.title,
+              actor: null,
+          })
+      },
+      { key: 'close-order-and-log' }
+  )
   ```
 
 - When the `actor` of an `auditEvent` does not exist, the entry has no actor.
