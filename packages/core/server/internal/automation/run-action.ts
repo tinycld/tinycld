@@ -3,7 +3,8 @@
 import type { Tx } from 'ferrobase:server'
 import { ownValue } from '@tinycld/core/server/internal/automation/checks'
 import { type Entry, findAction } from '@tinycld/core/server/internal/automation/entries'
-import { type EngineServer, markWrite } from '@tinycld/core/server/internal/automation/on-changes'
+import { markedTx } from '@tinycld/core/server/internal/automation/marked-tx'
+import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import type { Actor } from '@tinycld/core/server/internal/automation/owner'
 import type { ActionContext, Row } from '@tinycld/core/server/internal/automation/parts'
 import type { ActionResult, PlannedField } from '@tinycld/core/server/internal/automation/runs'
@@ -63,20 +64,27 @@ const notBuilt = (name: string) => async (): Promise<never> => {
 function contextOf(step: PlannedStep, { parts }: Entry, signal: AbortSignal): ActionContext {
     const { action, rule, owner, trigger, record, depth, server } = step
     const params = Object.entries(action.params).map(([key, value]) => [key, String(value)])
+    const db = parts.server.db.as(owner)
     return {
         rule,
         owner,
         trigger,
         params: Object.fromEntries(params),
         record,
-        db: parts.server.db.as(owner),
+        db: {
+            get: (collection, id) => db.get(collection, id),
+            find: (collection, query) => db.find(collection, query),
+        },
         signal,
-        async write(target, run) {
-            // The run has its result already, and says that the action did not end
+        async write(run) {
+            // After the limit, the run has its result, which says that the action did not end
             signal.throwIfAborted()
             return parts.server.db.transaction(async tx => {
-                await markWrite(server.kv, target, { ruleId: rule.id, depth })
-                return run(tx.as(owner))
+                const answer = await run(
+                    markedTx(tx.as(owner), server.kv, { ruleId: rule.id, depth })
+                )
+                signal.throwIfAborted()
+                return answer
             })
         },
         files: notBuilt('files'),

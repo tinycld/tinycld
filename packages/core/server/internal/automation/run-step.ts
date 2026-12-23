@@ -30,9 +30,19 @@ async function actorOf(rule: Rule, { owner, evenIfOff }: RunPlan, db: Db) {
     return ruleActor(db, { scope: rule.scope, owner })
 }
 
-async function startNextRun([, ...runIds]: readonly string[], { jobs }: EngineServer) {
+// Longer than all the attempts of a step
+const STARTED_TTL_MS = 60 * 60 * 1000
+
+/**
+ * Starts the run after the first one. When a rule is deleted, its run cannot say that it started the next one, and two
+ * jobs can see that the run is gone. So a mark in the same transaction says it.
+ */
+async function startNextRun([runId, ...runIds]: readonly string[], { jobs, kv }: EngineServer) {
+    if (runIds.length === 0) return
+    const options = { ifAbsent: true, ttl: STARTED_TTL_MS }
+    if (!(await kv.set(`after-run:${runId}`, true, options))) return
     const step: StepPayload = { runIds, action: 0 }
-    if (runIds.length > 0) await jobs.enqueue(STEP_JOB, step)
+    await jobs.enqueue(STEP_JOB, step)
 }
 
 interface End {
@@ -57,10 +67,18 @@ async function endRun(
 }
 
 /** The run in the transaction, when this step has no result yet. */
-async function openRun(tx: Tx, runId: string, action: number) {
+async function openRun(
+    tx: Tx,
+    { runIds, action }: StepPayload,
+    runId: string,
+    server: EngineServer
+) {
     const run = await tx.get('core/rule_runs', runId)
-    // The rule was deleted since the step started. The job runs again, and starts the next run of the event.
-    if (run === null) throw new Error('the run does not exist any more')
+    if (run === null) {
+        // The rule was deleted since the step started, and the other rules of the event go on
+        await startNextRun(runIds, server)
+        return null
+    }
     const plan = planOf(run)
     return plan && resultsOf(run).length === action ? { run, plan } : null
 }
@@ -74,7 +92,7 @@ async function finishStep(
     server: EngineServer
 ): Promise<End | null> {
     const { runIds, action } = payload
-    const open = await openRun(tx, runId, action)
+    const open = await openRun(tx, payload, runId, server)
     if (open === null) return null
     const { run, plan } = open
     const results = [...resultsOf(run), result]
@@ -99,7 +117,7 @@ async function refuseStep(
     error: string,
     server: EngineServer
 ): Promise<End | null> {
-    const open = await openRun(tx, runId, payload.action)
+    const open = await openRun(tx, payload, runId, server)
     if (open === null) return null
     const end = { results: resultsOf(open.run), error }
     await endRun(tx, payload, open.run, end, server)

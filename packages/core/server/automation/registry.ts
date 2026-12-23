@@ -10,6 +10,7 @@ export { recipientParams } from '@tinycld/core/server/internal/automation/entrie
 export type {
     ActionContext,
     ActionParts,
+    ActionTx,
     AutomationParts,
     DynamicField,
     FieldShape,

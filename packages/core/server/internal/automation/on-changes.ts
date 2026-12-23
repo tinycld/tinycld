@@ -37,7 +37,11 @@ export interface EventChange {
 
 export interface DispatchPayload {
     triggerRef: string
-    changes: EventChange[]
+    /**
+     * The JSON of a list of `EventChange`. `jobs.enqueue` walks each value of a payload in JS, which takes too long in
+     * the hook of a write of many records. A text is one value.
+     */
+    changes: string
     /** How many rules came before, each of which started the next one. */
     depth: number
     /** The rule whose action made the change. It does not start itself. */
@@ -45,31 +49,46 @@ export interface DispatchPayload {
 }
 
 /** The rule that wrote a record, and the depth of its run. */
-interface Mark {
+export interface Mark {
     ruleId: string
     depth: number
 }
 
+/** `version` is the `_version` that the write gave the record. */
+type StoredMark = Mark & { version: number }
+
 export const DISPATCH_JOB = 'automation-dispatch'
 
 const MAX_DEPTH = 3
+// The hook of `users` reads the mark after the commit
 const MARK_TTL_MS = 10_000
-const MAX_CHANGES = 50
+// The most that `kv.list` gives
+const MARKS_OF_READ = 1000
 // A payload has at most 256 KiB
 const MAX_BYTES = 200 * 1024
 const MAX_DELETED_TEXT = 8 * 1024
 
-const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
+/** An event as JSON, and the bytes that it has in the payload, where the JSON is a text. */
+interface EventText {
+    json: string
+    bytes: number
+}
+
+function textOf(event: EventChange): EventText {
+    const json = JSON.stringify(event)
+    return { json, bytes: new TextEncoder().encode(JSON.stringify(json)).length }
+}
 
 const markKey = (collection: string, id: string) => `chain:${collection}:${id}`
 
-/** Tells the hook of the write that a rule makes it. Call it in the transaction of the write. */
+/** Tells the hook of the write that a rule made it. Call it after the write, in its transaction. */
 export async function markWrite(
     kv: EngineServer['kv'],
-    { collection, id }: { collection: string; id: string },
+    { collection, id, version }: { collection: string; id: string; version: number },
     mark: Mark
 ): Promise<void> {
-    await kv.set(markKey(collection, id), mark, { ttl: MARK_TTL_MS })
+    const stored: StoredMark = { ...mark, version }
+    await kv.set(markKey(collection, id), stored, { ttl: MARK_TTL_MS })
 }
 
 function isConcerned({ trigger }: BoundTrigger, { operation, old, record }: Change) {
@@ -78,15 +97,39 @@ function isConcerned({ trigger }: BoundTrigger, { operation, old, record }: Chan
     return trigger.watch.some(field => !isSame(old?.[field] ?? null, record?.[field] ?? null))
 }
 
-/** The marks by the id of the record. Each one counts for one write only. */
-async function takeMarks(collection: string, ids: Iterable<string>, kv: EngineServer['kv']) {
+/** The start that all the ids have. For one id it is the full id. */
+function commonStart(ids: readonly string[]) {
+    const sorted = ids.toSorted()
+    const [first = '', last = ''] = [sorted[0], sorted.at(-1)]
+    let length = 0
+    while (length < first.length && first[length] === last[length]) length += 1
+    return first.slice(0, length)
+}
+
+/**
+ * The marks of the changes, by the id of the record. One read gives up to 1,000 marks: a read for each record takes too
+ * long for a write of many records. A mark counts only for the transaction that set it: a later write starts from a
+ * version that is not older than the one of the mark. So an unread mark hides no event, and ends by itself.
+ */
+async function marksOf(collection: string, changes: readonly Change[], kv: EngineServer['kv']) {
+    const start = markKey(collection, '')
+    const prefix = start + commonStart(changes.map(({ id }) => id))
+    const stored = new Map<string, StoredMark>()
+    let after: string | null = null
+    do {
+        const page: Awaited<ReturnType<typeof kv.list<StoredMark>>> = await kv.list<StoredMark>({
+            prefix,
+            limit: MARKS_OF_READ,
+            ...(after !== null && { after }),
+        })
+        for (const { key, value } of page) stored.set(key.slice(start.length), value)
+        after = page.more ? page.cursor : null
+    } while (after !== null)
+
     const marks = new Map<string, Mark>()
-    for (const id of new Set(ids)) {
-        const key = markKey(collection, id)
-        const mark = await kv.get<Mark>(key)
-        if (mark === null) continue
-        marks.set(id, mark)
-        await kv.delete(key)
+    for (const { id, old } of changes) {
+        const mark = stored.get(id)
+        if (mark !== undefined && mark.version > Number(old?._version ?? 0)) marks.set(id, mark)
     }
     return marks
 }
@@ -116,53 +159,59 @@ function withCutTexts(event: EventChange, maxBytes: number): EventChange {
     return { ...event, snapshot: Object.fromEntries(snapshot) }
 }
 
-function eventOf({ entry, trigger }: BoundTrigger, change: Change): EventChange {
-    const { operation, id, old } = change
-    const { schema } = entry.parts
-    const record = change.record ?? old ?? {}
-    const keys = exposedFields(schema, trigger).map(({ key }) => key)
-    // No read can give the owner of a deleted record later
-    const owner = operation === 'delete' ? ownerFieldOf(schema, trigger) : undefined
-    if (owner !== undefined && !keys.includes(owner)) keys.push(owner)
-    const fields = Object.keys(schema[trigger.collection]?.fields ?? {})
-    const event: EventChange = {
-        id,
-        collection: trigger.collection,
-        operation,
-        snapshot: Object.fromEntries(keys.map(key => [key, record[key] ?? null])),
-        changed:
-            operation === 'update'
-                ? fields.filter(key => !isSame(old?.[key] ?? null, record[key] ?? null))
-                : [],
-    }
-    if (operation !== 'delete') {
-        return bytesOf(event) > MAX_BYTES ? { ...event, snapshot: null } : event
-    }
+/** The event of a deleted record. No read can give its values later, so a long text loses its end. */
+function fittedText(event: EventChange): EventText {
     let limit = MAX_DELETED_TEXT
-    let cut = withCutTexts(event, limit)
-    while (bytesOf(cut) > MAX_BYTES && limit > 1) {
+    let text = textOf(withCutTexts(event, limit))
+    while (text.bytes > MAX_BYTES && limit > 1) {
         limit = Math.floor(limit / 2)
-        cut = withCutTexts(event, limit)
+        text = textOf(withCutTexts(event, limit))
     }
-    return cut
+    return text
 }
 
-function packed(events: readonly EventChange[]): EventChange[][] {
-    const packs: EventChange[][] = []
-    let pack: EventChange[] = []
+/** What makes the events of a trigger. The facts of the schema are read one time, and not for each record. */
+function eventMaker({ entry, trigger }: BoundTrigger) {
+    const { schema } = entry.parts
+    const { collection } = trigger
+    const keys = exposedFields(schema, trigger).map(({ key }) => key)
+    // The event belongs to the owner at this time. A later owner must not get its values, and a deleted record has none.
+    const owner = ownerFieldOf(schema, trigger)
+    if (owner !== undefined && !keys.includes(owner)) keys.push(owner)
+    const fields = Object.keys(schema[collection]?.fields ?? {})
+
+    return ({ operation, id, record, old }: Change): EventText => {
+        const values = record ?? old ?? {}
+        const snapshot: Record<string, unknown> = {}
+        for (const key of keys) snapshot[key] = values[key] ?? null
+        const changed =
+            operation === 'update'
+                ? fields.filter(key => !isSame(old?.[key] ?? null, values[key] ?? null))
+                : []
+        const event: EventChange = { id, collection, operation, snapshot, changed }
+        if (operation === 'delete') return fittedText(event)
+        const text = textOf(event)
+        return text.bytes <= MAX_BYTES ? text : textOf({ ...event, snapshot: null })
+    }
+}
+
+const listOf = (texts: readonly string[]) => `[${texts.join(',')}]`
+
+/** The lists of changes, one for each job. They are few and long. The dispatch, which has more time, splits them. */
+function packed(events: readonly EventText[]): string[] {
+    const packs: string[] = []
+    let pack: string[] = []
     let size = 0
-    for (const event of events) {
-        const bytes = bytesOf(event)
-        const isFull = pack.length === MAX_CHANGES || size + bytes > MAX_BYTES
-        if (pack.length > 0 && isFull) {
-            packs.push(pack)
+    for (const { json, bytes } of events) {
+        if (pack.length > 0 && size + bytes > MAX_BYTES) {
+            packs.push(listOf(pack))
             pack = []
             size = 0
         }
-        pack.push(event)
+        pack.push(json)
         size += bytes
     }
-    if (pack.length > 0) packs.push(pack)
+    if (pack.length > 0) packs.push(listOf(pack))
     return packs
 }
 
@@ -200,13 +249,15 @@ export async function onChanges(
     const [first] = waiting
     if (first === undefined) return
 
-    // The write of a person starts a new chain, also on a record that a rule wrote. Then no mark is read: a person can
-    // write many records at one time, and an unread mark ends by itself.
+    // No rule makes the write of a person, so it needs no read of the marks
     const isOfPerson = user !== null && user.session.kind !== 'server'
-    const ids = waiting.flatMap(item => item.changes.map(({ id }) => id))
     const marks = isOfPerson
         ? new Map<string, Mark>()
-        : await takeMarks(first.bound.trigger.collection, ids, kv)
+        : await marksOf(
+              first.bound.trigger.collection,
+              waiting.flatMap(item => item.changes),
+              kv
+          )
 
     for (const { bound, changes } of waiting) {
         for (const { mark, changes: ofChain } of chainsOf(changes, marks)) {
@@ -220,7 +271,7 @@ export async function onChanges(
                 })
                 continue
             }
-            for (const pack of packed(ofChain.map(change => eventOf(bound, change)))) {
+            for (const pack of packed(ofChain.map(eventMaker(bound)))) {
                 const payload: DispatchPayload = {
                     triggerRef: bound.ref,
                     changes: pack,

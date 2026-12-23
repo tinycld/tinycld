@@ -24,8 +24,10 @@ import {
 const NOT_FOR_RECORD = 'This rule does not run for this record.'
 const NO_RECORD = 'The record does not exist any more.'
 const NO_TRIGGER = 'The trigger of this rule is not available.'
+const NOT_STARTED = 'The run could not start.'
 
 export const START_JOB = 'automation-start'
+export const START_ATTEMPTS = 5
 
 export interface StartPayload {
     runId: string
@@ -73,7 +75,7 @@ async function evaluateRequest(
     if (!rule.enabled && !evenIfOff) return ended({ error: RULE_OFF })
     const trigger = findTrigger(rule.trigger_ref)
     if (trigger === undefined) return ended({ error: NO_TRIGGER })
-    const subject = { trigger, isDeleted: false, depth, evenIfOff }
+    const subject = { trigger, isDeleted: false, changed: [], depth, evenIfOff }
     if (!collection || !record_id) {
         const run = await evaluate(
             rule,
@@ -94,13 +96,39 @@ async function evaluateRequest(
     return run ?? ended({ error: NOT_FOR_RECORD })
 }
 
-/** The job of `requestRun`. It is safe to run again. */
-export async function startRequested(payload: StartPayload, db: Db, server: EngineServer) {
+/** An error starts the job again. At the last attempt it ends the run, which else has no end. */
+async function evaluateAttempt(
+    run: Run,
+    rule: Rule,
+    payload: StartPayload,
+    attempt: number,
+    db: Db,
+    server: EngineServer
+) {
+    try {
+        return await evaluateRequest(run, rule, payload, db, server)
+    } catch (error) {
+        if (attempt < START_ATTEMPTS) throw error
+        server.log.error('automation.start', 'a run could not start', {
+            ruleId: rule.id,
+            error: String(error),
+        })
+        return ended({ error: NOT_STARTED })
+    }
+}
+
+/** The job of `requestRun`. It is safe to run again. `attempt` is 1 for the first time that it runs. */
+export async function startRequested(
+    payload: StartPayload,
+    attempt: number,
+    db: Db,
+    server: EngineServer
+) {
     const { runId } = payload
     const run = await db.get('core/rule_runs', runId)
     const rule = run && (await db.get('core/rules', run.rule))
     if (!run || !rule) return
-    const evaluated = await evaluateRequest(run, rule, payload, db, server)
+    const evaluated = await evaluateAttempt(run, rule, payload, attempt, db, server)
     let isWritten = false
     await db.transaction(
         async tx => {

@@ -2,6 +2,7 @@ import type { BoundTrigger } from '@tinycld/core/server/internal/automation/entr
 import {
     type ChangeContext,
     type DispatchPayload,
+    type EventChange,
     markWrite,
     onChanges,
 } from '@tinycld/core/server/internal/automation/on-changes'
@@ -75,7 +76,7 @@ const person: ChangeContext['user'] = {
 /** The objects of the server, with a store for `kv` and a list of the jobs. */
 function fakeServer({ hasRule = true } = {}) {
     const store = new Map<string, unknown>()
-    const payloads: DispatchPayload[] = []
+    const payloads: (Omit<DispatchPayload, 'changes'> & { changes: EventChange[] })[] = []
     const find = vi.fn(async () => (hasRule ? [{ id: 'rule' }] : []))
     const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }
     const kv = {
@@ -85,10 +86,21 @@ function fakeServer({ hasRule = true } = {}) {
             return true
         }),
         delete: vi.fn(async (key: string) => store.delete(key)),
+        list: vi.fn(async ({ prefix = '', after = '', limit = 1000 } = {}) => {
+            const keys = [...store.keys()].filter(key => key.startsWith(prefix) && key > after)
+            const page = keys.sort().slice(0, limit)
+            const found = page.map(key => ({ key, value: store.get(key) }))
+            return Object.assign(found, {
+                more: keys.length > limit,
+                cursor: page.at(-1) ?? null,
+            })
+        }),
     }
     const jobs = {
         enqueue: vi.fn(async (_name: string, payload: DispatchPayload) => {
-            payloads.push(payload)
+            // The limit of the server for one payload
+            expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThan(256 * 1024)
+            payloads.push({ ...payload, changes: JSON.parse(payload.changes) })
             return 'job'
         }),
     }
@@ -105,18 +117,50 @@ async function run(
     return fake.payloads
 }
 
+const target = (id: string, version: number) => ({ collection: 'stub/cards', id, version })
+
 describe('the chain of rules', () => {
     async function enqueued(mark: { ruleId: string; depth: number }, user: ChangeContext['user']) {
         const fake = fakeServer()
-        await markWrite(fake.server.kv, { collection: 'stub/cards', id: 'c' }, mark)
+        await markWrite(fake.server.kv, target('c', 1), mark)
         await run([created('c')], { user, fake })
         return fake
     }
 
     test('a write of a rule is one step deeper', async () => {
-        const { payloads, store } = await enqueued({ ruleId: 'a', depth: 2 }, null)
+        const { payloads } = await enqueued({ ruleId: 'a', depth: 2 }, null)
         expect(payloads).toMatchObject([{ depth: 3, sourceRule: 'a' }])
-        expect(store.size).toBe(0)
+    })
+
+    test('a mark counts for its write only', async () => {
+        const triggers = [bound({ id: 'x', on: 'update' })]
+        const fake = fakeServer()
+        await markWrite(fake.server.kv, target('c', 5), { ruleId: 'a', depth: 3 })
+        const from = (version: number) =>
+            updated('c', { title: 'a', _version: version }, { title: 'b', _version: version + 1 })
+        // The write of the rule made the version 5, and the next write starts there
+        await run([from(5)], { triggers, fake })
+        expect(fake.payloads).toMatchObject([{ depth: 0, sourceRule: null }])
+        await run([from(4)], { triggers, fake })
+        expect(fake.payloads).toHaveLength(1)
+        expect(fake.log.warn).toHaveBeenCalledTimes(1)
+    })
+
+    test('a write of many records makes few reads of the marks', async () => {
+        const fake = fakeServer()
+        const ids = Array.from({ length: 3000 }, (_, index) => `c${index}`)
+        for (const id of ids.slice(0, 1500)) {
+            await markWrite(fake.server.kv, target(id, 1), { ruleId: 'a', depth: 0 })
+        }
+        await run(
+            ids.map(id => created(id)),
+            { fake }
+        )
+        const { get, list, delete: remove } = fake.kv
+        expect([get, list, remove].map(({ mock }) => mock.calls.length)).toEqual([0, 2, 0])
+        const count = (depth: number) =>
+            fake.payloads.filter(job => job.depth === depth).flatMap(job => job.changes).length
+        expect([count(0), count(1)]).toEqual([1500, 1500])
     })
 
     test('the chain ends at depth 3, with a warning', async () => {
@@ -138,8 +182,7 @@ describe('the chain of rules', () => {
 
     test('one write with rows of two chains gives a job for each', async () => {
         const fake = fakeServer()
-        const target = { collection: 'stub/cards', id: 'c' }
-        await markWrite(fake.server.kv, target, { ruleId: 'a', depth: 0 })
+        await markWrite(fake.server.kv, target('c', 1), { ruleId: 'a', depth: 0 })
         await run([created('b'), created('c'), created('d')], { fake })
         const seen = fake.payloads.map(({ depth, changes }) => [depth, changes.map(c => c.id)])
         expect(seen).toEqual([
@@ -166,7 +209,7 @@ describe('the reads of the hook', () => {
         await run([created('b'), created('c')], { fake })
         expect(fake.find).toHaveBeenCalledTimes(1)
         expect(fake.find).toHaveBeenCalledWith('core/rules', expect.objectContaining({ limit: 1 }))
-        expect(fake.kv.get).not.toHaveBeenCalled()
+        expect(fake.kv.list).not.toHaveBeenCalled()
         expect(fake.payloads).toEqual([])
     })
 })
@@ -199,20 +242,32 @@ describe('the jobs', () => {
         const [named] = await run([created('c', values)], {
             triggers: [bound({ fields: ['title'] })],
         })
-        expect(named?.changes[0]?.snapshot).toEqual({ title: 'a' })
+        // And the owner: the values must not go to a user who owns the record later
+        expect(named?.changes[0]?.snapshot).toEqual({ title: 'a', owner: 'u' })
     })
 
-    test('a delete also has the owner: no read can give it later', async () => {
-        const triggers = [bound({ id: 'x', on: 'delete', fields: ['title'] })]
-        const [job] = await run([deleted('c', { title: 'a', owner: 'u', points: 1 })], { triggers })
-        expect(job?.changes[0]?.snapshot).toEqual({ title: 'a', owner: 'u' })
+    test.each<[string, Change]>([
+        ['update', updated('c', { title: 'a', owner: 'o' }, { title: 'b', owner: 'u' })],
+        ['delete', deleted('c', { title: 'b', owner: 'u', points: 1 })],
+    ])('have the owner at the time of the %s', async (on, change) => {
+        const triggers = [bound({ id: 'x', on: on as Trigger['on'], fields: ['title'] })]
+        const [job] = await run([change], { triggers })
+        expect(job?.changes[0]?.snapshot).toEqual({ title: 'b', owner: 'u' })
     })
 
-    test('have at most 50 changes and 200 KiB', async () => {
-        const many = Array.from({ length: 120 }, (_, index) => created(`c${index}`))
-        expect((await run(many)).map(({ changes }) => changes.length)).toEqual([50, 50, 20])
+    test('are few for a write of many records, and each has at most 200 KiB', async () => {
+        const many = Array.from({ length: 5000 }, (_, index) => created(`c${index}`))
+        const jobs = await run(many)
+        expect(jobs.length).toBeLessThan(20)
+        expect(jobs.flatMap(({ changes }) => changes.map(({ id }) => id))).toEqual(
+            many.map(({ id }) => id)
+        )
+        for (const job of jobs) expect(JSON.stringify(job).length).toBeLessThan(200 * 1024)
         const large = ['a', 'b', 'c'].map(id => created(id, { title: 'é'.repeat(45 * 1024) }))
         expect((await run(large)).map(({ changes }) => changes.length)).toEqual([2, 1])
+        // A quote mark takes four bytes in the payload
+        const quotes = ['a', 'b', 'c'].map(id => created(id, { title: '"'.repeat(30 * 1024) }))
+        expect((await run(quotes)).map(({ changes }) => changes.length)).toEqual([1, 1, 1])
     })
 
     test('a change that is too large alone goes with no snapshot', async () => {

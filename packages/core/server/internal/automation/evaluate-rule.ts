@@ -39,6 +39,8 @@ export interface Subject {
     /** The record, with all its fields: only the functions of the package get it. Null for a run with no record. */
     record: Row | null
     isDeleted: boolean
+    /** The fields that an update changed. */
+    changed: readonly string[]
     /** The users to whom the event belongs. */
     owners: ReadonlySet<string>
     depth: number
@@ -68,11 +70,11 @@ export async function storedRow(
 }
 
 /**
- * The declared fields that the rule may see, or null when it may not see the record. A rule of a person sees what the
+ * The declared fields that the rule may see, or null when it may not see the event. A rule of a person sees what the
  * person sees. A rule of the organization sees each declared field.
  */
 async function visibleFields(
-    { trigger: { entry, trigger }, record, isDeleted }: Subject,
+    { trigger: { entry, trigger }, record, isDeleted, changed }: Subject,
     isPersonal: boolean,
     actor: Actor
 ): Promise<NamedField[] | null> {
@@ -83,8 +85,15 @@ async function visibleFields(
     // Nobody can read a deleted record, so nothing can say who may see a field with a read rule
     if (isDeleted) return declared.filter(({ shape }) => !shape.hasReadRule)
     const seen = await server.db.as(actor).get(trigger.collection as Address, record.id)
+    if (seen === null) return null
     // The server leaves out the key of a field that the user may not read
-    return seen === null ? null : declared.filter(({ key }) => Object.hasOwn(seen, key))
+    const isSeen = (key: string) => Object.hasOwn(seen, key)
+    // A run would tell the person that a hidden field changed
+    const causes = trigger.watch?.length
+        ? changed.filter(key => trigger.watch?.includes(key))
+        : changed
+    if (causes.length > 0 && !causes.some(isSeen)) return null
+    return declared.filter(({ key }) => isSeen(key))
 }
 
 /** The value in the form of a record. An answer of a form is a text, also for a number and a date. */
@@ -138,6 +147,12 @@ export async function evaluate(
     const isPersonal = rule.scope === 'personal'
     if (record !== null && isPersonal && !owners.has(rule.owner)) return null
 
+    const actor = await ruleActor(db, rule)
+    const isRefused = 'refused' in actor
+    // Before the functions of the package: also a run with an error tells the owner of the rule about the record
+    const visible = isRefused ? [] : await visibleFields(subject, isPersonal, actor)
+    if (visible === null) return null
+
     const config = (rule.trigger_config ?? {}) as TriggerConfig
     const wantsRule = trigger.entry.triggerParts.get(trigger.trigger.id)?.wantsRule
     // An error in the code of a package must not take the event from the other rules
@@ -155,11 +170,8 @@ export async function evaluate(
         return failed(error)
     }
 
-    const actor = await ruleActor(db, rule)
-    if ('refused' in actor) return ended({ error: actor.refused })
+    if (isRefused) return ended({ error: actor.refused })
 
-    const visible = await visibleFields(subject, isPersonal, actor)
-    if (visible === null) return null
     const fields: PlannedField[] = visible.map(({ key, label, shape }) => ({
         key,
         label: label ?? humanizeFieldKey(key),

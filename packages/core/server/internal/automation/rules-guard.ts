@@ -1,9 +1,10 @@
 // What the server does when a rule is saved. The rules of the schema and `required` run before these hooks, and never
 // after them, so what a hook sets here is not checked again.
 
-import { hooks, reject, type Tx } from 'ferrobase:server'
+import { type Caller, hooks, reject, type Tx } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { ruleChecks } from '@tinycld/core/server/internal/automation/entries'
+import { ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import {
     checkAction,
     checkConditions,
@@ -99,11 +100,19 @@ function checkParts(record: Rule, old: Rule | null) {
     record.actions = actions
 }
 
-/** A rule acts with the rights of its owner, so nobody gives one away. */
-function setOwner(record: Rule, old: Rule, userId: string) {
+/**
+ * A rule acts with the rights of its owner, so nobody gives one away. Who changes what a rule of the organization does
+ * becomes its owner. An admin who saves one whose owner may not run it any more also does, with each change.
+ */
+async function setOwner(record: Rule, old: Rule, user: Caller, db: Tx) {
+    record.owner = old.owner
+    if (old.scope !== 'org') return
     const now = { ...old, trigger_config: configOf(old), conditions: conditionsOf(old) }
     const isChanged = WHAT_IT_DOES.some(field => !isSame(record[field], now[field]))
-    record.owner = old.scope === 'org' && isChanged ? userId : old.owner
+    const mayTakeOver = async () =>
+        'id' in (await ruleActor(db, { scope: 'org', owner: user.id })) &&
+        'refused' in (await ruleActor(db, { scope: 'org', owner: old.owner }))
+    if (isChanged || (await mayTakeOver())) record.owner = user.id
 }
 
 function nextTime({ enabled, trigger_ref, trigger_config }: Rule) {
@@ -133,10 +142,10 @@ function setState(record: Rule, old: Rule | null, isOfUser: boolean) {
     }
 }
 
-async function save(record: Rule, old: Rule | null, user: { id: string } | null, db: Tx) {
+async function save(record: Rule, old: Rule | null, user: Caller | null, db: Tx) {
     checkParts(record, old)
     // Before the secrets are taken out: a new secret is a change of what the rule does
-    if (user !== null && old !== null) setOwner(record, old, user.id)
+    if (user !== null && old !== null) await setOwner(record, old, user, db)
     setState(record, old, user !== null)
     if (old && isSame(record.actions, old.actions)) return
     // `checkParts` gave the actions their stored form

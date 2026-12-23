@@ -11,10 +11,11 @@ import {
     storedRow,
     tellRunEnded,
 } from '@tinycld/core/server/internal/automation/evaluate-rule'
-import type {
-    DispatchPayload,
-    EngineServer,
-    EventChange,
+import {
+    DISPATCH_JOB,
+    type DispatchPayload,
+    type EngineServer,
+    type EventChange,
 } from '@tinycld/core/server/internal/automation/on-changes'
 import type { Row } from '@tinycld/core/server/internal/automation/parts'
 import {
@@ -22,6 +23,8 @@ import {
     STEP_JOB,
     type StepPayload,
 } from '@tinycld/core/server/internal/automation/runs'
+
+const MAX_CHANGES = 50
 
 const TIERS = { org: 0, personal: 1 } as const
 
@@ -32,7 +35,7 @@ const inOrder = (a: Rule, b: Rule) =>
     (a.id < b.id ? -1 : 1)
 
 async function dispatchChange(
-    { id, collection, operation, snapshot }: EventChange,
+    { id, collection, operation, snapshot, changed }: EventChange,
     index: number,
     trigger: Subject['trigger'],
     rules: readonly Rule[],
@@ -42,7 +45,14 @@ async function dispatchChange(
 ) {
     const isDeleted = operation === 'delete'
     const stored = isDeleted ? null : await storedRow(trigger.entry, collection, id)
-    if (stored === null && snapshot === null) return
+    if (stored === null && snapshot === null) {
+        // It was too large for the job, and the row is gone
+        server.log.warn('automation.dispatch', 'the values of an event are lost', {
+            trigger: trigger.ref,
+            record: id,
+        })
+        return
+    }
     // The rules see the values at the event, also when another write changed the row since then
     const record: Row = { ...stored, ...snapshot, id }
 
@@ -50,7 +60,8 @@ async function dispatchChange(
     const accepts = trigger.entry.triggerParts.get(trigger.trigger.id)?.accepts
     if (accepts !== undefined && !(await accepts(record, context))) return
     const owners = await ownersOf(trigger, record)
-    const subject: Subject = { trigger, record, isDeleted, owners, depth, evenIfOff: false }
+    const event = { trigger, record, isDeleted, changed, owners }
+    const subject: Subject = { ...event, depth, evenIfOff: false }
 
     const runs: { rule: Rule; run: Evaluated }[] = []
     const stoppedOwners = new Set<string>()
@@ -99,11 +110,28 @@ async function dispatchChange(
     }
 }
 
+/** The hook of a write of many records makes large jobs, and one job has only 10 s. */
+async function split(
+    payload: DispatchPayload,
+    changes: readonly EventChange[],
+    { jobs }: EngineServer
+) {
+    for (let start = 0; start < changes.length; start += MAX_CHANGES) {
+        const part = JSON.stringify(changes.slice(start, start + MAX_CHANGES))
+        await jobs.enqueue(DISPATCH_JOB, { ...payload, changes: part })
+    }
+}
+
 /** The job that starts the rules of a trigger for some changes. It is safe to run again. */
 export async function dispatch(payload: DispatchPayload, db: Db, server: EngineServer) {
-    const { triggerRef, changes, depth, sourceRule } = payload
+    const { triggerRef, depth, sourceRule } = payload
     const trigger = findTrigger(triggerRef)
     if (trigger === undefined) return
+    const changes = JSON.parse(payload.changes) as EventChange[]
+    if (changes.length > MAX_CHANGES) {
+        await db.transaction(() => split(payload, changes, server), { key: 'split-the-changes' })
+        return
+    }
     const found = await db.find('core/rules', {
         where: { _and: [{ trigger_ref: { _eq: triggerRef } }, { enabled: { _eq: true } }] },
     })

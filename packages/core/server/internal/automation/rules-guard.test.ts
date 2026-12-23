@@ -229,6 +229,25 @@ describe('the author of an organization rule', () => {
         expect((await read(id)).owner).toBe(adminB.id)
     })
 
+    test.each<[string, Row]>([
+        ['name', { name: 'renamed' }],
+        ['state', { enabled: false }],
+    ])('who changes only the %s becomes the owner when the old one is no admin any more', async (_what, set) => {
+        const former = await clients.signIn('admin')
+        const id = await make(former)
+        const answer = await adminB.fetch(`/api/auth/admin/users/${former.id}`, {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ role: 'member' }),
+        })
+        expect(answer.ok, await answer.text()).toBe(true)
+        await change(adminA, id, set)
+        expect((await read(id)).owner).toBe(adminA.id)
+        // This one may run it, so the next save changes nothing
+        await change(adminB, id, { name: 'again' })
+        expect((await read(id)).owner).toBe(adminA.id)
+    })
+
     test('who changes the conditions becomes the owner', async () => {
         const id = await make(adminA, onUser(NO_CONDITIONS))
         await change(adminB, id, { conditions: when('name', 'contains', 'x') })

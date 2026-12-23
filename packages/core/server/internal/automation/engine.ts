@@ -11,6 +11,7 @@ import {
 import {
     type RunRequest,
     requestRun,
+    START_ATTEMPTS,
     START_JOB,
     type StartPayload,
     startRequested,
@@ -24,7 +25,11 @@ const server = { jobs, kv, log }
 provideEngine((triggers, context) => onChanges(triggers, context, server))
 
 jobs.define<DispatchPayload>(DISPATCH_JOB, ({ payload, db }) => dispatch(payload, db, server))
-jobs.define<StartPayload>(START_JOB, ({ payload, db }) => startRequested(payload, db, server))
+jobs.define<StartPayload>(
+    START_JOB,
+    ({ payload, job, db }) => startRequested(payload, job.attempt, db, server),
+    { attempts: START_ATTEMPTS }
+)
 jobs.define<StepPayload>(
     STEP_JOB,
     ({ payload, job, db }) => runStep(payload, job.attempt, db, server),
