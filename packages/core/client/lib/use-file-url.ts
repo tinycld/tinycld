@@ -1,7 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
+import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { FileUrl } from '@tinycld/core/client/lib/upload-file'
 import { useFiles } from '@tinycld/core/client/lib/use-files'
-import { useRef } from 'react'
 
 const MARGIN_MS = 60_000
 
@@ -12,16 +11,34 @@ const lifeOf = (data: FileUrl | undefined, gotAt: number) =>
         : Math.max(0, data.expiresAt - gotAt - MARGIN_MS)
 
 /**
+ * The time of the last renewal of each file. Not in the hook: a list that scrolls mounts a broken picture again and
+ * again, and each mount would ask for one more URL. Each user has a query client, so nothing stays for the next one.
+ */
+const renewals = new WeakMap<QueryClient, Map<string, number>>()
+
+/** True one time in a minute for each file. */
+function takeRenewal(queryClient: QueryClient, id: string): boolean {
+    const times = renewals.get(queryClient) ?? new Map<string, number>()
+    renewals.set(queryClient, times)
+    const last = times.get(id) ?? Number.NEGATIVE_INFINITY
+    if (Date.now() - last < MARGIN_MS) return false
+    times.set(id, Date.now())
+    return true
+}
+
+/**
  * The signed URL of a stored file, for a picture or a link. A new one comes before the old one ends. `url` is null while
  * there is none that works, and with no `id`. Call `renew` for each `url` that fails to load, because the clock of the
  * device can be wrong: `Image` does it with `onError={renew}`. A file that never loads fails at each new URL too, so
- * `renew` asks for one new URL and then does nothing for a minute.
+ * `renew` asks for one new URL and then does nothing for a minute. The minute is that of the file: all the places that
+ * show it share it, also one that mounts later.
  *
  * Never put the URL in the log, in a persisted store or in a record: who has it can read the file. It works only below
  * `DataProvider`.
  */
 export function useFileUrl(id: string | null | undefined) {
     const { fileUrl } = useFiles()
+    const queryClient = useQueryClient()
     const { data, dataUpdatedAt, refetch, isError } = useQuery({
         queryKey: ['file-url', id],
         queryFn: () => fileUrl(id ?? ''),
@@ -37,13 +54,9 @@ export function useFileUrl(id: string | null | undefined) {
     // A URL that was old when it came shows only that the clock of the device is ahead: it works
     const isExpired = expiresAt <= Date.now() && expiresAt > dataUpdatedAt
 
-    const renewed = useRef({ id, at: Number.NEGATIVE_INFINITY })
     const renew = () => {
-        const last = renewed.current
-        if (last.id === id && Date.now() - last.at < MARGIN_MS) return
-        renewed.current = { id, at: Date.now() }
-        // Each place that shows the file calls this, and one request is enough for all of them
-        refetch({ cancelRefetch: false })
+        // A request that runs already gives a new URL
+        if (id && takeRenewal(queryClient, id)) refetch({ cancelRefetch: false })
     }
     return { url: data && !isExpired ? data.url : null, renew, isError }
 }

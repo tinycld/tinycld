@@ -1,5 +1,5 @@
 // The parts that the settings screens with a list have in common.
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { FormErrorSummary } from '@tinycld/core/client/ui/form'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
@@ -61,15 +61,14 @@ interface RowActionProps {
 /** An icon button at the end of a row. `label` has the name of the row. */
 export function RowAction({ ref, label, icon: Icon, onPress }: RowActionProps) {
     const color = useThemeColor('muted-foreground')
-    // 44 px for a finger. `hitSlop` has no effect in a browser
-    const padding = useBreakpoint() === 'mobile' ? 'p-3.5' : 'p-2.5'
+    // 44 px for a finger
+    const padding = useCoarsePointer() ? 'p-3.5' : 'p-2.5'
     return (
         <Pressable
             ref={ref}
             accessibilityRole="button"
             accessibilityLabel={label}
             onPress={onPress}
-            hitSlop={{ top: 4, bottom: 4 }}
             className={`rounded-md ${padding} hover:bg-foreground/10 web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring`}
         >
             <Icon size={16} color={color} />

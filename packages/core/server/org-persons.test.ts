@@ -9,7 +9,11 @@ import {
     type SignedInClient,
     testClients,
 } from '@tinycld/core/server/internal/schema-client'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    startCoreServer,
+    type TestServer,
+    untilPasses,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 
 type Persons = Rpc['core.persons']['result']
@@ -136,7 +140,7 @@ async function signalsOf({ connection }: Client) {
 /** Changes the email of a user as the user does it: with the link of a mail to the new address. */
 async function changeEmail(user: SignedInClient, email: string) {
     await request(user.fetch, 'POST', '/api/auth/email/change/request', { email })
-    const token = await vi.waitFor(() => {
+    const token = await untilPasses(() => {
         const [file = ''] = globSync('*/captured-mail.jsonl', { cwd: temporary })
         const mails = readFileSync(join(temporary, file), 'utf8').trim().split('\n')
         const mail = mails.map(line => JSON.parse(line)).find(({ to }) => to === email)
@@ -166,7 +170,7 @@ test('each change of a user gives a signal with no data to a member and to a gue
     for (const [name, change] of steps) {
         const before = heard.map(signals => signals.length)
         await change()
-        await vi.waitFor(() => {
+        await untilPasses(() => {
             for (const [index, signals] of heard.entries()) {
                 expect(signals.length, name).toBeGreaterThan(before[index] ?? 0)
             }

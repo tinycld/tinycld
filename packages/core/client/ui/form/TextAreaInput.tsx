@@ -94,7 +94,9 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
                 className={`border rounded-lg px-3 py-2.5 text-base text-foreground bg-background ${hasError ? 'border-danger' : 'border-border'}`}
                 style={{ minHeight: numberOfLines * 24 }}
             />
-            {hint && !hasError ? <Text className="text-xs text-muted">{hint}</Text> : null}
+            {hint && !hasError ? (
+                <Text className="text-xs text-muted-foreground">{hint}</Text>
+            ) : null}
             {hasError && !hideError ? (
                 <Text className="text-xs text-danger">{error.message}</Text>
             ) : null}

@@ -7,7 +7,11 @@ import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { type AuthUser, type LoginResult, signInStep, useAuth } from '@tinycld/core/client/lib/auth'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession, type SessionProblem } from '@tinycld/core/client/lib/session'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    startCoreServer,
+    type TestServer,
+    untilPasses,
+} from '@tinycld/core/server/internal/test-server'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
@@ -85,7 +89,7 @@ test('a sign-in gives the user, and a sign-out takes it away', async () => {
     signedIn.logout()
     // The form must not show while the sign-out runs: a sign-in would be dropped
     expect(anyone()).toMatchObject({ user: null, isLoggedIn: false, isInitializing: true })
-    await vi.waitFor(() => expect(anyone().isInitializing).toBe(false))
+    await untilPasses(() => expect(anyone().isInitializing).toBe(false))
     expect(user).toThrow('Authentication required')
 })
 
@@ -103,16 +107,16 @@ test('the last user does not open the app before the server answers, and the app
     localStorage.setItem(`ferrobase.user.${hash}`, 'the-last-user')
 
     setActiveServer(url)
-    await vi.waitFor(() => expect(waiting).toHaveLength(1))
+    await untilPasses(() => expect(waiting).toHaveLength(1))
     expect(currentSession()?.auth.lastUserId).toBe('the-last-user')
     const starting = { user: null, isLoggedIn: false, isInitializing: true }
     expect(anyone()).toMatchObject({ ...starting, problem: null })
 
     // Ferrobase sends a request that lost its answer one time more
     waiting[0]?.destroy()
-    await vi.waitFor(() => expect(waiting).toHaveLength(2))
+    await untilPasses(() => expect(waiting).toHaveLength(2))
     waiting[1]?.destroy()
-    await vi.waitFor(() => expect(anyone().problem).toBe('unreachable'))
+    await untilPasses(() => expect(anyone().problem).toBe('unreachable'))
     expect(anyone()).toMatchObject(starting)
 })
 
@@ -131,7 +135,7 @@ test('a key store that fails leaves the sign-in form open, and a sign-in tells t
     // Another name of the same server, so that it has no `Auth` yet
     const url = server.url.replace('127.0.0.1', 'localhost')
     setActiveServer(url)
-    await vi.waitFor(() => expect(anyone().problem).toBe('storage'))
+    await untilPasses(() => expect(anyone().problem).toBe('storage'))
     expect(anyone()).toMatchObject({ user: null, isLoggedIn: false, isInitializing: false })
 
     const { error } = await anyone().login(EMAIL, PASSWORD)

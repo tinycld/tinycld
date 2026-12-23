@@ -1869,7 +1869,7 @@ return <Image url={url} cacheKey={photo.image} onError={renew} className="size-2
 - `url` is null while there is none that works. The hook asks for a new URL before the old one ends.
 - For a thumbnail, put `/thumb/<size>` before the `?` of the URL. The size is one of `thumbs` of the field.
 - Never put the URL in the log, in a persisted store or in a record. Who has it can read the file.
-- When an image or a download fails, call `renew()`. It asks for one new URL, and then does nothing for a minute. Without this limit, a file that never loads asks without end, because each new URL fails too.
+- When an image or a download fails, call `renew()`. It asks for one new URL, and then does nothing for a minute. The minute is that of the file: all the places that show it share it, also one that mounts later. Without this limit, a file that never loads asks without end, because each new URL fails too.
 - `expiresAt` is the time of the server, and the calculation uses the clock of the device. With a wrong clock, a URL can fail before its time. `renew()` repairs that.
 
 **What the file storage lane must measure and test**
