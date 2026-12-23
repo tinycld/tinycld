@@ -77,7 +77,15 @@ const newForm = () => ({
     host: 'core:web_form',
     name: 'Order',
     slug: `order-${newId().toLowerCase()}`,
-    definition: { version: 1, pages: [{ key: 'main', title: 'Order' }], fields: [] },
+    // As the server stores it: with each part that the schema fills
+    definition: {
+        version: 1,
+        pages: [{ key: 'main', title: 'Order' }],
+        fields: [],
+        rules: [],
+        defaults: {},
+        submit: { required: [] },
+    },
     is_default: false,
     archived: false,
     position: 1,
@@ -324,11 +332,16 @@ describe('the delete of the answers', () => {
         ]
         const ofSecond = files.filter(row => row.submission === second.id)
 
+        // The default form is not deleted, so another form takes its place
+        await insert(owner, 'core/forms', { ...newForm(), is_default: true })
+
         // A form and a publication stay while they have an answer
-        const conflict = { code: 'conflict' }
-        await expect(remove(owner, 'core/forms', form.id)).rejects.toMatchObject(conflict)
+        await expect(remove(owner, 'core/forms', form.id)).rejects.toMatchObject({
+            code: 'rejected',
+            reason: 'form_in_use',
+        })
         await expect(remove(owner, 'core/form_publications', publication.id)).rejects.toMatchObject(
-            conflict
+            { code: 'conflict' }
         )
 
         await remove(owner, 'core/form_submission_files', byOwner.id)

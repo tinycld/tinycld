@@ -1,0 +1,179 @@
+import { hooks, type Rec, reject, type Tx } from 'ferrobase:server'
+import { ensureDefaultForm } from '@tinycld/core/server/internal/forms/default-form'
+import { formHost } from '@tinycld/core/server/internal/forms/hosts'
+import { keyFromLabel } from '@tinycld/core/shared/internal/lib/forms/builder/key'
+import { definitionProblems } from '@tinycld/core/shared/internal/lib/forms/check-definition'
+import { reconcileDefinition } from '@tinycld/core/shared/internal/lib/forms/reconcile'
+import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
+import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
+
+// The checks of each saved form. They run for every write, also one with full authority, so that no seed, import or
+// function stores a form that the app cannot open. The schema has no limit of a length, so the hooks have them.
+
+const NAME_MAX = 120
+const HOST_MAX = 120
+const SLUG_MAX = 60
+const SLUG = /^[a-z][a-z0-9_-]*$/
+const DEFINITION_MAX_BYTES = 1_000_000
+
+type Form = Rec<'core/forms'>
+
+/** The limits of the row. It gives the host of the form. */
+function checkRow({ name, host, slug, is_default, archived }: Form): FormHostDef {
+    const length = [...name].length
+    if (length === 0 || length > NAME_MAX) {
+        throw reject('invalid_name', `Give a name of 1 to ${NAME_MAX} characters.`, {
+            field: 'name',
+        })
+    }
+    if ([...host].length > HOST_MAX) {
+        throw reject('invalid_host', `A form host has at most ${HOST_MAX} characters.`, {
+            field: 'host',
+        })
+    }
+    // An empty slug of a new form takes one from the name
+    if (slug !== '' && (slug.length > SLUG_MAX || !SLUG.test(slug))) {
+        throw reject(
+            'invalid_slug',
+            `A slug has at most ${SLUG_MAX} characters: lowercase letters, digits, _ and -, starting with a letter.`,
+            { field: 'slug' }
+        )
+    }
+    const found = formHost(host)
+    if (found === undefined) {
+        throw reject('unknown_host', 'No installed package provides this form host.', {
+            field: 'host',
+        })
+    }
+    if (is_default && archived) {
+        throw reject(
+            'default_unarchivable',
+            'The default form cannot be archived. Make another form the default first.',
+            { field: 'archived' }
+        )
+    }
+    return found
+}
+
+/** The definition to store. A refusal names the first problem; the builder shows all of them before it saves. */
+function checkedDefinition(value: unknown, host: FormHostDef): FormDefinition {
+    // Before any parse, which takes long for a large value. `Blob` counts the bytes of UTF-8
+    if (new Blob([JSON.stringify(value)]).size > DEFINITION_MAX_BYTES) {
+        throw reject('definition_too_large', 'The definition is too large.', {
+            field: 'definition',
+        })
+    }
+    const { definition, problems } = definitionProblems(value, host)
+    if (definition !== null) return definition
+    const [field = 'definition', message = 'The definition is not valid.'] =
+        Object.entries(problems)[0] ?? []
+    throw reject('invalid_definition', message, { field })
+}
+
+async function isSlugTaken(db: Tx, host: string, slug: string) {
+    const found = await db.find('core/forms', {
+        where: { host: { _eq: host }, slug: { _eq: slug } },
+        limit: 1,
+    })
+    return found.length > 0
+}
+
+// The client takes a slug from the forms that it has, so two users who add a form of one name at the same time send the
+// same one. A write holds the only writer, so no other form comes between this check and the insert.
+async function freeSlug(db: Tx, host: string, base: string) {
+    let slug = base
+    for (let n = 2; await isSlugTaken(db, host, slug); n++) {
+        const suffix = `_${n}`
+        slug = `${base.slice(0, SLUG_MAX - suffix.length)}${suffix}`
+    }
+    return slug
+}
+
+async function clearOtherDefaults(db: Tx, { id, host }: Form) {
+    const others = await db.find('core/forms', {
+        where: { host: { _eq: host }, is_default: { _eq: true }, id: { _neq: id } },
+    })
+    for (const other of others) await db.update('core/forms', other.id, { is_default: false })
+}
+
+hooks.before('core/forms', 'create', async ({ record, db }) => {
+    const host = checkRow(record)
+    record.definition = checkedDefinition(record.definition, host)
+    if (record.is_default) {
+        await clearOtherDefaults(db, record)
+    } else {
+        // Before the slug of this form, so that the default form has the slug of the host
+        await ensureDefaultForm(db, host)
+    }
+    record.slug = await freeSlug(db, record.host, record.slug || keyFromLabel(record.name))
+})
+
+/**
+ * True when the write only takes the default flag from a form, as the write of a new default does. The form itself does
+ * not change, so a definition that is not valid now does not stop the new default.
+ */
+function isOnlyDefaultCleared(record: Form, old: Form) {
+    const fields = ['host', 'name', 'slug', 'archived', 'position'] as const
+    return (
+        old.is_default &&
+        !record.is_default &&
+        fields.every(field => record[field] === old[field]) &&
+        isSameJson(record.definition, old.definition)
+    )
+}
+
+const isSameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+hooks.before('core/forms', 'update', async ({ record, old, db }) => {
+    if (isOnlyDefaultCleared(record, old)) return
+    if (record.host !== old.host) {
+        throw reject('host_immutable', 'A form cannot move to another record type.', {
+            field: 'host',
+        })
+    }
+    const host = checkRow(record)
+    // A stored definition follows the built-ins that its host has now, and this save stores the result. A definition
+    // that the write sends is checked as it is
+    const definition = isSameJson(record.definition, old.definition)
+        ? reconcileDefinition(old.definition, host)
+        : record.definition
+    record.definition = checkedDefinition(definition, host)
+    if (record.is_default && !old.is_default) await clearOtherDefaults(db, record)
+})
+
+hooks.before('core/forms', 'delete', async ({ record, db }) => {
+    if (record.is_default) {
+        throw reject(
+            'default_undeletable',
+            'The default form cannot be deleted. Make another form the default first.',
+            { field: 'id' }
+        )
+    }
+    // Only for the submissions of core. The collection of another package is not in the reach of core: its relation
+    // refuses the delete (`onDelete: 'restrict'`)
+    const used = await db.find('core/form_submissions', {
+        where: { form: { _eq: record.id } },
+        limit: 1,
+    })
+    if (used.length > 0) {
+        throw reject('form_in_use', 'This form is in use. Archive it instead.', { field: 'id' })
+    }
+})
+
+// Here and not in a `before` hook, which would also refuse the write that takes the flag from the old default
+hooks.beforeCommit('core/forms', async ({ changes, db }) => {
+    const touched = new Set(changes.flatMap(({ record, old }) => (record ?? old)?.host ?? []))
+    for (const host of touched) {
+        const defaults = await db.find('core/forms', {
+            where: { host: { _eq: host }, is_default: { _eq: true } },
+            limit: 2,
+        })
+        if (defaults.length === 1) continue
+        const any = await db.find('core/forms', { where: { host: { _eq: host } }, limit: 1 })
+        if (any.length > 0) {
+            throw reject('default_required', 'Set another form as the default first.', {
+                field: 'is_default',
+            })
+        }
+    }
+})
