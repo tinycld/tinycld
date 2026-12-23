@@ -180,14 +180,31 @@ export async function newMemberOf(
     return { id, email, password: NEW_PASSWORD }
 }
 
+async function enrolTotp(auth: Auth) {
+    const { secret } = await auth.startMfaEnrol()
+    const { recoveryCodes } = await auth.confirmMfaEnrol(totpCode(secret))
+    return { secret, recoveryCodes }
+}
+
 /** A new user with a second factor. The code of the current time step is used. */
 export async function userWithTotp(server: TestServer) {
     const { email, token } = await inviteAsOwner(server, 'member')
     const auth = authOf(server)
     await auth.acceptInvite(token, 'New User', NEW_PASSWORD)
-    const { secret } = await auth.startMfaEnrol()
-    const { recoveryCodes } = await auth.confirmMfaEnrol(totpCode(secret))
-    return { email, password: NEW_PASSWORD, secret, recoveryCodes }
+    return { email, password: NEW_PASSWORD, ...(await enrolTotp(auth)) }
+}
+
+/**
+ * Gives a user a second factor from a session of its own. A page that is signed in as this user stays signed in, and its
+ * next request that needs a proof gets `reauth_required`. The code of the current time step is used.
+ */
+export async function addTotp(
+    server: TestServer,
+    { email, password }: { email: string; password: string }
+) {
+    const auth = authOf(server)
+    await auth.signIn(email, password)
+    return enrolTotp(auth)
 }
 
 /** A password reset link of a new user. */

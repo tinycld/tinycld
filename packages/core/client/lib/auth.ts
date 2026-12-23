@@ -74,6 +74,8 @@ const REFUSALS: Partial<Record<string, Partial<Refusal>>> = {
     pending_expired: { text: 'The sign-in took too long. Sign in again.' },
     user_disabled: { text: 'This account is disabled. Ask an administrator.' },
     rate_limited: { text: 'Too many attempts. Wait some minutes and try again.' },
+    // The user sees it only when the server also refuses the request after the proof of `useReauth`
+    reauth_required: { text: 'The server needs a new proof that it is you. Sign in again.' },
     // The text of the server names the rule
     weak_password: { field: 'password' },
     invalid_email: { text: 'Enter a valid email address.', field: 'email' },
@@ -100,7 +102,7 @@ function signInErrorOf(error: unknown): SignInError {
         return new SignInError('offline', { text })
     }
     if (!(error instanceof FerrobaseError)) {
-        return new SignInError('unknown', { text: 'The sign-in failed. Try again.' })
+        return new SignInError('unknown', { text: 'Something went wrong. Try again.' })
     }
     if (error.code === 'storage') {
         const text = 'This device could not save the sign-in. Unlock the device and try again.'
@@ -113,8 +115,9 @@ function signInErrorOf(error: unknown): SignInError {
 }
 
 /**
- * Runs a step that can end in a sign-in, on the current server. It rejects with a `SignInError`, or with the error of
- * Ferrobase when the user changed meanwhile: `isSessionEnd` knows it, and no screen shows it.
+ * Runs a call of the `auth` client on the current server: a step that can end in a sign-in, or a change of the own
+ * account. It rejects with a `SignInError`, or with the error of Ferrobase when the user changed meanwhile:
+ * `isSessionEnd` knows it, and no screen shows it.
  *
  *     await signInStep(auth => auth.verifyMfa({ code }))
  */
