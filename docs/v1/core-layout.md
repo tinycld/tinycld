@@ -21,7 +21,7 @@ Until Ferrobase has G25 and G50, its build refuses an import of `@tinycld/core/.
 In `client/` and `shared/`, the folders below have the names of the old code: `components/`, `lib/`, `ui/`. In `server/`, an area has two places:
 
 - `server/internal/<area>/`: its hooks, routes and jobs, and each other file that reaches `ferrobase:server`. `server/index.ts` imports each area. The functions of `rpc.define` are the exception: their entry is `server/rpc.ts`.
-- `server/<area>/`: only pure functions that a feature calls. They do not reach `ferrobase:server`, also not through another file, so the feature gives them `ctx` or a function. An area with no such function does not have this folder.
+- `server/<area>/`: only the functions that a feature calls. They are pure, or they add an entry to a list of core ("Registry registration" in `CONVERSION.md`). They do not reach `ferrobase:server`, also not through another file, so the feature gives them `ctx`, a function or its own objects of `ferrobase:server`. An area with no such function does not have this folder.
 
 **Tests.** A unit test is beside its module, at each place in `client/` and `shared/`: Vitest reads each `*.test.ts` there. A test of more than one module is beside the module that it is about (`client/ui/drawer/escape-in-drawer.test.ts`), or in `client/lib/` when it is about none of them alone (`data-hooks.test.ts`). A test that starts a server is in `server/`. A test needs no line in a list.
 

@@ -20,7 +20,7 @@ for (const { layout, viewport } of SIZES) {
             }
             await openSettings(page)
             const index = page.getByTestId('settings-index')
-            // By role: the theme choice also has the text `System`
+            // By role: the group About has a link with the same text
             const heading = (name: string) => index.getByRole('heading', { name, exact: true })
             await expect(heading('About')).toBeVisible()
             if (role !== 'owner') {

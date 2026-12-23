@@ -1,3 +1,4 @@
+import { PreferenceFailure } from '@tinycld/core/client/internal/components/settings/PreferenceFailure'
 import {
     type ThemePreference,
     useThemePreference,
@@ -15,7 +16,7 @@ const CHOICES: { value: ThemePreference; label: string }[] = [
 
 /** The theme of the signed-in user, on each device. */
 export function ThemeChoice() {
-    const { preference, setPreference, isReady } = useThemePreference()
+    const { preference, setPreference, isReady, isError, retry } = useThemePreference()
     const rows = CHOICES.map(({ value, label }) => (
         <ThemeRow
             key={value}
@@ -27,9 +28,12 @@ export function ThemeChoice() {
         />
     ))
     return (
-        <View accessibilityRole="radiogroup" accessibilityLabel="Theme">
-            {rows}
-        </View>
+        <>
+            <PreferenceFailure testID="theme-failure" isVisible={isError} onRetry={retry} />
+            <View accessibilityRole="radiogroup" accessibilityLabel="Theme">
+                {rows}
+            </View>
+        </>
     )
 }
 

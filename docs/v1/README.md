@@ -33,7 +33,7 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 | 1a org | `audit`, `offboard`, `pkgaccess`, `usernames` | `audit_logs`, `demo_leads`, `label_assignments`, `labels`, `oauth_clients`, `oauth_grants`, `org_pkg_access`, `passkeys` | `org` (without the logo and the name of the organization, and without the four avatar paths of the base lane) | `account_delete.go`, `admin_offboard.go`, `audit.go`, `demo.go`, `demo_lead.go`, `demo_start.go`, `users_guard.go` | G3, G5, G6, G7, G10, G17, G18, G19, G26, G27, G35 |
 | 1b forms | `forms`, `webforms` | `form_publications`, `form_submission_files`, `form_submissions`, `forms` | `forms` | - | G5, G11, G19, G20, G25, G33 |
 | 1c reports | `reports` | `report_shares`, `reports` | `reports` | - | G5, G13, G14, G25, G27, G33, G35 |
-| 1d automation | `automation`, `classifier`, `webhookin` | `automation_catalog`, `classifications`, `classifier_labels`, `classifier_usage`, `rule_runs`, `rules`, `webhook_deliveries` | `automation` | - | G5, G14, G35 |
+| 1d automation | `automation`, `classifier`, `webhookin` | `classifications`, `classifier_labels`, `classifier_usage`, `rule_runs`, `rules`, `webhook_deliveries` | `automation` | - | G5, G14, G35 |
 | 1e notify and editor | `blankfile`, `html`, `htmldiff`, `markdown`, `notify`, `versionhooks` | `comment_mentions`, `notifications`, `push_subscriptions` | `notify`, `editor`, `comments` | - | G5, G8, G22 |
 | 1f search and sharing | `addressbook`, `quota`, `search`, `sharelink`, `sharequota` | - | `search`, `sharing`, `files` (the viewer, download and print) | `seats_endpoint.go`, `storage_usage.go` | G5, G10, G19, G21, G25, G31 (the limit part of `sharequota`), G33, G35 |
 | 1g settings and help | `branding`, `pkgterms` | `autoupgrade_state`, `org_branding`, `pkg_terms`, `pkg_terms_decisions` | `help`, `shell` (the settings and setup screens), the logo and the name of the organization, and the commands of core for the command line | `cli_downloads.go`, `org_info.go`, `org_name.go`, `setup_wizard_state.go` | G15, G16, G25, G27, G30, G33, G34, and G79 for `react-native-marked` on web |
@@ -122,6 +122,19 @@ The app sends its errors to the Sentry service of the operator, and to no other 
 3. Look for "report check" in the error-report service. If it is not there, look for a line about `Content Security Policy` in the console, and correct `connect-src`.
 
 The app does not tell the server about a refused report. No route takes a log line from a page, and one that works before the sign-in would let each visitor write in the log of the server.
+
+## Links of the About screen
+
+An operator who has a privacy policy of their own, or who runs changed code, sets these values. Each visitor can read them in `GET /api/core/public-config`.
+
+| Setting | Value |
+|---|---|
+| `FERROBASE_PKG_CORE_PRIVACY_URL` | The address of the privacy policy. The default is `https://tinycld.org/privacy` |
+| `FERROBASE_PKG_CORE_SOURCE_URL` | The address of the source code. The default is `https://github.com/tinycld/tinycld` |
+
+- Each address must start with `https://`. The server also refuses an address with a user name (`https://name@host`), and a host that is an IPv6 address or has letters that are not ASCII. For such a name, give its ASCII form (`xn--…`).
+- A refused value has no effect: the app uses the default, and the log of the server names the setting, and not the value, in one line (`core.public-config`). The line does not come again for the same value, also after a new start.
+- The defaults are only in `packages/core/client/internal/lib/use-public-links.ts`.
 
 ## Links in a mail
 

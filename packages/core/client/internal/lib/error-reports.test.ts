@@ -23,6 +23,7 @@ const configOf = (name: string) => async () =>
         product: 'tinycld',
         sentryDsn: `https://public@${name}.reports.test/7`,
         environment: 'production',
+        org: { name: null, logoUrl: null, logoCrop: null },
         // A later version of the server can have more fields
         organization: 'Acme',
     })

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import { ORG_ROW_ID } from '@tinycld/core/shared/internal/lib/org-row'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 const app = resolve(import.meta.dirname, '../../..')
@@ -171,6 +172,53 @@ describe('the command `ferrobase seed`', () => {
         const { status, stderr } = seed(env)
         expect(status, stderr).toBe(0)
         expect(formRows()).toEqual({ forms: [], publications: [], submissions: [], files: [] })
+    })
+
+    /** The rows of the branding in the database, as `formRows`. */
+    function brandingRows() {
+        const database = new DatabaseSync(join(data, 'db/data.sqlite'), { readOnly: true })
+        try {
+            return database.prepare('SELECT id, name FROM "core_org_branding"').all()
+        } finally {
+            database.close()
+        }
+    }
+
+    // A name means that somebody set the organization up
+    test.each([
+        ['test', 'Test Organization'],
+        ['dev', 'Test Organization'],
+        ['test-x', 'Test Organization'],
+        ['test-setup', null],
+        ['firstrun', null],
+    ])('the environment %s has the organization name %s', (env, name) => {
+        const { status, stderr } = seed(env)
+        expect(status, stderr).toBe(0)
+        expect(brandingRows()).toEqual(name === null ? [] : [{ id: ORG_ROW_ID, name }])
+    })
+
+    /** As a user of the app, who can change the name between two runs of the seed. */
+    function renameOrganization(name: string) {
+        const database = new DatabaseSync(join(data, 'db/data.sqlite'))
+        try {
+            database.prepare('UPDATE "core_org_branding" SET name = ?').run(name)
+        } finally {
+            database.close()
+        }
+    }
+
+    test('a run of another environment keeps the organization and its changed name', () => {
+        const run = (env: string) => {
+            const { status, stderr } = seed(env)
+            expect(status, `${env}: ${stderr}`).toBe(0)
+        }
+        run('dev')
+        renameOrganization('Harbor Dental')
+        // Each run twice: the second one must neither delete nor set back the row
+        for (const env of ['dev', 'dev', 'test', 'test']) {
+            run(env)
+            expect(brandingRows(), env).toEqual([{ id: ORG_ROW_ID, name: 'Harbor Dental' }])
+        }
     })
 
     test('a second run of `test-forms` keeps each row and each stored file', () => {
