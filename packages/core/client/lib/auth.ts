@@ -118,14 +118,12 @@ function signInErrorOf(error: unknown): SignInError {
 
 /**
  * The calls that need no signed-in user. The others are not here, so that `signInStep` cannot send a change of an account
- * as the user who signed in after it: `useAccountStep` has them.
+ * as the user who signed in after it: `useAccountStep` and `enrolStep` have them.
  */
 export type SignInAuth = Pick<
     Auth,
     | 'signIn'
     | 'verifyMfa'
-    | 'startMfaEnrol'
-    | 'confirmMfaEnrol'
     | 'requestOtp'
     | 'verifyOtp'
     | 'requestPasswordReset'
@@ -145,6 +143,17 @@ export type SignInAuth = Pick<
  *     await signInStep(auth => auth.verifyMfa({ code }))
  */
 export const signInStep = <T>(work: (auth: SignInAuth) => Promise<T>): Promise<T> => runStep(work)
+
+/**
+ * `signInStep` for the second factor that a sign-in requires. When no sign-in waits for one, Ferrobase sends these calls
+ * for the signed-in user. So a call that comes late rejects with the code `other_user` and does not run `work`.
+ */
+export async function enrolStep<T>(
+    work: (auth: Pick<Auth, 'startMfaEnrol' | 'confirmMfaEnrol'>) => Promise<T>
+): Promise<T> {
+    if (readPendingStep() !== 'mfa_enrol') throw sessionEnded()
+    return runStep(work)
+}
 
 export type AccountStep = <T>(work: (auth: Auth) => Promise<T>) => Promise<T>
 

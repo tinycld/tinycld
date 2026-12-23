@@ -4,6 +4,7 @@ import { FormMessage } from '@tinycld/core/client/internal/components/connect/Fo
 import { InvalidLinkCard } from '@tinycld/core/client/internal/components/connect/InvalidLinkCard'
 import { NewPasswordFields } from '@tinycld/core/client/internal/components/connect/NewPasswordFields'
 import { PreAuthCard } from '@tinycld/core/client/internal/components/connect/PreAuthCard'
+import { SignedInNote } from '@tinycld/core/client/internal/components/connect/SignedInNote'
 import { SubmitButton } from '@tinycld/core/client/internal/components/connect/SubmitButton'
 import {
     TokenLinkPage,
@@ -13,7 +14,6 @@ import { finishLink } from '@tinycld/core/client/internal/lib/link-token'
 import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { useServerHost } from '@tinycld/core/client/internal/lib/use-server-address'
-import { useSignedInNote } from '@tinycld/core/client/internal/lib/use-signed-in-note'
 import { signInStep, useAuth } from '@tinycld/core/client/lib/auth'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { newPasswordSchema } from '@tinycld/core/shared/internal/lib/sign-in-schemas'
@@ -54,7 +54,6 @@ function openSignIn(): void {
 
 function ResetForm({ token, onSaved }: { token: string; onSaved: () => void }) {
     const host = useServerHost()
-    const signedInNote = useSignedInNote()
     const { control, submit, isBusy, error } = useAuthForm({
         schema: newPasswordSchema,
         defaultValues: { password: '', confirmPassword: '' },
@@ -68,7 +67,7 @@ function ResetForm({ token, onSaved }: { token: string; onSaved: () => void }) {
             host={host}
             description="Enter a new password for your account. Then sign in with it."
         >
-            <FormMessage testID="reset-signed-in" tone="info" text={signedInNote} />
+            <SignedInNote testID="reset-signed-in" effect="This link can be for another account." />
             <FormMessage testID="reset-error" text={error} />
             <NewPasswordFields
                 control={control}

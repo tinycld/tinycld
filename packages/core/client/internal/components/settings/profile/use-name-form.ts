@@ -1,8 +1,3 @@
-import {
-    nameCameIn,
-    savedNameOf,
-    saveEnded,
-} from '@tinycld/core/client/internal/components/settings/profile/saved-name'
 import type { Profile } from '@tinycld/core/client/internal/components/settings/profile/use-profile'
 import { SignInError, useAccountStep } from '@tinycld/core/client/lib/auth'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
@@ -28,20 +23,6 @@ function useSaveName() {
     }
 }
 
-/** The name that the server has, from the live row and from the saves of this screen. */
-function useSavedName(rowName: string) {
-    const [saved, setSaved] = useState(() => savedNameOf(rowName))
-    const [lastRow, setLastRow] = useState(rowName)
-    if (lastRow !== rowName) {
-        setLastRow(rowName)
-        setSaved(nameCameIn(saved, rowName))
-    }
-    return {
-        savedName: saved.name,
-        noteSave: (name: string) => setSaved(state => saveEnded(state, name)),
-    }
-}
-
 /** Runs `work` of the last render when the screen goes. */
 function useOnLeave(work: () => void) {
     const latest = useRef(work)
@@ -53,9 +34,10 @@ function useOnLeave(work: () => void) {
 
 /** The name saves with no button: on Enter, when the user leaves the field, and when the screen goes. */
 export function useNameForm(profile: Profile) {
-    const { savedName, noteSave } = useSavedName(profile.name)
     /** The name that the field shows when the user typed nothing. */
-    const [shown, setShown] = useState(savedName)
+    const [shown, setShown] = useState(profile.name)
+    /** The last name of the row that the field took. */
+    const [seenRow, setSeenRow] = useState(profile.name)
     const [isFocused, setIsFocused] = useState(false)
     const { control, handleSubmit, setError, getValues, reset } = useForm({
         resolver: zodResolver(profileNameSchema),
@@ -74,7 +56,6 @@ export function useNameForm(profile: Profile) {
         scope: { id: UPDATE_NAME },
         mutationFn: useSaveName(),
         onSuccess: (_data, { name }) => {
-            noteSave(name)
             setShown(name)
             if (sent.current === name) sent.current = null
             // Not when the user typed on: their text is the next name
@@ -83,14 +64,18 @@ export function useNameForm(profile: Profile) {
         onError: handleMutationErrorsWithForm({ setError, getValues, operation: UPDATE_NAME }),
     })
 
-    // Another page can change the name. The field must not change below the cursor, or go back while a save runs.
-    if (!isFocused && !update.isPending && shown !== savedName) setShown(savedName)
+    // Another page can change the name. The field must not change below the cursor, or go back while a save runs. The row
+    // of an earlier save can come after the answer to a later one: the field then shows the old name for a moment.
+    if (!isFocused && !update.isPending && seenRow !== profile.name) {
+        setSeenRow(profile.name)
+        setShown(profile.name)
+    }
 
     const save = (name: string, { canRepeat }: { canRepeat: boolean }) => {
-        // `shown` can be older than `savedName`. The user then typed nothing, and the old name must not go back.
-        if (sent.current === null && (name === shown || name === savedName)) {
-            // Only the spaces at the ends can differ
-            show(name)
+        // Not `profile.name`: the row can be older than the last save, and the user can want that name back
+        if (sent.current === null && name === shown) {
+            // Only the spaces at the ends can differ. The field can have a newer row by now.
+            if (getValues('name').trim() === name) show(name)
             return
         }
         if (sent.current === name && !(canRepeat && !update.isPending)) return

@@ -2,9 +2,10 @@
 // is only in the mail, which no spec can read. So the page gets the answer 204 of such a token from the spec, and these
 // tests do not show that the server changes the row. The refusals are of the real server.
 import type { Page } from '@playwright/test'
+import { renameElsewhere } from './harness/accounts'
 import { readableStores, recordPage } from './harness/readable'
 import { expect, test } from './harness/test'
-import { login, TEST_USER_NAME } from './helpers'
+import { login, loginAs, TEST_USER_NAME } from './helpers'
 
 const INVALID_LINK = 'This link is no longer valid'
 const SIGNED_IN = `You are signed in as ${TEST_USER_NAME}. This link can be for another account.`
@@ -29,6 +30,24 @@ const PAGES = [
 ]
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+
+// The session gets the new name or email only with its next token, up to 10 minutes later
+test('the page names the signed-in user as their row has it now', async ({
+    page,
+    server,
+    newMember,
+}) => {
+    const member = await newMember()
+    const { path, request, token, action } = PAGES[0]
+    await loginAs(page, member.email, member.password)
+    await page.route(request, route => route.fulfill({ status: 204 }))
+    await page.goto(`${path}#token=${token}`)
+    await expect(page.getByTestId('link-signed-in')).toContainText('as New User.')
+    await renameElsewhere(server, member, 'Other Name')
+    await expect(page.getByTestId('link-signed-in')).toContainText('as Other Name.')
+    await button(page, action).click()
+    await expect(button(page, 'Continue as Other Name')).toBeVisible()
+})
 
 for (const { path, request, token, action, done, help } of PAGES) {
     test.describe(path, () => {

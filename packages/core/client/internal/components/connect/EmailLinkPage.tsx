@@ -2,6 +2,7 @@ import { ContinueButton } from '@tinycld/core/client/internal/components/connect
 import { FormMessage } from '@tinycld/core/client/internal/components/connect/FormMessage'
 import { InvalidLinkCard } from '@tinycld/core/client/internal/components/connect/InvalidLinkCard'
 import { PreAuthCard } from '@tinycld/core/client/internal/components/connect/PreAuthCard'
+import { SignedInNote } from '@tinycld/core/client/internal/components/connect/SignedInNote'
 import { SubmitButton } from '@tinycld/core/client/internal/components/connect/SubmitButton'
 import {
     TokenLinkPage,
@@ -10,7 +11,6 @@ import {
 import { finishLink } from '@tinycld/core/client/internal/lib/link-token'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { useServerHost } from '@tinycld/core/client/internal/lib/use-server-address'
-import { useSignedInNote } from '@tinycld/core/client/internal/lib/use-signed-in-note'
 import { type SignInAuth, SignInError, signInStep } from '@tinycld/core/client/lib/auth'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 import { useState } from 'react'
@@ -108,7 +108,6 @@ const noFields = z.object({})
 
 function ConfirmCard({ link, token, onAnswer }: ConfirmCardProps) {
     const host = useServerHost()
-    const signedInNote = useSignedInNote()
     const { submit, isBusy, error } = useAuthForm({
         schema: noFields,
         defaultValues: {},
@@ -118,7 +117,7 @@ function ConfirmCard({ link, token, onAnswer }: ConfirmCardProps) {
     })
     return (
         <PreAuthCard title={link.title} host={host} description={link.description}>
-            <FormMessage testID="link-signed-in" tone="info" text={signedInNote} />
+            <SignedInNote testID="link-signed-in" effect="This link can be for another account." />
             <FormMessage testID="email-link-error" text={error} />
             <SubmitButton
                 testID="email-link-submit"
