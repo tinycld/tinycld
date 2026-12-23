@@ -5,5 +5,13 @@ import { forms } from './schema/forms'
 import { org } from './schema/org'
 import { packageState } from './schema/package-state'
 import { shell } from './schema/shell'
+import { storage } from './schema/storage'
 
-export default defineSchema({ ...shell, ...org, ...forms, ...branding, ...packageState })
+export default defineSchema({
+    ...shell,
+    ...org,
+    ...forms,
+    ...branding,
+    ...packageState,
+    ...storage,
+})
