@@ -656,11 +656,12 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 |---|---|
 | Of a client | The user |
 | Of a function or a route that a user calls, through `ctx.db` | The user |
-| The same, through `ctx.admin.db` | The user, at the pin `b2088dee`. The types of Ferrobase (`server.d.ts`) say `null`, so this can change |
+| The same, through `ctx.admin.db` | The user. The comment in `server.d.ts` of the pin `b2088dee` says `null`: it is wrong |
 | Of a `before` or `beforeCommit` hook, in the write of a user | The user |
 | Of a job or an `after` hook, also through `db.as(user)` | `null` |
+| Of the command line, a seed or a migration | `null` |
 
-- So `user !== null` also stops a write of your own function through `ctx.admin.db`. Only a `guard` does not run for such a write.
+- So `user !== null` also stops a write of your own function through `ctx.admin.db`. Only a `guard` does not run for such a write. A later Ferrobase gives a hook the field `authority: 'user' | 'full'`, which tells the two apart (G82).
 - **One change for each record.** In `beforeCommit`, several changes of one record in a transaction are one change, from the first `old` to the last `record`. A create and a delete of the same record give none.
 - **A cascade.** A row that goes with its parent (`onDelete: 'cascade'`) is in `beforeCommit` and `after`, but no `before` hook runs for it. The same is true for a row that loses its relation (`onDelete: 'setNull'`): it is an update. Put a cascade that you write yourself in `beforeCommit` too.
 - **Raw SQL** runs no hook.
@@ -680,7 +681,7 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 
 The time is wall time, so a busy machine reaches a limit with less work. Above a hook limit, the write gets `hook_timeout`: nothing is saved, and the client sends the write again at most 5 times, after 1, 2, 4, 8 and 16 s. Then the write fails in the app with `hook_timeout`. So the user of a write that is always too slow waits about 31 s for the error, and the later writes wait too.
 
-**Jobs.** A job can run more than one time, so it must be safe to repeat. A run again does not repeat a write that committed, but only while it makes the same writes in the same order. From the first write that differs, it makes that write and each later one again. Put the writes that belong together in one `db.transaction` with a key of its own, `db.transaction(async tx => { … }, { key: 'close-order-and-log' })`: a run again always skips it when it committed. A key has 16 to 64 characters of `[A-Za-z0-9_-]`, and each write of one job needs a different one. Keys of two jobs do not meet. Only a job can give a key.
+**Jobs.** A job can run more than one time, so it must be safe to repeat. A run again does not repeat a write that committed, but only while it makes the same writes in the same order. From the first write that differs, it makes that write and each later one again. Put the writes that belong together in one `db.transaction` with a key of its own, ``db.transaction(async tx => { … }, { key: `close-order-${order.id}` })``: a run again always skips it when it committed. A key has 16 to 64 characters of `[A-Za-z0-9_-]`, and each write of one job needs a different one. So put the id of the record in the key: with a constant key, a job that closes several orders skips each one after the first. Keys of two jobs do not meet. Only a job can give a key.
 
 **The audit log.** Each package puts its own collections in the log, as in the example. An owner or an admin reads the log (`core/audit_logs`), and no client writes it.
 
@@ -717,7 +718,7 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
               actor: null,
           })
       },
-      { key: 'close-order-and-log' }
+      { key: `close-order-${order.id}` }
   )
   ```
 
