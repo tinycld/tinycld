@@ -29,6 +29,14 @@ export function fitWithinMaxEdge(width: number, height: number): PictureSize {
     }
 }
 
+/**
+ * The largest photo that Android decodes for the app, in megapixels. The image manipulator of One decodes the whole photo
+ * with 4 bytes for each pixel, and makes a second copy to turn it: 104 MB for 13 megapixels. The heap of an app can be
+ * only 128 MB, and a photo that does not fit ends the app. The cameras of most phones give 12 or 13 megapixels. It goes
+ * away with G91 (`FERROBASE-GAPS.md`).
+ */
+export const MAX_ANDROID_MEGAPIXELS = 13
+
 export type ReencodedType = 'image/png' | 'image/jpeg'
 
 /**

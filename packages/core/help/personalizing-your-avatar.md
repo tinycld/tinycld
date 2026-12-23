@@ -23,6 +23,8 @@ You see **Uploading your photo…** until the photo is saved. You can leave the 
 
 The app cannot read each type of picture. When you see **We could not read this picture**, save the picture as a JPEG or PNG file and upload that file.
 
+The Android app takes photos of at most 13 megapixels. When you see **This photo is too large**, make a smaller copy of the photo, or upload it in a browser.
+
 ## To change the part of the photo that shows
 
 Select **Reposition**. You do not upload the photo again. The frame opens as you left it.
