@@ -1,4 +1,4 @@
-// Generated. Do not edit. After a change of the schema, write it again:
+// Generated. Do not edit. After a change of the schema or of `auth.roles`, write it again:
 // pnpm exec vitest run packages/core/server/internal/automation/core-shape.test.ts -u
 import type { SchemaShape } from '@tinycld/core/server/internal/automation/parts'
 
@@ -75,8 +75,14 @@ export const CORE_SHAPE: SchemaShape = {
                 "type": "text"
             },
             "role": {
-                "type": "text",
-                "hasReadRule": true
+                "type": "select",
+                "hasReadRule": true,
+                "options": [
+                    "owner",
+                    "admin",
+                    "member",
+                    "guest"
+                ]
             },
             "email": {
                 "type": "text",

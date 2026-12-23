@@ -58,7 +58,12 @@ describe('core.automationCatalog', () => {
                     text('name', 'Name'),
                     text('username', 'Username'),
                     text('email', 'Email'),
-                    text('role', 'Role'),
+                    {
+                        key: 'role',
+                        label: 'Role',
+                        type: 'select',
+                        options: ['owner', 'admin', 'member', 'guest'],
+                    },
                 ],
             },
         ])

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type CompiledField, type CompiledSchema, ferrobaseSchema } from '@ferrobase/client/schema'
 import coreSchema from '@tinycld/core/schema'
@@ -50,9 +51,23 @@ function shapeOf(field: CompiledField): FieldShape {
     return { type: TYPES[field.type], ...rule }
 }
 
+const appPackage: { ferrobase: { auth: { roles: string[] } } } = JSON.parse(
+    readFileSync(join(import.meta.dirname, '../../../../../package.json'), 'utf8')
+)
+
+// Ferrobase has the role as a text, because its values are a setting. The person who makes a rule picks one from a
+// list: with a text field, a role with a typing error gives a rule that never matches, and no error.
+function asRole(field: FieldShape): FieldShape {
+    if (field.type !== 'text') throw new Error('users.role is no text any more: remove asRole')
+    return { ...field, type: 'select', options: appPackage.ferrobase.auth.roles }
+}
+
 const shapes: SchemaShape = Object.fromEntries(
     Array.from(collections, ([address, fields]) => {
-        const shapesOf = Object.entries(fields).map(([key, field]) => [key, shapeOf(field)])
+        const shapesOf = Object.entries(fields).map(([key, field]) => {
+            const shape = shapeOf(field)
+            return [key, address === 'users' && key === 'role' ? asRole(shape) : shape]
+        })
         return [address, { fields: Object.fromEntries(shapesOf) }]
     })
 )
@@ -83,7 +98,7 @@ function shapeOfCore(): SchemaShape {
 
 const text = (
     shape: SchemaShape
-) => `// Generated. Do not edit. After a change of the schema, write it again:
+) => `// Generated. Do not edit. After a change of the schema or of \`auth.roles\`, write it again:
 // ${COMMAND}
 import type { SchemaShape } from '@tinycld/core/server/internal/automation/parts'
 
