@@ -113,7 +113,7 @@ export function noteBatchError(error: FerrobaseError, owners: ReadonlySet<string
 }
 
 /** False for a field that can be of a row of another collection than the one of the form. */
-function belongsToForm(error: unknown, collection: string | undefined): boolean {
+export function belongsToForm(error: unknown, collection: string | undefined): boolean {
     const owners = error instanceof FerrobaseError ? batchOwners.get(error) : undefined
     if (owners === undefined) return true
     return collection !== undefined && owners.size === 1 && owners.has(collection)
