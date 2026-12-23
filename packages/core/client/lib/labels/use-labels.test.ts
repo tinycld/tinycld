@@ -72,7 +72,6 @@ afterEach(() => {
     cleanup()
     db.close()
     stopNotices()
-    vi.useRealTimers()
     vi.restoreAllMocks()
 })
 
@@ -221,16 +220,22 @@ describe('the labels of a record', () => {
         const recordId = newId()
         const { result, until } = render(() => useLabelMutations())
         const silent = vi.spyOn(db.connection, 'subscribe').mockReturnValue(() => {})
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        // Only the wait for the row ends at once. Fake timers also move the ping of the connection: a slow server then
+        // looks dead, and the timer of the reconnect goes away with the fake clock.
+        const { setTimeout: startTimer } = globalThis
+        const timers = vi.spyOn(globalThis, 'setTimeout')
+        timers.mockImplementation(((run: () => void, delay?: number) => {
+            if (delay !== MAX_WRITE_WAIT_MS) return startTimer(run, delay)
+            timers.mockRestore()
+            return startTimer(run, 0)
+        }) as typeof setTimeout)
         const target = { labelId, recordId, collection: PARTS }
-        await act(async () => {
+        act(() => {
             result.current.unassignLabel.mutate(target)
             result.current.assignLabel.mutate(target)
-            await vi.advanceTimersByTimeAsync(MAX_WRITE_WAIT_MS + 1000)
         })
-        vi.useRealTimers()
+        await until(({ unassignLabel }) => expect(unassignLabel.isError).toBe(true))
         silent.mockRestore()
-        await waitFor(() => expect(result.current.unassignLabel.isError).toBe(true))
         expect(notices.map(({ body }) => body)).toEqual([SERVER_UNREACHED_MESSAGE])
         await until(({ assignLabel }) => expect(assignLabel.isSuccess).toBe(true))
         expect(await savedLabels(recordId)).toEqual([labelId])
