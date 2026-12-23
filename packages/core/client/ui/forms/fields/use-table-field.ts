@@ -3,6 +3,7 @@ import type { TableFocus } from '@tinycld/core/client/lib/forms/host-ui'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import type { Shortcut } from '@tinycld/core/client/lib/shortcuts/types'
 import { useRegisterShortcuts } from '@tinycld/core/client/lib/shortcuts/use-register'
+import { type Control, useController, useWatch } from '@tinycld/core/client/ui/form'
 import type { HostTableColumn } from '@tinycld/core/shared/lib/forms/definition'
 import type { HostRowKind } from '@tinycld/core/shared/lib/forms/host'
 import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
@@ -15,7 +16,7 @@ import {
 } from '@tinycld/core/shared/lib/forms/table-rows'
 import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { type Control, type UseFormGetValues, useController, useWatch } from 'react-hook-form'
+import type { UseFormGetValues } from 'react-hook-form'
 import { type HostInstance, Platform } from 'react-native'
 
 /** The keys a table with `rowShortcuts` registers; they act on the row that holds focus. */

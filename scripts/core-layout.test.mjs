@@ -252,23 +252,43 @@ test('a global of a browser or of Node is a lint error in the shared code of cor
     const lines = [...globals, 'sessionStorage', 'location', 'fetch'].map(
         (name, index) => `export const v${index} = () => ${name}`
     )
-    const app = resolve(import.meta.dirname, '..')
-    const dir = appWith(t, {
+    const refused = refusedBy('noRestrictedGlobals', t, {
         'packages/core/shared/lib/a.ts': lines.join('\n'),
         'packages/core/shared/lib/a.test.ts': lines.join('\n'),
         'packages/core/client/lib/a.ts': lines[0],
     })
+    assert.deepEqual(
+        refused,
+        lines.map((_, index) => `packages/core/shared/lib/a.ts:${index + 1}`)
+    )
+})
+
+test('a form hook of the library is a lint error outside of the form kit', t => {
+    const line = name => `export { ${name} } from 'react-hook-form'`
+    const hooks = ['Controller', 'useController', 'useForm']
+    const refused = refusedBy('noRestrictedImports', t, {
+        'packages/core/client/ui/form/use-form.ts': hooks.map(line).join('\n'),
+        'packages/core/client/components/a.ts': [...hooks, 'useWatch'].map(line).join('\n'),
+        'packages/fruit/screens/a.tsx': line('useForm'),
+    })
+    assert.deepEqual(refused, [
+        ...hooks.map((_, index) => `packages/core/client/components/a.ts:${index + 1}`),
+        'packages/fruit/screens/a.tsx:1',
+    ])
+})
+
+/** The lines of `files` that a rule of the Biome configuration of the app refuses. */
+function refusedBy(rule, t, files) {
+    const app = resolve(import.meta.dirname, '..')
+    const dir = appWith(t, files)
     cpSync(join(app, 'biome.json'), join(dir, 'biome.json'))
     cpSync(join(app, 'biome-plugins'), join(dir, 'biome-plugins'), { recursive: true })
     const biome = join(app, 'node_modules/.bin/biome')
     const args = ['lint', '--max-diagnostics=none', '--reporter=github']
     const { stdout } = spawnSync(biome, args, { cwd: dir, encoding: 'utf8' })
-    const refused = [...stdout.matchAll(/noRestrictedGlobals,file=([^,]+),line=(\d+),/g)]
-    assert.deepEqual(
-        refused.map(([, file, line]) => `${file}:${line}`).sort(),
-        lines.map((_, index) => `packages/core/shared/lib/a.ts:${index + 1}`)
-    )
-})
+    const refused = stdout.matchAll(new RegExp(`${rule},file=([^,]+),line=(\\d+),`, 'g'))
+    return [...refused].map(([, file, line]) => `${file}:${line}`).sort()
+}
 
 test('a public server module of core does not reach ferrobase:server', () => {
     const files = {

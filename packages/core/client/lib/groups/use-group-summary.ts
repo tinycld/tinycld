@@ -1,41 +1,38 @@
 import { useFerrobaseCollection } from '@ferrobase/client/react'
 import { ferrobaseSchema } from '@ferrobase/client/schema'
 import { eq } from '@tanstack/db'
-import { materialize, useLiveQuery } from '@tanstack/react-db'
+import { useLiveQuery } from '@tanstack/react-db'
+import { useMemberCount } from '@tinycld/core/client/internal/lib/groups/use-member-count'
 
-export const memberLabel = (count: number) => (count === 1 ? '1 member' : `${count} members`)
+/** The text is empty for a count that is not known. */
+export function memberLabel(count: number | undefined): string {
+    if (count === undefined) return ''
+    return count === 1 ? '1 member' : `${count} members`
+}
 
-/** The name of a group and the number of its members. A group that is gone, or that a guest asks for, has the name ''. */
+/**
+ * The name of a group and the number of its members. A group that is gone, or that a guest asks for, has the name ''.
+ * `isReady` and `isError` are of the name. `memberCount` has its own load, and is undefined until then. It stays
+ * undefined when the server cannot count.
+ */
 export function useGroupSummary(groupId: string) {
     const groups = useFerrobaseCollection({ collection: ferrobaseSchema.user_groups })
-    const groupMembers = useFerrobaseCollection({ collection: ferrobaseSchema.group_members })
+    const memberCount = useMemberCount(groupId)
     const {
         data: group,
         isReady,
         isLoadingError,
         isCrashed,
-    } = useLiveQuery({
-        queryKey: ['group-summary', groupId],
-        query: q =>
-            q
-                .from({ group: groups })
-                .where(({ group }) => eq(group.id, groupId))
-                .select(({ group }) => ({
-                    name: group.name,
-                    description: group.description,
-                    members: materialize(
-                        q
-                            .from({ member: groupMembers })
-                            .where(({ member }) => eq(member.group_id, group.id))
-                            .select(({ member }) => ({ id: member.id }))
-                    ),
-                }))
-                .findOne(),
-    })
+    } = useLiveQuery(q =>
+        q
+            .from({ group: groups })
+            .where(({ group }) => eq(group.id, groupId))
+            .findOne()
+    )
     return {
         name: group?.name ?? '',
         description: group?.description ?? '',
-        memberCount: group?.members.length ?? 0,
+        memberCount,
         isReady,
         isError: isLoadingError || isCrashed,
     }

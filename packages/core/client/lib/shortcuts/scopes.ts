@@ -35,6 +35,8 @@ export interface ScopeOptions {
      * would shadow that entry.
      */
     activeUnder?: readonly Scope[]
+    /** Keeps the scope off the stack while its owner stays mounted: an overlay that is hidden. */
+    isOff?: boolean
 }
 
 const stack: ScopeEntry[] = []
@@ -270,10 +272,14 @@ export function useShortcutScope(scope: Scope, options?: ScopeOptions): ScopeOwn
             // The newest value of the arguments, for the focus effect
             scope: Scope
             activeUnder: readonly Scope[] | undefined
+            isOff: boolean
+            isFocused: boolean
         } = {
             id: null,
             scope,
             activeUnder: options?.activeUnder,
+            isOff: false,
+            isFocused: false,
             // Assigned on first READ as well as on mount: a descendant that
             // registers through ScopeProvider runs its effect BEFORE this
             // component's own (React runs child effects first), and would
@@ -316,13 +322,26 @@ export function useShortcutScope(scope: Scope, options?: ScopeOptions): ScopeOwn
         if (owner.id !== null) updateEntry(makeEntry(owner.id, owner.scope, owner.activeUnder))
     }, [owner, scope, activeUnderKey])
 
+    const isOff = options?.isOff === true
+    useEffect(() => {
+        if (owner.isOff === isOff) return
+        owner.isOff = isOff
+        if (owner.id === null || !owner.isFocused) return
+        if (isOff) popScope(owner.id)
+        else insertEntry(makeEntry(owner.id, owner.scope, owner.activeUnder))
+    }, [owner, isOff])
+
     // `useFocusEffect` of `one` keeps the first callback, so this one reads each value from `owner`
     useFocusEffect(
         useCallback(() => {
             const id = owner.read()
             if (id === null) return
-            insertEntry(makeEntry(id, owner.scope, owner.activeUnder))
-            return () => popScope(id)
+            owner.isFocused = true
+            if (!owner.isOff) insertEntry(makeEntry(id, owner.scope, owner.activeUnder))
+            return () => {
+                owner.isFocused = false
+                popScope(id)
+            }
         }, [owner])
     )
 

@@ -1,10 +1,12 @@
 {
   "groups": [
+    "photos",
     "widgets"
   ],
   "frameworks": [
     "CoreGraphics",
     "Foundation",
-    "UIKit"
+    "UIKit",
+    "UniformTypeIdentifiers"
   ]
 }

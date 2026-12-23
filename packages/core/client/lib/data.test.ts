@@ -5,7 +5,13 @@ import { ferrobaseSchema } from '@ferrobase/client/schema'
 import { createLiveQueryCollection, eq } from '@tanstack/db'
 import { onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
-import { currentDb, type Db, openDb, subscribeDb } from '@tinycld/core/client/lib/data'
+import {
+    currentDb,
+    type Db,
+    openDb,
+    reopenStaleDb,
+    subscribeDb,
+} from '@tinycld/core/client/lib/data'
 import { belongsToForm, handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { atomic, performMutations } from '@tinycld/core/client/lib/mutations'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
@@ -347,6 +353,48 @@ describe('the Db of the app', () => {
         expect(member.connection.status()).toBe('closed')
         expect(currentDb()).toBeNull()
         expect(seen).toEqual([null])
+    })
+
+    test('opens again after the server refused the version, and only then', async () => {
+        setActiveServer(server.url)
+        await currentSession()?.auth.start()
+        const refused = await signIn(OWNER)
+        await settled(refused)
+        reopenStaleDb()
+        expect(currentDb()).toBe(refused)
+
+        vi.spyOn(refused.connection, 'status').mockReturnValue('stale')
+        const seen: (Db | null)[] = []
+        onTestFinished(subscribeDb(() => seen.push(currentDb())))
+        reopenStaleDb()
+        // The screens stay until the new connection works, because a new `Db` starts them again
+        expect(currentDb()).toBe(refused)
+        expect(seen).toEqual([])
+        await vi.waitFor(() => expect(currentDb()).not.toBe(refused), { timeout: 5_000 })
+        const opened = currentDb()
+        expect(opened?.connection.status()).toBe('open')
+        expect(opened?.userId).toBe(refused.userId)
+        expect(refused.isClosed).toBe(true)
+        expect(seen).toEqual([opened])
+        await currentSession()?.auth.signOut()
+        reopenStaleDb()
+        expect(currentDb()).toBeNull()
+    })
+
+    test('a sign-out while it opens again ends the new one too', async () => {
+        setActiveServer(server.url)
+        await currentSession()?.auth.start()
+        const refused = await signIn(OWNER)
+        await settled(refused)
+        vi.spyOn(refused.connection, 'status').mockReturnValue('stale')
+        const seen: (Db | null)[] = []
+        onTestFinished(subscribeDb(() => seen.push(currentDb())))
+        reopenStaleDb()
+        await currentSession()?.auth.signOut()
+        const member = await signIn(MEMBER)
+        await settled(member)
+        expect(currentDb()).toBe(member)
+        expect(seen).toEqual([null, member])
     })
 
     // The change of the row can arrive before the answer of its write. The database then holds the row back until the

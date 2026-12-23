@@ -5,6 +5,8 @@ import { Text } from 'react-native'
 export type ConfirmDialogProps = {
     isOpen: boolean
     onClose: () => void
+    /** See `Dialog`. */
+    closesOnNavigate?: boolean
     onConfirm: () => void
     title: string
     message?: string
@@ -29,6 +31,7 @@ export type ConfirmDialogProps = {
 export function ConfirmDialog({
     isOpen,
     onClose,
+    closesOnNavigate,
     onConfirm,
     title,
     message,
@@ -47,6 +50,7 @@ export function ConfirmDialog({
         <Dialog
             isOpen={isOpen}
             onClose={onClose}
+            closesOnNavigate={closesOnNavigate}
             title={title}
             hasCloseButton={false}
             onRestoreFocus={onRestoreFocus}

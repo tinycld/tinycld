@@ -27,6 +27,12 @@ vi.mock('one', () => ({
     useUnstableGlobalHref: () => '/',
 }))
 
+// Its files import others with no extension, which Node cannot read. A unit test has no page around its parts.
+vi.mock('@react-navigation/native', async () => {
+    const { createContext } = await import('react')
+    return { IsFocusedContext: createContext<boolean | undefined>(undefined) }
+})
+
 // It reads the style sheet of the build when it loads, and a unit test has no build and no style sheet
 vi.mock('uniwind', () => ({
     useCSSVariable: () => '',

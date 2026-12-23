@@ -1,4 +1,5 @@
-import { Keyboard, TextInput, type ViewInstance } from 'react-native'
+import { useEffect } from 'react'
+import { Keyboard, Platform, TextInput, type ViewInstance } from 'react-native'
 
 /** What `holdFocusOut` reads and does, so the rule runs without a device. */
 export interface FocusPort<N> {
@@ -44,4 +45,12 @@ export function holdNativeFocusOut(container: ViewInstance): () => void {
             return () => subscription.remove()
         },
     })
+}
+
+/** `holdNativeFocusOut` while `isHeld`. A browser takes the focus from a hidden element by itself. */
+export function useHoldNativeFocusOut(isHeld: boolean, container: ViewInstance | null): void {
+    useEffect(() => {
+        if (Platform.OS === 'web' || !isHeld || !container) return
+        return holdNativeFocusOut(container)
+    }, [isHeld, container])
 }

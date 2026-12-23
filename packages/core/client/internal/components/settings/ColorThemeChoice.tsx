@@ -1,4 +1,4 @@
-import { PreferenceFailure } from '@tinycld/core/client/internal/components/settings/PreferenceFailure'
+import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { COLOR_THEMES } from '@tinycld/core/client/internal/lib/color-themes'
 import { useColorTheme } from '@tinycld/core/client/internal/lib/use-color-theme'
 import { useThemePreference } from '@tinycld/core/client/internal/lib/use-theme-preference'
@@ -24,7 +24,7 @@ export function ColorThemeChoice() {
     ))
     return (
         <>
-            <PreferenceFailure testID="color-theme-failure" isVisible={isError} onRetry={retry} />
+            <LoadFailure testID="color-theme-failure" isVisible={isError} onRetry={retry} />
             <View
                 accessibilityRole="radiogroup"
                 accessibilityLabel="Accent color"

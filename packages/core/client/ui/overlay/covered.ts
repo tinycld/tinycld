@@ -31,10 +31,28 @@ export function useIsCovered(): boolean {
     return useContext(CoveredContext)
 }
 
-/** An overlay's `isOpen`, held closed while its owner is covered. */
+const AbandonedContext = createContext(false)
+
+export const AbandonedProvider = AbandonedContext.Provider
+
+/**
+ * True inside an overlay that the user left for another page while its owner
+ * kept it open (a save on its way). It is hidden, does not show again, and
+ * goes when the owner closes it. See `useCloseOnNavigate`.
+ */
+export function useIsAbandoned(): boolean {
+    return useContext(AbandonedContext)
+}
+
+/**
+ * An overlay's `isOpen`, held closed while its owner is covered. In an
+ * abandoned overlay it stays open: it is hidden there, and only an open one
+ * asks its owner to close.
+ */
 export function useOpenUnlessCovered(isOpen: boolean): boolean {
     const isCovered = useIsCovered()
-    return isOpen && !isCovered
+    const isAbandoned = useIsAbandoned()
+    return isOpen && (!isCovered || isAbandoned)
 }
 
 interface InputFocusProps {

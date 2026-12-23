@@ -201,6 +201,7 @@ const { data, isLoadingError, isCrashed } = useLiveQuery(q =>
 
 - The hooks that read records work only below `DataProvider`. Do not call them in a component above the sign-in. Make one component for a signed-in user, and one with the default values.
 - The server refuses a query that matches more than 10,000 rows. Give a `where`, or an `orderBy` with a `limit` of 1000 or less.
+- To show only a number of rows, do not load them. `ferrobaseAggregate` of `@ferrobase/client` gives a live count for each value of a field (`packages/core/client/internal/lib/groups/use-member-count.ts`). Limits: 16 aggregates for each connection, so share one for all rows of a list, and 1,000 groups in one answer. When it fails later, it keeps its old numbers: read `health.hasErrors`.
 - Do not filter on a `json` field. Put the value that you filter by in a field of its own.
 - `useUserPreference(app, name, defaultValue)` gives `[value, setValue, { isReady, isError, retry }]`. `setValue` does nothing before `isReady`.
 - A value that a member saves goes in `user_preferences`. Only an owner or an admin writes `settings`.
@@ -588,6 +589,8 @@ export default { url: 'https://github.com/tinycld/widgets', template: 'bug.yml' 
 | `lib/help/tokens.ts` of core, with `{{mail-host}}` | `client.helpTokens` of the package that has the value. With no value, `{{mail-host}}` gave the host of the server. It now gives `your-mail-host` |
 | `useHelpGroupForPackage(pkgSlug)` | Core only: `useHelpGroups().find(group => group.name === name)` |
 | `parseHelpTopicId(id)` | `helpLinkTarget(href)` of `@ferrobase/client/packages` gives the id of a `help://` link, or null. The two parts of an id are `name` of the group and `topic` of the topic |
+| `MarkdownRenderer` of `@tinycld/core/components/help/MarkdownRenderer` | `@tinycld/core/client/components/MarkdownRenderer`, with the same props, on native only until G79. With no `onLinkPress`, a link to a topic or to a page of the server opens in the app, and a file below `/api/` or a link with `#token=` opens outside. A text that costs too much to parse shows as plain text. Only `https:`, `http:` and `mailto:` open outside, and no longer `tel:` or another scheme |
+| `openHelpLink` of the same file | `@tinycld/core/client/lib/help/open-help` |
 | `repository: { url, issueTemplate }` of the manifest | The slot `core.issueAddress`, `{ url, template }` |
 | `help: { directory: 'help' }` of the manifest | Nothing: `help/` is the default |
 
@@ -636,6 +639,7 @@ export function useCreateOrder(close: () => void) {
 ```
 
 - "File field" has a full form with its inputs.
+- Import `useForm` from `@tinycld/core/client/ui/form`, and give `handleMutationErrorsWithForm` its own `setError`, not a wrapper of it. Then a refusal that comes after the form left the screen shows as a message. Put this handler in the options of `useMutation`: an `onError` of `mutate(values, { onError })` does not run after the form is gone.
 - When the second `yield` fails, the order stays saved. When that is a defect, use `atomic`.
 
 | Old | New |
@@ -736,7 +740,8 @@ return author ? <Avatar user={author} size={24} /> : null
 | `name`, `email`, `colorKey={user.id}`, `emoji`, `color={user.avatar_color}` and `avatar={useAvatarUrl(user)}` of `Avatar` | `user={user}`, the row of `users`. The component gets the picture itself |
 | A person with no account | `user={{ name, email }}` |
 | `color` for a person who only looks at a page | The same. It is only for a color that is not of the user |
-| `avatar={{ fileUrl, crop }}` for a logo, or for a file that is not saved yet | `AvatarCircle` of the same file, with `picture={{ url, crop }}` |
+| `OrgLogo` for the organization | The same, from `@tinycld/core/client/components/OrgLogo`, with `org={useOrgInfo().org}` |
+| `avatar={{ fileUrl, crop }}` for another logo, or for a file that is not saved yet | `AvatarCircle` of the same file, with `picture={{ url, crop }}` |
 | An item of `AvatarStack`: `{ key, name, color, colorKey }` | `{ key, user: { id, name }, color }` |
 | `avatarColor(key)`, a hex color | The name of a color, from `AVATAR_COLORS`. The class is `bg-avatar-<name>` |
 | `softAvatarColors(key)` | `palette="soft"`, or the classes `bg-avatar-<name>-soft` and `text-avatar-<name>-soft-foreground` |
@@ -749,6 +754,25 @@ return author ? <Avatar user={author} size={24} /> : null
 - On a page with no user (`/p/...`), give `Avatar` no `avatar`: a stored picture needs a signed-in user.
 - The server makes no thumbnail of a HEIC or SVG file, so such a picture shows the initials.
 - **Known cost.** On web, each load of the page and each renewal of the URL (one each hour) gives a new signed address. The cache of the browser then has no match, and each picture loads again. Native has a cache key that stays the same. Each picture also has its own sign request, so a list of 50 persons with a picture sends 50. Measure before the people list of lane 1a.
+
+**The choice and the crop of a photo or a logo.** `AvatarSection.tsx` and `use-avatar-editor.ts` in `packages/core/client/internal/components/settings/profile/` are the example.
+
+| Old | New |
+|---|---|
+| `pickAvatarImage()`, then `downscaleImage(uri)` | `const pickAvatarImage = usePickAvatarImage()` of `@tinycld/core/client/lib/avatar-upload`. Its result is ready for the crop and for the upload: a PNG or a JPEG of at most 1024 px |
+| An address or a file from another place | `prepareAvatarImage(picked)`, with an entry of `pickFiles` |
+| `AvatarCropper` with its own modal | `AvatarCropper` is the content of a `Dialog`. It brings the footer. `shape="squircle"` is for a logo |
+| The upload in the record | `uploadFile(avatarUploadFile(image, 'avatar'))`, then one write with the file and the crop |
+
+- Call `image.release()` one time, when nothing uses the picture: after a cancel, at the end of the upload, and when the screen goes away with the dialog open. Also when no dialog takes it: the user changed or went to another page while the app read the photo, or a newer photo is there already. `use-photo-pick.ts` beside the example does that.
+- A large photo needs some seconds. `pickAvatarImage(onPicked)` calls `onPicked` when the user chose the file: show a text from then on, and disable the button.
+- For a new crop of a stored file, keep the id of the file from the opening of the dialog. When the row has another id at the save, write nothing and tell the user.
+- `prepareAvatarImage(picked)` deletes the file of the picker on a device: it is a copy of the full photo in the cache. Do not use `picked` after it.
+- Keep the crop above the `Dialog`, with `onCropChange`, and give it back as `initialCrop`. When a turn of the phone changes the sheet to a centered dialog, the content of the dialog starts again.
+- Do not set the height of the content of the dialog: `AvatarCropper` measures the room, and puts the controls beside the frame on a low screen.
+- **Write the id of a new file with `{ optimistic: false }`** when the row then shows a thumbnail. The server gives a thumbnail only when the record has the file. An optimistic row asks for it too early, gets a 404, and shows the initials.
+- An update after an upload needs the row in the store, and the user can leave the screen before that. Hold the row with a live query from the press until the write ends, as `holdUser` of `packages/core/client/internal/lib/hold-user.ts` does.
+- A PNG of 1024 px can have 4 MB. When the field permits less, compare `size` of the upload file with `maxBytes` before the upload.
 
 ## Language of the server code
 
@@ -831,10 +855,12 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 | Of a function or a route that a user calls, through `ctx.db` | The user |
 | The same, through `ctx.admin.db` | The user. The comment in `server.d.ts` of the pin `b2088dee` says `null`: it is wrong. After that pin, the context also gets `authority: 'user' \| 'full'` (G82) and `origin: 'client' \| 'server' \| 'hook'` (G86) |
 | Of a `before` or `beforeCommit` hook, in the write of a user | The user |
-| Of a job or an `after` hook, also through `db.as(user)` | `null` |
+| That a job or an `after` hook makes itself, also through `db.as(user)` | `null` |
 | Of the command line or a seed | `null` |
 | Of a migration | No hook runs: a migration writes by SQL |
+| Of `/api/auth`, such as an admin who changes the role of a user | Neither hook runs, only `after` on `users` |
 
+- **In an `after` hook**, `user` is the user whose write started it, also for a write through `ctx.admin.db` in a function or a route. But for a write of `/api/auth`, it is `null` at `b2088dee`, also when a manager made the call (G82).
 - So `user !== null` also stops a write of your own function through `ctx.admin.db`. Only a `guard` does not run for such a write. For a column that no client writes, use a field write rule, not a hook: see "Computed field".
 - **One change for each record.** In `beforeCommit`, several changes of one record in a transaction are one change, from the first `old` to the last `record`. A create and a delete of the same record give none.
 - **A cascade.** A row that goes with its parent (`onDelete: 'cascade'`) is in `beforeCommit` and `after`, but no `before` hook runs for it. The same is true for a row that loses its relation (`onDelete: 'setNull'`): it is an update. Put a cascade that you write yourself in `beforeCommit` too.
@@ -984,7 +1010,7 @@ hooks.beforeCommit('widgets/order_lines', async ({ changes, db }) => {
 
 An owner or an admin sets the level of a user in a package: `full`, `readonly` or `none`. An owner and an admin always have `full`. A member has `full`, and a row of `core/org_pkg_access` can lower it. A guest has `none`, and a row can raise it. Test: `packages/core/server/org-pkgaccess.test.ts`.
 
-**Which package needs it:** each one with collections that a user writes. The old server found the collections by the prefix of their names. Now the package names them, so a collection that you forget has no check. The import of core works after G25:
+**Which package needs it:** each one with collections that a user writes. The old server found the collections by the prefix of their names. Now the package names them. The import of core works after G25:
 
 ```ts
 import { hooks, reject } from 'ferrobase:server'
@@ -993,7 +1019,13 @@ import { guardPackageWrites } from '@tinycld/core/server/pkgaccess'
 guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/order_lines'])
 ```
 
-- It refuses a create, an update and a delete with `package_read_only` or `package_no_access`. The rules of the schema decide the reads.
+- **Each collection of the schema is in a call, or is an exception with a reason.** `pnpm run check` runs the guards of the built server code and fails for a collection that a user with read-only access can write in (`scripts/package-guards.mjs`). Export the exceptions from the server entry, beside the call. Call `guardPackageWrites` before the server code reads `config` while it loads: a guard that can depend on a setting does not count. If a file that the entry imports reads `config`, put the call in a file of its own and import that one first. Only a collection in which no user writes is an exception:
+
+  ```ts
+  export const unguardedCollections = { 'widgets/sync_logs': 'The rules refuse each user. Only a job writes it.' }
+  ```
+
+- `guardPackageWrites` refuses a create, an update and a delete with `package_read_only` or `package_no_access`. The rules of the schema decide the reads.
 - It is a `guard`. So it runs for a write of a client, through `ctx.db` and through `db.as(user)`. It does not run for a write with full authority, nor for a row that goes with its parent.
 - The address of each collection starts with the name of the package. If not, the server does not start.
 - Protocol servers, routes, functions and jobs that write for a user with full authority call `requirePackageWrite` first. It throws the same refusal as the guard:
@@ -2047,7 +2079,7 @@ return <Image url={url} cacheKey={photo.image} onError={renew} className="size-2
 - Give a `file` field for large files no small `maxBytes`.
 - After G20: the same on native.
 
-**Owners of two old sections:** `legacy/core/components/settings/OrgBrandingSection.tsx` is of lane 1g. `legacy/core/components/settings/AvatarSection.tsx` is of lane 1a.
+**Owner of an old section:** `legacy/core/components/settings/OrgBrandingSection.tsx` is of lane 1g. For the crop of a photo or a logo, see "Avatar".
 
 ## Imports of core
 
@@ -2105,6 +2137,12 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 - `useAnimatedStyle`, `useAnimatedProps`, `useDerivedValue`, `useAnimatedScrollHandler` and `useAnimatedReaction` have no dependency array. Remove the array of the old code: the native app shows a warning for it in development, and lint refuses it. The builds and the unit tests run the worklets transform, which finds the values that the hook reads.
 - Drag and drop works on web, iOS and Android. This applies to `SortableList` and to each direct use of `react-native-drax`. The PR that adds the first screen with a `SortableList` adds an e2e test of the drag: `page.mouse` on the handle, in small steps.
 - `SortableList` needs `DraxProvider` and `GestureHandlerRootView` above it.
+- **A row of `SortableList` moves with a drag, a keyboard and a screen reader.** Give `labelOf`, the name of a row, and put `<SortableDragHandle/>` in `renderItem`. The handle takes the name from the list, so it has no `label`. It brings two buttons, "Move Shop up" and "Move Shop down", and on native the same two actions for a screen reader. After a step the focus stays on the item, and a screen reader says "Shop, position 2 of 5".
+    - Put the handle at the start of the row. Drax measures the grab from the handle and not from the row, so with a handle at the end the dragged copy is beside the list, and the drop changes nothing.
+    - The buttons use 88 px of a phone. Do not hide the handle to get the place back: the row then has no way to move.
+    - `disabled` of the handle also disables the buttons and the actions. Use it while the order loads. Do not use it during a save: the button with the focus becomes disabled, and the focus is lost. A row for which `isDraggable` is false has no buttons. Another row can go across it, by a drag and by a step.
+    - `onReorder` gets the full new array for each step, and the next step starts from that array. Save each one, and do one of these. Change `data` at once, and change it back when the save fails: an optimistic write does this. Or return the promise of the save: when it rejects, the list drops the order. Show the error yourself.
+    - If you can, change `data` at once. A drag starts from `data`, so an order that still waits for its save is lost when the user drags a row.
 - A callback of a gesture runs on the UI thread. Do not write `runOnJS(true)`. Call JS with `runOnJS(fn)()`.
 - `useSwipeToDismiss` gives an empty style while it is disabled. Do not read a value from it.
 
@@ -2132,8 +2170,8 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `PickMenu` | Lane 1d |
 | `PromptDialog` | Lane 1a |
 | The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
+| `SortableList` in a browser: the drag, and the steps by keyboard | Lane 1g, with the fixture packages (G25). `sortable-list.test.ts` has the steps, the focus and the text for a screen reader, without the browser and with a stub of Drax |
 | The form inputs of `@tinycld/core/client/ui/form` | Lane 1b, with the e2e of the public form page, which is the first screen with all inputs. The form kit (`client/ui/forms`) has unit tests of its hooks only |
-| `SortableList` | The first lane with a list that a user sorts |
 
 ## Text editor
 
@@ -2248,11 +2286,14 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | One emoji normalizer in place of two copies with the same text: `lib/emoji/` and `packages/core/shared/lib/emoji/` | After G50 |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
+| `MarkdownRenderer` on web, with its e2e spec. Today it throws there, so no screen shows it on web | The PR that raises the pin to a commit with G79. See "Next pin raise" in `FERROBASE-GAPS.md` |
+| `MarkdownRenderer` on Android. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
 | Clean-up of the push registration at a sign-out | Lane 1e |
-| The updates of the native app: `connectUpdates`, and a message for each state of `@ferrobase/client/updates`. After a bad update the app goes back to the bundle before, which opens and is usable offline. **Check this:** the trial in `docs/v1/native-trial.md` saw the records as empty then. The server refuses its sync as stale (4005) until the operator runs `ferrobase ota rollback` or publishes a new release. This is intended. After 24 h the device tries the bad release one more time. The message "reload or update the app" is wrong on that device. The state is in the pin: `{ status: 'refused', reason: 'bad_update', stale: true }`. Then show "This update failed on this device. Wait until the server withdraws it." It must not show as "offline", and it must not load the app again and again. For the stale socket, call `checkAfterStale()` of `@ferrobase/client/updates` in `onStale`. See "A bad update" in `docs/v1/native-trial.md` | Lane 1g (versions and updates) |
+| The updates of the native app on Android: the trial of a good update, a bad update and `ferrobase ota rollback`, and the hand checks of the settings. The steps are in "The updates of the app" in `docs/v1/native-trial.md`. On iOS they ran | The next native run on Android |
+| **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once | Open: the owner decides |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
 | The pages for the links "verify an email" and "change an email". Today the native app shows `/a/unsupported-link` for them, and does not use the token. With the two pages: change their rows in `PAGES_OF_THE_SERVER` and add them to `LINK_PAGES` (`packages/core/client/internal/lib/link-token.ts`), and remove `app/a/unsupported-link.tsx`. Then the operator sets `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE` too | Lane 1a |
 | The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It shows only to an owner or an admin (`isAdmin`): `CoreSettingsScreen id="storage"` does this check, so the content needs none. Use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |
@@ -2261,7 +2302,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Check with two builds and `ferrobase serve` that an open page loads again after a release that changes only client files. The page now sends its build (G72, `packages/core/client/internal/lib/running-build.ts`), but a test server does not compare builds, so no test covers the reload | Before the switch |
 | Upload the source maps to the error-report service, for the release `tinycld@<build>`. Without them, the stack of a web report has the names of the build. `tests/e2e/source-maps.spec.ts` shows that the maps of a build are right | Before the switch, with the release work |
 | `hooks/useAutoVersions.ts` of `drive` writes `auto_versions_default` in `settings`. It is a value of the organization too: the same control | `drive` lane |
-| The helper that makes an image smaller (`legacy/core/lib/downscale-image.web.ts`) gives a `blob:` address on web. It must give the `Blob`, and `avatar-upload.ts` makes a `File` from it. The section of the organization branding (lane 1g) uses the result | Lane 1a, with the avatar section |
 | The security checks of the old stack | Before the switch. See "Open before the switch" in `docs/v1/README.md` |
 
 **Note for the `mail` lane: shared mailbox state.** Decided by the owner (2026-12-22):

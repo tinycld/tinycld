@@ -64,6 +64,8 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 
 **The next raise of the pin** does the work in "Next pin raise" of `FERROBASE-GAPS.md`.
 
+**Open until G79 merges:** no screen shows `MarkdownRenderer` on web, and it has no e2e spec. It works on iOS. The hand checks on Android are open too: see "Markdown" in `native-trial.md`.
+
 **Open until G9 merges:** the sign-in form accepts an email only. The PR that raises the pin to the commit with G9 closes this item:
 
 - Change the label of the field `identifier` from "Email" to "Email or username", and its message in `packages/core/shared/internal/lib/sign-in-schemas.ts` (`loginSchema`).
@@ -151,6 +153,10 @@ The setup line and each mail link go to a page of the server that offers "Open i
 | `FERROBASE_AUTH_URLS_RESET` | `https://<server>/a/reset-password#token={token}` |
 
 Without a value, the page of that link offers only the app. A user with only a browser then cannot set up the server, accept the invite or set a new password from the link.
+
+## Write runtimes of the server
+
+Never start the server with `--write-runtimes 1`: core has `after` hooks, and Ferrobase then does not start. The default is at least 2, also on one CPU core.
 
 ## Open before the switch: security checks
 

@@ -4,7 +4,7 @@ import { isValidColor } from '@tinycld/core/shared/lib/branding'
 const NAME_MAX = 255
 const CROP_MAX = 200
 
-interface BrandingTexts {
+export interface BrandingTexts {
     name: string | null
     logo_crop: string | null
     brand_color: string | null
