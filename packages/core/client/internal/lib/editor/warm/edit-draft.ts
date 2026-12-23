@@ -5,7 +5,7 @@ import { onAppHide } from '@tinycld/core/client/internal/lib/on-app-hide'
 import { deviceDrafts, draftOwnerNow, onSurfaceDrop, openEdits } from './device-drafts'
 import type { Began, DraftPlace } from './draft-storage'
 import { createDraftTimer } from './draft-timer'
-import { forgetOverwritten, removeReplyCopy, setShowsOlder } from './kept-texts'
+import { forgetOverwritten, removeReplyCopy } from './kept-texts'
 import type { SurfaceId } from './warm-editor-store'
 
 interface EditOf {
@@ -15,6 +15,8 @@ interface EditOf {
     isReply: boolean
     /** The saved text at the start. */
     value: string
+    /** The text is no more the one that the edit began with. It runs before that text goes to the device. */
+    onTyped: () => void
 }
 
 interface EditStart {
@@ -22,6 +24,8 @@ interface EditStart {
     written: string
     /** The first text of the editor. Null when the device does not have it, so that the next write stores it. */
     shown: string | null
+    /** The first text as HTML, when the device has it with the mark of an older version. A write would lose the mark. */
+    olderHtml?: string | null
     /** The saved text as the caller gives it, when it is not the one of the start of the edit. */
     value?: string
 }
@@ -35,7 +39,8 @@ export type EditDraft = ReturnType<typeof createEditDraft>
  * Keeps the text of one open edit on the device, for the case that the page or the app stops. The edit itself and the
  * texts that left the editor (`kept-texts.ts`) have the text in memory.
  */
-export function createEditDraft({ surfaceId, format, isReply, value: firstValue }: EditOf) {
+export function createEditDraft(options: EditOf) {
+    const { surfaceId, format, isReply, value: firstValue, onTyped } = options
     const owner = draftOwnerNow()
     let id: string = newId()
     let value = firstValue
@@ -45,6 +50,8 @@ export function createEditDraft({ surfaceId, format, isReply, value: firstValue 
     let saved: string | null = null
     /** The text that needs no write. */
     let known: string | null = null
+    /** See `EditStart`. Null after the first change. */
+    let olderHtml: string | null = null
     let isDropped = false
     let stopFollowing = () => {}
 
@@ -69,7 +76,9 @@ export function createEditDraft({ surfaceId, format, isReply, value: firstValue 
         const now = handle?.readNow(format)
         if (!now) return false
         const { html, text } = now
-        if (text !== null && text === known) return true
+        if (html === olderHtml || (text !== null && text === known)) return true
+        olderHtml = null
+        onTyped()
         const isNothing = isReply ? hasNoText(html) : text !== null && isNoOpEdit(text, saved)
         if (isNothing) {
             known = text
@@ -89,7 +98,6 @@ export function createEditDraft({ surfaceId, format, isReply, value: firstValue 
         if (kind === 'reply') removeKind('text')
         else if (isReply) removeKind('reply')
         if (kind === 'text') forgetOverwritten(surfaceId)
-        setShowsOlder(surfaceId, false)
         return true
     }
 
@@ -145,6 +153,7 @@ export function createEditDraft({ surfaceId, format, isReply, value: firstValue 
             value = from.value ?? value
             saved = written
             known = shown
+            olderHtml = from.olderHtml ?? null
             // A record with another spelling of the same text did not change
             const isSame = began.written === null || isNoOpEdit(began.written, written)
             if (isSame) began = { value, written }

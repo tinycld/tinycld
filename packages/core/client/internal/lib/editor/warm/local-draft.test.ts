@@ -536,7 +536,7 @@ describe('a last text that the device does not take', () => {
     const LONG = 'x'.repeat(MAX_DRAFT_LENGTH)
 
     /** The device has `text`, and then the user adds more than it takes. */
-    async function growTooLong(editor: Editor, text: string) {
+    async function growTooLong(editor: Editor, text: string | null) {
         hidePage()
         expect(storedTexts()).toEqual([text])
         typeAtEnd(editor, LONG)
@@ -618,6 +618,148 @@ describe('a last text that the device does not take', () => {
         expect(cancel).toHaveBeenCalledOnce()
         expect(row()).toBeNull()
         expect(stored()).toHaveLength(0)
+    })
+
+    const markOf = (key: string): unknown => JSON.parse(localStorage.getItem(key) ?? '{}').older
+    const marks = () => stored().map(({ key }) => markOf(key))
+
+    describe('and the older one shows by itself', () => {
+        async function olderNote(props: Partial<SurfaceProps>) {
+            const { editor } = await editNote()
+            await growTooLong(editor, 'one more')
+            await reload()
+            const view = render(note({ startOpen: true, ...props }))
+            const shown = await editorOf('note:a', 'one more')
+            await waitFor(() => expect(row()?.textContent).toContain(OLDER))
+            /** Another text takes the place of the surface, or the page of it closes. */
+            const leave = () => act(async () => view.rerender(page()))
+            return { ...view, editor: shown, leave }
+        }
+
+        test('a leave with no answer saves nothing and keeps the mark', async () => {
+            const save = vi.fn(async () => {})
+            const { rerender, leave } = await olderNote({ commitOnDisplace: true, onCommit: save })
+            hidePage()
+            await leave()
+            expect(save).not.toHaveBeenCalled()
+            expect(storedTexts()).toEqual(['one more'])
+            expect(marks()).toEqual([1])
+
+            rerender(note({ startOpen: true, commitOnDisplace: true, onCommit: save }))
+            await editorOf('note:a', 'one more')
+            await waitFor(() => expect(row()?.textContent).toContain(OLDER))
+        })
+
+        test('a press on the edit button is no answer', async () => {
+            const { editor } = await editNote()
+            await growTooLong(editor, 'one more')
+            await reload()
+            const save = vi.fn(async () => {})
+            const { rerender } = render(note({ commitOnDisplace: true, onCommit: save }))
+            act(() => probe.handle?.edit())
+            await editorOf('note:a', 'one more')
+            expect(row()?.textContent).toContain(OLDER)
+            await act(async () => rerender(page()))
+            expect(save).not.toHaveBeenCalled()
+            expect(marks()).toEqual([1])
+        })
+
+        test('a leave of a surface that saves nothing keeps the mark, also after Continue', async () => {
+            const { rerender, leave } = await olderNote({})
+            await leave()
+            expect(marks()).toEqual([1])
+            rerender(note({ startOpen: true }))
+            await editorOf('note:a', 'one more')
+            await press('editor-draft-continue')
+            expect(row()).toBeNull()
+            await leave()
+            expect(marks()).toEqual([1])
+            rerender(note())
+            expect(row()?.textContent).toContain(OLDER)
+        })
+
+        test('Continue makes it a usual edit, which a leave saves', async () => {
+            const save = vi.fn(async () => {})
+            const { leave } = await olderNote({ commitOnDisplace: true, onCommit: save })
+            await press('editor-draft-continue')
+            await leave()
+            expect(save).toHaveBeenCalledExactlyOnceWith('one more')
+            await waitFor(() => expect(stored()).toHaveLength(0))
+        })
+
+        test('a typed change makes it a usual edit too', async () => {
+            const save = vi.fn(async () => {})
+            const props = { commitOnDisplace: true, onCommit: save }
+            const { editor, leave } = await olderNote(props)
+            typeAtEnd(editor, '!')
+            await leave()
+            expect(save).toHaveBeenCalledExactlyOnceWith('one more!')
+            await waitFor(() => expect(stored()).toHaveLength(0))
+        })
+
+        test('a text of a reply box that Markdown cannot hold keeps its mark', async () => {
+            render(reply())
+            const editor = await editorOf('reply:a', '')
+            act(() => void editor.commands.insertContentAt(1, UNWRITABLE))
+            await growTooLong(editor, null)
+            // An end of the edit would keep the text in memory only, and the reload drops that
+            await reload()
+            const { rerender } = render(reply())
+            await editorOf('reply:a', UNWRITABLE)
+            expect(row()?.textContent).toContain(OLDER)
+            hidePage()
+            expect(marks()).toEqual([1])
+            await act(async () => rerender(page()))
+            expect(marks()).toEqual([1])
+        })
+    })
+
+    test('of another tab has no row below the text of this tab', async () => {
+        render(reply())
+        typeAtEnd(await editorOf('reply:a', ''), 'mine')
+        hidePage()
+        const [{ key }] = stored()
+        const mine = JSON.parse(localStorage.getItem(key) ?? '{}')
+        const theirs = { ...mine, id: 'other', html: '<p>theirs</p>', text: 'theirs', older: 1 }
+        const newValue = JSON.stringify(theirs)
+        localStorage.setItem(key, newValue)
+        act(() => void window.dispatchEvent(new StorageEvent('storage', { key, newValue })))
+        await editorOf('reply:a', 'mine')
+        expect(row()).toBeNull()
+    })
+
+    test('does not mark the text of another tab', async () => {
+        render(reply())
+        const editor = await editorOf('reply:a', '')
+        typeAtEnd(editor, 'mine')
+        hidePage()
+        const [{ key }] = stored()
+        const mine = JSON.parse(localStorage.getItem(key) ?? '{}')
+        localStorage.setItem(key, JSON.stringify({ ...mine, id: 'other', text: 'theirs' }))
+        typeAtEnd(editor, LONG)
+        hidePage()
+        expect(storedTexts()).toEqual(['theirs'])
+        expect(marks()).toEqual([0])
+    })
+
+    test('stays while a refused message is sent a second time', async () => {
+        const answers = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+        const send = vi.fn()
+        for (const { promise } of answers) send.mockReturnValueOnce(promise)
+        render(reply({ onCommit: send }))
+        const editor = await editorOf('reply:a', '')
+        typeAtEnd(editor, 'half')
+        await growTooLong(editor, 'half')
+        await act(async () => probe.handle?.submit())
+        await act(async () => answers[0].reject(new Error('no')))
+        await editorOf('reply:a', `half${LONG}`)
+        expect(storedTexts()).toEqual(['half'])
+        await act(async () => probe.handle?.submit())
+        await editorOf('reply:a', '')
+        expect(send).toHaveBeenCalledTimes(2)
+        expect(storedTexts()).toEqual(['half'])
+        await act(async () => answers[1].resolve())
+        await waitFor(() => expect(stored()).toHaveLength(0))
     })
 
     /** A reply box after a reload, whose device has only the older text. */

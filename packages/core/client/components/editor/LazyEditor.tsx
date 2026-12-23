@@ -1,8 +1,11 @@
 import { DraftRow } from '@tinycld/core/client/internal/components/editor/DraftRow'
 import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
-import type { Began } from '@tinycld/core/client/internal/lib/editor/warm/draft-storage'
-import { clearDraft } from '@tinycld/core/client/internal/lib/editor/warm/draft-store'
 import {
+    clearDraft,
+    useHasOlderDraft,
+} from '@tinycld/core/client/internal/lib/editor/warm/draft-store'
+import {
+    type ContinuedText,
     createEditorSession,
     type EditorSession,
 } from '@tinycld/core/client/internal/lib/editor/warm/editor-session'
@@ -10,9 +13,7 @@ import {
     discardUnsaved,
     hasChangedSince,
     type KeptText,
-    setShowsOlder,
     useHasHiddenMessage,
-    useShowsOlder,
     useUnsavedTexts,
 } from '@tinycld/core/client/internal/lib/editor/warm/kept-texts'
 import { useWarmEditor } from '@tinycld/core/client/internal/lib/editor/warm/use-warm-editor'
@@ -185,8 +186,7 @@ interface DraftNoticeOf {
     props: LazyEditorProps
     session: EditorSession
     isOpen: boolean
-    /** The start of the open edit, when it goes on with a text of before. */
-    continued: Began | null
+    continued: ContinuedText | null
     focusEditButton: () => void
 }
 
@@ -198,7 +198,7 @@ function useDraftNotice(options: DraftNoticeOf): ReactNode {
     const hasDraft = isReply && value.trim() !== ''
     const text = useUnsavedTexts(surfaceId, value, hasDraft).at(-1)
     const hasHiddenMessage = useHasHiddenMessage(surfaceId, hasDraft)
-    const showsOlder = useShowsOlder(surfaceId)
+    const isOlderDraft = useHasOlderDraft(surfaceId) && hasDraft && !text
     if (!canEdit || editorOptions.collab) return null
 
     const discard = {
@@ -209,15 +209,12 @@ function useDraftNotice(options: DraftNoticeOf): ReactNode {
             focusEditButton()
         },
     }
-    if (showsOlder && (isOpen || (hasDraft && !text))) {
-        const goOn = {
-            label: 'Continue',
-            testID: 'editor-draft-continue',
-            onPress: () => {
-                setShowsOlder(surfaceId, false)
-                session.open()
-            },
-        }
+    const goOn = {
+        label: 'Continue',
+        testID: 'editor-draft-continue',
+        onPress: session.goOn,
+    }
+    if (isOpen ? continued?.isOlder : isOlderDraft) {
         const drop = {
             ...discard,
             onPress: () => {
@@ -232,7 +229,7 @@ function useDraftNotice(options: DraftNoticeOf): ReactNode {
         return <DraftRow name={name} state="hiddenMessage" actions={[discard]} />
     }
     if (isOpen) {
-        if (isReply || !continued || !hasChangedSince(value, continued)) return null
+        if (isReply || !continued || !hasChangedSince(value, continued.began)) return null
         const takeSaved = {
             label: 'Use the saved text',
             testID: 'editor-draft-use-saved',
@@ -244,13 +241,8 @@ function useDraftNotice(options: DraftNoticeOf): ReactNode {
         return <DraftRow name={name} state="changed" actions={[takeSaved]} />
     }
     if (!text) return null
-    const open = {
-        label: 'Continue',
-        testID: 'editor-draft-continue',
-        onPress: () => session.open(),
-    }
     const state = stateOf(text, !isReply && hasChangedSince(value, text.began))
-    return <DraftRow name={name} state={state} actions={[open, discard]} />
+    return <DraftRow name={name} state={state} actions={[goOn, discard]} />
 }
 
 function stateOf({ isSent, isOlder }: KeptText, isChanged: boolean) {
@@ -277,7 +269,7 @@ function useEditButtonFocus() {
 export function useLazyEditor(props: LazyEditorProps): LazyEditorRenderSlots {
     const { surfaceId, value, contentFormat, editorOptions, startOpen = false } = props
     const [isOpen, setIsOpen] = useState(startOpen)
-    const [continued, setContinued] = useState<Began | null>(null)
+    const [continued, setContinued] = useState<ContinuedText | null>(null)
     const [session] = useState(() => createEditorSession(setIsOpen, setContinued))
     const { editButton, focusEditButton } = useEditButtonFocus()
     const draftNotice = useDraftNotice({ props, session, isOpen, continued, focusEditButton })

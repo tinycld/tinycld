@@ -3,7 +3,8 @@ import { currentDb, subscribeDb } from '@tinycld/core/client/lib/data'
 import { create } from '@tinycld/core/client/lib/store'
 import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
 import { deviceDrafts, draftOwnerNow, dropDeviceDrafts, onDraftOfOtherTab } from './device-drafts'
-import { dropKeptTexts, removeReplyCopy, setShowsOlder } from './kept-texts'
+import type { DeviceDraft } from './draft-storage'
+import { dropKeptTexts, removeReplyCopy } from './kept-texts'
 import type { SurfaceId } from './warm-editor-store'
 
 export interface DraftStore {
@@ -15,8 +16,16 @@ export interface DraftStore {
     clearAll(): void
 }
 
+interface BoxDraft {
+    /** Of the copy on the device. The next edit of the box goes on with it. */
+    readonly id: string
+    readonly text: string
+    /** The user typed more after it, and the device did not take that. */
+    readonly isOlder: boolean
+}
+
 interface DraftState {
-    drafts: Readonly<Record<SurfaceId, string>>
+    drafts: Readonly<Record<SurfaceId, BoxDraft>>
 }
 
 /**
@@ -28,13 +37,24 @@ resetOnUserChange(useDraftState)
 
 const draftOf = (surfaceId: SurfaceId) => useDraftState.getState().drafts[surfaceId]
 
-function setDraft(surfaceId: SurfaceId, content: string | null): void {
-    const { [surfaceId]: before, ...others } = useDraftState.getState().drafts
-    if (before === (content ?? undefined)) return
-    useDraftState.setState({
-        drafts: content === null ? others : { ...others, [surfaceId]: content },
-    })
+/** The draft that an edit goes on with when its first text is `value`. Null when the caller has its text from elsewhere. */
+export function draftToContinue(surfaceId: SurfaceId, value: string): BoxDraft | null {
+    const draft = draftOf(surfaceId)
+    return draft?.text === value ? draft : null
 }
+
+function setDraft(surfaceId: SurfaceId, draft: BoxDraft | null): void {
+    const { [surfaceId]: before, ...others } = useDraftState.getState().drafts
+    const isSame =
+        before?.id === draft?.id &&
+        before?.text === draft?.text &&
+        before?.isOlder === draft?.isOlder
+    if (isSame) return
+    useDraftState.setState({ drafts: draft ? { ...others, [surfaceId]: draft } : others })
+}
+
+const fromDevice = ({ id, text, isOlder }: DeviceDraft): BoxDraft | null =>
+    text === null ? null : { id, text, isOlder }
 
 /** Takes over the draft that the device has for a surface. */
 export function loadDraft(surfaceId: SurfaceId): void {
@@ -42,17 +62,14 @@ export function loadDraft(surfaceId: SurfaceId): void {
     if (!owner) return
     // The id is not known here, and a box has one draft
     const stored = deviceDrafts.read(owner, { kind: 'reply', surfaceId, id: '' })
-    setDraft(surfaceId, stored?.text ?? null)
-    setShowsOlder(surfaceId, stored?.isOlder ?? false)
+    setDraft(surfaceId, stored && fromDevice(stored))
 }
 
 function loadAll(): void {
     const owner = draftOwnerNow()
     if (!owner) return
-    for (const { kind, surfaceId, text, isOlder } of deviceDrafts.list(owner)) {
-        if (kind !== 'reply') continue
-        setDraft(surfaceId, text)
-        setShowsOlder(surfaceId, isOlder)
+    for (const stored of deviceDrafts.list(owner)) {
+        if (stored.kind === 'reply') setDraft(stored.surfaceId, fromDevice(stored))
     }
 }
 
@@ -64,7 +81,6 @@ onDraftOfOtherTab(({ kind, surfaceId }) => {
 
 export function clearDraft(surfaceId: SurfaceId): void {
     setDraft(surfaceId, null)
-    setShowsOlder(surfaceId, false)
     const owner = draftOwnerNow()
     if (owner) removeReplyCopy(owner, surfaceId)
 }
@@ -75,20 +91,13 @@ function stash(surfaceId: SurfaceId, content: string): void {
         clearDraft(surfaceId)
         return
     }
-    setDraft(surfaceId, content)
-    setShowsOlder(surfaceId, false)
+    const draft = { id: newId(), text: content, isOlder: false }
+    setDraft(surfaceId, draft)
     const owner = draftOwnerNow()
     if (!owner) return
-    deviceDrafts.write(owner, {
-        kind: 'reply',
-        surfaceId,
-        id: newId(),
-        html: '',
-        text: content,
-        began: { value: '', written: null },
-        at: Date.now(),
-        isOlder: false,
-    })
+    const began = { value: '', written: null }
+    const place = { kind: 'reply', surfaceId } as const
+    deviceDrafts.write(owner, { ...place, ...draft, html: '', began, at: Date.now() })
 }
 
 /**
@@ -108,7 +117,12 @@ export function subscribeToDrafts(listener: () => void): () => void {
 }
 
 export function useDraft(surfaceId: SurfaceId): string | null {
-    return useDraftState(state => state.drafts[surfaceId] ?? null)
+    return useDraftState(state => state.drafts[surfaceId]?.text ?? null)
+}
+
+/** For the row of a closed box. An open edit knows itself which text it shows. */
+export function useHasOlderDraft(surfaceId: SurfaceId): boolean {
+    return useDraftState(state => state.drafts[surfaceId]?.isOlder ?? false)
 }
 
 /**
@@ -121,7 +135,7 @@ export function createDraftStore(): DraftStore {
         stash(surfaceId, content) {
             if (currentDb()?.key === owner) stash(surfaceId, content)
         },
-        take: surfaceId => draftOf(surfaceId) ?? null,
+        take: surfaceId => draftOf(surfaceId)?.text ?? null,
         clear: clearDraft,
         clearAll() {
             for (const surfaceId of Object.keys(useDraftState.getState().drafts)) {

@@ -147,13 +147,16 @@ export function createDraftStorage(open: () => KeyValues, onFailure: (name: stri
         return draft && !isOld(draft.at) ? { ...draft, ...place, id: draft.id } : null
     }
 
-    /** The device did not take the last text of a surface, so what it has of an earlier write is no more the last one. */
+    /**
+     * The device did not take the last text of an edit, so what it has of an earlier write is no more the last one. The
+     * text of another edit is: another tab wrote it.
+     */
     function markOlder(store: KeyValues, owner: DraftOwner, { surfaceId, id }: DraftPlace) {
         // Both: the kind of a reply changes with its text
         for (const kind of ['text', 'reply'] as const) {
             const key = keyOf(owner, { kind, surfaceId, id })
             const draft = readKey(store, owner, key)
-            if (!draft || draft.isOlder) continue
+            if (draft?.id !== id || draft.isOlder) continue
             try {
                 store.setItem(key, write({ ...draft, isOlder: true }))
             } catch {

@@ -30,12 +30,12 @@ export interface KeptText {
     /** It came from the device: the page or the app stopped before the text was saved, or another tab has it. */
     readonly isFromDevice: boolean
     /** The user typed more after it, and the device did not take that. */
-    readonly isOlder: boolean
+    isOlder: boolean
     /**
-     * Of a message that the device did not take: the copies of its text from the time before it went out. They stay
-     * until the message is safe.
+     * What the device has of the same text from before, under other names: the texts that the edit began with, and the
+     * draft of the box of a message. They go away when the device has this text, or when it is safe, and not before.
      */
-    boxCopies: readonly DraftPlace[]
+    olderCopies: readonly DraftPlace[]
     /** Of a document that the server has at each character. The device stores nothing of it. */
     readonly isShared: boolean
     /** The saved text when the edit began. */
@@ -54,28 +54,15 @@ interface NewKeptText {
     isSent: boolean
     value: string
     isShared?: boolean
+    isOlder?: boolean
+    /** The texts that the edit began with. */
+    from?: readonly KeptText[]
     id?: string
     began?: Began
 }
 
 const useKeptTexts = create<{ texts: readonly KeptText[] }>()(() => ({ texts: [] }))
 resetOnUserChange(useKeptTexts)
-
-/** The surfaces that show an older text in the box or in the open editor, and the user did not say yet that it is fine. */
-const useOlderShown = create<{ surfaces: ReadonlySet<SurfaceId> }>()(() => ({
-    surfaces: new Set(),
-}))
-resetOnUserChange(useOlderShown)
-
-export function setShowsOlder(surfaceId: SurfaceId, isShown: boolean): void {
-    const { surfaces } = useOlderShown.getState()
-    if (surfaces.has(surfaceId) === isShown) return
-    const others = [...surfaces].filter(other => other !== surfaceId)
-    useOlderShown.setState({ surfaces: new Set(isShown ? [...others, surfaceId] : others) })
-}
-
-export const useShowsOlder = (surfaceId: SurfaceId): boolean =>
-    useOlderShown(state => state.surfaces.has(surfaceId))
 
 const textsNow = () => useKeptTexts.getState().texts
 const textsOf = (surfaceId: SurfaceId) => textsNow().filter(text => text.surfaceId === surfaceId)
@@ -101,7 +88,7 @@ const fromDevice = (draft: DeviceDraft): KeptText => {
         isSent: kind === 'sent',
         isFromDevice: true,
         isOlder,
-        boxCopies: [],
+        olderCopies: [],
         isShared: false,
         began,
         valueBefore: began.value,
@@ -175,17 +162,16 @@ export function storeKeptText(text: KeptText): boolean {
     if (!owner || html === null || isShared || !textsNow().includes(text)) return false
     const draft = { ...placeOf(text), html, text: text.text, began, at: Date.now(), isOlder }
     if (!deviceDrafts.write(owner, draft)) return false
-    // The message has the text now, so it is no draft of the box any more
-    for (const place of text.boxCopies) deviceDrafts.remove(owner, place)
-    text.boxCopies = []
+    for (const place of text.olderCopies) deviceDrafts.remove(owner, place)
+    text.olderCopies = []
     return true
 }
 
 /** Removes the draft of a box, but not one that a message on its way needs, because the device did not take the message. */
 export function removeReplyCopy(owner: DraftOwner, surfaceId: SurfaceId): void {
     const id = deviceDrafts.read(owner, { kind: 'reply', surfaceId, id: '' })?.id
-    const isNeeded = textsOf(surfaceId).some(({ boxCopies }) =>
-        boxCopies.some(place => place.kind === 'reply' && place.id === id)
+    const isNeeded = textsOf(surfaceId).some(({ olderCopies }) =>
+        olderCopies.some(place => place.kind === 'reply' && place.id === id)
     )
     if (!isNeeded) deviceDrafts.removeSurface(owner, surfaceId, 'reply')
 }
@@ -207,13 +193,14 @@ export function restoreStored(surfaceId: SurfaceId): void {
     }
 }
 
+const copiesOf = (texts: readonly KeptText[]): DraftPlace[] =>
+    texts.flatMap(text => [placeOf(text), ...text.olderCopies])
+
 /** An open edit has these texts now, and stored them as its own. */
 export function removeStored(texts: readonly KeptText[]): void {
     const owner = draftOwnerNow()
     if (!owner) return
-    for (const text of texts) {
-        for (const place of [placeOf(text), ...text.boxCopies]) deviceDrafts.remove(owner, place)
-    }
+    for (const place of copiesOf(texts)) deviceDrafts.remove(owner, place)
 }
 
 /**
@@ -221,9 +208,9 @@ export function removeStored(texts: readonly KeptText[]): void {
  * id can open in the same step. End it with `releaseText` or `markUnsaved`.
  */
 export function holdText(options: NewKeptText): KeptText {
-    const { owner, surfaceId, html, isSent, value } = options
+    const { owner, surfaceId, html, isSent, value, id = newId(), from = [] } = options
     const text: KeptText = {
-        id: options.id ?? newId(),
+        id,
         surfaceId,
         html: null,
         text: null,
@@ -231,8 +218,9 @@ export function holdText(options: NewKeptText): KeptText {
         state: 'busy',
         isSent,
         isFromDevice: false,
-        isOlder: false,
-        boxCopies: [],
+        isOlder: options.isOlder ?? false,
+        // A text that the edit went on with has the same id, and this one takes its place
+        olderCopies: copiesOf(from.filter(before => before.id !== id)),
         isShared: options.isShared ?? false,
         began: options.began ?? { value, written: null },
         valueBefore: value,

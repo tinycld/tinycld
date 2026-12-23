@@ -9,7 +9,7 @@ import { isHandled } from '@tinycld/core/client/internal/lib/handled-errors'
 import { currentDb } from '@tinycld/core/client/lib/data'
 import { log } from '@tinycld/core/client/lib/logger'
 import type { Began } from './draft-storage'
-import { loadDraft } from './draft-store'
+import { draftToContinue, loadDraft } from './draft-store'
 import { createEditDraft, type EditDraft } from './edit-draft'
 import {
     dropReplaced,
@@ -24,7 +24,6 @@ import {
     releaseText,
     removeStored,
     restoreStored,
-    setShowsOlder,
     storeKeptText,
     takeTexts,
     textsToShow,
@@ -58,8 +57,11 @@ type Start =
      * no change. When that save fails, this text is a change too: nobody saved it.
      */
     | { is: 'running'; texts: KeptText[]; written: Promise<string | null> }
-    /** Texts that nobody saved. The value is no change, and the same texts are one. A cancel puts them back. */
-    | { is: 'unsaved'; texts: KeptText[] }
+    /**
+     * Texts that nobody saved. The value is no change, and the same texts are one. A cancel puts them back. `html`: the
+     * texts as the editor writes them.
+     */
+    | { is: 'unsaved'; texts: KeptText[]; html: Promise<string> }
 
 const textsOf = (start: Start) => (start.is === 'value' ? [] : start.texts)
 
@@ -78,6 +80,12 @@ interface Session {
     waiting: KeptText[]
     start: Start
     /**
+     * The first text is an older version, and the user did not type since. It is then not a text of the user yet: a
+     * leave puts it back as it was. After "Continue" or a save (`isAnswered`), a leave can save it.
+     */
+    isOlder: boolean
+    isAnswered: boolean
+    /**
      * The handle of the editor for this edit. It is there a moment before the surface can show the editor, and it stays
      * while the page of the native editor starts again. A save reads from it in that time too.
      */
@@ -88,6 +96,13 @@ interface Session {
     at?: Point
     /** A save runs, or the edit ended. A second save then does nothing. */
     isSettled: boolean
+}
+
+/** The text of an open edit that goes on with a text of before. */
+export interface ContinuedText {
+    began: Began
+    /** It is an older version, and the user did not answer its row. */
+    isOlder: boolean
 }
 
 interface Save {
@@ -124,20 +139,22 @@ function isOtherUser({ owner }: Session, surfaceId: SurfaceId): boolean {
     return true
 }
 
-/** The edit began with these texts and has them as its own now, so the device needs no second copy. */
-function removeShown({ session: { start }, kept }: Save) {
-    if (start.is === 'unsaved') removeStored(start.texts.filter(({ id }) => id !== kept.id))
+/** The user typed nothing since the edit began with an older version, or the editor is gone and nobody knows. */
+async function isOlderStill({ session: { start }, kept }: Save): Promise<boolean> {
+    if (start.is !== 'unsaved') return false
+    await kept.isRead
+    return kept.html === null || kept.html === (await start.html)
 }
 
 /**
  * The edit of one surface. It is not in React state, because the text must be read in the same call in which another
  * surface takes the editor, and a render comes too late for that.
  *
- * `onContinue` gets the start of the edit whose text goes on, and null when no such edit is open.
+ * `onContinue` gets the text of before that the open edit goes on with, and null when there is none.
  */
 export function createEditorSession(
     onOpenChange: (isOpen: boolean) => void,
-    onContinue: (began: Began | null) => void
+    onContinue: (text: ContinuedText | null) => void
 ) {
     let rules: SessionRules
     let lease: WarmEditorLease
@@ -163,30 +180,55 @@ export function createEditorSession(
             void fillEmptyBox(true)
             return
         }
+        session ??= newSession()
+        session.at = at
+        // Always the saved text, also when a kept one takes its place: the editor must write both to compare them
+        lease.acquire({ initialContent: session.value, contentFormat: rules.contentFormat })
+        onOpenChange(true)
+        if (session.isOlder) tellContinued(session)
+    }
+
+    function newSession(): Session {
         const { surfaceId, value, contentFormat, editorOptions } = rules
-        const hasDraft = isDraft(rules) && value.trim() !== ''
-        session ??= {
+        const isReply = isDraft(rules)
+        const own: Session = {
             owner: ownerNow(),
             value,
             saved: null,
-            // A shared document has its text from the server
-            waiting: editorOptions.collab ? [] : textsToShow(surfaceId, value, hasDraft),
+            waiting: [],
             start: { is: 'value' },
+            isOlder: false,
+            isAnswered: false,
             handle: null,
-            draft: editorOptions.collab
-                ? null
-                : createEditDraft({
-                      surfaceId,
-                      format: contentFormat,
-                      isReply: isDraft(rules),
-                      value,
-                  }),
+            draft: null,
             isSettled: false,
         }
-        session.at = at
-        // Always the saved text, also when a kept one takes its place: the editor must write both to compare them
-        lease.acquire({ initialContent: session.value, contentFormat })
-        onOpenChange(true)
+        // A shared document has its text from the server
+        if (editorOptions.collab) return own
+        const hasDraft = isReply && value.trim() !== ''
+        const boxDraft = hasDraft ? draftToContinue(surfaceId, value) : null
+        own.waiting = textsToShow(surfaceId, value, hasDraft)
+        own.isOlder = own.waiting.at(-1)?.isOlder ?? boxDraft?.isOlder ?? false
+        const onTyped = () => {
+            if (!own.isOlder) return
+            own.isOlder = false
+            tellContinued(own)
+        }
+        own.draft = createEditDraft({ surfaceId, format: contentFormat, isReply, value, onTyped })
+        if (boxDraft) own.draft.continueWith({ id: boxDraft.id, began: { value, written: null } })
+        return own
+    }
+
+    function tellContinued(own: Session) {
+        if (session !== own || !own.draft) return
+        onContinue({ began: own.draft.began(), isOlder: own.isOlder && !own.isAnswered })
+    }
+
+    /** The user took the text of the row, also when it is an older version. */
+    function answer() {
+        if (!session?.isOlder) return
+        session.isAnswered = true
+        tellContinued(session)
     }
 
     /** The editor is there for the first time in this edit. */
@@ -208,10 +250,7 @@ export function createEditorSession(
         const shown = await showKept(own, editor, own.waiting)
         // The caret is behind what the user typed in the meantime
         if (shown?.hasTyped === false && session === own) editor?.focus(own.at ?? 'end')
-        await startDraft(own, shown)
-        // Nobody pressed "Continue" on the row here, so the user does not know that the text is older
-        const isOlder = rules.startOpen && shown !== null && own.waiting.some(text => text.isOlder)
-        if (isOlder && session === own) setShowsOlder(rules.surfaceId, true)
+        void startDraft(own, shown)
     }
 
     /** From now on the device gets each change. `shown` is the result of `showKept`. */
@@ -219,6 +258,7 @@ export function createEditorSession(
         const { draft, start, saved } = own
         if (!draft || saved === null) return
         const written = await saved
+        const olderHtml = own.isOlder && start.is === 'unsaved' ? await start.html : null
         if (session !== own || own.isSettled) return
         if (start.is === 'value') draft.start({ written, shown: written })
         else if (start.is === 'running') {
@@ -227,23 +267,22 @@ export function createEditorSession(
             const value = start.texts.at(-1)?.committed ?? undefined
             draft.start({ written: text ?? written, shown: text, value })
         } else if (isContinued(start.texts)) {
-            draft.start({ written, shown: shown?.text ?? null })
-            onContinue(draft.began())
+            draft.start({ written, shown: shown?.text ?? null, olderHtml })
+            tellContinued(own)
         } else {
             draft.start({ written, shown: null })
             if (draft.writeNow()) removeStored(start.texts)
         }
     }
 
-    /** The edit of a record goes on. The other texts are messages of a box, which are together in it now. */
-    const isContinued = (texts: KeptText[]) =>
-        !isDraft(rules) && texts.length === 1 && !texts[0].isSent
+    /** The same edit goes on. The other texts are messages of a box, which are together in it now. */
+    const isContinued = (texts: KeptText[]) => texts.length === 1 && !texts[0].isSent
 
     /** The save did not take the text, so it is in the edit again. */
     async function resumeDraft({ session: own, kept }: Save) {
         // Not its copies on the device: they stay until the next write works, and those of the box are of this edit again
         forgetText(kept)
-        kept.boxCopies = []
+        kept.olderCopies = []
         const written = await own.saved
         const isHere = session === own && !own.isSettled && written !== null
         if (isHere) own.draft?.start({ written, shown: null })
@@ -265,7 +304,11 @@ export function createEditorSession(
         const isUnsaved = texts.some(({ state }) => state === 'unsaved')
         // In this call: each read that begins after it has the texts
         own.start = isUnsaved
-            ? { is: 'unsaved', texts }
+            ? {
+                  is: 'unsaved',
+                  texts,
+                  html: from.readStart('html').catch(() => html),
+              }
             : {
                   is: 'running',
                   texts,
@@ -321,7 +364,6 @@ export function createEditorSession(
         session?.draft?.end()
         session = null
         onContinue(null)
-        setShowsOlder(rules.surfaceId, false)
         forgetEditor(true)
         lease.release()
         if (!rules.startOpen) onOpenChange(false)
@@ -351,6 +393,8 @@ export function createEditorSession(
             isSent,
             value: rules.value,
             isShared: own.draft === null,
+            isOlder: own.isOlder && !own.isAnswered,
+            from: own.start.is === 'unsaved' ? own.start.texts : [],
             id: own.draft?.id(),
             began: own.draft?.began(),
         })
@@ -398,16 +442,16 @@ export function createEditorSession(
 
     /** Throws what `onCommit` throws in its call. */
     function commit(save: Save, text: string) {
+        const { kept, session: own } = save
         const committed = text.trim()
-        save.kept.committed = committed
-        if (save.kept.isSent) save.kept.boxCopies = save.session.draft?.copies() ?? []
+        kept.committed = committed
+        if (kept.isSent) kept.olderCopies = [...kept.olderCopies, ...(own.draft?.copies() ?? [])]
         // The page can stop while the save runs
-        storeKeptText(save.kept)
+        storeKeptText(kept)
         const result = save.rules.onCommit(committed)
-        removeShown(save)
-        dropReplaced(textsOf(save.session.start))
+        dropReplaced(textsOf(own.start))
         if (result) void followSave(result, save)
-        else releaseText(save.kept)
+        else releaseText(kept)
     }
 
     /** The text, and the text that is no change. The kept text then has all that the device stores. */
@@ -433,7 +477,6 @@ export function createEditorSession(
             isUnchanged(own, text, noChange)
         if (isSkipped) {
             own.draft?.remove()
-            removeShown(save)
             releaseText(kept)
         } else commit(save, text)
         return isSkipped
@@ -459,11 +502,11 @@ export function createEditorSession(
             // What the user typed since the read is for the next message
             const emptied = from.replaceStart('', of.contentFormat)
             Object.assign(own, { value: rules.value, waiting: [], isSettled: false })
+            Object.assign(own, { isOlder: false, isAnswered: false })
             own.saved = Promise.resolve('')
             own.start = { is: 'value' }
             own.draft?.startNext(rules.value)
             onContinue(null)
-            setShowsOlder(of.surfaceId, false)
             // Not before the box is empty: the message would be a draft again
             const next = async () => {
                 await startDraft(own, null)
@@ -481,6 +524,15 @@ export function createEditorSession(
     async function saveOnLeave(save: Save, reason: LeaveReason) {
         const { rules: of, session: own, kept } = save
         const { surfaceId, commitOnDisplace, onRelease } = of
+        const canGoBack = own.isOlder && !(own.isAnswered && commitOnDisplace)
+        if (canGoBack && (await isOlderStill(save)) && !isOtherUser(own, surfaceId)) {
+            // As it was, with its mark and its copy on the device
+            forgetText(kept)
+            putBackTexts(textsOf(own.start))
+            if (commitOnDisplace && reason === 'displaced') of.onCancel?.()
+            return
+        }
+        kept.isOlder = false
         try {
             const { text, noChange } = await readsOf(save)
             if (isOtherUser(own, surfaceId)) {
@@ -488,7 +540,6 @@ export function createEditorSession(
                 return
             }
             if (isUnchanged(own, text, noChange)) {
-                removeShown(save)
                 releaseText(kept)
                 // The owner of a surface that goes away knows that the edit ended, and can show another one already
                 if (commitOnDisplace && reason === 'displaced') of.onCancel?.()
@@ -496,10 +547,8 @@ export function createEditorSession(
             else if (onRelease) {
                 // The owner dropped the surface for good, and would keep the text again here
                 if (!own.draft?.isDropped()) onRelease(text)
-                removeShown(save)
                 releaseText(kept)
             } else {
-                removeShown(save)
                 dropReplaced(textsOf(own.start))
                 markUnsaved(kept)
             }
@@ -569,8 +618,15 @@ export function createEditorSession(
             if (session && editor && session.saved === null) void begin(session, editor)
         },
         open,
+        /** "Continue" of a row. A press on the edit button does not answer it. */
+        goOn() {
+            open()
+            answer()
+        },
         submit() {
             if (session?.isSettled) return
+            // Who presses Save takes the text that is there
+            answer()
             const isSent = rules.stayOpenOnCommit || isDraft(rules)
             // For the case that the page stops during the read
             session?.draft?.writeNow()
@@ -602,8 +658,6 @@ export function createEditorSession(
             }
             session = null
             onContinue(null)
-            // A box still has its older text, and so its row
-            if (own && !isDraft(rules)) setShowsOlder(rules.surfaceId, false)
             if (reason === 'unmounted') startedWith = null
             forgetEditor(own?.owner === ownerNow())
             if (!rules.startOpen) onOpenChange(false)
