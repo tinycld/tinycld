@@ -9,7 +9,7 @@ import {
     testClients,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import { linesOf, logOf, serverWithLog } from '@tinycld/core/server/internal/server-log'
+import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import {
     startCoreServer,
     type TestServer,
@@ -105,14 +105,15 @@ describe('with addresses that the app refuses', () => {
     beforeAll(async () => {
         directory = mkdtempSync(join(tmpdir(), 'tinycld-public-config-'))
         const settings = {
-            FERROBASE_BIN: serverWithLog(directory),
             // The data of the server goes there too
             TMPDIR: directory,
             FERROBASE_PKG_CORE_PRIVACY_URL: `https://name:${PASSWORD}@legal.example.com/privacy`,
             // Longer than a key of the store can be
             FERROBASE_PKG_CORE_SOURCE_URL: `http://code.example.com/${'a'.repeat(5_000)}`,
         }
-        server = await withSettings(settings, () => startCoreServer())
+        server = await startWithLog(directory, binary =>
+            withSettings({ ...settings, FERROBASE_BIN: binary }, () => startCoreServer())
+        )
     })
     afterAll(async () => {
         await server?.stop()
@@ -164,9 +165,12 @@ describe('the organization', () => {
 
     beforeAll(async () => {
         directory = mkdtempSync(join(tmpdir(), 'tinycld-public-config-'))
-        const settings = { FERROBASE_BIN: serverWithLog(directory), TMPDIR: directory }
-        // The one environment with the accounts and no row
-        server = await withSettings(settings, () => startCoreServer('test-setup'))
+        server = await startWithLog(directory, binary =>
+            withSettings({ FERROBASE_BIN: binary, TMPDIR: directory }, () =>
+                // The one environment with the accounts and no row
+                startCoreServer('test-setup')
+            )
+        )
         clients = testClients(server)
         owner = await clients.signIn('owner')
     })

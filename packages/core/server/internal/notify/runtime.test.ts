@@ -5,7 +5,7 @@ import { type SignedIn, startServer, type TestServer } from '@ferrobase/client/t
 import { FIT_TEXT_CASES } from '@tinycld/core/server/internal/notify/fit-text-cases'
 import type { Reader } from '@tinycld/core/server/internal/notify/kinds'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import { linesOf, serverWithLog } from '@tinycld/core/server/internal/server-log'
+import { failedHooksOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // These modules in the engine of the server, in routes of core. The engine has its own regular expressions, and only the
@@ -62,7 +62,8 @@ beforeAll(async () => {
     // Beside the app, so `app.remove()` removes the log too
     const logs = join(dirname(app.dir), 'logs')
     mkdirSync(logs)
-    server = await startServer({ app: app.dir, binary: serverWithLog(logs), env: 'test' })
+    const { dir } = app
+    server = await startWithLog(logs, binary => startServer({ app: dir, binary, env: 'test' }))
     owner = await server.signIn({ role: 'owner' })
     admin = await server.signIn({ role: 'admin' })
     member = await server.signIn({ role: 'member' })
@@ -77,7 +78,7 @@ beforeAll(async () => {
         await server.hooks.settled()
     }
     // `settled` also counts a hook that failed
-    expect(linesOf(logs, 'after_hook')).toEqual([])
+    expect(failedHooksOf(logs)).toEqual([])
 })
 
 afterAll(async () => {
