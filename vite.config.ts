@@ -57,6 +57,8 @@ export default {
                             { host: 'demo.tinycld.org', pathPrefix: '/a/accept-invite' },
                             { host: 'demo.tinycld.org', pathPrefix: '/a/reset-password' },
                             { host: 'demo.tinycld.org', pathPrefix: '/a/setup' },
+                            { host: 'demo.tinycld.org', pathPrefix: '/a/verify-email' },
+                            { host: 'demo.tinycld.org', pathPrefix: '/a/confirm-email' },
                         ],
                         permissions: ['RECORD_AUDIO'],
                     },

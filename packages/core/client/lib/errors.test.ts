@@ -163,14 +163,20 @@ test('a cancel of the user is no failure', () => {
         for (const line of lines) line.mockRestore()
     })
     const cancelled = Object.assign(new Error('The upload was cancelled'), { name: 'AbortError' })
-    for (const error of [cancelled, AbortSignal.abort().reason]) {
+    const noProof = new FerrobaseError('reauth_cancelled', 'The user gave no proof')
+    for (const error of [cancelled, AbortSignal.abort().reason, noProof]) {
         for (const rootMessage of [true, false]) {
-            const { setError, notices, handle } = setup({ rootMessage })
-            handle(error)
-            expect(setError).not.toHaveBeenCalled()
-            expect(notices).toEqual([])
+            for (const { setError, notices, handle } of [
+                setup({ rootMessage }),
+                goneForm({ rootMessage }),
+            ]) {
+                handle(error)
+                expect(setError).not.toHaveBeenCalled()
+                expect(notices).toEqual([])
+            }
         }
     }
+    expect(errorToString(noProof)).toBe('')
     for (const line of lines) expect(line).not.toHaveBeenCalled()
 })
 

@@ -46,16 +46,18 @@ test('a reset link opens the app, or goes on in the browser', async ({ page, ser
     await expect.poll(() => page.evaluate(() => location.hash)).toBe('')
 })
 
-test('the setup link opens the app, or goes on in the browser', async ({ page, server }) => {
-    await servePublicUrl(page, server)
-    await page.goto('/api/auth/open/setup#token=fb_setup_abc')
-    await expect(appLink(page)).toHaveAttribute('href', linkOfApp('setup', 'fb_setup_abc'))
-    await expect(webLink(page)).toHaveAttribute('href', `${PUBLIC_URL}/a/setup#token=fb_setup_abc`)
-})
-
-test('the page for a link that the app cannot use leads back to the start', async ({ page }) => {
-    await page.goto('/a/unsupported-link')
-    await expect(page.getByTestId('link-error')).toContainText('it still works')
-    await page.getByTestId('link-error-close').click()
-    await expect(page.getByTestId('identifier')).toBeVisible()
-})
+for (const [name, path, token] of [
+    ['setup', '/a/setup', 'fb_setup_abc'],
+    ['verify', '/a/verify-email', 'fb_verify_abc'],
+    ['email-change', '/a/confirm-email', 'fb_email_abc'],
+]) {
+    test(`the link "${name}" opens the app, or goes on in the browser`, async ({
+        page,
+        server,
+    }) => {
+        await servePublicUrl(page, server)
+        await page.goto(`/api/auth/open/${name}#token=${token}`)
+        await expect(appLink(page)).toHaveAttribute('href', linkOfApp(name, token))
+        await expect(webLink(page)).toHaveAttribute('href', `${PUBLIC_URL}${path}#token=${token}`)
+    })
+}

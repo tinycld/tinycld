@@ -10,6 +10,9 @@ export interface ErrorNotice {
     action?: { label: string; onPress: () => void }
 }
 
+/** The title for a refusal that comes after the user left its form. */
+export const LEFT_FORM_TITLE = 'Something went wrong in the form you left'
+
 const listeners = new Set<(notice: ErrorNotice) => void>()
 
 /** Calls `listener` for each failure that the user must see. The part of the shell that shows messages uses it. */

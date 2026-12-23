@@ -1,3 +1,4 @@
+import { AVATAR_THUMBS } from '@tinycld/core/shared/internal/lib/avatar-thumbs'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 import { relativeLuminance } from '@tinycld/core/shared/lib/color-utils'
 
@@ -71,17 +72,26 @@ export function resolveInitials(name: string, email?: string | null): string {
 
 /**
  * Where the picture is in the circle. `x` and `y` are the focal point, from 0 to 1. `zoom` 1 is a picture that just
- * covers the circle.
+ * covers the circle. `aspect` is the width of the picture for a height of 1: without it, nobody could place a tall or a
+ * wide picture before it loads.
  */
 export interface CropRect {
     x: number
     y: number
     zoom: number
+    aspect: number
 }
 
-export const DEFAULT_CROP: CropRect = { x: 0.5, y: 0.5, zoom: 1 }
+/** The center square of a picture of any aspect. */
+export const DEFAULT_CROP: CropRect = { x: 0.5, y: 0.5, zoom: 1, aspect: 1 }
 
 export const MAX_ZOOM = 8
+
+/**
+ * The longest picture that the frame can reach to its ends. A stored photo has at most 1024 px, so the short side of a
+ * longer one is less than 102 px, too few for a circle. Its two ends are cut.
+ */
+const MAX_ASPECT = 10
 
 // The two functions below and `cropToTransform` are worklets: on a device, the crop dialog calls them for each frame of a
 // gesture, away from the JS thread.
@@ -97,10 +107,19 @@ export function clampCrop(rect: CropRect): CropRect {
         x: clampNumber(rect.x, 0, 1),
         y: clampNumber(rect.y, 0, 1),
         zoom: clampNumber(rect.zoom, 1, MAX_ZOOM),
+        // Each other value shows a wrong part of the picture, and a square shows its center
+        aspect: Number.isFinite(rect.aspect)
+            ? clampNumber(rect.aspect, 1 / MAX_ASPECT, MAX_ASPECT)
+            : 1,
     }
 }
 
-const storedCrop = z.object({ x: z.number(), y: z.number(), zoom: z.number() })
+const storedCrop = z.object({
+    x: z.number(),
+    y: z.number(),
+    zoom: z.number(),
+    aspect: z.number(),
+})
 
 /** The crop in a text of `serializeCrop`, or null when the text is no crop. */
 export function readCrop(raw: string): CropRect | null {
@@ -120,24 +139,33 @@ export function serializeCrop(rect: CropRect): string {
     return JSON.stringify(clampCrop(rect))
 }
 
+/** The thumbnail for a crop. The one of a square is cut, so a tall or a wide picture needs another one. */
+export function avatarThumbOf({ aspect }: CropRect): (typeof AVATAR_THUMBS)[number] {
+    const [square, tall, wide] = AVATAR_THUMBS
+    if (aspect === 1) return square
+    return aspect < 1 ? tall : wide
+}
+
 /**
  * The box of the picture in a frame of `size`, for `Avatar` and also for the dialog that sets the crop: what the user
- * sees there must be what the others see later. The picture always covers the frame.
+ * sees there must be what the others see later. The picture always covers the frame, and at zoom 1 its short side is as
+ * long as the frame.
  */
 export function cropToTransform(
     rect: CropRect,
     size: number
 ): { width: number; height: number; translateX: number; translateY: number } {
     'worklet'
-    const { x, y, zoom } = clampCrop(rect)
-    const scaled = size * zoom
-    const overflow = scaled - size
+    const { x, y, zoom, aspect } = clampCrop(rect)
+    const short = size * zoom
+    const width = short * Math.max(1, aspect)
+    const height = short * Math.max(1, 1 / aspect)
     return {
-        width: scaled,
-        height: scaled,
+        width,
+        height,
         // Not -0
-        translateX: -overflow * x || 0,
-        translateY: -overflow * y || 0,
+        translateX: (size - width) * x || 0,
+        translateY: (size - height) * y || 0,
     }
 }
 

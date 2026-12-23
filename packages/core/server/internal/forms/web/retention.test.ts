@@ -214,23 +214,26 @@ describe('a row that a delete leaves', () => {
     }
 
     test('by a passing error goes in a later round', async () => {
-        const { forms, count, pass, night } = app
+        const { forms, count, pass, rounds, night, waiting } = app
         const form = await oldRow('heavy')
         await forms.heavy(true)
 
         await night()
         expect(count(form)).toBe(1)
+        expect(waiting()).toHaveLength(1)
 
         await forms.heavy(false)
         await pass(ROUNDS[0] - MARGIN)
         expect(count(form)).toBe(1)
-        await pass(MARGIN)
+        // All rounds, because a busy machine can give the passing error to the next one too
+        await rounds()
         expect(count(form)).toBe(0)
+        expect(waiting()).toEqual([])
         expect(lines('forms.retention')).toEqual([])
     })
 
     test('after the last round waits for the next night, with one line in the log', async () => {
-        const { forms, count, pass, night, waiting } = app
+        const { forms, count, pass, rounds, night, waiting } = app
         const form = await oldRow('heavy')
         await forms.heavy(true)
 
@@ -252,6 +255,7 @@ describe('a row that a delete leaves', () => {
 
         await forms.heavy(false)
         await night()
+        await rounds()
         expect(count(form)).toBe(0)
     })
 

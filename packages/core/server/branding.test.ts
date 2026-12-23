@@ -113,7 +113,7 @@ describe.each(['owner', 'admin'] as const)('the branding, which an %s creates', 
         const change = {
             name: 'Harbor',
             logo: await upload(manager, 'image/png', PNG),
-            logo_crop: '{"x":0,"y":0,"zoom":1}',
+            logo_crop: '{"x":0,"y":0,"zoom":1,"aspect":1}',
             brand_color: '#1e40af',
         }
         await update(manager, 'core/org_branding', ORG_ROW_ID, change)
@@ -139,7 +139,7 @@ describe.each(['owner', 'admin'] as const)('the branding, which an %s creates', 
         await patch({ name: 'Harbor' })
         expect(await stored(manager)).toMatchObject({ name: 'Harbor', logo, logo_crop })
 
-        const crop = '{"x":1,"y":1,"zoom":3}'
+        const crop = '{"x":1,"y":1,"zoom":3,"aspect":1.5}'
         await patch({ logo_crop: crop })
         expect(await stored(manager)).toMatchObject({ logo, logo_crop: crop })
 

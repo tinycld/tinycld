@@ -1,8 +1,8 @@
 import { useFerrobaseCollection } from '@ferrobase/client/react'
 import { ferrobaseSchema } from '@ferrobase/client/schema'
 import { useLiveQuery } from '@tanstack/react-db'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { SearchField } from '@tinycld/core/client/internal/components/settings/list-parts'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { pressedA11y } from '@tinycld/core/client/lib/a11y-state'
 import type { GroupRoleOption } from '@tinycld/core/client/lib/groups/types'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
@@ -56,7 +56,7 @@ interface RolePickerProps<Role extends string> {
 }
 
 function RolePicker<Role extends string>({ roles, selected, onChange }: RolePickerProps<Role>) {
-    const minHeight = useBreakpoint() === 'mobile' ? 'min-h-11' : 'min-h-8'
+    const minHeight = useTouchTarget() || 'min-h-8'
     const options = roles.map(({ value, label }) => {
         const [box, text] =
             value === selected
@@ -116,7 +116,7 @@ interface GroupRowProps {
 
 function GroupRow({ id, name, description, onAdd }: GroupRowProps) {
     const iconColor = useThemeColor('muted-foreground')
-    const size = useBreakpoint() === 'mobile' ? 'min-h-11 min-w-11' : ''
+    const touchTarget = useTouchTarget()
     return (
         <View
             testID={`group-picker-row-${id}`}
@@ -132,7 +132,7 @@ function GroupRow({ id, name, description, onAdd }: GroupRowProps) {
             <ServerActionButton
                 size="sm"
                 variant="outline"
-                className={size}
+                className={touchTarget}
                 accessibilityLabel={`Add ${name}`}
                 onPress={onAdd}
             >

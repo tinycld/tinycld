@@ -21,7 +21,8 @@ const PUBLIC_PAGES: readonly string[] = [
     'reset-password',
     'setup',
     'connect',
-    'unsupported-link',
+    'verify-email',
+    'confirm-email',
 ].map(page => `${APP_PREFIX}/${page}`)
 
 /** True for a page that opens with no user. Such a page has no frame, no sign-in and no records of a user. */

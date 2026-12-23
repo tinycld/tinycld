@@ -1,8 +1,10 @@
 import { FerrobaseError } from '@ferrobase/client'
 import type { Auth } from '@ferrobase/client/auth'
 import { singleLine } from '@tinycld/core/client/internal/lib/server-text'
-import { errorToString, isSessionEnd } from '@tinycld/core/client/lib/errors'
+import { useDb } from '@tinycld/core/client/lib/data-context'
+import { errorToString, isSessionEnd, sessionEnded } from '@tinycld/core/client/lib/errors'
 import { log } from '@tinycld/core/client/lib/logger'
+import { checkUser } from '@tinycld/core/client/lib/server-fetch'
 import {
     currentSession,
     type SessionProblem,
@@ -74,9 +76,13 @@ const REFUSALS: Partial<Record<string, Partial<Refusal>>> = {
     pending_expired: { text: 'The sign-in took too long. Sign in again.' },
     user_disabled: { text: 'This account is disabled. Ask an administrator.' },
     rate_limited: { text: 'Too many attempts. Wait some minutes and try again.' },
+    // The user sees it only when the server also refuses the request after the proof of `useReauth`
+    reauth_required: { text: 'The server needs a new proof that it is you. Sign in again.' },
     // The text of the server names the rule
     weak_password: { field: 'password' },
     invalid_email: { text: 'Enter a valid email address.', field: 'email' },
+    // Another account has the value. The caller knows which field it is.
+    conflict: {},
 }
 
 /** A step of a sign-in that failed, with a text for the user. A form takes it in `handleMutationErrorsWithForm`. */
@@ -100,7 +106,7 @@ function signInErrorOf(error: unknown): SignInError {
         return new SignInError('offline', { text })
     }
     if (!(error instanceof FerrobaseError)) {
-        return new SignInError('unknown', { text: 'The sign-in failed. Try again.' })
+        return new SignInError('unknown', { text: 'Something went wrong. Try again.' })
     }
     if (error.code === 'storage') {
         const text = 'This device could not save the sign-in. Unlock the device and try again.'
@@ -113,12 +119,68 @@ function signInErrorOf(error: unknown): SignInError {
 }
 
 /**
- * Runs a step that can end in a sign-in, on the current server. It rejects with a `SignInError`, or with the error of
- * Ferrobase when the user changed meanwhile: `isSessionEnd` knows it, and no screen shows it.
+ * The calls that need no signed-in user. The others are not here, so that `signInStep` cannot send a change of an account
+ * as the user who signed in after it: `useAccountStep` and `enrolStep` have them.
+ */
+export type SignInAuth = Pick<
+    Auth,
+    | 'signIn'
+    | 'verifyMfa'
+    | 'requestOtp'
+    | 'verifyOtp'
+    | 'requestPasswordReset'
+    | 'confirmPasswordReset'
+    | 'confirmEmailVerification'
+    | 'confirmEmailChange'
+    | 'inspectInvite'
+    | 'acceptInvite'
+    | 'setup'
+>
+
+/**
+ * Runs a step that can end in a sign-in, or that uses the token of a link, on the current server. It rejects with a
+ * `SignInError`, or with the error of Ferrobase when the user changed meanwhile: `isSessionEnd` knows it, and no screen
+ * shows it.
  *
  *     await signInStep(auth => auth.verifyMfa({ code }))
  */
-export async function signInStep<T>(work: (auth: Auth) => Promise<T>): Promise<T> {
+export const signInStep = <T>(work: (auth: SignInAuth) => Promise<T>): Promise<T> => runStep(work)
+
+/**
+ * `signInStep` for the second factor that a sign-in requires. When no sign-in waits for one, Ferrobase sends these calls
+ * for the signed-in user. So a call that comes late rejects with the code `other_user` and does not run `work`.
+ */
+export async function enrolStep<T>(
+    work: (auth: Pick<Auth, 'startMfaEnrol' | 'confirmMfaEnrol'>) => Promise<T>
+): Promise<T> {
+    if (readPendingStep() !== 'mfa_enrol') throw sessionEnded()
+    return runStep(work)
+}
+
+export type AccountStep = <T>(work: (auth: Auth) => Promise<T>) => Promise<T>
+
+/**
+ * Runs a change of the own account, as the user of the screen and never as another one: after a change of the user it
+ * rejects with the code `other_user` and does not run `work`. Its other errors are those of `signInStep`. Make one call of
+ * `auth` in `work`, with no wait before it. It works only below `DataProvider`.
+ *
+ *     const accountStep = useAccountStep()
+ *     const rename = useMutation({
+ *         mutationFn: (name: string) => accountStep(auth => auth.updateProfile({ name })),
+ *     })
+ */
+export function useAccountStep(): AccountStep {
+    const db = useDb()
+    if (db === null) throw new Error('useAccountStep needs a DataProvider above it')
+    return async work => {
+        // Also when the same user signed in again: the screen of this step is gone
+        if (db.isClosed) throw sessionEnded()
+        checkUser(db)
+        return runStep(work)
+    }
+}
+
+async function runStep<T>(work: (auth: Auth) => Promise<T>): Promise<T> {
     const session = currentSession()
     if (session === null) throw new SignInError('no_server', { text: 'Choose a server first.' })
     try {

@@ -7,8 +7,8 @@ import {
 import type { ScopeOwner } from '@tinycld/core/client/lib/shortcuts/scopes'
 import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
 import { Button, ButtonIcon, ServerActionButton } from '@tinycld/core/client/ui/button'
-import type { ComponentProps } from 'react'
-import { Platform } from 'react-native'
+import type { ComponentProps, Ref } from 'react'
+import { Platform, type ViewInstance } from 'react-native'
 import { ShortcutFace } from './ShortcutFace'
 import { type ButtonShortcut, useButtonShortcut } from './useButtonShortcut'
 import { usePressFlash } from './usePressFlash'
@@ -18,6 +18,8 @@ export type { ButtonShortcut } from './useButtonShortcut'
 type ButtonProps = ComponentProps<typeof Button>
 
 export interface ShortcutButtonProps {
+    /** The button, for a caller that gives it the focus. */
+    ref?: Ref<ViewInstance>
     label: string
     shortcut: ButtonShortcut
     onPress: () => void
@@ -44,6 +46,7 @@ export interface ShortcutButtonProps {
  * docs/keyboard-shortcuts.md, "Shortcut buttons".
  */
 export function ShortcutButton({
+    ref,
     label,
     shortcut,
     onPress,
@@ -78,6 +81,8 @@ export function ShortcutButton({
         <Tooltip label={`${label} ${hint.text}`} isVisible={!isDisabled}>
             <ActionButton
                 {...a11y}
+                // The type of the library says that the ref gets the props, and it gets the view
+                ref={ref as unknown as Ref<never>}
                 onPress={onPress}
                 isDisabled={isDisabled}
                 isPressed={flash.isOn}
