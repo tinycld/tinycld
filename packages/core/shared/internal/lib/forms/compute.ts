@@ -54,12 +54,13 @@ function fillRow(columns: TableColumn[], row: unknown): unknown {
  * has no rows. A host table's rows live in another collection: a computed
  * value that reads a host table missing from `values`, or reads another value
  * skipped for that reason, is left as it was, because the host computes it.
+ * `skipped` has the keys of those values.
  */
-export function applyComputed(
+export function computeValues(
     def: FormDefinition,
     host: FormHostDef | undefined,
     values: FormValues
-): FormValues {
+): { values: FormValues; skipped: ReadonlySet<string> } {
     const { nodes, tables, hostTables } = collect(def, host)
     const out: FormValues = { ...values }
     for (const [key, columns] of tables) {
@@ -69,9 +70,9 @@ export function applyComputed(
     const refs = new Map([...nodes].map(([key, node]) => [key, exprRefs(node.expr)] as const))
     const deps = new Map([...refs].map(([key, r]) => [key, r.vars] as const))
     const ordered = orderNodes(deps)
-    // Validation rejects cycles, so one here means a stored definition predates the check.
-    if ('cycle' in ordered) return out
     const skipped = new Set<string>()
+    // Validation rejects cycles, so one here means a stored definition predates the check.
+    if ('cycle' in ordered) return { values: out, skipped }
     for (const key of ordered.order) {
         const node = nodes.get(key)
         const r = refs.get(key)
@@ -85,5 +86,13 @@ export function applyComputed(
         }
         out[key] = roundHalfAway(evalCompute(node.expr, out), node.decimals)
     }
-    return out
+    return { values: out, skipped }
+}
+
+export function applyComputed(
+    def: FormDefinition,
+    host: FormHostDef | undefined,
+    values: FormValues
+): FormValues {
+    return computeValues(def, host, values).values
 }

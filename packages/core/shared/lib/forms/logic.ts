@@ -22,7 +22,8 @@ export interface FormState {
 
 export type JsonLogicRule = RulesLogic
 
-function isEmpty(v: unknown): boolean {
+/** A value that is not filled: a required field refuses it. */
+export function isEmpty(v: unknown): boolean {
     if (v === null || v === undefined || v === '' || v === false) return true
     if (Array.isArray(v)) return v.length === 0
     return false

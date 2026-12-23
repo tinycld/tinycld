@@ -1,0 +1,43 @@
+import type { Address, ReadDb } from 'ferrobase:server'
+import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
+
+export interface HostFile {
+    /** The key of the field of the form. */
+    field: string
+    name: string
+    size: number
+    fileId: string
+    /** The id of the row that holds the file. */
+    row: string
+}
+
+// The collection and its columns are names that the host gives at run time, which the types of a schema cannot follow
+type FindByColumn = (
+    collection: Address,
+    query: { where: Record<string, { _eq: string }> }
+) => Promise<Record<string, unknown>[]>
+
+/** The files of a record of a host, with the rights of `db`. */
+export async function hostRecordFiles(
+    db: ReadDb,
+    host: FormHostDef,
+    recordId: string
+): Promise<HostFile[]> {
+    const { files } = host
+    if (files === undefined) return []
+    const find = db.find.bind(db) as unknown as FindByColumn
+    const rows = await find(files.collection as Address, {
+        where: { [files.recordColumn]: { _eq: recordId } },
+    })
+    return rows.flatMap(row => {
+        const fileId = row[files.fileColumn]
+        if (typeof fileId !== 'string' || fileId === '') return []
+        return {
+            field: String(row[files.fieldColumn] ?? ''),
+            name: String(row[files.nameColumn] ?? ''),
+            size: Number(row[files.sizeColumn] ?? 0),
+            fileId,
+            row: String(row.id),
+        }
+    })
+}
