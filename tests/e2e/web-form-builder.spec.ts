@@ -654,6 +654,34 @@ test('asks once for two presses of Back that come before the answer of the first
     await expect(page.getByTestId('settings-index')).toBeVisible()
 })
 
+test('three presses of Back go back also when there is a page ahead', async ({ page }) => {
+    await login(page)
+    await pressSettings(page, false)
+    await expect(page.getByTestId('settings-index')).toBeVisible()
+    await openFormsSettings(page)
+    await createForm(page, uniqueName('Guard ahead'))
+    const editorUrl = page.url()
+    const { question, discard } = leaveDialog(page)
+    // Entries ahead of the editor: the steps back of the guard can go past it
+    await pressSettings(page, false)
+    await page.getByRole('link', { name: 'Forms', exact: true }).click()
+    await expect(page.getByTestId('forms-new')).toBeVisible()
+    await page.goBack()
+    await page.goBack()
+    await expect(page).toHaveURL(editorUrl)
+    await makeDirty(page, 'Draft note', false)
+
+    const place = () => page.evaluate(() => window.navigation.currentEntry?.index ?? -1)
+    const own = await place()
+    await page.evaluate(() => {
+        for (let press = 0; press < 3; press++) window.history.back()
+    })
+    await expect(question).toBeVisible()
+    await expect(page).toHaveURL(editorUrl)
+    await discard.click()
+    await expect.poll(place).toBe(own - 3)
+})
+
 test('a dirty form that stays on the screen asks nothing', async ({ page }) => {
     await login(page)
     await openFormsSettings(page)

@@ -87,6 +87,14 @@ function useBrowserGuard(
         const own = api?.currentEntry?.key
         // The steps of a move that the guard now takes back
         let restoring: number | null = null
+        // To the entry by its key: a number of steps is wrong when another move of the user is on its way
+        const restore = () => {
+            if (!api || own === undefined) return
+            const { committed, finished } = api.traverseTo(own)
+            // Another move can end this one, and its `popstate` then asks for the return again
+            committed?.catch(() => {})
+            finished?.catch(() => {})
+        }
 
         // A capture listener at the target runs before the other listeners, also before the older ones of `one`
         const onPopState = (event: PopStateEvent) => {
@@ -96,9 +104,9 @@ function useBrowserGuard(
             if (restoring !== null) {
                 event.stopImmediatePropagation()
                 if (delta !== 0) {
-                    // A further move of the user came before the steps back ran: go again, and hold the longer move
+                    // A further move of the user came before the return: go again, and hold the longer move
                     if (Math.abs(delta) > Math.abs(restoring)) restoring = delta
-                    window.history.go(-delta)
+                    restore()
                     return
                 }
                 hold({ kind: 'browser', delta: restoring })
@@ -108,7 +116,7 @@ function useBrowserGuard(
             if (delta === 0 || !navigation.isFocused()) return
             event.stopImmediatePropagation()
             restoring = delta
-            window.history.go(-delta)
+            restore()
         }
         const onUnload = (event: BeforeUnloadEvent) => event.preventDefault()
 
