@@ -5,7 +5,7 @@ import {
 } from '@tinycld/core/shared/internal/lib/automation/evaluate'
 import { OPERATORS_BY_TYPE } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import type { ConditionOp, FieldType } from '@tinycld/core/shared/lib/automation/types'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 type Condition = ConditionsAst['groups'][number]['conditions'][number]
 
@@ -215,6 +215,20 @@ describe('groups', () => {
             evaluateConditions({ match: 'any', groups: [anyGroup, allGroup] }, fields, now)
         ).toBe(true)
         expect(evaluateConditions({ match: 'any', groups: [allGroup] }, fields, now)).toBe(false)
+    })
+
+    // A field can hold a long mail, and a rule can have 1,000 conditions
+    it('reads the text of a field one time for a record', () => {
+        const read = vi.fn(() => 'A Long Text')
+        const long = record({ body: ['text', { toString: read }] })
+        const conditions = (['contains', 'starts_with', 'equals'] as const).map(op =>
+            cond('body', op, 'none')
+        )
+        const group = { match: 'any' as const, conditions }
+        const ast: ConditionsAst = { match: 'any', groups: [group, group] }
+        expect(evaluateConditions(ast, long, now)).toBe(false)
+        expect(read).toHaveBeenCalledTimes(1)
+        expect(evaluateConditions(one('body', 'contains', 'LONG'), long, now)).toBe(true)
     })
 
     it('matches a group with no conditions', () => {

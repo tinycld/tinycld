@@ -12,6 +12,7 @@ import {
 } from '@tinycld/core/server/internal/automation/call-checks'
 import { exposedFields, ownerFieldOf } from '@tinycld/core/server/internal/automation/checks'
 import type { TestConditions } from '@tinycld/core/server/internal/automation/entries'
+import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import {
     BAD_VALUES,
     dynamicFields,
@@ -70,14 +71,26 @@ const shortText = (value: unknown) =>
         ? [...value.slice(0, 2 * MAX_TEXT)].slice(0, MAX_TEXT).join('')
         : value
 
+/** Runs code of a package. The person gets one text for each error of it. */
+async function ofPackage<T>({ trigger }: Test, run: () => T | Promise<T>): Promise<T> {
+    try {
+        return await run()
+    } catch (error) {
+        log.error('automation.dry_run', 'the trigger could not test its records', {
+            trigger: trigger.ref,
+            ...kindOfError(error),
+        })
+        throw reject('values_unavailable', BAD_VALUES)
+    }
+}
+
 /** The newest records that the caller can read and that can be the event. */
-async function recordsFor(
-    { trigger: { entry, trigger }, config, isPersonal }: Test,
-    { user, db }: Context
-): Promise<Row[]> {
+async function recordsFor(test: Test, { user, db }: Context): Promise<Row[]> {
+    const { config, isPersonal } = test
+    const { entry, trigger } = test.trigger
     if ('synthetic' in trigger) return []
     const given = entry.triggerParts.get(trigger.id)
-    const ofConfig = given?.dryRunWhere?.(config)
+    const ofConfig = await ofPackage(test, () => given?.dryRunWhere?.(config))
     if (ofConfig === null) return []
     const filters: Record<string, unknown>[] = ofConfig === undefined ? [] : [ofConfig]
     // Else the newest records of other persons could fill the whole test
@@ -127,22 +140,16 @@ export const dryRun: TestConditions = async (pkg, args, context): Promise<DryRun
     const test = checkedRequest(pkg, args)
     if (!test.isPersonal) refuseNoManager(context.user)
     if ('synthetic' in test.trigger.trigger) throw noRecord()
-    const matches: DryRunMatch[] = []
-    let total = 0
-    try {
-        for (const record of await recordsFor(test, context)) {
+    const records = await recordsFor(test, context)
+    return ofPackage(test, async () => {
+        const matches: DryRunMatch[] = []
+        let total = 0
+        for (const record of records) {
             if (!(await isAbout(test, record, context))) continue
             total += 1
             const match = await matchOf(test, record, context)
             if (match !== null) matches.push(match)
         }
-    } catch (error) {
-        // The text of an error of a package can have a value of a record
-        log.error('automation.dry_run', 'the trigger could not test its records', {
-            trigger: test.trigger.ref,
-            error: String(error),
-        })
-        throw reject('values_unavailable', BAD_VALUES)
-    }
-    return { total, matches }
+        return { total, matches }
+    })
 }

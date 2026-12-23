@@ -45,7 +45,10 @@ const refusal = (reason: string, message: string, field: string) =>
 export function parsed<T>(schema: z.ZodType<T>, value: unknown, at: string): T {
     const result = schema.safeParse(value)
     if (result.success) return result.data
-    const path = [at, ...(result.error.issues[0]?.path ?? [])].join('.')
+    const [issue] = result.error.issues
+    const path = [at, ...(issue?.path ?? [])].join('.')
+    // A person can reach a limit in the builder, so its text says what to change. The other issues are for a developer.
+    if (issue?.code === 'too_big') throw refusal('too_large', issue.message, path)
     throw refusal('invalid_shape', 'A value of the rule is not correct.', path)
 }
 

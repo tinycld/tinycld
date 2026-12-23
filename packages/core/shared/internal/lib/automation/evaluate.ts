@@ -24,20 +24,38 @@ export function evaluateConditions(
 ): boolean {
     if (ast.groups.length === 0) return true
     if (!fields) return false
+    const foldedOf = foldedTexts(fields)
     return combine(
         ast.match,
         ast.groups,
         group =>
             group.conditions.length === 0 ||
-            combine(group.match, group.conditions, condition => holds(condition, fields, now))
+            combine(group.match, group.conditions, condition =>
+                holds(condition, fields, foldedOf, now)
+            )
     )
+}
+
+/** The text of a field in lower case. It makes it one time: the text can be long, and many conditions can ask for it. */
+function foldedTexts(fields: ExposedFields) {
+    const made = new Map<string, string>()
+    return (key: string) => {
+        const text = made.get(key) ?? fold(fields.get(key)?.value ?? null)
+        made.set(key, text)
+        return text
+    }
 }
 
 function combine<T>(match: 'all' | 'any', items: T[], test: (item: T) => boolean): boolean {
     return match === 'any' ? items.some(test) : items.every(test)
 }
 
-function holds(condition: Condition, fields: ExposedFields, now: number): boolean {
+function holds(
+    condition: Condition,
+    fields: ExposedFields,
+    foldedOf: (key: string) => string,
+    now: number
+): boolean {
     const field = fields.get(condition.field)
     // Also for is_empty and the negative operators: a match or no match on a
     // field that the rule cannot read would tell its value
@@ -54,13 +72,13 @@ function holds(condition: Condition, fields: ExposedFields, now: number): boolea
     }
     switch (op) {
         case 'contains':
-            return fold(have).includes(fold(want))
+            return foldedOf(condition.field).includes(fold(want))
         case 'not_contains':
-            return !fold(have).includes(fold(want))
+            return !foldedOf(condition.field).includes(fold(want))
         case 'equals':
-            return fold(have) === fold(want)
+            return foldedOf(condition.field) === fold(want)
         case 'starts_with':
-            return fold(have).startsWith(fold(want))
+            return foldedOf(condition.field).startsWith(fold(want))
         case 'is':
             return valuesOf(have).includes(textOf(want))
         case 'is_not':

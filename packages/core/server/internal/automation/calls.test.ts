@@ -47,7 +47,12 @@ provideAutomation(
             'label-added': {
                 accepts: ({ name }) => name !== 'not accepted',
                 wantsRule: ({ form }, { color }) => form === undefined || color === 'red',
-                dryRunWhere: ({ form }) => (form === 'gone' ? null : form ? { name: { _eq: form } } : { color: { _neq: 'hidden' } }),
+                dryRunWhere({ form }) {
+                    if (form === 'broken') throw new Error('a value')
+                    if (form === 'gone') return null
+                    if (form === 'no field') return { gone: { _eq: 1 } }
+                    return form ? { name: { _eq: form } } : { color: { _neq: 'hidden' } }
+                },
                 fields: ({ record, ownerId }) => [{ key: 'total', label: 'Total', type: 'number', value: ownerId === record.user ? '12' : '0' }],
             },
             'label-broken': { accepts: ({ name }) => { throw reject('secret', name) } },
@@ -57,8 +62,8 @@ provideAutomation(
         actions: {
             stub: {
                 async run({ params, signal }) {
-                    if (params.do !== 'hold') return
-                    while ((await kv.get('released')) === null) signal.throwIfAborted()
+                    if (!params.do.startsWith('hold')) return
+                    while ((await kv.get('released ' + params.do)) === null) signal.throwIfAborted()
                 },
             },
         },
@@ -75,6 +80,18 @@ globalThis.provideWidgets = server =>
                 'widgets/parts': { fields: { title: text, pin: { ...text, hasReadRule: true }, owner: { type: 'relation', target: 'users' } } },
                 users: { fields: { name: text } },
             },
+            triggers: {
+                'part-added': {
+                    accepts({ title }) {
+                        if (title === 'broken') throw new Error('broken')
+                        return true
+                    },
+                    async onRun({ rule, matched, failed }) {
+                        const key = 'ended ' + rule.id
+                        await kv.set(key, [...((await kv.get(key)) ?? []), { matched, failed }])
+                    },
+                },
+            },
         }
     )
 
@@ -84,15 +101,16 @@ provideRuleCheck(rule => {
     }
 })
 
-rpc.define('core.probeCalls', async ({ op, id, row, name, key, value, request }, { admin }) => {
+rpc.define('core.probeCalls', async ({ op, id, row, values, key, value, request }, { admin }) => {
     if (op === 'make') return admin.db.create('core/rules', row)
     if (op === 'set') return kv.set(key, value)
+    if (op === 'get') return kv.get(key)
     if (op === 'delete run') return admin.db.delete('core/rule_runs', id)
     if (op === 'count') return (await admin.db.find('core/rule_runs')).length
     if (op === 'raw') return admin.db.sql\`UPDATE core_rules SET actions = \${value} WHERE id = \${id}\`
-    if (op === 'start, then rename') return admin.db.transaction(async tx => {
+    if (op === 'start, then change') return admin.db.transaction(async tx => {
         await startRun(tx, request)
-        await tx.update('core/rules', request.ruleId, { name })
+        await tx.update('core/rules', request.ruleId, values)
     })
 })
 `
@@ -306,10 +324,20 @@ describe('run now', () => {
     test('checks a rule that is off again when the run starts', async () => {
         const id = await makeRule(by.member, { enabled: false })
         const request = { ruleId: id, record: null, depth: 0, evenIfOff: true }
-        await probe({ op: 'start, then rename', request, name: 'needs proof' })
+        await probe({ op: 'start, then change', request, values: { name: 'needs proof' } })
         expect(await runsOf(by.member, id)).toMatchObject([
             { matched: false, results: [], error: 'This rule needs proof of work.' },
         ])
+    })
+
+    test('does not run a rule that got a trigger with a record before the run starts', async () => {
+        const id = await makeRule(by.member)
+        const request = { ruleId: id, record: null, depth: 0 }
+        const values = { trigger_ref: 'widgets:part-added' }
+        await probe({ op: 'start, then change', request, values })
+        const error = 'This rule does not run by hand or on a schedule any more.'
+        expect(await runsOf(by.member, id)).toMatchObject([{ matched: false, results: [], error }])
+        expect(await probe({ op: 'get', key: `ended ${id}` })).toBeNull()
     })
 
     test('a second call starts no run while the first run is open', async () => {
@@ -319,7 +347,7 @@ describe('run now', () => {
             expect(await run(by.member, id)).toEqual({ queued: true })
         }
         expect(await runsNow(by.member, id)).toMatchObject([{ finished_at: null }])
-        await probe({ op: 'set', key: 'released', value: true })
+        await probe({ op: 'set', key: 'released hold', value: true })
         expect(await runsOf(by.member, id)).toMatchObject([{ results: [OK] }])
         await newRun(by.member, id, () => run(by.member, id))
     })
@@ -415,23 +443,38 @@ describe('run again', () => {
             trigger_summary: {},
             error: 'The record is gone, or this rule does not run for it.',
         }
+        const ended = await probe({ op: 'get', key: `ended ${id}` })
+        expect(ended).toContainEqual({ matched: true, failed: false })
         await update(by.member, 'widgets/parts', part.id, { owner: by.owner.id })
         expect(await newRun(by.member, id, again)).toMatchObject(refused)
+        // Also when the code of the package fails for the record
+        await update(by.owner, 'widgets/parts', part.id, { title: 'broken' })
+        expect(await newRun(by.member, id, again)).toMatchObject(refused)
+        await update(by.owner, 'widgets/parts', part.id, { title: 'bolt' })
         // A rule of the organization runs for each record
         const ofAdmin = () => retry(by.admin, ofOrg, part.id)
         expect(await newRun(by.admin, ofOrg, ofAdmin)).toMatchObject({ matched: true })
         await remove(by.owner, 'widgets/parts', part.id)
         expect(await newRun(by.member, id, again)).toMatchObject(refused)
         expect(await newRun(by.admin, ofOrg, ofAdmin)).toMatchObject(refused)
+        // The rule is not about the record, so the package hears of no failure
+        expect(await probe({ op: 'get', key: `ended ${id}` })).toEqual(ended)
     })
 
     test('has one open run for each record', async () => {
-        await probe({ op: 'set', key: 'released', value: true })
         const id = await makeRule(by.member, ON_LABEL)
         const labels = [await addLabel(by.member), await addLabel(by.member)]
         const before = (await runsOf(by.member, id)).length
-        for (const label of labels) await retry(by.member, id, label)
+        await update(by.member, 'core/rules', id, { actions: stub('hold again') })
+        for (const label of [...labels, ...labels, ...labels]) {
+            expect(await retry(by.member, id, label)).toEqual({ queued: true })
+        }
+        const open = (await runsNow(by.member, id)).filter(run => run.finished_at === null)
+        expect(open.map(run => run.record_id).sort()).toEqual([...labels].sort())
+        await probe({ op: 'set', key: 'released hold again', value: true })
         expect(await runsOf(by.member, id)).toHaveLength(before + 2)
+        const [label] = labels
+        await newRun(by.member, id, () => retry(by.member, id, label))
     })
 })
 
@@ -487,6 +530,10 @@ describe('the dry run', () => {
         await expect(broken).rejects.toMatchObject(
             refusal('values_unavailable', 'The values of this event are not available.')
         )
+        await expect(ofForm('broken')).rejects.toMatchObject(refusal('values_unavailable'))
+        // The read itself failed, and not the values
+        const { reason } = (await seenOf(ofForm('no field'))) as Row
+        expect(reason).not.toBe('values_unavailable')
     })
 
     test('reads at most 50 records, and cuts a long text', async () => {
@@ -588,6 +635,16 @@ describe('the dry run', () => {
                 expected
             )
         }
+        // A save and a test refuse too much, with a text for the person
+        const large = when('name', 'contains', 'x'.repeat(1001))
+        const at = 'conditions.groups.0.conditions.0.value'
+        const refused = refusal('too_large', 'Use 1,000 characters or fewer.', at)
+        await expect(dryRun(by.member, { trigger, conditions: large })).rejects.toMatchObject(
+            refused
+        )
+        await expect(makeRule(by.member, { ...ON_LABEL, conditions: large })).rejects.toMatchObject(
+            refused
+        )
         await expect(
             dryRun(by.member, { trigger: 'core:manual' }, 'core.automationDryRun')
         ).rejects.toMatchObject(refusal('no_record', 'This rule does not run for a record.'))

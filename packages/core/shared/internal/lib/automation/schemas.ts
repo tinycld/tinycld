@@ -10,11 +10,19 @@ const ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const PKG_RE = /^[a-z0-9-]+$/
 const REF_RE = /^[a-z0-9-]+:[a-z0-9-]+$/
 
+// The server asks each condition for each event, and a test in the builder asks them for 50 records. The refusal of a
+// save shows the text of a limit to the person.
+const MAX_GROUPS = 20
+const MAX_CONDITIONS = 50
+const MAX_VALUE = 1000
+
+const conditionText = z.string().max(MAX_VALUE, 'Use 1,000 characters or fewer.')
+
 export const conditionSchema = z
     .object({
         field: z.string().min(1),
         op: z.enum(ALL_OPS as [ConditionOp, ...ConditionOp[]]),
-        value: z.union([z.string(), z.number(), z.boolean()]).optional(),
+        value: z.union([conditionText, z.number(), z.boolean()]).optional(),
     })
     .superRefine((c, ctx) => {
         if (!NO_VALUE_OPS.has(c.op) && c.value === undefined) {
@@ -29,14 +37,17 @@ export const conditionSchema = z
 
 export const conditionGroupSchema = z.object({
     match: z.enum(['all', 'any']),
-    conditions: z.array(conditionSchema).min(1),
+    conditions: z
+        .array(conditionSchema)
+        .min(1)
+        .max(MAX_CONDITIONS, `Use ${MAX_CONDITIONS} conditions or fewer.`),
 })
 
 // One level of grouping by construction: groups contain conditions, never
 // other groups (spec: condition AST).
 export const conditionsAstSchema = z.object({
     match: z.enum(['all', 'any']),
-    groups: z.array(conditionGroupSchema),
+    groups: z.array(conditionGroupSchema).max(MAX_GROUPS, `Use ${MAX_GROUPS} groups or fewer.`),
 })
 
 /** `TriggerConfig` of a stored rule. */

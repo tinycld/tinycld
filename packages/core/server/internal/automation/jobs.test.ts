@@ -118,6 +118,21 @@ test('a dispatch of many changes makes jobs of 50', async () => {
     )
 })
 
+test('the log gets the name and the code of an error of a package, and not its text', async () => {
+    const error = Object.assign(new TypeError('the value of a record'), { code: 'bad_value' })
+    const wantsRule = () => {
+        throw error
+    }
+    const { startRequested, db, server, log } = await prepare({ wantsRule }, { id: 'c' })
+    await startRequested({ runId: 'run', depth: 0, evenIfOff: false }, 1, db, server)
+    expect(log.error).toHaveBeenCalledExactlyOnceWith('automation.values', expect.any(String), {
+        ruleId: 'r',
+        trigger: 'stub:card-added',
+        error: 'TypeError',
+        code: 'bad_value',
+    })
+})
+
 test('a run that cannot start ends with an error at the last attempt', async () => {
     const owners = vi.fn(() => Promise.reject(new Error('down')))
     const onRun = vi.fn()

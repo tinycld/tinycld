@@ -8,6 +8,7 @@ import {
     ownerFieldOf,
 } from '@tinycld/core/server/internal/automation/checks'
 import type { Entry, findTrigger } from '@tinycld/core/server/internal/automation/entries'
+import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { type Actor, ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import type {
@@ -164,7 +165,7 @@ export async function evaluate(
         log.error('automation.values', 'the trigger gave no values', {
             ruleId: rule.id,
             trigger: trigger.ref,
-            error: String(error),
+            ...kindOfError(error),
         })
         return ended({ error: BAD_VALUES })
     }
@@ -211,7 +212,7 @@ export async function evaluate(
 export async function isEvent(
     { entry, trigger }: Subject['trigger'],
     record: Row,
-    db: ReadDb = entry.parts.server.db
+    db: ReadDb
 ): Promise<boolean> {
     return (await entry.triggerParts.get(trigger.id)?.accepts?.(record, { db })) ?? true
 }
@@ -220,7 +221,7 @@ export async function isEvent(
 export async function ownersOf(
     { entry, trigger }: Subject['trigger'],
     record: Row,
-    db: ReadDb = entry.parts.server.db
+    db: ReadDb
 ): Promise<ReadonlySet<string>> {
     if ('synthetic' in trigger) return new Set()
     const { parts } = entry
@@ -268,7 +269,7 @@ export async function tellRunEnded(
     } catch (error) {
         log.error('automation.on_run', 'the trigger could not handle the end of a run', {
             ruleId: rule.id,
-            error: String(error),
+            ...kindOfError(error),
         })
     }
 }
