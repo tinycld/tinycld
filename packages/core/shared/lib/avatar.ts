@@ -134,7 +134,7 @@ export function cropToTransform(
 
 /**
  * The rules of a form for the three texts of an avatar. Null clears a field. The server checks no length: a text field of
- * Ferrobase has no maximum.
+ * Ferrobase has no maximum. The limits are in UTF-16 units and not in characters: one emoji can have 15 of them.
  */
 export const avatarTextsSchema = z.object({
     avatar_crop: z.string().max(200).nullable(),

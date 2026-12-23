@@ -30,14 +30,19 @@ runs:
       run: pnpm exec playwright install chromium
 
     # A later image can lose a library. This names it, where the specs would show only a browser that does not start.
+    # `ldd` does not see a library that Chromium loads only at run time.
     - name: Check the libraries of Chromium
       shell: bash
       run: |
-        mapfile -t binaries < <(find ~/.cache/ms-playwright -type f \( -name chrome -o -name chrome-headless-shell \))
-        if [ "${#binaries[@]}" -eq 0 ]; then
-          echo "::error::Playwright installed no Chromium"
-          exit 1
-        fi
+        binaries=()
+        for name in chrome chrome-headless-shell; do
+          mapfile -t found < <(find ~/.cache/ms-playwright -type f -name "$name")
+          if [ "${#found[@]}" -eq 0 ]; then
+            echo "::error::Playwright did not install the binary $name of Chromium"
+            exit 1
+          fi
+          binaries+=("${found[@]}")
+        done
         libraries=$(ldd "${binaries[@]}")
         echo "$libraries"
         if grep 'not found' <<< "$libraries"; then

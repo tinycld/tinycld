@@ -358,6 +358,11 @@ describe('the avatar of a user', () => {
     })
 
     test('the user and a manager set and clear the picture', async () => {
+        const own = await uploadPicture(guest)
+        await update(guest, 'users', guest.id, { avatar: own })
+        expect((await userRow(guest, guest.id)).avatar).toBe(own)
+        await update(guest, 'users', guest.id, { avatar: null })
+
         const user = await signIn('member')
         for (const client of [user, owner, admin]) {
             const file = await uploadPicture(client)
@@ -402,6 +407,7 @@ describe('the avatar of a user', () => {
             // As `<img>` and the image loader of a device: with no token
             const picture = await fetch(`${server.url}${url.pathname}${url.search}`)
             expect(picture.headers.get('Content-Type')).toBe('image/png')
+            expect((await fetch(`${server.url}${url.pathname}`)).ok).toBe(false)
             const thumb = `${server.url}${url.pathname}/thumb/256x256`
             const small = await fetch(`${thumb}${url.search}`)
             expect(small.status).toBe(200)

@@ -15,6 +15,8 @@ export interface AvatarPicture {
     /** The name of the picture in the cache of a device, for `Image`. */
     cacheKey?: string
     crop?: CropRect
+    /** Runs when `url` does not load. */
+    onError?: () => void
 }
 
 export interface ResolvedAvatar extends AvatarPicture {
@@ -25,13 +27,14 @@ export interface ResolvedAvatar extends AvatarPicture {
 /** The picture of a user, or undefined when there is none, or none yet. It works only below `DataProvider`. */
 export function useAvatarUrl(user: AvatarFile | null | undefined): ResolvedAvatar | undefined {
     const file = user?.avatar
-    const { url } = useFileUrl(file)
+    const { url, renew } = useFileUrl(file)
     if (!file || url === null) return undefined
     return {
         url: thumbOf(url),
         cacheKey: `${file} ${THUMB}`,
         sourceUrl: url,
         crop: parseCrop(user.avatar_crop),
+        onError: renew,
     }
 }
 

@@ -2,7 +2,6 @@ import {
     and,
     collection,
     eq,
-    inList,
     json,
     ne,
     type RowProxy,
@@ -10,7 +9,7 @@ import {
     text,
     user,
 } from '@ferrobase/client/schema'
-import { notGuest } from './roles'
+import { isOwnerOrAdmin, notGuest } from './roles'
 
 // `name` was `key` in the old schema: Ferrobase refuses a SQLite keyword as the name of a field.
 const names = { app: text({ required: true }), name: text({ required: true }) }
@@ -18,9 +17,6 @@ const names = { app: text({ required: true }), name: text({ required: true }) }
 // `required` refuses only null, not an empty text.
 const hasNames = (row: Pick<RowProxy<typeof names>, 'app' | 'name'>) =>
     and(ne(row.app, ''), ne(row.name, ''))
-
-// Only they write the settings of the organization. A value that a member saves goes in `user_preferences`.
-const isOwnerOrAdmin = () => inList(user.role, ['owner', 'admin'])
 
 export const shell = {
     settings: collection({

@@ -178,6 +178,7 @@ function Picture({ picture, size, ringWidth, testID, children }: PictureProps) {
             testID={testID && `${testID}-image`}
             url={picture.url}
             cacheKey={picture.cacheKey}
+            onError={picture.onError}
             fallback={fallback}
             className="absolute"
             // A place inside a border starts after the border
