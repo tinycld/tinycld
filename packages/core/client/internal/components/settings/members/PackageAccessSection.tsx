@@ -16,7 +16,7 @@ import {
     ACCESS_LEVELS,
     type AccessLevel,
     hasEachPackage,
-} from '@tinycld/core/shared/lib/package-access'
+} from '@tinycld/core/shared/internal/lib/package-access'
 import { Pressable, Text, View } from 'react-native'
 
 const LEVEL_LABELS: Readonly<Record<AccessLevel, string>> = {

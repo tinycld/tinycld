@@ -6,7 +6,7 @@ import { isGone, saved, showRefusal } from '@tinycld/core/client/internal/lib/re
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { usePackages } from '@tinycld/core/client/lib/packages'
 import schema from '@tinycld/core/schema'
-import { type AccessLevel, defaultAccessOf } from '@tinycld/core/shared/lib/package-access'
+import { type AccessLevel, defaultAccessOf } from '@tinycld/core/shared/internal/lib/package-access'
 
 /** `default` is no row: the role then gives the level. */
 export type AccessChoice = AccessLevel | 'default'

@@ -2,7 +2,7 @@ import {
     type AccessLevel,
     defaultAccessOf,
     hasEachPackage,
-} from '@tinycld/core/shared/lib/package-access'
+} from '@tinycld/core/shared/internal/lib/package-access'
 
 export type { AccessLevel }
 
