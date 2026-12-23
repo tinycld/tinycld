@@ -77,7 +77,7 @@ import { db, hooks, rpc } from 'ferrobase:server'
 globalThis.provideWidgets({ db, hooks, rpc })
 `
 
-const LOOPBACK = { FERROBASE_FETCH_ALLOW_CIDR: '127.0.0.0/8' }
+const LOOPBACK = { FERROBASE_FETCH_ALLOW_CIDR: '127.0.0.1/32' }
 
 let app: ScratchApp
 let prebuilt: string
@@ -686,16 +686,21 @@ describe('on a server that reaches the test servers', () => {
             })
         })
 
-        test('a redirect is an error, and nothing follows it', async () => {
+        test.each([301, 302, 303, 307, 308])('nothing follows a redirect: %i', async status => {
+            // The server may reach the first one, so only the action itself can stop it
             const target = await httpServer()
-            const redirecting = await httpServer(response =>
-                response.writeHead(307, { Location: target.url }).end()
-            )
-            expect(await run(member, webhookTo(redirecting.url))).toMatchObject({
-                status: 'error',
-                message: 'The address answered with status 307.',
-            })
-            expect(redirecting.requests).toHaveLength(1)
+            for (const Location of [target.url, 'http://169.254.169.254/']) {
+                const redirecting = await httpServer(response =>
+                    response.writeHead(status, { Location }).end()
+                )
+                // A refused second request would have the text of a failed network
+                expect(await run(member, webhookTo(redirecting.url)), Location).toEqual({
+                    ref: 'core:post-webhook',
+                    status: 'error',
+                    message: `The address answered with status ${status}.`,
+                })
+                expect(redirecting.requests).toHaveLength(1)
+            }
             expect(target.requests).toEqual([])
         })
 
@@ -786,35 +791,62 @@ describe('on a server with no open range and a small limit of mails', () => {
         ;({ signIn, log } = await serve(mailTo(smtp, 1)))
     })
 
-    test('a webhook does not reach a private address', async () => {
-        const hook = await httpServer()
-        const member = await signIn()
+    describe('a webhook does not reach the private address', () => {
+        let hook: Awaited<ReturnType<typeof httpServer>>
+        let member: Client
+
+        beforeAll(async () => {
+            hook = await httpServer()
+            member = await signIn()
+        })
+
         // A network failure has the same text, so only the log shows that the server did not try
         const refusals = () =>
             log().filter(
                 line => line.includes('automation.webhook') && line.includes('egress_refused')
             )
-        let count = 0
-        for (const url of [
-            'http://169.254.169.254/latest',
-            hook.url,
-            `http://localhost:${hook.port}/`,
-            `http://2130706433:${hook.port}/`,
-            `http://[::ffff:127.0.0.1]:${hook.port}/`,
-            `http://[::1]:${hook.port}/`,
-            `http://[fe80::1]:${hook.port}/`,
-            `http://[fd00::1]:${hook.port}/`,
-            `http://10.0.0.1:${hook.port}/`,
-        ]) {
-            expect(await run(member, webhookTo(url)), url).toEqual({
+
+        test.each([
+            '127.0.0.1',
+            '127.0.0.2',
+            // The only name here: the server looks it up
+            'localhost',
+            '2130706433',
+            '0x7f.1',
+            '0.0.0.0',
+            '10.0.0.1',
+            '172.16.0.1',
+            '192.168.0.1',
+            '100.64.0.1',
+            '169.254.169.254',
+            '[::1]',
+            '[::]',
+            '[fe80::1]',
+            '[fd00::1]',
+            // Each way to write an IPv4 address in an IPv6 one: mapped, compatible, NAT64, 6to4
+            '[::ffff:127.0.0.1]',
+            '[::127.0.0.1]',
+            '[64:ff9b::127.0.0.1]',
+            '[2002:7f00:1::]',
+            '[::ffff:10.0.0.1]',
+            '[::10.0.0.1]',
+            '[64:ff9b::10.0.0.1]',
+            '[2002:a00:1::]',
+            '[::ffff:169.254.169.254]',
+            '[::169.254.169.254]',
+            '[64:ff9b::169.254.169.254]',
+            '[2002:a9fe:a9fe::]',
+        ])('%s', async host => {
+            const [lines, requests] = [refusals().length, hook.requests.length]
+            const result = await run(member, webhookTo(`http://${host}:${hook.port}/`))
+            expect(hook.requests).toHaveLength(requests)
+            expect(result).toEqual({
                 ref: 'core:post-webhook',
                 status: 'error',
                 message: 'The address did not answer.',
             })
-            count += 1
-            await untilPasses(() => expect(refusals(), url).toHaveLength(count))
-        }
-        expect(hook.requests).toEqual([])
+            await untilPasses(() => expect(refusals()).toHaveLength(lines + 1))
+        })
     })
 
     test('a mail over the limit of the server is skipped, and takes no place of the rule', async () => {
