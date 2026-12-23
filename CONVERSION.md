@@ -709,8 +709,7 @@ describe.each(ANCHORS)('the orders at the anchor %s', anchor => {
 
 ```ts
 import { seedDay } from '../../../lib/seed/seed-dates'
-import { expect, seedAnchor, test } from '../../../tests/e2e/harness/test'
-import { login } from '../../../tests/e2e/helpers'
+import { expect, login, seedAnchor, test } from '@tinycld/core/e2e-helpers'
 import { ORDERS } from '../lib/seed-data'
 
 test('the late order shows its day', async ({ page, server }) => {
@@ -721,7 +720,7 @@ test('the late order shows its day', async ({ page, server }) => {
 ```
 
 - `login(page, { startAt })` signs in at a page of the feature and waits for the frame of the shell. It works at 1280 and at 390 px.
-- Call `seedAnchor()` in the test, not at the top of the file. It is the anchor of the server of the worker. For a server of `startSecondServer()`, use `await readSeedAnchor(server)` from `tests/e2e/harness/seed-anchor.ts`.
+- Call `seedAnchor()` in the test, not at the top of the file. It is the anchor of the server of the worker. For a server of `startSecondServer()`, use `await readSeedAnchor(server)`.
 - Compare days, not instants.
 
 **When a fixed date is right:** the test is about that date (a leap day, a change of the clocks, a tax year, a file that is parsed), the date is a birthday, or no default view selects or sorts the row by date.
@@ -740,23 +739,127 @@ TINYCLD_SEED_ANCHOR=2027-03-01 pnpm run e2e --skip-build <files…>
 - Core seeds no dated row, so this run proves little today. **The first lane with dated rows must run it, and says so in its PR.**
 - When the harness says that the seed has another anchor, remove `.ferrobase/cache/seed` and run again.
 
-**The clocks.** In e2e, the server and the browser have the real time. In a default run, the anchor can be one day before or after their day. In a far run, "late" for the server and "late" for the anchor are different. Do not write a spec that needs both. For the browser, `page.clock` can set the time. For the server, there is no way at this pin.
+**The clocks.** In e2e, the server and the browser have the real time. In a default run, the anchor can be one day before or after their day. In a far run, "late" for the server and "late" for the anchor are different. Do not write a spec that needs both. For the browser, `page.clock` can set the time. The clock of a server can only go forward: see "e2e helper".
 
 ## e2e helper
 
-No recipe yet. Task 19 of the base lane writes it. `docs/v1/test-harness.md` has the replacement of each old helper. These exist now, in `tests/e2e/`:
+A spec of a feature is in `packages/<name>/tests/`, and a spec of core in `tests/e2e/`. Import all from one place, also `test` and `expect`. Never import them from `@playwright/test`: only the fixtures know the address of the server.
 
-| File | Exports |
+```ts
+import { expect, login, PHONE, shellUser, test } from '@tinycld/core/e2e-helpers'
+
+test('the settings show the user', async ({ page }) => {
+    await login(page, { startAt: '/a/settings' })
+    await expect(shellUser(page)).toHaveText('user@tinycld.org')
+})
+```
+
+A spec of core imports the same names by a relative path: `./harness/test`, `./harness/accounts` and `./helpers`. For the types `Page` and `Locator`, use `import type` from `@playwright/test`.
+
+Each worker has one server with the seed of the environment `test`, and the specs of the worker share its database. `docs/v1/test-harness.md` has the replacement of each old helper.
+
+**Run it.** Each command makes a build, so give all files to one command:
+
+```sh
+pnpm run e2e packages/<name>/tests/inbox.spec.ts tests/e2e/smoke.spec.ts
+```
+
+**The user**
+
+| You need | Use |
 |---|---|
-| `harness/test.ts` | `test`, `expect`, `seedAnchor`, the option `seedEnv`, the fixtures `server` and `startSecondServer` |
-| `harness/seed-anchor.ts` | `readSeedAnchor` |
-| `helpers.ts` | `login(page, { startAt, landed })`, `loginAs(page, email, password, { startAt })`, `signInWith`, `signOut`, `appShell`, `clearSession`, `navigateToPackage(page, name, { waitFor })`, `packageScreen`, `clickSidebarItem(page, label)`, `openUserMenu`, `openSettings`, `openSettingsItem(page, label)`, `PHONE`, and the `TEST_…` accounts |
+| The owner of the seed | `login(page)` |
+| The member of the seed | `loginAs(page, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD)` |
+| A user of this test only | The fixture `newMember`, then `loginAs(page, email, password)` |
+| An admin or a guest | `newMember('admin')`, `newMember('guest')` |
+| A second owner, or a superuser | `loginAs(page, 'admin@tinycld.org', 'AdminPass1234!')`. No invite can give the role `owner` |
+| Another user in the same browser | `signOut(page)`, then `signInWith(page, email, password)` |
+| A browser that nobody signed in with | `clearSession(page)`, then load a page |
 
-- `login` waits for the frame of the shell, at 1280 and at 390 px. To begin at a page of the feature, give `startAt`. To go to another package, use `navigateToPackage`.
-- On a phone, the sidebar is a closed drawer: open it before `clickSidebarItem`.
-- `navigateToPackage` and `clickSidebarItem` ran only with a temporary package, because core has no page of a package.
-- `@tinycld/core/e2e-helpers` arrives with the e2e helpers of core. Until then, a feature imports from `tests/e2e/` by a relative path.
-- Do not make a worker fixture of your own. Ferrobase will supply the Playwright fixture (G26), and the harness then changes in one place.
+Each sign-in helper waits for the frame of the shell, but `signInWith` does not wait. To begin at a page, give `{ startAt: '/a/…' }`.
+
+- The specs of a worker share the accounts of the seed. A test that changes an account (its password, name, role or settings) makes one with `newMember`.
+- `newMember()` gives `{ id, email, password }`, with a new email at each call, so tests and workers share nothing. The name is always "New User". No page signs in and no page changes its user.
+- It makes these calls to the server from Node: the sign-in of the owner of the seed, the invite (`POST /api/auth/admin/users`), and the accept of the invite. Use it in place of the invite screens when the invite is not the subject.
+- **One server permits 30 invites and reset links in 15 minutes** (G26). The specs of a worker share that number, and the next call fails with "too many attempts". So use the accounts of the seed when the test does not change the account, and make one member for a test, not one for each step. A spec that needs many users puts them in a seed environment.
+
+**Two users at the same time.** The second one gets a browser context of their own:
+
+```ts
+test('two users', async ({ page, newMember, browser }) => {
+    await login(page)
+
+    // The member of the seed
+    const collaborator = await signInAsCollaborator(page)
+    await expect(shellUser(collaborator.page)).toHaveText(collaborator.user.email)
+    await collaborator.close()
+
+    // A user of this test only
+    const { email, password } = await newMember()
+    const context = await browser.newContext()
+    const other = await context.newPage()
+    await loginAs(other, email, password)
+    await context.close()
+})
+```
+
+**Move in the app.** `navigateToPackage(page, name)`, `clickSidebarItem(page, label)`, `openSettings(page)`, `openSettingsItem(page, label)` and `openUserMenu(page)`. They work at both widths, but on a phone the sidebar is a closed drawer: open it before `clickSidebarItem`. `navigateToPackage`, `packageScreen` and `clickSidebarItem` ran only with a temporary package, because core has no page of a package.
+
+**A phone.** Run a flow at 390 × 844 when the phone draws other components (tabs, drawers, cards, sheets) or uses other logic. A phone run of the same code is a duplicate.
+
+```ts
+test.describe('on a phone', () => {
+    test.use({ viewport: PHONE })
+    // …
+})
+```
+
+**Rows.** They come from the `seed.ts` of your package. For rows that other specs must not see, use a seed environment: `test.use({ seedEnv: 'test-<word>' })` at the top of the file. The subject of a test goes through the UI. A setup that is not the subject and is too long for the UI goes in the seed. Dates are relative to the anchor: `seedDay({ days: -5 }, seedAnchor())`, see "Seed dates".
+
+**A server of its own.** For a test that changes state that all users share, or that needs two servers:
+
+```ts
+test('a setting of the server', async ({ page, startSecondServer }) => {
+    const second = await startSecondServer()
+    const { email, password } = await newMemberOf(second, 'admin')
+    await loginAs(page, email, password, { startAt: second.url })
+})
+```
+
+- It has a new copy of the seed, and it stops at the end of the test. `startSecondServer('test-<word>')` takes another seed environment.
+- Give `startAt: second.url` at the sign-in. A path without it goes to the server of the worker.
+- A cookie does not separate two ports of one host. When one browser is signed in to both servers, open the second one as `second.url.replace('127.0.0.1', 'localhost')`. `server-switcher.spec.ts` is an example.
+
+**The clock.** `await second.clock.advance(ms)` moves the clock of a server for its jobs and timers. It never goes back, so use it only on a second server. After it, wait with `await second.jobs.idle()` or `await second.hooks.settled()`, or for what the screen shows. It does not move the time of sessions, tokens and invites (G75), nor the clock of the browser. `page.clock` sets the clock of the browser.
+
+**Links of a mail.** A test cannot read a captured mail at this pin (G27). `inviteAsOwner(server, role)` and `resetLinkAsOwner(server)` give the same links from the admin API: open `path` with `page.goto(path)`. A spec whose subject is the mail itself (that it goes out, its text) stays in `legacy/`, with a row in `docs/v1/test-harness.md`.
+
+**An optional peer.** `test.skip(!isPackageLinked('drive'), 'needs drive')`. Core itself never names a feature.
+
+**Do not:**
+
+- Use `page.goto()` for navigation in the app. It is for the first load, or when the reload is the subject. Use `page.goBack()` only when the history is the subject.
+- Raise a time-out, add a retry, set a serial run, or sleep. Wait for what the screen shows, not for the URL.
+- Write rows around the UI, with a request or with `@ferrobase/client`.
+- Make a worker fixture or start a server by yourself. Ferrobase will supply the fixture (G26), and the harness then changes in one place.
+- Use a fixed date for a row that must be "late", "open" or "recent".
+
+**Where a helper goes**
+
+- For the screens of one area or one feature: a file beside its specs, such as `tests/e2e/reports-helpers.ts` or `packages/<name>/tests/helpers.ts`. A helper is a function that takes `page`.
+- When the features also need the helper of a lane of core: export it from `packages/core/e2e-helpers.ts` too.
+- For each spec of the app: `tests/e2e/helpers.ts`. Users and links that need the admin API: `tests/e2e/harness/accounts.ts`.
+- A file that a spec imports cannot reach `react-native` or `one`.
+
+**The config of a feature.** The specs and unit tests of a feature run with the configs of the app root, so a feature needs none. A tool that wants a config in the directory of the feature gets this file:
+
+```ts
+export { default } from '@tinycld/core/playwright-config'
+```
+
+`@tinycld/core/vitest-config` is the same for Vitest. Start the e2e run in the root of the app: the test server takes its paths from there.
+
+**Move an old spec.** `git mv legacy/tests/e2e/<name>.spec.ts tests/e2e/`, change the imports, and change what is different on `v1`. Then remove its row from "Specs that are still in `legacy/`" in `docs/v1/test-harness.md`. Run it on the old state first when you can, and see it fail for the right reason.
 
 ## View collection
 
@@ -1034,7 +1137,7 @@ export function useFileUrl(id: string) {
 The import texts `@tinycld/core/ui/*` and `@tinycld/core/components/*` are the same as before.
 
 - To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell, so it does not show what a feature may import before G25.
-- `pnpm run check` proves the texts of `scripts/import-texts.txt` with the type check and the web build. The CI job `import-proof` also makes the iOS and Android bundles. The list has the areas `ui`, `shell` and `lib` now. A lane that moves an area adds the texts of that area. See "The list of import texts" in `docs/v1/workspace.md`.
+- `pnpm run check` proves the texts of `scripts/import-texts.txt` with the type check and the web build. The CI job `import-proof` also makes the iOS and Android bundles. The list has the areas `ui`, `shell`, `lib` and `data` now. The texts of configs and specs are in `scripts/import-texts-testing.txt`. A lane that moves an area adds the texts of that area. See "The list of import texts" in `docs/v1/workspace.md`.
 
 | Old | New |
 |---|---|
@@ -1133,8 +1236,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | The total storage limit (old `core` / `org_storage_limit_bytes`) is a server setting that the operator sets, not a row of `settings` (owner decision). A `settings` row has no delete (owner decision). | Lane 1f, with `quota` |
 | The public key for Web Push. The old app read it from the build (`vapidPublicKey` of the core config), and `lib/core-config` has it no more. Lane 1e gives it to the client | Lane 1e |
 | Check with two builds and `ferrobase serve` that an open page loads again after a release that changes only client files. The page now sends its build (G72, `lib/running-build.ts`), but a test server does not compare builds, so no test covers the reload | Before the switch |
-| A check that the source maps of a build work: `ferrobase build --source-maps <dir>`, throw one error, and find the file and the line of one frame. `SourceMap` of `node:module` can read a map, so no library is necessary | Task 19 of the base lane |
-| Upload the source maps to the error-report service, for the release `tinycld@<build>`. Without them, the stack of a web report has the names of the build | Before the switch, with the release work |
+| Upload the source maps to the error-report service, for the release `tinycld@<build>`. Without them, the stack of a web report has the names of the build. `tests/e2e/source-maps.spec.ts` shows that the maps of a build are right | Before the switch, with the release work |
 | `hooks/useAutoVersions.ts` of `drive` writes `auto_versions_default` in `settings`. It is a value of the organization too: the same control | `drive` lane |
 | The helper that makes an image smaller (`legacy/core/lib/downscale-image.web.ts`) gives a `blob:` address on web. It must give the `Blob`, and `avatar-upload.ts` makes a `File` from it. The section of the organization branding (lane 1g) uses the result | Lane 1a, with the avatar section |
 | The security checks of the old stack | Before the switch. See "Open before the switch" in `docs/v1/README.md` |

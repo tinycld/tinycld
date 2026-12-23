@@ -333,12 +333,14 @@ The proof (2026-12-22, Ferrobase `4f345674`) used one probe file for each form: 
 
 ### The list of import texts
 
-`scripts/import-texts.txt` has each text that the features import from the areas `ui`, `shell` and `lib` of core, for the files that are moved. `lib/load-env` is not in it, because it reads files with Node and no build of the app can hold it. It also has the new files of `shell` that the features need: `PageStack`, `PressableLink`, `PackageSidebar` and `lib/packages`. `scripts/prove-imports.mjs` builds a temporary route with all of them, because the build of the app reads only what a route imports. `pnpm run check` runs `tsc` and the web build, and the CI job `import-proof` also makes the iOS and the Android bundles.
+`scripts/import-texts.txt` has each text that the features import from the areas `ui`, `shell`, `lib` and `data` of core, for the files that are moved. `lib/load-env` is not in it, because it reads files with Node and no build of the app can hold it. It also has the new files of `shell` that the features need: `PageStack`, `PressableLink`, `PackageSidebar` and `lib/packages`. `scripts/prove-imports.mjs` builds a temporary route with all of them, because the build of the app reads only what a route imports. `pnpm run check` runs `tsc` and the web build, and the CI job `import-proof` also makes the iOS and the Android bundles.
+
+`scripts/import-texts-testing.txt` has the texts of the area `testing`: `e2e-helpers`, `playwright-config` and `vitest-config`. Only Node loads these files. `pnpm run check` loads each one in its tool, with `prove-imports.mjs --testing`.
 
 A lane that moves an area adds the texts of that area. To make the list again, set `REPOS` to the directory that holds the clones of the feature repos, and add the names of the areas that are moved to `AREAS`:
 
 ```bash
-REPOS=<directory> AREAS='ui|shell|lib' SCRATCH=$(mktemp -d)
+REPOS=<directory> AREAS='ui|shell|lib|data' SCRATCH=$(mktemp -d)
 for r in mail drive calendar contacts boards books text calc google-takeout-import; do
     git -C "$REPOS/$r" grep -hoE "@tinycld/core/[A-Za-z0-9/_.-]+['\"]" origin/main -- '*.ts' '*.tsx'
 done | tr -d "'\"" | sort -u > "$SCRATCH/texts.txt"
@@ -347,7 +349,7 @@ grep -oE "^\| \`@tinycld/core/[^\`]+\` .*\| \`($AREAS)\` \|\$" docs/v1/core-impo
 awk 'NR==FNR{p[$0];next}{for(k in p) if($0==k||index($0,k"/")==1){print;next}}' "$SCRATCH/paths.txt" "$SCRATCH/texts.txt"
 ```
 
-Remove a text whose file is still in `legacy/`: its lane adds it. A feature that is ported has its code on `v1`: use `origin/v1` for it.
+Remove a text whose file is not on `v1`: "The areas of the base lane on v1" in `core-import-map.md` names its lane, which adds it. A feature that is ported has its code on `v1`: use `origin/v1` for it.
 
 ## Evidence
 

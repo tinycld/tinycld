@@ -2,7 +2,7 @@
 
 TinyCld is an app of the Ferrobase server framework, with core and a set of feature packages. It runs on web, iOS and Android. This file is for all work on the branch `v1`, in this repo and in each feature clone below `packages/`. Start each session in the root of this repo.
 
-**Not built yet (2026-12-22):** the public pages (`app/p/`); the help viewer (`openHelp`, `HelpIcon`); the settings screens of core; `file-viewer/` and `reports/` of core; `@tinycld/core/e2e-helpers`; registries between packages (G5, G32, G35); imports of core and of peers from a feature (G25); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
+**Not built yet (2026-12-22):** the public pages (`app/p/`); the help viewer (`openHelp`, `HelpIcon`); the settings screens of core; `file-viewer/` and `reports/` of core; registries between packages (G5, G32, G35); imports of core and of peers from a feature (G25); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
 
 A lane that changes a rule, a command or a path changes this file in the same PR. A lane that finds a new kind of change writes the recipe in `CONVERSION.md`.
 
@@ -191,7 +191,8 @@ pnpm run e2e --skip-build <files…>  # only when no source file changed since t
 
 ### e2e
 
-- Import `test` and `expect` from `tests/e2e/harness/test.ts`, never from `@playwright/test`: only the harness knows the address of the server. A feature imports them from `@tinycld/core/e2e-helpers` when it is there, and from `tests/e2e/` by a relative path until then. Do not make a worker fixture of your own: Ferrobase will supply it (G26).
+- Read "e2e helper" in `CONVERSION.md` before you write a spec. It has each helper with an example.
+- Import `test`, `expect` and the helpers from `@tinycld/core/e2e-helpers` in a feature, and from `tests/e2e/harness/test.ts` and `tests/e2e/helpers.ts` in core. Never import `test` from `@playwright/test`: only the harness knows the address of the server. A test that needs a user of its own calls the fixture `newMember`. Do not make a worker fixture of your own: Ferrobase will supply it (G26).
 - **Each worker has one server and one database.** The specs of a worker share them. A spec that changes shared state starts its own server with `startSecondServer()`.
 - **Fixtures come from seeds.** A row that the UI cannot make goes in the `seed.ts` of its package, in the environment `test`. For rows that other specs must not see, use an environment `test-<word>`, with `test.use({ seedEnv: 'test-<word>' })` at the top of the file: the seed of core refuses other names. Most seeded dates are relative to the anchor. See "Seed dates" in `CONVERSION.md`. A spec writes no rows around the UI.
 - **No `page.goto()` for navigation in the app.** It loads the app again and stops the requests that run. Use it for the first load, or when the reload is the subject. Then use the helpers (`login`, `navigateToPackage`, `clickSidebarItem`).
