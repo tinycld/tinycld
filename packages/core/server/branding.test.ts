@@ -1,0 +1,142 @@
+import { connect, newId, type Row } from '@ferrobase/client'
+import {
+    type Client,
+    denied,
+    insert,
+    remove,
+    rows,
+    type SignedInClient,
+    testClients,
+    update,
+} from '@tinycld/core/server/internal/schema-client'
+import {
+    startCoreServer,
+    syncUrl,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
+import { ORG_ROW_ID } from '@tinycld/core/shared/internal/lib/org-row'
+import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
+
+const PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64'
+)
+
+const branding = (values: Row = {}) => ({ id: ORG_ROW_ID, name: 'Harbor Dental', ...values })
+
+async function upload(client: SignedInClient, type: string, body: BodyInit): Promise<string> {
+    const headers = { 'Content-Type': type, 'X-File-Name': 'logo' }
+    const answer = await client.fetch('/api/files', { method: 'POST', headers, body })
+    expect(answer.ok, `upload: ${answer.status}`).toBe(true)
+    return ((await answer.json()) as { id: string }).id
+}
+
+// No client deletes the row, so each role that creates it needs a server of its own
+describe.each(['owner', 'admin'] as const)('the branding, which an %s creates', role => {
+    let server: TestServer
+    let clients: ReturnType<typeof testClients>
+    let manager: SignedInClient
+    let member: SignedInClient
+    let guest: SignedInClient
+
+    beforeAll(async () => {
+        // The one environment with the accounts and no row
+        server = await startCoreServer('test-setup')
+        clients = testClients(server)
+        manager = await clients.signIn(role)
+        member = await clients.signIn('member')
+        guest = await clients.signIn('guest')
+    })
+
+    afterAll(async () => {
+        clients?.close()
+        await server?.stop()
+    })
+
+    const stored = async (client: Client) => (await rows(client, 'core/org_branding'))[0]
+
+    test('a member and a guest do not create the row', async () => {
+        for (const client of [member, guest]) {
+            await expect(insert(client, 'core/org_branding', branding())).rejects.toMatchObject(
+                denied
+            )
+        }
+    })
+
+    test('the row has one id only', async () => {
+        await expect(
+            insert(manager, 'core/org_branding', branding({ id: newId() }))
+        ).rejects.toMatchObject(denied)
+        await insert(manager, 'core/org_branding', branding())
+        await expect(
+            insert(manager, 'core/org_branding', branding({ id: newId(), name: 'Second' }))
+        ).rejects.toMatchObject(denied)
+        expect(await rows(manager, 'core/org_branding')).toHaveLength(1)
+    })
+
+    test(`an ${role} updates each value`, async () => {
+        const change = { name: 'Harbor', logo_crop: '{"x":0,"y":0,"zoom":1}', brand_color: 'teal' }
+        await update(manager, 'core/org_branding', ORG_ROW_ID, change)
+        expect(await stored(manager)).toMatchObject(change)
+    })
+
+    test('a member and a guest read the row and do not update it', async () => {
+        for (const client of [member, guest]) {
+            expect(await stored(client)).toEqual(await stored(manager))
+            await expect(
+                update(client, 'core/org_branding', ORG_ROW_ID, { name: 'x' })
+            ).rejects.toMatchObject(denied)
+        }
+    })
+
+    test('nobody deletes the row', async () => {
+        for (const client of [manager, member, guest]) {
+            await expect(remove(client, 'core/org_branding', ORG_ROW_ID)).rejects.toMatchObject(
+                denied
+            )
+        }
+    })
+
+    test('a connection with no session reads and writes nothing', async () => {
+        const connection = connect({ url: syncUrl(server), auth: () => 'no-session' })
+        onTestFinished(() => connection.close())
+        const nobody = { id: '', connection }
+        const signedOut = { code: 'signed_out' }
+        await expect(rows(nobody, 'core/org_branding')).rejects.toMatchObject(signedOut)
+        await expect(insert(nobody, 'core/org_branding', branding())).rejects.toMatchObject(
+            signedOut
+        )
+        await expect(
+            update(nobody, 'core/org_branding', ORG_ROW_ID, { name: 'x' })
+        ).rejects.toMatchObject(signedOut)
+        await expect(remove(nobody, 'core/org_branding', ORG_ROW_ID)).rejects.toMatchObject(
+            signedOut
+        )
+    })
+
+    // The sign-in page and a share page show the logo with no session
+    test('the logo and its thumbnail have a public address', async () => {
+        const logo = await upload(manager, 'image/png', PNG)
+        await update(manager, 'core/org_branding', ORG_ROW_ID, { logo })
+        for (const path of [`/api/files/${logo}`, `/api/files/${logo}/thumb/256x256`]) {
+            const answer = await server.fetch(path)
+            expect(answer.status, path).toBe(200)
+        }
+    })
+
+    test('the logo is a PNG, JPEG or WebP image of at most 2 MiB', async () => {
+        const invalid = { code: 'invalid_row' }
+        const large = Buffer.concat([PNG, Buffer.alloc(2 * 1024 * 1024)])
+        for (const [type, body] of [
+            ['image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"/>'],
+            ['text/plain', 'no picture'],
+            ['image/png', large],
+        ] as const) {
+            const logo = await upload(manager, type, body)
+            await expect(
+                update(manager, 'core/org_branding', ORG_ROW_ID, { logo }),
+                type
+            ).rejects.toMatchObject(invalid)
+        }
+    })
+})
