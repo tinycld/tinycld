@@ -37,17 +37,17 @@ One native debug binary for each platform, with the libraries that `native-modul
 | `@op-engineering/op-sqlite` 18.2.5 | works | works | works | works: SQLite 3.53.4 | works: SQLite 3.53.4 |
 | `react-native-keychain` 11.0.0 | works | works | works | works: write, read, delete. `getSecurityLevel` **ends the app**: do not call it on iOS | works: write, read, delete |
 | `@ferrobase/client/auth/native` | not run: for native only | works | works | works since `9ac16922` (G46), with `secureStorage({ platform: Platform.OS })` | works, the same |
-| `@tanstack/db`, `@tanstack/react-db` 1.0.0-rc.1.6 | works | works | works | works with the alias of "Sign-in" | the same |
+| `@tanstack/db`, `@tanstack/react-db` 1.0.0-rc.1.6 | works | works | works | works | works |
 | `react-native-nitro-image`, `react-native-nitro-web-image` 0.15.2 | fails: `Could not resolve 'react-native/Libraries/NativeComponent/NativeComponentRegistry'`. For native only: web uses `<img>` | works | works | works: see "Images" | works, but `loadImage` refuses an animated image: see "Images" |
 | `react-native-external-keyboard` 2.0.2 | works | works | works | not run: needs a hand. The view shows. No tool here sends a hardware key to the simulator | works: key down, key up and Ctrl |
 | `react-native-worklets` 0.14.1, `react-native-reanimated` 4.8.1 | works | works | works | works: a worklet of the app gives its value, a view turns, and `withTiming` moves a view to its end value | works: `withTiming` moves a view to its end value |
 | `react-native-gesture-handler` 3.5.0 | works | works | works | works since `9ac16922` (G43): the callbacks run on the UI thread. See "Gestures" | works, the same |
-| `react-native-drax` (fork) | builds, but a drag does not work: see "Drag and drop on the web" | works | works | works since `9ac16922` (G43): a drag sorts the rows of `SortableList` | works, the same |
+| `react-native-drax` (fork) | works since `27adc964` (G52): see "Drag and drop on the web" | works | works | works since `9ac16922` (G43): a drag sorts the rows of `SortableList` | works, the same |
 | `react-native-marked` 8.3.2 | works | works | works | **fails:** `property is not configurable` (G41) | **fails:** the same |
 | `FlatList` of `react-native` 0.88.0 | works | works | works | **fails:** `property is not configurable` (G41), also in a release bundle | **fails:** the same, also in a release bundle |
 | `react-native-safe-area-context`, not listed in `package.json` | works | works | works | works since `9ac16922` (G42), inside `Stack`: the build takes the copy of One. In your code, import from `one` | the same |
 | `@gluestack-ui/core` 5.0.15, `@gluestack-ui/utils` 5.0.6 | works since `4f345674` (G37): the button builds and shows. Others: not run | works | works | works: button. Others: not run | works: button. Others: not run |
-| `@sentry/react-native` 8.34.0 | works | **fails** with the full library: `async generators are unsupported` (G39). Works with `init` and `addBreadcrumb` only | the same | **fails** in development: `async generators are unsupported`, and the app does not start. Works in a release bundle: native device data and a breadcrumb in the event | the same |
+| `@sentry/react-native` 8.34.0 | works | works since `27adc964` (G39) | the same | works since `27adc964` (G39), in development and in a plain bundle: see "Error reports" | the same |
 | `react-native-blob-util` 0.25.1 | works | **fails:** ``fs.js:59:22: Expected `,` or `)` but found `:` `` (G38) | **fails:** the same | not run: no bundle | not run: no bundle |
 | `react-native-pdf` 7.0.5 | fails: `Flow is not supported`. For native only | **fails:** by `react-native-blob-util` (G38) | **fails:** the same | not run: no bundle | not run: no bundle |
 
@@ -103,7 +103,7 @@ The run in a release bundle used the debug binary with the output of `build-nati
 - **Known limit on Android: an old link can take the place of a newer one.** Android can make the activity again with its first intent: when the system reclaims it, or when the font size, the display density or the language changes. A link L from that intent then replaces a later link M that is not finished, and the text that the user typed for M is lost. The JavaScript cannot tell this from a second tap on L. A new tap on M repairs it. The app sends nothing without the consent of the user. This comes from the code: not run on a device.
 - **The log names the page of each link that the app takes** (`core.link-token`), and not the token or the server. A lost link with no such line did not reach our listener.
 - **Another app can claim the scheme `tinycld`.** It then gets the link, with the one-time token and the name of the server. The system gives no protection against this: only an `https` link with a checked domain does.
-- **Links open the app only through `tinycld:` links, and no server sends one now (G48).** Ferrobase accepts a link template of a mail only with the origin of the public URL (`crates/ferrobase-auth/src/links.rs:50` at `4f345674`). Its `native` mode needs a scheme with a period (`links.rs:46`), so it also refuses `tinycld:`.
+- **A mail link opens the app for each server since `27adc964` (G48).** The link in the mail goes to a page of the server, and "Open in the app" on that page is a `tinycld:` link. See "Links in a mail" in `CONVERSION.md`.
 - **The domain in `vite.config.ts` serves one server only.** An `https` link of a mail opens the app for `demo.tinycld.org`. For each other server it opens the browser. **Not run:** an `https` link on a device.
 - **The keyboard covered the button on both platforms.** `KeyboardAvoidingView` in `PreAuthScreen` repairs it. `automaticallyAdjustKeyboardInsets` of iOS moves only the field into view, not the button.
 - **The pages before the sign-in have `<Slot>` only,** so there is no back gesture on iOS. The list of servers has its own "Back" control. The pages of the signed-in app have a stack: see "The shell".
@@ -114,7 +114,7 @@ The run in a release bundle used the debug binary with the output of `build-nati
 Three repairs were necessary, two for native and one for web:
 
 - **iOS ended the app at the first write of the refresh token.** `@ferrobase/client/auth/native` calls `getSecurityLevel` of `react-native-keychain`. The spec of the package names it for both platforms, but its iOS module does not have it. A patch of the package repaired it. Since `9ac16922` (G46), `secureStorage` takes the platform and does not make the call on iOS, so the patch is gone.
-- **Each live query failed on native**, with `The value provided for alias "user" is not a Collection`. The alias of `@tanstack/db` in `tsconfig.json` named the directory of the package, and native then takes its CommonJS file. `@tanstack/react-db` takes the ES module. The alias now names the ES module. `scripts/one-query-db.test.mjs` keeps it so. The resolver is the same at `9ac16922` (G47), so the alias stays.
+- **Each live query failed on native**, with `The value provided for alias "user" is not a Collection`. The alias of `@tanstack/db` in `tsconfig.json` named the directory of the package, and native then takes its CommonJS file. `@tanstack/react-db` takes the ES module. Since `27adc964` (G47), the build gives one file for both. The app no longer has the alias, and a live query works on both platforms without it.
 - **`useThemeColor` gave no color on web.** `uniwind` reads a color from a hidden element, and that element was not in the document. `patches/uniwind@1.14.0.patch` puts it back into the document before each read. Native does not use this code.
 
 ### Run at `9ac16922`
@@ -135,6 +135,50 @@ Three repairs were necessary, two for native and one for web:
 
 - After "Open", the first request to the other server is `GET /api/core/public-config`.
 - **Not run on a device:** the recovery codes when the device cannot keep the sign-in. `tests/e2e/invite-links.spec.ts` runs it on web.
+
+### Run at `27adc964`
+
+- **Date:** 2026-12-22. **iOS:** simulator iPhone 17. **Android:** emulator with API 37, arm64. The debug binaries of the run before: their fingerprints did not change. The servers were `ferrobase serve`.
+- A script took each link from "Open in the app" on the page of the server, and gave it to the device. It did not tap the link in the browser of the device.
+
+| Point | iOS | Android |
+|---|---|---|
+| The invite link shows the card of the other server. After "Open", the new user is signed in | works | works |
+| The reset link of another server shows the card, and the new password is set | works, with a link of the current server and a signed-in user | works |
+| The setup link of a server with no owner opens the setup form. The form was not sent | works | works |
+| The setup link of a server that has an owner opens the start page | works | works |
+| The links `verify` and `email-change` show "The app cannot open this link" | works, with `verify` | works, with `email-change` |
+| A live query (the theme of the user) with no alias of `@tanstack/db`: it reads, writes and survives a start | works | works |
+
+- **`ferrobase dev` cannot make a reset link or change a user (G74).** Use `ferrobase serve` for that.
+
+## Error reports
+
+- **Date:** 2026-12-22. **Ferrobase commit:** `27adc964`. The debug binaries with a plain bundle, because a development bundle sends nothing. A program on the computer took the reports in place of Sentry. Each error had an address with a token in its query and in its hash.
+
+| Point | iOS | Android |
+|---|---|---|
+| `log.error` with the address in the message and in `extra` | arrives, with `[Filtered]` in place of the token | the same |
+| A record from before the server answered | arrives after the server is back | the same |
+| A crash of the native code, after a request with the token and touches on labelled buttons | arrives after the next start. No address, no token, no label | the same |
+
+- `Sentry.nativeCrash()` does not end a debug binary on Android: React Native catches the exception and shows it. The crash of the table is the signal `SIGSEGV`.
+- The native library of Android adds breadcrumbs of its own: the state of the activity and the kind of the network. They hold no address and no text.
+- **The library is in the native bundle now, so the iOS link set has the group `widgets`.** The analysis finds the text `"widget"` in the library. The fingerprint of a release binary changed from `d1008653872566717b6c` to `e732812d45b769d9451f`: an older release binary of iOS cannot run a new bundle.
+
+## A bad update
+
+- **Date:** 2026-12-22. **Ferrobase commit:** `27adc964`. Release binaries for the simulator and the emulator, with the bundle of `build-native`, and updates from `ferrobase ota publish`. A temporary page called `connectUpdates`, because the app does not do it yet.
+
+| Update | iOS | Android |
+|---|---|---|
+| A good one | runs after one reload | the same |
+| One whose root layout throws in its first render | the app goes back to the update before, and shows no error screen | the same |
+| One that throws in the frame after the first render | our error screen shows, and the report arrives. "Try again" opens the page when the cause is gone | the same |
+
+- **After the app goes back, it has no connection to the server.** The bad update is still the current one, so the server refuses the older build as stale (4005). The app shows the records as empty, with no message. It connects again only after `ferrobase ota rollback` and the next request for an update.
+- An error of a route with no `ErrorBoundary` export shows the view of One, and gives no report. Each route file must export it.
+- **`ota embed` needs a clean `node_modules`.** `one prebuild` changes files that the fingerprint reads, and `ota embed` then refuses the bundle. Run it before the prebuild, or after a new install. On iOS it reads the compiled pods, so there only the second way works.
 
 ## The shell
 
@@ -191,16 +235,10 @@ Three repairs were necessary:
 
 ## Drag and drop on the web
 
-- **Drag and drop does not work on the web until the pin has the worklets transform in the web build. Native works.**
-- The library calls the hooks of Reanimated with no dependency array, because the transform finds the shared values. The web build does not run it. Do not work around this in a feature, and do not patch the library.
-- **Date:** 2026-12-22. **Ferrobase commit:** `9ac16922`. The screen: a `SortableList` with four rows and `SortableDragHandle`, below `GestureHandlerRootView` and `DraxProvider`, at 1280 and at 390 px. The mouse took row one by its handle and moved it 120 px down.
-
-| Build | Result at both widths |
-|---|---|
-| `ferrobase dev` | The route does not show. The console has: ``[Reanimated] `useAnimatedStyle` was used without a dependency array or Babel plugin.`` The stack names `useViewStyles` of `react-native-drax` |
-| `ferrobase build` | No line in the console. Nothing moves during the drag: no row makes space, and the copy of the row below the pointer stays hidden. The release does change the order, from one, two, three, four to two, three, four, one |
-
-After a change of the pin, do the check in "The version pin" of `workspace.md`.
+- **Drag and drop works on the web since `27adc964` (G52).** The web build runs the worklets transform, as the native build does. An app with Reanimated must have `react-native-worklets` in `package.json`, or the build stops with `web_transform`.
+- **Date:** 2026-12-22. The screen: a `SortableList` with four rows and `SortableDragHandle`, below `GestureHandlerRootView` and `DraxProvider`, in Chromium at 1280 and at 390 px. The mouse took row one by its handle and moved it 135 px down.
+- The result is the same in `ferrobase dev` and in `ferrobase build`, at both widths. The copy of the row follows the pointer, and rows two and three move up. After the release, the order is two, three, one, four, and each row is at its place.
+- There is no e2e test, because no screen of the app has a `SortableList` now.
 
 ## Underlined text on Android
 

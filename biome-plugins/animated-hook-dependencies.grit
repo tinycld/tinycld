@@ -1,9 +1,8 @@
 // Flags a Reanimated hook with no dependency array.
 //
-// The native build finds the shared values that a worklet reads. The web build
-// does not transform worklets, so there the hook watches only what the array
-// names. Without it, the style stays as in the first render on the web, with no
-// error in a production build: a sheet opens below the screen.
+// The builds of the app transform worklets, and Reanimated then finds the shared
+// values that a worklet reads. Vitest does not transform them: without the array,
+// the web form of the hook throws in each unit test that renders the component.
 //
 // The array is the second argument, and the third of `useAnimatedReaction`.
 // `scripts/animated-hook-rule.test.mjs` has the calls that it must know.
@@ -20,7 +19,7 @@
     },
     register_diagnostic(
         span = $hook,
-        message = "Give this Reanimated hook a dependency array with each shared value that it reads: without it, nothing moves on the web.",
+        message = "Give this Reanimated hook a dependency array with each shared value that it reads: without it, the hook throws in the unit tests.",
         severity = "error"
     )
 }

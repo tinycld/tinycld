@@ -187,14 +187,13 @@ xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhos
 `ferrobase-version.json`:
 
 ```json
-{ "commit": "9ac169226e186fc8cd1a83511104baa7e3f5f0f0" }
+{ "commit": "27adc964a28e0fc9bdf57f19eafb205eba8521bf" }
 ```
 
 - A lane that needs a newer Ferrobase changes this file in a PR of the `tinycld` repo.
 - After a change of the pin, run `node scripts/get-ferrobase.mjs`, then `../ferrobase/ferrobase ota patch --app .`, then `pnpm install`. The second command writes the patch of One in `patches/`. After a new version of One, run the last two. `pnpm run check` fails when the installed One does not have the patch.
-- Ferrobase has no upgrade path for its data directory. After a change of the pin, a start can stop with the text `this data directory was made by an older Ferrobase`. Then delete `$L/data` and start again. The change from `9d72e487` to `4f345674` does this: the built-in schema got the name `ferrobase`. The change from `4f345674` to `9ac16922` does not: the new binary opened the old directory of a test server.
+- Ferrobase has no upgrade path for its data directory. After a change of the pin, a start can stop with the text `this data directory was made by an older Ferrobase`. Then delete `$L/data` and start again. The change from `9d72e487` to `4f345674` does this: the built-in schema got the name `ferrobase`. The changes from `4f345674` to `9ac16922` and from `9ac16922` to `27adc964` do not: the new binary opened the old directory of a test server.
 - After a change of the pin, look at `tests/e2e/harness/seed-anchor.ts`. It imports `src/connection.ts` of the client, which is not a public path, because Node has no public way to read a row. When `@ferrobase/client/testing` or the test server gives one, use it and remove the import. An error in `pnpm run check` or `pnpm run e2e` that names `connection` can come from this import.
-- After a change of the pin to a commit that has the worklets transform in the web build, check drag and drop in a browser. Make a temporary route with a `SortableList` of four rows, and drag the first row down by its handle, at 1280 and at 390 px, in `ferrobase dev` and in the build. During the drag, the copy of the row must follow the pointer and the other rows must make space. Then correct "Drag and drop on the web" in `native-trial.md` and delete the route.
 - After a change of the pin that brings React Native 0.89, check an underline on Android. Make a temporary route with an underlined text and a state that changes after the first render. The line must stay after the change. Then correct "Underlined text on Android" in `native-trial.md` and delete the route.
 - `ferrobase seed` needs the public URL. Set `FERROBASE_HTTP_PUBLIC_URL=http://127.0.0.1:<port>` for the command: it has no flag for it.
 - `scripts/get-ferrobase.mjs` reads the pin and fills `<lane>/ferrobase/` from a cache of the user, `~/.cache/tinycld-ferrobase/<commit>/`. When the cache does not have the commit, the script fills the cache first. CI uses the same script.

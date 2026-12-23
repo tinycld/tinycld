@@ -62,7 +62,7 @@ The engine (`core/ui/overlay/`, internal) owns:
 - **Animation.** Only predefined Reanimated animations. A custom keyframe
   makes Reanimated pin the element's width and height on web after it runs,
   which is why dialogs could not grow with their content. An animated style of
-  your own needs a dependency array, or nothing moves on the web
+  your own needs a dependency array for the unit tests
   (`CONTRIBUTING.md`, the plugin table).
 
 ## Dialog

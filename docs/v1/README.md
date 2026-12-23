@@ -37,7 +37,7 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 | 1f search and sharing | `addressbook`, `quota`, `search`, `sharelink`, `sharequota` | - | `search`, `sharing`, `files` (the viewer, download and print) | `seats_endpoint.go`, `storage_usage.go` | G5, G10, G19, G21, G25, G31 (the limit part of `sharequota`), G32, G33, G35 |
 | 1g settings and help | `branding`, `pkgterms` | `autoupgrade_state`, `org_branding`, `pkg_terms`, `pkg_terms_decisions` | `help`, `shell` (the settings and setup screens), the logo and the name of the organization, and the commands of core for the command line | `cli_downloads.go`, `org_info.go`, `org_name.go`, `setup_wizard_state.go` | G15, G16, G25, G27, G30, G32, G33, G34 |
 
-**Merged for native and the client,** all in the pin `9ac16922` (device run: `native-trial.md`):
+**Merged for native and the client,** all in the pin `27adc964` (device runs: `native-trial.md`):
 
 | Gap | Merged at | What the app does now |
 |---|---|---|
@@ -46,12 +46,17 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 | G44: a sign-out during a save gives no unhandled rejection | `579572dd` | `packages/core/lib/data.test.ts` has a test for it |
 | G45: `auth.fetch` does not send with the token of another user | `5769e7bb` | `packages/core/lib/server-fetch.ts` keeps its guard: it also ends a request on the wire, and it gives one code, `other_user` |
 | G46: `secureStorage` takes the platform | `9b9b8aae` | `token-storage.native.ts` gives `Platform.OS`, and the patch of `react-native-keychain` is gone |
+| G39: async generators on native | `7bbb5c6f` | The native app sends its error reports |
+| G47: one build of a package | `056b4ad4` | The alias of `@tanstack/db` is gone |
+| G48: a mail link opens the app | `9bc76e8a` | `auth.app` in `package.json`, and `linkInUrl` maps the names of Ferrobase to our pages |
+| G52: worklets on the web | `27adc964` | Drag and drop works on the web |
+| G53: the answer of a refused upload | `19d354b2` | `uploadFile` reads the limit of the server and refuses a larger file before it sends it |
+| G54: server code runs on UTC | `edffd40e` | The day of a seed is the UTC day |
+| G55: the setup lock is for each client address | `d3df5485` | Nothing changed |
 
 `confirmMfaEnrol` also gives the recovery codes when the device cannot save the sign-in (`08e87114`). The app shows them, and asks the user to sign in again.
 
-**Merged in Ferrobase, but not in the pin:** G39 (`7bbb5c6f`), G48 (`9bc76e8a`), G54 (`edffd40e`) and G55 (`d3df5485`). The PR that raises the pin does the work in "Next pin raise" of `FERROBASE-GAPS.md`.
-
-**Drag and drop does not work on the web until G52 is in the pin.** Native works. See `native-trial.md`, "Drag and drop on the web".
+**The next raise of the pin** does the work in "Next pin raise" of `FERROBASE-GAPS.md`.
 
 **Open until G9 merges:** the sign-in form accepts an email only. The PR that raises the pin to the commit with G9 closes this item:
 
@@ -95,7 +100,7 @@ The app sends its errors to the Sentry service of the operator, and to no other 
 | `FERROBASE_HTTP_CSP` | `{"connect-src":["https://<host of the DSN>"]}`. Without it, the policy of the page refuses each report |
 
 - The app reads the first two from `GET /api/core/public-config` after the first paint. It keeps at most 100 log records until then.
-- The native app sends nothing until G39 is in the pin. It keeps its last 100 log records in memory.
+- The native app sends its reports in the same way. Its native library sends the report of a native crash itself, and `sentry-scrub.ts` does not see that one. So the native library makes no breadcrumb of a request or of a touch.
 - A development build sends nothing.
 - `packages/core/lib/sentry-scrub.ts` removes tokens, cookies, `Authorization` headers, signatures of file addresses, email addresses and private fields before a report goes out.
 - By default Ferrobase serves no source maps (`serve --source-maps` does), so the stack of a web report has the names of the build.

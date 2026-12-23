@@ -429,6 +429,7 @@ resetOnUserChange(useDraftStore)
 - A web page cannot send a request to another server: the page policy refuses it. So `probeServer` is only for native.
 - The app refuses plain `http` to another machine. An Android emulator reaches a local server at `http://127.0.0.1:<port>`, after `adb reverse tcp:<port> tcp:<port>`.
 - **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password` and `/a/setup`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
+- **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET` and `FERROBASE_AUTH_URLS_SETUP`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `lib/link-token` has the list. A new page for a link needs a row there.
 
 ## Go hook to TS hook
 
@@ -670,8 +671,8 @@ export default defineSeed(async ctx => {
 
 - `seedDay` gives `YYYY-MM-DD`, for a `text` field that holds a day. Use it for each due date, document date and all-day event.
 - `seedInstant` gives milliseconds since 1970 UTC, for a `date` field. Use it only for a moment, such as the time of a message.
-- `hour` is the local hour of the process that seeds. With a later pin it is the UTC hour.
-- Never call `new Date()`, `Date.now()` or `new Date(year, month, day)` in a seed. The first two give the clock of the seed, which is not the local day of today. The third can be an hour wrong, and then on the day before.
+- `hour` is the UTC hour: server code runs on UTC, also on a machine with another time zone. A screen shows the hour of the zone of the browser.
+- Never call `new Date()`, `Date.now()` or `new Date(year, month, day)` in a seed. The first two give the clock of the seed, which can be another day than the anchor. The third does not follow the anchor.
 - A row at `{ days: 0, hour: 15 }` can be in the future when the seed runs. If the row must be older than what a spec makes, use `{ days: -1 }` or earlier.
 
 **4. The unit test,** `packages/<name>/lib/seed-data.test.ts`. It tests each relation that the rows need, on each kind of day:
@@ -974,6 +975,7 @@ function UploadStatus({ isVisible, sent, onCancel }: UploadStatusProps) {
 - Start all uploads at once. The app sends 1 at a time on native and 4 on web, and the others wait.
 - On native, `uploadFileFromUri(uri, name, type)` of `lib/upload-file` makes the file from the result of a picker. On web, a file input gives a `File`.
 - On native, the full file is in memory until G20. The limit is 50 MB on Android and 200 MB on iOS, and a larger file gives `too_large`. On web, only the server has a limit: `files.maxUploadMb`, 100 by default. An operator can raise it to 102,400 MB. Production will permit web uploads of several GB, so a file field for large files sets no small `maxBytes`.
+- `uploadFile` asks the server for its limit before the first file over 1 MB, one time for each sign-in. It refuses a larger file with `too_large` before a byte goes out, and the message has the limit. Do not write a check of your own for the limit of the server. When the app does not know the limit, the file goes out and the server refuses it with the same error.
 - On native, `onProgress` has only its last call until G20.
 - An upload that takes too long ends with `upload_timeout`. On native, the limit is 2 minutes and 32 s for each MB. On web, it is 2 minutes with no progress. When all bytes left the browser, it is 5 minutes and 1 s for each MB.
 - The message of a `FerrobaseError` of `uploadFile` is a text for the user.
@@ -1054,8 +1056,8 @@ The import texts `@tinycld/core/ui/*` and `@tinycld/core/components/*` are the s
 
 **Motion and gestures**
 
-- `useAnimatedStyle`, `useAnimatedProps`, `useDerivedValue` and `useAnimatedReaction` need a dependency array with each shared value. It is the third argument of `useAnimatedReaction` and the second of the others. Without it, nothing moves on the web. Lint checks it.
-- **Drag and drop on the web waits for G52.** This applies to `SortableList` and to each direct use of `react-native-drax`. In `ferrobase dev`, a route with it shows the error page. In a build, nothing moves during the drag, but a drop still changes the order, so no data is lost. Native works. Do not patch the library, and do not add a workaround.
+- `useAnimatedStyle`, `useAnimatedProps`, `useDerivedValue` and `useAnimatedReaction` need a dependency array with each shared value. It is the third argument of `useAnimatedReaction` and the second of the others. The builds do not need it, but the unit tests do: Vitest runs no worklets transform, and the hook then throws. Lint checks it. In development, the native app shows one warning about these arrays. It has no effect.
+- Drag and drop works on web, iOS and Android. This applies to `SortableList` and to each direct use of `react-native-drax`. The PR that adds the first screen with a `SortableList` adds an e2e test of the drag: `page.mouse` on the handle, in small steps.
 - `SortableList` needs `DraxProvider` and `GestureHandlerRootView` above it.
 - A callback of a gesture runs on the UI thread. Do not write `runOnJS(true)`. Call JS with `runOnJS(fn)()`.
 - `useSwipeToDismiss` gives an empty style while it is disabled. Do not read a value from it.
@@ -1083,7 +1085,7 @@ The import texts `@tinycld/core/ui/*` and `@tinycld/core/components/*` are the s
 | `PickMenu` | Lane 1d |
 | `PromptDialog`, and the return of the focus after a dialog | Lane 1a |
 | The form inputs of `ui/form` | Lane 1b |
-| `SortableList` on the web | The PR that raises the pin to a commit with G52 |
+| `SortableList` | The first lane with a list that a user sorts |
 
 ## Date and number fields
 
@@ -1117,7 +1119,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 
 | Item | When, and by whom |
 |---|---|
-| Drag and drop on the web (G52). Check: drag a row in a browser at 1280 and at 390 px | The PR that raises the pin to a commit with G52. See "The version pin" in `docs/v1/workspace.md` |
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | One emoji normalizer in place of two copies with the same text: `lib/emoji/` and `packages/core/lib/emoji/` | After G50 |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
@@ -1125,7 +1126,9 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
 | Clean-up of the push registration at a sign-out | Lane 1e |
+| The updates of the native app: `connectUpdates`, and a message for each state of `@ferrobase/client/updates`. After a bad update the app goes back, but it has no connection and shows no message. See "A bad update" in `docs/v1/native-trial.md` | The lane that converts `app-updater` |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
+| The pages for the links "verify an email" and "change an email". Today the native app shows `/a/unsupported-link` for them, and does not use the token. With the two pages: change their rows in `PAGES_OF_THE_SERVER` and add them to `LINK_PAGES` (`lib/link-token`), and remove `app/a/unsupported-link.tsx`. Then the operator sets `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE` too | Lane 1a |
 | The old storage screen, `legacy/app/a/(app)/settings/storage.tsx`, writes `storage_limit_bytes` of `core` in `settings`. It already shows only to an owner or an admin (`isAdmin`): keep that check, and use `name` in place of `key` in the read and in the insert | Lane 1f, with `quota` |
 | The total storage limit (old `core` / `org_storage_limit_bytes`) is a server setting that the operator sets, not a row of `settings` (owner decision). A `settings` row has no delete (owner decision). | Lane 1f, with `quota` |
 | The public key for Web Push. The old app read it from the build (`vapidPublicKey` of the core config), and `lib/core-config` has it no more. Lane 1e gives it to the client | Lane 1e |
@@ -1140,10 +1143,12 @@ Work that is decided but not done. The PR that closes an item removes it here.
 
 - All state of a mailbox is shared. There is no personal mode and no setting.
 
-These details follow the mail plan of Ferrobase and can change:
+The mail package of Ferrobase (`mailproto`) has these rules from `92881167` on:
 
-- Labels, Sent, snooze, mute and the IMAP flags are shared too.
+- Each mailbox shares one state between its members: seen, flags, labels, folders, Sent, snooze and mute.
 - A draft is private to its author until it is sent.
+- A guest reads nothing of a mailbox.
+- For a member with the role `reader`, an IMAP `SELECT` acts as `EXAMINE`: it changes nothing.
 - A group address does not change.
 
 Work for the lane: rewrite the help topics and the specs that describe a state for each member.
