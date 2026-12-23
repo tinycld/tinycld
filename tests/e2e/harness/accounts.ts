@@ -69,6 +69,11 @@ export async function acceptInvite(page: Page): Promise<void> {
     await setPassword(page, NEW_PASSWORD)
 }
 
+/** Ends each session of the user on the server. A browser keeps its cookie, which the server then refuses. */
+export async function endSessionsOf(server: TestServer, userId: string): Promise<void> {
+    await (await owner(server)).admin.signOut(userId)
+}
+
 /** The username of the user with this email. */
 export async function usernameOf(server: TestServer, email: string): Promise<string | null> {
     const { users } = await (await owner(server)).admin.users({ limit: 100 })
@@ -77,11 +82,28 @@ export async function usernameOf(server: TestServer, email: string): Promise<str
     return user.username
 }
 
-/** A user of this test only, who has a password. */
-export async function newUser(server: TestServer): Promise<{ id: string; email: string }> {
-    const { id, email, token } = await inviteAsOwner(server, 'member')
+/** The seeded owner invites, and a manager gives only a role below its own. A second owner is `admin@tinycld.org`. */
+export type NewMemberRole = 'admin' | 'member' | 'guest'
+
+export interface NewMember {
+    id: string
+    email: string
+    password: string
+}
+
+/**
+ * A user of one test, who has a password. It runs in Node with sessions of its own, so no page changes its user. A spec
+ * takes the fixture `newMember`; this is for a server that the spec started with `startSecondServer`.
+ *
+ * A server permits 30 invites and reset links in 15 minutes, for all specs of a worker together (G26).
+ */
+export async function newMemberOf(
+    server: TestServer,
+    role: NewMemberRole = 'member'
+): Promise<NewMember> {
+    const { id, email, token } = await inviteAsOwner(server, role)
     await authOf(server).acceptInvite(token, 'New User', NEW_PASSWORD)
-    return { id, email }
+    return { id, email, password: NEW_PASSWORD }
 }
 
 /** A new user with a second factor. The code of the current time step is used. */
@@ -96,7 +118,7 @@ export async function userWithTotp(server: TestServer) {
 
 /** A password reset link of a new user. */
 export async function resetLinkAsOwner(server: TestServer): Promise<LinkPaths & { email: string }> {
-    const { id, email } = await newUser(server)
+    const { id, email } = await newMemberOf(server)
     const auth = await owner(server)
     await auth.reauth({ password: TEST_USER_PASSWORD })
     const { link } = await auth.admin.passwordResetLink(id)

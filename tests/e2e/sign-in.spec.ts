@@ -1,4 +1,4 @@
-import { newUser, usernameOf, userWithTotp } from './harness/accounts'
+import { usernameOf, userWithTotp } from './harness/accounts'
 import { readableStores, recordPage } from './harness/readable'
 import { expect, test } from './harness/test'
 import { totpCode } from './harness/totp'
@@ -164,8 +164,8 @@ test('a code that comes too late leads to the sign-in form, which tells the reas
     await expect(appShell(page)).toBeVisible()
 })
 
-test('a browser store that fails leaves the form open', async ({ page, server }) => {
-    const { email } = await newUser(server)
+test('a browser store that fails leaves the form open', async ({ page, newMember }) => {
+    const { email, password } = await newMember()
     await page.addInitScript(() => {
         const read = Storage.prototype.getItem
         Storage.prototype.getItem = function (key) {
@@ -174,7 +174,7 @@ test('a browser store that fails leaves the form open', async ({ page, server })
         }
     })
     await page.goto('/')
-    await signInWith(page, email, 'NewUser12345!')
+    await signInWith(page, email, password)
     await expect(appShell(page)).toBeVisible()
 })
 
@@ -209,8 +209,8 @@ test('with no answer from the server the user can choose another one, and the ap
 test.describe('on a phone', () => {
     test.use({ viewport: PHONE })
 
-    test('the form fits, refuses a wrong password and signs in', async ({ page, server }) => {
-        const { email } = await newUser(server)
+    test('the form fits, refuses a wrong password and signs in', async ({ page, newMember }) => {
+        const { email, password } = await newMember()
         await page.goto('/')
         await signInWith(page, email, 'Wrong1234567!')
         await expect(page.getByTestId('sign-in-error')).toContainText('Failed to authenticate')
@@ -221,7 +221,7 @@ test.describe('on a phone', () => {
         )
         expect(surplus).toBeLessThanOrEqual(0)
 
-        await signInWith(page, email, 'NewUser12345!')
+        await signInWith(page, email, password)
         await expect(appShell(page)).toBeVisible()
     })
 })

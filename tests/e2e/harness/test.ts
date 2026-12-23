@@ -2,6 +2,7 @@
 // data of a spec in another worker. Specs in one worker share the database of its server.
 import { startServer, type TestServer } from '@ferrobase/client/testing'
 import { test as base } from '@playwright/test'
+import { type NewMember, type NewMemberRole, newMemberOf } from './accounts'
 import { readSeedAnchor } from './seed-anchor'
 
 export { expect } from '@playwright/test'
@@ -35,6 +36,8 @@ async function anchorOf(server: TestServer): Promise<string> {
 interface TestFixtures {
     /** A further server with an empty state, for a spec that changes shared state. It stops at the end of the test. */
     startSecondServer: (env?: string) => Promise<TestServer>
+    /** Makes a user of this test only, on the server of the worker. Each call gives a new email. No page signs in. */
+    newMember: (role?: NewMemberRole) => Promise<NewMember>
 }
 
 interface WorkerFixtures {
@@ -61,6 +64,9 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     ],
     baseURL: async ({ server }, use) => {
         await use(server.url)
+    },
+    newMember: async ({ server }, use) => {
+        await use(role => newMemberOf(server, role))
     },
     startSecondServer: async ({ seedEnv }, use) => {
         const started: Promise<TestServer>[] = []

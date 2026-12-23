@@ -1,4 +1,12 @@
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { expect, type Locator, type Page } from '@playwright/test'
+
+const PACKAGES_DIR = resolve(import.meta.dirname, '../../packages')
+
+/** True when this app has the package. For a spec of a feature that uses an optional peer: `test.skip(!isPackageLinked(…))`. */
+export const isPackageLinked = (name: string): boolean =>
+    existsSync(resolve(PACKAGES_DIR, name, 'manifest.ts'))
 
 // The accounts of `packages/core/seed.ts`
 export const TEST_USER_EMAIL = 'user@tinycld.org'
@@ -6,6 +14,8 @@ export const TEST_USER_USERNAME = 'tester'
 export const TEST_USER_PASSWORD = 'TestUser1234!'
 export const TEST_USER_NAME = 'Test User'
 export const TEST_COLLABORATOR_EMAIL = 'collaborator@tinycld.org'
+export const TEST_COLLABORATOR_USERNAME = 'collaborator'
+export const TEST_COLLABORATOR_NAME = 'Collaborator Tester'
 export const TEST_COLLABORATOR_PASSWORD = 'TestUser1234!'
 
 /** The viewport of a spec that covers the layout of a phone. */
@@ -47,13 +57,38 @@ export async function login(
     if (landed) await expect(landed).toBeVisible()
 }
 
+/**
+ * A second person at the same time: the seeded member, in a browser of their own. `page` keeps its user. The specs of a
+ * worker share this account, so a test that changes the account itself makes one with `newMember`.
+ */
+export async function signInAsCollaborator(page: Page, options: SignInOptions = {}) {
+    const browser = page.context().browser()
+    if (browser === null) throw new Error('the page has no browser that can open a second context')
+    const context = await browser.newContext()
+    const collaboratorPage = await context.newPage()
+    const user = { email: TEST_COLLABORATOR_EMAIL, password: TEST_COLLABORATOR_PASSWORD }
+    await loginAs(collaboratorPage, user.email, user.password, options)
+    return { page: collaboratorPage, user, close: () => context.close() }
+}
+
 /** Makes this browser one that nobody signed in with. The next step of the spec must load a page. */
 export async function clearSession(page: Page): Promise<void> {
     await page.context().clearCookies()
     await page.evaluate(() => localStorage.clear())
 }
 
-const isPhone = (page: Page) => page.getByTestId('nav-more').isVisible()
+// `breakpointFor` of core draws the phone layout below this width. Node cannot load that file.
+const TABLET_WIDTH = 768
+
+/**
+ * Says if the page has the phone layout, and waits for the layout of the present width: after `setViewportSize` the app
+ * shows the old one for a moment.
+ */
+async function isPhone(page: Page): Promise<boolean> {
+    const isNarrow = (await page.evaluate(() => window.innerWidth)) < TABLET_WIDTH
+    await expect(page.getByTestId(isNarrow ? 'nav-more' : 'nav-home')).toBeVisible()
+    return isNarrow
+}
 
 /** Opens the menu of the user: the User menu of the wide layout, or the More drawer of the phone. */
 export async function openUserMenu(page: Page): Promise<void> {

@@ -1,0 +1,86 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from './harness/test'
+import {
+    isPackageLinked,
+    login,
+    loginAs,
+    openSettings,
+    openUserMenu,
+    PHONE,
+    shellUser,
+    signInAsCollaborator,
+    signInWith,
+    signOut,
+    TEST_COLLABORATOR_EMAIL,
+    TEST_USER_EMAIL,
+} from './helpers'
+
+/** The role that the server gives to the user of the next sign-in. */
+async function roleAtSignIn(page: Page): Promise<string> {
+    const answered = page.waitForResponse('**/api/auth/sign-in')
+    return (await (await answered).json()).user.role
+}
+
+test('each new member has an account of its own, also when a test makes them at one time', async ({
+    page,
+    newMember,
+}) => {
+    const [first, second] = await Promise.all([newMember(), newMember()])
+    expect(first.email).not.toBe(second.email)
+    expect(first.id).not.toBe(second.id)
+
+    const role = roleAtSignIn(page)
+    await loginAs(page, first.email, first.password)
+    expect(await role).toBe('member')
+    await expect(shellUser(page)).toHaveText(first.email)
+    await signOut(page)
+    await signInWith(page, second.email, second.password)
+    await expect(shellUser(page)).toHaveText(second.email)
+})
+
+for (const role of ['admin', 'guest'] as const) {
+    test(`a new user can have the role ${role}`, async ({ page, newMember }) => {
+        const { email, password } = await newMember(role)
+        const given = roleAtSignIn(page)
+        await loginAs(page, email, password)
+        expect(await given).toBe(role)
+    })
+}
+
+test('a second user has a browser of its own, and a new member signs nobody in', async ({
+    page,
+    newMember,
+}) => {
+    await login(page)
+    const collaborator = await signInAsCollaborator(page)
+    await expect(shellUser(collaborator.page)).toHaveText(TEST_COLLABORATOR_EMAIL)
+    await newMember()
+
+    // The reload reads the session again: it shows who the browser has, and not who the page had
+    await page.reload()
+    await expect(shellUser(page)).toHaveText(TEST_USER_EMAIL)
+    await collaborator.page.reload()
+    await expect(shellUser(collaborator.page)).toHaveText(TEST_COLLABORATOR_EMAIL)
+
+    await collaborator.close()
+    expect(collaborator.page.isClosed()).toBe(true)
+    await page.reload()
+    await expect(shellUser(page)).toHaveText(TEST_USER_EMAIL)
+})
+
+test('the helpers find the layout of a new width', async ({ page }) => {
+    const wide = page.viewportSize() ?? { width: 1280, height: 720 }
+    await login(page)
+    await page.setViewportSize(PHONE)
+    await openUserMenu(page)
+    await page.getByLabel('Close menu').click()
+    await expect(page.getByTestId('more-drawer')).toHaveCount(0)
+    await page.setViewportSize(wide)
+    await openSettings(page)
+    await openUserMenu(page)
+})
+
+test('a package is linked when its directory has a manifest', () => {
+    expect(isPackageLinked('core')).toBe(true)
+    expect(isPackageLinked('nosuchpackage')).toBe(false)
+})
