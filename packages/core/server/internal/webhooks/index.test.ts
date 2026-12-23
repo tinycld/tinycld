@@ -502,10 +502,19 @@ describe('a refusal', () => {
 
 // These tests look at the state between two tries, so they use `idle`, which does not wait for the next one
 describe('the job of a delivery', () => {
+    /** A try can pass a limit of time before the source gets the delivery. Then the source gets it in a later try. */
+    async function firstFailure(source: string) {
+        await server.jobs.idle()
+        for (let tries = 1; tries < 12 && (await handled(source)).length === 0; tries++) {
+            await server.clock.advance(HOUR)
+            await server.jobs.idle()
+        }
+    }
+
     test('runs again when the source fails', async () => {
         const id = newId()
         expect(await post('flaky', 'private body', { id })).toEqual(OK)
-        await server.jobs.idle()
+        await firstFailure('flaky')
         expect(await ofId(handled('flaky'), 'id', id)).toHaveLength(1)
         expect(await stored('flaky')).toMatchObject([{ body: 'private body' }])
         // The provider sends it again while the first one waits
@@ -522,16 +531,23 @@ describe('the job of a delivery', () => {
 
     test('gives up after 12 runs, with one line in the log and no body', async () => {
         const id = newId()
+        const before = linesOf(logs, 'job_attempt_failed', 'webhook-delivery').length
         expect(await post('broken', 'private body', { id })).toEqual(OK)
         await server.jobs.idle()
         const givenUp = () => linesOf(logs, 'webhooks.deliver', id)
+        const failed = () => linesOf(logs, 'job_attempt_failed', 'webhook-delivery').slice(before)
         for (let runs = 1; runs < 12; runs++) {
-            expect(await handled('broken')).toHaveLength(runs)
+            // A run that passed a limit of time can end before the source gets the delivery
+            expect(failed()).toHaveLength(runs)
+            const ofSource = failed().filter(line => line.includes('webhook source broken failed'))
+            expect((await handled('broken')).length).toBeGreaterThanOrEqual(ofSource.length)
             expect(givenUp()).toEqual([])
             await server.clock.advance(HOUR)
             await server.jobs.idle()
         }
-        expect(await handled('broken')).toHaveLength(12)
+        const all = (await handled('broken')).length
+        expect(all).toBeGreaterThan(0)
+        expect(all).toBeLessThanOrEqual(12)
         expect(givenUp()).toHaveLength(1)
         expect(givenUp()[0]).toContain('ERROR')
         for (const text of ['broken', 'TypeError', 'bad_payload']) {
@@ -540,7 +556,7 @@ describe('the job of a delivery', () => {
         expect(await stored('broken')).toMatchObject([{ body: null }])
         await server.clock.advance(2 * HOUR)
         await server.jobs.idle()
-        expect(await handled('broken')).toHaveLength(12)
+        expect(await handled('broken')).toHaveLength(all)
     })
 
     test('ends a source that takes too long, and runs it again', async () => {

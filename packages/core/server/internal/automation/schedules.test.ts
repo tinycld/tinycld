@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
@@ -14,7 +14,9 @@ import {
     update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import {
+    isLimitOfTime,
     settleJobs,
     startWithJobs,
     type TestServer,
@@ -51,6 +53,7 @@ const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
 
 let app: ScratchApp
+let logs: string
 let server: TestServer
 let clients: ReturnType<typeof testClients>
 
@@ -60,8 +63,11 @@ beforeAll(async () => {
     const entry = join(app.dir, 'packages/core/server/index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
+    // Beside the app, so `app.remove()` removes the log too
+    logs = join(app.dir, '../logs')
+    mkdirSync(logs)
     server = await startWithJobs(() =>
-        startServer({ app: app.dir, binary: app.binary, env: 'test' })
+        startWithLog(logs, binary => startServer({ app: app.dir, binary, env: 'test' }))
     )
     clients = testClients(server)
 })
@@ -82,7 +88,26 @@ async function nextEight() {
 async function advance(ms: number) {
     await server.clock.advance(ms)
     boss = undefined
+    await settle()
+}
+
+/** The rules that a job could not start because of a limit of time. They stay due. */
+const lateRules = () =>
+    linesOf(logs, 'automation.schedule', 'could not start its rule').filter(isLimitOfTime)
+let known = 0
+
+/**
+ * Waits for the jobs, and starts the job of the schedules again while a rule passed a limit of time. The job writes such
+ * an error to its log and has a good end, so the rule would wait for the job of the next minute. That job has no cursor.
+ */
+async function settle(cursor: Row = {}) {
     await settleJobs(server)
+    for (let runs = 1; lateRules().length > known; runs++) {
+        expect(runs, lateRules().join('\n')).toBeLessThan(10)
+        known = lateRules().length
+        await probe({ op: 'job', name: 'automation-schedules', payload: cursor })
+        await settleJobs(server)
+    }
 }
 
 const advanceTo = async (time: number) => advance(time - (await server.clock.advance(0)))
@@ -117,9 +142,9 @@ async function makeRule(client: SignedInClient, values: Row = {}) {
     return row.id
 }
 
-async function job(name: string, payload: Row) {
+async function job(name: string, payload: Row & { cursor?: Row }) {
     await probe({ op: 'job', name, payload })
-    await settleJobs(server)
+    await settle(payload.cursor)
 }
 
 describe('a schedule', () => {
@@ -127,7 +152,8 @@ describe('a schedule', () => {
         const member = await clients.signIn('member')
         const eight = await nextEight()
         const id = await makeRule(member)
-        await advanceTo(eight - MINUTE)
+        // Not one minute: a job that fails some tries moves the clock too
+        await advanceTo(eight - 5 * MINUTE)
         expect(await runsOf(id)).toEqual([])
         await advanceTo(eight)
         expect(await runsOf(id)).toMatchObject([{ matched: true, record_id: null }])

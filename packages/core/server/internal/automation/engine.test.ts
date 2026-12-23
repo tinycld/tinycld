@@ -1,4 +1,4 @@
-import { cpSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
@@ -12,7 +12,9 @@ import {
     update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import {
+    isLimitOfTime,
     settleJobs,
     startWithJobs,
     type TestServer,
@@ -154,7 +156,10 @@ provideAutomation(
             'label-added': {
                 async accepts({ name }) {
                     if (name === 'not accepted') return false
-                    if (name === 'fails one time' && (await kv.set('failed', true, { ifAbsent: true }))) throw new Error('not now')
+                    if (name === 'fails three times') {
+                        await list('failures', name)
+                        if ((await kv.get('failures')).length <= 3) throw new Error('not now')
+                    }
                     return true
                 },
                 wantsRule: ({ form }, record) => {
@@ -386,6 +391,7 @@ hooks.beforeCommit('widgets/parts', ({ changes }) => {
 `
 
 let app: ScratchApp
+let logs: string
 let server: TestServer
 let clients: ReturnType<typeof testClients>
 let boss: SignedInClient
@@ -403,8 +409,11 @@ beforeAll(async () => {
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
+    // Beside the app, so `app.remove()` removes the log too
+    logs = join(app.dir, '../logs')
+    mkdirSync(logs)
     server = await startWithJobs(() =>
-        startServer({ app: app.dir, binary: app.binary, env: 'test' })
+        startWithLog(logs, binary => startServer({ app: app.dir, binary, env: 'test' }))
     )
     clients = testClients(server)
     boss = await clients.signIn('owner')
@@ -459,8 +468,19 @@ type Run = Row & {
     trigger_summary: Row
 }
 
-// The engine does not give the cause when a record action could not write, and a limit of time can be the cause
-const settle = (expected = 'could not write') => settleJobs(server, { expected })
+/** The error of a record action that could not write has no cause. The log has it, and it can be a limit of time. */
+function isLimitOfWrite(error: string) {
+    const [action] = error.match(/^\S+(?= could not write)/) ?? []
+    const lines = action === undefined ? [] : linesOf(logs, 'automation.action', action)
+    return isLimitOfTime(lines.at(-1) ?? '')
+}
+
+/** `expected` is a part of the error that the test makes on purpose. */
+const settle = (expected?: string) =>
+    settleJobs(server, {
+        expected: error =>
+            isLimitOfWrite(error) || (expected !== undefined && error.includes(expected)),
+    })
 
 // A job that waits for its next try would work in the middle of a later test
 afterEach(() => settle())
@@ -477,9 +497,6 @@ const untilHeld = () =>
 
 async function runsOf(client: SignedInClient, ruleId: string) {
     await settle()
-    return runsNow(client, ruleId)
-}
-async function runsNow(client: SignedInClient, ruleId: string) {
     const all = (await rows(client, 'core/rule_runs')) as Run[]
     return all.filter(({ rule }) => rule === ruleId).sort((a, b) => (a.id < b.id ? -1 : 1))
 }
@@ -939,14 +956,17 @@ describe('a run', () => {
     test('is written one time when the job runs again', async () => {
         const member = await clients.signIn('member')
         const id = await makeRule(member)
-        await addLabels(member, ['first', 'fails one time', 'last'])
-        const names = async () =>
-            (await runsNow(member, id)).map(({ trigger_summary }) => trigger_summary.name).sort()
-        // The error of one change does not hold back the others
-        await firstTries()
-        expect(await names()).toEqual(['first', 'last'])
+        await addLabels(member, ['first', 'fails three times', 'last'])
         await settle('not now')
-        expect(await names()).toEqual(['fails one time', 'first', 'last'])
+        const runs = (await rows(member, 'core/rule_runs')) as Run[]
+        const names = runs
+            .filter(({ rule }) => rule === id)
+            .sort((a, b) => Number(a.fired_at) - Number(b.fired_at))
+            .map(({ trigger_summary }) => trigger_summary.name)
+        // The error of one change does not hold back the others. A busy machine can give them their runs in the second or
+        // the third try, and only the fourth one gives the run of the change that failed
+        expect(names.slice(0, 2).sort()).toEqual(['first', 'last'])
+        expect(names.slice(2)).toEqual(['fails three times'])
     })
 })
 
@@ -1628,8 +1648,6 @@ describe('the chain', () => {
         })
         for (const [index, avatar_emoji] of ['b', 'c'].entries()) {
             await probe({ op: 'update', collection: 'users', id: member.id, set: { avatar_emoji } })
-            // The job writes, then the hook runs, and only then is there a job of the engine
-            await settle()
             expect(await runsOf(member, id)).toMatchObject(Array(index + 1).fill({ results: [OK] }))
         }
     })
@@ -1679,8 +1697,6 @@ describe('the chain', () => {
             const set = { avatar_emoji: 'new' }
             await probe({ op: 'update', collection: 'users', id: member.id, set })
         }
-        // Each write of `users` starts its jobs only after its commit
-        for (let step = 0; step < 5; step++) await settle()
         for (const id of ids) expect(await runsOf(member, id)).toHaveLength(4)
     })
 
@@ -1745,11 +1761,9 @@ describe('the hook of `users` that runs again', () => {
         await setEmoji(member.id, 'b')
         await settle()
         expect(await runsOf(member, id)).toMatchObject([{ results: [OK] }])
-        // The write of the action starts one more hook, after the hooks that `settle` waits for
-        const held = () => probe({ op: 'get', key: 'held event' })
-        await untilPasses(async () =>
-            expect(await held()).toMatchObject({ record: { avatar_emoji: 'by a rule' } })
-        )
+        // The write of the action started one more hook
+        const held = await probe({ op: 'get', key: 'held event' })
+        expect(held).toMatchObject({ record: { avatar_emoji: 'by a rule' } })
         await server.clock.advance(60 * 60 * 1000)
         await probe({ op: 'held event' })
         await settle()

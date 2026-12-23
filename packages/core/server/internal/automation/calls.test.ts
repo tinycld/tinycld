@@ -543,6 +543,14 @@ const SLOW = {
     ],
 }
 
+// For the trigger `part-shared`. The first condition uses the 500 ms of the rule on the clock of the call, and the second
+// one finds that they are used.
+const isSlow = { field: 'fields.slow', op: 'contains', value: 'nothing' }
+const MOVES_THE_CLOCK = {
+    trigger_config: { form: 'slow' },
+    conditions: { match: 'all', groups: [{ match: 'any', conditions: [isSlow, isSlow] }] },
+}
+
 describe('conditions that take too long', () => {
     const TOO_LONG = {
         matched: false,
@@ -550,6 +558,8 @@ describe('conditions that take too long', () => {
         error: 'The conditions of this rule take too long.',
     }
 
+    // The one test with real slow conditions: it shows that a rule stops before Ferrobase ends its job. On a busy machine
+    // the job can still pass a limit, and it then gets its next try
     test('end their own run, and the other rules of the event go on', async () => {
         const member = await clients.signIn('member')
         const ofPart = { trigger_ref: 'widgets:part-added' }
@@ -591,13 +601,7 @@ describe('conditions that take too long', () => {
     test('of one person take no time from the organization and from another person', async () => {
         const [member, keeper] = [await clients.signIn('member'), await clients.signIn('member')]
         const shared = { trigger_ref: 'widgets:part-shared' }
-        // The first condition uses the time of the rule, and the second one finds that it is used
-        const isSlow = { field: 'fields.slow', op: 'contains', value: 'nothing' }
-        const conditions = {
-            match: 'all',
-            groups: [{ match: 'any', conditions: [isSlow, isSlow] }],
-        }
-        const ofSlow = { ...shared, trigger_config: { form: 'slow' }, conditions, position: 1 }
+        const ofSlow = { ...shared, ...MOVES_THE_CLOCK, position: 1 }
         const slow: string[] = []
         for (let made = 0; made < 3; made++) slow.push(await makeRule(member, ofSlow))
         const normal = { ...shared, conditions: when('title', 'contains', 'bolt') }
@@ -629,10 +633,12 @@ describe('conditions that take too long', () => {
     test('end the dry run with a text for the person', async () => {
         const member = await clients.signIn('member')
         for (let made = 0; made < 2; made++) {
-            const part = { id: newId(), title: SLOW_TEXT, owner: member.id }
+            const part = { id: newId(), title: 'a bolt', owner: member.id, keeper: member.id }
             await insert(member, 'widgets/parts', part)
         }
-        const test = { trigger: 'widgets:part-added', conditions: SLOW }
+        // No real slow work: a call has no next try
+        const { trigger_config: triggerConfig, conditions } = MOVES_THE_CLOCK
+        const test = { trigger: 'widgets:part-shared', triggerConfig, conditions }
         await expect(dryRun(member, test, 'widgets.automationDryRun')).rejects.toMatchObject(
             refusal('too_slow', 'This test takes too long. Use fewer conditions.')
         )
