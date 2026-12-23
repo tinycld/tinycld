@@ -1069,7 +1069,23 @@ routes.get(
 
 ## Cron to job
 
-No recipe yet. The first lane that needs it writes it.
+A Go package added a cron entry with `app.Cron().Add`, also while the server ran. Now `cron.schedule` of `ferrobase:server` works only while the server code loads. It enqueues a job. Example: `packages/core/server/internal/automation/engine.ts`.
+
+```ts
+import { cron, jobs } from 'ferrobase:server'
+
+jobs.define('widgets-expire', async ({ db }) => {
+    // the work
+})
+cron.schedule('widgets-expire', '17 3 * * *', 'widgets-expire')
+```
+
+- The times are in UTC. When the day of the month and the day of the week are both not `*`, a day that matches one of them is enough.
+- A time that the server missed because it was stopped runs one time, not one time for each missed time.
+- A run is a job: it can run more than one time. See "Jobs" in "Go hook to TS hook".
+- The job has no user: a hook gets `user === null` for its writes.
+- **A schedule that a user makes** cannot be a cron entry. Store it as a row with an indexed field for the next time. One cron entry reads the rows that are due. For each row, one transaction reads it again, sets the next time after now and does the work. So one time never runs two times. Example: `packages/core/server/internal/automation/schedules.ts`.
+- **Work in batches.** One transaction can take 1 s and one job 10 s. Delete or change at most some 100 rows in one transaction. A job with more to do enqueues the next one before its time ends. Give each of these transactions a key of its own. Example: `packages/core/server/internal/automation/prune.ts`.
 
 ## Registry registration
 

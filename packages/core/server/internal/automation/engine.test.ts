@@ -13,7 +13,7 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import type { TestServer } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // `core:notify` has no function yet, and a package cannot import core before G25 closes. So the server code of core in
 // the copy of the app registers fictional packages. `gadgets` has the objects of core. `widgets` is a real package, and
@@ -389,6 +389,12 @@ afterAll(async () => {
 const probe = (args: Record<string, unknown>) =>
     boss.connection.call('core.probeEngine', args) as Promise<unknown>
 const stored = async (key: string) => ((await probe({ op: 'get', key })) ?? []) as Row[]
+
+// The stub actions add to this list, and one value of `kv` holds at most 64 KiB: over the whole file the list comes
+// near that size, and then an action fails
+beforeEach(async () => {
+    await probe({ op: 'delete', key: 'seen' })
+})
 
 const NO_CONDITIONS = { match: 'all', groups: [] }
 const stub = (what: string, uid = 'a', pkg = 'gadgets') => ({
