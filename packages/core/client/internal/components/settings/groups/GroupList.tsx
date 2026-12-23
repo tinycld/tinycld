@@ -1,5 +1,6 @@
 import type { Group } from '@tinycld/core/client/internal/components/settings/groups/use-groups'
 import { ListMessage } from '@tinycld/core/client/internal/components/settings/list-parts'
+import { useMemberCount } from '@tinycld/core/client/internal/lib/groups/use-member-count'
 import { memberLabel } from '@tinycld/core/client/lib/groups/use-group-summary'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { ChevronRight } from 'lucide-react-native'
@@ -48,8 +49,9 @@ interface GroupRowProps {
 
 function GroupRow({ ref, group, isFirst, onOpen }: GroupRowProps) {
     const mutedColor = useThemeColor('muted-foreground')
-    const { name, description, members } = group
-    const detail = [memberLabel(members.length), description].filter(Boolean).join(' · ')
+    const { id, name, description } = group
+    const count = useMemberCount(id)
+    const detail = [memberLabel(count), description].filter(Boolean).join(' · ')
     return (
         <Pressable
             ref={ref}

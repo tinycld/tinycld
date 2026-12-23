@@ -201,6 +201,7 @@ const { data, isLoadingError, isCrashed } = useLiveQuery(q =>
 
 - The hooks that read records work only below `DataProvider`. Do not call them in a component above the sign-in. Make one component for a signed-in user, and one with the default values.
 - The server refuses a query that matches more than 10,000 rows. Give a `where`, or an `orderBy` with a `limit` of 1000 or less.
+- To show only a number of rows, do not load them. `ferrobaseAggregate` of `@ferrobase/client` gives a live count for each value of a field (`packages/core/client/internal/lib/groups/use-member-count.ts`). Limits: 16 aggregates for each connection, so share one for all rows of a list, and 1,000 groups in one answer. When it fails later, it keeps its old numbers: read `health.hasErrors`.
 - Do not filter on a `json` field. Put the value that you filter by in a field of its own.
 - `useUserPreference(app, name, defaultValue)` gives `[value, setValue, { isReady, isError, retry }]`. `setValue` does nothing before `isReady`.
 - A value that a member saves goes in `user_preferences`. Only an owner or an admin writes `settings`.

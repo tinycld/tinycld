@@ -3,6 +3,7 @@ import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBrea
 import {
     type Group,
     type GroupMember,
+    useGroupMembers,
     useGroupMutations,
 } from '@tinycld/core/client/internal/components/settings/groups/use-groups'
 import {
@@ -40,6 +41,7 @@ interface GroupMembersProps {
 /** The search that adds a person, and the members by name. It brings no scroll view. */
 export function GroupMembers(props: GroupMembersProps) {
     const { group, onAdded, searchInput, ...list } = props
+    const { members, isReady, isError } = useGroupMembers(group.id)
     const { addMember } = useGroupMutations()
     const [query, setQuery] = useState('')
     // On a phone, the keyboard would cover the members
@@ -59,8 +61,8 @@ export function GroupMembers(props: GroupMembersProps) {
                 onChange={setQuery}
                 autoFocus={!isMobile}
             />
-            <Candidates query={query} members={group.members} onAdd={add} />
-            <MemberList members={group.members} {...list} />
+            <Candidates query={query} members={members} onAdd={add} />
+            <MemberList members={members} isReady={isReady} isError={isError} {...list} />
         </View>
     )
 }
@@ -130,13 +132,13 @@ function AddButton({ name, onPress }: { name: string; onPress: () => void }) {
     )
 }
 
-type MemberListProps = { members: GroupMember[] } & Pick<
-    GroupMembersProps,
-    'onRemove' | 'removal' | 'removeButton' | 'nextButton'
->
+type MemberListProps = ReturnType<typeof useGroupMembers> &
+    Pick<GroupMembersProps, 'onRemove' | 'removal' | 'removeButton' | 'nextButton'>
 
 function MemberList(props: MemberListProps) {
-    const { members, onRemove, removal, removeButton, nextButton } = props
+    const { members, isReady, isError, onRemove, removal, removeButton, nextButton } = props
+    if (isError) return <Note text="The members did not load." />
+    if (!isReady) return null
     if (members.length === 0) return <Note text="No members yet" />
     const sorted = members.toSorted((a, b) => nameOfMember(a).localeCompare(nameOfMember(b)))
     const refOf = (id: string) => {
