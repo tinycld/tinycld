@@ -16,6 +16,7 @@
 @tinycld/core/client/lib/realtime/types
 @tinycld/core/client/lib/realtime/use-remote-awareness
 @tinycld/core/client/lib/realtime/use-y-undo-manager
+@tinycld/core/server/notify/registry
 @tinycld/core/shared/lib/editor/editor-mount-types
 @tinycld/core/shared/lib/editor/rich/authed-image
 @tinycld/core/shared/lib/editor/rich/editor-scale
