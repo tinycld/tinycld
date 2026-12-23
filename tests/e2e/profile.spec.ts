@@ -530,39 +530,46 @@ test.describe('the email', () => {
     })
 })
 
-for (const viewport of [PHONE, { width: 667, height: 375 }, { width: 320, height: 568 }]) {
-    test(`the two dialogs work on a screen of ${viewport.width}x${viewport.height}`, async ({
-        page,
-        server,
-        newMember,
-    }) => {
-        const member = await newMember()
-        const email = freshEmail()
-        await openProfile(page, member)
-        const { secret } = await addTotp(server, member)
-        await page.setViewportSize(viewport)
-        const isWholeAndLarge = async (name: string | RegExp, scope = page.locator('body')) => {
-            const target = scope.getByRole('button', { name }).last()
-            await expect(target).toBeInViewport({ ratio: 1 })
-            expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44)
-        }
-        await changeEmail(page).scrollIntoViewIfNeeded()
-        await isWholeAndLarge('Change email')
-        await isWholeAndLarge('Send a verification mail')
-        await changeEmail(page).click()
-        await isWholeAndLarge(/^Send link/, emailDialog(page))
-        await newEmail(page).fill(email)
-        await newEmail(page).press('Enter')
-        await expect(password(page)).toBeFocused()
-        await password(page).fill('not the password')
-        await page.getByTestId('mfa-code').fill(totpCode(secret, 1))
-        await confirm(page).click()
-        await expect(proof(page).getByText('That password is not correct.')).toBeVisible()
-        await isWholeAndLarge(/^Confirm/, proof(page))
-        await isWholeAndLarge('Cancel', proof(page))
-        // A wrong password does not use the code
-        await password(page).fill(member.password)
-        await confirm(page).click()
-        await expect(emailNote(page)).toContainText(sentTo(email))
-    })
-}
+test.describe('on a touch screen', () => {
+    test.use({ hasTouch: true })
+
+    for (const viewport of [PHONE, { width: 667, height: 375 }, { width: 320, height: 568 }]) {
+        test(`the two dialogs work on a screen of ${viewport.width}x${viewport.height}`, async ({
+            page,
+            server,
+            newMember,
+        }) => {
+            const member = await newMember()
+            const email = freshEmail()
+            await openProfile(page, member)
+            const { secret } = await addTotp(server, member)
+            await page.setViewportSize(viewport)
+            const isWholeAndLarge = async (name: string | RegExp, scope = page.locator('body')) => {
+                const target = scope.getByRole('button', { name }).last()
+                await expect(target).toBeInViewport({ ratio: 1 })
+                expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+            }
+            await changeEmail(page).scrollIntoViewIfNeeded()
+            await isWholeAndLarge('Change email')
+            await isWholeAndLarge('Send a verification mail')
+            await changeEmail(page).click()
+            await isWholeAndLarge(/^Send link/, emailDialog(page))
+            await newEmail(page).fill(email)
+            await newEmail(page).press('Enter')
+            await expect(password(page)).toBeFocused()
+            await password(page).fill('not the password')
+            await page.getByTestId('mfa-code').fill(totpCode(secret, 1))
+            await confirm(page).click()
+            await expect(proof(page).getByText('That password is not correct.')).toBeVisible()
+            await isWholeAndLarge(/^Confirm/, proof(page))
+            await isWholeAndLarge('Cancel', proof(page))
+            // The fields scroll on a low screen
+            await page.getByTestId('mfa-switch').scrollIntoViewIfNeeded()
+            await isWholeAndLarge('Use a recovery code', proof(page))
+            // A wrong password does not use the code
+            await password(page).fill(member.password)
+            await confirm(page).click()
+            await expect(emailNote(page)).toContainText(sentTo(email))
+        })
+    }
+})

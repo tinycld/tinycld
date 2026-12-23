@@ -1,6 +1,5 @@
 import { Avatar } from '@tinycld/core/client/components/Avatar'
 import { AvatarCropper } from '@tinycld/core/client/components/AvatarCropper'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { ColorChoice } from '@tinycld/core/client/internal/components/settings/profile/ColorChoice'
 import {
     type FramedPicture,
@@ -8,6 +7,7 @@ import {
 } from '@tinycld/core/client/internal/components/settings/profile/use-avatar-editor'
 import type { Profile } from '@tinycld/core/client/internal/components/settings/profile/use-profile'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
@@ -73,8 +73,7 @@ interface EditorPartProps {
 }
 
 function AvatarButtons({ editor, uploadButton }: EditorPartProps) {
-    // 44 px for a finger
-    const className = useBreakpoint() === 'mobile' ? 'min-h-11' : undefined
+    const className = useTouchTarget()
     const remove = () => {
         // The button goes away with the picture
         if (uploadButton.current) moveFocus(uploadButton.current)
@@ -123,7 +122,7 @@ function AvatarButtons({ editor, uploadButton }: EditorPartProps) {
 interface PictureButtonProps {
     isVisible: boolean
     isDisabled?: boolean
-    className: string | undefined
+    className: string
     onPress: () => void
 }
 

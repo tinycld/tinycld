@@ -1,4 +1,5 @@
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
@@ -376,9 +377,6 @@ function DialogFooter({ children, className }: { children: ReactNode; className?
     )
 }
 
-/** 44 px for a finger, also in a dialog that stays centered on a phone. */
-const useFooterButtonClass = () => (useBreakpoint() === 'mobile' ? 'min-h-11' : undefined)
-
 interface DialogCancelButtonProps {
     onPress: () => void
     label?: string
@@ -393,7 +391,7 @@ function DialogCancelButton({
     isDisabled = false,
     testID,
 }: DialogCancelButtonProps) {
-    const className = useFooterButtonClass()
+    const className = useTouchTarget()
     return (
         <Button
             onPress={onPress}
@@ -459,7 +457,7 @@ function ActionButtonControl({
     testID,
 }: DialogActionButtonProps & { requiresServer: boolean }) {
     const variant = isDestructive ? 'destructive' : 'default'
-    const className = useFooterButtonClass()
+    const className = useTouchTarget()
     if (shortcut) {
         return (
             <ShortcutButton

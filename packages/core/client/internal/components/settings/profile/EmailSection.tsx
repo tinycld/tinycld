@@ -1,4 +1,3 @@
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { EmailDialog } from '@tinycld/core/client/internal/components/settings/profile/EmailDialog'
 import {
     type EmailNote,
@@ -6,6 +5,7 @@ import {
 } from '@tinycld/core/client/internal/components/settings/profile/use-email-section'
 import type { Profile } from '@tinycld/core/client/internal/components/settings/profile/use-profile'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { type Ref, useRef } from 'react'
@@ -14,8 +14,7 @@ import { Text, View, type ViewInstance } from 'react-native'
 export function EmailSection({ profile }: { profile: Profile }) {
     const { email, isConfirmed, dialog, note, ...actions } = useEmailSection(profile)
     const changeButton = useRef<ViewInstance>(null)
-    // 44 px for a finger
-    const className = useBreakpoint() === 'mobile' ? 'min-h-11' : undefined
+    const className = useTouchTarget()
     const label = email === null ? 'Add email' : 'Change email'
     return (
         <SettingsGroup title="Email">
@@ -78,7 +77,7 @@ function EmailState({ email, isConfirmed }: { email: string | null; isConfirmed:
 
 interface VerifyButtonProps {
     isVisible: boolean
-    className: string | undefined
+    className: string
     onPress: () => void
 }
 

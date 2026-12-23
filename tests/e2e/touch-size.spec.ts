@@ -1,0 +1,75 @@
+// The size of the buttons depends on the pointer and not on the width: a phone on its side and a tablet have the wide
+// layout and a finger, and a narrow window on a desk has a mouse.
+import type { Locator, Page } from '@playwright/test'
+import { expect, test } from './harness/test'
+import {
+    login,
+    openSettingsItem,
+    PHONE,
+    TEST_COLLABORATOR_EMAIL,
+    TEST_COLLABORATOR_NAME,
+} from './helpers'
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
+
+async function heightOf(target: Locator): Promise<number> {
+    await expect(target).toBeVisible()
+    return (await target.boundingBox())?.height ?? 0
+}
+
+/** Opens each screen, and gives `check` the buttons of it. */
+async function visitButtons(page: Page, check: (target: Locator) => Promise<void>) {
+    await login(page)
+    await openSettingsItem(page, 'Profile')
+    for (const testID of ['avatar-upload', 'avatar-choose-emoji', 'profile-change-email']) {
+        await check(page.getByTestId(testID))
+    }
+    await page.getByTestId('profile-change-email').click()
+    await check(dialog(page, 'Change email').getByRole('button', { name: 'Cancel', exact: true }))
+    await page.keyboard.press('Escape')
+
+    await openSettingsItem(page, 'Labels')
+    await check(button(page, 'New label'))
+
+    await openSettingsItem(page, 'Groups')
+    await check(button(page, 'New group'))
+    await button(page, 'New group').click()
+    await check(button(page, 'Cancel'))
+    await check(button(page, 'Save'))
+    const name = `Sizes ${page.viewportSize()?.width}`
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name)
+    await button(page, 'Save').click()
+    await expect(dialog(page, name)).toBeVisible()
+    await page.getByRole('textbox', { name: 'Add a person' }).fill(TEST_COLLABORATOR_EMAIL)
+    await check(button(page, `Add ${TEST_COLLABORATOR_NAME}`))
+    await button(page, `Add ${TEST_COLLABORATOR_NAME}`).click()
+    await check(button(page, `Remove ${TEST_COLLABORATOR_NAME}`))
+    await check(button(page, 'Edit group'))
+    await check(button(page, 'Delete group'))
+    await button(page, 'Delete group').click()
+    await dialog(page, 'Delete group').getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(dialog(page, name)).toHaveCount(0)
+}
+
+const isLarge = async (target: Locator) =>
+    expect.soft(await heightOf(target), String(target)).toBeGreaterThanOrEqual(44)
+const isSmall = async (target: Locator) =>
+    expect.soft(await heightOf(target), String(target)).toBeLessThan(44)
+
+for (const viewport of [
+    { width: PHONE.height, height: PHONE.width },
+    { width: 1024, height: 768 },
+]) {
+    test.describe(`with a finger at ${viewport.width}x${viewport.height}`, () => {
+        test.use({ viewport, hasTouch: true })
+        test('each button is 44 px high', ({ page }) => visitButtons(page, isLarge))
+    })
+}
+
+for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
+    test.describe(`with a mouse at ${viewport.width}x${viewport.height}`, () => {
+        test.use({ viewport })
+        test('no button is 44 px high', ({ page }) => visitButtons(page, isSmall))
+    })
+}
