@@ -895,7 +895,14 @@ No recipe yet. The first lane that needs it writes it.
 
 A Go package called a `Register…` function of core. Now it calls a function of core at the top of its `server/index.ts`, and gives it its own objects of `ferrobase:server`. Core cannot address the collection of a feature, so core acts on it only through these objects. An error in an entry stops the load of the server code, so the author sees it at the first start.
 
-**What works today.** At the pin `b2088dee`, only core gives entries, from its own server code. A feature cannot import core (G25), and a package that is not Rust cannot declare a registry for its peers (G5). Write the entries of a feature at the end of its lane, after G25.
+**What works today.** At the pin `b2088dee`, only core gives entries, from its own server code. A feature cannot import core (G25). Write the entries of a feature at the end of its lane, after G25.
+
+**One list for all packages.** A pure module that two packages import is one instance in a runtime, in one shared chunk. Only `ferrobase:server` has one instance for each package. So a registry that a package reaches by a pure import works. This comes from the code of Ferrobase. A test on a server with a feature package proves it at the third pin raise (lane 1d, Task 15).
+
+**Two rules for each registry of form (b):**
+
+- Core reads the list when a call comes, never at its own load. Packages load in the order of their dependencies, core first, so at the load of core the list has no entry of a feature.
+- The list is of one runtime, and each load fills it again. So it holds registrations only, never state that changes.
 
 **There are two forms.** Use form (a) when core needs no list of the entries.
 
@@ -1005,7 +1012,7 @@ provideAutomation('widgets', definitions, {
     - A package name with other characters than `a-z`, `0-9` and `-`.
     - A second call of the package, and a call after the load.
 - **`schema` is plain data,** because server code cannot import the value of a schema (`server_imports_schema`). Give the fields of each collection that the definitions name, and those of the target of each relation that a rule reads or sets. Mark a field that has a `read` rule with `hasReadRule: true`: core cannot know it. A test must compare the data with `schema.ts`. Core generates its file with such a test: `packages/core/server/internal/automation/core-shape.test.ts`. When `ferrobase-fields.ts` has the kinds, the values and the targets, the file and `schema` go away. This is G84.
-- **The type of a field in `schema` is its type in Ferrobase.** An `enumOf` is a `select`, and a `text` is `text`. You can describe a text field with fixed values as a `select` with `options`, when each value of the field is in the list. Then the builder shows the list. Take the values from the one place that has them, and let the test compare the lists. The example is `role` of `users`: Ferrobase has it as a text, and core gives the values of `auth.roles` in the root `package.json`. The list is of the build: it does not follow a server that sets other roles with `FERROBASE_AUTH_ROLES`.
+- **The type of a field in `schema` is its type in Ferrobase.** An `enumOf` is a `select`, and a `text` is `text`. You can describe a text field with fixed values as a `select` with `options`, when each value of the field is in the list. Then the builder shows the list. Take the values from the one place that has them, and let the test compare the lists. The example is `role` of `users`: Ferrobase has it as a text, and core gives the values of `auth.roles` in the root `package.json`. The list is of the build: it does not follow a server that sets other roles with `FERROBASE_AUTH_ROLES`. The catalog takes the options of `users.role` from one function, `userRoles` in `catalog.ts`. When `auth.roles()` of `ferrobase:server` is in the pin, it replaces the body of that function, and the list follows the server.
 - **The fields that a rule sees.** A trigger with no `fields` shows each field, but not a json field, a file field or a field with a `read` rule. A trigger that names a field with a `read` rule shows it to each rule that may see the fields of the trigger, whatever the read rule says. So name one only when a rule needs it. To name a json or file field is an error.
 - **A trigger on `users` can lose an event** when the server stops at that moment. The sign-in system makes a user with no `beforeCommit` hook, so core binds an `after` hook there. For each other collection it binds `beforeCommit`.
 - **A param with a secret** has `secret: true`. The catalog tells the client, which does not show the value again. It takes no placeholders, because a key can contain `{{`.
@@ -1018,12 +1025,9 @@ provideAutomation('widgets', definitions, {
 3. `index.ts` gives the entries of core, with the objects of core.
 4. The first read closes the list. Ferrobase itself refuses `hooks` and `rpc.define` after the load (`unavailable_here`), but an entry with no hook needs this second check.
 
-**Open until the third pin raise.** Two texts of Ferrobase do not agree about the instance of core in which the list is when a feature calls `provide…`. One says that an exported file stays in the chunk of its owner. The other says that it runs in the instance of the importer, and then core does not see the entry. The PR that raises the pin must prove it with a feature package on a server (lane 1d, Task 15). These can change then:
+**Open: the rights (G35).** A function of a package that core calls runs with the `ferrobase:server` of that package, so it has the access of that package and not the access of core.
 
-- the `exports` map of `packages/core/package.json`;
-- the import text in the feature;
-- the place of the list;
-- the access of core to the collections of the package (G35).
+**The third pin raise** also gives the `exports` map of `packages/core/package.json` and the import text in the feature (G25).
 
 ## Seed
 
