@@ -89,13 +89,16 @@ export function useSwipeToDismiss({
     const gesture = (
         isHorizontal ? basePan.activeOffsetX(dir * 10) : basePan.activeOffsetY(dir * 10)
     )
+        // Marked by hand: the compiler does it only for a chain that starts at `Gesture.Pan()` itself
         .onUpdate(e => {
+            'worklet'
             const travel = isHorizontal ? e.translationX : e.translationY
             // Clamped to movement AWAY from the edge: dragging back the other
             // way would lift the panel off the edge it rests on and open a gap.
             offset.value = dir * Math.max(0, dir * travel)
         })
         .onEnd(e => {
+            'worklet'
             const travel = isHorizontal ? e.translationX : e.translationY
             const velocity = isHorizontal ? e.velocityX : e.velocityY
             if (shouldDismissSwipe(travel, velocity, dir)) {
