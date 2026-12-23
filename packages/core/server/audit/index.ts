@@ -5,10 +5,9 @@ type Values = Readonly<Record<string, unknown>>
 export interface AuditConfig<R = Record<string, unknown>> {
     /**
      * The field that names the record in the log. Several fields are joined with ":". By default it is the first of
-     * `name`, `title`, `label` and `address` that has a value, and `[]` gives no label. The label never shows a
-     * redacted field.
+     * `name`, `title`, `label` and `address` that has a value. The label never shows a redacted field.
      */
-    label?: (keyof R & string) | readonly (keyof R & string)[]
+    label?: (keyof R & string) | readonly [keyof R & string, ...(keyof R & string)[]]
     /**
      * The fields whose values stay out of the log. Name each secret field, each field with a `read` rule, and each
      * private field of a row that a manager cannot read: the log does not know the rules, and each manager reads it.
