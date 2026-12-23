@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render } from '@testing-library/react'
+import type { RichEditorResult } from '@tinycld/core/client/internal/lib/editor/rich/handle'
 import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
-import type { EditorResult } from '@tinycld/core/client/lib/editor/types'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../../../../tests/element'
 import { createBuiltEditorStore } from './built-editor'
@@ -15,7 +15,7 @@ function createHost() {
     const store = createWarmEditorStore()
     store.setReady(true)
     const built = createBuiltEditorStore()
-    const result = {} as EditorResult
+    const result = {} as RichEditorResult
     return {
         store,
         options: createSurfaceOptions(),
@@ -23,7 +23,7 @@ function createHost() {
         result,
         declareNeed: vi.fn(),
         /** What the editor does one render after the holder changed. */
-        build: () => built.set({ result, generation: store.generation() }),
+        build: () => built.set({ result, generation: store.generation(), isReady: true }),
     }
 }
 

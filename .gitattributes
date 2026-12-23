@@ -1,0 +1,2 @@
+# Its bytes must be the same on each machine, because a test compares them
+*.generated.ts linguist-generated text eol=lf

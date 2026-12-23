@@ -4,6 +4,8 @@ import type {
     SchemaShape,
     TriggerParts,
 } from '@tinycld/core/server/internal/automation/parts'
+import type { CoreSend } from '@tinycld/core/server/internal/automation/run-action'
+import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core-defs'
 import { validateDefinitions } from '@tinycld/core/shared/internal/lib/automation/schemas'
 import type {
     ActionDef,
@@ -26,11 +28,30 @@ export interface NamedField {
 export interface OfCore {
     /** The ids of the triggers that no rule can use before `provideTriggerParts` gives their parts. */
     waiting: readonly string[]
+    /** By action id. */
+    sends?: Readonly<Record<string, CoreSend>>
 }
-type Given = Pick<AutomationParts, 'schema' | 'triggers' | 'actions' | 'sendGuards' | 'files'>
+type Given = Omit<AutomationParts, 'server'>
+
+/** The fields that can name a record, the best one first. */
+export const NAME_FIELDS: readonly string[] = [
+    'name',
+    'title',
+    'label',
+    'subject',
+    'display_name',
+    'email',
+    'username',
+]
 
 const isReadable = (shape: FieldShape): shape is ReadableField =>
     shape.type !== 'json' && shape.type !== 'file'
+
+/** The package that has the collection. An address with no package, such as `users`, is of core. */
+export function packageOf(address: string): string {
+    const end = address.indexOf('/')
+    return end < 0 ? CORE_PKG_SLUG : address.slice(0, end)
+}
 
 /** Also for a name such as `constructor`, which each object has. */
 export const ownValue = <T>(record: Readonly<Record<string, T>> | undefined, key: string) =>
@@ -78,6 +99,18 @@ export function ownerFieldOf(
     })
 }
 
+/** The fields that the event holds: those that a rule reads, and those that say to whom the event belongs. */
+export function eventFields(
+    schema: SchemaShape,
+    trigger: RecordTriggerDef,
+    parts: TriggerParts | undefined
+): string[] {
+    const keys = exposedFields(schema, trigger).map(({ key }) => key)
+    const owner = ownerFieldOf(schema, trigger)
+    if (owner !== undefined) keys.push(owner)
+    return [...new Set([...keys, ...(parts?.ownerFields ?? [])])]
+}
+
 /** The address that a param picks a record of, or undefined for a param that is no relation. */
 export function targetOf(schema: SchemaShape, action: ActionDef, param: ParamDef) {
     if (!('field' in param)) return param.relationTarget
@@ -109,10 +142,24 @@ function valueProblems(schema: SchemaShape, address: string, keys: readonly stri
     return problems
 }
 
-/** Without the function, the builder offers values that nothing fills. */
-export const lacksFieldsFunction = (trigger: TriggerDef, given: TriggerParts | undefined) =>
-    'extraFields' in trigger && (trigger.extraFields?.length ?? 0) > 0 && !given?.fields
-export const NO_FIELDS_FUNCTION = 'extraFields has no fields function'
+/** What does not agree between a trigger and its parts, which can come later in the load than the trigger. */
+export function partsProblems(
+    schema: SchemaShape,
+    trigger: TriggerDef,
+    given: TriggerParts | undefined
+): string[] {
+    const problems: string[] = []
+    // Without the function, the builder offers values that nothing fills
+    if ('extraFields' in trigger && trigger.extraFields?.length && !given?.fields) {
+        problems.push('extraFields has no fields function')
+    }
+    if (given?.ownerFields === undefined) return problems
+    if (given.owners === undefined) problems.push('ownerFields has no owners function')
+    if ('collection' in trigger) {
+        problems.push(...nameProblems(schema, trigger.collection, given.ownerFields))
+    }
+    return problems
+}
 
 function triggerProblems(schema: SchemaShape, trigger: RecordTriggerDef): string[] {
     const { collection, watch = [], ownerField, fields } = trigger
@@ -152,7 +199,7 @@ function pickerProblems(schema: SchemaShape, param: TypedParamDef): string[] {
 
 /**
  * The problems of the params that a record action writes. A text in a relation field would let a value of the trigger
- * record choose the related record, with no `mayUseRecord`.
+ * record choose the related record, with no `mayUseRecord`. Each reader of the record could read a secret in it.
  */
 function setProblems(schema: SchemaShape, action: RecordOpActionDef): string[] {
     if (action.op.type === 'delete') return []
@@ -164,6 +211,11 @@ function setProblems(schema: SchemaShape, action: RecordOpActionDef): string[] {
         // The checks of the names have these two
         if (shape === undefined || param === undefined) continue
         const target = targetOf(schema, action, param)
+        if ('secret' in param && param.secret === true) {
+            problems.push(
+                `param '${param.key}' is a secret, and the field '${field}' would show it`
+            )
+        }
         if (!isReadable(shape)) {
             problems.push(`no rule can use the ${shape.type} field '${field}'`)
         } else if (shape.type === 'relation') {
@@ -242,8 +294,8 @@ export function entryProblems(
         if ('synthetic' in trigger) continue
         const found = triggerProblems(schema, trigger)
         const isWaiting = ofCore?.waiting.includes(trigger.id) ?? false
-        if (!isWaiting && lacksFieldsFunction(trigger, ownValue(parts.triggers, trigger.id))) {
-            found.push(NO_FIELDS_FUNCTION)
+        if (!isWaiting) {
+            found.push(...partsProblems(schema, trigger, ownValue(parts.triggers, trigger.id)))
         }
         problems.push(...found.map(problem => `trigger '${trigger.id}': ${problem}`))
     }
@@ -260,10 +312,16 @@ export function entryProblems(
     for (const [name, given] of [
         ['sendGuards', parts.sendGuards],
         ['files', parts.files],
+        ['recordLabels', parts.recordLabels],
     ] as const) {
         for (const address of Object.keys(given ?? {})) {
             const found = collectionProblems(schema, address)
             problems.push(...found.map(problem => `${name}: ${problem}`))
+        }
+    }
+    for (const address of Object.keys(parts.recordLabels ?? {})) {
+        if (packageOf(address) !== pkg) {
+            problems.push(`recordLabels: '${address}' is of another package`)
         }
     }
     return problems.map(problem => `${pkg}: ${problem}`)

@@ -962,6 +962,122 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
 - Rows that a cascade deletes count too. For a parent that can have more than 200, delete the children first, in parts.
 - `audit.RegisterCollections` with many names is one call for each collection.
 
+**A notification after a write.** The old code started a goroutine in the success hook:
+
+```go
+app.OnRecordAfterCreateSuccess("widgets_orders").BindFunc(func(e *core.RecordEvent) error {
+	go notify.NotifyUser(app, notify.NotifyParams{UserID: e.Record.GetString("author"), …})
+	return e.Next()
+})
+```
+
+Now call `notifyUsers` in `beforeCommit`. It only puts a job in the transaction, so the notification goes out when the write commits, and it is not lost when the server stops:
+
+```ts
+hooks.beforeCommit('widgets/orders', async ({ changes }) => {
+    for (const { operation, record } of changes) {
+        if (operation !== 'create' || record === null) continue
+        await notifyUsers([record.author], {
+            type: 'widgets_order_added',
+            title: record.title,
+            path: `/a/widgets/${record.id}`,
+            record: { collection: 'widgets/orders', id: record.id },
+        })
+    }
+})
+```
+
+- `beforeCommit` is the correct place. It runs one time, with the last values of the record.
+- `before` is safe too, but it runs for each write of the record, and a later hook can still change the values.
+- `after` is wrong for it: a server that stops after the commit loses the call. If you must use `after`, give a `key`. See the next part.
+
+## Notification of the server
+
+Core writes the row of the notification and sends the push to the devices. It does both in jobs of your package. The import of core works after G25. Test: `packages/core/server/internal/notify/deliver.test.ts`.
+
+```ts
+import { can, hooks, jobs, log, newId, push } from 'ferrobase:server'
+import { bindNotifications } from '@tinycld/core/server/notify'
+import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
+
+provideNotificationKinds('widgets', [
+    {
+        type: 'widgets_order_added',
+        package: 'widgets',
+        access: 'record',
+        isMutable: true,
+        canRead: async (reader, { id }, db) =>
+            (await db.get('widgets/orders', id)) !== null &&
+            can(reader, 'read', 'widgets/orders', { id }),
+    },
+])
+
+const { notifyUsers, notifyAdministrators, withdrawNotifications } = bindNotifications(
+    { jobs, log, newId, push },
+    'widgets'
+)
+
+hooks.beforeCommit('widgets/orders', async ({ changes }) => {
+    for (const { operation, id } of changes) {
+        if (operation === 'delete') {
+            await withdrawNotifications({ collection: 'widgets/orders', id })
+        }
+    }
+})
+```
+
+**1. Give each kind.** `access` says who may get it:
+
+| `access` | Who gets it |
+|---|---|
+| `record` | A user for whom `canRead` says yes. The request must have a `record` |
+| `administrators` | The owner and the active admins |
+| `self` | Each user that you name. Use it only for a message with nothing of a record that the user cannot read |
+
+- Core asks `canRead` two times: in the transaction that writes the row, and before the push. So use `can` or the given `db` in it. The imported `db` and `fetch` throw `unavailable_here` there.
+- Keep `canRead` short. One transaction asks it for up to 40 users, and has 1 s.
+
+**2. Notify.** `notifyUsers(userIds, request, { key })` and `notifyAdministrators(request, { key })`.
+
+- You can call them in a hook, a job, a route and a transaction. In a transaction, nothing goes out before the commit. They need no `tx`. A test calls them for 1,001 users in one hook.
+- They throw at once for a type that you did not give, for a kind of `record` with no record, for an empty title, and for a `path` that is no page of the app. So check a text or a path of a user before you give it.
+- A title longer than 200 characters and a body longer than 1,000 are cut. A `path` is not cut: more than 1,000 characters is an error.
+- A disabled user, a user with no access and a user who switched the type off get nothing, and this is no error.
+- The id of a notification has no time in it. Sort by `created_at`. It starts with `7`, and the rules refuse such an id from a client. Without this, another user could take the id first, and the person would get no notification.
+
+**3. Give a `key` when the call can run again for the same event.** A user gets one notification of a type for a key.
+
+| The call is in | Key |
+|---|---|
+| `before`, `beforeCommit`, a route | Not needed: the job goes away with a transaction that fails |
+| A job | Not needed when the job makes the same calls in the same order. Else give one |
+| `after` | Needed |
+
+The key names the event, not only the record: `order:<id>:<_version>`. With `order:<id>:shared`, the second share of the same order sends nothing while the first notification is there. When one write can give a user two notifications of one type, such as two new comments, put the event in the key too: `order:<id>:<_version>:comment:<commentId>`.
+
+**4. Withdraw.** Call `withdrawNotifications(record, userIds)` in the transaction that takes the access away, and with no `userIds` when the record is deleted.
+
+- It only puts a job in the transaction, so the write does not fail when the record has thousands of notifications. Each call is one job, and the hook has 100 ms: delete many records in parts of at most 200.
+- Until the job ends, the user still sees the row, with its title, in the list of notifications. This is normally less than a second. The link opens a page that the user cannot read. When the server stops before the job, the row goes away after the start.
+- For a kind with the access `record`, no new row and no push come after the commit: core asks `canRead` again, and it must say no by then. A push that the device has stays there.
+- For a kind `self` or `administrators`, core does not ask about the record. A notification that waits for its delivery at the time of the withdraw still comes. When its title must not show after the delete, use the access `record`.
+
+**The push.** It is not certain, and the row is what counts.
+
+- It waits up to one hour when the server sends more than `push.sendsPerMinute` allows. After one hour, also after a stop of the server, it does not go out.
+- A push that failed on all devices of a user is sent again a few times, as a job that fails. When one device has it, it is not sent again.
+- When a push has no answer in 8 s, it is not sent again: the first one can still reach the device. It can also be lost, because the server sends to only 16 devices at one time.
+- The pushes of a call to many users start in groups of 40, one second apart.
+
+| Old | New |
+|---|---|
+| `notify.NotifyUser`, `notify.DeliverToUser` | `notifyUsers` |
+| A loop over users that calls one of them | One `notifyUsers` with all the users |
+| `notify.Administrators` | `notifyAdministrators` |
+| `notify.IsMuted` | `isMuted(db, userId, type)`, only for a message that does not go through `notifyUsers`, such as a mail |
+| `URL` | `path` |
+| `Metadata` | `record` for the subject, `details` for the rest |
+
 ## Computed field
 
 A column that only server code writes, such as a total. It needs a field write rule that no user passes, and no guard hook. Test: `packages/core/server/field-rule.test.ts`.
@@ -1215,7 +1331,7 @@ routes.get(
 
 ## Cron to job
 
-`app.Cron().Add(…)` becomes a job of `jobs.define` and a schedule of `cron.schedule`. The example to copy: `packages/core/server/internal/forms/web/retention.ts`, with its test.
+`app.Cron().Add(…)` becomes a job of `jobs.define` and a schedule of `cron.schedule`. The example to copy: `packages/core/server/internal/forms/web/retention.ts`, with its test. `cron.schedule` works only while the server code loads.
 
 ```ts
 import { cron, jobs } from 'ferrobase:server'
@@ -1235,7 +1351,10 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 ```
 
 - **Name.** `<package>.<what it does>`, the same for the job and the schedule.
-- **Time.** The five fields are in UTC. No other zone.
+- **Time.** The five fields are in UTC. No other zone. When the day of the month and the day of the week are both not `*`, a day that matches one of them is enough.
+- **No user.** A hook gets `user === null` for the writes of the job.
+- **A schedule that a user makes** cannot be a cron entry. Store it as a row with an indexed field for the next time. One cron entry reads the rows that are due. For each row, one transaction reads it again, sets the next time after now and does the work. So one time never runs two times. Example: `packages/core/server/internal/automation/schedules.ts`.
+- **Batches.** One transaction can take 1 s. Delete or change at most some 100 rows in one transaction, and give each of these transactions a key of its own. Example: `packages/core/server/internal/automation/prune.ts`.
 - **At least one run.** A schedule whose time passed while the server was off runs one time at the next start, not once for each missed time. A run can occur two times, and two runs can be at the same time: a row that another run took first is no error.
 - **It stops and goes on.** A run has 10 s. A run that is longer is cut and starts again later, and after 5 runs the job fails. So a job over many rows stops after half of that time and enqueues itself with the place where it stopped. Keep the place as the last row that it looked at (its sort values and its id), not as an offset over rows that the job deletes. A row that fails is then behind the place, so it cannot make the job go on without end.
 - **One row that fails** must not stop the others: catch its error, log it with the name of the job, and go on.
@@ -1347,11 +1466,19 @@ provideAutomation('widgets', definitions, {
 | `MarkEngineWrite` | `write` of the context of the action. It marks each record that its `tx` creates, updates or deletes |
 | `req.Trigger`, `req.Record.Collection()` | `trigger.ref` and `trigger.collection` of the context of the action. The collection is an address, or null when there is no record |
 | `TriggerRow` | `row()` of the context of the action. A date is a number: milliseconds since 1970 UTC |
+| `recordLabels` of the manifest | `recordLabels.<address>`, a function |
 | `RecipientParams` | `recipientParams(ref)`. Call it only in a function or a hook: it closes the list, so a call at the top of a file makes the `provide…` call of the next package fail |
 
-- **The engine** starts the rules of a trigger and calls `accepts`, `owners`, `wantsRule`, `fields` and `onRun`. It runs each native action, one job for each action. An action has 8 s and must stop when `signal` aborts. `files` and `row` of the context, record actions, and placeholders in the params come with the next tasks of lane 1d. Until then, the params are as the user stored them.
+- **The engine** starts the rules of a trigger and calls `accepts`, `owners`, `wantsRule`, `fields` and `onRun`. It runs each action in one job. An action has 8 s and must stop when `signal` aborts.
+- **The params of an action** are texts, and only the declared ones. A placeholder gets the value of the field, or an empty text when the rule does not see the field or the run has no record. The old code left the placeholder in the text when there was no record. A date is `2026-08-11`, or an ISO time when it has a time. A param with `markdown: true` escapes each value, but not a field that the trigger declares with `markdown: true`. A param with `secret` or of a relation has no placeholders. A `recipient` param is one text: a value with a comma does not make a list, so the action must check that it is one address.
+- **A relation in a text or in `row` is the name of its record,** and only when the owner of the rule can read it. Else it is an empty text, or null in `row`. The old code gave the id. The name comes from `recordLabels.<address>` of the package that has the collection: `'widgets/orders': order => String(order.title ?? '')`. The function gets the record as the owner of the rule sees it, and a `db` with the rules of this user. A key can be absent: the record has no key for a field that this user may not see. An empty field is null. Without it, the name is the first of `name`, `title`, `label`, `subject`, `display_name`, `email` and `username` that has a text, else the id.
+- **A record that a param names** must exist, the owner of the rule must be able to read it, it must agree with `relationMatch`, and `mayUseRecord` must permit it. The user gets one text for each refusal, also when `mayUseRecord` throws: another text would tell that a record exists.
+- **A record action** writes with the rules of the owner. The record and the result of the step are one transaction, so the action writes one time. The text of a param becomes the type of the field that `set` names. An empty value gives the default of the field in a create, and null in an update. A create that meets a unique index is `skipped`, so it is no failure and does not help to turn the rule off. An update that meets one is an error, and so is a delete that a relation with `onDelete: 'restrict'` stops. A native action gets the code `conflict` for all three, and calls `skip` itself when the record is as the rule wants it. When the server cannot write, such as for a full disk, the job runs again.
+- **`files()`** calls the function `files.<address>` with the record as it is now. It gives no files when the record is gone, or when the owner of a personal rule may not see it now. For a personal rule, the function gets the record as the owner of the rule sees it: a field that this user may not see has no key. For a rule of the organization it gets all the fields. Its `db` has full authority. So when it reads other records, it must give only the files that the user `ownerId` may see. `ownerId` is null for a rule of the organization.
 - **`db` of the context of an action only reads. Each write goes through `write`,** which gives a `tx` with `get`, `find`, `create`, `update` and `delete`. The write of an action starts other rules, but not the rule of the action. A chain of rules ends at depth 3. A record that a hook of your package writes after that write has no mark: it starts rules at depth 0, also the rule of the action. So do not let such a hook write a record that can start the same rule.
-- **An action can run again** after a stop of the server. Its writes through `write` do not repeat, but a `fetch` can.
+- **An action can run again** after a stop of the server. Its writes through `write` do not repeat, but a `fetch` can. For the two actions of core that send a message, `sendOnce` in `packages/core/server/internal/automation/budget.ts` prevents this: a mark in `kv` before the send, in a transaction with a new `key` for each attempt. Without a new `key`, the next attempt gets the stored answer of the first one.
+- **`sendGuards.<address>`** is asked only for `core:send-email`, not for a webhook. It gets the record as `files` gets it. When the record is gone, core skips the email and does not call the function. So a rule on a delete sends no email for a collection with a guard. The old code called the guard with the deleted record.
+- **An action must not send its secret.** A person who edits the rule keeps the stored secret, does not see it, and can enter a new address. Use the secret only to sign.
 - **`onRun` runs at most one time for a run.** A stop of the server can lose it. So put no data in it that must be complete.
 - **The text of an error of an action is for the user.** `throw new Error('…')`, `reject` and `skip` put their text in the history of the rule, and the owner of the rule reads it. So put no secret, no address and no answer of another server in it. For all other errors, the history says only that the action failed, and the log has the error.
 - **These stop the load.** The old code showed such an action as not available, or ignored the error.
@@ -1359,7 +1486,10 @@ provideAutomation('widgets', definitions, {
     - A relation param with no `mayUseRecord`.
     - A `set` that writes a param in a relation field, when the param is no relation to the same collection. Also a relation param in a field that is no relation, and a param in a json or file field.
     - A param with `secret: true` whose type is not `text`.
+    - A `set` that writes a param with `secret: true`: each reader of the record could read the secret.
     - `extraFields` with no `fields` function of the trigger.
+    - `ownerFields` with no `owners` function.
+    - `recordLabels` for a collection of another package.
     - Parts of a trigger or an action that is not defined.
     - A collection or a field that `schema` does not have.
     - A package name with other characters than `a-z`, `0-9` and `-`.
@@ -1367,12 +1497,59 @@ provideAutomation('widgets', definitions, {
 - **`schema` is plain data,** because server code cannot import the value of a schema (`server_imports_schema`). Give the fields of each collection that the definitions name, and those of the target of each relation that a rule reads or sets. Mark a field that has a `read` rule with `hasReadRule: true`: core cannot know it. A test must compare the data with `schema.ts`. Core generates its file with such a test: `packages/core/server/internal/automation/core-shape.test.ts`. When `ferrobase-fields.ts` has the kinds, the values and the targets, the file and `schema` go away. This is G84.
 - **The type of a field in `schema` is its type in Ferrobase.** An `enumOf` is a `select`, and a `text` is `text`. You can describe a text field with fixed values as a `select` with `options`, when each value of the field is in the list. Then the builder shows the list. Take the values from the one place that has them, and let the test compare the lists. The example is `role` of `users`: Ferrobase has it as a text, and core gives the values of `auth.roles` in the root `package.json`. The list is of the build: it does not follow a server that sets other roles with `FERROBASE_AUTH_ROLES`. The catalog takes the options of `users.role` from one function, `userRoles` in `catalog.ts`. When `auth.roles()` of `ferrobase:server` is in the pin, it replaces the body of that function, and the list follows the server.
 - **The fields that a rule sees.** A trigger with no `fields` shows each field, but not a json field, a file field or a field with a `read` rule. A trigger can name a field with a `read` rule. Then a rule of the organization sees it, whatever the read rule says. A personal rule sees it only when its owner may read it, and never for a deleted record. An update that changes only fields that this owner cannot see starts no run of the rule. So name one only when a rule needs it. To name a json or file field is an error. The same limit is not there for the values of the `fields` function: it gets `ownerId`, and must give only what this user may see.
-- **A trigger on `users` can lose an event** when the server stops at that moment. The sign-in system makes a user with no `beforeCommit` hook, so core binds an `after` hook there. For each other collection it binds one `beforeCommit` hook, also when two packages have a trigger on it. The hook puts the values of the record in a job, so a rule sees the values at the event.
-- **A param with a secret** has `secret: true`. An action has one at most. The catalog tells the client, which does not show the value again. It takes no placeholders, because a key can contain `{{`. The rule holds `SAVED_SECRET` in place of the value, and the value is in `core/rule_secrets`, which no client reads. The engine of core reads it with `ruleSecret` of `server/internal/automation/secrets.ts`.
-- **A check of each rule that a user saves** is `provideRuleCheck((rule, db) => …)` of the same module. An example is a rule that needs proof of work. It runs in the transaction of the write, on the row as it is stored, and it refuses with `reject`. It runs for each write of a user that leaves the rule on, also the one that turns it on. It does not run while the rule is off (`enabled` false). It does not run for a write of a job or of an `after` hook. `db` is the one of core, with full authority. All the checks share the 100 ms of the `beforeCommit` hooks of `core/rules`.
-- **What a save refuses** is in `server/internal/automation/rule-checks.ts`. A save checks only the parts that changed, so a rule of a package that is not installed any more can still be renamed or turned off.
+- **A date after now.** The condition `within_last_days` does not match it. The Go code did. So a mail from a sender whose clock is fast does not match on its sent date. If this matters for your trigger, give the time of the receipt as the field.
+- **The fields that `owners` reads.** Its record has only the id, the fields that the trigger shows, and the owner field (`ownerField`, else `user`, `owner` or `author`). When it reads another field, name the field in `ownerFields` beside it. The event then holds the value, and no rule sees it. The values are those of the event: with a value of now, a new owner would get an event from before.
+- **A trigger on `users` can lose an event** when the server stops at that moment. The sign-in system makes a user with no `beforeCommit` hook, so core binds an `after` hook there. When this hook runs again for the same commit, it starts no rule again: a key in `kv` has the trigger, the id and the `seq` of the commit. For each other collection it binds one `beforeCommit` hook, also when two packages have a trigger on it. The hook puts the values of the record in a job, so a rule sees the values at the event.
+- **A param with a secret** has `secret: true`. An action has one at most. The catalog tells the client, which does not show the value again. It takes no placeholders, because a key can contain `{{`. The rule holds `SAVED_SECRET` in place of the value, and the value is in `core/rule_secrets`, which no client reads. The action gets the secret of now in its `params`. When the action of the rule changed since the event, it does not run. The engine takes the secret out of the text of an error and of the log, but it cannot find a part of it. So put no secret in an error.
+- **A check of each rule that a user saves** is `provideRuleCheck((rule, db) => …)` of the same module. An example is a rule that needs proof of work. It runs in the transaction of the write, on the row as it is stored, and it refuses with `reject`. It runs for each write of a user that leaves the rule on, also the one that turns it on. It does not run for a write that leaves the rule off (`enabled` false). It also runs when a user starts a rule that is off with "Run now": one time in the call and one time in the job. Then it gets the rule with `enabled` true. It does not run for a write of a job or of an `after` hook. `db` is the one of core, with full authority. All the checks share the 100 ms of the `beforeCommit` hooks of `core/rules`.
+- **The test of conditions in the rule builder** is the function `<package>.automationDryRun`. `provideAutomation` defines it for each package with a trigger, so do not define it. It reads the newest 50 records with the rules of the caller, then asks `accepts`, `owners`, `wantsRule` and `fields`. There, `db` of the context has the rules of the caller, and the record has no key for a field that the caller may not read. The `db` of `ferrobase:server` throws `unavailable_here` in it, so these four functions read only through the `db` that they get. `dryRunWhere` gives the filter for the config of the rule, as filter JSON: `({ form }) => (form ? { form: { _eq: form } } : null)`. Null reads no record. Without `owners`, the test reads only the records whose owner field is the caller. With `owners`, the newest 50 can all be of other users, and then the test finds none.
+- **What a save refuses** is in `server/internal/automation/rule-checks.ts`. A save checks only the parts that changed, so a rule of a package that is not installed any more can still be renamed or turned off. The conditions have a limit: 20 groups, 100 conditions in all the groups together, and 200 characters in a value. More gives the reason `too_large`, with a text for the user. The conditions of a rule also have 500 ms for one record. All the personal rules of one user have 1 s together for one event. A rule that uses its 500 ms ends with an error, which counts as a failure of the rule. When the 1 s of the user is used, no other personal rule of this user starts for the event. Each of these rules gets a run with the error "Your other rules used the time for this event.", which counts as no failure. The rules of the organization and of other users go on.
 - **Each action of a rule has a `uid`.** It names the secret of the action, so a new action never takes the `uid` of another one.
 - **An area of core** that has the collection of a trigger in the definitions of core gives its parts with `provideTriggerParts('core:<id>', parts)`, imported from `@tinycld/core/server/internal/automation`. Until then, a trigger in `waiting` is not in the catalog.
+
+**The webhooks of an outside server.** A package gives a source with `provideWebhookSource`, a registry of form (b). Core has the route `POST /api/core/webhooks/<name>`, the check of the signature, the limit and the job. The old address was `/api/webhooks/<name>`, so the operator must enter the new one at the sender. The old call:
+
+```go
+webhookin.Register("acme-orders", webhookin.Source{
+    Secret:          func(app core.App, r *http.Request) (string, error) { return acmeSecret(app) },
+    SignatureHeader: "X-Acme-Signature-256",
+    EventHeader:     "X-Acme-Event",
+    DeliveryID:      func(r *http.Request) string { return r.Header.Get("X-Acme-Delivery") },
+    Handle:          handleAcmeDelivery,
+})
+```
+
+The new call, in `packages/widgets/server/webhooks.ts`. The manifest has `secrets: { acmeWebhook: { description: '…' } }`:
+
+```ts
+import { db, secrets } from 'ferrobase:server'
+import { provideWebhookSource } from '@tinycld/core/server/webhooks/registry'
+import { z } from 'zod'
+
+const closedOrder = z.object({ order: z.string() })
+
+provideWebhookSource('acme-orders', {
+    secret: () => secrets.get('acmeWebhook'),
+    signatureHeader: 'X-Acme-Signature-256',
+    eventHeader: 'X-Acme-Event',
+    deliveryId: headers => headers.get('X-Acme-Delivery'),
+    // Safe to repeat without the `id`: a second run writes the same value
+    async handle({ event, body }) {
+        if (event !== 'order.closed') return
+        const { order } = closedOrder.parse(JSON.parse(body))
+        await db.update('widgets/orders', order, { status: 'closed' })
+    },
+})
+```
+
+- **The signature** is `sha256=<hex>`, the HMAC-SHA-256 of the bytes of the body. A sender that signs in another way, or not at all, cannot use this registry: give it a public route of the package.
+- **Each delivery needs an id.** The old code took a delivery with none and never knew a repeat. Now the answer is 400.
+- **The sender gets its answer before `handle` runs.** The old code gave a 500 when `Handle` failed, and then took the repeat of the sender as a duplicate, so the delivery was lost. Now the job runs `handle` again, at most 12 times in 3.4 hours. Then core writes one error to the log and deletes the body.
+- **`handle` can run two times for one delivery,** so it must be safe to repeat, with `id` as the key. One run has 8 s. As in each job, give a `db.transaction` that only some runs make a `key` of its own.
+- **An error of `handle`** goes to the log with its name and its `code` only, because its text can have a part of the body.
+- **The answers:** 404 for an unknown source, 413 for a body over 1 MiB, 403 for a bad signature and also for a source with no secret, 429 after 300 signed deliveries of the source in a minute, 400 for no id and for a body that is not UTF-8 text. A repeat gets 200 with `duplicate: true`.
+- **The log has a line for a source with no secret, for a bad signature and for a 429,** each at most one time in an hour for each source.
+- **These stop the load:** a second source with the same name (the old code took the last one), a name with other characters than letters, digits and `-`, a header with a wrong name, `Authorization` or `Cookie` as a header (no route sees them), and a call after the load.
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
@@ -2153,6 +2330,7 @@ The app has one rich text editor, and each surface takes it when the user begins
 | Name | Import from |
 |---|---|
 | `LazyEditor`, `useLazyEditor`, `LazyEditorSlots`, `pressPoint` | `@tinycld/core/client/components/editor/LazyEditor` |
+| `EditorScrollView` | `@tinycld/core/client/components/editor/EditorScrollView` |
 | `RichTextToolbar` | `@tinycld/core/client/components/editor/RichTextToolbar` |
 | `useEditorNeeded`, `useDraft`, `useDraftStore`, `dropSurfaceDraft`, `SurfaceId` | `@tinycld/core/client/lib/editor/warm` |
 | `editorScaleFor` | `@tinycld/core/shared/lib/editor/rich/editor-scale` |
@@ -2222,7 +2400,14 @@ onCommit={text => {
 | `useWarmEditor`, `useEditorSingleton`, `EditorSingletonProvider` | `LazyEditor` or `useLazyEditor`. The root of the app has the provider |
 | The role `button` on the read view | The button `Edit: <name>` beside the text |
 
-**Not there yet:** on native, the editor does not start and the surface shows its read view. The native task of lane 1e adds it. On the web, a reload of the page drops an open edit.
+**On native**, the editor is a web view that moves from surface to surface. The code of a surface is the same.
+
+- **A screen with an editor** has `EditorScrollView` in place of `ScrollView`. Without it, the keyboard covers the line in which the user types.
+- **What ends an edit:** a save or a cancel button of the screen, a press on another surface, or a change to another page. A phone has no Escape key, so each surface shows its own buttons to save and to cancel. A press outside and the back button of Android only close the keyboard, or do nothing.
+- **Keys during a move** to another surface are lost for about 200 ms (G22 in `FERROBASE-GAPS.md`).
+- **A page of a feature**, for an editor with a schema of its own: `buildEditorPage` of `scripts/build-editor-page.mjs` builds it, and `useWebViewEditor` shows it. The ask for the signed address of an image and the bridge for the list of a trigger are internal files of core, so the feature writes its own. Give the page only a signed address of a file that its text names, and never a session token.
+
+**Not there yet:** on the web, a reload of the page drops an open edit.
 
 ## Date and number fields
 
@@ -2265,6 +2450,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
 | Clean-up of the push registration at a sign-out | Lane 1e |
+| A demo user gets the notification in the app, but no push. Today a demo user gets the push too, because core has no function that knows a demo user. The place is `sendOne` in `packages/core/server/internal/notify/push.ts` | Lane 1e, after `isDemoUser` of lane 1a |
 | The updates of the native app on Android: the trial of a good update, a bad update and `ferrobase ota rollback`, and the hand checks of the settings. The steps are in "The updates of the app" in `docs/v1/native-trial.md`. On iOS they ran | The next native run on Android |
 | **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once | Open: the owner decides |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |

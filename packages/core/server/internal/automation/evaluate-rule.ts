@@ -1,30 +1,39 @@
 // Whether a rule matches an event, and what its run will do. A rule never gets a value here that its owner may not see.
 
-import type { Address, ReadDb } from 'ferrobase:server'
+import type { Address, ReadDb, Tx } from 'ferrobase:server'
 import {
+    eventFields,
     exposedFields,
     type NamedField,
     ownerFieldOf,
 } from '@tinycld/core/server/internal/automation/checks'
 import {
-    type Entry,
-    type findTrigger,
-    secretParamOf,
-} from '@tinycld/core/server/internal/automation/entries'
+    type ConditionTime,
+    conditionTime,
+    RULE_TIME,
+} from '@tinycld/core/server/internal/automation/condition-time'
+import type { Entry, findTrigger } from '@tinycld/core/server/internal/automation/entries'
+import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
+import { countEnd } from '@tinycld/core/server/internal/automation/failed-runs'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { type Actor, ruleActor } from '@tinycld/core/server/internal/automation/owner'
-import type { DynamicField, Row } from '@tinycld/core/server/internal/automation/parts'
+import type {
+    DynamicField,
+    FieldsContext,
+    Row,
+} from '@tinycld/core/server/internal/automation/parts'
 import type {
     PlannedField,
     Rule,
     Run,
     RunPlan,
 } from '@tinycld/core/server/internal/automation/runs'
-import { type RuleActionItem, SAVED_SECRET } from '@tinycld/core/shared/internal/lib/automation/api'
+import { withoutSecret } from '@tinycld/core/server/internal/automation/stored-secret'
 import {
     dateOf,
     evaluateConditions,
     numberOf,
+    TooSlowError,
 } from '@tinycld/core/shared/internal/lib/automation/evaluate'
 import { humanizeFieldKey } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import {
@@ -53,12 +62,16 @@ export interface Evaluated {
     summary: Record<string, unknown>
     /** Null for a run that ends here. */
     plan: RunPlan | null
+    /** The conditions took too long. It is a failure of the rule: `countSlowRun`. */
+    isTooSlow?: true
 }
 
 const NO_CONDITIONS = { match: 'all', groups: [] }
 const BAD_CONDITIONS = 'The conditions of this rule are not correct.'
+const TOO_LONG = 'The conditions of this rule take too long.'
+const NO_TIME_LEFT = 'Your other rules used the time for this event.'
 const BAD_ACTIONS = 'The actions of this rule are not correct.'
-const BAD_VALUES = 'The values of this event are not available.'
+export const BAD_VALUES = 'The values of this event are not available.'
 
 /** The row with all its fields, with the access of the package that has the trigger. */
 export async function storedRow(
@@ -105,27 +118,30 @@ function recordValue({ type, value }: DynamicField) {
     return value
 }
 
-async function dynamicFields(
-    { trigger: { entry, trigger }, record }: Subject,
-    ownerId: string | null,
-    config: TriggerConfig
+/** The fields of the record with their values, for the conditions and the placeholders. */
+export const plannedFields = (fields: readonly NamedField[], record: Row | null): PlannedField[] =>
+    fields.map(({ key, label, shape }) => ({
+        key,
+        label: label ?? humanizeFieldKey(key),
+        type: shape.type,
+        value: record?.[key] ?? null,
+    }))
+
+/** The values that a person reads in the history. */
+export const summaryOf = (fields: readonly PlannedField[]): Record<string, unknown> =>
+    Object.fromEntries(fields.map(({ key, value }) => [key, value]))
+
+export async function dynamicFields(
+    { entry, trigger }: Subject['trigger'],
+    context: FieldsContext
 ): Promise<PlannedField[]> {
-    const give = entry.triggerParts.get(trigger.id)?.fields
-    if (give === undefined || record === null) return []
-    const found = await give({ db: entry.parts.server.db, ownerId, config, record })
+    const found = (await entry.triggerParts.get(trigger.id)?.fields?.(context)) ?? []
     return found.map(field => ({
         key: `fields.${field.key}`,
         label: field.label,
         type: field.type,
         value: recordValue(field),
     }))
-}
-
-/** A param that became a secret in an update of its package can still have its text in the rule. */
-function withoutSecret(action: RuleActionItem): RuleActionItem {
-    const key = secretParamOf(action.ref)
-    if (key === undefined || !Object.hasOwn(action.params, key)) return action
-    return { ...action, params: { ...action.params, [key]: SAVED_SECRET } }
 }
 
 export const ended = (values: Partial<Evaluated>): Evaluated => ({
@@ -136,12 +152,16 @@ export const ended = (values: Partial<Evaluated>): Evaluated => ({
     ...values,
 })
 
-/** What the rule does with the subject. Null when the rule is not about it: then there is no run. */
+/**
+ * What the rule does with the subject. Null when the rule is not about it: then there is no run. `sharedTime` is the
+ * time that the rule has together with others.
+ */
 export async function evaluate(
     rule: Rule,
     subject: Subject,
     db: ReadDb,
-    { log }: EngineServer
+    { log }: EngineServer,
+    sharedTime?: ConditionTime
 ): Promise<Evaluated | null> {
     const { trigger, record, owners, depth, evenIfOff } = subject
     const isPersonal = rule.scope === 'personal'
@@ -160,7 +180,7 @@ export async function evaluate(
         log.error('automation.values', 'the trigger gave no values', {
             ruleId: rule.id,
             trigger: trigger.ref,
-            error: String(error),
+            ...kindOfError(error),
         })
         return ended({ error: BAD_VALUES })
     }
@@ -172,16 +192,15 @@ export async function evaluate(
 
     if (isRefused) return ended({ error: actor.refused })
 
-    const fields: PlannedField[] = visible.map(({ key, label, shape }) => ({
-        key,
-        label: label ?? humanizeFieldKey(key),
-        type: shape.type,
-        value: record?.[key] ?? null,
-    }))
+    const fields = plannedFields(visible, record)
     // Without the dynamic values: the answers of a form go away with the submission, and a copy would stay
-    const summary = Object.fromEntries(fields.map(({ key, value }) => [key, value]))
+    const summary = summaryOf(fields)
     try {
-        fields.push(...(await dynamicFields(subject, isPersonal ? rule.owner : null, config)))
+        if (record !== null) {
+            const { db } = trigger.entry.parts.server
+            const ownerId = isPersonal ? rule.owner : null
+            fields.push(...(await dynamicFields(trigger, { db, ownerId, config, record })))
+        }
     } catch (error) {
         return failed(error)
     }
@@ -189,7 +208,21 @@ export async function evaluate(
     const conditions = conditionsAstSchema.safeParse(rule.conditions ?? NO_CONDITIONS)
     if (!conditions.success) return ended({ error: BAD_CONDITIONS, summary })
     const values = record && new Map(fields.map(field => [field.key, field]))
-    if (!evaluateConditions(conditions.data, values, Date.now())) return ended({ summary })
+    let isStarted = false
+    const isMatch = () => {
+        isStarted = true
+        return conditionTime(RULE_TIME)(isLate =>
+            evaluateConditions(conditions.data, values, Date.now(), isLate)
+        )
+    }
+    try {
+        if (!(sharedTime ? sharedTime(isMatch) : isMatch())) return ended({ summary })
+    } catch (error) {
+        if (!(error instanceof TooSlowError)) throw error
+        // No failure of this rule: else the slow rules of a person turn off the other ones too
+        if (!isStarted) return ended({ error: NO_TIME_LEFT, summary })
+        return ended({ error: TOO_LONG, summary, isTooSlow: true })
+    }
 
     const actions = ruleActionsSchema.safeParse(rule.actions)
     if (!actions.success) return ended({ matched: true, error: BAD_ACTIONS, summary })
@@ -204,17 +237,49 @@ export async function evaluate(
     return ended({ matched: true, summary, plan })
 }
 
+/** Whether the record is the event of the trigger at all, for any rule. `db` is what the function of the package gets. */
+export async function isEvent(
+    { entry, trigger }: Subject['trigger'],
+    record: Row,
+    db: ReadDb
+): Promise<boolean> {
+    return (await entry.triggerParts.get(trigger.id)?.accepts?.(record, { db })) ?? true
+}
+
+/** The users to whom the event belongs. `db` is what the function of the package gets. */
 export async function ownersOf(
     { entry, trigger }: Subject['trigger'],
-    record: Row
+    record: Row,
+    db: ReadDb
 ): Promise<ReadonlySet<string>> {
     if ('synthetic' in trigger) return new Set()
-    const { parts, triggerParts } = entry
-    const give = triggerParts.get(trigger.id)?.owners
-    if (give !== undefined) return new Set(await give(record, { db: parts.server.db }))
+    const { parts } = entry
+    const given = entry.triggerParts.get(trigger.id)
+    if (given?.owners !== undefined) {
+        // The other fields of the row are of now, and the event is from before
+        const values = eventFields(parts.schema, trigger, given).map(key => [
+            key,
+            record[key] ?? null,
+        ])
+        const ofEvent = { ...Object.fromEntries(values), id: record.id }
+        return new Set(await given.owners(ofEvent, { db }))
+    }
     const field = ownerFieldOf(parts.schema, trigger)
     const owner = field === undefined ? undefined : record[field]
     return new Set(typeof owner === 'string' ? [owner] : [])
+}
+
+/** Counts the failure of a rule whose conditions took too long, in the transaction that writes its run. */
+export async function countSlowRun(
+    tx: Tx,
+    ruleId: string,
+    { isTooSlow }: Evaluated,
+    server: Pick<EngineServer, 'log'>
+): Promise<void> {
+    if (!isTooSlow) return
+    // The count of now: one job can have many events of the rule
+    const rule = await tx.get('core/rules', ruleId)
+    if (rule !== null) await countEnd(tx, rule, true, server)
 }
 
 /** What the row of a run has from its evaluation. */
@@ -246,7 +311,7 @@ export async function tellRunEnded(
     } catch (error) {
         log.error('automation.on_run', 'the trigger could not handle the end of a run', {
             ruleId: rule.id,
-            error: String(error),
+            ...kindOfError(error),
         })
     }
 }

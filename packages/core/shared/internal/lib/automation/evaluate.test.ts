@@ -2,10 +2,11 @@ import {
     type ConditionsAst,
     type ExposedFields,
     evaluateConditions,
+    TooSlowError,
 } from '@tinycld/core/shared/internal/lib/automation/evaluate'
 import { OPERATORS_BY_TYPE } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import type { ConditionOp, FieldType } from '@tinycld/core/shared/lib/automation/types'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 type Condition = ConditionsAst['groups'][number]['conditions'][number]
 
@@ -215,6 +216,51 @@ describe('groups', () => {
             evaluateConditions({ match: 'any', groups: [anyGroup, allGroup] }, fields, now)
         ).toBe(true)
         expect(evaluateConditions({ match: 'any', groups: [allGroup] }, fields, now)).toBe(false)
+    })
+
+    // A field can hold a long mail, and a rule can have 100 conditions
+    it('reads the text of a field one time for a record', () => {
+        const read = vi.fn(() => 'A Long Text')
+        const long = record({ body: ['text', { toString: read }] })
+        const conditions = (['contains', 'starts_with', 'equals'] as const).map(op =>
+            cond('body', op, 'none')
+        )
+        const group = { match: 'any' as const, conditions }
+        const ast: ConditionsAst = { match: 'any', groups: [group, group] }
+        expect(evaluateConditions(ast, long, now)).toBe(false)
+        expect(read).toHaveBeenCalledTimes(1)
+        expect(evaluateConditions(one('body', 'contains', 'LONG'), long, now)).toBe(true)
+    })
+
+    it('stops when it is late, before each condition', () => {
+        const isLate = vi.fn(() => isLate.mock.calls.length > 2)
+        const ast: ConditionsAst = {
+            match: 'any',
+            groups: [{ match: 'any', conditions: [miss, miss, hit] }],
+        }
+        expect(() => evaluateConditions(ast, fields, now, isLate)).toThrow(TooSlowError)
+        expect(evaluateConditions(ast, fields, now, () => false)).toBe(true)
+    })
+
+    // One search in a very long text can take longer than all the time that a rule has
+    it('stops in the search of a long text', () => {
+        const long = record({ body: ['text', 'x'.repeat(1_000_000)] })
+        const isLate = vi.fn(() => isLate.mock.calls.length > 5)
+        const search = () => evaluateConditions(one('body', 'contains', 'y'), long, now, isLate)
+        expect(search).toThrow(TooSlowError)
+    })
+
+    it('finds a value at each place of a long text', () => {
+        const want = 'Needle€'
+        const length = 40_000
+        for (let at = 0; at <= length; at += at > 16_300 && at < 16_400 ? 1 : 97) {
+            const text = `${'x'.repeat(at)}${want}${'x'.repeat(length - at)}`
+            const long = record({ body: ['text', text] })
+            expect(evaluateConditions(one('body', 'contains', want), long, now), `${at}`).toBe(true)
+            expect(evaluateConditions(one('body', 'not_contains', want), long, now)).toBe(false)
+        }
+        const none = record({ body: ['text', 'x'.repeat(length)] })
+        expect(evaluateConditions(one('body', 'contains', want), none, now)).toBe(false)
     })
 
     it('matches a group with no conditions', () => {

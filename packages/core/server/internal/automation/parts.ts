@@ -50,6 +50,12 @@ export interface ReadContext {
     readonly db: ReadDb
 }
 
+/** `db` has full authority, so give only what this user may see. */
+export interface FilesContext extends ReadContext {
+    /** The owner of a personal rule. Null for a rule of the organization. */
+    readonly ownerId: string | null
+}
+
 export interface FieldsContext extends ReadContext {
     /** Null for a rule of the organization. */
     ownerId: string | null
@@ -65,7 +71,10 @@ export interface ActionContext {
     readonly owner: { id: string; role: Role }
     /** One action can serve many triggers. `collection` is the address of `record`, or null when there is none. */
     readonly trigger: { ref: string; collection: string | null }
-    /** The placeholders are filled in. */
+    /**
+     * The declared params that the rule gives, as texts, with the placeholders filled in. A placeholder of a field that
+     * the rule does not see is an empty text. A param with `secret` has the secret: put it in no text of an error.
+     */
     readonly params: Readonly<Record<string, string>>
     /** Null for a run by hand or by a schedule. */
     readonly record: Row | null
@@ -83,6 +92,10 @@ export interface ActionContext {
      * A write that is open at the time limit is rolled back.
      */
     write<T>(run: (tx: ActionTx) => Promise<T>): Promise<T>
+    /**
+     * The files of the record, from the `files` function of its package. None when the record is gone, or when the owner
+     * of a personal rule may not see it now.
+     */
     files(): Promise<TriggerFile[]>
     /**
      * The fields of the record that the trigger shows, then the dynamic fields, such as the answers of a form. With no
@@ -97,14 +110,27 @@ export interface ActionContext {
     skip(reason: string): never
 }
 
+/**
+ * A person can test the conditions of a rule on the newest records. Then `accepts`, `owners`, `wantsRule` and `fields`
+ * run too, and all that they get is of this person: `db` has the rules of the person, and the record has no key for a
+ * field that the person may not read. Read only through this `db`: the `db` of `ferrobase:server` does not work in such a
+ * test.
+ */
 export interface TriggerParts {
     /** Whether the change is this event at all. When it is not, no rule runs, of a person or of the organization. */
     accepts?(record: Row, ctx: ReadContext): boolean | Promise<boolean>
-    /** The ids of the users to whom the event belongs. Without it: `ownerField`, else `user`, `owner` or `author`. */
+    /**
+     * The ids of the users to whom the event belongs. Without it: `ownerField`, else `user`, `owner` or `author`.
+     *
+     * `record` has only the id, the fields that the trigger shows, the owner field and `ownerFields`, with the values of
+     * the event. So the owner of now does not get the values from before.
+     */
     owners?(record: Row, ctx: ReadContext): string[] | Promise<string[]>
+    /** The other fields that `owners` reads. No rule sees them. */
+    ownerFields?: readonly string[]
     /** Whether the rule with this config is about the record. */
     wantsRule?(config: TriggerConfig, record: Row): boolean
-    /** The filter of the records that a dry run reads. Null reads none. */
+    /** The filter of the records that such a test reads, in the filter JSON of Ferrobase. Null reads none. */
     dryRunWhere?(config: TriggerConfig): Record<string, unknown> | null
     /** The values of the extra fields, and those that only the rule knows. A trigger with `extraFields` needs it. */
     fields?(ctx: FieldsContext): DynamicField[] | Promise<DynamicField[]>
@@ -120,7 +146,11 @@ export interface TriggerParts {
 export interface ActionParts {
     /** A native action needs it, and a record action has none. */
     run?(ctx: ActionContext): Promise<void>
-    /** By relation param: whether the rule may use the record. Each relation param needs one. */
+    /**
+     * By relation param: whether the rule may use the record. Each relation param needs one. The owner of the rule can
+     * read the record, and it agrees with `relationMatch`. The user gets one text for each refusal, also for an error
+     * of the function.
+     */
     mayUseRecord?: Record<string, (id: string, ctx: ActionContext) => Promise<boolean>>
 }
 
@@ -136,16 +166,33 @@ export interface AutomationParts {
     triggers?: Record<string, TriggerParts>
     /** By action id. A native action must be here. */
     actions?: Record<string, ActionParts>
-    /** By collection: a send for this record is skipped with the reason. */
+    /**
+     * By collection: whether an email of a rule (`core:send-email`) may be sent for this record. A text is the reason
+     * why not, and the history shows it. Use it to stop a loop, such as for a mail that a machine wrote. It is not asked
+     * for a webhook.
+     *
+     * `record` is as for `files`. When it is gone, or the owner of a personal rule may not see it, the email is skipped
+     * with no call. When the function throws, the email is not sent, and the history does not show the text of the error.
+     */
     sendGuards?: Record<
         string,
         (record: Row, ctx: ReadContext) => string | null | Promise<string | null>
     >
-    /** By collection: the files of a trigger record. */
-    files?: Record<string, (record: Row, ctx: ReadContext) => Promise<TriggerFile[]>>
+    /**
+     * By collection: the files of a trigger record, as it is now. For a personal rule, `record` has no key for a field
+     * that the owner of the rule may not see. For a rule of the organization it has all the fields.
+     */
+    files?: Record<string, (record: Row, ctx: FilesContext) => Promise<TriggerFile[]>>
+    /**
+     * By collection of the package: the name of a record, in a text of a rule and in `row`. Without it: the first field
+     * of `name`, `title`, `label`, `subject`, `display_name`, `email` and `username` that has a text, else the id.
+     * `record` has no key for a field that the owner of the rule may not see, and `db` has the rules of this user.
+     */
+    recordLabels?: Record<string, (record: Row, ctx: ReadContext) => string | Promise<string>>
 }
 
 /** The parts of a trigger whose definition is in core, from the area that has its collection. */
 export interface CoreTriggerParts extends TriggerParts {
-    files?(record: Row, ctx: ReadContext): Promise<TriggerFile[]>
+    /** As `files` of `AutomationParts`. */
+    files?(record: Row, ctx: FilesContext): Promise<TriggerFile[]>
 }
