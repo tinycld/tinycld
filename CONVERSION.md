@@ -588,6 +588,8 @@ export default { url: 'https://github.com/tinycld/widgets', template: 'bug.yml' 
 | `lib/help/tokens.ts` of core, with `{{mail-host}}` | `client.helpTokens` of the package that has the value. With no value, `{{mail-host}}` gave the host of the server. It now gives `your-mail-host` |
 | `useHelpGroupForPackage(pkgSlug)` | Core only: `useHelpGroups().find(group => group.name === name)` |
 | `parseHelpTopicId(id)` | `helpLinkTarget(href)` of `@ferrobase/client/packages` gives the id of a `help://` link, or null. The two parts of an id are `name` of the group and `topic` of the topic |
+| `MarkdownRenderer` of `@tinycld/core/components/help/MarkdownRenderer` | `@tinycld/core/client/components/MarkdownRenderer`, with the same props, on native only until G79. With no `onLinkPress`, a link to a topic or to a page of the server opens in the app. Only `https:`, `http:` and `mailto:` open outside, and no longer `tel:` or another scheme |
+| `openHelpLink` of the same file | `@tinycld/core/client/lib/help/open-help` |
 | `repository: { url, issueTemplate }` of the manifest | The slot `core.issueAddress`, `{ url, template }` |
 | `help: { directory: 'help' }` of the manifest | Nothing: `help/` is the default |
 
@@ -2006,6 +2008,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | One emoji normalizer in place of two copies with the same text: `lib/emoji/` and `packages/core/shared/lib/emoji/` | After G50 |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
+| `MarkdownRenderer` on web, with its e2e spec. Today it throws there, so no screen shows it on web | The PR that raises the pin to a commit with G79. See "Next pin raise" in `FERROBASE-GAPS.md` |
+| `MarkdownRenderer` on Android. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |

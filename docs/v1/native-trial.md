@@ -47,7 +47,7 @@ One native debug binary for each platform, with the libraries that `native-modul
 | `react-native-worklets` 0.14.1, `react-native-reanimated` 4.8.1 | works | works | works | works: a worklet of the app gives its value, a view turns, and `withTiming` moves a view to its end value | works: `withTiming` moves a view to its end value |
 | `react-native-gesture-handler` 3.5.0 | works | works | works | works since `9ac16922` (G43): the callbacks run on the UI thread. See "Gestures" | works, the same |
 | `react-native-drax` (fork) | works since `27adc964` (G52): see "Drag and drop on the web" | works | works | works since `9ac16922` (G43): a drag sorts the rows of `SortableList` | works, the same |
-| `react-native-marked` 8.3.2 | builds, and **fails when it shows** at `b2088dee`: `_interopRequireDefault is not a function` (G79), in `dev` and in a production build | works | works | works since `b2088dee` (G41): title, bold text, link and list | works, the same |
+| `react-native-marked` 8.3.2 | builds, and **fails when it shows** at `b2088dee`: `_interopRequireDefault is not a function` (G79), in `dev` and in a production build | works | works | works since `b2088dee` (G41), also in a release bundle: see "Markdown" | works: title, bold text, link and list. `MarkdownRenderer` did not run |
 | `FlatList` and `SectionList` of `react-native` 0.88.0 | works | works | works | works since `b2088dee` (G41): the rows show. A release bundle was not run again | works, the same |
 | `react-native-safe-area-context`, not listed in `package.json` | works | works | works | works since `9ac16922` (G42), inside `Stack`: the build takes the copy of One. In your code, import from `one` | the same |
 | `@gluestack-ui/core` 5.0.15, `@gluestack-ui/utils` 5.0.6 | works since `4f345674` (G37): the button builds and shows. Others: not run | works | works | works: button. Others: not run | works: button. Others: not run |
@@ -332,6 +332,28 @@ Three repairs were necessary:
 - With the same `cacheKey` and another URL, both platforms show the cached image. On iOS the image also stays after a new start.
 - iOS: an animated GIF and WebP load with `loadImage` and with the image loader form.
 - Android: `loadImage` refuses both, with `Requested Image is not a Bitmap!`. The image loader form shows both, and they move. The image component must use the image loader form for them.
+
+## Markdown
+
+- **Date:** 2026-12-23. **Ferrobase commit:** `b2088dee`. **iOS:** simulator iPhone 17 Pro, iOS 26.5, with a release binary. **Android: nothing ran.**
+- A temporary page showed a temporary help topic with `MarkdownRenderer` of core, and below it two short texts with the sizes of a comment and of a description. Neither is in the repo.
+
+| Point | iOS, light and dark |
+|---|---|
+| Six levels of headings, bold, italic, deleted text, a code span, a quote, a line | works |
+| A table with shortcuts: the first column has a fifth of the width. A table with three columns and their alignment. No table scrolls sideways | works |
+| Lists in lists, three levels, and a list with empty lines between its items | works, after a repair: the number was above its line |
+| A code block with a long line | shows, and its end is out of sight. The scroll sideways was not run |
+| An image of the topic, with its dark version in dark. An image in a comment with a largest height | works |
+| The app is dark and the device is light | works: each color is from the theme of the app |
+| A link to a topic, to a page of the app and to a web address. An image that is a link | works: the topic is in the store of the help, the page opens, and Safari opens |
+| A link with `javascript:`, and one to `#section` | nothing opens |
+| A long press on a text | "Copy" shows |
+| The elements for a screen reader: headings, links with their text, an image with its text, and no element for an image without one | read from the list of the elements, not with VoiceOver |
+
+- The image of `react-native-marked` asks for the size of the picture again after each answer, with no end. Core draws its own. An SVG picture with no largest height still uses the component of the library, and did not run.
+- **By hand on Android:** each row of this table. Also check with TalkBack that it reads each link in a paragraph.
+- **On web, nothing shows until G79 closes.** Then write an e2e spec for a help topic: see "Next pin raise" in `FERROBASE-GAPS.md`.
 
 ## Drag and drop on the web
 

@@ -1,0 +1,183 @@
+import type {
+    ImageUriTransform,
+    LinkPressHandler,
+} from '@tinycld/core/client/components/MarkdownRenderer'
+import {
+    imageAddress,
+    isSvgAddress,
+} from '@tinycld/core/client/internal/lib/markdown/image-address'
+import { openLink } from '@tinycld/core/client/internal/lib/markdown/links'
+import { ImageLabel, MarkdownImage } from '@tinycld/core/client/internal/lib/markdown/MarkdownImage'
+import { markerBoxWidth } from '@tinycld/core/client/internal/lib/markdown/marker-box'
+import { proseText } from '@tinycld/core/client/internal/lib/markdown/prose'
+import { looksLikeShortcutTable } from '@tinycld/core/client/internal/lib/markdown/shortcut-table'
+import { MarkdownTable } from '@tinycld/core/client/internal/lib/markdown/table'
+import { isValidElement, type ReactNode } from 'react'
+import {
+    type ImageStyle,
+    Pressable,
+    Text,
+    type TextStyle,
+    View,
+    type ViewStyle,
+} from 'react-native'
+import { Renderer } from 'react-native-marked'
+
+type Content = string | ReactNode[]
+
+interface TokenRendererOptions {
+    /** True to write `Ctrl+` for `⌘`: not on an Apple computer, and not for a text of a user. */
+    translatesKeys: boolean
+    findsShortcutTables: boolean
+    onLinkPress?: LinkPressHandler
+    transformImageUri?: ImageUriTransform
+    imageMaxHeight?: number
+    /** How far the text of a list is from the margin. */
+    listIndent: number
+    bodySize: number
+}
+
+/**
+ * Draws each token of a Markdown text. It counts the keys of what it draws, so each component has its own: with a shared
+ * one, two components would change the keys of one another.
+ */
+export class TokenRenderer extends Renderer {
+    constructor(private readonly options: TokenRendererOptions) {
+        super()
+    }
+
+    // The parser gives text to each of these by a direct way when the token has nothing but text. So `text` alone would
+    // leave the glyphs in a heading, a bold word and a link. Code has its own functions and keeps its glyphs.
+    private prose(text: Content): Content {
+        return proseText(text, this.options.translatesKeys)
+    }
+
+    override text(text: Content, styles?: TextStyle): ReactNode {
+        return super.text(this.prose(text), styles)
+    }
+
+    override strong(text: Content, styles?: TextStyle): ReactNode {
+        return super.strong(this.prose(text), styles)
+    }
+
+    override em(text: Content, styles?: TextStyle): ReactNode {
+        return super.em(this.prose(text), styles)
+    }
+
+    override del(text: Content, styles?: TextStyle): ReactNode {
+        return super.del(this.prose(text), styles)
+    }
+
+    override heading(text: Content, styles?: TextStyle, depth?: number): ReactNode {
+        return (
+            <Text
+                key={this.getKey()}
+                selectable
+                accessibilityRole="header"
+                aria-level={depth}
+                style={styles}
+            >
+                {this.prose(text)}
+            </Text>
+        )
+    }
+
+    // A screen reader says the text of the link, so there is no label
+    override link(text: Content, href: string, styles?: TextStyle, title?: string): ReactNode {
+        return (
+            <Text
+                key={this.getKey()}
+                accessibilityRole="link"
+                accessibilityHint={title || undefined}
+                onPress={() => openLink(href, this.options.onLinkPress)}
+                style={styles}
+            >
+                {this.prose(text)}
+            </Text>
+        )
+    }
+
+    // The one of the library opens each scheme
+    override linkImage(
+        href: string,
+        uri: string,
+        alt?: string,
+        style?: ImageStyle,
+        title?: string
+    ): ReactNode {
+        return (
+            <Pressable
+                key={this.getKey()}
+                accessibilityRole="link"
+                accessibilityLabel={alt || title || 'Link'}
+                onPress={() => openLink(href, this.options.onLinkPress)}
+            >
+                {this.image(uri, alt, style, title)}
+            </Pressable>
+        )
+    }
+
+    override image(uri: string, alt?: string, style?: ImageStyle, title?: string): ReactNode {
+        const { transformImageUri, imageMaxHeight } = this.options
+        const address = imageAddress(uri, transformImageUri)
+        const isOfLibrary = imageMaxHeight === undefined && isSvgAddress(address)
+        const picture = isOfLibrary ? (
+            super.image(address, alt, style, title)
+        ) : (
+            <MarkdownImage uri={address} maxHeight={imageMaxHeight} />
+        )
+        return (
+            <ImageLabel key={this.getKey()} label={alt || title}>
+                {picture}
+            </ImageLabel>
+        )
+    }
+
+    // An item of a list with empty lines starts with a paragraph, whose top margin would put the text below its marker
+    override listItem(children: ReactNode[], styles?: ViewStyle): ReactNode {
+        const [first] = children
+        const margin = isValidElement<{ style?: ViewStyle }>(first) && first.props.style?.marginTop
+        const isMoved = typeof margin === 'number'
+        return super.listItem(children, isMoved ? { ...styles, marginTop: -margin } : styles)
+    }
+
+    // The editor draws the marker inside the indent of the list. The library puts it in a box before the text, so the box
+    // is a part of the indent here. For a marker that is wider than the indent the margin is below zero, and the text is
+    // still at the place that it has in the editor. The margin is on a box around the list: the styles of the library for
+    // an item reach the marker too, and a margin there moves the marker away from its line.
+    override list(
+        ordered: boolean,
+        li: ReactNode[],
+        listStyle?: ViewStyle,
+        textStyle?: TextStyle,
+        startIndex = 1
+    ): ReactNode {
+        const { listIndent, bodySize } = this.options
+        const marker = markerBoxWidth(ordered, bodySize, startIndex, li.length)
+        return (
+            <View key={this.getKey()} style={{ marginLeft: listIndent - marker }}>
+                {super.list(ordered, li, listStyle, textStyle, startIndex)}
+            </View>
+        )
+    }
+
+    override table(
+        header: ReactNode[][],
+        rows: ReactNode[][][],
+        tableStyle?: ViewStyle,
+        rowStyle?: ViewStyle,
+        cellStyle?: ViewStyle
+    ): ReactNode {
+        return (
+            <MarkdownTable
+                key={this.getKey()}
+                header={header}
+                rows={rows}
+                tableStyle={tableStyle}
+                rowStyle={rowStyle}
+                cellStyle={cellStyle}
+                isShortcutTable={this.options.findsShortcutTables && looksLikeShortcutTable(rows)}
+            />
+        )
+    }
+}

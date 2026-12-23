@@ -326,7 +326,6 @@
         },
         {
             "includes": [
-                "**/core/client/components/help/MarkdownRenderer.tsx",
                 "**/calc/components/CsvImportDialog.tsx",
                 "**/calc/components/grid/FilterColumnDialog.tsx",
                 "**/calc/components/pivot/FieldList.tsx",
