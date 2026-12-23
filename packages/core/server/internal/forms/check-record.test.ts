@@ -150,7 +150,14 @@ interface Check {
 const plain = formOf({})
 
 const check = ({ definition = plain, siblings = [], record = {}, old = null }: Check) =>
-    checkHostRecord({ host, definition, siblings: async () => siblings, record, old })
+    checkHostRecord({
+        host,
+        definition,
+        siblings: async () => siblings,
+        record,
+        old,
+        client: null,
+    })
 
 const errorsOf = async (input: Check) => (await check(input)).errors
 
@@ -213,6 +220,7 @@ describe('an edit of a form and an old record', () => {
                 },
                 record,
                 old,
+                client: null,
             })
         await run({ ...old, title: 'c' })
         await run({ fields: { ...old.fields, color: 'blue' } })

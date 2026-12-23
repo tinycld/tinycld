@@ -71,7 +71,14 @@ function read(definition: FormDefinition) {
 }
 
 const check = (definition: FormDefinition, record: Row, old: Row | null = null) =>
-    checkHostRecord({ host, definition: read(definition), siblings: async () => [], record, old })
+    checkHostRecord({
+        host,
+        definition: read(definition),
+        siblings: async () => [],
+        record,
+        old,
+        client: null,
+    })
 
 describe('a stored definition follows the built-ins of its host', () => {
     const old = { title: 'a', fields: { cost: 3, margin: 7 } }

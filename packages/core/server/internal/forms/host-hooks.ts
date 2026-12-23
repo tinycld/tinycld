@@ -112,7 +112,7 @@ export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef):
             siblings: () => siblings(db),
             record,
             old,
-            client: user === null ? undefined : { oldForm },
+            client: user === null ? null : { oldForm },
         })
         if (checked.isUnreadable) throw unreadable()
         const [problem] = Object.entries(checked.errors)

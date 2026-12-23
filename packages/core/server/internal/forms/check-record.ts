@@ -33,8 +33,11 @@ export interface CheckInput {
     record: Row
     /** The stored record, and null for a create. */
     old: Row | null
-    /** Set for the write of a client. `oldForm` is the form of `old`, and null for a create. */
-    client?: { oldForm: FormDefinition | null }
+    /**
+     * For the write of a client: `oldForm` is the form of `old`, and null for a create. Null says that server code
+     * writes, which may set each value. It is required so that no caller gets that trust by an omission.
+     */
+    client: { oldForm: FormDefinition | null } | null
 }
 
 /** Ids of users that the write adds to a person field. The caller checks that they are users. */
@@ -167,7 +170,7 @@ interface Custom {
 async function clientFields(input: CheckInput, custom: Custom): Promise<Row> {
     const { definition, client } = input
     const { stored, fields, lookup, changed } = custom
-    if (client === undefined) return fields
+    if (client === null) return fields
     const inForm = new Set(definition.fields.map(f => f.key))
     const kept = new Set<string>()
     if (input.old !== null) {
@@ -214,7 +217,7 @@ function computeRecord(input: CheckInput, record: Row, custom: Custom) {
         host,
         recordValues(host, definition, record)
     )
-    if (client === undefined || skipped.size === 0) {
+    if (client === null || skipped.size === 0) {
         return { record: withComputed(host, definition, record, values), values }
     }
     const out = { ...record }
