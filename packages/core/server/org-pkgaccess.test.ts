@@ -86,7 +86,7 @@ function makeWidgets(entry: string): ScratchApp {
         'server/index.ts': entry,
         // A feature cannot import a file of core before G25 closes. Until then `widgets` gets a copy.
         'server/pkgaccess.ts': textOf('pkgaccess/index.ts').replace(
-            '@tinycld/core/shared/internal/lib/package-access',
+            '../../shared/internal/lib/package-access.ts',
             './package-access'
         ),
         'server/package-access.ts': textOf('../shared/internal/lib/package-access.ts'),

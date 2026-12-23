@@ -1,8 +1,9 @@
+// A path with the extension: the test of `scripts/package-guards.mjs` loads this file in Node, with no alias
 import {
     type AccessLevel,
     defaultAccessOf,
     hasEachPackage,
-} from '@tinycld/core/shared/internal/lib/package-access'
+} from '../../shared/internal/lib/package-access.ts'
 
 export type { AccessLevel }
 
