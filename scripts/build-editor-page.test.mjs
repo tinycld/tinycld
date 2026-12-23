@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+    linkSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    utimesSync,
+    writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -26,15 +35,6 @@ function pageOf(name, { html = HTML, script = '' }) {
 
 const inlineScript = html => /<script>([\s\S]*)<\/script>/.exec(html)[1]
 
-test('the file of core is current', async () => {
-    const html = await editorPageHtml(CORE_PAGE)
-    const kept = readFileSync(CORE_PAGE.outFile, 'utf8')
-    assert.ok(
-        kept.includes(JSON.stringify(html)),
-        'The page of the editor changed. Run `node scripts/build-editor-page.mjs`, and commit page.generated.ts.'
-    )
-})
-
 test('the page is one file, and names no file of this machine', async () => {
     const html = await editorPageHtml(CORE_PAGE)
     assert.match(html, /<div id="root">/)
@@ -52,6 +52,36 @@ test('two builds give the same text', async () => {
     assert.equal(readFileSync(outFile, 'utf8'), first)
     const { editorHtml } = await import(outFile)
     assert.equal(Buffer.byteLength(editorHtml), bytes)
+})
+
+test('a page that did not change is not written, and one that changed is', async () => {
+    const page = pageOf('same', { script: 'console.log("one")' })
+    await buildEditorPage(page)
+    const past = new Date(1000)
+    utimesSync(page.outFile, past, past)
+    await buildEditorPage(page)
+    assert.deepEqual(statSync(page.outFile).mtime, past)
+    pageOf('same', { script: 'console.log("two")' })
+    await buildEditorPage(page)
+    assert.match(readFileSync(page.outFile, 'utf8'), /two/)
+})
+
+test('a reader never sees a half file, and two builds at one time leave only the page', async () => {
+    const page = pageOf('two-writers', { script: 'console.log("new")' })
+    writeFileSync(page.outFile, 'old')
+    // The old file stays whole behind this second name when the new one takes its place
+    const old = join(directory, 'two-writers.old')
+    linkSync(page.outFile, old)
+    await Promise.all([buildEditorPage(page), buildEditorPage(page)])
+    assert.equal(readFileSync(old, 'utf8'), 'old')
+    assert.match(readFileSync(page.outFile, 'utf8'), /new/)
+    const files = readdirSync(directory).filter(name => name.startsWith('two-writers'))
+    assert.deepEqual(files.sort(), [
+        'two-writers.generated.ts',
+        'two-writers.html',
+        'two-writers.old',
+        'two-writers.ts',
+    ])
 })
 
 test('the page runs only its own script, and loads nothing but images', async () => {

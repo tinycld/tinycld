@@ -48,6 +48,9 @@ packages/core/server/ferrobase-env.d.ts
 packages/core/server/ferrobase-fields.ts
 packages/core/server/tsconfig.json
 
+# The page of the native editor and its temporary file: `scripts/build-editor-page.mjs` writes them
+packages/core/client/internal/lib/editor/rich/webview/page.generated.ts*
+
 # Transient release artifacts written into the app member by CI/deploy tooling
 # right before `docker build` (never committed).
 /.release-id
