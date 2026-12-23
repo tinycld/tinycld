@@ -10,7 +10,12 @@ import {
     testClients,
     update,
 } from '@tinycld/core/server/internal/schema-client'
-import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import {
+    addPage,
+    allowSql,
+    makeScratchApp,
+    type ScratchApp,
+} from '@tinycld/core/server/internal/scratch-app'
 import type { TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
@@ -158,13 +163,7 @@ beforeAll(async () => {
     app.run(['migrate', 'generate', '--package', 'core', '--name', 'formsstub'])
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
     edit('server/index.ts', text => `${text}import './probe'\n`)
-    // For the raw write of the probe
-    edit('manifest.ts', text =>
-        text.replace(
-            "server: 'server/index.ts',",
-            "server: 'server/index.ts',\n    capabilities: { sql: true },"
-        )
-    )
+    allowSql(app)
     server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
     clients = testClients(server)
     owner = await clients.signIn('owner')

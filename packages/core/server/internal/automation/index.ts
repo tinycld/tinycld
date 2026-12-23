@@ -1,7 +1,10 @@
-import { db, hooks, reject, rpc } from 'ferrobase:server'
+import { db, hooks, rpc } from 'ferrobase:server'
+import { refuseGuest } from '@tinycld/core/server/internal/automation/call-checks'
 import { catalog } from '@tinycld/core/server/internal/automation/catalog'
 import { CORE_SHAPE } from '@tinycld/core/server/internal/automation/core-shape'
+import { sendEmail } from '@tinycld/core/server/internal/automation/email'
 import { addEntries } from '@tinycld/core/server/internal/automation/entries'
+import { postWebhook } from '@tinycld/core/server/internal/automation/webhook'
 import {
     CORE_AUTOMATION,
     CORE_PKG_SLUG,
@@ -19,18 +22,22 @@ addEntries(
     {
         server: { hooks, db, rpc },
         schema: CORE_SHAPE,
+        // `notify` has no `run`, so it is not available: it waits for `notifyUsers` of lane 1e
         actions: {
             // The create rule of `core/label_assignments` asks it: a label of all, or an own label of the owner
             'apply-label': { mayUseRecord: { label: async () => true } },
         },
     },
-    { waiting: ['form-submitted'] }
+    {
+        waiting: ['form-submitted'],
+        sends: { 'post-webhook': postWebhook, 'send-email': sendEmail },
+    }
 )
 
 export const automationCatalog = rpc.define(
     'core.automationCatalog',
     (_args: null, { user }) => {
-        if (user.role === 'guest') throw reject('forbidden', 'A guest cannot use automation.')
+        refuseGuest(user)
         return catalog()
     },
     { scope: 'read' }
