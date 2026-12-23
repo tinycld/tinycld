@@ -187,6 +187,12 @@ describe('the checks of a publication', () => {
         )
     })
 
+    test('refuses a form that does not exist', async () => {
+        await expect(publish({ form: newId() })).rejects.toMatchObject(
+            refused('not_web_form', 'form')
+        )
+    })
+
     test('the form can change to another web form', async () => {
         const made = await publish()
         const next = await createForm()
