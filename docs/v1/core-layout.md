@@ -62,7 +62,7 @@ When a feature used the file before, remove the line of its old text from `scrip
 | Each new path of the table below names a file | This file |
 
 - **Exceptions:** a unit test, a spec, an e2e helper and a config run in Node and are in no build, so they can import both sides. Only the first rule holds for a test of a feature. The generated `ferrobase-rpc.ts` imports the types of server functions for the client.
-- An `import type` in the file itself counts. The types that another file imports do not count, because no build has them.
+- An `import type` in the file itself counts, except in the rule for public server modules. `import { type X }` is a value import in every rule, also in another file. The types that another file imports do not count, because no build has them.
 - `scripts/prove-imports.mjs` builds each text on its side: `client/` in a route, `server/` in the server code of core in a copy of the app, and `shared/` in both. The type check has all of them.
 - `scripts/prove-imports.mjs` also refuses an internal text. It builds a route of the shell, where an internal import is permitted, so without this a wrong line in a list would look proven. The rule for the code of the features is only in `core-layout.mjs`, because the proof reads lists and not code.
 - The check reads each `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs` file.

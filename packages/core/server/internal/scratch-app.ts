@@ -43,7 +43,8 @@ export interface ScratchApp {
 export function makeScratchApp(files: Record<string, string>): ScratchApp {
     const scratch = mkdtempSync(join(tmpdir(), 'tinycld-scratch-app-'))
     const app = join(scratch, 'app')
-    for (const path of ['package.json', 'lib', 'packages/core']) {
+    // Without `tsconfig.json`, `@tinycld/core/...` finds the files of the app itself, through `node_modules`
+    for (const path of ['package.json', 'tsconfig.json', 'lib', 'packages/core']) {
         cpSync(join(root, path), join(app, path), { recursive: true })
     }
     symlinkSync(join(root, 'node_modules'), join(app, 'node_modules'))

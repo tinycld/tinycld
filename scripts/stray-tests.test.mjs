@@ -32,6 +32,16 @@ test('names each unit test that the Vitest config does not include', t => {
         'native/view.test.ts',
         'root.test.ts',
         'node_modules/dep/dep.test.ts',
+        // Output that git ignores
+        'android/app/build/left.test.ts',
+        'ios/Pods/left.test.ts',
+        'build/left.test.ts',
+        'dist/left.test.ts',
+        'tmp/left.test.ts',
+        'test-results/left.test.ts',
+        'playwright-report/left.test.ts',
+        'packages/fruit/dist/left.test.ts',
+        'packages/fruit/test-results/deep/left.test.ts',
     ]) {
         mkdirSync(join(appDir, dirname(file)), { recursive: true })
         writeFileSync(join(appDir, file), '')
