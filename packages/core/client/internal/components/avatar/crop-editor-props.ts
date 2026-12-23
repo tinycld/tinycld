@@ -1,3 +1,4 @@
+import type { CropLayoutProps } from '@tinycld/core/client/internal/components/avatar/CropLayout'
 import type { CropRect } from '@tinycld/core/shared/lib/avatar'
 
 export interface CropEditorHandle {
@@ -5,7 +6,7 @@ export interface CropEditorHandle {
     crop: () => CropRect
 }
 
-export interface CropEditorProps {
+export interface CropEditorProps extends Pick<CropLayoutProps, 'isLow' | 'onFrameAreaLayout'> {
     imageUri: string
     initialCrop: CropRect
     /** The side of the frame in pixels. */

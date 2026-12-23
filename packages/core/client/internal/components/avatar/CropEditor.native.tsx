@@ -1,4 +1,5 @@
 import { Image } from '@tinycld/core/client/components/Image'
+import { CropLayout } from '@tinycld/core/client/internal/components/avatar/CropLayout'
 import type {
     CropEditorHandle,
     CropEditorProps,
@@ -8,7 +9,7 @@ import { Button, ButtonIcon } from '@tinycld/core/client/ui/button'
 import { type CropRect, clampCrop, cropToTransform } from '@tinycld/core/shared/lib/avatar'
 import { type LucideIcon, Minus, Plus } from 'lucide-react-native'
 import { type Ref, useImperativeHandle } from 'react'
-import { AccessibilityInfo, Text, View } from 'react-native'
+import { AccessibilityInfo, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
     type SharedValue,
@@ -24,6 +25,7 @@ export function CropEditor({
     size,
     radius,
     onLoadError,
+    ...layout
 }: CropEditorProps & { ref?: Ref<CropEditorHandle> }) {
     const crop = useSharedValue(clampCrop(initialCrop))
     useImperativeHandle(ref, () => ({ crop: () => crop.value }), [crop])
@@ -45,43 +47,38 @@ export function CropEditor({
         const { width, translateX, translateY } = cropToTransform(crop.value, size)
         return { transform: [{ translateX }, { translateY }, { scale: width / size }] }
     })
-    return (
-        <>
-            <GestureDetector gesture={useCropGesture(size, crop)}>
-                <View
-                    testID="avatar-cropper-viewport"
-                    accessible
-                    accessibilityRole="image"
-                    accessibilityLabel="Picture in its frame"
-                    accessibilityActions={MOVES}
-                    onAccessibilityAction={event => actions[event.nativeEvent.actionName]?.()}
-                    className="overflow-hidden bg-surface-secondary"
-                    style={{ width: size, height: size, borderRadius: radius }}
+    const frame = (
+        <GestureDetector gesture={useCropGesture(size, crop)}>
+            <View
+                testID="avatar-cropper-viewport"
+                accessible
+                accessibilityRole="image"
+                accessibilityLabel="Picture in its frame"
+                accessibilityActions={MOVES}
+                onAccessibilityAction={event => actions[event.nativeEvent.actionName]?.()}
+                className="overflow-hidden bg-surface-secondary"
+                style={{ width: size, height: size, borderRadius: radius }}
+            >
+                <Animated.View
+                    style={[{ width: size, height: size, transformOrigin: '0 0' }, pictureStyle]}
                 >
-                    <Animated.View
-                        style={[
-                            { width: size, height: size, transformOrigin: '0 0' },
-                            pictureStyle,
-                        ]}
-                    >
-                        <Image
-                            testID="avatar-cropper-image"
-                            url={imageUri}
-                            onError={onLoadError}
-                            style={{ width: size, height: size }}
-                        />
-                    </Animated.View>
-                </View>
-            </GestureDetector>
-            <View testID="avatar-cropper-zoom" className="flex-row gap-3">
-                <ZoomButton label="Zoom out" icon={Minus} onPress={() => zoomBy(-0.5)} />
-                <ZoomButton label="Zoom in" icon={Plus} onPress={() => zoomBy(0.5)} />
+                    <Image
+                        testID="avatar-cropper-image"
+                        url={imageUri}
+                        onError={onLoadError}
+                        style={{ width: size, height: size }}
+                    />
+                </Animated.View>
             </View>
-            <Text className="text-center text-sm text-muted-foreground">
-                Zoom in, then drag the picture to move it.
-            </Text>
-        </>
+        </GestureDetector>
     )
+    const controls = (
+        <View testID="avatar-cropper-zoom" className="flex-row gap-3">
+            <ZoomButton label="Zoom out" icon={Minus} onPress={() => zoomBy(-0.5)} />
+            <ZoomButton label="Zoom in" icon={Plus} onPress={() => zoomBy(0.5)} />
+        </View>
+    )
+    return <CropLayout {...layout} frame={frame} controls={controls} />
 }
 
 const MOVES = [

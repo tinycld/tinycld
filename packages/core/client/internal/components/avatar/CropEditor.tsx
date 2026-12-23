@@ -1,4 +1,5 @@
 import { Image } from '@tinycld/core/client/components/Image'
+import { CropLayout } from '@tinycld/core/client/internal/components/avatar/CropLayout'
 import type {
     CropEditorHandle,
     CropEditorProps,
@@ -24,6 +25,7 @@ export function CropEditor({
     size,
     radius,
     onLoadError,
+    ...layout
 }: CropEditorProps & { ref?: Ref<CropEditorHandle> }) {
     const [crop, setCrop] = useState(() => clampCrop(initialCrop))
     const [spoken, setSpoken] = useState('')
@@ -35,38 +37,38 @@ export function CropEditor({
         setSpoken(cropText(next))
     }
     const { width, height, translateX, translateY } = cropToTransform(crop, size)
-    return (
+    const frame = (
+        <GestureDetector gesture={useCropGesture(size, setCrop)}>
+            <View
+                testID="avatar-cropper-viewport"
+                // With another role, a screen reader keeps the arrow keys for itself
+                role="application"
+                aria-label="Picture. The arrow keys move it."
+                tabIndex={0}
+                onKeyDown={onArrowKey(moveByKey)}
+                dataSet={autoFocusDataSet({ autoFocus: true })}
+                className="cursor-grab overflow-hidden bg-surface-secondary web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring web:focus-visible:ring-offset-2 web:focus-visible:ring-offset-background"
+                style={{ width: size, height: size, borderRadius: radius }}
+            >
+                <Image
+                    testID="avatar-cropper-image"
+                    url={imageUri}
+                    onError={onLoadError}
+                    className="absolute"
+                    style={{ width, height, left: translateX, top: translateY }}
+                />
+            </View>
+        </GestureDetector>
+    )
+    const controls = (
         <>
-            <GestureDetector gesture={useCropGesture(size, setCrop)}>
-                <View
-                    testID="avatar-cropper-viewport"
-                    // With another role, a screen reader keeps the arrow keys for itself
-                    role="application"
-                    aria-label="Picture. The arrow keys move it."
-                    tabIndex={0}
-                    onKeyDown={onArrowKey(moveByKey)}
-                    dataSet={autoFocusDataSet({ autoFocus: true })}
-                    className="cursor-grab overflow-hidden bg-surface-secondary web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring web:focus-visible:ring-offset-2 web:focus-visible:ring-offset-background"
-                    style={{ width: size, height: size, borderRadius: radius }}
-                >
-                    <Image
-                        testID="avatar-cropper-image"
-                        url={imageUri}
-                        onError={onLoadError}
-                        className="absolute"
-                        style={{ width, height, left: translateX, top: translateY }}
-                    />
-                </View>
-            </GestureDetector>
             <ZoomSlider zoom={crop.zoom} onZoom={zoom => setCrop(zoomedTo(crop, zoom))} />
-            <Text className="text-center text-sm text-muted-foreground">
-                Zoom in, then drag the picture to move it.
-            </Text>
             <Text accessibilityLiveRegion="polite" className="sr-only">
                 {spoken}
             </Text>
         </>
     )
+    return <CropLayout {...layout} frame={frame} controls={controls} />
 }
 
 type SetCrop = (change: (crop: CropRect) => CropRect) => void
@@ -106,18 +108,24 @@ const onArrowKey =
     }
 
 function ZoomSlider({ zoom, onZoom }: { zoom: number; onZoom: (zoom: number) => void }) {
+    // It does nothing: it starts before the drag of the sheet, which a finger that drifts down would start
+    const hold = Gesture.Pan().minDistance(1)
     return (
-        <input
-            data-testid="avatar-cropper-zoom"
-            aria-label="Zoom"
-            aria-valuetext={`${Math.round(zoom * 100)}%`}
-            type="range"
-            min={1}
-            max={MAX_ZOOM}
-            step={0.1}
-            value={zoom}
-            onChange={event => onZoom(Number(event.target.value))}
-            className="h-11 w-full max-w-[260px] cursor-pointer accent-primary"
-        />
+        <GestureDetector gesture={hold}>
+            <View className="w-full max-w-[260px]">
+                <input
+                    data-testid="avatar-cropper-zoom"
+                    aria-label="Zoom"
+                    aria-valuetext={`${Math.round(zoom * 100)}%`}
+                    type="range"
+                    min={1}
+                    max={MAX_ZOOM}
+                    step={0.1}
+                    value={zoom}
+                    onChange={event => onZoom(Number(event.target.value))}
+                    className="h-11 w-full cursor-pointer accent-primary"
+                />
+            </View>
+        </GestureDetector>
     )
 }
