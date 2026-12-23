@@ -1,9 +1,9 @@
 // The request limits of public routes. The caller gives its own `db` and `kv`, because the keys of `kv` are of one
 // package.
 //
-// Ferrobase builds `ctx.limit({ key, max, windowMs })`: atomic, and keyed by the network of the client. It is not in the
-// pin. At the third pin raise, the body of `allowRequest` becomes a call of it. This module stays the one place of the
-// limits of public routes. Do not add functions to it.
+// Ferrobase builds `ctx.limit({ key, max, windowMs })`: atomic, and keyed by the network of the client. When `ctx.limit`
+// is in the pin (planned for the third pin raise), the body of `allowRequest` becomes a call of it. This module stays
+// the one place of the limits of public routes. Do not add functions to it.
 
 import type { Db, kv } from 'ferrobase:server'
 

@@ -828,7 +828,7 @@ export function useCloseOrder() {
 - The client never sends a call again. After `unknown_outcome`, nobody knows if the function ran.
 - The server part of this example ran on a test server, and all of it compiles.
 
-**Limit the requests of a public route.** Call `allowRequest` before the work of the route. When it gives false, answer with `tooManyRequests`. A refused request does not count. This is the public route of the example, with a limit. The import of core works after G25. Until then, the build of a feature refuses it (`server_cross_package_import`):
+**Limit the requests of a public route.** Call `allowRequest` before the work that the limit protects. When it gives false, answer with `tooManyRequests`. A refused request does not count. This is the public route of the example, with a limit. It reads the order before the limit, so the limit counts only requests for an order that exists. Without that read, each unknown id that a client guesses starts a new count. The import of core works after G25 and G50. Until then, the build of a feature refuses it (`server_cross_package_import`):
 
 ```ts
 import { kv, routes } from 'ferrobase:server'
@@ -852,9 +852,9 @@ routes.get(
 )
 ```
 
-- A route cannot read the address of the client (G19). Thus the key is a value of the request, and all clients that send it share the count.
+- A route cannot read the address of the client (G19). Thus the key is a value of the request, and all clients that send it share the count. Thus one client can use up the count, and then the route is closed to all clients until the window ends.
 - Do not use a key that a client can change at will. Each new key starts a new count.
-- Ferrobase builds `ctx.limit({ key, max, windowMs })`: atomic, and keyed by the network of the client. It is not in the pin. At the third pin raise, the body of `allowRequest` becomes a call of it.
+- Ferrobase builds `ctx.limit({ key, max, windowMs })`: atomic, and keyed by the network of the client. When `ctx.limit` is in the pin (planned for the third pin raise), the body of `allowRequest` becomes a call of it.
 
 ## Cron to job
 
