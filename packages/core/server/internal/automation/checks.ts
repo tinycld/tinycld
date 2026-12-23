@@ -78,6 +78,18 @@ export function ownerFieldOf(
     })
 }
 
+/** The fields that the event holds: those that a rule reads, and those that say to whom the event belongs. */
+export function eventFields(
+    schema: SchemaShape,
+    trigger: RecordTriggerDef,
+    parts: TriggerParts | undefined
+): string[] {
+    const keys = exposedFields(schema, trigger).map(({ key }) => key)
+    const owner = ownerFieldOf(schema, trigger)
+    if (owner !== undefined) keys.push(owner)
+    return [...new Set([...keys, ...(parts?.ownerFields ?? [])])]
+}
+
 /** The address that a param picks a record of, or undefined for a param that is no relation. */
 export function targetOf(schema: SchemaShape, action: ActionDef, param: ParamDef) {
     if (!('field' in param)) return param.relationTarget
@@ -109,10 +121,24 @@ function valueProblems(schema: SchemaShape, address: string, keys: readonly stri
     return problems
 }
 
-/** Without the function, the builder offers values that nothing fills. */
-export const lacksFieldsFunction = (trigger: TriggerDef, given: TriggerParts | undefined) =>
-    'extraFields' in trigger && (trigger.extraFields?.length ?? 0) > 0 && !given?.fields
-export const NO_FIELDS_FUNCTION = 'extraFields has no fields function'
+/** What does not agree between a trigger and its parts, which can come later in the load than the trigger. */
+export function partsProblems(
+    schema: SchemaShape,
+    trigger: TriggerDef,
+    given: TriggerParts | undefined
+): string[] {
+    const problems: string[] = []
+    // Without the function, the builder offers values that nothing fills
+    if ('extraFields' in trigger && trigger.extraFields?.length && !given?.fields) {
+        problems.push('extraFields has no fields function')
+    }
+    if (given?.ownerFields === undefined) return problems
+    if (given.owners === undefined) problems.push('ownerFields has no owners function')
+    if ('collection' in trigger) {
+        problems.push(...nameProblems(schema, trigger.collection, given.ownerFields))
+    }
+    return problems
+}
 
 function triggerProblems(schema: SchemaShape, trigger: RecordTriggerDef): string[] {
     const { collection, watch = [], ownerField, fields } = trigger
@@ -242,8 +268,8 @@ export function entryProblems(
         if ('synthetic' in trigger) continue
         const found = triggerProblems(schema, trigger)
         const isWaiting = ofCore?.waiting.includes(trigger.id) ?? false
-        if (!isWaiting && lacksFieldsFunction(trigger, ownValue(parts.triggers, trigger.id))) {
-            found.push(NO_FIELDS_FUNCTION)
+        if (!isWaiting) {
+            found.push(...partsProblems(schema, trigger, ownValue(parts.triggers, trigger.id)))
         }
         problems.push(...found.map(problem => `trigger '${trigger.id}': ${problem}`))
     }

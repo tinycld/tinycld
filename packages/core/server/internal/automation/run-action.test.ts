@@ -12,6 +12,8 @@ async function prepare(act: (ctx: ActionContext) => Promise<void>) {
     const { runAction } = await import('@tinycld/core/server/internal/automation/run-action')
     const rows = new Map<string, Row & { _version: number }>()
     const marks = new Map<string, unknown>()
+    const set = vi.fn(async (key: string, value: unknown) => void marks.set(key, value))
+    const kv = { set, delete: async (key: string) => marks.delete(key) }
     const committed: string[] = []
     const userDb = {
         get: async (_collection: string, id: string) => rows.get(id) ?? null,
@@ -56,11 +58,11 @@ async function prepare(act: (ctx: ActionContext) => Promise<void>) {
         record: null,
         depth: 1,
         server: {
-            kv: { set: async (key: string, value: unknown) => void marks.set(key, value) },
+            kv,
             log: { error: vi.fn() },
         },
     } as unknown as PlannedStep
-    return { run: () => runAction(step), rows, marks, committed }
+    return { run: () => runAction(step), rows, marks, set, committed }
 }
 
 beforeEach(() => {
@@ -69,8 +71,9 @@ beforeEach(() => {
 })
 
 test('`write` marks each record with the version that it gives', async () => {
-    const { run, rows, marks } = await prepare(ctx =>
+    const { run, rows, marks, set } = await prepare(ctx =>
         ctx.write(async tx => {
+            await tx.update('users', 'person', { name: 'b' })
             await tx.create(COLLECTION as 'users', { id: 'new' } as never)
             await tx.update(COLLECTION as 'users', 'old', { name: 'b' })
             await tx.update(COLLECTION as 'users', 'old', { name: 'c' })
@@ -81,12 +84,16 @@ test('`write` marks each record with the version that it gives', async () => {
     rows.set('gone', { id: 'gone', _version: 7 })
     expect(await run()).toEqual({ ref: 'stub:act', status: 'ok' })
     const mark = { ruleId: 'r', depth: 1 }
-    expect(Object.fromEntries(marks)).toEqual({
-        'chain:stub/cards:new': { ...mark, version: 1 },
-        'chain:stub/cards:old': { ...mark, version: 6 },
+    expect(set.mock.calls.map(([key, value]) => [key, value])).toEqual([
+        ['chain:users:person:1', mark],
+        ['chain:stub/cards:new:1', mark],
+        ['chain:stub/cards:old:5', mark],
+        ['chain:stub/cards:old:6', mark],
         // A delete gives no version, and it must be newer than the row
-        'chain:stub/cards:gone': { ...mark, version: 8 },
-    })
+        ['chain:stub/cards:gone:8', mark],
+    ])
+    // The hook of `users` reads its mark after the commit. Each other mark did its work.
+    expect([...marks.keys()]).toEqual(['chain:users:person:1'])
 })
 
 test('the database of an action only reads, and the one of `write` has no unmarked write', async () => {

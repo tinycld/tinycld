@@ -146,6 +146,27 @@ describe('the chain of rules', () => {
         expect(fake.log.warn).toHaveBeenCalledTimes(1)
     })
 
+    // The hook of `users` runs after the commit, when a later write can have its mark already
+    test('a mark of a later write does not count, and each write finds its own', async () => {
+        const triggers = [bound({ id: 'x', on: 'update' })]
+        const fake = fakeServer()
+        await markWrite(fake.server.kv, target('c', 6), { ruleId: 'a', depth: 0 })
+        await markWrite(fake.server.kv, target('c', 10), { ruleId: 'b', depth: 1 })
+        for (const version of [4, 5, 9]) {
+            const change = updated(
+                'c',
+                { title: 'a', _version: version },
+                { title: 'b', _version: version + 1 }
+            )
+            await run([change], { triggers, fake })
+        }
+        expect(fake.payloads).toMatchObject([
+            { depth: 0, sourceRule: null },
+            { depth: 1, sourceRule: 'a' },
+            { depth: 2, sourceRule: 'b' },
+        ])
+    })
+
     test('a write of many records makes few reads of the marks', async () => {
         const fake = fakeServer()
         const ids = Array.from({ length: 3000 }, (_, index) => `c${index}`)

@@ -3,7 +3,7 @@
 
 import type { Caller, ReadDb } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
-import { exposedFields, ownerFieldOf } from '@tinycld/core/server/internal/automation/checks'
+import { eventFields } from '@tinycld/core/server/internal/automation/checks'
 import type { BoundTrigger } from '@tinycld/core/server/internal/automation/entries'
 
 /** The objects of `ferrobase:server` of core. The engine gets them, so that a test can give others. */
@@ -29,7 +29,7 @@ export interface EventChange {
     id: string
     collection: string
     operation: Change['operation']
-    /** The declared fields at the time of the event. Null for a change that is too large: the dispatch reads the row. */
+    /** The `eventFields` at the time of the event. Null for a change that is too large: the dispatch reads the row. */
     snapshot: Record<string, unknown> | null
     /** The fields that an update changed. */
     changed: string[]
@@ -54,9 +54,6 @@ export interface Mark {
     depth: number
 }
 
-/** `version` is the `_version` that the write gave the record. */
-type StoredMark = Mark & { version: number }
-
 export const DISPATCH_JOB = 'automation-dispatch'
 
 const MAX_DEPTH = 3
@@ -79,16 +76,21 @@ function textOf(event: EventChange): EventText {
     return { json, bytes: new TextEncoder().encode(JSON.stringify(json)).length }
 }
 
-const markKey = (collection: string, id: string) => `chain:${collection}:${id}`
+const marksStart = (collection: string) => `chain:${collection}:`
 
-/** Tells the hook of the write that a rule made it. Call it after the write, in its transaction. */
+/**
+ * Tells the hook of the write that a rule made it. Call it after the write, in its transaction. `version` is the
+ * `_version` that the write gave the record. It gives the key of the mark.
+ */
 export async function markWrite(
     kv: EngineServer['kv'],
     { collection, id, version }: { collection: string; id: string; version: number },
     mark: Mark
-): Promise<void> {
-    const stored: StoredMark = { ...mark, version }
-    await kv.set(markKey(collection, id), stored, { ttl: MARK_TTL_MS })
+): Promise<string> {
+    // With the version, so that a later write does not replace a mark that the hook of `users` did not read yet
+    const key = `${marksStart(collection)}${id}:${version}`
+    await kv.set(key, mark, { ttl: MARK_TTL_MS })
+    return key
 }
 
 function isConcerned({ trigger }: BoundTrigger, { operation, old, record }: Change) {
@@ -106,30 +108,42 @@ function commonStart(ids: readonly string[]) {
     return first.slice(0, length)
 }
 
+const versionOf = (values: Values | null, none: number) => Number(values?._version ?? none)
+
 /**
  * The marks of the changes, by the id of the record. One read gives up to 1,000 marks: a read for each record takes too
- * long for a write of many records. A mark counts only for the transaction that set it: a later write starts from a
- * version that is not older than the one of the mark. So an unread mark hides no event, and ends by itself.
+ * long for a write of many records. A mark counts only for the change that has its version: an earlier write ends below
+ * it, and a later one starts from it.
  */
 async function marksOf(collection: string, changes: readonly Change[], kv: EngineServer['kv']) {
-    const start = markKey(collection, '')
+    const start = marksStart(collection)
     const prefix = start + commonStart(changes.map(({ id }) => id))
-    const stored = new Map<string, StoredMark>()
+    const stored = new Map<string, { version: number; mark: Mark }[]>()
     let after: string | null = null
     do {
-        const page: Awaited<ReturnType<typeof kv.list<StoredMark>>> = await kv.list<StoredMark>({
+        const page: Awaited<ReturnType<typeof kv.list<Mark>>> = await kv.list<Mark>({
             prefix,
             limit: MARKS_OF_READ,
             ...(after !== null && { after }),
         })
-        for (const { key, value } of page) stored.set(key.slice(start.length), value)
+        for (const { key, value } of page) {
+            const end = key.lastIndexOf(':')
+            const id = key.slice(start.length, end)
+            const ofRecord = stored.get(id) ?? []
+            ofRecord.push({ version: Number(key.slice(end + 1)), mark: value })
+            stored.set(id, ofRecord)
+        }
         after = page.more ? page.cursor : null
     } while (after !== null)
 
     const marks = new Map<string, Mark>()
-    for (const { id, old } of changes) {
-        const mark = stored.get(id)
-        if (mark !== undefined && mark.version > Number(old?._version ?? 0)) marks.set(id, mark)
+    for (const { id, old, record } of changes) {
+        const from = versionOf(old, 0)
+        // A deleted record has no version
+        const to = versionOf(record, Number.POSITIVE_INFINITY)
+        // One transaction is of one rule, so all the marks between the two are the same
+        const found = stored.get(id)?.find(({ version }) => version > from && version <= to)
+        if (found !== undefined) marks.set(id, found.mark)
     }
     return marks
 }
@@ -174,10 +188,8 @@ function fittedText(event: EventChange): EventText {
 function eventMaker({ entry, trigger }: BoundTrigger) {
     const { schema } = entry.parts
     const { collection } = trigger
-    const keys = exposedFields(schema, trigger).map(({ key }) => key)
     // The event belongs to the owner at this time. A later owner must not get its values, and a deleted record has none.
-    const owner = ownerFieldOf(schema, trigger)
-    if (owner !== undefined && !keys.includes(owner)) keys.push(owner)
+    const keys = eventFields(schema, trigger, entry.triggerParts.get(trigger.id))
     const fields = Object.keys(schema[collection]?.fields ?? {})
 
     return ({ operation, id, record, old }: Change): EventText => {

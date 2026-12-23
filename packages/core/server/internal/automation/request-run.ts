@@ -96,28 +96,12 @@ async function evaluateRequest(
     return run ?? ended({ error: NOT_FOR_RECORD })
 }
 
-/** An error starts the job again. At the last attempt it ends the run, which else has no end. */
-async function evaluateAttempt(
-    run: Run,
-    rule: Rule,
-    payload: StartPayload,
-    attempt: number,
-    db: Db,
-    server: EngineServer
-) {
-    try {
-        return await evaluateRequest(run, rule, payload, db, server)
-    } catch (error) {
-        if (attempt < START_ATTEMPTS) throw error
-        server.log.error('automation.start', 'a run could not start', {
-            ruleId: rule.id,
-            error: String(error),
-        })
-        return ended({ error: NOT_STARTED })
-    }
-}
-
-/** The job of `requestRun`. It is safe to run again. `attempt` is 1 for the first time that it runs. */
+/**
+ * The job of `requestRun`. It is safe to run again. `attempt` is 1 for the first time that it runs.
+ *
+ * An error starts the job again. The last attempt only ends the run, which else has no end. It calls no function of a
+ * package: one that does not end would also stop this attempt.
+ */
 export async function startRequested(
     payload: StartPayload,
     attempt: number,
@@ -128,7 +112,10 @@ export async function startRequested(
     const run = await db.get('core/rule_runs', runId)
     const rule = run && (await db.get('core/rules', run.rule))
     if (!run || !rule) return
-    const evaluated = await evaluateAttempt(run, rule, payload, attempt, db, server)
+    const isLast = attempt >= START_ATTEMPTS
+    const evaluated = isLast
+        ? ended({ error: NOT_STARTED })
+        : await evaluateRequest(run, rule, payload, db, server)
     let isWritten = false
     await db.transaction(
         async tx => {
@@ -142,8 +129,11 @@ export async function startRequested(
         },
         { key: `start-run-${runId}` }
     )
+    if (isLast && isWritten) {
+        server.log.error('automation.start', 'a run could not start', { ruleId: rule.id, runId })
+    }
     const trigger = findTrigger(rule.trigger_ref)
-    if (!isWritten || evaluated.plan !== null || trigger === undefined) return
+    if (isLast || !isWritten || evaluated.plan !== null || trigger === undefined) return
     const { matched, error } = evaluated
     const record = await recordOfRun(trigger, run, null)
     await tellRunEnded(trigger, rule, { matched, error, failed: error !== null, record }, server)

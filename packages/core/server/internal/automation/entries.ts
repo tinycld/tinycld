@@ -1,9 +1,8 @@
 import type { Address, Tx } from 'ferrobase:server'
 import {
     entryProblems,
-    lacksFieldsFunction,
-    NO_FIELDS_FUNCTION,
     type OfCore,
+    partsProblems,
 } from '@tinycld/core/server/internal/automation/checks'
 import type { ChangeContext } from '@tinycld/core/server/internal/automation/on-changes'
 import type {
@@ -39,7 +38,7 @@ function checkLoading(what: string) {
 
 // The sign-in system makes a user with no `before` and no `beforeCommit` hook. An event can be lost when the server
 // stops between the commit and the `after` hook, so each other collection has the sure one.
-const COLLECTION_OF_SIGN_IN = 'users'
+export const COLLECTION_OF_SIGN_IN = 'users'
 
 /** A trigger of a changed record, with the entry that defines it. */
 export interface BoundTrigger {
@@ -72,8 +71,8 @@ async function onChange(collection: string, context: ChangeContext) {
     await startRules(triggers, context)
 }
 
-// One hook for a collection, also when two packages have a trigger on it: the hook takes the mark of a write of a rule,
-// so a second hook would see a write of a person
+// One hook for a collection, also when two packages have a trigger on it: the hook starts the rules of all of them, so a
+// second hook would start each rule two times
 const bound = new Set<string>()
 
 function bindHooks({ hooks }: AutomationParts['server'], definitions: AutomationDefinitions) {
@@ -136,7 +135,8 @@ export function provideTriggerParts(ref: string, parts: CoreTriggerParts): void 
         throw new Error(`core has no trigger '${ref}'`)
     }
     if (core.triggerParts.has(id)) throw new Error(`the trigger '${ref}' has its parts`)
-    if (lacksFieldsFunction(trigger, parts)) throw new Error(`'${ref}': ${NO_FIELDS_FUNCTION}`)
+    const problems = partsProblems(core.parts.schema, trigger, parts)
+    if (problems.length > 0) throw new Error(`'${ref}': ${problems.join('\n')}`)
     core.triggerParts.set(id, parts)
 }
 

@@ -3,7 +3,7 @@
 import type { Tx } from 'ferrobase:server'
 import { ownValue } from '@tinycld/core/server/internal/automation/checks'
 import { type Entry, findAction } from '@tinycld/core/server/internal/automation/entries'
-import { markedTx } from '@tinycld/core/server/internal/automation/marked-tx'
+import { markedTransaction } from '@tinycld/core/server/internal/automation/marked-tx'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import type { Actor } from '@tinycld/core/server/internal/automation/owner'
 import type { ActionContext, Row } from '@tinycld/core/server/internal/automation/parts'
@@ -79,10 +79,9 @@ function contextOf(step: PlannedStep, { parts }: Entry, signal: AbortSignal): Ac
         async write(run) {
             // After the limit, the run has its result, which says that the action did not end
             signal.throwIfAborted()
-            return parts.server.db.transaction(async tx => {
-                const answer = await run(
-                    markedTx(tx.as(owner), server.kv, { ruleId: rule.id, depth })
-                )
+            const mark = { ruleId: rule.id, depth }
+            return markedTransaction({ db: parts.server.db, owner, mark, server }, async marked => {
+                const answer = await run(marked)
                 signal.throwIfAborted()
                 return answer
             })

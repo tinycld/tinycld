@@ -31,7 +31,15 @@ async function prepare(parts: TriggerParts = {}, stored: object | null = null) {
                 db: { get: async () => stored },
                 rpc: {},
             } as never,
-            schema: { 'stub/cards': { fields: { title: { type: 'text' } } } },
+            schema: {
+                'stub/cards': {
+                    fields: {
+                        title: { type: 'text' },
+                        board: { type: 'text', hasReadRule: true },
+                        color: { type: 'text', hasReadRule: true },
+                    },
+                },
+            },
             triggers: { 'card-added': parts },
         }
     )
@@ -41,6 +49,7 @@ async function prepare(parts: TriggerParts = {}, stored: object | null = null) {
         get: async (collection: string) =>
             collection === 'core/rules' ? RULE : { ...run, finished_at: null, run_plan: null },
         find: async () => [RULE],
+        create: async () => run,
         update,
     }
     const db = { ...tx, transaction: (body: (given: typeof tx) => unknown) => body(tx) }
@@ -67,6 +76,26 @@ test('a large change whose record is gone before the job gives a warning', async
     })
 })
 
+test('`owners` gets the fields of the event, and no other field of the row', async () => {
+    const owners = vi.fn(() => [])
+    const stored = { id: 'c', title: 'now', board: 'b2', color: 'red' }
+    const { dispatch, db, server } = await prepare({ owners, ownerFields: ['board'] }, stored)
+    const change = {
+        id: 'c',
+        collection: 'stub/cards',
+        operation: 'create' as const,
+        snapshot: { title: 'then', board: 'b1' },
+        changed: [],
+    }
+    const changes = JSON.stringify([change])
+    const payload = { triggerRef: 'stub:card-added', changes, depth: 0, sourceRule: null }
+    await dispatch(payload, db, server)
+    expect(owners).toHaveBeenCalledExactlyOnceWith(
+        { id: 'c', title: 'then', board: 'b1' },
+        expect.anything()
+    )
+})
+
 test('a dispatch of many changes makes jobs of 50', async () => {
     const accepts = vi.fn(() => false)
     const { dispatch, db, server } = await prepare({ accepts }, { id: 'c' })
@@ -89,12 +118,20 @@ test('a dispatch of many changes makes jobs of 50', async () => {
 })
 
 test('a run that cannot start ends with an error at the last attempt', async () => {
-    const accountsDown = { owners: () => Promise.reject(new Error('down')) }
-    const { startRequested, db, server, log, update } = await prepare(accountsDown, { id: 'c' })
+    const owners = vi.fn(() => Promise.reject(new Error('down')))
+    const onRun = vi.fn()
+    const { startRequested, db, server, log, update } = await prepare(
+        { owners, onRun },
+        { id: 'c' }
+    )
     const payload = { runId: 'run', depth: 0, evenIfOff: false }
-    await expect(startRequested(payload, 1, db, server)).rejects.toThrow('down')
+    await expect(startRequested(payload, 4, db, server)).rejects.toThrow('down')
     expect(update).not.toHaveBeenCalled()
+    owners.mockClear()
     await startRequested(payload, 5, db, server)
+    // Code of a package that does not end would stop this job too, and the run would stay open
+    expect(owners).not.toHaveBeenCalled()
+    expect(onRun).not.toHaveBeenCalled()
     expect(update).toHaveBeenCalledExactlyOnceWith(
         'core/rule_runs',
         'run',

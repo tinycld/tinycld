@@ -2,6 +2,7 @@
 
 import type { Address, ReadDb } from 'ferrobase:server'
 import {
+    eventFields,
     exposedFields,
     type NamedField,
     ownerFieldOf,
@@ -209,9 +210,17 @@ export async function ownersOf(
     record: Row
 ): Promise<ReadonlySet<string>> {
     if ('synthetic' in trigger) return new Set()
-    const { parts, triggerParts } = entry
-    const give = triggerParts.get(trigger.id)?.owners
-    if (give !== undefined) return new Set(await give(record, { db: parts.server.db }))
+    const { parts } = entry
+    const given = entry.triggerParts.get(trigger.id)
+    if (given?.owners !== undefined) {
+        // The other fields of the row are of now, and the event is from before
+        const values = eventFields(parts.schema, trigger, given).map(key => [
+            key,
+            record[key] ?? null,
+        ])
+        const ofEvent = { ...Object.fromEntries(values), id: record.id }
+        return new Set(await given.owners(ofEvent, { db: parts.server.db }))
+    }
     const field = ownerFieldOf(parts.schema, trigger)
     const owner = field === undefined ? undefined : record[field]
     return new Set(typeof owner === 'string' ? [owner] : [])

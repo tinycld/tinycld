@@ -100,8 +100,15 @@ export interface ActionContext {
 export interface TriggerParts {
     /** Whether the change is this event at all. When it is not, no rule runs, of a person or of the organization. */
     accepts?(record: Row, ctx: ReadContext): boolean | Promise<boolean>
-    /** The ids of the users to whom the event belongs. Without it: `ownerField`, else `user`, `owner` or `author`. */
+    /**
+     * The ids of the users to whom the event belongs. Without it: `ownerField`, else `user`, `owner` or `author`.
+     *
+     * `record` has only the id, the fields that the trigger shows, the owner field and `ownerFields`, with the values of
+     * the event. So the owner of now does not get the values from before.
+     */
     owners?(record: Row, ctx: ReadContext): string[] | Promise<string[]>
+    /** The other fields that `owners` reads. No rule sees them. */
+    ownerFields?: readonly string[]
     /** Whether the rule with this config is about the record. */
     wantsRule?(config: TriggerConfig, record: Row): boolean
     /** The filter of the records that a dry run reads. Null reads none. */

@@ -2,6 +2,7 @@ import type {
     ActionContext,
     AutomationParts,
     SchemaShape,
+    TriggerParts,
 } from '@tinycld/core/server/automation/registry'
 import type {
     ActionDef,
@@ -226,6 +227,23 @@ describe('an entry that stops the load', () => {
         ] as const) {
             expect(() => provide(definitions, given)).toThrow(message)
         }
+    })
+
+    test('owner fields that the schema does not have, or with no function that reads them', () => {
+        const given = (trigger: TriggerParts) => ({
+            ...parts,
+            triggers: { 'card-added': trigger },
+        })
+        const owners = () => []
+        expect(() => provide(triggers({}), given({ owners, ownerFields: ['gone'] }))).toThrow(
+            /trigger 'card-added': 'stub\/cards' has no field 'gone'/
+        )
+        expect(() => provide(triggers({}), given({ ownerFields: ['board'] }))).toThrow(
+            /trigger 'card-added': ownerFields has no owners function/
+        )
+        expect(() =>
+            provide(triggers({}), given({ owners, ownerFields: ['board', 'tags'] }))
+        ).not.toThrow()
     })
 
     test('a trigger that names what the schema does not have', () => {

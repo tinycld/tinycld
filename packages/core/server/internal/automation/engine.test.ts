@@ -22,6 +22,7 @@ const PROBE = `
 import { db, hooks, jobs, kv, newId, reject, rpc } from 'ferrobase:server'
 import { provideAutomation } from '@tinycld/core/server/automation/registry'
 import { startRun } from '@tinycld/core/server/internal/automation/engine'
+import { markWrite } from '@tinycld/core/server/internal/automation/on-changes'
 
 const stub = {
     id: 'stub',
@@ -50,6 +51,9 @@ function makeStub(address, valuesOf) {
                 await tx.delete(trigger.collection, record.id)
             }))
             case 'recolor': return void (await ctx.write(tx => tx.update(address, record.id, { color: 'c' + Date.now() })))
+            case 'delete it': return void (await ctx.write(tx => tx.delete(trigger.collection, record.id)))
+            case 'new name': return void (await ctx.write(tx => tx.update(address, record.id, { name: newId() })))
+            case 'new emoji': return void (await ctx.write(tx => tx.update('users', owner.id, { avatar_emoji: newId() })))
             case 'rename two times': return void (await ctx.write(async tx => {
                 await tx.update(address, record.id, { name: 'x' })
                 await tx.update(address, record.id, { name: 'y' })
@@ -145,6 +149,7 @@ globalThis.provideWidgets = server =>
                 { id: 'part-gone', label: 'No part', collection: 'widgets/parts', on: 'delete', fields: ['title', 'pin'] },
                 { id: 'part-changed', label: 'A change', collection: 'widgets/parts', on: 'update', watch: ['title', 'pin'], fields: ['title', 'pin'] },
                 { id: 'part-of-many', label: 'Many', collection: 'widgets/parts', on: 'create', fields: ['title'] },
+                { id: 'part-kept', label: 'Kept', collection: 'widgets/parts', on: 'update', watch: ['title'], fields: ['title'] },
             ],
             actions: [stub],
         },
@@ -156,11 +161,20 @@ globalThis.provideWidgets = server =>
                         title: { type: 'text' },
                         pin: { type: 'text', hasReadRule: true },
                         owner: { type: 'relation', target: 'users' },
+                        keeper: { type: 'relation', target: 'users' },
                     },
                 },
                 users: { fields: { name: { type: 'text' } } },
             },
             triggers: {
+                'part-kept': {
+                    async accepts({ title }) {
+                        if (title === 'kept, fails one time' && (await kv.set('failed-kept', true, { ifAbsent: true }))) throw new Error('not now')
+                        return true
+                    },
+                    ownerFields: ['keeper'],
+                    owners: ({ keeper }) => [keeper],
+                },
                 'part-changed': {
                     async accepts({ title }) {
                         if (title === 'fails one time' && (await kv.set('failed-part', true, { ifAbsent: true }))) throw new Error('not now')
@@ -197,9 +211,25 @@ jobs.define('probe-update',async ({ payload: { collection, id, set }, db }) => {
     await db.update(collection, id, set)
 })
 
+jobs.define('probe-again', async ({ payload: { id, user, isThere }, db }) => {
+    if (isThere) await db.delete('core/labels', id)
+    await db.create('core/labels', { id, name: 'again', color: 'red', scope: 'personal', user })
+})
+
+// The write of a rule follows at once, before the \`after\` hook of the first write
+jobs.define('probe-overtaken', async ({ payload: { id, ruleId }, db }) => {
+    await db.update('users', id, { avatar_emoji: 'of the server' })
+    await db.transaction(async tx => {
+        const row = await tx.update('users', id, { avatar_emoji: 'of a rule' })
+        await markWrite(kv, { collection: 'users', id, version: row._version }, { ruleId, depth: 0 })
+    })
+})
+
 rpc.define('core.probeEngine', async ({ op, key, value, names, user, request, collection, id, set }, ctx) => {
     if (op === 'many') return jobs.enqueue('probe-many', { user, count: value })
     if (op === 'update') return jobs.enqueue('probe-update', { collection, id, set })
+    if (op === 'again') return jobs.enqueue('probe-again', { id, user, isThere: value })
+    if (op === 'overtaken') return jobs.enqueue('probe-overtaken', { id, ruleId: value })
     if (op === 'get') return kv.get(key)
     if (op === 'set') return kv.set(key, value)
     if (op === 'delete') return kv.delete(key)
@@ -209,11 +239,11 @@ rpc.define('core.probeEngine', async ({ op, key, value, names, user, request, co
 })
 `
 const WIDGETS_SCHEMA = `
-import { and, collection, defineSchema, eq, inList, relation, text, user } from '@ferrobase/client/schema'
+import { and, collection, defineSchema, eq, inList, or, relation, text, user } from '@ferrobase/client/schema'
 export default defineSchema({
     parts: collection({
-        fields: { title: text(), pin: text(), owner: relation('users') },
-        rules: { read: row => eq(row.owner, user.id), create: () => and(), update: () => and(), delete: () => and() },
+        fields: { title: text(), pin: text(), owner: relation('users'), keeper: relation('users') },
+        rules: { read: row => or(eq(row.owner, user.id), eq(row.keeper, user.id)),create: () => and(), update: () => and(), delete: () => and() },
         fieldRules: { pin: { read: () => inList(user.role, ['owner', 'admin']), write: () => and() } },
     }),
 })
@@ -915,6 +945,56 @@ describe('the chain', () => {
         }
     })
 
+    test('a record that is made again after a rule deleted it is a new event', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, { actions: [stub('delete it')] })
+        const row = await addLabel(member)
+        expect(await runsOf(member, id)).toHaveLength(1)
+        await probe({ op: 'again', id: row.id, user: member.id, value: false })
+        expect(await runsOf(member, id)).toHaveLength(2)
+        expect(await rows(member, 'core/labels')).toEqual([])
+    })
+
+    test('a record that a rule made, and that is made again, is a new event', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, { actions: [stub('add')] })
+        await addLabel(member)
+        expect(await runsOf(member, id)).toHaveLength(1)
+        const made = (await rows(member, 'core/labels')).find(({ name }) => name === 'by rule')
+        await probe({ op: 'again', id: made?.id, user: member.id, value: true })
+        expect(await runsOf(member, id)).toHaveLength(2)
+    })
+
+    test('a write of a rule does not take the earlier write of the same user', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, { trigger_ref: 'gadgets:person-emoji' })
+        for (const count of [1, 2, 3]) {
+            await probe({ op: 'overtaken', id: member.id, value: id })
+            await settle()
+            // The rule does not start itself, so only the write of the server gives a run
+            expect(await runsOf(member, id)).toHaveLength(count)
+        }
+    })
+
+    test.each([
+        ['label-changed', 'new name'],
+        ['person-emoji', 'new emoji'],
+    ])('two rules that write the same record stop at depth 3: %s', async (trigger, what) => {
+        const member = await clients.signIn('member')
+        const values = { trigger_ref: `gadgets:${trigger}`, actions: [stub(what)] }
+        const ids = [await makeRule(member, values), await makeRule(member, values)]
+        const row = await addLabel(member)
+        if (trigger === 'label-changed') {
+            await update(member, 'core/labels', row.id, { name: 'new' })
+        } else {
+            const set = { avatar_emoji: 'new' }
+            await probe({ op: 'update', collection: 'users', id: member.id, set })
+        }
+        // Each write of `users` starts its jobs only after its commit
+        for (let step = 0; step < 5; step++) await settle()
+        for (const id of ids) expect(await runsOf(member, id)).toHaveLength(4)
+    })
+
     test('a job that is no rule starts the rules at depth 0', async () => {
         const member = await clients.signIn('member')
         const id = await makeRule(member)
@@ -1024,6 +1104,20 @@ describe('a feature package', () => {
         await server.clock.advance(10_000)
         expect(await runsOf(second, id)).toEqual([])
         await update(second, 'widgets/parts', part.id, { title: 'new' })
+        expect(await runsOf(second, id)).toMatchObject([{ trigger_summary: { title: 'new' } }])
+    })
+
+    test('a new owner that a function of the package finds gets no event from before', async () => {
+        const [first, second] = [await clients.signIn('member'), await clients.signIn('member')]
+        const id = await makeRule(second, { trigger_ref: 'widgets:part-kept' })
+        const part = { id: newId(), title: 'bolt', owner: first.id, keeper: first.id }
+        await insert(first, 'widgets/parts', part)
+        await update(first, 'widgets/parts', part.id, { title: 'kept, fails one time' })
+        await settle()
+        await update(first, 'widgets/parts', part.id, { keeper: second.id })
+        await server.clock.advance(10_000)
+        expect(await runsOf(second, id)).toEqual([])
+        await update(first, 'widgets/parts', part.id, { title: 'new' })
         expect(await runsOf(second, id)).toMatchObject([{ trigger_summary: { title: 'new' } }])
     })
 
