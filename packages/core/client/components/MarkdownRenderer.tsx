@@ -1,12 +1,16 @@
+import { costsTooMuch } from '@tinycld/core/client/internal/lib/markdown/parse-cost'
 import { TokenRenderer } from '@tinycld/core/client/internal/lib/markdown/renderer'
 import {
     type MarkdownColors,
     markdownStyles,
 } from '@tinycld/core/client/internal/lib/markdown/styles'
+import { TaskTokenizer } from '@tinycld/core/client/internal/lib/markdown/task-list'
+import { log } from '@tinycld/core/client/lib/logger'
 import { isApplePlatform } from '@tinycld/core/client/lib/shortcuts/keys'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { type MarkdownPurpose, markdownScale } from '@tinycld/core/shared/lib/markdown-scale'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
+import { Text } from 'react-native'
 import Markdown from 'react-native-marked'
 
 /** A handler of a link press. True means that it did the work, and that nothing else opens the link. */
@@ -25,7 +29,8 @@ interface MarkdownRendererProps {
     body: string
     /**
      * Gets each link first. Without it, or when it does not return true, a `help://` link opens its topic, an address of
-     * this server opens in the app, and `https:`, `http:` and `mailto:` open outside. Each other link does nothing.
+     * this server opens in the app, and `https:`, `http:` and `mailto:` open outside. A file of this server and a link with
+     * a token open outside too. Each other link does nothing. It can be a new function in each render.
      */
     onLinkPress?: LinkPressHandler
     /**
@@ -69,8 +74,11 @@ const LIST_PROPS = {
     style: { backgroundColor: 'transparent' },
 }
 
+const PLAIN_TEXT = { paddingBottom: MARKDOWN_TRAILING_SPACE }
+
 /**
- * Shows a Markdown text. It does not scroll: put it in a scroll view.
+ * Shows a Markdown text. It does not scroll: put it in a scroll view. A text that costs too much to parse shows as it is,
+ * with its marks.
  *
  * For native only until G79 of `FERROBASE-GAPS.md` closes: on web `react-native-marked` throws when it shows.
  */
@@ -86,25 +94,46 @@ export function MarkdownRenderer({
     const colors = useMarkdownColors()
     const scale = markdownScale(purpose)
     const styles = useMemo(() => markdownStyles(colors, scale, purpose), [colors, scale, purpose])
-    const renderer = useMemo(
+    // The last handler, so that a new function in each render does not draw the text again
+    const linkPress = useRef(onLinkPress)
+    linkPress.current = onLinkPress
+    // Null for a body that would stop the app. One renderer for each body: see `TokenRenderer`.
+    const drawing = useMemo(
         () =>
-            new TokenRenderer({
-                translatesKeys: translateModifierKeys && !isApplePlatform,
-                findsShortcutTables: shortcutTableHeuristic,
-                onLinkPress,
-                transformImageUri,
-                imageMaxHeight,
-                listIndent: scale.listIndent,
-                bodySize: scale.bodySize,
-            }),
+            costsTooMuch(body)
+                ? null
+                : {
+                      tokenizer: new TaskTokenizer(),
+                      renderer: new TokenRenderer({
+                          translatesKeys: translateModifierKeys && !isApplePlatform,
+                          findsShortcutTables: shortcutTableHeuristic,
+                          onLinkPress: href => linkPress.current?.(href),
+                          transformImageUri,
+                          imageMaxHeight,
+                          listIndent: scale.listIndent,
+                          bodySize: scale.bodySize,
+                      }),
+                  },
         [
+            body,
             translateModifierKeys,
             shortcutTableHeuristic,
-            onLinkPress,
             transformImageUri,
             imageMaxHeight,
             scale,
         ]
     )
-    return <Markdown value={body} styles={styles} renderer={renderer} flatListProps={LIST_PROPS} />
+    const isPlain = drawing === null
+    useEffect(() => {
+        if (isPlain) log.info('core.markdown', 'showed a text as plain text: it costs too much')
+    }, [isPlain])
+
+    if (drawing === null) {
+        return (
+            <Text selectable style={[styles.text, PLAIN_TEXT]}>
+                {body}
+            </Text>
+        )
+    }
+    return <Markdown value={body} styles={styles} flatListProps={LIST_PROPS} {...drawing} />
 }

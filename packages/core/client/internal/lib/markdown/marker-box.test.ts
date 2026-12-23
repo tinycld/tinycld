@@ -1,5 +1,9 @@
-import { markerBoxWidth } from '@tinycld/core/client/internal/lib/markdown/marker-box'
+import {
+    firstTopMargin,
+    markerBoxWidth,
+} from '@tinycld/core/client/internal/lib/markdown/marker-box'
 import { markdownScale } from '@tinycld/core/shared/lib/markdown-scale'
+import { createElement } from 'react'
 import { describe, expect, it } from 'vitest'
 
 // The read view draws the marker in a box before the text, and the editor draws it inside the indent of the list.
@@ -33,6 +37,26 @@ describe('the marker box matches what the list library lays out', () => {
 
     it('scales with the surface, since a comment renders larger than a description', () => {
         expect(markerBoxWidth(false, 15, 1, 3)).toBe(2 * 15 * 0.6)
+    })
+})
+
+describe('firstTopMargin', () => {
+    const block = (style?: object) => createElement('p', { key: 'p', style } as object)
+
+    it('is the one of a paragraph or a heading that comes first', () => {
+        expect(firstTopMargin([block({ marginTop: 6 }), block({ marginTop: 9 })])).toBe(6)
+        expect(firstTopMargin([block({ marginTop: 20, marginBottom: 4 }), 'text'])).toBe(20)
+    })
+
+    it('finds the first child that shows', () => {
+        expect(firstTopMargin([null, block({ marginTop: 6 })])).toBe(6)
+    })
+
+    it('is zero for a text, for a child with no margin and for no child', () => {
+        expect(firstTopMargin(['text', block({ marginTop: 6 })])).toBe(0)
+        expect(firstTopMargin([block(), block({ marginTop: 6 })])).toBe(0)
+        expect(firstTopMargin([block({ marginTop: '10%' })])).toBe(0)
+        expect(firstTopMargin([])).toBe(0)
     })
 })
 

@@ -53,7 +53,8 @@ export function markdownStyles(
         link: {
             ...body,
             color: colors.link,
-            fontStyle: 'normal',
+            // Without a value, and not `normal`: a link in italic text is italic. The key takes away the one of the library.
+            fontStyle: undefined,
             textDecorationLine: 'underline',
         },
         h1: { ...heading('h1'), ...rule },

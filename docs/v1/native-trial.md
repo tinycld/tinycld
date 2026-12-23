@@ -336,13 +336,20 @@ Three repairs were necessary:
 ## Markdown
 
 - **Date:** 2026-12-23. **Ferrobase commit:** `b2088dee`. **iOS:** simulator iPhone 17 Pro, iOS 26.5, with a release binary. **Android: nothing ran.**
-- A temporary page showed a temporary help topic with `MarkdownRenderer` of core, and below it two short texts with the sizes of a comment and of a description. Neither is in the repo.
+- A temporary page showed a temporary help topic with `MarkdownRenderer` of core, and below it two short texts with the sizes of a comment and of a description. A second page showed the lists, the tasks, the italic links and the text with open marks. None of them is in the repo.
+- The first page ran in light before the repair of the lists, and in dark after it. The second page ran in light and in dark with the code after all repairs.
 
 | Point | iOS, light and dark |
 |---|---|
 | Six levels of headings, bold, italic, deleted text, a code span, a quote, a line | works |
 | A table with shortcuts: the first column has a fifth of the width. A table with three columns and their alignment. No table scrolls sideways | works |
-| Lists in lists, three levels, and a list with empty lines between its items | works, after a repair: the number was above its line |
+| Lists in lists, three levels, and a list with empty lines between its items, also with a heading first in an item | works, after a repair: the number was above its line |
+| A list of twelve items | works: each number is on the line of its text, and the texts start at the same place |
+| A list of tasks, also in another list and with empty lines | works: the box shows, and its text for a screen reader is "Done" or "Not done". The box of an open task is a little smaller |
+| A link in italic text, and an italic text in a link | italic |
+| A text of 15 KB with 5000 open `*` | shows at once, as plain text |
+| A new text with the same image first, and a new function for `onLinkPress` | the image does not load again, and a new function does not parse the text again |
+| A link to a path below `/api/`, and one with `#token=` | Safari opens the address of the server |
 | A code block with a long line | shows, and its end is out of sight. The scroll sideways was not run |
 | An image of the topic, with its dark version in dark. An image in a comment with a largest height | works |
 | The app is dark and the device is light | works: each color is from the theme of the app |

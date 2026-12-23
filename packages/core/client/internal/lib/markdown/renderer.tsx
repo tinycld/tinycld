@@ -8,10 +8,15 @@ import {
 } from '@tinycld/core/client/internal/lib/markdown/image-address'
 import { openLink } from '@tinycld/core/client/internal/lib/markdown/links'
 import { ImageLabel, MarkdownImage } from '@tinycld/core/client/internal/lib/markdown/MarkdownImage'
-import { markerBoxWidth } from '@tinycld/core/client/internal/lib/markdown/marker-box'
+import {
+    firstTopMargin,
+    markerBoxWidth,
+} from '@tinycld/core/client/internal/lib/markdown/marker-box'
 import { proseText } from '@tinycld/core/client/internal/lib/markdown/prose'
 import { looksLikeShortcutTable } from '@tinycld/core/client/internal/lib/markdown/shortcut-table'
+import { TaskMark } from '@tinycld/core/client/internal/lib/markdown/TaskMark'
 import { MarkdownTable } from '@tinycld/core/client/internal/lib/markdown/table'
+import { DONE, NOT_DONE } from '@tinycld/core/client/internal/lib/markdown/task-list'
 import { isValidElement, type ReactNode } from 'react'
 import {
     type ImageStyle,
@@ -38,8 +43,8 @@ interface TokenRendererOptions {
 }
 
 /**
- * Draws each token of a Markdown text. It counts the keys of what it draws, so each component has its own: with a shared
- * one, two components would change the keys of one another.
+ * Draws each token of a Markdown text. It counts the keys of what it draws, so each body of each component has its own.
+ * With a second body in the same one, each block would have a new key: its images load again, and a selection goes.
  */
 export class TokenRenderer extends Renderer {
     constructor(private readonly options: TokenRendererOptions) {
@@ -61,7 +66,8 @@ export class TokenRenderer extends Renderer {
     }
 
     override em(text: Content, styles?: TextStyle): ReactNode {
-        return super.em(this.prose(text), styles)
+        // In a link, the style of the link comes on top, and it has no slant of its own
+        return super.em(this.prose(text), { ...styles, fontStyle: 'italic' })
     }
 
     override del(text: Content, styles?: TextStyle): ReactNode {
@@ -133,12 +139,26 @@ export class TokenRenderer extends Renderer {
         )
     }
 
-    // An item of a list with empty lines starts with a paragraph, whose top margin would put the text below its marker
+    // The box of a task comes this way: see `TaskTokenizer`
+    override escape(text: string, styles?: TextStyle): ReactNode {
+        if (text !== DONE && text !== NOT_DONE) return super.escape(text, styles)
+        return <TaskMark key={this.getKey()} mark={text} style={{ ...styles, marginRight: 6 }} />
+    }
+
+    // The text of an item starts on the line of its marker. So a list with empty lines between its items is as tight as
+    // one without. This is on purpose: the library draws the marker outside the item, where no margin of ours comes.
     override listItem(children: ReactNode[], styles?: ViewStyle): ReactNode {
-        const [first] = children
-        const margin = isValidElement<{ style?: ViewStyle }>(first) && first.props.style?.marginTop
-        const isMoved = typeof margin === 'number'
-        return super.listItem(children, isMoved ? { ...styles, marginTop: -margin } : styles)
+        const [first, ...afterFirst] = children
+        const isTask = isValidElement(first) && first.type === TaskMark
+        const content = isTask ? afterFirst : children
+        const itemStyle = { ...styles, marginTop: -firstTopMargin(content) }
+        if (!isTask) return super.listItem(content, itemStyle)
+        return (
+            <View key={this.getKey()} style={{ flexDirection: 'row', flexShrink: 1 }}>
+                {first}
+                {super.listItem(content, itemStyle)}
+            </View>
+        )
     }
 
     // The editor draws the marker inside the indent of the list. The library puts it in a box before the text, so the box

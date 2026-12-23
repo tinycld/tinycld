@@ -33,6 +33,50 @@ describe('linkTarget', () => {
         expect(linkTarget(url, SERVER)).toEqual({ url })
     })
 
+    // One has no page for a file, and it would keep the token in its state
+    it.each([
+        ['/api/files/shop/1.pdf', '/api/files/shop/1.pdf'],
+        ['https://cloud.example.com/api/files/shop/1.pdf?x=1', '/api/files/shop/1.pdf?x=1'],
+        ['/api', '/api'],
+        ['/api?x=1', '/api?x=1'],
+        ['/a/accept-invite#token=abc', '/a/accept-invite#token=abc'],
+        ['https://cloud.example.com/a/shop#x=1&token=abc', '/a/shop#x=1&token=abc'],
+        ['https://cloud.example.com#token=abc', '/#token=abc'],
+    ])('opens %j of this server outside the app', (href, path) => {
+        expect(linkTarget(href, SERVER)).toEqual({ url: SERVER + path })
+    })
+
+    it.each([
+        '/apidocs',
+        '/a/api/files',
+        '/a/shop?next=/api/files',
+        '/a/shop#token',
+        '/a/shop?token=abc',
+    ])('opens %j in the app', page => {
+        expect(linkTarget(page, SERVER)).toEqual({ page })
+        expect(linkTarget(SERVER + page, SERVER)).toEqual({ page })
+    })
+
+    it('does not open a file or a token link while the server is not known', () => {
+        expect(linkTarget('/api/files/1.pdf', null)).toBeNull()
+        expect(linkTarget('/a/accept-invite#token=abc', null)).toBeNull()
+        expect(linkTarget('/a/shop', null)).toEqual({ page: '/a/shop' })
+    })
+
+    it('opens a link outside when nobody can read its hash', () => {
+        // The one of React Native throws for a `%` that is no escape
+        vi.stubGlobal(
+            'URLSearchParams',
+            class {
+                constructor() {
+                    throw new URIError('URI malformed')
+                }
+            }
+        )
+        expect(linkTarget('/a/shop#100%', SERVER)).toEqual({ url: `${SERVER}/a/shop#100%` })
+        expect(linkTarget('/a/shop', SERVER)).toEqual({ page: '/a/shop' })
+    })
+
     it('opens each web address outside while the server is not known', () => {
         expect(linkTarget(SERVER, null)).toEqual({ url: SERVER })
     })
@@ -146,4 +190,5 @@ describe('openLink', () => {
 afterEach(() => {
     useHelpStore.setState({ isOpen: false, topicId: null })
     vi.clearAllMocks()
+    vi.unstubAllGlobals()
 })

@@ -1,5 +1,6 @@
 import Decimal from '@jsamr/counter-style/presets/decimal'
 import Disc from '@jsamr/counter-style/presets/disc'
+import { isValidElement, type ReactNode } from 'react'
 
 // `defaultComputeMarkerBoxWidth` of `useMarkedList` in @jsamr/react-native-li
 const MARKER_BOX_EM_PER_CODEPOINT = 0.6
@@ -22,4 +23,15 @@ export function markerBoxWidth(
         startIndex + Math.max(length, 1) - 1
     )
     return codepoints * fontSize * MARKER_BOX_EM_PER_CODEPOINT
+}
+
+/**
+ * The top margin of the first child that shows in an item of a list, or zero. An item of a list with empty lines starts
+ * with a paragraph, whose margin would put the text below its marker.
+ */
+export function firstTopMargin(children: ReactNode[]): number {
+    const first = children.find(child => child !== null)
+    if (!isValidElement<{ style?: { marginTop?: unknown } }>(first)) return 0
+    const margin = first.props.style?.marginTop
+    return typeof margin === 'number' ? margin : 0
 }
