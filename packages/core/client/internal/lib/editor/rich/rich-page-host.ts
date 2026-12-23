@@ -109,7 +109,7 @@ export function createRichPageHost(options: RichPageHostOptions) {
     let requests = 0
     const waiting = new Map<string, Waiting>()
     /** What a caller asked for before the editor was there. */
-    let held: { generation: number; run: () => void }[] = []
+    let held: { generation: number; run: () => void; isText: boolean }[] = []
     let autofocused: number | null = null
 
     /** The shared document of each generation that the page was told to build, until the page has a newer one. */
@@ -249,14 +249,29 @@ export function createRichPageHost(options: RichPageHostOptions) {
     }
 
     /** `run` now, or when the editor of the generation is there. It never runs when that one is gone. */
-    function whenMounted(generation: number, run: () => void): boolean {
+    function whenMounted(generation: number, run: () => void, isText = false): boolean {
         if (mounted === generation && asked === generation) {
             run()
             return true
         }
         const isLater = asked === null || generation > asked
         if (!isLater && generation !== asked) return false
-        held.push({ generation, run })
+        held.push({ generation, run, isText })
+        return true
+    }
+
+    /**
+     * As `whenMounted`, for what reads or changes the text: these run in the order of the calls. They do not wait until the
+     * page says that the editor is there, because another surface can take the editor before that.
+     */
+    function inTextOrder(generation: number, run: () => void): boolean {
+        if (!isInPage(generation)) return whenMounted(generation, run, true)
+        const isEarlier = (one: (typeof held)[number]) =>
+            one.isText && one.generation === generation
+        const earlier = held.filter(isEarlier)
+        held = held.filter(one => !isEarlier(one))
+        for (const one of earlier) one.run()
+        run()
         return true
     }
 
@@ -279,9 +294,7 @@ export function createRichPageHost(options: RichPageHostOptions) {
                 const message = makeMessage('document', type, { generation, ...payload }, id)
                 if (!post(message)) end(gone())
             }
-            // Not later: another surface can take the editor before the page says that this one is there
-            if (isInPage(generation)) send()
-            else if (!whenMounted(generation, send)) end(gone())
+            if (!inTextOrder(generation, send)) end(gone())
         })
     }
 
@@ -415,7 +428,7 @@ export function createRichPageHost(options: RichPageHostOptions) {
                     log.debug('core.editor.rich', 'a shared document has its text from the server')
                     return
                 }
-                whenMounted(generation, () => {
+                inTextOrder(generation, () => {
                     post(makeMessage('document', DOCUMENT_SET, { generation, format, text }))
                 })
             }

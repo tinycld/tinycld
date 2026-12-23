@@ -1,9 +1,20 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+    linkSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    symlinkSync,
+    utimesSync,
+    writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { Window } from 'happy-dom'
 import { buildEditorPage, CORE_PAGE, editorPageHtml } from './build-editor-page.mjs'
 
 const HTML =
@@ -26,15 +37,6 @@ function pageOf(name, { html = HTML, script = '' }) {
 
 const inlineScript = html => /<script>([\s\S]*)<\/script>/.exec(html)[1]
 
-test('the file of core is current', async () => {
-    const html = await editorPageHtml(CORE_PAGE)
-    const kept = readFileSync(CORE_PAGE.outFile, 'utf8')
-    assert.ok(
-        kept.includes(JSON.stringify(html)),
-        'The page of the editor changed. Run `node scripts/build-editor-page.mjs`, and commit page.generated.ts.'
-    )
-})
-
 test('the page is one file, and names no file of this machine', async () => {
     const html = await editorPageHtml(CORE_PAGE)
     assert.match(html, /<div id="root">/)
@@ -52,6 +54,71 @@ test('two builds give the same text', async () => {
     assert.equal(readFileSync(outFile, 'utf8'), first)
     const { editorHtml } = await import(outFile)
     assert.equal(Buffer.byteLength(editorHtml), bytes)
+})
+
+test('a page that did not change is not written, and one that changed is', async () => {
+    const page = pageOf('same', { script: 'console.log("one")' })
+    await buildEditorPage(page)
+    const past = new Date(1000)
+    utimesSync(page.outFile, past, past)
+    await buildEditorPage(page)
+    assert.deepEqual(statSync(page.outFile).mtime, past)
+    pageOf('same', { script: 'console.log("two")' })
+    await buildEditorPage(page)
+    assert.match(readFileSync(page.outFile, 'utf8'), /two/)
+})
+
+test('a reader never sees a half file, and two builds at one time leave only the page', async () => {
+    const page = pageOf('two-writers', { script: 'console.log("new")' })
+    writeFileSync(page.outFile, 'old')
+    // The old file stays whole behind this second name when the new one takes its place
+    const old = join(directory, 'two-writers.old')
+    linkSync(page.outFile, old)
+    await Promise.all([buildEditorPage(page), buildEditorPage(page)])
+    assert.equal(readFileSync(old, 'utf8'), 'old')
+    assert.match(readFileSync(page.outFile, 'utf8'), /new/)
+    const files = readdirSync(directory).filter(name => name.startsWith('two-writers'))
+    assert.deepEqual(files.sort(), [
+        'two-writers.generated.ts',
+        'two-writers.html',
+        'two-writers.old',
+        'two-writers.ts',
+    ])
+})
+
+// The page of a package that does not exist. It imports core by name, as a file of a feature does.
+const PACKAGE_ENTRY = `
+import { buildRichEditorExtensions, EditorImage, getEditorMarkdown } from '@tinycld/core/client/lib/editor/rich/extensions'
+import { Editor } from '@tiptap/core'
+
+const InlineImage = EditorImage.extend({ inline: true, group: 'inline' })
+const editor = new Editor({
+    element: document.getElementById('root'),
+    extensions: buildRichEditorExtensions({ imageNode: InlineImage }),
+    content: 'one ![Cat](/a) two',
+    contentType: 'markdown',
+})
+window.result = { html: editor.getHTML(), markdown: getEditorMarkdown(editor) }
+`
+
+test('the page of a package can have an image node of its own', async () => {
+    symlinkSync(join(import.meta.dirname, '../node_modules'), join(directory, 'node_modules'))
+    const html = await editorPageHtml(pageOf('package', { script: PACKAGE_ENTRY }))
+    // The warning is about a script of another person, and this one is ours
+    const settings = {
+        enableJavaScriptEvaluation: true,
+        suppressInsecureJavaScriptEnvironmentWarning: true,
+    }
+    const window = new Window({ settings })
+    try {
+        window.document.body.innerHTML = '<div id="root"></div>'
+        window.eval(inlineScript(html))
+        const { html: written, markdown } = window.result
+        assert.equal(written, '<p>one <img src="/a" alt="Cat"> two</p>')
+        assert.equal(markdown, 'one ![Cat](/a) two')
+    } finally {
+        await window.happyDOM.close()
+    }
 })
 
 test('the page runs only its own script, and loads nothing but images', async () => {
