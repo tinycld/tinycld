@@ -243,10 +243,7 @@ function SheetRoot({
 
     const keyboard = useKeyboardCover(mounted)
 
-    const backdropStyle = useAnimatedStyle(
-        () => ({ opacity: backdropOpacity.value }),
-        [backdropOpacity]
-    )
+    const backdropStyle = useAnimatedStyle(() => ({ opacity: backdropOpacity.value }))
 
     // The sheet host already sits below the status bar, but the root host (the
     // fallback, or the host a sheet inside a Drawer takes) reaches the top of
@@ -278,18 +275,14 @@ function SheetRoot({
     const heightStyle = fillsHost ? { height: cap } : { maxHeight: cap }
 
     const keyboardOverlap = keyboard.overlap
-    const sheetStyle = useAnimatedStyle(
-        () => ({
-            transform: [
-                {
-                    translateY:
-                        translateY.value -
-                        keyboardLiftFor(side, keyboardOverlap.value, paddingBottom),
-                },
-            ],
-        }),
-        [translateY, keyboardOverlap, side, paddingBottom]
-    )
+    const sheetStyle = useAnimatedStyle(() => ({
+        transform: [
+            {
+                translateY:
+                    translateY.value - keyboardLiftFor(side, keyboardOverlap.value, paddingBottom),
+            },
+        ],
+    }))
 
     if (!mounted) return null
 

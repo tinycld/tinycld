@@ -1,25 +1,30 @@
-// Flags a Reanimated hook with no dependency array.
+// Flags a Reanimated hook with a dependency array.
 //
-// The builds of the app transform worklets, and Reanimated then finds the shared
-// values that a worklet reads. Vitest does not transform them: without the array,
-// the web form of the hook throws in each unit test that renders the component.
+// The builds and the unit tests transform worklets, and Reanimated then finds
+// the values that a worklet reads. An array has no effect on native, and the
+// native app in development shows a warning for it.
 //
 // The array is the second argument, and the third of `useAnimatedReaction`.
 // `scripts/animated-hook-rule.test.mjs` has the calls that it must know.
 `$hook($arguments)` where {
     or {
         and {
-            $hook <: or { `useAnimatedStyle`, `useAnimatedProps`, `useDerivedValue` },
-            not $arguments <: [$_, JsArrayExpression(), ...]
+            $hook <: or {
+                `useAnimatedStyle`,
+                `useAnimatedProps`,
+                `useDerivedValue`,
+                `useAnimatedScrollHandler`
+            },
+            $arguments <: [$_, JsArrayExpression(), ...]
         },
         and {
             $hook <: `useAnimatedReaction`,
-            not $arguments <: [$_, $_, JsArrayExpression(), ...]
+            $arguments <: [$_, $_, JsArrayExpression(), ...]
         }
     },
     register_diagnostic(
         span = $hook,
-        message = "Give this Reanimated hook a dependency array with each shared value that it reads: without it, the hook throws in the unit tests.",
+        message = "Remove the dependency array of this Reanimated hook: the worklets transform finds the values that it reads, and the native app shows a warning for the array.",
         severity = "error"
     )
 }

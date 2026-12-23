@@ -10,26 +10,25 @@ const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const RULE = join(APP_DIR, 'biome-plugins/animated-hook-dependencies.grit')
 
 const WRONG = [
-    'useAnimatedStyle(() => ({ opacity: a.value }))',
-    'useAnimatedProps(() => ({ d: a.value }))',
-    'useDerivedValue(() => a.value)',
-    'useDerivedValue(() => a.value, undefined)',
-    // The text ends with a bracket, but there is no array
-    'useDerivedValue(() => list.value[0])',
-    'useDerivedValue(() => a.value, list[0])',
-    'useAnimatedReaction(() => a.value, value => save(value))',
-    'useAnimatedReaction(() => a.value, value => save.value[value])',
-    // The array of this hook is the third argument
-    'useAnimatedReaction(() => a.value, [a])',
-]
-const RIGHT = [
     'useAnimatedStyle(() => ({ opacity: a.value }), [a])',
     'useAnimatedStyle(\n    () => {\n        return { opacity: a.value }\n    },\n    [a, b],\n)',
     'useAnimatedProps(() => ({ d: a.value }), [a], adapter)',
     'useDerivedValue(() => a.value, [])',
     'useAnimatedReaction(() => a.value, value => save(value), [a])',
     'useAnimatedReaction(\n    () => a.value,\n    value => save(value),\n    [a],\n)',
+    'useAnimatedScrollHandler(() => {}, [a])',
+]
+const RIGHT = [
+    'useAnimatedStyle(() => ({ opacity: a.value }))',
+    // The place of the array, before the adapter
+    'useAnimatedProps(() => ({ d: a.value }), null, adapter)',
+    'useDerivedValue(() => a.value)',
+    // The text ends with a bracket, but there is no array
+    'useDerivedValue(() => list.value[0])',
+    'useAnimatedReaction(() => a.value, value => save(value))',
+    'useAnimatedReaction(() => a.value, value => save.value[value])',
     'useAnimatedScrollHandler(() => {})',
+    'useMemo(() => a, [a])',
 ]
 
 /** The first line of each call that the rule refuses. */
@@ -49,11 +48,12 @@ function refused(t, calls) {
     )
 }
 
-test('refuses an animated hook with no dependency array', t => {
-    assert.deepEqual(refused(t, WRONG), WRONG)
+test('refuses an animated hook with a dependency array', t => {
+    const firstLines = WRONG.map(call => call.split('\n')[0])
+    assert.deepEqual(refused(t, WRONG), firstLines)
 })
 
-test('takes an animated hook with its array, and each other hook', t => {
+test('takes an animated hook with no array, and each other hook', t => {
     // The last call shows that the rule ran
     assert.deepEqual(refused(t, [...RIGHT, WRONG[0]]), [WRONG[0]])
 })

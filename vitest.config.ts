@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { configDefaults, defineConfig } from 'vitest/config'
 
@@ -53,10 +54,34 @@ const withoutSourceMaps = {
             : undefined,
 }
 
+// Babel is a peer of the package that has the plugin, and not of this app
+const ofWorklets = createRequire(inApp('node_modules/react-native-worklets/package.json'))
+const { transformSync } = ofWorklets('@babel/core')
+const WORKLETS_PLUGIN = ofWorklets.resolve('react-native-worklets/plugin')
+
+// The build of the app does the same. Without it, a hook of Reanimated on the web does not know what its worklet reads,
+// and it throws.
+const worklets = {
+    name: 'worklets',
+    enforce: 'pre' as const,
+    transform(code: string, id: string) {
+        const isOfApp = /\.tsx?$/.test(id) && !id.includes('/node_modules/')
+        if (!isOfApp || !/react-native-reanimated|['"]worklet['"]/.test(code)) return
+        return transformSync(code, {
+            filename: id,
+            babelrc: false,
+            configFile: false,
+            sourceMaps: true,
+            parserOpts: { plugins: ['typescript', 'jsx'] },
+            plugins: [WORKLETS_PLUGIN],
+        })
+    },
+}
+
 /** The tests of one platform. The files of the platform come first, as in its build. */
 function project(name: 'web' | 'native', files: TestFiles) {
     return {
-        plugins: [emptyPackageModules, withoutSourceMaps],
+        plugins: [emptyPackageModules, withoutSourceMaps, worklets],
         resolve: {
             extensions: [
                 ...['tsx', 'ts', 'js'].map(extension => `.${name}.${extension}`),

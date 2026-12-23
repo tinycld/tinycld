@@ -107,12 +107,10 @@ export function useSwipeToDismiss({
             }
         })
 
-    const animatedStyle = useAnimatedStyle(
-        () =>
-            isHorizontal
-                ? { transform: [{ translateX: offset.value }] }
-                : { transform: [{ translateY: offset.value }] },
-        [isHorizontal, offset]
+    const animatedStyle = useAnimatedStyle(() =>
+        isHorizontal
+            ? { transform: [{ translateX: offset.value }] }
+            : { transform: [{ translateY: offset.value }] }
     )
 
     // Without a gesture nothing moves, and a transform would only compete with
