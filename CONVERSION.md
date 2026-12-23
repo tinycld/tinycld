@@ -746,7 +746,7 @@ TINYCLD_SEED_ANCHOR=2027-03-01 pnpm run e2e --skip-build <files…>
 A spec of a feature is in `packages/<name>/tests/`, and a spec of core in `tests/e2e/`. Import all from one place, also `test` and `expect`. Never import them from `@playwright/test`: only the fixtures know the address of the server.
 
 ```ts
-import { expect, login, PHONE, shellUser, test } from '@tinycld/core/e2e-helpers'
+import { expect, login, shellUser, test } from '@tinycld/core/e2e-helpers'
 
 test('the settings show the user', async ({ page }) => {
     await login(page, { startAt: '/a/settings' })
@@ -758,7 +758,7 @@ A spec of core imports the same names by a relative path: `./harness/test`, `./h
 
 Each worker has one server with the seed of the environment `test`, and the specs of the worker share its database. `docs/v1/test-harness.md` has the replacement of each old helper.
 
-**Run it.** Each command makes a build, so give all files to one command:
+**Run it.** Each command makes a build, so give all files to one command. Each directory in `packages/` must have its `manifest.ts`, or no server starts:
 
 ```sh
 pnpm run e2e packages/<name>/tests/inbox.spec.ts tests/e2e/smoke.spec.ts
@@ -859,7 +859,7 @@ export { default } from '@tinycld/core/playwright-config'
 
 `@tinycld/core/vitest-config` is the same for Vitest. Start the e2e run in the root of the app: the test server takes its paths from there.
 
-**Move an old spec.** `git mv legacy/tests/e2e/<name>.spec.ts tests/e2e/`, change the imports, and change what is different on `v1`. Then remove its row from "Specs that are still in `legacy/`" in `docs/v1/test-harness.md`. Run it on the old state first when you can, and see it fail for the right reason.
+**Move an old spec.** `git mv legacy/tests/e2e/<name>.spec.ts tests/e2e/`, change the imports, and change what is different on `v1`. Then remove its row from "Specs that are still in `legacy/`" in `docs/v1/test-harness.md`. Run it before you write the screen, and see it fail for the right reason.
 
 ## View collection
 
