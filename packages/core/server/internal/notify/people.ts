@@ -12,7 +12,7 @@ interface Lists {
     ids?: string[]
 }
 
-async function readAll(db: Users, { role, ids }: Lists, size: number): Promise<Reader[]> {
+async function readAll(db: Users, { role, ids }: Lists): Promise<Reader[]> {
     const found: Reader[] = []
     for (let last = ''; ; ) {
         const page = await db.find('users', {
@@ -25,36 +25,33 @@ async function readAll(db: Users, { role, ids }: Lists, size: number): Promise<R
                 disabled: { _eq: false },
             },
             orderBy: [{ field: 'id', direction: 'asc' }],
-            limit: size,
+            limit: PAGE,
         })
         // A field with a read rule can be absent. With full authority it is there, and a default must give no access
         for (const { id, role: name = '', disabled = true } of page) {
             found.push({ id, role: name, disabled })
         }
         const end = page.at(-1)
-        if (end === undefined || page.length < size) return found
+        if (end === undefined || page.length < PAGE) return found
         last = end.id
     }
 }
 
 /**
  * The users of these roles and of these ids, without the deleted and the disabled ones, each one time. A list that is
- * absent limits nothing, and an empty list is nobody. `db` needs full authority. `size` is the rows of one read: a
- * test gives a small one, so that it reads many pages with few users.
+ * absent limits nothing, and an empty list is nobody. `db` needs full authority.
  */
 export async function activeUsers(
     db: Users,
-    { roles, ids }: { roles?: string[]; ids?: string[] },
-    size = PAGE
+    { roles, ids }: { roles?: string[]; ids?: string[] }
 ): Promise<Reader[]> {
     if (roles?.length === 0) return []
     const role = roles === undefined ? undefined : { _in: roles }
-    if (ids === undefined) return readAll(db, { role }, size)
+    if (ids === undefined) return readAll(db, { role })
     const each = [...new Set(ids)]
     const found: Reader[] = []
     for (let start = 0; start < each.length; start += MOST_IDS) {
-        const chunk = each.slice(start, start + MOST_IDS)
-        found.push(...(await readAll(db, { role, ids: chunk }, size)))
+        found.push(...(await readAll(db, { role, ids: each.slice(start, start + MOST_IDS) })))
     }
     return found
 }

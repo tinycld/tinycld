@@ -26,6 +26,7 @@ export function SidebarItem({
     testID,
 }: SidebarItemProps) {
     const activeIndicatorColor = useThemeColor('active-indicator')
+    const activeTextColor = useThemeColor('link')
     const mutedColor = useThemeColor('muted-foreground')
     const setDrawerOpen = useWorkspaceStore(s => s.setDrawerOpen)
     const isMobile = useBreakpoint() === 'mobile'
@@ -56,12 +57,12 @@ export function SidebarItem({
                     }}
                 />
             ) : Icon ? (
-                <Icon size={18} color={isActive ? activeIndicatorColor : mutedColor} />
+                <Icon size={18} color={isActive ? activeTextColor : mutedColor} />
             ) : null}
             <Text
                 numberOfLines={1}
                 className={`flex-1 text-sm ${isActive ? 'font-semibold' : 'text-foreground'}`}
-                style={isActive ? { color: activeIndicatorColor } : undefined}
+                style={isActive ? { color: activeTextColor } : undefined}
             >
                 {label}
             </Text>

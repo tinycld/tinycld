@@ -18,6 +18,7 @@ import {
     connectAs,
     startCoreServer,
     type TestServer,
+    untilPasses,
 } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
 
@@ -323,8 +324,7 @@ describe('the Db of the app', () => {
         return db
     }
 
-    const settled = (db: Db) =>
-        vi.waitFor(() => expect(db.connection.status()).toBe('open'), { timeout: 5_000 })
+    const settled = (db: Db) => untilPasses(() => expect(db.connection.status()).toBe('open'))
 
     test('follows the user on the same Auth object', async () => {
         setActiveServer(server.url)
@@ -383,7 +383,7 @@ describe('the Db of the app', () => {
         const failed = expect(save.when('settled')).rejects.toMatchObject({
             code: 'unknown_outcome',
         })
-        await vi.waitFor(() => expect(changed).toHaveBeenCalled())
+        await untilPasses(() => expect(changed).toHaveBeenCalled())
         await currentSession()?.auth.signOut()
         await failed
         // Node reports an unhandled rejection before the next turn
@@ -473,7 +473,7 @@ describe('the Db of the app', () => {
         let endFirst = () => {}
         const first = call('first', () => new Promise<void>(resolve => (endFirst = resolve)))
         const second = call('second', () => owner.fetch('/api/auth/sessions'))
-        await vi.waitFor(() => expect(runs).toEqual(['first']))
+        await untilPasses(() => expect(runs).toEqual(['first']))
         await signIn(MEMBER)
         const refused = expect(second).rejects.toMatchObject({ code: 'other_user' })
         endFirst()
@@ -556,7 +556,7 @@ describe('the Db of the app', () => {
         expect(currentSession()?.auth).not.toBe(auth)
         expect(owner.connection.status()).toBe('closed')
         expect(currentDb()).toBeNull()
-        await vi.waitFor(() => expect(currentDb()?.userId).toBe(newValue), { timeout: 5_000 })
+        await untilPasses(() => expect(currentDb()?.userId).toBe(newValue))
         await expect(owner.fetch('/api/auth/sessions')).rejects.toMatchObject({
             code: 'other_user',
         })

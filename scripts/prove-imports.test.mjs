@@ -186,6 +186,69 @@ test('an error inside a file is of the texts that reach it', async () => {
     assert.deepEqual(reports, ['bad1: e', 'bad2: e'])
 })
 
+/** Runs the proof of `texts` while the type check gives `outputOf(texts of the route)`, and counts its runs. */
+async function typeCheck(texts, outputOf) {
+    let built
+    let checks = 0
+    const write = (_file, source) => {
+        built = [...source.matchAll(/ from '([^']+)'/g)].map(([, text]) => text)
+    }
+    const run = async command => {
+        if (!command.endsWith('/tsc')) return { ok: true }
+        checks += 1
+        const stdout = outputOf(built)
+        return { ok: stdout === '', stdout, stderr: '', end: 'tsc: exit code 2' }
+    }
+    const dirs = { outDir: 'out', serverApp: '/copy' }
+    const proof = proveApp(texts, dirs, { write, run }, 'web')
+    const result = await proof.catch(error => error.message)
+    return { result, checks }
+}
+
+test('a type error that is there with no import stops the proof, with the output of tsc', async () => {
+    const texts = ['a', 'b', 'c', 'd'].map(name => `@tinycld/core/client/lib/${name}`)
+    const others = [
+        'packages/core/client/lib/x.ts(3,7): error TS2322: Not assignable\n',
+        // An error of the config has no file, and tsc then checks no file
+        "error TS5023: Unknown compiler option 'x'.\n",
+    ]
+    const ofImport = `${ROUTE}(2,21): error TS2307: Cannot find module\n`
+    for (const output of others) {
+        const { result, checks } = await typeCheck(texts, built =>
+            built.length > 0 && output.includes('(') ? ofImport + output : output
+        )
+        // One with the imports and one without: no search in halves
+        assert.equal(checks, 2)
+        assert.match(result, /not an error of an import/)
+        assert.ok(result.includes(output.trim()), result)
+    }
+})
+
+test('a type error of an import does not stop the proof of the others', async t => {
+    t.mock.method(console, 'log', () => {})
+    const [good, bad] = [`${CLIENT}-good`, `${CLIENT}-bad`]
+    const { result, checks } = await typeCheck([good, bad], built => {
+        const index = built.indexOf(bad)
+        return index === -1 ? '' : `${ROUTE}(${index + 1},21): error TS2307: Cannot find module\n`
+    })
+    assert.equal(result, false)
+    assert.equal(checks, 2)
+})
+
+test('a type error in a dependency that only one import reaches is of that import', async t => {
+    const log = t.mock.method(console, 'log', () => {})
+    const bad = `${CLIENT}-bad`
+    const message = 'node_modules/x/src/y.ts(3,7): error TS2322: Not assignable'
+    const { result, checks } = await typeCheck([`${CLIENT}-good`, bad, `${CLIENT}-other`], built =>
+        built.includes(bad) ? `${message}\n` : ''
+    )
+    assert.equal(result, false)
+    // One for each list of the search (all, two, one, one, one), and only one with no import
+    assert.equal(checks, 6)
+    const lines = log.mock.calls.map(({ arguments: [line] }) => line)
+    assert.deepEqual(lines.slice(0, 2), [`${bad}: ${message}`, 'tsc --noEmit: 2 of 3'])
+})
+
 test('the temporary files go away after a success and after a failure', async t => {
     const dir = scratchApp(t)
     const seen = await withTemporaryFiles(dir, async ({ write }) => {

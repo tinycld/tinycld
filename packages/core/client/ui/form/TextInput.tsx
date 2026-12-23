@@ -123,7 +123,9 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
                 </View>
                 {addon}
             </View>
-            {hint && !hasError ? <Text className="text-xs text-muted">{hint}</Text> : null}
+            {hint && !hasError ? (
+                <Text className="text-xs text-muted-foreground">{hint}</Text>
+            ) : null}
             {hasError && !hideError ? (
                 <Text className="text-xs text-danger">{error.message}</Text>
             ) : null}

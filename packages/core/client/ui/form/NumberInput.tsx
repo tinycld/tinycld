@@ -361,7 +361,7 @@ function NumberInputView({
 
 function HintText({ isVisible, text }: { isVisible: boolean; text: string | undefined }) {
     if (!isVisible) return null
-    return <Text className="text-xs text-muted">{text}</Text>
+    return <Text className="text-xs text-muted-foreground">{text}</Text>
 }
 
 function ErrorText({ isVisible, text }: { isVisible: boolean; text: string | undefined }) {

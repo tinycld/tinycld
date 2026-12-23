@@ -74,7 +74,7 @@ function Headline({ copy }: { copy: ConnectCopy }) {
         <>
             <View className="mb-2 flex-row items-center gap-2">
                 <View className="h-px w-[18px] bg-primary" />
-                <Text className="text-[11px] font-semibold tracking-[2px] text-primary">
+                <Text className="text-[11px] font-semibold tracking-[2px] text-link">
                     {copy.eyebrow}
                 </Text>
             </View>
@@ -83,7 +83,7 @@ function Headline({ copy }: { copy: ConnectCopy }) {
                 style={{ fontFamily: 'Georgia' }}
             >
                 {copy.headline}{' '}
-                <Text className="font-normal text-primary italic">{copy.headlineAccent}</Text>
+                <Text className="font-normal text-link italic">{copy.headlineAccent}</Text>
             </Text>
             <Text className="mt-3.5 text-[15px] leading-[22px] text-foreground opacity-80">
                 {copy.body}
