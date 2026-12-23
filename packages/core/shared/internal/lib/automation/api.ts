@@ -13,6 +13,12 @@ import type {
 } from '@tinycld/core/shared/lib/automation/types'
 import type { z } from 'zod'
 
+/**
+ * What a rule holds in place of a secret of an action. A write with it keeps the stored secret, a write with another
+ * text replaces it, and a write with an empty text removes it.
+ */
+export const SAVED_SECRET = '__saved__'
+
 export type ConditionsAst = z.infer<typeof conditionsAstSchema>
 export type RuleActionItem = z.infer<typeof ruleActionSchema>
 

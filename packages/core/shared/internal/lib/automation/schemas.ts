@@ -18,10 +18,12 @@ export const conditionSchema = z
     })
     .superRefine((c, ctx) => {
         if (!NO_VALUE_OPS.has(c.op) && c.value === undefined) {
-            ctx.addIssue({ code: 'custom', message: `operator '${c.op}' requires a value` })
+            const message = `operator '${c.op}' requires a value`
+            ctx.addIssue({ code: 'custom', message, path: ['value'] })
         }
         if (NO_VALUE_OPS.has(c.op) && c.value !== undefined) {
-            ctx.addIssue({ code: 'custom', message: `operator '${c.op}' takes no value` })
+            const message = `operator '${c.op}' takes no value`
+            ctx.addIssue({ code: 'custom', message, path: ['value'] })
         }
     })
 
@@ -37,7 +39,15 @@ export const conditionsAstSchema = z.object({
     groups: z.array(conditionGroupSchema),
 })
 
+/** `TriggerConfig` of a stored rule. */
+export const triggerConfigSchema = z.object({
+    cron: z.string().optional(),
+    form: z.string().optional(),
+})
+
 export const ruleActionSchema = z.object({
+    /** Names the action in its rule: its secret and its results are stored with it. */
+    uid: z.string().min(1),
     ref: z.string().regex(REF_RE, 'action ref must be qualified as <pkg>:<id>'),
     params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
 })
