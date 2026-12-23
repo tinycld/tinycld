@@ -8,10 +8,11 @@ import { LoadFailure } from '@tinycld/core/client/internal/components/settings/L
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import type { TaxonomyPreset } from '@tinycld/core/client/lib/classifier/taxonomy-schema'
 import type { TaxonomyScope } from '@tinycld/core/client/lib/classifier/use-taxonomy'
+import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { FormErrorSummary, SelectInput, useForm } from '@tinycld/core/client/ui/form'
-import { useRef } from 'react'
-import { View } from 'react-native'
+import { type Ref, useRef } from 'react'
+import { View, type ViewInstance } from 'react-native'
 
 interface TaxonomyEditorProps {
     /** The name of the package that classifies with these labels. */
@@ -39,6 +40,7 @@ function Editor(props: Omit<TaxonomyEditorProps, 'isVisible'>) {
     const { app, scope, presets, autoActionLabel, testID } = props
     const form = useTaxonomyForm(app, scope, presets)
     const focusAfterRemoval = useRef<string>(null)
+    const addButton = useRef<ViewInstance>(null)
     // An empty list would look like the saved one
     if (!form.isReady) {
         return (
@@ -59,6 +61,8 @@ function Editor(props: Omit<TaxonomyEditorProps, 'isVisible'>) {
             onRemove={() => {
                 const neighbour = form.rows[index + 1] ?? form.rows[index - 1]
                 focusAfterRemoval.current = neighbour?.id ?? null
+                // No row is left to take the focus
+                if (neighbour === undefined && addButton.current) moveFocus(addButton.current)
                 form.remove(index)
             }}
             focusAfterRemoval={focusAfterRemoval}
@@ -76,21 +80,24 @@ function Editor(props: Omit<TaxonomyEditorProps, 'isVisible'>) {
                 title={null}
                 isEnabled
             />
-            <EditorButtons form={form} testID={testID} />
+            <EditorButtons form={form} addButton={addButton} testID={testID} />
         </View>
     )
 }
 
 interface EditorButtonsProps {
     form: TaxonomyForm
+    addButton: Ref<ViewInstance>
     testID: string
 }
 
-function EditorButtons({ form, testID }: EditorButtonsProps) {
+function EditorButtons({ form, addButton, testID }: EditorButtonsProps) {
     const touchHeight = useCoarsePointer() ? 'min-h-11' : ''
     return (
         <View className="flex-row flex-wrap gap-2">
             <Button
+                // The type of the library has no element for it
+                ref={addButton as unknown as Ref<never>}
                 variant="outline"
                 onPress={form.add}
                 isDisabled={!form.canAdd}

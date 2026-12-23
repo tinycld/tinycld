@@ -1,6 +1,7 @@
 import { FerrobaseError, newId, writeMutations } from '@ferrobase/client'
 import { useFerrobase, usePackage } from '@ferrobase/client/react'
 import { and, createTransaction, eq } from '@tanstack/db'
+import { isSameRow } from '@tinycld/core/client/internal/lib/classifier/same-rows'
 import { isFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
 import { explained, showRefusal } from '@tinycld/core/client/internal/lib/refusals'
 import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
@@ -27,7 +28,8 @@ export type TaxonomyScope = 'org' | 'personal'
 export interface TaxonomySave extends TaxonomyFormValues {
     /**
      * The rows that the form started from. The save removes only a row that was in them, and writes only the values that
-     * differ from them, so it keeps what another person changed since then.
+     * differ from them, so it keeps what another person changed since then. A row that another person removed comes back
+     * only when it differs from them.
      */
     loaded: readonly TaxonomyRowValues[]
 }
@@ -39,6 +41,8 @@ const TEXTS = {
     invalid_row: 'Someone else removed one of these labels. Try again.',
     conflict: 'The labels were not saved. Try again.',
 }
+// The label of the other person is not on the screen: a form with changes does not follow the server
+const NAME_TAKEN = 'Someone else added this label. Change this name or remove this row.'
 
 /**
  * The labels from which the classifier chooses for a package, live, and their save. `app` is the name of the package.
@@ -125,14 +129,16 @@ export function useTaxonomy(
     }
 
     /** One request for all: a refusal leaves no label without its row. */
-    function write({ rows: next, loaded }: TaxonomySave) {
+    function write(given: TaxonomySave) {
         if (!isReady) throw new UserError('The labels did not load. Try again.')
+        const { loaded } = given
         const stored = new Map(storedRows().map(row => [row.id, row]))
+        const next = rowsToWrite(given, stored)
         const nextIds = new Set(next.map(({ id }) => id))
         const removed = loaded.map(({ id }) => id).filter(id => !nextIds.has(id) && stored.has(id))
         for (const id of removed) stored.delete(id)
 
-        const newNames = newNamesOf(next, loaded)
+        const newNames = newNamesOf(next, loaded, stored)
         const wanted = new Set(newNames.values())
         // Another row of the save takes the name that this row has now
         const inTheWay = new Set(
@@ -187,18 +193,24 @@ export function useTaxonomy(
         })
     }
 
-    /** The place of the row whose name another person took since the form started, or -1. The server does not name it. */
-    function placeOfTaken(error: unknown, { rows: next, loaded }: TaxonomySave) {
-        if (!(error instanceof FerrobaseError && error.reason === 'duplicate_label')) return -1
-        const newNames = newNamesOf(next, loaded)
+    /** The id of the row whose name another person took since the form started. The server does not name it. */
+    function idOfTaken(error: unknown, given: TaxonomySave) {
+        if (!(error instanceof FerrobaseError && error.reason === 'duplicate_label')) return
+        const { loaded } = given
+        const stored = new Map(storedRows().map(row => [row.id, row]))
+        const next = rowsToWrite(given, stored)
+        const newNames = newNamesOf(next, loaded, stored)
         const nextIds = new Set(next.map(({ id }) => id))
         const removed = new Set(loaded.map(({ id }) => id).filter(id => !nextIds.has(id)))
-        const others = storedRows().filter(({ id }) => !newNames.has(id) && !removed.has(id))
-        return next.findIndex(
+        const others = [...stored.values()].filter(
+            ({ id }) => !newNames.has(id) && !removed.has(id)
+        )
+        const taken = next.find(
             ({ id, name }) =>
                 newNames.has(id) &&
                 others.some(other => sameNameKey(other.name) === sameNameKey(name))
         )
+        return taken?.id
     }
 
     const save = useMutation({
@@ -208,12 +220,14 @@ export function useTaxonomy(
                 showRefusal(OPERATION, TEXTS)(error)
                 return
             }
-            const place = placeOfTaken(error, values)
-            if (place !== -1 && !isFormGone(form.setError)) {
-                form.setError(`rows.${place}.name`, { type: 'server', message: error.message })
+            const { setError, getValues } = form
+            const taken = idOfTaken(error, values)
+            // Where the row is now: the user can move and remove rows during the save
+            const place = getValues().rows.findIndex(({ id }) => id === taken)
+            if (place !== -1 && !isFormGone(setError)) {
+                setError(`rows.${place}.name`, { type: 'server', message: NAME_TAKEN })
                 return
             }
-            const { setError, getValues } = form
             handleMutationErrorsWithForm({
                 setError,
                 getValues,
@@ -236,10 +250,22 @@ export function useTaxonomy(
     return { rows, isReady, isError, retry, save }
 }
 
-/** The names that the save writes, by the id of the row: of each new row, and of each row that got another name. */
-function newNamesOf(next: readonly TaxonomyRowValues[], loaded: readonly TaxonomyRowValues[]) {
+/** The rows of the save, without those that another person removed and this user did not change. */
+function rowsToWrite({ rows, loaded }: TaxonomySave, stored: ReadonlyMap<string, unknown>) {
+    const before = new Map(loaded.map(row => [row.id, row]))
+    return rows.filter(row => stored.has(row.id) || !isSameRow(row, before.get(row.id)))
+}
+
+/** The names that the save writes, by the id of the row: of each row to make, and of each row that got another name. */
+function newNamesOf(
+    next: readonly TaxonomyRowValues[],
+    loaded: readonly TaxonomyRowValues[],
+    stored: ReadonlyMap<string, unknown>
+) {
     const names = new Map(loaded.map(({ id, name }) => [id, name]))
     return new Map(
-        next.filter(({ id, name }) => names.get(id) !== name).map(({ id, name }) => [id, name])
+        next
+            .filter(({ id, name }) => !stored.has(id) || names.get(id) !== name)
+            .map(({ id, name }) => [id, name])
     )
 }
