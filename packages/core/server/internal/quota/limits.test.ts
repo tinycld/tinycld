@@ -66,44 +66,48 @@ describe('a write of the storage limit of a user', () => {
         expect((await limitRow(owner))?.value).toBe(5_497_558_138_881)
     })
 
-    test.each(BAD_VALUES)('a change refuses the limit %j', async value => {
-        await expect(saveLimit(owner, value)).rejects.toMatchObject(refused('value'))
-        expect((await limitRow(owner))?.value).toBe(ABOVE_32_BITS)
-    })
+    describe('of a limit that is there', () => {
+        beforeAll(() => saveLimit(owner, ABOVE_32_BITS))
 
-    // The server refuses a number of JSON that JavaScript cannot hold exactly, so the hook does not see it
-    test('refuses the limit 2^53', async () => {
-        await expect(saveLimit(owner, 2 ** 53)).rejects.toMatchObject({ code: 'invalid_row' })
-        expect((await limitRow(owner))?.value).toBe(ABOVE_32_BITS)
-    })
+        test.each(BAD_VALUES)('a change refuses the limit %j', async value => {
+            await expect(saveLimit(owner, value)).rejects.toMatchObject(refused('value'))
+            expect((await limitRow(owner))?.value).toBe(ABOVE_32_BITS)
+        })
 
-    test.each([0, Number.MAX_SAFE_INTEGER])('accepts the limit %d', async value => {
-        await saveLimit(owner, value)
-        expect((await limitRow(owner))?.value).toBe(value)
-    })
+        // The server refuses a number of JSON that JavaScript cannot hold exactly, so the hook does not see it
+        test('refuses the limit 2^53', async () => {
+            await expect(saveLimit(owner, 2 ** 53)).rejects.toMatchObject({ code: 'invalid_row' })
+            expect((await limitRow(owner))?.value).toBe(ABOVE_32_BITS)
+        })
 
-    // A guest does not read the settings, so for a guest the row is not there
-    test.each([
-        ['member', denied],
-        ['guest', unseen],
-    ] as const)('a %s cannot change the limit', async (role, refusal) => {
-        const client = await clients.signIn(role)
-        const id = String((await limitRow(owner))?.id)
-        await expect(update(client, SETTINGS, id, { value: 10 })).rejects.toMatchObject(refusal)
-    })
+        test.each([0, Number.MAX_SAFE_INTEGER])('accepts the limit %d', async value => {
+            await saveLimit(owner, value)
+            expect((await limitRow(owner))?.value).toBe(value)
+        })
 
-    test.each([
-        ['name', { name: 'kept' }],
-        ['app', { app: 'other' }],
-    ])('refuses a rename of the row by `%s`', async (field, change) => {
-        const id = String((await limitRow(owner))?.id)
-        await expect(update(owner, SETTINGS, id, change)).rejects.toMatchObject(refused(field))
-        expect(await limitRow(owner)).toBeDefined()
-    })
+        // A guest does not read the settings, so for a guest the row is not there
+        test.each([
+            ['member', denied],
+            ['guest', unseen],
+        ] as const)('a %s cannot change the limit', async (role, refusal) => {
+            const client = await clients.signIn(role)
+            const id = String((await limitRow(owner))?.id)
+            await expect(update(client, SETTINGS, id, { value: 10 })).rejects.toMatchObject(refusal)
+        })
 
-    test('lets another app use the same name', async () => {
-        const row = { id: newId(), app: 'other', name: STORAGE_LIMIT.name, value: 'text' }
-        await expect(insert(owner, SETTINGS, row)).resolves.toBeDefined()
+        test.each([
+            ['name', { name: 'kept' }],
+            ['app', { app: 'other' }],
+        ])('refuses a rename of the row by `%s`', async (field, change) => {
+            const id = String((await limitRow(owner))?.id)
+            await expect(update(owner, SETTINGS, id, change)).rejects.toMatchObject(refused(field))
+            expect(await limitRow(owner)).toBeDefined()
+        })
+
+        test('lets another app use the same name', async () => {
+            const row = { id: newId(), app: 'other', name: STORAGE_LIMIT.name, value: 'text' }
+            await expect(insert(owner, SETTINGS, row)).resolves.toBeDefined()
+        })
     })
 })
 
@@ -193,6 +197,7 @@ describe('the limits that the server reads', () => {
         vi.stubEnv('FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES', String(ABOVE_32_BITS))
         vi.stubEnv('FERROBASE_PKG_CORE_MAX_USERS', '-3')
         vi.stubEnv('FERROBASE_PKG_CORE_SHARE_DOWNLOADS_PER_LINK', '12')
+        vi.stubEnv('FERROBASE_PKG_CORE_SHARE_DOWNLOADS_PER_LINK_PER_DAY', '7')
         try {
             server = await startServer({ app: app.dir, env: 'test', binary: app.binary })
         } finally {
@@ -208,7 +213,7 @@ describe('the limits that the server reads', () => {
         rmSync(directory, { recursive: true, force: true })
     })
 
-    const fromConfig = { perOrg: ABOVE_32_BITS, maxUsers: 0, perLink: 12, perLinkPerDay: 0 }
+    const fromConfig = { perOrg: ABOVE_32_BITS, maxUsers: 0, perLink: 12, perLinkPerDay: 7 }
 
     test('are those of the operator, and 0 is the limit of a user with no row', async () => {
         expect(await limits()).toEqual({ ...fromConfig, perUser: 0 })
