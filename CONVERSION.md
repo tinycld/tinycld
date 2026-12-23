@@ -902,6 +902,109 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
 - Rows that a cascade deletes count too. For a parent that can have more than 200, delete the children first, in parts.
 - `audit.RegisterCollections` with many names is one call for each collection.
 
+**A notification after a write.** The old code started a goroutine in the success hook:
+
+```go
+app.OnRecordAfterCreateSuccess("widgets_orders").BindFunc(func(e *core.RecordEvent) error {
+	go notify.NotifyUser(app, notify.NotifyParams{UserID: e.Record.GetString("author"), …})
+	return e.Next()
+})
+```
+
+Now call `notifyUsers` in `beforeCommit`. It only puts a job in the transaction, so the notification goes out when the write commits, and it is not lost when the server stops:
+
+```ts
+hooks.beforeCommit('widgets/orders', async ({ changes }) => {
+    for (const { operation, record } of changes) {
+        if (operation !== 'create' || record === null) continue
+        await notifyUsers([record.author], {
+            type: 'widgets_order_added',
+            title: record.title,
+            path: `/a/widgets/${record.id}`,
+            record: { collection: 'widgets/orders', id: record.id },
+        })
+    }
+})
+```
+
+- `beforeCommit` is the correct place. It runs one time, with the last values of the record.
+- `before` is safe too, but it runs for each write of the record, and a later hook can still change the values.
+- `after` is wrong for it: a server that stops after the commit loses the call. If you must use `after`, give a `key`. See the next part.
+
+## Notification of the server
+
+Core writes the row of the notification and sends the push to the devices. It does both in jobs of your package. The import of core works after G25. Test: `packages/core/server/internal/notify/deliver.test.ts`.
+
+```ts
+import { can, hooks, jobs, log, newId, push } from 'ferrobase:server'
+import { bindNotifications, withdrawNotifications } from '@tinycld/core/server/notify'
+import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
+
+provideNotificationKinds('widgets', [
+    {
+        type: 'widgets_order_added',
+        package: 'widgets',
+        access: 'record',
+        isMutable: true,
+        canRead: async (reader, { id }, db) =>
+            (await db.get('widgets/orders', id)) !== null &&
+            can(reader, 'read', 'widgets/orders', { id }),
+    },
+])
+
+const { notifyUsers, notifyAdministrators } = bindNotifications({ jobs, log, newId, push }, 'widgets')
+
+hooks.beforeCommit('widgets/orders', async ({ changes, db }) => {
+    for (const { operation, id } of changes) {
+        if (operation === 'delete') {
+            await withdrawNotifications(db, { collection: 'widgets/orders', id })
+        }
+    }
+})
+```
+
+**1. Give each kind.** `access` says who may get it:
+
+| `access` | Who gets it |
+|---|---|
+| `record` | A user for whom `canRead` says yes. The request must have a `record` |
+| `administrators` | The owner and the active admins |
+| `self` | Each user that you name. Use it only for a message with nothing of a record that the user cannot read |
+
+- Core asks `canRead` two times: in the transaction that writes the row, and before the push. So use `can` or the given `db` in it. The imported `db` and `fetch` throw `unavailable_here` there.
+- Keep `canRead` short. One transaction asks it for up to 40 users, and has 1 s.
+
+**2. Notify.** `notifyUsers(userIds, request, { key })` and `notifyAdministrators(db, request, { key })`.
+
+- You can call them in a hook, a job, a route and a transaction. In a transaction, nothing goes out before the commit. They need no `tx`.
+- They throw at once for a type that you did not give, for a kind of `record` with no record, for an empty title, and for a `path` that is no page of the app. So check a text or a path of a user before you give it.
+- A title longer than 200 characters and a body longer than 1,000 are cut. A `path` is not cut: more than 1,000 characters is an error.
+- A disabled user, a user with no access and a user who switched the type off get nothing, and this is no error.
+- The id of a notification has no time in it. Sort by `created_at`.
+
+**3. Give a `key` when the call can run again for the same event.** A user gets one notification for a key.
+
+| The call is in | Key |
+|---|---|
+| `before`, `beforeCommit`, a route | Not needed: the job goes away with a transaction that fails |
+| A job | Not needed when the job makes the same calls in the same order. Else give one |
+| `after` | Needed |
+
+The key names the event, not only the record: `order:<id>:<_version>`. With `order:<id>:shared`, the second share of the same order sends nothing while the first notification is there.
+
+**4. Withdraw.** Call `withdrawNotifications(db, record, userIds)` in the transaction that takes the access away, and with no `userIds` when the record is deleted. A push that waits then does not go out. A push that the device has stays there. On a busy development machine it took about 30 ms for 1,000 rows, of the 100 ms of a hook.
+
+**The push.** It waits up to one hour when the server sends more than `push.sendsPerMinute` allows. A push that failed on all devices of a user is sent again a few times, as a job that fails. When one device has it, it is not sent again.
+
+| Old | New |
+|---|---|
+| `notify.NotifyUser`, `notify.DeliverToUser` | `notifyUsers` |
+| A loop over users that calls one of them | One `notifyUsers` with all the users |
+| `notify.Administrators` | `notifyAdministrators` |
+| `notify.IsMuted` | `isMuted(db, userId, type)`, only for a message that does not go through `notifyUsers`, such as a mail |
+| `URL` | `path` |
+| `Metadata` | `record` for the subject, `details` for the rest |
+
 ## Package access
 
 An owner or an admin sets the level of a user in a package: `full`, `readonly` or `none`. An owner and an admin always have `full`. A member has `full`, and a row of `core/org_pkg_access` can lower it. A guest has `none`, and a row can raise it. Test: `packages/core/server/org-pkgaccess.test.ts`.
@@ -2094,6 +2197,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
 | Clean-up of the push registration at a sign-out | Lane 1e |
+| A demo user gets the notification in the app, but no push. Today a demo user gets the push too, because core has no function that knows a demo user. The place is `sendOne` in `packages/core/server/internal/notify/push.ts` | Lane 1e, after `isDemoUser` of lane 1a |
 | The updates of the native app: `connectUpdates`, and a message for each state of `@ferrobase/client/updates`. After a bad update the app goes back to the bundle before, which opens and is usable offline. **Check this:** the trial in `docs/v1/native-trial.md` saw the records as empty then. The server refuses its sync as stale (4005) until the operator runs `ferrobase ota rollback` or publishes a new release. This is intended. After 24 h the device tries the bad release one more time. The message "reload or update the app" is wrong on that device. The state is in the pin: `{ status: 'refused', reason: 'bad_update', stale: true }`. Then show "This update failed on this device. Wait until the server withdraws it." It must not show as "offline", and it must not load the app again and again. For the stale socket, call `checkAfterStale()` of `@ferrobase/client/updates` in `onStale`. See "A bad update" in `docs/v1/native-trial.md` | Lane 1g (versions and updates) |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
 | The pages for the links "verify an email" and "change an email". Today the native app shows `/a/unsupported-link` for them, and does not use the token. With the two pages: change their rows in `PAGES_OF_THE_SERVER` and add them to `LINK_PAGES` (`packages/core/client/internal/lib/link-token.ts`), and remove `app/a/unsupported-link.tsx`. Then the operator sets `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE` too | Lane 1a |

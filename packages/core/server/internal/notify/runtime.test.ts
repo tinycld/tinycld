@@ -33,11 +33,7 @@ routes.post('/probe-users', async (request, ctx) => Response.json(
 
 const SEED = `
 import { defineSeed } from '@ferrobase/client/seed'
-export default defineSeed(async ctx => {
-    for (let i = 0; i < ${GUESTS}; i++) {
-        await ctx.users.create({ email: 'g' + i + '@example.com', role: 'guest', password: 'probe-password' })
-    }
-})
+export default defineSeed(async () => {})
 `
 
 let app: ScratchApp
@@ -72,6 +68,9 @@ beforeAll(async () => {
     deleted = await server.signIn({ role: 'admin' })
     await changeUser(disabled, 'PATCH', { disabled: true })
     await changeUser(deleted, 'DELETE')
+    // A user of `signIn` has no password: the hashes of a seed took one minute on a busy machine
+    for (let count = 0; count < GUESTS; count += 1) await server.signIn({ role: 'guest' })
+    await server.hooks.settled()
 })
 
 afterAll(async () => {
