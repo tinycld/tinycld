@@ -66,6 +66,37 @@ describe('the packages', () => {
         expect(await search).toEqual({ rows: [], failed: [], more: [] })
     })
 
+    // Half of a surrogate pair has no form in UTF-8: the server refuses the message, and each package would fail
+    const HALF_PAIR = String.fromCharCode(0xd83e)
+
+    test('sends only text that the server can read', async () => {
+        const call = vi.fn(async () => answerOf())
+        const include = [`plan${HALF_PAIR}`, HALF_PAIR]
+        await runSearch({
+            call,
+            packages,
+            request: { include, exclude: [`${HALF_PAIR}a`], limit: 5 },
+        })
+        const sent = { include: ['plan'], exclude: ['a'], limit: 5 }
+        expect(call.mock.calls).toEqual([
+            ['alpha.search', sent],
+            ['beta.search', sent],
+        ])
+    })
+
+    test('asks no package when no term is left', async () => {
+        const call = vi.fn(async () => answerOf(1))
+        const onFailure = vi.fn()
+        const nothing = { include: [HALF_PAIR], exclude: [HALF_PAIR], limit: 20 }
+        expect(await runSearch({ call, packages, request: nothing, onFailure })).toEqual({
+            rows: [],
+            failed: [],
+            more: [],
+        })
+        expect(call).not.toHaveBeenCalled()
+        expect(onFailure).not.toHaveBeenCalled()
+    })
+
     test('with no package there is an empty result', async () => {
         const { call } = holdCalls()
         expect(await runSearch({ call, packages: [], request })).toEqual({

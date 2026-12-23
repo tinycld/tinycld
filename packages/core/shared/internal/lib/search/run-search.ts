@@ -1,3 +1,4 @@
+import { cleanTerms } from '@tinycld/core/shared/internal/lib/search/clean-term'
 import { EXACT_TITLE_FIRST, mergeRows } from '@tinycld/core/shared/internal/lib/search/merge-rows'
 import { createWorkQueue, type WorkQueue } from '@tinycld/core/shared/internal/lib/work-queue'
 import {
@@ -89,6 +90,13 @@ function answerOf(name: string, value: unknown): SearchAnswer {
  */
 export function runSearch(options: SearchOptions): Promise<SearchResult> {
     const { call, packages, request, onPart, onFailure, signal } = options
+    // The server cannot read a message with half of a surrogate pair, and then each package would fail
+    const sent: SearchRequest = {
+        include: cleanTerms(request.include),
+        exclude: cleanTerms(request.exclude),
+        limit: request.limit,
+    }
+    const hasTerms = sent.include.length + sent.exclude.length > 0
     return new Promise((resolve, reject) => {
         const answers = new Map<string, SearchAnswer | null>()
         const called = new Set<string>()
@@ -133,7 +141,7 @@ export function runSearch(options: SearchOptions): Promise<SearchResult> {
             queueOf(name)(ended.signal, () =>
                 inTurn(ended.signal, () => {
                     called.add(name)
-                    return call(`${name}.search`, request)
+                    return call(`${name}.search`, sent)
                 })
             )
         async function ask(name: string): Promise<void> {
@@ -150,7 +158,7 @@ export function runSearch(options: SearchOptions): Promise<SearchResult> {
         const timer = setTimeout(endAtLimit, SEARCH_TIMEOUT_MS)
         signal?.addEventListener('abort', stop)
         if (signal?.aborted) stop()
-        else if (packages.length === 0) finish()
+        else if (packages.length === 0 || !hasTerms) finish()
         else for (const { name } of packages) ask(name).catch(fail)
     })
 }
