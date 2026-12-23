@@ -330,6 +330,8 @@ The proof (2026-12-22, Ferrobase `4f345674`) used one probe file for each form: 
 
 **One instance.** The probe module had a random id and a counter. Three importers read them: a route, a component of core that imports the module by name, and one that imports it by a relative path. All three got the same id, and the counts were 1, 2 and 3. So `preserveSymlinks` in `tsconfig.json` does not load a module of core two times.
 
+**A scratch copy of a lane.** Put it in a new directory with no `node_modules` in any directory above it, for example one from `mktemp -d`. Copy `node_modules` and `../ferrobase` with `cp -cR`, and do not link them. On 2026-12-22, a copy was below a directory with a link `node_modules` to the lane. `ferrobase dev --native ios` then had `@react-navigation/native` two times, and the app stopped with `Tried to register two views with the same name ReactNavigationCornerInsetView`. The same copy in a directory from `mktemp -d` had it one time. In the bundle of `dev`, a module from outside the app has a name such as `@m/403`: the bad copy had 1275 of them, the good one 46. `build-native` had one copy in both cases, so it does not show the error. `scripts/one-core.mjs` also looks for two copies of `@react-navigation`, but only in the web build.
+
 **Limit.** Vitest and Playwright run in Node, which cannot load `react-native` or `one`. A spec and an e2e helper import only files of core that do not reach these modules. For a unit test, `vitest.config.ts` puts React Native Web in place of `react-native`, and `tests/unit-setup.ts` has a stub of `one`. `client/lib/store` uses `localStorage` on web and in tests, and `One.Storage` only in the native file.
 
 ### The list of import texts

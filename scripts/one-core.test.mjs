@@ -82,6 +82,20 @@ test('two copies of a package with a state of its own fail, also two builds of o
     })
 })
 
+test('two copies of a navigation package fail', () => {
+    for (const name of ['native', 'core', 'elements', 'native-stack', 'bottom-tabs']) {
+        const module = `node_modules/@react-navigation/${name}/lib/module/context.js`
+        const outputs = [
+            { file: 'a.js', sources: [AUTH, module] },
+            { file: 'b.js', sources: [`../../${module}`] },
+        ]
+        assert.deepEqual(coreOutcome(outputs), {
+            status: 'failed',
+            output: `@react-navigation/${name}: lib/module/context is 2 times in: a.js, b.js`,
+        })
+    }
+})
+
 test('maps with no module of core fail', () => {
     for (const outputs of [[], [{ file: 'a.js', sources: ['app/index.tsx'] }]]) {
         assert.deepEqual(coreOutcome(outputs), {

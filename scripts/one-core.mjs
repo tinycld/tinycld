@@ -7,7 +7,12 @@ import { join } from 'node:path'
 
 const HOME = 'packages/core/'
 const LINKED = 'node_modules/@tinycld/core/'
-const STATEFUL = ['@tanstack/react-query', 'zustand']
+const NAVIGATION = ['native', 'core', 'elements', 'native-stack', 'bottom-tabs']
+const STATEFUL = [
+    '@tanstack/react-query',
+    'zustand',
+    ...NAVIGATION.map(name => `@react-navigation/${name}`),
+]
 
 /** The source files of each output file, from the maps that `ferrobase build --source-maps <dir>` writes. */
 export function sourcesOf(mapsDir) {
