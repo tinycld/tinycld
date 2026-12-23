@@ -4,6 +4,7 @@ import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { X } from 'lucide-react-native'
 import type { ReactNode } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
+import { useFingerTarget } from './use-finger-target'
 
 export interface EditorPanelProps {
     isOpen: boolean
@@ -16,6 +17,7 @@ export interface EditorPanelProps {
 export function EditorPanel({ isOpen, onClose, title, children }: EditorPanelProps) {
     const isMobile = useBreakpoint() === 'mobile'
     const muted = useThemeColor('muted-foreground')
+    const finger = useFingerTarget()
     if (isMobile) {
         return (
             <Sheet isOpen={isOpen} onClose={onClose} title={title} testID="form-panel-sheet">
@@ -32,6 +34,7 @@ export function EditorPanel({ isOpen, onClose, title, children }: EditorPanelPro
                     onPress={onClose}
                     accessibilityLabel="Close"
                     hitSlop={8}
+                    className={finger}
                     testID="form-panel-close"
                 >
                     <X size={16} color={muted} />

@@ -15,6 +15,7 @@ import { useFormState } from 'react-hook-form'
 import { Pressable, Text, View } from 'react-native'
 import { type Choice as ChipChoice, ChoiceChips, isMultipleField, optionsOf } from './rule-parts'
 import type { useEditorForm } from './use-editor-form'
+import { useFingerTarget } from './use-finger-target'
 
 type Editor = ReturnType<typeof useEditorForm>
 
@@ -212,6 +213,7 @@ function useDefaultPicker(editor: Editor, fieldKey: string, kind: string) {
 export function DefaultPicker({ editor, fieldKey, kind }: DefaultPickerProps) {
     const p = useDefaultPicker(editor, fieldKey, kind)
     const { current, write, label } = p
+    const finger = useFingerTarget()
     if (p.modes.length <= 1) return null
     const items = p.modes.map(choice => (
         <Menu.Item
@@ -224,7 +226,7 @@ export function DefaultPicker({ editor, fieldKey, kind }: DefaultPickerProps) {
     ))
     const trigger = (
         <Pressable
-            className="border border-border rounded-md px-2 py-1 self-start"
+            className={`border border-border rounded-md px-2 py-1 self-start ${finger}`}
             accessibilityLabel={`Default: ${label}`}
             testID="form-default-mode"
         >

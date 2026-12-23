@@ -12,6 +12,7 @@ import { useState } from 'react'
 import { type Control, get, useFormState } from 'react-hook-form'
 import { Pressable, Text, View } from 'react-native'
 import { firstMessage } from './editor-errors'
+import { useFingerTarget } from './use-finger-target'
 
 export type DraftRule = NonNullable<DraftDefinition['rules']>[number]
 export type DraftCondition = DraftRule['when'][number]
@@ -58,6 +59,7 @@ export function ChoiceChips({
     isMultiple = false,
     testID,
 }: ChoiceChipsProps) {
+    const finger = useFingerTarget()
     const chips = choices.map(choice => {
         const isOn = selected.includes(choice.id)
         return (
@@ -65,7 +67,7 @@ export function ChoiceChips({
                 key={choice.id}
                 onPress={() => onToggle(choice.id)}
                 {...choiceA11y(isMultiple ? 'checkbox' : 'radio', isOn)}
-                className={`rounded-md px-2 py-1 border ${isOn ? 'border-primary bg-muted' : 'border-border'}`}
+                className={`rounded-md px-2 py-1 border ${finger} ${isOn ? 'border-primary bg-muted' : 'border-border'}`}
                 testID={`${testID}-${choice.id}`}
             >
                 <Text className="text-foreground text-sm">{choice.label}</Text>
@@ -85,13 +87,14 @@ export function RemoveButton({
     testID: string
 }) {
     const fg = useThemeColor('foreground')
+    const finger = useFingerTarget()
     return (
         <Pressable
             onPress={onPress}
             accessibilityRole="button"
             accessibilityLabel={label}
             testID={testID}
-            className="p-1"
+            className={`p-1 ${finger}`}
         >
             <X size={14} color={fg} />
         </Pressable>

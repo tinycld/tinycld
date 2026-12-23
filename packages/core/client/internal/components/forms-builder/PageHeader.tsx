@@ -4,6 +4,7 @@ import type { FormPage } from '@tinycld/core/shared/lib/forms/definition'
 import { Trash2 } from 'lucide-react-native'
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
+import { useFingerTarget } from './use-finger-target'
 
 export interface PageHeaderProps {
     page: FormPage
@@ -37,6 +38,7 @@ export function PageHeader({ page, canDelete, deleteHint, onRename, onDelete }: 
     const fg = useThemeColor('foreground')
     const muted = useThemeColor('muted-foreground')
     const rename = useInlineRename(page.title, onRename)
+    const finger = useFingerTarget()
     return (
         <View className="flex-row items-center mt-4 mb-2" testID={`form-page-header-${page.key}`}>
             <PlainInput
@@ -55,7 +57,7 @@ export function PageHeader({ page, canDelete, deleteHint, onRename, onDelete }: 
                 aria-disabled={canDelete ? undefined : true}
                 accessibilityRole="button"
                 accessibilityLabel={canDelete ? 'Delete page' : deleteHint}
-                className="p-1"
+                className={`p-1 ${finger}`}
                 testID={`form-page-delete-${page.key}`}
             >
                 <Trash2 size={16} color={canDelete ? fg : muted} />

@@ -1,3 +1,4 @@
+import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
@@ -98,6 +99,8 @@ function ColumnRow({ row, children }: { row: ColumnRowModel; children: ReactNode
     const muted = useThemeColor('muted-foreground')
     const Chevron = row.isOpen ? ChevronDown : ChevronRight
     const frame = row.isOpen ? 'border-primary' : 'border-border'
+    // Only the height: this control is as wide as the row, and its content stays at the start
+    const open = useCoarsePointer() ? 'min-h-11' : ''
     return (
         <View className={`rounded-md border mb-2 ${frame}`} testID={`form-column-${row.key}`}>
             <View className="flex-row items-center gap-1 px-2 py-1">
@@ -106,7 +109,7 @@ function ColumnRow({ row, children }: { row: ColumnRowModel; children: ReactNode
                     accessibilityRole="button"
                     accessibilityLabel={`Edit column ${row.name}`}
                     accessibilityState={{ expanded: row.isOpen }}
-                    className="flex-1 flex-row items-center gap-2 py-1"
+                    className={`flex-1 flex-row items-center gap-2 py-1 ${open}`}
                     testID={`form-column-${row.key}-edit`}
                 >
                     <Chevron size={16} color={muted} />

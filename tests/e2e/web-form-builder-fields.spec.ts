@@ -1,7 +1,7 @@
 // The parts of the builder of forms: the canvas, the panel of a field, table columns, formulas, defaults, rules and the
 // preview. `web-form-builder.spec.ts` holds the list, the save and the leave guard. The host of core has no built-in
 // field, so what only a built-in field can show is not here.
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { login, PHONE } from './helpers'
 import {
@@ -21,13 +21,15 @@ import {
     watchErrors,
 } from './web-forms-helpers'
 
-let watched: ReturnType<typeof watchErrors>
+// The other spec of the builder has no such check: it moves to and from the list of forms faster than the gesture
+// library can set up its rows, and the library then logs an error
+let errors: string[]
 
 test.beforeEach(({ page }) => {
-    watched = watchErrors(page)
+    errors = watchErrors(page)
 })
 
-test.afterEach(() => expect(watched.errors).toEqual([]))
+test.afterEach(() => expect(errors).toEqual([]))
 
 /** A new form of this test, in the editor. Gives the key of its one page. */
 async function newForm(page: Page, prefix: string): Promise<string> {
@@ -504,4 +506,41 @@ test('does not offer a second name for a form with one kind of record', async ({
     await login(page)
     await openFormsSettings(page)
     await expect(page.getByTestId('forms-host-heading')).toHaveCount(0)
+})
+
+test.describe('with a finger', () => {
+    test.use({ hasTouch: true, isMobile: true })
+
+    test('gives each small control of the builder a target of 44 pt', async ({ page }) => {
+        const firstPage = await newForm(page, 'Finger')
+        expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
+        const tooSmall: string[] = []
+        const measure = async (name: string, control: Locator) => {
+            await control.scrollIntoViewIfNeeded()
+            const box = await control.boundingBox()
+            if (!box) throw new Error(`${name} is not laid out`)
+            const { width, height } = box
+            if (width < 44 || height < 44) tooSmall.push(`${name}: ${width} x ${height}`)
+        }
+
+        await measure('page delete', page.getByTestId(`form-page-delete-${firstPage}`))
+        await addField(page, firstPage, 'select', 'Severity')
+        await measure('panel close', page.getByTestId('form-panel-close'))
+        await measure('default', page.getByTestId('form-default-mode'))
+        await measure('option remove', button(page, 'Remove option Option 1'))
+        await measure('option down', button(page, 'Move option Option 1 down').first())
+
+        await addField(page, firstPage, 'table', 'Parts')
+        await measure('column', properties(page).getByTestId('form-column-item-edit'))
+        await measure('column up', properties(page).getByTestId('form-column-item-up'))
+        await measure('column remove', properties(page).getByTestId('form-column-item-remove'))
+
+        await page.getByTestId('form-tab-rules').click()
+        await page.getByTestId('form-rule-add').click()
+        await measure('rule remove', page.getByTestId('form-rule-remove-0'))
+        await page.getByTestId('form-cond-add-0').click()
+        await pick(page, 'form-cond-field-0-0', 'severity')
+        await measure('choice chip', page.getByTestId('form-cond-value-0-0-option_1'))
+        expect(tooSmall).toEqual([])
+    })
 })

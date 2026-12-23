@@ -5,6 +5,7 @@ import type { DraftDefinition } from '@tinycld/core/shared/internal/lib/forms/bu
 import { ChevronDown, ChevronUp, X } from 'lucide-react-native'
 import type { ComponentType } from 'react'
 import { Pressable, Text, View } from 'react-native'
+import { useFingerTarget } from './use-finger-target'
 
 /** A select field's options, or a choice list column's. */
 export type OptionsPath = `fields.${number}.options` | `fields.${number}.columns.${number}.options`
@@ -43,6 +44,7 @@ export function IconAction({
 }: IconActionProps) {
     const fg = useThemeColor('foreground')
     const muted = useThemeColor('muted-foreground')
+    const finger = useFingerTarget()
     return (
         <Pressable
             onPress={onPress}
@@ -51,7 +53,7 @@ export function IconAction({
             accessibilityLabel={label}
             accessibilityState={{ disabled: isDisabled }}
             testID={testID}
-            className={className}
+            className={`${className} ${finger}`}
         >
             <Icon size={16} color={isDisabled ? muted : fg} />
         </Pressable>
