@@ -8,7 +8,7 @@ interface SidebarHeadingProps {
 
 export function SidebarHeading({ children, action }: SidebarHeadingProps) {
     const heading = (
-        <Text className="text-[11px] font-bold uppercase tracking-wide px-3 pt-4 pb-1 text-muted">
+        <Text className="text-[11px] font-bold uppercase tracking-wide px-3 pt-4 pb-1 text-muted-foreground">
             {children}
         </Text>
     )

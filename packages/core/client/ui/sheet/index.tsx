@@ -435,7 +435,7 @@ function SheetHeader({
 
 function SheetDescription({ text }: { text?: string }) {
     if (!text) return null
-    return <Text className="text-[13px] text-muted">{text}</Text>
+    return <Text className="text-[13px] text-muted-foreground">{text}</Text>
 }
 
 /**

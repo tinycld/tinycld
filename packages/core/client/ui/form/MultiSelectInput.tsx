@@ -108,7 +108,7 @@ function FieldNote({
 }) {
     if (!isVisible) return null
     return (
-        <Text className={tone === 'danger' ? 'text-xs text-danger' : 'text-xs text-muted'}>
+        <Text className={`text-xs ${tone === 'danger' ? 'text-danger' : 'text-muted-foreground'}`}>
             {text}
         </Text>
     )

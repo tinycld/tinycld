@@ -113,7 +113,9 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
             <Menu presentation="popover" trigger={trigger}>
                 {menuRows}
             </Menu>
-            {hint && !hasError ? <Text className="text-xs text-muted">{hint}</Text> : null}
+            {hint && !hasError ? (
+                <Text className="text-xs text-muted-foreground">{hint}</Text>
+            ) : null}
             {showError ? <Text className="text-xs text-danger">{error.message}</Text> : null}
         </View>
     )

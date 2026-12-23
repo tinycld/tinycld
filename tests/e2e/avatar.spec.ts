@@ -90,6 +90,8 @@ test('a picture with no thumbnail gives the initials in the chosen color', async
     await expectLetters(inRail(page), 'CT', 'teal')
     // One more try with a new address, and then no other: each new address would fail again
     await expect.poll(() => thumbnails.count).toBe(2)
+    // Again: the initials also show while the first address loads
+    await expectLetters(inRail(page), 'CT', 'teal')
     await openUserMenu(page)
     await expect(page.getByText('Sign out', { exact: true })).toBeVisible()
     await page.keyboard.press('Escape')

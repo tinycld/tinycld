@@ -93,7 +93,7 @@ function OverflowChip({ count }: { count: number }) {
     if (count <= 0) return null
     return (
         <View className="rounded-full border border-transparent bg-foreground/[0.06] px-2 py-[2px]">
-            <Text className="text-[11.5px] font-medium text-muted">{`+${count}`}</Text>
+            <Text className="text-[11.5px] font-medium text-muted-foreground">{`+${count}`}</Text>
         </View>
     )
 }
@@ -127,7 +127,9 @@ function ReactionChip({
     const content = (
         <>
             <Text className="text-[12px]">{group.emoji}</Text>
-            <Text className={`text-[11.5px] font-medium ${isOwn ? 'text-primary' : 'text-muted'}`}>
+            <Text
+                className={`text-[11.5px] font-medium ${isOwn ? 'text-link' : 'text-muted-foreground'}`}
+            >
                 {group.count}
             </Text>
         </>

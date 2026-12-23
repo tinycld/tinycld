@@ -17,6 +17,7 @@ import {
     connectAs,
     startCoreServer,
     type TestServer,
+    untilPasses,
 } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 
@@ -488,7 +489,7 @@ describe('the collections of a feature package', () => {
         for (const actor of [null, member.id]) {
             const restock = newId()
             await insert(member, 'widgets/tools', tool({ restock, actor }))
-            await server.hooks.settled()
+            await untilPasses(async () => expect(await entriesOf(owner, restock)).not.toEqual([]))
             expect(await entriesOf(owner, restock)).toEqual([
                 expect.objectContaining({
                     actor,

@@ -1,14 +1,13 @@
 // @vitest-environment happy-dom
 // The page of the test has another origin than the test server:
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { act, cleanup } from '@testing-library/react'
+import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
 import { useSavedPackageOrder } from '@tinycld/core/client/internal/lib/use-saved-package-order'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
-import { DbProvider } from '@tinycld/core/client/lib/data-context'
 import { usePackages, useSortedPackages } from '@tinycld/core/client/lib/packages'
 import { useUserPreference } from '@tinycld/core/client/lib/use-user-preference'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
-import { createElement, type ReactNode } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('ferrobase:packages', () => {
@@ -52,19 +51,16 @@ describe('useSortedPackages', () => {
         db.close()
     })
 
-    const wrapper = ({ children }: { children: ReactNode }) =>
-        createElement(DbProvider, { db }, children)
-
     const renderOrder = () =>
-        renderHook(() => ({ packages: useSortedPackages(), order: useSavedPackageOrder() }), {
-            wrapper,
+        renderLiveHook(() => ({ packages: useSortedPackages(), order: useSavedPackageOrder() }), {
+            db,
         })
 
     it('gives the default order before the choice of the user is there, and with no choice', async () => {
-        const { result } = renderOrder()
+        const { result, until } = renderOrder()
         expect(result.current.order.isReady).toBe(false)
         expect(result.current.packages).toEqual([COGS, GIZMOS])
-        await waitFor(() => expect(result.current.order.isReady).toBe(true))
+        await until(({ order }) => expect(order.isReady).toBe(true))
         expect(result.current.packages).toEqual([COGS, GIZMOS])
     })
 
@@ -76,24 +72,24 @@ describe('useSortedPackages', () => {
     })
 
     it('follows the order that the user saved', async () => {
-        const { result } = renderOrder()
-        await waitFor(() => expect(result.current.order.isReady).toBe(true))
+        const { result, until } = renderOrder()
+        await until(({ order }) => expect(order.isReady).toBe(true))
         act(() => result.current.order.setNames(['gizmos', 'gone']))
-        await waitFor(() => expect(result.current.packages).toEqual([GIZMOS, COGS]))
+        await until(({ packages }) => expect(packages).toEqual([GIZMOS, COGS]))
         expect(result.current.order.names).toEqual(['gizmos', 'gone'])
     })
 
     it('gives the default order for a saved value that is no list of names', async () => {
-        const { result } = renderHook(
+        const { result, until } = renderLiveHook(
             () => ({
                 packages: useSortedPackages(),
                 preference: useUserPreference<unknown>('core', 'pkg_order', null),
             }),
-            { wrapper }
+            { db }
         )
-        await waitFor(() => expect(result.current.preference[2].isReady).toBe(true))
+        await until(({ preference }) => expect(preference[2].isReady).toBe(true))
         act(() => result.current.preference[1]({ gizmos: 1 }))
-        await waitFor(() => expect(result.current.preference[0]).toEqual({ gizmos: 1 }))
+        await until(({ preference }) => expect(preference[0]).toEqual({ gizmos: 1 }))
         expect(result.current.packages).toEqual([COGS, GIZMOS])
     })
 })
