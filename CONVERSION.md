@@ -727,6 +727,38 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
 - Rows that a cascade deletes count too. For a parent that can have more than 200, delete the children first, in parts.
 - `audit.RegisterCollections` with many names is one call for each collection.
 
+## Package access
+
+An owner or an admin sets the level of a user in a package: `full`, `readonly` or `none`. An owner and an admin always have `full`. A member has `full`, and a row of `core/org_pkg_access` can lower it. A guest has `none`, and a row can raise it. Test: `packages/core/server/org-pkgaccess.test.ts`.
+
+**Which package needs it:** each one with collections that a user writes. The old server found the collections by the prefix of their names. Now the package names them, so a collection that you forget has no check. The import of core works after G25:
+
+```ts
+import { hooks, reject } from 'ferrobase:server'
+import { guardPackageWrites } from '@tinycld/core/server/pkgaccess'
+
+guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/order_lines'])
+```
+
+- It refuses a create, an update and a delete with `package_read_only` or `package_no_access`. The rules of the schema decide the reads.
+- It is a `guard`. So it runs for a write of a client, through `ctx.db` and through `db.as(user)`. It does not run for a write with full authority, nor for a row that goes with its parent.
+- Protocol servers, routes, functions and jobs that write for a user with full authority ask for the level first:
+
+  ```ts
+  if ((await packageAccessOf(ctx.admin.db, ctx.user, 'widgets')) !== 'full') {
+      throw reject('package_read_only', 'You cannot change the orders.')
+  }
+  ```
+
+- `packageAccessOf` gives `none` for a user who is disabled or deleted, and for a role that is not known. In a job, read the role from `users`: the role in the payload can be old.
+- With `ctx.db`, it finds only the level of the caller. For another user it gives `none`, unless the caller is an owner or an admin.
+
+| Old | New |
+|---|---|
+| Nothing: the server checked each collection with the prefix of the package | `guardPackageWrites` with each collection |
+| `pkgaccess.LevelFor` | `packageAccessOf` |
+| `pkgaccess.CanWrite`, `pkgaccess.WriteError` | `packageAccessOf`, and refuse when it is not `full` |
+
 ## Go route to route or RPC
 
 Example: `packages/core/server/internal/shell/public-config.ts`, with its test `packages/core/server/public-config.test.ts`.
