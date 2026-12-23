@@ -70,3 +70,45 @@ export async function saveForm(page: Page): Promise<void> {
     await expect(save).toContainText('Save')
     await expect(page.getByTestId('form-errors')).toHaveCount(0)
 }
+
+/** Field keys in canvas order on one page. Drop bars and inputs share the prefix, so match whole ids. */
+export async function fieldOrder(page: Page, pageKey: string): Promise<string[]> {
+    const ids = await canvas(page)
+        .getByTestId(`form-page-${pageKey}`)
+        .locator('[data-testid^="form-field-"]')
+        .evaluateAll(els => els.map(el => el.getAttribute('data-testid') ?? ''))
+    return ids.filter(id => /^form-field-[a-z0-9_]+$/.test(id)).map(id => id.slice(11))
+}
+
+/** The panel of the selected field. */
+export const properties = (page: Page): Locator => page.getByTestId('form-properties')
+
+/** The control of the properties panel for `fields.<i>.<suffix>`, at each index of the field. */
+export const propControl = (page: Page, suffix: string): Locator =>
+    properties(page).locator(`[data-testid$=".${suffix}"]`)
+
+export async function select(page: Page, key: string, label: string): Promise<void> {
+    await canvas(page).getByTestId(`form-field-${key}`).getByText(label, { exact: true }).click()
+    await expect(properties(page).getByTestId('form-prop-key')).toContainText(key)
+}
+
+export async function setWidth(page: Page, key: string, label: string, width: string) {
+    await select(page, key, label)
+    await propControl(page, `width-${width}`).click()
+}
+
+const COLUMN_NOUNS: Record<string, string> = { computed: 'calculated', select: 'choice list' }
+
+export async function addColumn(page: Page, kind: string, label: string): Promise<void> {
+    await properties(page).getByTestId('form-column-add').click()
+    await page.getByTestId(`form-column-kind-${kind}`).click()
+    await answerPrompt(page, `Name the ${COLUMN_NOUNS[kind] ?? kind} column`, label)
+    await expect(properties(page).getByTestId('form-column-settings')).toBeVisible()
+}
+
+export async function columnOrder(page: Page): Promise<string[]> {
+    const ids = await properties(page)
+        .locator('[data-testid^="form-column-"][data-testid$="-edit"]')
+        .evaluateAll(els => els.map(el => el.getAttribute('data-testid') ?? ''))
+    return ids.map(id => id.replace(/^form-column-/, '').replace(/-edit$/, ''))
+}

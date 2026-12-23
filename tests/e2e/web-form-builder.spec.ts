@@ -12,30 +12,28 @@ import {
     signOut,
 } from './helpers'
 import {
+    addColumn,
     addField,
     answerPrompt,
     canvas,
+    columnOrder,
     createForm,
+    fieldOrder,
     formIdOf,
     formRow,
     openFormsSettings,
     pageKeys,
     pick,
+    propControl,
+    properties,
     saveForm,
+    select,
+    setWidth,
 } from './web-forms-helpers'
 
 /** A form name that no other test of this worker uses: they share one database. */
 function uniqueName(prefix: string): string {
     return `${prefix} ${test.info().workerIndex}-${Date.now()}`
-}
-
-/** Field keys in canvas order on one page. Drop bars and inputs share the prefix, so match whole ids. */
-async function fieldOrder(page: Page, pageKey: string): Promise<string[]> {
-    const ids = await canvas(page)
-        .getByTestId(`form-page-${pageKey}`)
-        .locator('[data-testid^="form-field-"]')
-        .evaluateAll(els => els.map(el => el.getAttribute('data-testid') ?? ''))
-    return ids.filter(id => /^form-field-[a-z0-9_]+$/.test(id)).map(id => id.slice(11))
 }
 
 type Box = { x: number; y: number; width: number; height: number }
@@ -70,38 +68,6 @@ async function widthShare(cell: Locator, container: Locator): Promise<number> {
 const TRANSPARENT = 'rgba(0, 0, 0, 0)'
 const styleOf = (locator: Locator, property: 'borderLeftColor' | 'backgroundColor' | 'opacity') =>
     locator.evaluate((el, name) => getComputedStyle(el)[name], property)
-
-const properties = (page: Page) => page.getByTestId('form-properties')
-
-/** The control of the properties panel for `fields.<i>.<suffix>`, at each index of the field. */
-const propControl = (page: Page, suffix: string) =>
-    properties(page).locator(`[data-testid$=".${suffix}"]`)
-
-async function select(page: Page, key: string, label: string) {
-    await canvas(page).getByTestId(`form-field-${key}`).getByText(label, { exact: true }).click()
-    await expect(properties(page).getByTestId('form-prop-key')).toContainText(key)
-}
-
-async function setWidth(page: Page, key: string, label: string, width: string) {
-    await select(page, key, label)
-    await propControl(page, `width-${width}`).click()
-}
-
-const COLUMN_NOUNS: Record<string, string> = { computed: 'calculated' }
-
-async function addColumn(page: Page, kind: string, label: string) {
-    await properties(page).getByTestId('form-column-add').click()
-    await page.getByTestId(`form-column-kind-${kind}`).click()
-    await answerPrompt(page, `Name the ${COLUMN_NOUNS[kind] ?? kind} column`, label)
-    await expect(properties(page).getByTestId('form-column-settings')).toBeVisible()
-}
-
-async function columnOrder(page: Page): Promise<string[]> {
-    const ids = await properties(page)
-        .locator('[data-testid^="form-column-"][data-testid$="-edit"]')
-        .evaluateAll(els => els.map(el => el.getAttribute('data-testid') ?? ''))
-    return ids.map(id => id.replace(/^form-column-/, '').replace(/-edit$/, ''))
-}
 
 async function addBasicFields(page: Page, pageKey: string) {
     await addField(page, pageKey, 'text', 'Name')
@@ -424,9 +390,15 @@ test('renames and deletes forms; the default form cannot be deleted', async ({
     await answerPrompt(page, 'Rename form', 'Job application')
 
     const scratchId = await formIdOf(page, 'Scratch')
+    await page.getByTestId(`forms-open-${scratchId}`).click()
+    const [scratchPage] = await pageKeys(page)
+    await addField(page, scratchPage, 'text', 'Copied note')
+    await saveForm(page)
+    await page.getByTestId('form-back').click()
     await page.getByTestId(`forms-menu-${scratchId}`).click()
     await page.getByTestId(`forms-duplicate-${scratchId}`).click()
-    await expect(page.getByTestId('form-editor')).toBeVisible()
+    // The copy has the fields of its source
+    await expect(canvas(page).getByTestId('form-field-copied_note')).toBeVisible()
     await page.getByTestId('form-back').click()
     await expect(formRow(page, 'Scratch copy')).toBeVisible()
     const copyId = await formIdOf(page, 'Scratch copy')
@@ -621,6 +593,27 @@ for (const link of LINKS) {
     })
 }
 
+test('asks before a jump of two steps in the history, and Discard makes the whole jump', async ({
+    page,
+}) => {
+    await login(page)
+    await openFormsSettings(page)
+    await createForm(page, uniqueName('Guard jump'))
+    const editorUrl = page.url()
+    const { question, cancel, discard, draft } = leaveDialog(page)
+    await makeDirty(page, 'Draft note', false)
+
+    const jump = () => page.evaluate(() => window.history.go(-2))
+    await jump()
+    await expect(question).toBeVisible()
+    await cancel.click()
+    await expect(page).toHaveURL(editorUrl)
+    await expect(draft).toBeVisible()
+    await jump()
+    await discard.click()
+    await expect(page.getByTestId('settings-index')).toBeVisible()
+})
+
 test('a dirty form that stays on the screen asks nothing', async ({ page }) => {
     await login(page)
     await openFormsSettings(page)
@@ -657,10 +650,20 @@ test('a form that another admin adds shows in the list', async ({ page, newMembe
     await loginAs(other, admin.email, admin.password)
     await openFormsSettings(other)
 
+    // A form that arrives under an open row menu: the menu still acts on its own row
+    const own = uniqueName('Own')
+    await createForm(page, own)
+    await page.getByTestId('form-back').click()
+    const ownId = await formIdOf(page, own)
+    await page.getByTestId(`forms-menu-${ownId}`).click()
+
     const name = uniqueName('Shared')
     await createForm(other, name)
     // The list of the first admin does not load again
     await expect(formRow(page, name)).toBeVisible()
+    await page.getByTestId(`forms-archive-${ownId}`).click()
+    await expect(page.getByTestId(`forms-row-${ownId}`)).toContainText('Archived')
+    await expect(formRow(page, name)).not.toContainText('Archived')
 
     // The form changes while the first admin edits it: the editor says so, and Reload shows the change
     await page.getByTestId(`forms-open-${await formIdOf(page, name)}`).click()
