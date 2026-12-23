@@ -18,7 +18,16 @@ import {
     properties,
     saveForm,
     select,
+    watchErrors,
 } from './web-forms-helpers'
+
+let watched: ReturnType<typeof watchErrors>
+
+test.beforeEach(({ page }) => {
+    watched = watchErrors(page)
+})
+
+test.afterEach(() => expect(watched.errors).toEqual([]))
 
 /** A new form of this test, in the editor. Gives the key of its one page. */
 async function newForm(page: Page, prefix: string): Promise<string> {

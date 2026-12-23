@@ -2,6 +2,28 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { openSettingsItem } from './helpers'
 
+/**
+ * The errors of the console and the errors that nothing caught, of one page. `end` stops the collection: at a sign-out
+ * the Ferrobase client logs its closed WebSocket as an error.
+ */
+export function watchErrors(page: Page) {
+    const errors: string[] = []
+    let isWatching = true
+    const add = (text: string) => {
+        if (isWatching) errors.push(text)
+    }
+    page.on('console', message => {
+        if (message.type() === 'error') add(message.text())
+    })
+    page.on('pageerror', error => add(`pageerror: ${error.message}`))
+    return {
+        errors,
+        end: () => {
+            isWatching = false
+        },
+    }
+}
+
 export async function openFormsSettings(page: Page): Promise<void> {
     await openSettingsItem(page, 'Forms')
     await expect(page.getByTestId('forms-new')).toBeVisible()
