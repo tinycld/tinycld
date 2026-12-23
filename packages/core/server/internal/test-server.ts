@@ -187,14 +187,17 @@ const MOST_ROUNDS = 200
  *
  * An error that is no limit of time is a defect that the next try would hide, so it fails the test. A job with no more
  * tries fails it with each error, because its work never comes. `expected` is a part of the error that a test makes on
- * purpose, or a function that knows it.
+ * purpose, or a function that knows it. `rounds` is for a test of jobs with no end.
  *
  * A try that failed can have done a part of its work, so a list of the calls of a fake can have one call two times.
  * A test that must see the state between two tries uses `server.jobs.idle()`.
  */
 export async function settleJobs(
     server: TestServer,
-    { expected }: { expected?: string | ((error: string) => boolean) } = {}
+    {
+        expected,
+        rounds = MOST_ROUNDS,
+    }: { expected?: string | ((error: string) => boolean); rounds?: number } = {}
 ): Promise<void> {
     const known = databases.get(server)
     if (known === undefined) throw new Error('settleJobs needs a server of startWithJobs')
@@ -205,7 +208,7 @@ export async function settleJobs(
     const database = new DatabaseSync(known.path, { readOnly: true })
     let last = 'no job failed, but there was always new work'
     try {
-        for (let round = 0; round < MOST_ROUNDS; round++) {
+        for (let round = 0; round < rounds; round++) {
             const before = versionOf(database)
             await server.hooks.settled()
             await server.jobs.idle()
@@ -229,7 +232,7 @@ export async function settleJobs(
     } finally {
         database.close()
     }
-    throw new Error(`the jobs have no end after ${MOST_ROUNDS} rounds: ${last}`)
+    throw new Error(`the jobs have no end after ${rounds} rounds: ${last}`)
 }
 
 /** The address that `connect` needs: it takes no HTTP address. */
