@@ -1,4 +1,5 @@
 import type { SeedContext } from '@ferrobase/client/seed'
+import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 
 /**
  * A web form with two answers and their files, for the environment `test-forms`. No client can write an answer. Other
@@ -12,7 +13,8 @@ export async function seedForms(ctx: SeedContext) {
         host: 'core:web_form',
         name: 'Contact',
         slug: 'contact',
-        definition: {
+        // As the server stores it, so that a second run changes nothing: the server keeps the parsed definition
+        definition: definitionSchema.parse({
             version: 1,
             pages: [{ key: 'main', title: 'Web form' }],
             fields: [
@@ -27,10 +29,7 @@ export async function seedForms(ctx: SeedContext) {
                     maxSizeMb: 10,
                 },
             ],
-            rules: [],
-            defaults: {},
-            submit: { required: [] },
-        },
+        }),
         is_default: true,
         archived: false,
         position: 0,

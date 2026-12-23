@@ -39,6 +39,8 @@ const VIEW_MODULE = /(^|[/-])react([/-]|$)|^one(\/|$)/
 // order of the alphabet, with its reason above it.
 const PACKAGES = {
     shared: [
+        // The rules of a form, one time for the app and the server. It has no dependency
+        'json-logic-js',
         // The schemas of data. It has no dependency
         'zod',
     ],
@@ -51,6 +53,8 @@ const PACKAGES = {
         '@ferrobase/client/seed',
         // The server gives this module at run time
         SERVER_MODULE,
+        // The rules of a form, which the server checks as the app does. It has no dependency
+        'json-logic-js',
         // The arguments of a function and the body of a route. It has no dependency
         'zod',
     ],

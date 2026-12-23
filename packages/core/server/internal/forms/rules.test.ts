@@ -77,20 +77,28 @@ const newForm = () => ({
     host: 'core:web_form',
     name: 'Order',
     slug: `order-${newId().toLowerCase()}`,
-    definition: { version: 1, pages: [{ key: 'main', title: 'Order' }], fields: [] },
+    // As the server stores it: with each part that the schema fills
+    definition: {
+        version: 1,
+        pages: [{ key: 'main', title: 'Order' }],
+        fields: [],
+        rules: [],
+        defaults: {},
+        submit: { required: [] },
+    },
     is_default: false,
     archived: false,
     position: 1,
 })
 
+// With no token: the server makes it
 const newPublication = (form: string) => ({
     id: newId(),
     form,
-    token: `${newId()}abcdef`,
     enabled: false,
     allowed_domains: '',
     require_pow: false,
-    confirmation: '',
+    confirmation: 'Thank you.',
     retention_days: 90,
     max_upload_mb: 25,
 })
@@ -124,6 +132,10 @@ async function newFileRow({ seeded }: World, client: SignedInClient) {
 }
 
 const signedOut = { code: 'signed_out' }
+
+test('a seed gives a publication its own token', () => {
+    expect(world.seeded.publication.token).toBe('TestFormPublicationToken00000001')
+})
 
 let world: World
 /** A connection with no valid session. */
@@ -324,11 +336,16 @@ describe('the delete of the answers', () => {
         ]
         const ofSecond = files.filter(row => row.submission === second.id)
 
+        // The default form is not deleted, so another form takes its place
+        await insert(owner, 'core/forms', { ...newForm(), is_default: true })
+
         // A form and a publication stay while they have an answer
-        const conflict = { code: 'conflict' }
-        await expect(remove(owner, 'core/forms', form.id)).rejects.toMatchObject(conflict)
+        await expect(remove(owner, 'core/forms', form.id)).rejects.toMatchObject({
+            code: 'rejected',
+            reason: 'form_in_use',
+        })
         await expect(remove(owner, 'core/form_publications', publication.id)).rejects.toMatchObject(
-            conflict
+            { code: 'rejected', reason: 'publication_has_submissions' }
         )
 
         await remove(owner, 'core/form_submission_files', byOwner.id)

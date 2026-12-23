@@ -135,6 +135,40 @@ rules: { read: row => eq(row.user, user.id) }
 - Test each role and each action, also the ones that deny. Assert the `code` of the refusal: `unknown_collection` is a refusal too.
 - In a rule test of core, use the helpers of `@tinycld/core/server/internal/schema-client`. They take the address of a collection, such as `core/settings` or `users`.
 
+**Access of a user or a group.** One table has the grants: `user` or `group_id` is set, and the other one is null. The old code also wrote a row for each member of a group. Do not make these rows: the rule finds the members with `through`.
+
+```ts
+const { group_members } = ferrobaseTables
+
+const accessFields = {
+    part: relation('parts', { required: true, onDelete: 'cascade' }),
+    user: relation('users', { onDelete: 'cascade' }),
+    group_id: relation('user_groups', { onDelete: 'cascade' }),
+    role: enumOf(['editor', 'viewer'], { required: true }),
+}
+
+// The read rule of `parts`
+read: row =>
+    or(
+        eq(row.owner, user.id),
+        exists(part_access, access => and(eq(access.part, row.id), eq(access.user, user.id))),
+        exists(part_access, access => eq(access.part, row.id), {
+            through: [
+                group_members,
+                (member, access) =>
+                    and(eq(member.group_id, access.group_id), eq(member.user, user.id)),
+            ],
+        })
+    ),
+```
+
+- A rule can have 8 `exists`. One with `through` counts as 2.
+- Make two unique indexes, `['part', 'user']` and `['part', 'group_id']`. Then a second grant is a `conflict`.
+- When the rules of two collections name each other, give one of them a type: `const parts: CollectionDefinition<typeof partFields> = collection({ … })`. Else TypeScript cannot find the types.
+- The full schema is `packages/core/client/internal/lib/groups/access-schema.fixture.ts`, with its test `packages/core/client/lib/groups/use-group-grants.test.ts`.
+- For the screen, use `useGroupGrants` of `@tinycld/core/client/lib/groups/use-group-grants` and `GroupShareSection` of `@tinycld/core/client/components/groups/GroupShareSection`. `isForResource` is now a condition of the query, such as `grant => eq(grant.part, partId)`. Each change that fails shows a message. A load that failed gives `isError`, which the section needs: without it, the failure looks like "no group has access".
+- A guest can read a grant, but not the name or the members of a group.
+
 ## pbtsdb query to the Ferrobase adapter
 
 ```tsx
@@ -373,6 +407,22 @@ export const orgSettingsLinks: readonly CoreSettingsLink[] = [
 The groups are `Account`, `This device`, `Organization`, `System` and `About`. The group must fit the id: `Organization` and `System` as in the table above, and `account-…` for each other group. A unit test checks this, the route file, and that no id or path is there two times. A row with `isVisible` shows only when that function gives true.
 
 The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the screen fails when no row has its id. A screen below another one, such as the screen of one record, takes the id of that row.
+
+**A settings screen with a list,** such as the labels (`LabelManagerPanel.tsx` and `LabelFormDialog.tsx` in `packages/core/client/internal/components/labels/`, with the spec `tests/e2e/labels.spec.ts`):
+
+- The add button is above the list. "Edit" and "Delete" are buttons in the row, and their names have the name of the row (`Edit label Urgent`). A user who may not change a row gets no button.
+- A dialog makes or changes a row. Give the dialog a new `key` for each open: the form then starts from the saved row. Give the form `rootMessage: true`, and show the root error in the dialog.
+- Do not close a form while it saves: its `onClose` does nothing while the mutation is pending (`LabelFormDialog`). A refusal shows only in the form, so a form that is gone gives a failed save with no word to the user. The cancel button of the footer is disabled then, but Escape, the X and the backdrop also call `onClose`.
+- A user can close a `ConfirmDialog` before the answer, and open another dialog. So the end of a delete closes only the dialog that asked for it (`useDialogs` in `client/internal/components/settings/use-dialogs.ts`).
+- A delete asks with `ConfirmDialog`. The button that opened it goes away with the row, so give `onRestoreFocus`. It moves the focus to the delete button of the row when a refusal gave the row back, else to the add button.
+- Keep the row of the last dialog in the state after the close. On a phone the dialog is a sheet, which still shows the row and reads `onRestoreFocus` while it slides out.
+- A refusal that says that the server has the result already is a success: `not_found` for a delete, `conflict` for a row that must be there one time. `useStagedMutation` has `isDoneBy` for it.
+- An icon button is 44 px on a phone. `hitSlop` has no effect in a browser.
+- The message of `rule_denied` and `conflict` is a text for a developer. Give the error your own text before you show it (`explained` in `client/internal/lib/refusals.ts`).
+- For a role that can open the screen but may not read the rows, show one sentence in place of the list.
+- When a row has a list of its own, such as the members of a group, a press on the row opens a `Drawer` (`GroupDrawer.tsx` in `packages/core/client/internal/components/settings/groups/`, with the spec `tests/e2e/groups.spec.ts`). Take the row of the drawer from the live query, so that the drawer closes when another user deletes the row. Put the dialogs of the drawer inside its `DrawerContent`: on a phone, the drawer covers a sheet that is outside it. Give `onRestoreFocus` also to the drawer.
+
+**A delete of a row that no live query holds.** `delete` needs the row in the store. Hold it with a `createLiveQueryCollection` until the delete ends (`deleteFound` in `client/lib/labels/use-label-mutations.ts`). `queryOnce` lets the row go too early. Give the load a time limit (`inTime`): a write ends after 60 seconds with no server, and a load does not.
 
 ## Client slot
 
@@ -641,7 +691,7 @@ resetOnUserChange(useDraftStore)
 - For the role on a screen, use `useCurrentRole()`. It is live. Wait for its `isReady` before a redirect.
 - The sign-in takes an email only, until G9.
 - **A deleted user keeps the row in `users`.** Each signed-in user reads its `id`, `name` and `deleted`. The email and the username are null, and the role is `''`.
-    - Each list that offers persons (members, a person to assign, a mention, a share) leaves them out: `.where(({ user }) => eq(user.deleted, false))`.
+    - A list that offers persons (a person to assign, a mention, a share) uses `usePersons()`: see "Persons in a picker" below. The members screen of a manager reads `users` and leaves them out: `.where(({ user }) => eq(user.deleted, false))`.
     - The author of an old record shows by the kept name. Do not add `deleted` to that query.
     - A rule permits roles by name (`owner`, `admin`, `member`). Never write "not `guest`": `''` is not `guest` either.
     - Server code cannot delete a row of `users` (`user_delete_refused`). Use the admin API.
@@ -654,6 +704,21 @@ resetOnUserChange(useDraftStore)
 - On Android, a reload from `dev` during the start of the app gives a red screen (`Failed to install Nitro`): close the app and start it again (G81).
 - **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password` and `/a/setup`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
 - **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET` and `FERROBASE_AUTH_URLS_SETUP`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `packages/core/client/internal/lib/link-token.ts` has the list. A new page for a link needs a row there.
+
+**Persons in a picker.** Do not read `users` for a list that offers persons: a member cannot see there the email of another user, or that the user is disabled. The function `core.persons` gives them:
+
+```ts
+import { usePersons } from '@tinycld/core/client/lib/use-persons'
+
+const { persons, isReady, isError, retry } = usePersons()
+```
+
+- A person has `id`, `name`, `email` and `isGuest`. The list has each user who is not disabled or deleted, also guests and the signed-in user. The picker leaves out the ones that do not fit, for example a guest who cannot take over work.
+- A guest gets the names, and `null` for each email. `email` is also null for a user with no email, so the search must take null.
+- Show `isError` with `retry`. An empty list does not mean that there are no persons.
+- The list is read again a short time after each change of a user: the server sends a signal with no data on the channel `core.personsChanged`. A live query of `users` cannot do this, because a member gets no event when the role, the email or the state of another user changes.
+- The answer can have 1 MiB, which is about 8,000 to 9,000 persons. Above it, `isError` is true.
+- To show the name of one person (an author, an assignee), read `users` with `useRecord` or `materialize()`. A person who left is not in `persons`.
 
 ## Avatar
 
@@ -692,7 +757,10 @@ Server code is TypeScript. When a measured hot path is too slow, the fix is firs
 
 ## Go hook to TS hook
 
-Examples: `packages/core/server/internal/org/labels.ts` (a check of the old and the new record) and `packages/core/server/audit/index.ts` (the audit log), with their test `packages/core/server/org-audit.test.ts`. `packages/core/server/internal/branding/index.ts` corrects and checks the values of a record: the work is in a pure function in `shared/`, with a unit test of its own, and the hook only calls `reject` with the code, the message and the field of its error.
+Examples: `packages/core/server/internal/org/labels.ts` (a check of the old and the new record) and `packages/core/server/audit/index.ts` (the audit log), with their test `packages/core/server/org-audit.test.ts`. `packages/core/server/internal/branding/index.ts` corrects and checks the values of a record: the work is in a pure function in `shared/`, with a unit test of its own, and the hook only calls `reject` with the code, the message and the field of its error. `packages/core/server/internal/forms/definition-hooks.ts` has a check over many rows in `beforeCommit` (one default form for each host), and gives the first of many errors in one `reject`.
+
+- A rule about several rows goes in `beforeCommit`. A `before` hook that refuses "no default" also refuses the write that moves the flag to another row.
+- A write has no context value (`context.WithValue` in Go), so a hook cannot tell the write of another hook from a write of a client. An exception for such a write must be safe for both: see `isOnlyDefaultCleared` there.
 
 **Do you need one?** A rule in the schema comes first. A hook is for what a rule cannot do: compare the old record with the new one, change a value, write another record, start work.
 
@@ -762,11 +830,13 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 |---|---|
 | Of a client | The user |
 | Of a function or a route that a user calls, through `ctx.db` | The user |
-| The same, through `ctx.admin.db` | The user, at the pin `b2088dee`. The types of Ferrobase (`server.d.ts`) say `null`, so this can change |
+| The same, through `ctx.admin.db` | The user. The comment in `server.d.ts` of the pin `b2088dee` says `null`: it is wrong |
 | Of a `before` or `beforeCommit` hook, in the write of a user | The user |
 | Of a job or an `after` hook, also through `db.as(user)` | `null` |
+| Of the command line or a seed | `null` |
+| Of a migration | No hook runs: a migration writes by SQL |
 
-- So `user !== null` also stops a write of your own function through `ctx.admin.db`. Only a `guard` does not run for such a write.
+- So `user !== null` also stops a write of your own function through `ctx.admin.db`. Only a `guard` does not run for such a write. A later Ferrobase gives a hook the field `authority: 'user' | 'full'`, which tells the two apart (G82).
 - **One change for each record.** In `beforeCommit`, several changes of one record in a transaction are one change, from the first `old` to the last `record`. A create and a delete of the same record give none.
 - **A cascade.** A row that goes with its parent (`onDelete: 'cascade'`) is in `beforeCommit` and `after`, but no `before` hook runs for it. The same is true for a row that loses its relation (`onDelete: 'setNull'`): it is an update. Put a cascade that you write yourself in `beforeCommit` too.
 - **Raw SQL** runs no hook.
@@ -786,7 +856,7 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 
 The time is wall time, so a busy machine reaches a limit with less work. Above a hook limit, the write gets `hook_timeout`: nothing is saved, and the client sends the write again at most 5 times, after 1, 2, 4, 8 and 16 s. Then the write fails in the app with `hook_timeout`. So the user of a write that is always too slow waits about 31 s for the error, and the later writes wait too.
 
-**Jobs.** A job can run more than one time, so it must be safe to repeat. A run again does not repeat a write that committed, but only while it makes the same writes in the same order. From the first write that differs, it makes that write and each later one again. Put the writes that belong together in one `db.transaction` with a key of its own, `db.transaction(async tx => { … }, { key: 'close-order-and-log' })`: a run again always skips it when it committed. A key has 16 to 64 characters of `[A-Za-z0-9_-]`, and each write of one job needs a different one. Keys of two jobs do not meet. Only a job can give a key.
+**Jobs.** A job can run more than one time, so it must be safe to repeat. A run again does not repeat a write that committed, but only while it makes the same writes in the same order. From the first write that differs, it makes that write and each later one again. Put the writes that belong together in one `db.transaction` with a key of its own, ``db.transaction(async tx => { … }, { key: `close-order-${order.id}` })``: a run again always skips it when it committed. A key has 16 to 64 characters of `[A-Za-z0-9_-]`, and each write of one job needs a different one. So put the id of the record in the key: with a constant key, a job that closes several orders skips each one after the first. Keys of two jobs do not meet. Only a job can give a key.
 
 **The audit log.** Each package puts its own collections in the log, as in the example. An owner or an admin reads the log (`core/audit_logs`), and no client writes it.
 
@@ -823,7 +893,7 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
               actor: null,
           })
       },
-      { key: 'close-order-and-log' }
+      { key: `close-order-${order.id}` }
   )
   ```
 
@@ -831,6 +901,42 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
 - **A write of many records.** Write at most 200 records of a collection with a log in one write. All `beforeCommit` hooks of the collection share the 100 ms, also those of your package. On a development machine (Apple Silicon, 14 cores, under load) the log alone took about 40 ms for 500 inserts and 55 ms for 500 updates. It is not measured on a slow server. See "Limits" for what happens above the limit.
 - Rows that a cascade deletes count too. For a parent that can have more than 200, delete the children first, in parts.
 - `audit.RegisterCollections` with many names is one call for each collection.
+
+## Package access
+
+An owner or an admin sets the level of a user in a package: `full`, `readonly` or `none`. An owner and an admin always have `full`. A member has `full`, and a row of `core/org_pkg_access` can lower it. A guest has `none`, and a row can raise it. Test: `packages/core/server/org-pkgaccess.test.ts`.
+
+**Which package needs it:** each one with collections that a user writes. The old server found the collections by the prefix of their names. Now the package names them, so a collection that you forget has no check. The import of core works after G25:
+
+```ts
+import { hooks, reject } from 'ferrobase:server'
+import { guardPackageWrites } from '@tinycld/core/server/pkgaccess'
+
+guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/order_lines'])
+```
+
+- It refuses a create, an update and a delete with `package_read_only` or `package_no_access`. The rules of the schema decide the reads.
+- It is a `guard`. So it runs for a write of a client, through `ctx.db` and through `db.as(user)`. It does not run for a write with full authority, nor for a row that goes with its parent.
+- The address of each collection starts with the name of the package. If not, the server does not start.
+- Protocol servers, routes, functions and jobs that write for a user with full authority call `requirePackageWrite` first. It throws the same refusal as the guard:
+
+  ```ts
+  import { requirePackageWrite } from '@tinycld/core/server/pkgaccess'
+
+  await requirePackageWrite({ db: ctx.admin.db, reject }, ctx.user, 'widgets')
+  ```
+
+- `packageAccessOf(ctx.admin.db, ctx.user, 'widgets')` gives the level itself. It is `none` for a user who is disabled or deleted, and for a role that is not known.
+- Both need only the `id` of the user, and read the role from `users`. So the role that you give to `db.as` does not change the level.
+- With `ctx.db`, they find only the level of the caller. For another user the level is `none`, unless the caller is an owner or an admin.
+- **Large writes.** The guard reads two rows for each record. On a very busy development machine, a client write of 1,000 records took about 1 s. All guards of one write of a client can take 5 s. `tx.as(user)` in a `db.transaction` runs the guards in the transaction, which can take only 1 s: there, 200 records took 0.2 to 0.3 s and 500 took 0.4 to 0.8 s. 1,000 took about 0.7 s in one run, and failed with `hook_timeout` in another. So write at most 200 records in one transaction, as for a collection with a log.
+
+| Old | New |
+|---|---|
+| Nothing: the server checked each collection with the prefix of the package | `guardPackageWrites` with each collection |
+| `pkgaccess.LevelFor` | `packageAccessOf` |
+| `pkgaccess.WriteError` | `requirePackageWrite` |
+| `pkgaccess.CanWrite` | `packageAccessOf`, and compare with `full` |
 
 ## Go route to route or RPC
 
@@ -960,7 +1066,7 @@ routes.get(
 
 - A route cannot read the address of the client (G19). Thus the key is a value of the request, and all clients that send it share the count. Thus one client can use up the count, and then the route is closed to all clients until the window ends.
 - Do not use a key that a client can change at will. Each new key starts a new count.
-- Ferrobase builds `ctx.limit({ key, max, windowMs })`: atomic, and keyed by the network of the client. When `ctx.limit` is in the pin (planned for the third pin raise), the body of `allowRequest` becomes a call of it.
+- Ferrobase builds `kv.limit({ key, max, windowMs })`, atomic. When it is in the pin (planned for the third pin raise), the body of `allowRequest` becomes a call of it, outside `db.transaction`. A limit for each network has `ctx.client.network` in its key.
 
 ## Cron to job
 
@@ -1767,7 +1873,8 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `AvatarStack`: the `+N` badge, the overlap and the empty list | The first lane that shows it |
 | `ResponsiveToolbar`, emoji picker, reaction chip and names of the reactors | Lane 1e |
 | `PickMenu` | Lane 1d |
-| `PromptDialog`, and the return of the focus after a dialog | Lane 1a |
+| `PromptDialog` | Lane 1a |
+| The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
 | The form inputs of `@tinycld/core/client/ui/form` | Lane 1b |
 | `SortableList` | The first lane with a list that a user sorts |
 

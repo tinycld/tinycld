@@ -254,6 +254,29 @@ describe('the command `ferrobase seed`', () => {
         expect(run()).toEqual(first)
     })
 
+    /** As a user of the app, who can ask for a new token of a link between two runs of the seed. */
+    function changeLinkToken() {
+        const database = new DatabaseSync(join(data, 'db/data.sqlite'))
+        try {
+            database.prepare('UPDATE "core_form_publications" SET token = ?').run('c'.repeat(32))
+        } finally {
+            database.close()
+        }
+    }
+
+    test('a second run of `test-forms` gives the link its token again', () => {
+        const run = () => {
+            const { status, stderr } = seed('test-forms')
+            expect(status, stderr).toBe(0)
+        }
+        run()
+        changeLinkToken()
+        run()
+        expect(formRows().publications).toMatchObject([
+            { token: 'TestFormPublicationToken00000001' },
+        ])
+    })
+
     test('runs again on a database that it filled, also after a person added a user', () => {
         for (const step of ['first', 'again', 'with a person']) {
             if (step === 'with a person') createPerson('person@example.test')
