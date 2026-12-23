@@ -166,7 +166,7 @@ read: row =>
 - Make two unique indexes, `['part', 'user']` and `['part', 'group_id']`. Then a second grant is a `conflict`.
 - When the rules of two collections name each other, give one of them a type: `const parts: CollectionDefinition<typeof partFields> = collection({ … })`. Else TypeScript cannot find the types.
 - The full schema is `packages/core/client/internal/lib/groups/access-schema.fixture.ts`, with its test `packages/core/client/lib/groups/use-group-grants.test.ts`.
-- For the screen, use `useGroupGrants` of `@tinycld/core/client/lib/groups/use-group-grants` and `GroupShareSection` of `@tinycld/core/client/components/groups/GroupShareSection`. `isForResource` is now a condition of the query, such as `grant => eq(grant.part, partId)`. Each failure shows a message.
+- For the screen, use `useGroupGrants` of `@tinycld/core/client/lib/groups/use-group-grants` and `GroupShareSection` of `@tinycld/core/client/components/groups/GroupShareSection`. `isForResource` is now a condition of the query, such as `grant => eq(grant.part, partId)`. Each change that fails shows a message. A load that failed gives `isError`, which the section needs: without it, the failure looks like "no group has access".
 - A guest can read a grant, but not the name or the members of a group.
 
 ## pbtsdb query to the Ferrobase adapter

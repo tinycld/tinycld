@@ -3,6 +3,7 @@ import { GroupFormDialog } from '@tinycld/core/client/internal/components/settin
 import {
     GroupMembers,
     nameOfMember,
+    type Removal,
 } from '@tinycld/core/client/internal/components/settings/groups/GroupMembers'
 import {
     type Group,
@@ -70,14 +71,34 @@ interface OpenedGroupProps {
 }
 
 function OpenedGroup({ group, onDelete, focusAfterDelete }: OpenedGroupProps) {
-    const { dialog, open, close } = useDialogs<DialogKind, GroupMember>('edit')
+    const { dialog, open, close } = useDialogs<DialogKind, Removal>('edit')
+    const closeButton = useRef<ViewInstance>(null)
     const searchInput = useRef<TextInputInstance>(null)
     const removeButton = useRef<ViewInstance>(null)
+    const nextButton = useRef<ViewInstance>(null)
     const deleteButton = useRef<ViewInstance>(null)
+    const isMobile = useBreakpoint() === 'mobile'
     if (group === undefined) return null
-    const restoreFocus = () => {
+    // On a phone, the focus in the search opens the keyboard, which covers the members
+    const focusAfterAdd = () => {
+        if (!isMobile) {
+            searchInput.current?.focus()
+            return
+        }
+        // On native, a press on a button leaves the keyboard open
+        searchInput.current?.blur()
+        closeButton.current?.focus()
+    }
+    const focusAfterRemoval = () => {
+        const whenGone = isMobile
+            ? (nextButton.current ?? closeButton.current)
+            : searchInput.current
         // The removal takes the row away, with the button that opened the dialog. A refusal brings a new row and button
-        if (dialog.kind === 'remove') (removeButton.current ?? searchInput.current)?.focus()
+        const target = removeButton.current ?? whenGone
+        target?.focus()
+    }
+    const restoreFocus = () => {
+        if (dialog.kind === 'remove') focusAfterRemoval()
         // The drawer goes away in the same moment as the dialog, and the focus is in the dialog until then
         else if (deleteButton.current === null) focusAfterDelete()
         else deleteButton.current.focus()
@@ -85,15 +106,17 @@ function OpenedGroup({ group, onDelete, focusAfterDelete }: OpenedGroupProps) {
     // The dialogs are inside the drawer, which draws above each sheet that is not
     return (
         <DrawerContent aria-label={group.name}>
-            <GroupHeader name={group.name} />
+            <GroupHeader name={group.name} closeButton={closeButton} />
             <DrawerBody className="flex-1" keyboardShouldPersistTaps="handled">
                 <Description text={group.description} />
                 <GroupMembers
                     group={group}
-                    onRemove={member => open('remove', member)}
+                    onAdded={focusAfterAdd}
+                    onRemove={removal => open('remove', removal)}
                     searchInput={searchInput}
+                    removal={dialog.row}
                     removeButton={removeButton}
-                    removedId={dialog.row?.id}
+                    nextButton={nextButton}
                 />
             </DrawerBody>
             <GroupActions
@@ -113,12 +136,16 @@ function OpenedGroup({ group, onDelete, focusAfterDelete }: OpenedGroupProps) {
     )
 }
 
-function GroupHeader({ name }: { name: string }) {
+function GroupHeader({ name, closeButton }: { name: string; closeButton: Ref<ViewInstance> }) {
     const mutedColor = useThemeColor('muted-foreground')
     return (
         <DrawerHeader className="items-start gap-3 pb-0">
             <Text className="min-w-0 flex-1 text-xl font-semibold text-foreground">{name}</Text>
-            <DrawerCloseButton className="-mr-3 -mt-2 p-3 web:focus-visible:ring-2 web:focus-visible:ring-ring">
+            <DrawerCloseButton
+                // As for the button of the delete below
+                ref={closeButton as unknown as Ref<never>}
+                className="-mr-3 -mt-2 p-3 web:focus-visible:ring-2 web:focus-visible:ring-ring"
+            >
                 <X size={20} color={mutedColor} />
             </DrawerCloseButton>
         </DrawerHeader>
@@ -161,7 +188,7 @@ function GroupActions({ onEdit, onDelete, deleteButton }: GroupActionsProps) {
 }
 
 interface GroupDialogProps {
-    dialog: OpenedDialog<DialogKind, GroupMember>
+    dialog: OpenedDialog<DialogKind, Removal>
     group: Group
     onClose: () => void
     onDelete: () => void
@@ -170,12 +197,12 @@ interface GroupDialogProps {
 }
 
 function GroupDialog({ dialog, group, onClose, onDelete, restoreFocus }: GroupDialogProps) {
-    const { isOpen, kind, row: member } = dialog
-    if (kind === 'remove' && member) {
+    const { isOpen, kind, row: removal } = dialog
+    if (kind === 'remove' && removal) {
         return (
             <RemoveMemberDialog
                 isOpen={isOpen}
-                member={member}
+                member={removal.member}
                 onClose={onClose}
                 onRestoreFocus={restoreFocus}
             />
@@ -209,6 +236,12 @@ function GroupDialog({ dialog, group, onClose, onDelete, restoreFocus }: GroupDi
 const deleteMessage = (name: string) =>
     `Delete “${name}”? The members lose all that is shared with the group. They keep what is shared with them directly.`
 
+/** Two members can have the same name. */
+function nameWithEmail(member: GroupMember) {
+    const { name, email } = member.user ?? {}
+    return name && email ? `${name} (${email})` : nameOfMember(member)
+}
+
 interface RemoveMemberDialogProps {
     isOpen: boolean
     member: GroupMember
@@ -226,7 +259,7 @@ function RemoveMemberDialog(props: RemoveMemberDialogProps) {
             // Also after a failure, which shows a message of its own
             onConfirm={() => removeMember.mutate(member.id, { onSettled: onClose })}
             title="Remove from the group"
-            message={`Remove ${nameOfMember(member)}? This person loses all that the group gives.`}
+            message={`Remove ${nameWithEmail(member)}? This person loses all that the group gives.`}
             confirmLabel="Remove"
             isDestructive
             isSubmitting={removeMember.isPending}

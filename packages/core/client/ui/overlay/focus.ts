@@ -187,7 +187,10 @@ export function useLayerFocus({
             const first = items[0]
             const last = items[items.length - 1]
             const active = document.activeElement
-            if (event.shiftKey && (active === first || !container.contains(active))) {
+            // A click on plain text focuses the container itself, and what is
+            // before it in the document is the page behind the layer.
+            const isAtStart = active === first || active === container
+            if (event.shiftKey && (isAtStart || !container.contains(active))) {
                 event.preventDefault()
                 last.focus()
             } else if (!event.shiftKey && (active === last || !container.contains(active))) {

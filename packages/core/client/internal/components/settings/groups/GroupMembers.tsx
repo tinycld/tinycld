@@ -12,23 +12,34 @@ import {
 import { type Person, usePersons } from '@tinycld/core/client/lib/use-persons'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { X } from 'lucide-react-native'
-import { type ReactNode, type Ref, type RefObject, useState } from 'react'
+import { type ReactNode, type Ref, useState } from 'react'
 import { Text, type TextInputInstance, View, type ViewInstance } from 'react-native'
 
 export const nameOfMember = ({ user }: GroupMember) => user?.name || user?.email || 'Unknown person'
 
+/** A member to remove. */
+export interface Removal {
+    member: GroupMember
+    /** The membership in the next row. */
+    nextId: string | undefined
+}
+
 interface GroupMembersProps {
     group: Group
-    onRemove: (member: GroupMember) => void
-    searchInput: RefObject<TextInputInstance | null>
-    /** Gets the remove button of the member `removedId`, while that row is there. */
+    /** The press on "Add" took the focus, and its row goes away. */
+    onAdded: () => void
+    onRemove: (removal: Removal) => void
+    searchInput: Ref<TextInputInstance>
+    /** The last removal that the user asked for. */
+    removal: Removal | undefined
+    /** Get the buttons of the two rows of `removal`, while these rows are there. */
     removeButton: Ref<ViewInstance>
-    removedId: string | undefined
+    nextButton: Ref<ViewInstance>
 }
 
 /** The search that adds a person, and the members by name. It brings no scroll view. */
 export function GroupMembers(props: GroupMembersProps) {
-    const { group, searchInput, ...list } = props
+    const { group, onAdded, searchInput, ...list } = props
     const { addMember } = useGroupMutations()
     const [query, setQuery] = useState('')
     // On a phone, the keyboard would cover the members
@@ -36,8 +47,7 @@ export function GroupMembers(props: GroupMembersProps) {
     const add = ({ id }: Person) => {
         addMember.mutate({ groupId: group.id, userId: id })
         setQuery('')
-        // The press took the focus, and the row goes away
-        searchInput.current?.focus()
+        onAdded()
     }
     return (
         <View className="gap-3">
@@ -122,12 +132,17 @@ function AddButton({ name, onPress }: { name: string; onPress: () => void }) {
 
 type MemberListProps = { members: GroupMember[] } & Pick<
     GroupMembersProps,
-    'onRemove' | 'removeButton' | 'removedId'
+    'onRemove' | 'removal' | 'removeButton' | 'nextButton'
 >
 
-function MemberList({ members, onRemove, removeButton, removedId }: MemberListProps) {
+function MemberList(props: MemberListProps) {
+    const { members, onRemove, removal, removeButton, nextButton } = props
     if (members.length === 0) return <Note text="No members yet" />
     const sorted = members.toSorted((a, b) => nameOfMember(a).localeCompare(nameOfMember(b)))
+    const refOf = (id: string) => {
+        if (id === removal?.member.id) return removeButton
+        return id === removal?.nextId ? nextButton : undefined
+    }
     const rows = sorted.map((member, index) => (
         <PersonRow
             key={member.id}
@@ -137,10 +152,10 @@ function MemberList({ members, onRemove, removeButton, removedId }: MemberListPr
             isFirst={index === 0}
         >
             <RowAction
-                ref={member.id === removedId ? removeButton : undefined}
+                ref={refOf(member.id)}
                 label={`Remove ${nameOfMember(member)}`}
                 icon={X}
-                onPress={() => onRemove(member)}
+                onPress={() => onRemove({ member, nextId: sorted[index + 1]?.id })}
             />
         </PersonRow>
     ))

@@ -114,7 +114,8 @@ test('an owner makes a group, puts a person in it, changes it and deletes it', a
 
     await button(page, `Remove ${TEST_COLLABORATOR_NAME}`).press('Enter')
     const removal = dialog(page, 'Remove from the group')
-    await expect(removal).toContainText(TEST_COLLABORATOR_NAME)
+    // Two persons can have the same name
+    await expect(removal).toContainText(`${TEST_COLLABORATOR_NAME} (${TEST_COLLABORATOR_EMAIL})`)
     await removal.getByRole('button', { name: 'Cancel', exact: true }).press('Enter')
     await expect(button(page, `Remove ${TEST_COLLABORATOR_NAME}`)).toBeFocused()
     await button(page, `Remove ${TEST_COLLABORATOR_NAME}`).press('Enter')
@@ -257,16 +258,18 @@ test('a refused change of a member or a delete gives the row back, with a messag
     await expect(button(page, 'New group')).toBeFocused()
 })
 
-test('a member gets a sentence at the address, and no link', async ({ page, newMember }) => {
-    const { email, password } = await newMember()
-    await loginAs(page, email, password, { startAt: '/a/settings/groups' })
-    await expect(page.getByText('Only an owner or admin can change this.')).toBeVisible()
-    await expect(button(page, 'New group')).toHaveCount(0)
-    await openSettings(page)
-    const links = page.getByTestId('settings-index').getByRole('link')
-    await expect(links.filter({ hasText: 'Labels' })).toBeVisible()
-    await expect(links.filter({ hasText: 'Groups' })).toHaveCount(0)
-})
+for (const role of ['member', 'guest'] as const) {
+    test(`a ${role} gets a sentence at the address, and no link`, async ({ page, newMember }) => {
+        const { email, password } = await newMember(role)
+        await loginAs(page, email, password, { startAt: '/a/settings/groups' })
+        await expect(page.getByText('Only an owner or admin can change this.')).toBeVisible()
+        await expect(button(page, 'New group')).toHaveCount(0)
+        await openSettings(page)
+        const links = page.getByTestId('settings-index').getByRole('link')
+        await expect(links.filter({ hasText: 'Labels' })).toBeVisible()
+        await expect(links.filter({ hasText: 'Groups' })).toHaveCount(0)
+    })
+}
 
 // The dialogs are sheets there, above the drawer
 test.describe('on a phone', () => {
@@ -292,5 +295,34 @@ test.describe('on a phone', () => {
         await expect(member(page, TEST_COLLABORATOR_EMAIL)).toHaveCount(0)
         await deleteOpenGroup(page, 'Journey')
         await expect(button(page, 'New group')).toBeFocused()
+    })
+
+    // The focus in the search opens the keyboard, which covers the members
+    test('the focus stays in the drawer and out of the search after an add and a removal', async ({
+        page,
+        newMember,
+    }) => {
+        const other = await newMember()
+        await login(page)
+        await openGroups(page)
+        await makeGroup(page, 'Quiet')
+        const close = dialog(page, 'Quiet').getByRole('button', { name: 'Close', exact: true })
+        const removeOf = (email: string) => member(page, email).getByRole('button')
+        for (const email of [TEST_COLLABORATOR_EMAIL, other.email]) {
+            await addPerson(page, email)
+            await expect(close).toBeFocused()
+        }
+
+        // The list is in the order of the names, so the collaborator comes before "New User"
+        for (const [email, next] of [
+            [TEST_COLLABORATOR_EMAIL, removeOf(other.email)],
+            [other.email, close],
+        ] as const) {
+            await removeOf(email).click()
+            await button(page, 'Remove').click()
+            await expect(member(page, email)).toHaveCount(0)
+            await expect(next).toBeFocused()
+        }
+        await deleteOpenGroup(page, 'Quiet')
     })
 })

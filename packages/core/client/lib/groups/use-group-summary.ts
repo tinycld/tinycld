@@ -9,7 +9,12 @@ export const memberLabel = (count: number) => (count === 1 ? '1 member' : `${cou
 export function useGroupSummary(groupId: string) {
     const groups = useFerrobaseCollection({ collection: ferrobaseSchema.user_groups })
     const groupMembers = useFerrobaseCollection({ collection: ferrobaseSchema.group_members })
-    const { data: group, isReady } = useLiveQuery({
+    const {
+        data: group,
+        isReady,
+        isLoadingError,
+        isCrashed,
+    } = useLiveQuery({
         queryKey: ['group-summary', groupId],
         query: q =>
             q
@@ -32,5 +37,6 @@ export function useGroupSummary(groupId: string) {
         description: group?.description ?? '',
         memberCount: group?.members.length ?? 0,
         isReady,
+        isError: isLoadingError || isCrashed,
     }
 }

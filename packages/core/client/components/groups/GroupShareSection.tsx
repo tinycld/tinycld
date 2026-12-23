@@ -9,6 +9,8 @@ import { Text, View } from 'react-native'
 interface GroupShareSectionProps<Role extends string> {
     grants: GroupGrant<Role>[]
     isReady: boolean
+    /** The load failed. Who has access is not known then, so the section offers no new grant. */
+    isError: boolean
     /** Must have at least one. The picker starts with the last one. */
     roles: readonly GroupRoleOption<Role>[]
     canManage: boolean
@@ -20,24 +22,28 @@ interface GroupShareSectionProps<Role extends string> {
 
 /** The groups in the share dialog of a package. Give it the result of `useGroupGrants`, the roles and `canManage`. */
 export function GroupShareSection<Role extends string>(props: GroupShareSectionProps<Role>) {
-    const { grants, isReady, roles, canManage, isPending, onAdd, ...rowActions } = props
+    const { grants, isReady, isError, roles, canManage, isPending, onAdd, ...rowActions } = props
     const [isPicking, setIsPicking] = useState(false)
-    const isEmpty = isReady && grants.length === 0
+    const isEmpty = isReady && !isError && grants.length === 0
     if (!canManage && isEmpty) return null
     return (
         <View testID="group-share-section" className="mt-4 gap-2">
             <View className="flex-row items-center justify-between">
                 <Text className="text-sm font-semibold text-foreground">Groups</Text>
                 <AddGroupButton
-                    isVisible={canManage}
+                    isVisible={canManage && !isError}
                     isDisabled={isPending}
                     onPress={() => setIsPicking(true)}
                 />
             </View>
-            <EmptyNote isVisible={isEmpty} />
+            <Note
+                isVisible={isEmpty}
+                text="No groups yet. Each member of a group that you add gets its role."
+            />
+            <Note isVisible={isError} text="The groups did not load." />
             <GrantList grants={grants} roles={roles} canManage={canManage} {...rowActions} />
             <GroupPicker
-                isVisible={isPicking}
+                isVisible={isPicking && !isError}
                 excludeIds={new Set(grants.map(({ groupId }) => groupId))}
                 roles={roles}
                 onPick={onAdd}
@@ -63,13 +69,9 @@ function AddGroupButton({ isVisible, isDisabled, onPress }: AddGroupButtonProps)
     )
 }
 
-function EmptyNote({ isVisible }: { isVisible: boolean }) {
+function Note({ isVisible, text }: { isVisible: boolean; text: string }) {
     if (!isVisible) return null
-    return (
-        <Text className="text-sm text-muted-foreground">
-            No groups yet. Each member of a group that you add gets its role.
-        </Text>
-    )
+    return <Text className="text-sm text-muted-foreground">{text}</Text>
 }
 
 type GrantListProps<Role extends string> = Pick<

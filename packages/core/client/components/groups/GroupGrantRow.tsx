@@ -18,11 +18,14 @@ interface GroupGrantRowProps<Role extends string> {
 /** A group with its role, in the share dialog of a package. */
 export function GroupGrantRow<Role extends string>(props: GroupGrantRowProps<Role>) {
     const { grant, roles, canManage, onRoleChange, onRemove } = props
-    const { name, memberCount, isReady } = useGroupSummary(grant.groupId)
+    const { name, memberCount, isReady, isError } = useGroupSummary(grant.groupId)
     const iconColor = useThemeColor('muted-foreground')
     // A guest can read a grant, but no group
-    const isKnown = name !== ''
-    const title = isKnown || !isReady ? name : 'A group'
+    const isKnown = name !== '' && !isError
+    const isLoading = !isReady && !isError
+    const unknownTitle = isLoading ? '' : 'A group'
+    const title = isKnown ? name : unknownTitle
+    const nameInButtons = isKnown ? name : 'this group'
     const detail = isKnown ? memberLabel(memberCount) : ''
     return (
         <View
@@ -39,7 +42,7 @@ export function GroupGrantRow<Role extends string>(props: GroupGrantRowProps<Rol
                 </Text>
             </View>
             <RoleControl
-                name={title}
+                name={nameInButtons}
                 roles={roles}
                 current={grant.role}
                 canManage={canManage}
@@ -47,7 +50,7 @@ export function GroupGrantRow<Role extends string>(props: GroupGrantRowProps<Rol
             />
             <RemoveButton
                 isVisible={canManage}
-                name={title}
+                name={nameInButtons}
                 onPress={() => onRemove(grant.grantId)}
             />
         </View>

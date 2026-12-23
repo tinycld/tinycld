@@ -55,7 +55,7 @@ export interface UseGroupGrantsOptions<
  *     })
  *     return <GroupShareSection {...grants} roles={ROLES} canManage={canManage} />
  *
- * Each failure shows a message.
+ * Each change that fails shows a message. A load that failed gives `isError`.
  */
 export function useGroupGrants<
     Role extends string,
@@ -65,7 +65,7 @@ export function useGroupGrants<
 >({ collection, isForResource, buildRow }: UseGroupGrantsOptions<Role, Row, Schema, Insert>) {
     // TypeScript cannot see the fields of a row of the generic `Row` in a query
     const rows = collection as unknown as Collection<GroupGrantRow<Role>, string>
-    const { data, isReady } = useLiveQuery(q =>
+    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery(q =>
         q
             .from({ grant: rows })
             .where(({ grant }) => isNull(grant.user))
@@ -99,6 +99,8 @@ export function useGroupGrants<
     return {
         grants,
         isReady,
+        /** The load failed: `grants` is then no answer to who has access. */
+        isError: isLoadingError || isCrashed,
         onAdd: (groupId: string, role: Role) => add.mutate({ groupId, role }),
         onRoleChange: (grantId: string, role: Role) => changeRole.mutate({ grantId, role }),
         onRemove: (grantId: string) => remove.mutate(grantId),

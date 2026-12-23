@@ -2,12 +2,12 @@
 // The page of the test has another origin than the test server:
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
 import { type ChannelHandlers, FerrobaseError } from '@ferrobase/client'
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { act, cleanup, getConfig, renderHook, waitFor } from '@testing-library/react'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
 import { DbProvider } from '@tinycld/core/client/lib/data-context'
 import { type Person, usePersons } from '@tinycld/core/client/lib/use-persons'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
-import { createElement, type ReactNode } from 'react'
+import { createElement, type ReactNode, useEffect } from 'react'
 import { afterAll, afterEach, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
 
 // The order of the calls and the signals, which a spec cannot hold still. The screens have e2e tests.
@@ -33,17 +33,48 @@ async function openAs(role: string): Promise<Db> {
     return db
 }
 
-const renderPersons = (db: Db) =>
-    renderHook(() => usePersons(), {
-        wrapper: ({ children }: { children: ReactNode }) =>
-            createElement(DbProvider, { db }, children),
+const renderPersons = (db: Db, onRender: (persons: Person[]) => void = () => {}) =>
+    renderHook(
+        () => {
+            const value = usePersons()
+            useEffect(() => onRender(value.persons))
+            return value
+        },
+        {
+            wrapper: ({ children }: { children: ReactNode }) =>
+                createElement(DbProvider, { db }, children),
+        }
+    )
+
+/**
+ * Opens the list and follows one person in it. The result runs `cause`, and waits for a render where `isDone` is true.
+ * The wait has no limit in time: a slow machine is not a lost signal, and a lost signal ends the test at its own limit.
+ */
+function openPerson(db: Db, id: string) {
+    let latest: Person | undefined
+    let check = () => {}
+    renderPersons(db, persons => {
+        latest = persons.find(person => person.id === id)
+        check()
     })
+    return (isDone: (person: Person | undefined) => boolean, cause = async () => {}) =>
+        // As `waitFor` does it: these renders come from the server, and not from `act`
+        getConfig().asyncWrapper(async () => {
+            await cause()
+            await new Promise<void>(resolve => {
+                check = () => {
+                    if (isDone(latest)) resolve()
+                }
+                check()
+            })
+        })
+}
 
 test.each(['member', 'owner'])('a change of a user reaches the open list of a %s', async role => {
     // Before the list opens: each new user is a change too
     const manager = await server.signIn({ role: 'owner' })
     const { id } = await server.signIn({ role: 'member' })
-    async function change(set: object) {
+    const change = (set: object) => async () => {
         const answer = await manager.fetch(`/api/auth/admin/users/${id}`, {
             method: 'PATCH',
             headers: { 'content-type': 'application/json' },
@@ -52,19 +83,13 @@ test.each(['member', 'owner'])('a change of a user reaches the open list of a %s
         expect(answer.ok, await answer.text()).toBe(true)
     }
 
-    const db = await openAs(role)
-    const { result } = renderPersons(db)
-    const person = () => result.current.persons.find(entry => entry.id === id)
-    await waitFor(() => expect(person()).toMatchObject({ isGuest: false }))
-    await change({ name: 'Ann Arbor' })
-    await waitFor(() => expect(person()).toMatchObject({ name: 'Ann Arbor' }))
+    const until = openPerson(await openAs(role), id)
+    await until(person => person?.isGuest === false)
+    await until(person => person?.name === 'Ann Arbor', change({ name: 'Ann Arbor' }))
     // A member reads neither the role nor the state of another user in `users`
-    await change({ role: 'guest' })
-    await waitFor(() => expect(person()).toMatchObject({ isGuest: true }))
-    await change({ disabled: true })
-    await waitFor(() => expect(person()).toBeUndefined())
-    await change({ disabled: false })
-    await waitFor(() => expect(person()).toBeDefined())
+    await until(person => person?.isGuest === true, change({ role: 'guest' }))
+    await until(person => person === undefined, change({ disabled: true }))
+    await until(person => person !== undefined, change({ disabled: false }))
 })
 
 /** The longest time that the hook collects signals, with a margin. */

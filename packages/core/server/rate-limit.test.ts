@@ -154,10 +154,12 @@ test('two rule names and two keys do not share a count', async () => {
     expect(await limits(second, 2, 'a')).toEqual([true, false])
 })
 
+// They wait in one queue, and the wait counts in the 10 seconds that a call may take. So there are only as many as show
+// the fault each time when `allowRequest` has no transaction.
 test('requests at the same time cannot pass the limit together', async () => {
-    const rule = newRule(60)
-    const passed = await Promise.all(Array.from({ length: 100 }, () => allow(rule)))
-    expect(passed.filter(Boolean)).toHaveLength(60)
+    const rule = newRule(6)
+    const passed = await Promise.all(Array.from({ length: 10 }, () => allow(rule)))
+    expect(passed.filter(Boolean)).toHaveLength(6)
 })
 
 test.each([

@@ -76,8 +76,12 @@ afterEach(() => {
 
 const clientOf = (of: Db) => ({ id: of.userId, connection: of.connection })
 
-const render = <T>(hook: () => T, of = db) =>
+const render = <T, Props>(
+    hook: (props: Props) => T,
+    { of = db, initialProps }: { of?: Db; initialProps?: Props } = {}
+) =>
     renderHook(hook, {
+        initialProps,
         wrapper: ({ children }: { children: ReactNode }) =>
             createElement(DbProvider, { db: of }, children),
     })
@@ -181,7 +185,7 @@ test('the summary of a group follows its members, and a guest gets no name', asy
     const group = await makeGroup()
     const guest = await openAs('guest')
     const { result } = render(() => useGroupSummary(group))
-    const { result: ofGuest } = render(() => useGroupSummary(group), guest)
+    const { result: ofGuest } = render(() => useGroupSummary(group), { of: guest })
     await waitFor(() => expect(result.current).toMatchObject({ memberCount: 0, isReady: true }))
     expect(result.current.name).toMatch(/^Crew /)
     await insert(clientOf(db), 'group_members', { id: newId(), group_id: group, user: db.userId })
@@ -190,6 +194,45 @@ test('the summary of a group follows its members, and a guest gets no name', asy
     expect(ofGuest.current).toMatchObject({ name: '', memberCount: 0 })
     cleanup()
     guest.close()
+})
+
+test('a change of the record shows the grants of the new record', async () => {
+    const [part, otherPart, group] = [await makePart(), await makePart(), await makeGroup()]
+    await insert(clientOf(db), ACCESS, { id: newId(), part, group_id: group, role: 'viewer' })
+    const { result, rerender } = render(({ id }: { id: string }) => usePartGrants(id), {
+        initialProps: { id: part },
+    })
+    await waitFor(() => expect(result.current.grants).toMatchObject([{ role: 'viewer' }]))
+
+    rerender({ id: otherPart })
+    // Never the grants of the first record for the second one
+    expect(result.current.grants).toEqual([])
+    await waitFor(() => expect(result.current).toMatchObject({ isReady: true, grants: [] }))
+    act(() => result.current.onAdd(group, 'editor'))
+    await waitFor(() => expect(result.current.grants).toMatchObject([{ role: 'editor' }]))
+    await waitFor(() => expect(result.current.isPending).toBe(false))
+    expect(await accessOf(otherPart)).toMatchObject([{ group_id: group, role: 'editor' }])
+    expect(await accessOf(part)).toMatchObject([{ group_id: group, role: 'viewer' }])
+})
+
+test('a load that failed is an error, and not an empty list', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(db.connection, 'subscribe').mockImplementation((_collection, _query, handlers) => {
+        queueMicrotask(() => handlers.onError?.(new FerrobaseError('storage', 'The query failed')))
+        return () => {}
+    })
+    const [part, group] = [newId(), newId()]
+    const { result } = render(() => ({
+        access: usePartGrants(part),
+        summary: useGroupSummary(group),
+    }))
+    expect(result.current.access.isError).toBe(false)
+    expect(result.current.summary.isError).toBe(false)
+    await waitFor(() => {
+        expect(result.current.access).toMatchObject({ isError: true, isReady: false, grants: [] })
+        expect(result.current.summary).toMatchObject({ isError: true, isReady: false, name: '' })
+    })
+    expect(logged).toHaveBeenCalled()
 })
 
 // The rules of "Access of a user or a group" in `CONVERSION.md`
