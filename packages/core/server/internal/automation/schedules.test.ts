@@ -2,7 +2,10 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
-import { runDueRules } from '@tinycld/core/server/internal/automation/schedules'
+import {
+    runDueRules,
+    type SchedulesPayload,
+} from '@tinycld/core/server/internal/automation/schedules'
 import {
     insert,
     remove,
@@ -24,18 +27,18 @@ hooks.before('core/rule_runs', 'create', async ({ record, db }) => {
 })
 
 // One transaction, so that no other job sees the time before the two jobs are there
-jobs.define('probe-due', async ({ payload: { ids, jobs: count }, db }) => {
+jobs.define('probe-due', async ({ payload: { ids, jobs: count, times = [], cursor = {} }, db }) => {
     await db.transaction(async tx => {
-        for (const id of ids) await tx.update('core/rules', id, { next_run_at: Date.now() - 1000 })
-        for (let job = 0; job < count; job++) await jobs.enqueue('automation-schedules', {})
+        for (const [index, id] of ids.entries()) {
+            await tx.update('core/rules', id, { next_run_at: times[index] ?? Date.now() - 1000 })
+        }
+        for (let job = 0; job < count; job++) await jobs.enqueue('automation-schedules', cursor)
     })
 })
 
 rpc.define('core.probeSchedules', async ({ op, name, payload, id }, ctx) => {
     if (op === 'job') return jobs.enqueue(name, payload)
     if (op === 'rule') return ctx.admin.db.get('core/rules', id)
-    // Not by the ids: one filter takes at most 100 values
-    if (op === 'allRuns') return ctx.admin.db.find('core/rule_runs', { limit: 1000 })
     return ctx.admin.db.find('core/rule_runs', { where: { rule: { _eq: id } }, limit: 1000 })
 })
 `
@@ -153,21 +156,21 @@ describe('a schedule', () => {
         for (const id of ids) expect(await runsOf(id)).toHaveLength(1)
     })
 
-    test('runs each due rule, also more than one batch', async () => {
+    test('a job with a cursor runs only the due rules after it', async () => {
+        // The job of the next minute has no cursor and would run the others too
+        const now = await server.clock.advance(0)
+        await advance(MINUTE - (now % MINUTE))
         const member = await clients.signIn('member')
-        const rules = Array.from({ length: 120 }, () => newRule(member))
-        const ids = rules.map(row => row.id)
-        await member.connection.write(
-            rules.map(row => ({ op: 'insert' as const, collection: 'core/rules', row })),
-            { jsonFields: new Set(['trigger_config', 'conditions', 'actions']) }
-        )
-        await job('probe-due', { ids, jobs: 1 })
-        const all = (await probe({ op: 'allRuns' })) as Row[]
-        const mine = all.map(run => String(run.rule)).filter(rule => ids.includes(rule))
-        expect(mine.sort()).toEqual([...ids].sort())
-        await member.connection.write(
-            ids.map(id => ({ op: 'delete' as const, collection: 'core/rules', id }))
-        )
+        const ids: string[] = []
+        for (let count = 0; count < 5; count++) ids.push(await makeRule(member))
+        ids.sort()
+        const [later, lowerId, last, higherId, earlier] = ids
+        const times = [3000, 2000, 2000, 2000, 1000]
+        const cursor = { after: { at: 2000, id: last } }
+        await job('probe-due', { ids, times, jobs: 1, cursor })
+        for (const id of [later, higherId]) expect(await runsOf(`${id}`)).toHaveLength(1)
+        for (const id of [lowerId, last, earlier]) expect(await runsOf(`${id}`)).toEqual([])
+        for (const id of ids) await remove(member, 'core/rules', id)
     })
 
     test('a cron that the server cannot read stops only its rule', async () => {
@@ -195,7 +198,7 @@ describe('a schedule', () => {
     })
 })
 
-describe('the warnings of the job', () => {
+describe('the job with a fake database', () => {
     const due = (id: string, cron: string) => ({
         id,
         enabled: true,
@@ -212,8 +215,12 @@ describe('the warnings of the job', () => {
                 throw new Error('no run')
             },
         }
+        // Each call gives the next rules, as the database does with the cursor of the call
+        const rest = [...rules]
         const db = {
-            find: async () => rules,
+            find: vi.fn(async (_: string, { limit }: { limit: number; where: unknown }) =>
+                rest.splice(0, limit)
+            ),
             transaction: (run: (handle: typeof tx) => unknown) => run(tx),
         }
         const server = {
@@ -221,9 +228,23 @@ describe('the warnings of the job', () => {
             kv: {},
             log: { warn: vi.fn(), error: vi.fn() },
         }
-        const run = () => runDueRules({}, ...([db, server] as unknown as [never, never]))
-        return { tx, server, run }
+        const run = (payload: SchedulesPayload = {}) =>
+            runDueRules(payload, ...([db, server] as unknown as [never, never]))
+        return { tx, db, server, run }
     }
+
+    test('a full batch hands the rules after it to a new job, and the last batch does not', async () => {
+        const ids = Array.from({ length: 101 }, (_, index) => `rule-${1000 + index}`)
+        const { tx, db, server, run } = fake(ids.map(id => due(id, '* * * * *')))
+        await run()
+        expect(tx.update).toHaveBeenCalledTimes(100)
+        const after = { at: 1, id: 'rule-1099' }
+        expect(server.jobs.enqueue.mock.calls).toEqual([['automation-schedules', { after }]])
+        await run({ after })
+        expect(JSON.stringify(db.find.mock.calls[1]?.[1].where)).toContain('rule-1099')
+        expect(tx.update.mock.calls.map(([, id]) => id)).toEqual(ids)
+        expect(server.jobs.enqueue).toHaveBeenCalledTimes(1)
+    })
 
     test('name the rule with a wrong cron, and the rule with an error', async () => {
         const { server, tx, run } = fake([due('wrong', 'never'), due('failing', '* * * * *')])
