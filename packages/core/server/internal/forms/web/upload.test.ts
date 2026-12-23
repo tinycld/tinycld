@@ -1,7 +1,7 @@
 import { newId } from '@ferrobase/client'
 import { solveChallenge } from '@tinycld/core/client/internal/lib/web-forms/pow-solver'
 import { testClients } from '@tinycld/core/server/internal/schema-client'
-import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import { type TestServer, untilPasses } from '@tinycld/core/server/internal/test-server'
 import {
     FIELDS,
     type Form,
@@ -15,7 +15,7 @@ import {
     uploadFile,
     uploadStream,
 } from '@tinycld/core/server/internal/test-web-forms'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // The upload of a file by a visitor, over HTTP. Each limit is of one form, so each test publishes its own.
 const MB = 1024 * 1024
@@ -262,6 +262,6 @@ describe('an upload', () => {
         expect(unsent()).toHaveLength(1)
         await server.clock.advance(25 * HOUR)
         // The advance starts the hourly delete of the server, and does not wait for its end
-        await vi.waitFor(() => expect(unsent()).toEqual([]), { timeout: 20_000, interval: 100 })
+        await untilPasses(() => expect(unsent()).toEqual([]))
     })
 })

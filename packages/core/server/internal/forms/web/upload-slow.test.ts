@@ -1,6 +1,6 @@
 import { newId } from '@ferrobase/client'
 import { testClients } from '@tinycld/core/server/internal/schema-client'
-import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import { type TestServer, untilPasses } from '@tinycld/core/server/internal/test-server'
 import {
     type Answer,
     FIELDS,
@@ -14,14 +14,13 @@ import {
     type Upload,
     uploadFile,
 } from '@tinycld/core/server/internal/test-web-forms'
-import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 
 // The uploads of a form that are open at one time, and a body that comes too slowly.
 const MB = 1024 * 1024
 const HOUR = 60 * 60 * 1000
 const PLACES = 12
 const HTML = '<!DOCTYPE html><html><body></body></html>'
-const UNTIL = { timeout: 20_000, interval: 100 }
 
 let forms: FormsServer
 let server: TestServer
@@ -94,7 +93,7 @@ function held(visit: Opened, name?: string) {
 }
 
 const places = ({ form }: Opened, count: number) =>
-    vi.waitFor(async () => expect(await forms.places(form)).toBe(count), UNTIL)
+    untilPasses(async () => expect(await forms.places(form)).toBe(count))
 
 /** Does `step` again and again until the server answers. */
 async function untilAnswered(answer: Promise<Answer>, step: () => Promise<unknown>) {

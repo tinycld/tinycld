@@ -1,5 +1,5 @@
 // For the server tests of web forms: a published form, what its page sends, and what the server holds.
-import { appendFileSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, globSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,6 +8,7 @@ import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import { insert, rows, type SignedInClient } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import type { TestServer } from '@tinycld/core/server/internal/test-server'
 import { vi } from 'vitest'
 
@@ -176,8 +177,8 @@ export interface FormsServer {
     slow: (forMs: number) => Promise<unknown>
     /** While `on`, the delete of a row with a `heavy` client id gets `hook_timeout`. */
     heavy: (on: boolean) => Promise<unknown>
-    /** What a server that started with `logged` wrote to its log. */
-    log: () => string
+    /** The lines of the log of the server that have each of these texts. */
+    linesOf: (...texts: string[]) => string[]
     stop: () => Promise<void>
 }
 
@@ -195,14 +196,8 @@ export interface Submissions {
     created: number
 }
 
-/**
- * A server of a copy of the app with the probe. `env` has settings of the server. A test server has no log database,
- * so with `logged` a file takes its stderr, and a failed start then has no message.
- */
-export async function startFormsServer(
-    env: Record<string, string> = {},
-    logged = false
-): Promise<FormsServer> {
+/** A server of a copy of the app with the probe. `env` has settings of the server. */
+export async function startFormsServer(env: Record<string, string> = {}): Promise<FormsServer> {
     const app = makeScratchApp({})
     addPage(app)
     writeFileSync(join(app.dir, 'packages/core/server/forms-probe.ts'), PROBE)
@@ -211,14 +206,10 @@ export async function startFormsServer(
     // The server makes its data directory here
     vi.stubEnv('TMPDIR', directory)
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
-    const logFile = join(directory, 'server.log')
-    let binary = app.binary
-    if (logged) {
-        binary = join(directory, 'ferrobase-logged')
-        const script = `#!/bin/sh\nexec '${app.binary}' "$@" 2>>'${logFile}'\n`
-        writeFileSync(binary, script, { mode: 0o755 })
-    }
-    const server = await startServer({ app: app.dir, binary, env: 'test' })
+    const { dir } = app
+    const server = await startWithLog(directory, binary =>
+        startServer({ app: dir, binary, env: 'test' })
+    )
     vi.unstubAllEnvs()
 
     async function probe(route: string, body: unknown) {
@@ -287,7 +278,7 @@ export async function startFormsServer(
         failing,
         slow,
         heavy,
-        log: () => readFileSync(logFile, 'utf8'),
+        linesOf: (...texts: string[]) => linesOf(directory, ...texts),
         stop,
     }
 }

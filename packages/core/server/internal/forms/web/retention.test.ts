@@ -1,6 +1,7 @@
 import { globSync } from 'node:fs'
 import { newId, type Row } from '@ferrobase/client'
 import { testClients } from '@tinycld/core/server/internal/schema-client'
+import { untilPasses } from '@tinycld/core/server/internal/test-server'
 import {
     type Form,
     oldStamp,
@@ -10,7 +11,7 @@ import {
     submitForm,
     uploadFile,
 } from '@tinycld/core/server/internal/test-web-forms'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // The delete of the old submissions of a web form.
 const DAY = 24 * 60 * 60 * 1000
@@ -21,8 +22,8 @@ const MARGIN = MINUTE / 2
 const ROUNDS = [1, 5, 15, 60].map(minutes => minutes * MINUTE)
 
 /** A server with a signed-in admin. */
-async function start(env?: Record<string, string>, logged?: boolean) {
-    const forms = await startFormsServer(env, logged)
+async function start(env?: Record<string, string>) {
+    const forms = await startFormsServer(env)
     const clients = testClients(forms.server)
     const admin = await clients.signIn('admin')
 
@@ -131,7 +132,7 @@ describe('old submissions', () => {
         ).toEqual([])
         // The bytes go with the next hourly sweep of the server. It is no job, so `idle` of the jobs does not wait for it
         await server.clock.advance(DAY / 24)
-        await vi.waitFor(() => expect(blobs()).toEqual([]))
+        await untilPasses(() => expect(blobs()).toEqual([]))
     })
 
     test('a row that is as old as the days of its publication stays', async () => {
@@ -195,18 +196,14 @@ describe('a row that a delete leaves', () => {
     let app: Awaited<ReturnType<typeof start>>
 
     beforeAll(async () => {
-        app = await start({}, true)
+        app = await start()
     })
 
     afterAll(async () => {
         await app?.stop()
     })
 
-    const lines = (text: string) =>
-        app.forms
-            .log()
-            .split('\n')
-            .filter(line => line.includes(text))
+    const lines = (text: string) => app.forms.linesOf(text)
 
     /** An old row whose delete the probe fails. */
     async function oldRow(client: string) {
