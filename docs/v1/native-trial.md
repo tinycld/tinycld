@@ -220,9 +220,10 @@ You need a server that you can stop. `<data>` is its data directory, and `<platf
 
 **The bundle of the binary, on both platforms:**
 
-1. `ferrobase ota patch --app . --check`.
-2. `ferrobase fingerprint --app . --platform <platform> --configuration release`. The output is `<fingerprint>`.
-3. `ferrobase build-native --app . --platform <platform> --out <dir-a> --fingerprint <fingerprint>`.
+1. `node scripts/build-editor-page.mjs`. The steps below do not write the page of the editor again.
+2. `ferrobase ota patch --app . --check`.
+3. `ferrobase fingerprint --app . --platform <platform> --configuration release`. The output is `<fingerprint>`.
+4. `ferrobase build-native --app . --platform <platform> --out <dir-a> --fingerprint <fingerprint>`.
 
 **The iOS binary, for the simulator:**
 
