@@ -171,6 +171,7 @@ overrides:
 patchedDependencies:
   lib0@0.2.119: c833bd6a85b70f25f143e4067576706c4b474e5b15e5f786c4e14d7f314a60e3
   one@2.24.0: 16b1123eee17da7fd43125fe209bf54a6f41cad79fa96291b5b4bce8f7bf16da
+  react-native-gesture-handler@3.5.0: b943790c4605f2d24fcbb20f1fad860093a78c3cfa8c690d6967a22ad0fdad32
   uniwind@1.14.0: cb4ac396782496967198f59401dbf5fe95ccfefc60a6f103aa69cae93e7356af
 
 importers:
@@ -413,7 +414,7 @@ importers:
         version: 3.2.6
       one:
         specifier: 2.24.0
-        version: 2.24.0(patch_hash=16b1123eee17da7fd43125fe209bf54a6f41cad79fa96291b5b4bce8f7bf16da)(26e464a62fcc682c00a13cc7ccabfc78)
+        version: 2.24.0(patch_hash=16b1123eee17da7fd43125fe209bf54a6f41cad79fa96291b5b4bce8f7bf16da)(de86dd4e25df6d6b5146c626a7f9009e)
       prosemirror-commands:
         specifier: 1.7.2
         version: 1.7.2
@@ -470,13 +471,13 @@ importers:
         version: 0.25.1(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)
       react-native-drax:
         specifier: github:nathanstitt/react-native-drax#cd1b216517a66493fef063438e703e0b99dd6149
-        version: https://codeload.github.com/nathanstitt/react-native-drax/tar.gz/cd1b216517a66493fef063438e703e0b99dd6149(e1b227a027d9efffb576f29ad82e95b4)
+        version: https://codeload.github.com/nathanstitt/react-native-drax/tar.gz/cd1b216517a66493fef063438e703e0b99dd6149(5170ac91b5a56e0ed37f382d3d4d589c)
       react-native-external-keyboard:
         specifier: 2.0.2
         version: 2.0.2(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)
       react-native-gesture-handler:
         specifier: 3.5.0
-        version: 3.5.0(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)
+        version: 3.5.0(patch_hash=b943790c4605f2d24fcbb20f1fad860093a78c3cfa8c690d6967a22ad0fdad32)(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)
       react-native-keychain:
         specifier: 11.0.0
         version: 11.0.0(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)
@@ -11762,7 +11763,7 @@ snapshots:
     dependencies:
       wrappy: 1.0.2
 
-  one@2.24.0(patch_hash=16b1123eee17da7fd43125fe209bf54a6f41cad79fa96291b5b4bce8f7bf16da)(26e464a62fcc682c00a13cc7ccabfc78):
+  one@2.24.0(patch_hash=16b1123eee17da7fd43125fe209bf54a6f41cad79fa96291b5b4bce8f7bf16da)(de86dd4e25df6d6b5146c626a7f9009e):
     dependencies:
       '@azure/core-asynciterator-polyfill': 1.0.2
       '@bacons/text-decoder': 0.0.0(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))
@@ -11825,7 +11826,7 @@ snapshots:
       '@babel/types': 7.29.20
       '@react-native/babel-preset': 0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2)
       react-native: 0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2)
-      react-native-gesture-handler: 3.5.0(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)
+      react-native-gesture-handler: 3.5.0(patch_hash=b943790c4605f2d24fcbb20f1fad860093a78c3cfa8c690d6967a22ad0fdad32)(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)
       react-native-reanimated: 4.8.1(react-native-worklets@0.14.1(@babel/core@7.29.21(supports-color@10.2.2))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)(supports-color@10.2.2))(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)
       react-native-web: 0.21.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       react-native-worklets: 0.14.1(@babel/core@7.29.21(supports-color@10.2.2))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)(supports-color@10.2.2)
@@ -12296,11 +12297,11 @@ snapshots:
       react: 19.3.0
       react-native: 0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2)
 
-  react-native-drax@https://codeload.github.com/nathanstitt/react-native-drax/tar.gz/cd1b216517a66493fef063438e703e0b99dd6149(e1b227a027d9efffb576f29ad82e95b4):
+  react-native-drax@https://codeload.github.com/nathanstitt/react-native-drax/tar.gz/cd1b216517a66493fef063438e703e0b99dd6149(5170ac91b5a56e0ed37f382d3d4d589c):
     dependencies:
       react: 19.3.0
       react-native: 0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2)
-      react-native-gesture-handler: 3.5.0(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)
+      react-native-gesture-handler: 3.5.0(patch_hash=b943790c4605f2d24fcbb20f1fad860093a78c3cfa8c690d6967a22ad0fdad32)(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)
       react-native-reanimated: 4.8.1(react-native-worklets@0.14.1(@babel/core@7.29.21(supports-color@10.2.2))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)(supports-color@10.2.2))(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)
 
   react-native-external-keyboard@2.0.2(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0):
@@ -12308,7 +12309,7 @@ snapshots:
       react: 19.3.0
       react-native: 0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2)
 
-  react-native-gesture-handler@3.5.0(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0):
+  react-native-gesture-handler@3.5.0(patch_hash=b943790c4605f2d24fcbb20f1fad860093a78c3cfa8c690d6967a22ad0fdad32)(react-native@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(@react-native-community/cli@20.2.0(supports-color@10.2.2)(typescript@6.0.3))(@react-native/metro-config@0.88.0(@babel/core@7.29.21(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0):
     dependencies:
       '@types/react-test-renderer': 19.3.1
       invariant: 2.2.4

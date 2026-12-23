@@ -1,5 +1,6 @@
 import { FerrobaseError } from '@ferrobase/client'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import { markFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
 import { noteBatchError } from '@tinycld/core/client/lib/errors'
 import { widgetHost } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -73,6 +74,17 @@ describe('formErrorHandler', () => {
         const setError = handle({ name: 'n' }, refusal(reason, 'Wrong form', 'form'))
         expect(setError).toHaveBeenCalledWith('root', { type: 'server', message: 'Wrong form' })
         expect(notices).toHaveLength(0)
+    })
+
+    it.each([
+        ['of the form of the record', 'form', 'Wrong form'],
+        ['of a custom field', 'fields.name', 'Name: Wrong form'],
+    ])('gives a message for an error %s when the user left the form', (_, field, body) => {
+        const form = fakeForm({ name: 'n' })
+        markFormGone(form.setError)
+        formErrorHandler(widgetHost, form)(refusal('unknown_form', 'Wrong form', field))
+        expect(form.setError).not.toHaveBeenCalled()
+        expect(notices.map(notice => notice.body)).toEqual([body])
     })
 
     it('gives a message for a key the form does not have', () => {

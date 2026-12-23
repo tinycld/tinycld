@@ -31,8 +31,11 @@ describe('coreSettingsLinks', () => {
     })
 
     test('each path has its route file', () => {
-        const missing = coreSettingsLinks.filter(
-            link => !existsSync(resolve(ROUTES, `${link.path}.tsx`))
+        // A screen with screens of its own is a directory, and its `index` is the route of the path
+        const missing = coreSettingsLinks.filter(link =>
+            [`${link.path}.tsx`, `${link.path}/index.tsx`].every(
+                file => !existsSync(resolve(ROUTES, file))
+            )
         )
         expect(missing.map(link => link.path)).toEqual([])
     })
