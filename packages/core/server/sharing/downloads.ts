@@ -5,8 +5,10 @@ import type { RateRule } from '@tinycld/core/server/rate-limit'
 const MINUTE = 60 * 1000
 
 /**
- * Rules for `allowRequest`. The key is a token of a link or a session, or the email for a code. Check the token first:
- * each key gets an entry in `kv`, so a wrong token must not become a key.
+ * Rules for `allowRequest`. The key of `link` and `attachment` is the token of the link, from the checked link: a wrong
+ * token must not get an entry in `kv`. Never use the token of a session as the key: a visitor can open many sessions, and
+ * each one would have its own count. So all visitors of a link share these counts, until a route knows the address of
+ * the client (G19). The key of `code` is the email.
  */
 export const SHARE_LIMITS = {
     link: { name: 'share-link', limit: 60, windowMs: MINUTE },

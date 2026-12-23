@@ -29,6 +29,10 @@ test.each([
     ['an emoji of parts', '👩‍💻.txt', '👩‍💻.txt'],
     ['the characters of the encoding', "100%41 'it'(1)*!.txt", "100%41 'it'(1)*!.txt"],
     ['only refused characters', '\r\n', 'file'],
+    ['only spaces', '   ', 'file'],
+    ['only spaces that are not ASCII', '\u00a0\u3000', 'file'],
+    ['more spaces than the limit', ' '.repeat(300), 'file'],
+    ['spaces at its start', '  a.txt', '  a.txt'],
 ])('a name with %s cannot change the header', (_case, name, expected) => {
     const header = contentDisposition('attachment', name)
     expect(header).toMatch(SAFE)

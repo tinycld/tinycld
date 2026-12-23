@@ -1311,21 +1311,28 @@ const share_links = collection({
         is_active: bool({ required: true }),
         expires_at: date(),
         photo: relation('photos', { required: true, onDelete: 'cascade' }),
+        // The link goes with the person: with no reader of its row, nobody could close it
+        created_by: relation('users', { required: true, onDelete: 'cascade' }),
         // The counters of `countDownload`. The day is empty before the first download
         downloads: int({ required: true, default: 0 }),
         day_downloads: int({ required: true, default: 0 }),
         download_day: text(),
     },
-    indexes: [{ fields: ['token'], unique: true }, { fields: ['photo'] }],
-    // A person who reads the row has the link. No client writes one: it could choose a token that others know
-    rules: { read: notGuest },
+    indexes: [
+        { fields: ['token'], unique: true },
+        { fields: ['photo'] },
+        { fields: ['created_by'] },
+    ],
+    // A person who reads the row has the token, and so the role of the link. No client writes a row: it could choose a
+    // token that others know
+    rules: { read: row => and(notGuest(), eq(row.created_by, user.id)) },
 })
 ```
 
 `packages/widgets/server/share.ts`, which `server/index.ts` imports:
 
 ```ts
-import { type Db, files, kv, type ReadDb, routes, tokens } from 'ferrobase:server'
+import { type Db, files, kv, type ReadDb, reject, routes, rpc, tokens } from 'ferrobase:server'
 import { eq } from '@ferrobase/client/filter'
 import { allowRequest, type RateRule, tooManyRequests } from '@tinycld/core/server/rate-limit'
 import {
@@ -1334,7 +1341,13 @@ import {
     SHARE_LIMITS,
     startsDownload,
 } from '@tinycld/core/server/sharing/downloads'
-import { canEdit, type FindShareLink, resolveShareLink } from '@tinycld/core/server/sharing/link'
+import {
+    canEdit,
+    type FindShareLink,
+    newShareToken,
+    resolveShareLink,
+    type ShareLink,
+} from '@tinycld/core/server/sharing/link'
 import { shareRefusal } from '@tinycld/core/server/sharing/refusal'
 import {
     checkShareSession,
@@ -1351,7 +1364,30 @@ const links = fields['widgets/share_links']
 const DOWNLOAD_LIMITS = { lifetime: 0, perDay: 0 }
 const notFound = () => new Response('Not found', { status: 404 })
 
-// A visitor has no user, so each read and write here has full authority. The token of the link protects the data
+const shareArgs = z.object({ photo: z.string(), role: z.enum(['viewer', 'commentor', 'editor']) })
+
+export const sharePhoto = rpc.define(
+    'widgets.sharePhoto',
+    async (args: z.infer<typeof shareArgs>, ctx) => {
+        const { success, data } = shareArgs.safeParse(args)
+        if (!success) throw reject('bad_arguments', 'This photo cannot be shared.')
+        // In the example, each person who reads a photo may share it with each role. Check the right of your package here
+        const photo = await ctx.db.get('widgets/photos', data.photo)
+        if (photo === null) throw reject('not_found', 'This photo does not exist.')
+        const token = newShareToken()
+        // Full authority, because no client may write a link
+        await ctx.admin.db.create('widgets/share_links', {
+            token,
+            role: data.role,
+            is_active: true,
+            photo: photo.id,
+            created_by: ctx.user.id,
+        })
+        return { token }
+    }
+)
+
+// A visitor has no user, so each read and write below has full authority. The token of the link protects the data
 async function rowOf(db: ReadDb, token: string) {
     const where = eq(links.token, token)
     const [row] = await db.find('widgets/share_links', { where, limit: 1 })
@@ -1376,6 +1412,7 @@ const findIn =
 const countOne = (db: Db, token: string) =>
     db.transaction(async tx => {
         const row = await rowOf(tx, token)
+        // The link went away after its check. This one request gets 429, and the next one gets 404
         if (row === null) return false
         const counters = {
             count: row.downloads,
@@ -1393,19 +1430,20 @@ const countOne = (db: Db, token: string) =>
     })
 
 /**
- * Checks the link or the session, then the limit of requests, then runs the route. `check` throws for a wrong `token`,
- * so only a token that is proved to be valid gets an entry in `kv`.
+ * Checks the link or the session, then the limit of requests, then runs the route. `check` throws for a wrong token. The
+ * key of the limit is the token of the checked link, so a wrong token gets no entry in `kv`, and a new session gets no
+ * new count.
  */
-async function guarded<T>(
+async function guarded<T extends { link: ShareLink }>(
     db: Db,
     rule: RateRule,
-    token: string,
     check: () => Promise<T>,
     run: (checked: T) => Promise<Response>
 ): Promise<Response> {
     try {
         const checked = await check()
-        if (!(await allowRequest({ db, kv }, rule, token))) return tooManyRequests(rule.windowMs)
+        const isAllowed = await allowRequest({ db, kv }, rule, checked.link.token)
+        if (!isAllowed) return tooManyRequests(rule.windowMs)
         return await run(checked)
     } catch (error) {
         const refusal = shareRefusal(error)
@@ -1414,6 +1452,9 @@ async function guarded<T>(
     }
 }
 
+/** Null for a body that is not JSON, which zod then refuses. An error here would be a 500, and a line in the error log. */
+const bodyOf = (request: Request): Promise<unknown> => request.json().catch(() => null)
+
 const openArgs = z.object({ token: z.string(), visitorId: z.string().optional() })
 
 // POST, because the token of the link must not be in the URL
@@ -1421,10 +1462,9 @@ routes.post(
     '/share/open',
     async (request, ctx) => {
         const { db } = ctx.admin
-        const { data } = openArgs.safeParse(await request.json())
-        const token = data?.token ?? ''
-        const check = () => resolveShareLink(token, findIn(db))
-        return guarded(db, SHARE_LIMITS.link, token, check, async link => {
+        const { data } = openArgs.safeParse(await bodyOf(request))
+        const check = async () => ({ link: await resolveShareLink(data?.token ?? '', findIn(db)) })
+        return guarded(db, SHARE_LIMITS.link, check, async ({ link }) => {
             const photo = await db.get('widgets/photos', link.target)
             if (photo === null) return notFound()
             const session = await openShareSession({ tokens }, SCOPE, link, data?.visitorId)
@@ -1442,9 +1482,9 @@ routes.post(
         const { db } = ctx.admin
         const session = shareTokenOf(request) ?? ''
         const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
-        return guarded(db, SHARE_LIMITS.link, session, check, async ({ role, link }) => {
+        return guarded(db, SHARE_LIMITS.link, check, async ({ role, link }) => {
             if (!canEdit(role)) return new Response('Forbidden', { status: 403 })
-            const { data } = titleArgs.safeParse(await request.json())
+            const { data } = titleArgs.safeParse(await bodyOf(request))
             if (!data) return new Response('Bad request', { status: 400 })
             await db.update('widgets/photos', link.target, { title: data.title })
             return new Response(null, { status: 204 })
@@ -1460,7 +1500,7 @@ routes.get(
         const session = shareTokenOf(request) ?? ''
         const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
         // The order: the session, the limit of requests, the count, the bytes
-        return guarded(db, SHARE_LIMITS.attachment, session, check, async ({ link }) => {
+        return guarded(db, SHARE_LIMITS.attachment, check, async ({ link }) => {
             const photo = await db.get('widgets/photos', link.target)
             if (photo === null) return notFound()
             if (startsDownload(request) && !(await countOne(db, link.token))) {
@@ -1483,10 +1523,12 @@ routes.get(
 | `X-Share-Token` with the token of the link | `X-Share-Token` with the `sessionToken` of the session |
 | `sharequota.RegisterMetered` and its `Meter` | `countDownload` in a transaction of the package, before the bytes. At the limit: 429 `download_limit` of `downloadLimitReached()` |
 
+- **Who can read the row has the role of the link,** because the row has the token. So only a person who may share the record reads it. In the example this is the person who made the link. In `drive` and `boards` it is the owner of the record.
+- **When the person who made the link is deleted,** the link must go too: no other person reads the row, so nobody could close the link. `onDelete: 'cascade'` says this, but it does not run today, because the row in `users` stays (G78). Until then, the link stays open to its visitors. With G78, delete the link in `hooks.offboard`, or give it to the new owner of the record.
 - **Check the session in each request,** before each read and each write. The check reads the link again, so a session ends when the link is revoked, ends, gets another target or permits less.
 - **The order in a route:** the link or the session, the limit of requests, the count of downloads, the bytes. The check of a link is a check of its shape and one indexed read. The count is not in the transaction of `allowRequest`, and `files` does not work in a transaction.
-- **The key of the limit is a token that is proved to be valid.** A wrong token gets the refusal of the link and never writes to `kv`. No limit applies to wrong tokens, but a token of 64 random characters cannot be guessed, so the data is safe.
-- **The 60 openings for each minute are for one link and all its visitors,** until G19 gives the address of the client. In the old app they are for one address.
+- **The key of the limit is the token of the checked link, never the session.** A visitor can open many sessions, and each one would have its own count. A wrong token gets the refusal of the link and never writes to `kv`. No limit applies to wrong tokens, but a token of 64 random characters cannot be guessed, so the data is safe.
+- **All visitors of a link share its limits,** until G19 gives the address of the client: 60 requests for each minute for the openings and the changes together, and 600 for the files. In the old app, the limits are for one address.
 - **Each GET of the file counts as a download,** also one with a `Range`, because the answer is always the full file until G63. HEAD does not count. A download that is cut has counted too.
 - **Use `session.role`, not `session.link.role`.** The first is the role that the visitor got. The second is the role of the link now, which can be higher.
 - **The package that opens a session checks it.** Ferrobase signs a token for one package, so another package cannot check it.
