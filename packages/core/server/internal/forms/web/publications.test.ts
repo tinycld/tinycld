@@ -33,7 +33,11 @@ provideFormHost({
 
 rpc.define('core.probeLive', async ({ token }, ctx) => livePublication(ctx.admin.db, token))
 
-rpc.define('core.probeSubmission', async ({ form, publication }, ctx) => {
+rpc.define('core.probeCreate', async ({ id, form, token }, ctx) => {
+    await ctx.admin.db.create('core/form_publications', { id, form, token })
+})
+
+rpc.define('core.probeSubmission',async ({ form, publication }, ctx) => {
     await ctx.admin.db.create('core/form_submissions', {
         form,
         publication,
@@ -165,6 +169,18 @@ describe('the token and the defaults', () => {
         expect(await read(made.id as string)).toMatchObject({ token: made.token })
     })
 
+    // The types of Ferrobase say that `user` is null for a write with full authority, but the server gives the caller of
+    // the function there. The hook trusts a write with no user, so this test shows a change at a raise of the pin.
+    test('a function of a user cannot choose a token with full authority', async () => {
+        const id = newId()
+        const chosen = 'b'.repeat(32)
+        const form = await createForm()
+        await admin.connection.call('core.probeCreate', { id, form, token: chosen })
+        const made = await read(id)
+        expect(made.token).toMatch(TOKEN)
+        expect(made.token).not.toBe(chosen)
+    })
+
     test('an empty token makes a new one, and another change keeps it', async () => {
         const made = await publish()
         const id = made.id as string
@@ -176,13 +192,9 @@ describe('the token and the defaults', () => {
 })
 
 describe('the checks of a publication', () => {
-    test('refuses a form of another host, at a create and at an update', async () => {
+    test('refuses a form of another host', async () => {
         const other = await createForm('formsstub:widget')
         await expect(publish({ form: other })).rejects.toMatchObject(
-            refused('not_web_form', 'form')
-        )
-        const made = await publish()
-        await expect(change(made.id as string, { form: other })).rejects.toMatchObject(
             refused('not_web_form', 'form')
         )
     })
@@ -193,10 +205,13 @@ describe('the checks of a publication', () => {
         )
     })
 
-    test('the form can change to another web form', async () => {
+    test('the form never changes', async () => {
         const made = await publish()
         const next = await createForm()
-        expect(await change(made.id as string, { form: next })).toMatchObject({ form: next })
+        await expect(change(made.id as string, { form: next })).rejects.toMatchObject(
+            refused('form_immutable', 'form')
+        )
+        expect(await read(made.id as string)).toMatchObject({ form: made.form })
     })
 
     test('refuses a site that cannot frame a page', async () => {

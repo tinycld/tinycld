@@ -22,7 +22,8 @@ function hostProblem(authority: string): string | null {
     if (host === '') return 'is missing a host'
     const [port] = ports
     if (ports.length > 1 || (port !== undefined && !(PORT.test(port) && Number(port) <= 65535))) {
-        return 'must have a port from 1 to 65535, or none'
+        const zero = port !== undefined && /^0\d/.test(port) ? ', with no leading zero' : ''
+        return `must have a port from 1 to 65535${zero}, or none`
     }
     // Before the test of the labels, to say what to type. Ferrobase takes no letter outside ASCII
     if (/[^!-~]/.test(host)) return 'has a letter that is not ASCII. Type the name in its xn-- form'
@@ -36,7 +37,7 @@ export function embedOriginProblem(raw: string): string | null {
     const name = quoted(raw)
     if (raw.length > MAX_ORIGIN_LENGTH) return `${name} is too long`
     const schemeEnd = raw.indexOf('://')
-    if (schemeEnd === -1) return `${name} must include a scheme, e.g. https://${raw}`
+    if (schemeEnd === -1) return `${name} must include a scheme, e.g. https://example.com`
     if (/[;,'"]/.test(raw) || [...raw].some(isControlOrSpace)) {
         return `${name} contains an unsupported character`
     }

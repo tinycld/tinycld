@@ -58,6 +58,28 @@ describe('an origin that Ferrobase refuses', () => {
     })
 })
 
+describe('the text of a refusal', () => {
+    it.each([
+        'a.example',
+        'http:/a.example',
+        '//a.example',
+    ])('gives a fixed example for %s', raw => {
+        expect(embedOriginProblem(raw)).toBe(
+            `"${raw}" must include a scheme, e.g. https://example.com`
+        )
+    })
+
+    it('does not repeat a long text in full', () => {
+        expect(embedOriginProblem('a'.repeat(200))?.length).toBeLessThan(150)
+    })
+
+    it('names a leading zero of a port', () => {
+        expect(embedOriginProblem('https://a.example:080')).toContain('with no leading zero')
+        expect(embedOriginProblem('https://a.example:0')).not.toContain('leading zero')
+        expect(embedOriginProblem('https://a.example:65536')).not.toContain('leading zero')
+    })
+})
+
 describe('the stored list', () => {
     it('is lower case, with no slash at the end, one space and each origin one time', () => {
         const raw = ' HTTPS://A.Example/\n https://b.example:8443  https://a.example '
