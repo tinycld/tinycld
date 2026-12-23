@@ -16,6 +16,16 @@ interface RowFocusOptions {
 }
 
 /**
+ * On web: the focus is in this row, or nowhere. A browser can take the focus from a disabled button with no blur event,
+ * and the user can be in another part of the page after that.
+ */
+function isFocusFree(controls: RowControls): boolean {
+    const active: unknown = document.activeElement
+    const isOwn = Object.values(controls).some(({ current }) => current === active)
+    return active === null || active === document.body || isOwn
+}
+
+/**
  * Keeps the focus on the controls of a row when the order changes: by a step, a refused save or another device. A button
  * that becomes disabled loses the focus, so the other button of the row gets it.
  */
@@ -33,7 +43,10 @@ export function useRowFocus({ place, canMove, controls }: RowFocusOptions) {
     }
 
     useLayoutEffect(() => {
-        if (held.current !== null && !canMove[held.current]) focus(held.current)
+        if (held.current !== null && !canMove[held.current]) {
+            if (isFocusFree(controls)) focus(held.current)
+            else held.current = null
+        }
         if (stepped.current === null || stepped.current.place === place) return
         const { control } = stepped.current
         stepped.current = null
@@ -43,6 +56,10 @@ export function useRowFocus({ place, canMove, controls }: RowFocusOptions) {
     return {
         noteStep(control: RowControl): void {
             if (Platform.OS !== 'web') stepped.current = { control, place }
+        },
+        /** The save of the step failed: a later change of the order is not its result. */
+        dropStep(): void {
+            stepped.current = null
         },
         noteFocus(control: Direction): void {
             if (Platform.OS === 'web') held.current = control

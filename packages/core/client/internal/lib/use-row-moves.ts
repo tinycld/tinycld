@@ -1,9 +1,11 @@
+import { FerrobaseError } from '@ferrobase/client'
 import {
     type Direction,
     moveItem,
     nextPlace,
     settleOrders,
 } from '@tinycld/core/client/internal/lib/row-order'
+import { log } from '@tinycld/core/client/lib/logger'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { AccessibilityInfo, Platform } from 'react-native'
 
@@ -69,26 +71,31 @@ export function useRowMoves<T>({
         AccessibilityInfo.announceForAccessibilityWithOptions(text, { queue: true })
     }
 
-    function commit(order: T[], item: T): void {
+    /** Gives the order to the caller. `onRefused` runs when the caller returns a promise and it rejects. */
+    function commit(order: T[], item: T, onRefused?: () => void): void {
         given.current = [...given.current, order.map(keyExtractor)]
         announce(`${labelOf(item)}, position ${order.indexOf(item) + 1} of ${order.length}`)
         const saved = onReorder(order)
         if (!(saved instanceof Promise)) return
         // The later orders start from the refused one, so they go too. The caller tells the user.
-        saved.catch(() => {
+        saved.catch((error: unknown) => {
             given.current = []
+            onRefused?.()
+            // Only the code: the message can have a value of a record in it
+            const code = error instanceof FerrobaseError ? error.code : 'unknown'
+            log.warn('core.sortable-list', 'a new order was refused', { code })
         })
     }
 
     /** Moves the row one place. False when it cannot go there, or while a drag has no result. */
-    function step(key: string, direction: Direction): boolean {
+    function step(key: string, direction: Direction, onRefused: () => void): boolean {
         if (draggedKey.current !== null) return false
         const order = latestOrder()
         const from = placeOf(key, order)
         const to = nextPlace(order, from, direction, isFixed)
         const [item] = order.slice(from, from + 1)
         if (to === null || item === undefined) return false
-        commit(moveItem(order, from, to, isFixed), item)
+        commit(moveItem(order, from, to, isFixed), item, onRefused)
         return true
     }
 

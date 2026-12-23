@@ -7,6 +7,7 @@ import {
     useRowFocus,
 } from '@tinycld/core/client/internal/lib/use-row-focus'
 import { useRowMoves } from '@tinycld/core/client/internal/lib/use-row-moves'
+import { log } from '@tinycld/core/client/lib/logger'
 import type { ViewInstance } from 'react-native'
 import { beforeEach, expect, it, vi } from 'vitest'
 
@@ -30,9 +31,9 @@ const controls: RowControls = {
 }
 const nameOf = (name: string) => name
 
-/** A list, and the focus of its row Shop. The caller gives each new order back at once. */
-function renderMoves() {
-    const onReorder = vi.fn((order: string[]) => rerender(order))
+/** A list, and the focus of its row Shop. Without `save` the caller gives each new order back at once. */
+function renderMoves(save?: () => Promise<void>) {
+    const onReorder = vi.fn((order: string[]) => (save ? save() : rerender(order)))
     const { result, rerender } = renderHook(
         (data: string[]) => {
             const moves = useRowMoves({ data, keyExtractor: nameOf, labelOf: nameOf, onReorder })
@@ -44,7 +45,8 @@ function renderMoves() {
     )
     const stepDown = (used: RowControl) =>
         act(() => {
-            if (result.current.step('Shop', 'down')) result.current.noteStep(used)
+            const { step, noteStep, dropStep } = result.current
+            if (step('Shop', 'down', dropStep)) noteStep(used)
         })
     return { stepDown, onReorder, rerender }
 }
@@ -70,4 +72,14 @@ it.each([
     // A change with no step takes no cursor: it can be anywhere on the screen
     rerender(['Shop', 'Stock', 'Notes'])
     expect(send).toHaveBeenCalledTimes(2)
+})
+
+it('takes no cursor for a later change after the save of a step failed', async () => {
+    vi.spyOn(log, 'warn').mockImplementation(() => {})
+    const { stepDown, rerender } = renderMoves(() => Promise.reject(new Error('refused')))
+    stepDown('handle')
+    await act(async () => {})
+    rerender(['Stock', 'Shop', 'Notes'])
+    expect(send).not.toHaveBeenCalled()
+    vi.restoreAllMocks()
 })

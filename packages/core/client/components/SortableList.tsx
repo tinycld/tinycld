@@ -59,7 +59,7 @@ interface SortableRow {
     place: number
     canMove: Record<Direction, boolean>
     /** False when the row did not move. */
-    step: (direction: Direction) => boolean
+    step: (direction: Direction, onRefused: () => void) => boolean
 }
 
 const SortableRowContext = createContext<SortableRow | null>(null)
@@ -96,7 +96,7 @@ export function SortableList<T>({
             isFixed: moves.isFixed(item, index),
             place: moves.placeOf(key),
             canMove: { up: moves.canStep(key, 'up'), down: moves.canStep(key, 'down') },
-            step: direction => moves.step(key, direction),
+            step: (direction, onRefused) => moves.step(key, direction, onRefused),
         }
     }
 
@@ -187,7 +187,7 @@ export function SortableDragHandle({
     }
     const focus = useRowFocus({ place: row.place, canMove, controls })
     const move = (direction: Direction, used: RowControl) => {
-        if (row.step(direction)) focus.noteStep(used)
+        if (row.step(direction, focus.dropStep)) focus.noteStep(used)
     }
     const actions = ACTIONS.filter(({ name }) => canMove[name])
     const runAction = ({ nativeEvent }: AccessibilityActionEvent) => {

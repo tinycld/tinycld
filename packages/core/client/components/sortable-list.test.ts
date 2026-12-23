@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
+import { FerrobaseError } from '@ferrobase/client'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { SortableDragHandle, SortableList } from '@tinycld/core/client/components/SortableList'
+import { log } from '@tinycld/core/client/lib/logger'
 import { createElement, type ReactNode } from 'react'
 import { Text } from 'react-native'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -222,6 +224,18 @@ describe('a move with a control', () => {
             refuse()
             expect(document.activeElement).toBe(document.body)
         })
+
+        it('takes no focus from another part of the page when the browser gave no blur event', () => {
+            const refuse = moveToEnd()
+            const elsewhere = document.body.appendChild(document.createElement('button'))
+            const hide = (event: Event) => event.stopImmediatePropagation()
+            window.addEventListener('focusout', hide, true)
+            elsewhere.focus()
+            window.removeEventListener('focusout', hide, true)
+            refuse()
+            expect(document.activeElement).toBe(elsewhere)
+            elsewhere.remove()
+        })
     })
 
     it('is a new text for a screen reader, also when the text is the same', () => {
@@ -241,7 +255,9 @@ describe('a move with a control', () => {
 
     it('starts from the rows of the caller after a save failed that changed nothing', async () => {
         const apps = ['Shop', 'Stock', 'Notes']
-        const onReorder = vi.fn(() => Promise.reject(new Error('refused')))
+        const refusal = new FerrobaseError('forbidden', 'Shop cannot move')
+        const onReorder = vi.fn(() => Promise.reject(refusal))
+        const warn = vi.spyOn(log, 'warn').mockImplementation(() => {})
         render(list({ apps, onReorder }))
         press('Move Shop down')
         await act(async () => {})
@@ -249,6 +265,12 @@ describe('a move with a control', () => {
         expect(onReorder).toHaveBeenCalledTimes(2)
         expect(onReorder).toHaveBeenLastCalledWith(['Stock', 'Shop', 'Notes'])
         await act(async () => {})
+        // With no text of the refusal, which can have a value of a record in it
+        expect(warn).toHaveBeenCalledTimes(2)
+        expect(warn).toHaveBeenLastCalledWith('core.sortable-list', 'a new order was refused', {
+            code: 'forbidden',
+        })
+        warn.mockRestore()
     })
 
     it('does nothing from the start of a drag until the list has its result', async () => {
