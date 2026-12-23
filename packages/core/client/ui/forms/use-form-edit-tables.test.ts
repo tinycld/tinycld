@@ -110,6 +110,19 @@ describe('useFormEdit with a host table', () => {
         expect(patch?.written.lines).toEqual([{ ...a, qty: '' }, b])
     })
 
+    // No table column has a kind without an input, but a stored row can hold a cell that no column shows
+    it('a written row keeps a cell that no input of the table shows', async () => {
+        const stored = { lines: [{ ...a, scan: 'x.pdf' }, b] }
+        const { result } = renderHook(() => useOrderEdit(orderFormHost, record, ctx, {}, stored))
+        act(() => result.current.form.setValue(qtyOf(0), 3, { shouldDirty: true }))
+        let patch: Awaited<ReturnType<typeof result.current.patch>> | undefined
+        await act(async () => {
+            patch = await result.current.patch()
+        })
+        expect(patch?.tables.lines?.[0].scan).toBe('x.pdf')
+        expect(patch?.tableWrites.lines?.update[0].row.scan).toBe('x.pdf')
+    })
+
     it('markSaved leaves a saved table clean', async () => {
         const { result } = renderHook(() => useOrderEdit(orderFormHost, record, ctx, {}, tables))
         act(() => result.current.form.setValue(qtyOf(1), 4, { shouldDirty: true }))

@@ -577,11 +577,8 @@ function RegisteredKind({ kind, ...props }: KindProps & { kind: CustomKind }) {
     const Component = fieldKinds[kind]
     if (Component) return <Component {...props} />
     return (
-        <Text
-            testID={props.testID}
-            accessibilityLabel={props.label}
-            className="py-2 text-muted-foreground"
-        >
+        // No `accessibilityLabel`: a native screen reader would say it in place of the text
+        <Text testID={props.testID} className="py-2 text-muted-foreground">
             This field is not available yet.
         </Text>
     )

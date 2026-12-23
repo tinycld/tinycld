@@ -94,6 +94,23 @@ describe('formErrorHandler', () => {
         expect(notices.map(notice => notice.body)).toEqual(['The file needs a name'])
     })
 
+    // `writeBatch` names as owners the collections of the write that have the column of the path (data.test.ts)
+    it('puts `fields.name` of an atomic write on `name` when only the host has the column', () => {
+        const error = refusal('invalid_record', 'Name is required', 'fields.name')
+        noteBatchError(error, new Set([widgetHost.collection]))
+        expect(handle({ name: '' }, error)).toHaveBeenCalledWith('name', {
+            type: 'server',
+            message: 'Name is required',
+        })
+    })
+
+    it('gives a message for `fields.name` when two collections of the write have `fields`', () => {
+        const error = refusal('invalid_record', 'Name is required', 'fields.name')
+        noteBatchError(error, new Set([widgetHost.collection, 'gizmos/files']))
+        expect(handle({ name: '' }, error)).not.toHaveBeenCalled()
+        expect(notices.map(notice => notice.body)).toEqual(['Name is required'])
+    })
+
     it('puts the error of an atomic write on the field when only the collection of the host has it', () => {
         const error = refusal('invalid_record', 'Name is required', 'name')
         noteBatchError(error, new Set([widgetHost.collection]))

@@ -226,7 +226,11 @@ export function useTableField(input: UseTableFieldInput) {
             commitsLeft: MAX_COMMITS_WITHOUT_CHANGE,
         }
     }
-    /** A focus move with no row change, which no commit follows. */
+    /**
+     * A focus move with no row change, which no commit follows. Its caller is `focusNext` of a host cell, which can
+     * call it as its own picker closes. A picker that is a Sheet holds the table `inert` until a later commit, so the
+     * focus waits for a frame.
+     */
     const focusOnNextFrame = (key: string) => {
         pendingFocus.current = { key, rowIds: null, commitsLeft: 0 }
         requestAnimationFrame(applyPendingFocus)

@@ -92,6 +92,35 @@ describe('useFormCreate', () => {
     })
 })
 
+const noInput = ['user', 'richtext', 'markdown', 'file'] as const
+const withNoInput = {
+    id: 'f3',
+    definition: definitionSchema.parse({
+        ...defaultDefinitionFor(widgetHost),
+        fields: [
+            ...defaultDefinitionFor(widgetHost).fields,
+            ...noInput.map(kind => ({ key: `a_${kind}`, kind, page: 'main', label: kind })),
+        ],
+        defaults: { a_user: 'u1', a_richtext: '<p>x</p>', a_markdown: '# x' },
+    }),
+}
+
+describe('useFormCreate, a kind whose input is not available yet', () => {
+    it('submits its default and its starting value', async () => {
+        const choices = { forms: [withNoInput], defaultForm: withNoInput, isReady: true }
+        const { result } = renderCreate(undefined, { a_file: 'x.pdf' }, gizmos, choices)
+        await waitFor(() => expect(result.current.isReady).toBe(true))
+        act(() => result.current.form.setValue('name', 'W'))
+        const split = await result.current.submit()
+        expect(split?.fields).toEqual({
+            a_user: 'u1',
+            a_richtext: '<p>x</p>',
+            a_markdown: '# x',
+            a_file: 'x.pdf',
+        })
+    })
+})
+
 const gadgetHostDef = hostDefSchema.parse({
     key: 'gizmos:gadget',
     label: 'Gadget',
