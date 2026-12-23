@@ -3,7 +3,7 @@ import {
     recoveryCodeSchema,
     resetRequestSchema,
     totpCodeSchema,
-} from '@tinycld/core/lib/sign-in-schemas'
+} from '@tinycld/core/shared/internal/lib/sign-in-schemas'
 import { describe, expect, it } from 'vitest'
 
 describe('totpCodeSchema', () => {

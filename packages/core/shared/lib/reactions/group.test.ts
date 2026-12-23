@@ -1,4 +1,4 @@
-import { groupReactions, reactionKey } from '@tinycld/core/lib/reactions/group'
+import { groupReactions, reactionKey } from '@tinycld/core/shared/lib/reactions/group'
 import { describe, expect, it } from 'vitest'
 
 interface Row {

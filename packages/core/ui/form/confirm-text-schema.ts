@@ -1,4 +1,4 @@
-import { z } from '@tinycld/core/lib/zod-config'
+import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 
 type ConfirmTextOptions = {
     ignoreCase?: boolean

@@ -3,7 +3,7 @@ import {
     formatDate,
     formatRelativeDate,
     formatTimeAgo,
-} from '@tinycld/core/lib/format-utils'
+} from '@tinycld/core/shared/lib/format-utils'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
 describe('formatDate', () => {

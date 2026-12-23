@@ -1,8 +1,8 @@
 import { FormMessage } from '@tinycld/core/components/connect/FormMessage'
 import { SubmitButton } from '@tinycld/core/components/connect/SubmitButton'
 import { QrCode } from '@tinycld/core/components/settings/security/QrCode'
-import { totpCodeSchema } from '@tinycld/core/lib/sign-in-schemas'
 import { useAuthForm } from '@tinycld/core/lib/use-auth-form'
+import { totpCodeSchema } from '@tinycld/core/shared/internal/lib/sign-in-schemas'
 import { TextInput } from '@tinycld/core/ui/form'
 import { Text, View } from 'react-native'
 

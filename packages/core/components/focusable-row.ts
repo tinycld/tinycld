@@ -1,4 +1,4 @@
-import { hexToRgba } from '@tinycld/core/lib/color-utils'
+import { hexToRgba } from '@tinycld/core/shared/lib/color-utils'
 import { Platform } from 'react-native'
 
 interface UseRowFocusStyleArgs {

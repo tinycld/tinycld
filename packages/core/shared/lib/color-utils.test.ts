@@ -4,7 +4,7 @@ import {
     hexToRgba,
     readableTextColor,
     relativeLuminance,
-} from '@tinycld/core/lib/color-utils'
+} from '@tinycld/core/shared/lib/color-utils'
 import { describe, expect, it } from 'vitest'
 
 describe('hexToRgb', () => {

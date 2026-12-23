@@ -1,5 +1,5 @@
-import { addMonths, getMonthGrid, isSameDay, toDateString } from '@tinycld/core/lib/dates'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
+import { addMonths, getMonthGrid, isSameDay, toDateString } from '@tinycld/core/shared/lib/dates'
 import { ChevronLeft, ChevronRight } from 'lucide-react-native'
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'

@@ -6,7 +6,6 @@ import { SubmitButton } from '@tinycld/core/components/connect/SubmitButton'
 import { TextLink } from '@tinycld/core/components/connect/TextLink'
 import { DocumentTitle } from '@tinycld/core/components/DocumentTitle'
 import { signInStep, useAuth } from '@tinycld/core/lib/auth'
-import { loginSchema, resetRequestSchema } from '@tinycld/core/lib/sign-in-schemas'
 import {
     useSignInNotice,
     useSignInNoticeStore,
@@ -14,6 +13,7 @@ import {
 import { useAuthForm } from '@tinycld/core/lib/use-auth-form'
 import { useServerHost } from '@tinycld/core/lib/use-server-address'
 import { UserError } from '@tinycld/core/lib/user-error'
+import { loginSchema, resetRequestSchema } from '@tinycld/core/shared/internal/lib/sign-in-schemas'
 import { TextInput } from '@tinycld/core/ui/form'
 import { useState } from 'react'
 import { View } from 'react-native'

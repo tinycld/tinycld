@@ -8,9 +8,9 @@
 // The chunk is fetched at most once per session: the promise itself is cached,
 // so concurrent openings of the picker share one request rather than racing.
 
-import { parseNativeEmoji } from '@tinycld/core/lib/emoji/parse'
 import { type EmojiIndex, indexEmoji } from '@tinycld/core/lib/emoji/search'
 import { log } from '@tinycld/core/lib/logger'
+import { parseNativeEmoji } from '@tinycld/core/shared/lib/emoji/parse'
 import { useEffect, useState } from 'react'
 import type { EmojiCategory, EmojiRecord } from './emoji-data'
 

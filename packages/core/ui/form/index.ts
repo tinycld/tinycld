@@ -1,5 +1,5 @@
 export { zodResolver } from '@hookform/resolvers/zod'
-export { z } from '@tinycld/core/lib/zod-config'
+export { z } from '@tinycld/core/shared/internal/lib/zod-config'
 export {
     type Control,
     Controller,

@@ -4,8 +4,11 @@ import { SubmitButton } from '@tinycld/core/components/connect/SubmitButton'
 import { TextLink } from '@tinycld/core/components/connect/TextLink'
 import { useAuth } from '@tinycld/core/lib/auth'
 import { secondStep } from '@tinycld/core/lib/second-step'
-import { recoveryCodeSchema, totpCodeSchema } from '@tinycld/core/lib/sign-in-schemas'
 import { useAuthForm } from '@tinycld/core/lib/use-auth-form'
+import {
+    recoveryCodeSchema,
+    totpCodeSchema,
+} from '@tinycld/core/shared/internal/lib/sign-in-schemas'
 import { TextInput } from '@tinycld/core/ui/form'
 import { useState } from 'react'
 import { View } from 'react-native'

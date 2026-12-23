@@ -1,4 +1,4 @@
-import { addDays, isSameDay, isToday } from '@tinycld/core/lib/dates'
+import { addDays, isSameDay, isToday } from '@tinycld/core/shared/lib/dates'
 
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'] as const
 

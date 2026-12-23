@@ -1,4 +1,4 @@
-import { formatReactors } from '@tinycld/core/lib/reactions/names'
+import { formatReactors } from '@tinycld/core/shared/internal/lib/reactions/names'
 import { describe, expect, it } from 'vitest'
 
 describe('formatReactors', () => {

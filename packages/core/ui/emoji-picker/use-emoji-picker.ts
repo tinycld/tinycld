@@ -4,10 +4,10 @@
 // search vs categories, the frequent section, tone application) is testable
 // without rendering a FlashList.
 
-import { parseNativeEmoji } from '@tinycld/core/lib/emoji/parse'
 import { filterByKeyword } from '@tinycld/core/lib/emoji/search'
-import { NEUTRAL_TONE, stripTone, type ToneChoice } from '@tinycld/core/lib/emoji/tones'
 import { useUserPreference } from '@tinycld/core/lib/use-user-preference'
+import { parseNativeEmoji } from '@tinycld/core/shared/lib/emoji/parse'
+import { NEUTRAL_TONE, stripTone, type ToneChoice } from '@tinycld/core/shared/lib/emoji/tones'
 import { useMemo, useRef, useState } from 'react'
 import { CATEGORY_ORDER, FREQUENT_CATEGORY } from './categories'
 import type { EmojiRecord } from './emoji-data'

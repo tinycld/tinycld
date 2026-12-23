@@ -1,4 +1,4 @@
-import { escapeMarkdown } from '@tinycld/core/lib/markdown-escape'
+import { escapeMarkdown } from '@tinycld/core/shared/lib/markdown-escape'
 import { describe, expect, it } from 'vitest'
 
 /**

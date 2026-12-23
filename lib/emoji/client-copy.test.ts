@@ -5,7 +5,7 @@ import { expect, test } from 'vitest'
 // The build refuses a file outside `packages/` in the client of a package, and it refuses a file of core in the server
 // of another package. So no one place serves both, and core has a copy for the client.
 const SERVER = import.meta.dirname
-const CLIENT = join(SERVER, '../../packages/core/lib/emoji')
+const CLIENT = join(SERVER, '../../packages/core/shared/lib/emoji')
 const names = globSync('*.ts', { cwd: SERVER }).filter(name => !name.endsWith('.test.ts'))
 
 test('there are files to compare', () => {

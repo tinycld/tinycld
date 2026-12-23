@@ -60,7 +60,7 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 
 **Open until G9 merges:** the sign-in form accepts an email only. The PR that raises the pin to the commit with G9 closes this item:
 
-- Change the label of the field `identifier` from "Email" to "Email or username", and its message in `packages/core/lib/sign-in-schemas.ts` (`loginSchema`).
+- Change the label of the field `identifier` from "Email" to "Email or username", and its message in `packages/core/shared/internal/lib/sign-in-schemas.ts` (`loginSchema`).
 - In `tests/e2e/sign-in.spec.ts`, in the test with the text `G9`, expect the app shell in place of the status 401 and the error text. The check of the 401 goes red when a username works, so nobody can forget it.
 
 Each gap has one owner lane, which adds it to Ferrobase when the lane ports: see "Owners" in `FERROBASE-GAPS.md`. The Gaps column above lists what a lane waits for, not what it owns.

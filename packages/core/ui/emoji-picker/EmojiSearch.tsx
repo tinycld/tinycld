@@ -1,7 +1,12 @@
 import { pressedA11y } from '@tinycld/core/lib/a11y-state'
-import { parseNativeEmoji } from '@tinycld/core/lib/emoji/parse'
-import { applyTone, NEUTRAL_TONE, SKIN_TONES, type ToneChoice } from '@tinycld/core/lib/emoji/tones'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
+import { parseNativeEmoji } from '@tinycld/core/shared/lib/emoji/parse'
+import {
+    applyTone,
+    NEUTRAL_TONE,
+    SKIN_TONES,
+    type ToneChoice,
+} from '@tinycld/core/shared/lib/emoji/tones'
 import { PlainInput } from '@tinycld/core/ui/PlainInput'
 import { Search, X } from 'lucide-react-native'
 import { useState } from 'react'

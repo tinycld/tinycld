@@ -1,4 +1,4 @@
-import { z } from '@tinycld/core/lib/zod-config'
+import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 
 /** The server has the same rule (`auth.passwordMinLength`), and it also refuses a common password. */
 export const PASSWORD_MIN_LENGTH = 12

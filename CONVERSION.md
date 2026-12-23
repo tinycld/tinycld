@@ -1190,7 +1190,7 @@ The import texts `@tinycld/core/ui/*` and `@tinycld/core/components/*` are the s
 - On a phone in the browser, the names of the persons who reacted are in a popover, not in a tooltip.
 - On Android, an underline can go away when a screen renders again. Do not make it the only sign of a link.
 
-**Emoji.** Call `normalizeEmoji(text)` before you write an emoji to a table. It gives null for a text that is no emoji. Client code imports `@tinycld/core/lib/emoji/normalize`. A file in `packages/<name>/server/` imports `../../../lib/emoji/normalize`. A file in `server/<area>/` needs one more `../`.
+**Emoji.** Call `normalizeEmoji(text)` before you write an emoji to a table. It gives null for a text that is no emoji. Client code imports `@tinycld/core/shared/lib/emoji/normalize`. A file in `packages/<name>/server/` imports `../../../lib/emoji/normalize`. A file in `server/<area>/` needs one more `../`.
 
 **Behavior with no test now.** The owner ports or writes the test:
 

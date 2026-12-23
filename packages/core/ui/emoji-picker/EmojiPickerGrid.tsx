@@ -1,6 +1,6 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
-import { parseNativeEmoji } from '@tinycld/core/lib/emoji/parse'
-import { applyTone, type ToneChoice } from '@tinycld/core/lib/emoji/tones'
+import { parseNativeEmoji } from '@tinycld/core/shared/lib/emoji/parse'
+import { applyTone, type ToneChoice } from '@tinycld/core/shared/lib/emoji/tones'
 import { type RefObject, useCallback } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { CATEGORY_LABELS, FREQUENT_CATEGORY } from './categories'

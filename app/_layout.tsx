@@ -1,5 +1,5 @@
 import '../global.css'
-import '@tinycld/core/lib/zod-config'
+import '@tinycld/core/shared/internal/lib/zod-config'
 import { ConnectionIndicator } from '@tinycld/core/components/ConnectionIndicator'
 import { CoreShortcuts } from '@tinycld/core/components/CoreShortcuts'
 import { LateLink } from '@tinycld/core/components/connect/LateLink'

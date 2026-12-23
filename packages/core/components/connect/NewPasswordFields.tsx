@@ -1,4 +1,4 @@
-import { PASSWORD_MIN_LENGTH } from '@tinycld/core/lib/sign-in-schemas'
+import { PASSWORD_MIN_LENGTH } from '@tinycld/core/shared/internal/lib/sign-in-schemas'
 import { type Control, type FieldValues, type Path, TextInput } from '@tinycld/core/ui/form'
 
 interface NewPasswordFieldsProps<T extends FieldValues> {
