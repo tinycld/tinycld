@@ -118,7 +118,8 @@ State after Task 19 of Plan 1. `legacy/tests/e2e/` has the old files. A lane tha
 | `createInvitedUser` as a set-up, `createSecondUser`, `freshMember`, `shareMember` | Replaced by `newMember` |
 | `totp-helpers.ts` | Replaced by `totpCode` and `userWithTotp` |
 | `trackRealtimeClients`, `settleRealtimeReleases`, `realtime-release.ts` and its spec, `auth-key-helpers.ts` | Deleted |
-| `newInvitedUser`, `openMembers`, `sendInvite`, `createInvitedUser` for the invite flow, `openAccountSecurity` | Lane 1a |
+| `newInvitedUser`, `openMembers`, `sendInvite`, `createInvitedUser` for the invite flow | In `@tinycld/core/e2e-helpers`. The path of a link on the screen is `shownInvitePath`, and `acceptInvite` fills the page of the link |
+| `openAccountSecurity` | Lane 1a |
 | `email-log-helpers.ts` | Lane 1a, after G27 |
 | `shownReport`, `inStatement`, `waitForTableFit`, `report-view-helpers.ts`, `reports-helpers.ts` | Lane 1c |
 | `web-forms-helpers.ts` | Lane 1b |
@@ -135,7 +136,8 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 |---|---|---|
 | Base, Task 21 | `keyboard-shortcuts`, `shortcut-button`, `leave-guard-replay` | The fixture packages, so G25 and G33 |
 | Base | `password-reset`: the mail goes out, and its link works | G27. `invite-links.spec.ts` covers the link itself, a bad token, and that the form gives the same answer for each address |
-| 1a org | `change-password`, `demo-lead`, `invite-flow`, `member-lifecycle`, `admin-sign-in-help`, `security-mfa`, `signup-flow` | The screens of the lane. A case that reads a mail: G27 |
+| 1a org | `change-password`, `demo-lead`, `member-lifecycle`, `admin-sign-in-help`, `security-mfa`, `signup-flow` | The screens of the lane. A case that reads a mail: G27 |
+| A lane of a package with mailboxes | `invite-flow` is done, but one case went away: a person who accepts an invite gets a mailbox. Write it in the package (old text: `git show origin/main:tests/e2e/invite-flow.spec.ts`) | The package |
 | 1a org | The link in the mail that verifies or changes an email: no old spec. `email-links.spec.ts` covers the two pages with an unknown token, and with an answer of the spec | G27 |
 | 1a org | `password-reveal` (the form that changes the password), `admin-role-access` (what a member sees) | The settings screens |
 | 1b forms | `forms-builder`, `forms-table`, `web-forms`, `web-forms-phone-layout`, `web-forms-rules`, `web-forms-select`, `web-forms-widths` | The screens of the lane, and the fixture package of the forms |

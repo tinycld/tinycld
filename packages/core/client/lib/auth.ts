@@ -81,6 +81,8 @@ const REFUSALS: Partial<Record<string, Partial<Refusal>>> = {
     // The text of the server names the rule
     weak_password: { field: 'password' },
     invalid_email: { text: 'Enter a valid email address.', field: 'email' },
+    // Another account has the value. The caller knows which field it is.
+    conflict: {},
 }
 
 /** A step of a sign-in that failed, with a text for the user. A form takes it in `handleMutationErrorsWithForm`. */

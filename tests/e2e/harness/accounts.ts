@@ -1,4 +1,4 @@
-// Users that a spec makes for itself, with the admin API: the screens that invite a user come with a later lane.
+// Users that a spec makes for itself, with the admin API. `createInvitedUser` of `helpers.ts` goes through the screens.
 import { randomBytes } from 'node:crypto'
 import { type Auth, createAuth, memoryStorage } from '@ferrobase/client/auth'
 import type { Page } from '@playwright/test'
@@ -133,8 +133,8 @@ export async function setPassword(page: Page, password: string): Promise<void> {
 }
 
 /** Fills the page of an invite link and sends it. */
-export async function acceptInvite(page: Page): Promise<void> {
-    await page.getByTestId('name').fill('Invited User')
+export async function acceptInvite(page: Page, name = 'Invited User'): Promise<void> {
+    await page.getByTestId('name').fill(name)
     await setPassword(page, NEW_PASSWORD)
 }
 

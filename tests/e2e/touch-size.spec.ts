@@ -4,6 +4,8 @@ import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import {
     login,
+    newInvitedUser,
+    openMembers,
     openSettingsItem,
     PHONE,
     TEST_COLLABORATOR_EMAIL,
@@ -50,6 +52,20 @@ async function visitButtons(page: Page, check: (target: Locator) => Promise<void
     await button(page, 'Delete group').click()
     await dialog(page, 'Delete group').getByRole('button', { name: 'Delete', exact: true }).click()
     await expect(dialog(page, name)).toHaveCount(0)
+
+    await openMembers(page)
+    await check(button(page, 'Invite'))
+    await button(page, 'Invite').click()
+    const { name: person, email } = newInvitedUser('Sizes')
+    await page.getByTestId('invite-name').fill(person)
+    await page.getByTestId('invite-email').fill(email)
+    await check(button(page, 'Cancel'))
+    await check(page.getByTestId('invite-send'))
+    await page.getByTestId('invite-send').click()
+    for (const label of ['Copy link', 'Make a new link', 'Email a new link', 'Withdraw invite']) {
+        await check(button(page, label))
+    }
+    await check(button(page, 'Done'))
 }
 
 const isLarge = async (target: Locator) =>

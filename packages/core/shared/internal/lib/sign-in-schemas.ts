@@ -58,17 +58,21 @@ const NAME_MAX_LENGTH = 200
 // The marks with no width, and the ones that turn the direction of the letters. The server refuses the same ones.
 const NOT_IN_A_NAME = /[\p{Cc}\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u
 
-/** The server has the same rules. It counts characters, and `length` counts an emoji as two. */
-export const nameSchema = z
+/**
+ * The name of a person, or an empty text. The server has the same rules. It counts characters, and `length` counts an
+ * emoji as two.
+ */
+export const optionalNameSchema = z
     .string()
     .trim()
-    .min(1, 'Enter your name')
     .refine(name => Array.from(name).length <= NAME_MAX_LENGTH, {
         message: `Use at most ${NAME_MAX_LENGTH} characters`,
     })
     .refine(name => !NOT_IN_A_NAME.test(name), {
         message: 'The name has a character that is not permitted',
     })
+
+export const nameSchema = optionalNameSchema.min(1, 'Enter your name')
 
 export const newPasswordSchema = z.object(newPasswordFields).refine(isSamePassword, NOT_THE_SAME)
 
