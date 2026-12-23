@@ -19,7 +19,7 @@ interface EmptyStateProps {
 export function EmptyState({ message, action }: EmptyStateProps) {
     return (
         <View className="flex-1 items-center justify-center p-5 gap-3">
-            <Text className="text-lg text-muted">{message}</Text>
+            <Text className="text-lg text-muted-foreground">{message}</Text>
             {action ? <EmptyStateAction action={action} /> : null}
         </View>
     )

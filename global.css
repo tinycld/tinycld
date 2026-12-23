@@ -111,7 +111,9 @@
             --popover: 18 24 40;
             --popover-foreground: 226 232 240;
             --muted: 100 116 139;
-            --muted-foreground: 100 116 139;
+            /* Lighter than in light mode: the text needs a contrast of 4.5
+               on each dark surface (theme-colors.test.ts). */
+            --muted-foreground: 148 163 184;
             --destructive: 251 113 133;
             --foreground: 226 232 240;
             --border: 30 41 59;
