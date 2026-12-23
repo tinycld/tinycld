@@ -729,30 +729,35 @@ describe('the recount', () => {
 })
 
 // A hold in the code of the package lasts until the limit ends it, so the length of the limit is not important. Each
-// limit is much longer than the time of the writes that must pass.
+// limit is much longer than the time of the work that must pass: the writes, and the part of the owners in a recount.
 describe('past a limit of time', () => {
     beforeAll(async () => {
         await stop()
-        await start(ORG_LIMIT, { BEFORE_COMMIT_LIMIT_MS: 500, TRANSACTION_LIMIT_MS: 2000 })
+        await start(ORG_LIMIT, { BEFORE_COMMIT_LIMIT_MS: 500, TRANSACTION_LIMIT_MS: 5000 })
     })
 
     test('a write leaves no file and no bytes, and counts one time when it is sent again', async () => {
         await addFile(a, 1)
         await insert(a, 'widgets/folders', { id: newId(), name: SLOW })
         const write = settled(addFile(a, SLOW_SIZE))
-        await untilPasses(() => {
-            const log = testLog()
-            const open = log.findIndex(line => line.includes('the count is open'))
-            expect(open, 'the hook counted the file').toBeGreaterThan(-1)
-            const refusals = log
-                .slice(open)
-                .filter(line => line.includes('a hook did not end in time; its batch fails'))
-            expect(refusals.join('\n')).toMatch(/collection="widgets\/files" .*limit="commit"/)
-        })
-        // The client sends the write again, but the server refuses it for as long as the folder is there
-        expect(stored()).toEqual({ '': 1, [a.id]: 1 })
-        expect(countedBytes()).toEqual([1, 1])
-        withDatabase(database => database.exec('DELETE FROM widgets_folders'))
+        try {
+            await untilPasses(() => {
+                const log = testLog()
+                const open = log.findIndex(line => line.includes('the count is open'))
+                expect(open, 'the hook counted the file').toBeGreaterThan(-1)
+                const refusals = log
+                    .slice(open)
+                    .filter(line => line.includes('a hook did not end in time; its batch fails'))
+                expect(refusals.join('\n')).toMatch(/collection="widgets\/files" .*limit="commit"/)
+            })
+            // The client sends the write again, but the server refuses it for as long as the folder is there
+            expect(stored()).toEqual({ '': 1, [a.id]: 1 })
+            expect(countedBytes()).toEqual([1, 1])
+        } finally {
+            // Also after a failure: else the client sends the file in the next test
+            withDatabase(database => database.exec('DELETE FROM widgets_folders'))
+            await write
+        }
         expect(await write).toBe('fulfilled')
         const size = SLOW_SIZE + 1
         expect(await counters()).toEqual({ '': size, [a.id]: size })
