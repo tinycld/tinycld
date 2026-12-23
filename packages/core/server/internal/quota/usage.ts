@@ -57,6 +57,14 @@ export type Warn = (context: string, message: string, extra: Record<string, unkn
 // Ferrobase permits this many values in one filter
 export const MAX_FILTER_VALUES = 100
 
+// The largest value of an `int` field. A client gives the size, so one user can reach it. A counter stops there: an error
+// would stop the writes of all.
+export const MAX_BYTES = Number.MAX_SAFE_INTEGER
+
+/** Ferrobase refuses to give a sum above `MAX_BYTES`. */
+export const isSumTooLarge = (error: unknown) =>
+    error instanceof Error && 'code' in error && error.code === 'aggregate_overflow'
+
 /** The name of a counter. With no user it is the total of the package. */
 export const entryOf = (pkg: string, user: string | null) => `${pkg}:${user ?? ''}`
 
@@ -116,21 +124,26 @@ export async function countChanges(
 ): Promise<void> {
     const changed = [...counterChanges(source, changes)].filter(([, bytes]) => bytes !== 0)
     if (changed.length === 0) return
+    const total = entryOf(source.package, null)
     const entries = changed.map(([entry]) => entry)
     const counters = await readCounters(db, entries)
     const writes = changed.flatMap(([entry, change]): CounterWrite[] => {
         const counter = counters.get(entry)
-        if (counter === undefined) {
-            // The counter of a user goes away with the user, and a new one would name a user who is gone
-            if (change < 0) return []
-            const record = newCounter(source.package, entry, change)
-            return [{ create: 'core/storage_usage', record }]
+        const sum = (counter?.bytes ?? 0) + change
+        const bytes = Math.min(Math.max(0, sum), MAX_BYTES)
+        // The counter of a user goes away with the user. A total never goes away.
+        const isOfGoneUser = counter === undefined && change < 0 && entry !== total
+        if (bytes !== sum && !isOfGoneUser) {
+            // The recount corrects it
+            warn('quota.count', 'a counter of the storage is not exact', { entry, sum })
         }
-        const bytes = counter.bytes + change
-        // The recount corrects it
-        if (bytes < 0) warn('quota.count', 'a counter of the storage was too low', { entry, bytes })
-        const set = { bytes: Math.max(0, bytes) }
-        return [{ update: 'core/storage_usage', id: counter.id, set }]
+        if (counter !== undefined) {
+            return [{ update: 'core/storage_usage', id: counter.id, set: { bytes } }]
+        }
+        // A new counter could name a user who is gone
+        if (change < 0) return []
+        const record = newCounter(source.package, entry, bytes)
+        return [{ create: 'core/storage_usage', record }]
     })
     // The total is the first write, so the limit of the organization is the first check
     await db.batch(writes)

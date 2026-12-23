@@ -1,6 +1,10 @@
 import { limitExceeded } from '@tinycld/core/server/internal/quota/messages'
-import { counterChanges, type StorageSource } from '@tinycld/core/server/internal/quota/usage'
-import { describe, expect, test } from 'vitest'
+import {
+    countChanges,
+    counterChanges,
+    type StorageSource,
+} from '@tinycld/core/server/internal/quota/usage'
+import { describe, expect, test, vi } from 'vitest'
 
 const GB = 2 ** 30
 const source: StorageSource = {
@@ -71,6 +75,42 @@ describe('the change of the counters', () => {
         expect(() => counterChanges(wrong, [{ old: null, record: row('A', 5) }])).toThrow(
             'the storage of widgets/files names "sise", which is no field of it'
         )
+    })
+})
+
+describe('a warning', () => {
+    const MAX = Number.MAX_SAFE_INTEGER
+
+    /** The warnings of a change of the bytes of A by `size`. */
+    async function warningsOf(bytes: Record<string, number>, size: number) {
+        const counters = Object.entries(bytes).map(([entry, count]) => ({
+            id: entry,
+            entry,
+            bytes: count,
+        }))
+        const db = { find: () => Promise.resolve(counters), batch: () => Promise.resolve() }
+        const warn = vi.fn()
+        const old = size < 0 ? row('A', -size) : null
+        const record = size > 0 ? row('A', size) : null
+        await countChanges(db, source, [{ old, record }], warn)
+        return warn.mock.calls.map(([context, , extra]) => [context, extra.entry])
+    }
+
+    // The counter of a user goes away with the user. A total never goes away.
+    test('tells that a total is missing at a decrease, and not that a user is', async () => {
+        expect(await warningsOf({}, -5)).toEqual([['quota.count', 'widgets:']])
+        expect(await warningsOf({ 'widgets:': 9 }, -5)).toEqual([])
+    })
+
+    test('tells that a counter was too low or is too large', async () => {
+        const both = [
+            ['quota.count', 'widgets:'],
+            ['quota.count', 'widgets:A'],
+        ]
+        const low = { 'widgets:': 1, 'widgets:A': 1 }
+        expect(await warningsOf(low, -5)).toEqual(both)
+        const large = { 'widgets:': MAX, 'widgets:A': MAX }
+        expect(await warningsOf(large, 5)).toEqual(both)
     })
 })
 

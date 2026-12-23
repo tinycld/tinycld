@@ -1228,12 +1228,40 @@ registerStorageSources({ cron, hooks, jobs, log, reject }, [
 | A sum of all rows at each write | A counter for each package and for each of its users, in `core/storage_usage`. A `beforeCommit` hook of the package writes it in the transaction of the change |
 | The status 413 | The error `rejected` with the reason `storage_full` and the field `sizeField` |
 
-- **The schema.** `sizeField` is an `int`. `ownerField` is a relation to `users`, and the first field of an index: the recount reads by it.
+The schema of the first source:
+
+```ts
+const fileFields = {
+    name: text({ required: true }),
+    size: int({ required: true }),
+    owner: relation('users', { onDelete: 'cascade' }),
+}
+const isMine = (row: RowProxy<typeof fileFields>) => eq(row.owner, user.id)
+
+// in defineSchema
+files: collection({
+    fields: fileFields,
+    // The recount needs this index
+    indexes: [{ fields: ['owner', 'size'] }],
+    rules: { read: isMine, create: isMine, update: isMine, delete: isMine },
+}),
+```
+
+- **The schema.** `sizeField` is an `int`. `ownerField` is a relation to `users`. The index `['owner', 'size']` is a must, and a source with no owner must have the index `['bytes']` (its `sizeField`). With an index of the owner only, the recount failed at 500,000 rows.
+- **The rules must control the owner.** Core counts the owner that the row names. A row with no owner counts only for the organization, and a row with the owner B counts for B. So a user who can choose the owner passes the own limit, or fills that of another user. The create rule makes the sender the owner. The update rule reads the old and the new row, so it also refuses another owner and null. When other users can also change the row (a shared file), a rule cannot do this alone: refuse a change of the owner in a `guard`, or in a `before` hook that tests `user !== null` and compares `record.owner` with `old.owner`.
 - **What the user sees.** The write fails, and the form shows the text at `sizeField`: "User storage limit exceeded: 4.0 GB used of 5.0 GB limit, 1.0 GB available but 2.0 GB requested". The text starts with "Organization" when that limit is passed, and that check is the first.
 - **What is refused.** Only a write that makes a counter larger, also one of a job. A delete and an update to a smaller size always pass, so a user over a new, lower limit can make space. A change of the owner counts for the new owner. The changes of one collection in one transaction count together. Those of two collections do not: when one transaction deletes from one and adds to the other, the limit can refuse it.
-- **A changed client can lie about the size** until G60 closes. The size is what the client sends, and a size below 0 counts as 0.
+- **A changed client can lie about the size** until G60 closes. The size is what the client sends, and a size below 0 counts as 0. A size that is too small passes the limit. A size that is too large, with no file, fills the organization, and then nobody can add a file. A limit for each user makes this effect smaller.
+- **A counter stops at `Number.MAX_SAFE_INTEGER`** and logs the warning `quota.count`. With no limit, one user can reach it, and the writes of the others continue. With a limit, a full counter counts as over the limit.
+- **Many new owners in one transaction take time.** The hooks of one transaction have 100 ms for each collection. A write of files for 120 owners with no counter took 22 ms. Divide an import for many hundreds of new owners into more transactions.
 - **Raw SQL runs no hook,** and the counter does not change. The same is true for the rows that go with a user whom a seed removes. The job `storage-recount` of the package runs each day at 04:10 UTC, corrects the counters, and logs a warning (`quota.recount`) with the difference. After an import with raw SQL, enqueue it: `jobs.enqueue('storage-recount', {})`.
-- **The recount holds the only writer** while it sums, and a transaction ends after 1 s. On a development machine under load, 100,000 rows took 0.1 to 0.5 s, and 500,000 rows did not end in time. The job then fails, and the counters stay as they are.
+- **The recount holds the only writer** while it sums, and a transaction ends after 1 s. So it has one transaction for each 99 users, and a last one for the total. When one fails, the parts before it stay corrected, and the job runs again from there. Times with the index on a development machine under heavy load, with 10 and with 1,000 owners:
+
+| Rows | The total | The slowest part of 99 users | The full job |
+|---|---|---|---|
+| 100,000 | 13 to 22 ms | 13 to 67 ms | 0.1 to 0.5 s |
+| 500,000 | 60 to 182 ms | 92 to 501 ms | 0.2 to 3.0 s |
+| 1,000,000 | 115 to 575 ms | 188 to 331 ms | 0.3 to 1.9 s |
 
 ## Seed
 

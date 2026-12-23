@@ -1,4 +1,9 @@
-import { type RecountDb, recountPackage } from '@tinycld/core/server/internal/quota/recount'
+import {
+    type Correction,
+    type RecountDb,
+    recountOwners,
+    recountTotal,
+} from '@tinycld/core/server/internal/quota/recount'
 import {
     type Change,
     type CounterDb,
@@ -24,7 +29,12 @@ export interface StorageServer {
         define(
             name: string,
             run: (context: {
-                readonly db: { transaction<T>(run: (tx: RecountDb) => Promise<T>): Promise<T> }
+                readonly db: {
+                    transaction<T>(
+                        run: (tx: RecountDb) => Promise<T>,
+                        options: { readonly key: string }
+                    ): Promise<T>
+                }
             }) => Promise<void>
         ): void
     }
@@ -67,14 +77,29 @@ export function registerStorageSources(
             }
         })
     }
-    own.jobs.define(RECOUNT, async ({ db }) => {
-        const corrections = await db.transaction(tx => recountPackage(tx, pkg, sources))
+    const report = (corrections: Correction[]) => {
         if (corrections.length === 0) return
         own.log.warn('quota.recount', 'the recount corrected counters of the storage', {
             package: pkg,
             count: corrections.length,
             corrections: corrections.slice(0, LOGGED_CORRECTIONS),
         })
+    }
+    own.jobs.define(RECOUNT, async ({ db }) => {
+        let after: string | null = ''
+        while (after !== null) {
+            const from: string = after
+            // With a key of its own, a job that runs again skips each part that is done
+            const part = await db.transaction(tx => recountOwners(tx, pkg, sources, from), {
+                key: `${RECOUNT}-owners-${from}`,
+            })
+            report(part.corrections)
+            after = part.last
+        }
+        // Last, because it reads each row: when it is too slow, the counters of the users are right
+        report(
+            await db.transaction(tx => recountTotal(tx, pkg, sources), { key: `${RECOUNT}-total` })
+        )
     })
     own.cron.schedule(RECOUNT, '10 4 * * *', RECOUNT)
 }

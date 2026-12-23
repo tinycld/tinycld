@@ -22,10 +22,14 @@ const FILES = 'widgets/files'
 const NOTES = 'widgets/notes'
 const USAGE = 'core/storage_usage'
 const ORG_LIMIT = 100 * GB
+const MAX = Number.MAX_SAFE_INTEGER
+const MINUTE = 60 * 1000
+const DAY = 24 * 60 * MINUTE
 
 const SCHEMA = `
-import { and, collection, defineSchema, int, relation, text } from '@ferrobase/client/schema'
+import { and, collection, defineSchema, eq, int, relation, text, user } from '@ferrobase/client/schema'
 const everyone = { read: () => and(), create: () => and(), update: () => and(), delete: () => and() }
+const isMine = row => eq(row.owner, user.id)
 export default defineSchema({
     folders: collection({ fields: { name: text() }, rules: everyone }),
     files: collection({
@@ -35,15 +39,16 @@ export default defineSchema({
             folder: relation('folders', { onDelete: 'cascade' }),
             owner: relation('users', { onDelete: 'setNull' }),
         },
-        indexes: [{ fields: ['folder'] }, { fields: ['owner'] }],
+        indexes: [{ fields: ['folder'] }, { fields: ['owner', 'size'] }],
         rules: everyone,
     }),
     // Shared data: nobody owns it
-    notes: collection({ fields: { bytes: int() }, rules: everyone }),
-    // It goes with its owner
+    notes: collection({ fields: { bytes: int() }, indexes: [{ fields: ['bytes'] }], rules: everyone }),
+    // It goes with its owner, and has the rules of the example in CONVERSION.md
     drafts: collection({
         fields: { size: int({ required: true }), owner: relation('users', { onDelete: 'cascade' }) },
-        rules: everyone,
+        indexes: [{ fields: ['owner', 'size'] }],
+        rules: { read: isMine, create: isMine, update: isMine, delete: isMine },
     }),
 })
 `
@@ -123,15 +128,9 @@ function withDatabase<T>(run: (database: DatabaseSync) => T): T {
     }
 }
 
-beforeAll(async () => {
-    // The data of the server goes there
-    directory = mkdtempSync(join(tmpdir(), 'tinycld-quota-'))
-    app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER, 'seed.ts': SEED })
-    addModules(app)
-    addPage(app)
-    app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
+async function start(orgLimit: number) {
     vi.stubEnv('TMPDIR', directory)
-    vi.stubEnv('FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES', String(ORG_LIMIT))
+    vi.stubEnv('FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES', String(orgLimit))
     try {
         server = await startServer({ app: app.dir, env: 'test', binary: app.binary })
     } finally {
@@ -141,11 +140,25 @@ beforeAll(async () => {
     owner = await clients.signIn('owner')
     a = await clients.signIn('member')
     b = await clients.signIn('guest')
+}
+
+async function stop() {
+    clients?.close()
+    await server?.stop()
+}
+
+beforeAll(async () => {
+    // The data of the server goes there
+    directory = mkdtempSync(join(tmpdir(), 'tinycld-quota-'))
+    app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER, 'seed.ts': SEED })
+    addModules(app)
+    addPage(app)
+    app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
+    await start(ORG_LIMIT)
 })
 
 afterAll(async () => {
-    clients?.close()
-    await server?.stop()
+    await stop()
     app?.remove()
     rmSync(directory, { recursive: true, force: true })
 })
@@ -184,9 +197,28 @@ async function counters() {
 const setCounters = (bytes: number) =>
     withDatabase(database => database.prepare('UPDATE core_storage_usage SET bytes = ?').run(bytes))
 
-async function recount(times = 1) {
-    await owner.connection.call('widgets.recount', { times })
+/** The bytes of the rows in the database, in the form of `counters`. */
+const stored = () =>
+    withDatabase(database => {
+        const total = database.prepare("SELECT '' AS entry, sum(size) AS bytes FROM widgets_files")
+        const owners = database.prepare(
+            'SELECT owner AS entry, sum(size) AS bytes FROM widgets_files GROUP BY owner'
+        )
+        return Object.fromEntries(
+            [...total.all(), ...owners.all()].map(({ entry, bytes }) => [entry, bytes])
+        )
+    })
+
+/** A job that fails, as on a busy server, runs again after 10 s, and then after 20 s. */
+async function runFailedJobs(wait = 11_000) {
+    await server.clock.advance(wait)
     await server.jobs.idle()
+}
+
+async function recount() {
+    await owner.connection.call('widgets.recount', { times: 1 })
+    await server.jobs.idle()
+    await runFailedJobs()
 }
 
 const full = (field: string, message: string | RegExp) => ({
@@ -220,6 +252,19 @@ describe('the counters', () => {
         const { id } = await addFile(a, 5)
         await update(a, FILES, id, { owner: b.id })
         expect(await counters()).toEqual({ '': 5, [a.id]: 0, [b.id]: 5 })
+    })
+
+    test('stay with the sender when the rules of the package control the owner', async () => {
+        const DRAFTS = 'widgets/drafts'
+        const id = newId()
+        await insert(a, DRAFTS, { id, size: 7, owner: a.id })
+        for (const owner of [b.id, null]) {
+            const denied = { code: 'rule_denied' }
+            const draft = { id: newId(), size: 7, owner }
+            await expect(insert(a, DRAFTS, draft)).rejects.toMatchObject(denied)
+            await expect(update(a, DRAFTS, id, { owner })).rejects.toMatchObject(denied)
+        }
+        expect(await counters()).toEqual({ '': 7, [a.id]: 7 })
     })
 
     test('a cascade gives the bytes back', async () => {
@@ -376,20 +421,45 @@ describe('the recount', () => {
 
     test('two recounts and many writes at the same time lose nothing', async () => {
         await addFile(a, 1)
+        await addFile(b, 1)
         setCounters(1000)
-        // One after the other: the client drops a write that it must send again when a later one was stored first
-        const write = async () => {
-            for (let count = 0; count < 30; count += 1) await addFile(a, 1)
-        }
-        await Promise.all([owner.connection.call('widgets.recount', { times: 2 }), write()])
+        const sizes = Array.from({ length: 15 }, (_, index) => index + 1)
+        // On a busy server a write can be refused, so the rows that are stored are the measure
+        await Promise.allSettled([
+            owner.connection.call('widgets.recount', { times: 2 }),
+            ...sizes.flatMap(size => [addFile(a, size), addFile(b, size)]),
+        ])
         await server.jobs.idle()
-        expect(await counters()).toEqual({ '': 31, [a.id]: 31 })
+        await runFailedJobs()
+        expect(await counters()).toEqual(stored())
+    })
+
+    // The two parts are two transactions, and the total is the last one
+    test('keeps the corrected owners when the total fails, and does the total again', async () => {
+        await addFile(a, 8)
+        setCounters(1)
+        withDatabase(database =>
+            database.exec(`
+                CREATE TRIGGER no_total BEFORE UPDATE ON core_storage_usage WHEN NEW.user IS NULL
+                BEGIN SELECT RAISE(ABORT, 'no total'); END
+            `)
+        )
+        try {
+            await recount()
+            expect(await counters()).toEqual({ '': 1, [a.id]: 8 })
+        } finally {
+            withDatabase(database => database.exec('DROP TRIGGER no_total'))
+        }
+        await runFailedJobs(21_000)
+        expect(await counters()).toEqual({ '': 8, [a.id]: 8 })
     })
 
     // A filter has at most 100 values
     test('has no limit of the number of owners', async () => {
         const users: { id: string }[] = []
         while (users.length < 120) users.push(await server.signIn())
+        // The hooks of core after each new user are in the queue before the calls below
+        await server.hooks.settled()
         const folder = newId()
         await insert(a, 'widgets/folders', { id: folder, name: 'folder' })
         const files = users.map(({ id }) => ({ ...fileOf(a, 2, folder), owner: id }))
@@ -406,15 +476,85 @@ describe('the recount', () => {
         expect(new Set(Object.values(await counters()))).toEqual(new Set([0]))
     })
 
-    // The last test: the sessions end when the clock moves
-    test('runs each day', async () => {
+    // The last test of this server: the sessions end when the clock moves
+    test('runs each day at 04:10 UTC', async () => {
         await addFile(a, 8)
         setCounters(1)
-        await server.clock.advance(24 * 60 * 60 * 1000)
+        const bytes = () =>
+            withDatabase(database =>
+                database.prepare('SELECT bytes FROM core_storage_usage').all()
+            ).map(row => row.bytes)
+        const now = await server.clock.advance(0)
+        const today = Math.floor(now / DAY) * DAY + 250 * MINUTE
+        const next = today - now > 2 * MINUTE ? today : today + DAY
+        // The clock also runs by itself, so not to the second
+        await server.clock.advance(next - now - MINUTE)
         await server.jobs.idle()
-        const found = withDatabase(database =>
-            database.prepare('SELECT bytes FROM core_storage_usage').all()
+        // A run that the clock went over on the way to the next day is another run
+        setCounters(1)
+        await server.jobs.idle()
+        expect(bytes()).toEqual([1, 1])
+        await server.clock.advance(MINUTE)
+        await server.jobs.idle()
+        await runFailedJobs()
+        expect(bytes()).toEqual([8, 8])
+    })
+})
+
+describe('with a number of bytes that is not exact', () => {
+    // A limit would refuse these sizes. The sessions of the server before are over too.
+    beforeAll(async () => {
+        await stop()
+        await start(0)
+    })
+
+    test('a user cannot stop the writes of the others', async () => {
+        await addFile(a, MAX)
+        await addFile(b, 5)
+        await addFile(a, 5)
+        expect(await counters()).toEqual({ '': MAX, [a.id]: MAX, [b.id]: 5 })
+    })
+
+    test('one write of many files stops at the largest number', async () => {
+        await a.connection.write(
+            [MAX, MAX, MAX].map(size => ({
+                op: 'insert',
+                collection: FILES,
+                row: fileOf(a, size),
+            })),
+            { jsonFields: new Set() }
         )
-        expect(found).toEqual([{ bytes: 8 }, { bytes: 8 }])
+        expect(await counters()).toEqual({ '': MAX, [a.id]: MAX })
+    })
+
+    test('the recount gives the largest number, and the others stay exact', async () => {
+        for (const size of [MAX, MAX]) await addFile(a, size)
+        await addFile(b, 5)
+        await addNote(MAX)
+        setCounters(1)
+        await recount()
+        expect(await counters()).toEqual({ '': MAX, [a.id]: MAX, [b.id]: 5 })
+    })
+
+    test('a new limit refuses the next file of a user at the largest number', async () => {
+        const { id } = await addFile(a, MAX)
+        await setUserLimit(100)
+        await expect(addFile(a, 5)).rejects.toMatchObject(full('size', /^User storage limit/))
+        await remove(a, FILES, id)
+        await addFile(a, 5)
+    })
+
+    test('the limit refuses a write when the sum is too large to read', async () => {
+        await setUserLimit(100)
+        await addFile(a, 5)
+        withDatabase(database => {
+            const sql = `INSERT INTO core_storage_usage (id, entry, package, user, bytes, _version, _seq)
+                VALUES (?, ?, ?, ?, ?, 1, 1)`
+            for (const pkg of ['x', 'y']) {
+                database.prepare(sql).run(newId(), `${pkg}:${a.id}`, pkg, a.id, MAX)
+            }
+        })
+        await expect(addFile(a, 1)).rejects.toMatchObject(full('size', /^User storage limit/))
+        await addFile(b, 1)
     })
 })

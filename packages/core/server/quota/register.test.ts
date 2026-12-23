@@ -1,4 +1,3 @@
-import type { Correction } from '@tinycld/core/server/internal/quota/recount'
 import {
     registerStorageSources,
     type StorageServer,
@@ -33,26 +32,33 @@ test.each([
     expect(() => register([files, source])).toThrow(/storage/)
 })
 
-async function runJob(corrections: Correction[]) {
+test('a recount gives a warning with the difference for each part that it corrected', async () => {
     const { define, warn } = register([files])
-    const run = define.mock.calls[0]?.[1]
-    // The transaction is that of the engine: `storage-source.test.ts` has it
-    const transaction = <T>() => Promise.resolve(corrections as T)
-    await run?.({ db: { transaction } })
-    return warn.mock.calls
-}
-
-test('a recount that corrects a counter gives one warning with the difference', async () => {
-    const corrections = [
-        { entry: 'widgets:', stored: 1, counted: 10 },
-        { entry: 'widgets:A', stored: null, counted: 8 },
+    const ofOwner = [{ entry: 'widgets:A', stored: null, counted: 8 }]
+    const ofTotal = [{ entry: 'widgets:', stored: 1, counted: 10 }]
+    // The transactions are those of the engine: `storage-source.test.ts` has them
+    const parts: unknown[] = [
+        { corrections: ofOwner, last: 'A' },
+        { corrections: [], last: null },
+        ofTotal,
     ]
-    expect(await runJob(corrections)).toEqual([
-        [
+    const keys: string[] = []
+    const transaction = <T>(_run: unknown, { key }: { key: string }) => {
+        keys.push(key)
+        return Promise.resolve(parts.shift() as T)
+    }
+    await define.mock.calls[0]?.[1]({ db: { transaction } })
+    // Two parts with one key: a job that runs again would skip the second
+    expect(keys).toEqual([
+        'storage-recount-owners-',
+        'storage-recount-owners-A',
+        'storage-recount-total',
+    ])
+    expect(warn.mock.calls).toEqual(
+        [ofOwner, ofTotal].map(corrections => [
             'quota.recount',
             'the recount corrected counters of the storage',
-            { package: 'widgets', count: 2, corrections },
-        ],
-    ])
-    expect(await runJob([])).toEqual([])
+            { package: 'widgets', count: 1, corrections },
+        ])
+    )
 })
