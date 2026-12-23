@@ -69,6 +69,16 @@ function Row({ form, deleteBlockedBy, onOpen, onAction }: RowProps) {
     )
 }
 
+/**
+ * The gesture library sets up a new or changed row on the next frame, and throws "No handler for tag" when the row is
+ * dropped before that.
+ */
+function gesturesAttached() {
+    return new Promise<void>(resolve => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    })
+}
+
 function useFormsListActions(hostKey: string, onOpen: (id: string) => void) {
     const admin = useFormAdmin(hostKey)
     // Which dialog is open: local UI state only.
@@ -78,6 +88,8 @@ function useFormsListActions(hostKey: string, onOpen: (id: string) => void) {
     // The list stays below the editor, and the user comes back to it
     useFocusEffect(useCallback(() => setIsOpening(false), []))
     const openNew = async (make: () => Promise<string>) => {
+        // The freeze drops the gestures too, so the ones of a list that just showed must be set up first
+        await gesturesAttached()
         setIsOpening(true)
         try {
             onOpen(await make())
@@ -104,7 +116,11 @@ function useFormsListActions(hostKey: string, onOpen: (id: string) => void) {
         else if (kind === 'default') run(() => admin.setDefault.mutateAsync(form.id))
         else run(() => admin.archive.mutateAsync({ id: form.id, archived: !form.archived }))
     }
-    return { admin, pending, setPending, run, act, create, isOpening }
+    const open = async (id: string) => {
+        await gesturesAttached()
+        onOpen(id)
+    }
+    return { admin, pending, setPending, run, act, create, open, isOpening }
 }
 
 /** The host's name over its forms, where the admin picked it from several. */
@@ -123,7 +139,7 @@ const DELETE_MESSAGE =
     'Records using this form must change type first; the server refuses to delete a form in use.'
 
 export function FormsList({ hostKey, onOpen }: FormsListProps) {
-    const { admin, pending, setPending, run, act, create, isOpening } = useFormsListActions(
+    const { admin, pending, setPending, run, act, create, open, isOpening } = useFormsListActions(
         hostKey,
         onOpen
     )
@@ -149,7 +165,7 @@ export function FormsList({ hostKey, onOpen }: FormsListProps) {
                     <Row
                         form={item}
                         deleteBlockedBy={deleteBlockedBy(item)}
-                        onOpen={() => onOpen(item.id)}
+                        onOpen={() => open(item.id)}
                         onAction={kind => act(item, kind)}
                     />
                 )}
