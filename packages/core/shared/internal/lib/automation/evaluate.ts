@@ -105,7 +105,8 @@ function valuesOf(value: unknown): string[] {
 // `Number` alone also reads '', ' 5' and '0x5', which no person means as a number
 const DECIMAL = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/
 
-function numberOf(value: unknown): number | null {
+/** The number that a stored value gives, or null. */
+export function numberOf(value: unknown): number | null {
     const isNumber = typeof value === 'number' || (typeof value === 'string' && DECIMAL.test(value))
     const number = isNumber ? Number(value) : Number.NaN
     return Number.isFinite(number) ? number : null
@@ -130,7 +131,8 @@ function compareNumber(
 const DATE =
     /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d):(\d\d)(?:\.(\d+))?(?:Z|([+-])(\d\d):(\d\d)))?$/
 
-function dateOf(value: unknown): number | null {
+/** The time that a stored value gives, or null. */
+export function dateOf(value: unknown): number | null {
     const found = typeof value === 'string' ? DATE.exec(value) : null
     if (!found) return null
     const [, year, month, day, hour = '0', minute = '0', second = '0'] = found

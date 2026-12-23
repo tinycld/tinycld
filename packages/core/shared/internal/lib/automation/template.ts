@@ -3,6 +3,9 @@ import { escapeMarkdown } from '@tinycld/core/shared/lib/markdown-escape'
 // `{{name}}` or `{{fields.name}}`. A dot is only for that prefix.
 const PLACEHOLDER = /\{\{[\t\n\f\r ]*((?:fields\.)?[a-zA-Z0-9_]+)[\t\n\f\r ]*\}\}/g
 
+/** Whether a run fills a part of the text. */
+export const hasPlaceholder = (text: string) => text.search(PLACEHOLDER) >= 0
+
 /**
  * The text of a param with the values of the run. `valueFor` gives '' for a key
  * that the rule cannot read: a template must never show such a field.

@@ -37,9 +37,10 @@ export function provideAutomation(
 
 /**
  * Adds a check of the rules that users save, such as one that asks for proof of work. Call it at the top of the server
- * entry of the package. The check runs for each rule that a user creates or changes, in the transaction of the write,
- * on the row as it is stored: a secret is not in it. It refuses with `reject`. `db` is the one of core, with full
- * authority. A write of a job or of an `after` hook has no user, and no check runs for it.
+ * entry of the package. The check runs for each write of a user that leaves a rule on, also the one that turns it on,
+ * in the transaction of the write, on the row as it is stored: a secret is not in it. It refuses with `reject`. `db` is
+ * the one of core, with full authority. It does not run while the rule is off (`enabled` false), so that a user can
+ * always turn a rule off. A write of a job or of an `after` hook has no user, and no check runs for it.
  */
 export function provideRuleCheck(check: RuleCheck): void {
     addRuleCheck(check)

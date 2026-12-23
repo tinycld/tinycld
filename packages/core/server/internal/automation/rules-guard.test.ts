@@ -43,13 +43,32 @@ provideAutomation(
                 params: [
                     { key: 'label', type: 'relation', relationTarget: 'core/labels' },
                     { key: 'token', type: 'text', secret: true },
+                    { key: 'size', type: 'select', options: ['small', 'large'] },
+                    { key: 'count', type: 'number' },
+                    { key: 'flag', type: 'boolean' },
+                    { key: 'due', type: 'date' },
                 ],
+            },
+            {
+                id: 'paint',
+                label: 'Paint it',
+                kind: 'record-op',
+                collection: 'core/labels',
+                op: { type: 'update', target: 'trigger-record', set: { color: { param: 'color' } } },
+                params: [{ key: 'color', field: 'color' }],
             },
         ],
     },
     {
         server: { hooks, db, rpc },
-        schema: { 'core/labels': { fields: { name: { type: 'text' } } } },
+        schema: {
+            'core/labels': {
+                fields: {
+                    name: { type: 'text' },
+                    color: { type: 'select', options: ['red', 'blue'] },
+                },
+            },
+        },
         triggers: { 'gadget-added': { fields: () => [] } },
         actions: { file: { run: async () => {}, mayUseRecord: { label: async () => true } } },
     }
@@ -354,6 +373,31 @@ describe('the checks', () => {
             'value_required',
             'conditions.groups.0.conditions.0.value',
         ]),
+        ...['is', 'is_not'].map((op): [string, Row, string, string] => [
+            `an empty text for ${op}`,
+            onUser(when('role', op, '')),
+            'value_required',
+            'conditions.groups.0.conditions.0.value',
+        ]),
+        ...[
+            ['size', 'medium'],
+            ['count', 'many'],
+            ['count', '5 '],
+            ['flag', 'yes'],
+            ['due', 'tomorrow'],
+            ['due', '2026-02-30'],
+        ].map(([key = '', value = '']): [string, Row, string, string] => [
+            `the ${key} '${value}'`,
+            { actions: [fileIt({ label: 'l', [key]: value })] },
+            'invalid_value',
+            `actions.0.params.${key}`,
+        ]),
+        [
+            'a value that the field of a param does not have',
+            { actions: [{ uid: 'a', ref: 'gadgets:paint', params: { color: 'pink' } }] },
+            'invalid_value',
+            'actions.0.params.color',
+        ],
         [
             'an unknown action',
             { actions: [{ uid: 'a', ref: 'stub:gone', params: {} }] },
@@ -399,6 +443,20 @@ describe('the checks', () => {
         await make(adminA, onGadget(when('fields.other', 'contains', 'x')))
         await make(adminA, onGadget(when('fields.total', 'gt', 1)))
         await make(adminA, onUser(when('role', 'is', 'admin')))
+    })
+
+    // The forms of the builder: a text, but a number as a number
+    test('accept a value of the type of its param, an empty one and a placeholder', async () => {
+        const values: Record<string, string | number | boolean>[] = [
+            { size: 'small', count: -3, flag: false, due: '2026-02-28' },
+            { size: '', count: '12', flag: 'true', due: '2026-02-28T10:00:00Z' },
+            { size: '{{name}}', count: '{{ fields.total }}', flag: '', due: '{{created}}' },
+        ]
+        for (const params of values) {
+            await make(adminA, { actions: [{ ...fileIt({}), params: { label: 'l', ...params } }] })
+        }
+        const paint = { uid: 'a', ref: 'gadgets:paint', params: { color: 'red' } }
+        await make(adminA, { actions: [paint] })
     })
 
     test('store one form for no conditions, and no key that no schema has', async () => {
@@ -450,11 +508,30 @@ describe('the checks', () => {
         await change(adminA, id, {
             actions: [{ uid: 'a', ref: 'core:notify', params: { title: 'z', gone: 'y' } }],
         })
+        for (const [key, value] of [
+            ['other', 'y'],
+            ['gone', 'another'],
+        ] as const) {
+            const params = { title: 'z', [key]: value }
+            await expect(
+                change(adminA, id, { actions: [{ uid: 'a', ref: 'core:notify', params }] })
+            ).rejects.toMatchObject(refused('unknown_param', `actions.0.params.${key}`))
+        }
+    })
+
+    // As after an update of a package: the stored action has the old name, and an open page still sends it
+    test('a renamed secret param takes no new text under its old name', async () => {
+        const id = await make(adminA)
+        const stored = [fileIt({ label: 'l', secret: '__saved__' })]
+        await probe({
+            op: 'raw',
+            id,
+            set: { trigger_ref: 'core:manual', actions: JSON.stringify(stored) },
+        })
         await expect(
-            change(adminA, id, {
-                actions: [{ uid: 'a', ref: 'core:notify', params: { title: 'z', other: 'y' } }],
-            })
-        ).rejects.toMatchObject(refused('unknown_param', 'actions.0.params.other'))
+            change(adminA, id, { actions: [fileIt({ label: 'l', secret: 's3cret-new' })] })
+        ).rejects.toMatchObject(refused('unknown_param', 'actions.0.params.secret'))
+        expect(JSON.stringify(await read(id))).not.toContain('s3cret')
     })
 })
 
@@ -512,6 +589,18 @@ describe('secrets', () => {
         expect(await secretsOf(id)).toEqual([])
     })
 
+    test('a rule that one write creates and deletes leaves no secret', async () => {
+        const row = rule(adminA.id, { actions: [hook('s3cret-one')] })
+        await adminA.connection.write(
+            [
+                { op: 'insert', collection: 'core/rules', row },
+                { op: 'delete', collection: 'core/rules', id: row.id },
+            ],
+            { jsonFields: new Set(Object.keys(row)) }
+        )
+        expect(await secretsOf(row.id)).toEqual([])
+    })
+
     test('a write of server code keeps the secret out of the row', async () => {
         const id = await make(adminA)
         await serverChange(id, { actions: [hook('s3cret-job')] }, { actions: [hook('__saved__')] })
@@ -534,6 +623,19 @@ describe('the checks of a package', () => {
         const id = await make(adminA)
         await expect(change(adminA, id, { name: 'needs proof' })).rejects.toMatchObject(proof)
         await serverChange(id, { name: 'needs proof' })
+    })
+
+    // Else a rule that no longer passes could not be turned off
+    test('do not run while the rule is off', async () => {
+        const proof = refused('proof_required', 'actions')
+        const off = await make(adminA, { name: 'needs proof', enabled: false })
+        await expect(change(adminA, off, { enabled: true })).rejects.toMatchObject(proof)
+        const on = await make(adminA)
+        await serverChange(on, { name: 'needs proof' })
+        await expect(change(adminA, on, { position: 1 })).rejects.toMatchObject(proof)
+        await change(adminA, on, { enabled: false })
+        await change(adminA, on, { position: 2 })
+        expect(await read(on)).toMatchObject({ enabled: false, position: 2 })
     })
 
     test('get the row as it is stored', async () => {

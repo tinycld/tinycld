@@ -2,27 +2,44 @@
 // dotted path of the value in the rule, and never the value: it can be a secret.
 
 import { reject } from 'ferrobase:server'
-import { exposedFields, ownValue, targetOf } from '@tinycld/core/server/internal/automation/checks'
+import {
+    exposedFields,
+    ownValue,
+    readableFieldOf,
+    targetOf,
+} from '@tinycld/core/server/internal/automation/checks'
 import { allEntries } from '@tinycld/core/server/internal/automation/entries'
+import type { SchemaShape } from '@tinycld/core/server/internal/automation/parts'
 import type {
     ConditionsAst,
     RuleActionItem,
 } from '@tinycld/core/shared/internal/lib/automation/api'
 import { parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
+import { dateOf, numberOf } from '@tinycld/core/shared/internal/lib/automation/evaluate'
 import {
     OPERATORS_BY_TYPE,
     parseRefSafe,
 } from '@tinycld/core/shared/internal/lib/automation/helpers'
+import { hasPlaceholder } from '@tinycld/core/shared/internal/lib/automation/template'
 import type { z } from '@tinycld/core/shared/internal/lib/zod-config'
 import type {
+    ActionDef,
     ConditionOp,
     FieldType,
+    ParamDef,
     TriggerConfig,
     TriggerDef,
 } from '@tinycld/core/shared/lib/automation/types'
 
-// An empty text is in each text, so these would match each record
-const SEARCHES: ReadonlySet<ConditionOp> = new Set(['contains', 'not_contains', 'starts_with'])
+// With an empty text, these would match each record: each text contains it, and no record has it as a value.
+// `is_empty` is the test for an empty field.
+const NEEDS_TEXT: ReadonlySet<ConditionOp> = new Set([
+    'contains',
+    'not_contains',
+    'starts_with',
+    'is',
+    'is_not',
+])
 
 const refusal = (reason: string, message: string, field: string) =>
     reject(reason, message, { field })
@@ -85,7 +102,7 @@ export function checkConditions(ref: string, { groups }: ConditionsAst): void {
             if (type !== undefined && !OPERATORS_BY_TYPE[type].includes(op)) {
                 throw refusal('invalid_operator', 'This field has no such test.', `${at}.op`)
             }
-            if (SEARCHES.has(op) && value === '') {
+            if (NEEDS_TEXT.has(op) && value === '') {
                 throw refusal('value_required', 'Enter a value.', `${at}.value`)
             }
         }
@@ -105,6 +122,36 @@ export function secretParamOf(ref: string): string | undefined {
     return params.find(param => 'secret' in param && param.secret)?.key
 }
 
+/** The type of a param, and the options of a `select`. A param of a field has those of the field. */
+function typeOfParam(schema: SchemaShape, action: ActionDef, param: ParamDef) {
+    if (!('field' in param)) return { type: param.type, options: param.options }
+    // Only a record action has such a param, and the checks of the load found its field
+    const shape =
+        action.kind === 'record-op'
+            ? readableFieldOf(schema, action.collection, param.field)
+            : undefined
+    return { type: shape?.type, options: shape?.type === 'select' ? shape.options : undefined }
+}
+
+/** Whether a run can use the text or value as the type. */
+function isOfType(
+    { type, options }: ReturnType<typeof typeOfParam>,
+    value: string | number | boolean
+) {
+    switch (type) {
+        case 'select':
+            return options?.includes(String(value)) ?? true
+        case 'number':
+            return numberOf(value) !== null
+        case 'boolean':
+            return typeof value === 'boolean' || value === 'true' || value === 'false'
+        case 'date':
+            return dateOf(value) !== null
+        default:
+            return true
+    }
+}
+
 /** `stored` is the action with the same `uid` in the stored rule. */
 export function checkAction(
     { ref, params }: RuleActionItem,
@@ -115,10 +162,13 @@ export function checkAction(
     if (!found) throw refusal('unknown_action', 'This action is not available.', `${at}.ref`)
     const { entry, action } = found
     const declared = action.params ?? []
-    // A param that an update of a package removed stays: the builder cannot show it, so it must not stop an edit
+    // A param that an update of a package removed stays: the builder cannot show it, so it must not stop an edit.
+    // Only with its stored value: another one has no check, and could be a secret that would stay in the rule.
     const kept = stored?.ref === ref ? stored.params : {}
     const unknown = Object.keys(params).find(
-        key => !declared.some(param => param.key === key) && !Object.hasOwn(kept, key)
+        key =>
+            !declared.some(param => param.key === key) &&
+            ownValue(kept, key) !== ownValue(params, key)
     )
     if (unknown !== undefined) {
         throw refusal('unknown_param', 'The action has no such value.', `${at}.params.${unknown}`)
@@ -127,8 +177,16 @@ export function checkAction(
         const isRequired =
             ('required' in param && param.required === true) ||
             targetOf(entry.parts.schema, action, param) !== undefined
-        if (isRequired && String(ownValue(params, param.key) ?? '').trim() === '') {
-            throw refusal('param_required', 'Enter a value.', `${at}.params.${param.key}`)
+        const value = ownValue(params, param.key)
+        const field = `${at}.params.${param.key}`
+        if (isRequired && String(value ?? '').trim() === '') {
+            throw refusal('param_required', 'Enter a value.', field)
+        }
+        // The value of a placeholder is known only at a run
+        if (value === undefined || value === '') continue
+        if (typeof value === 'string' && hasPlaceholder(value)) continue
+        if (!isOfType(typeOfParam(entry.parts.schema, action, param), value)) {
+            throw refusal('invalid_value', 'This value is not correct.', field)
         }
     }
 }

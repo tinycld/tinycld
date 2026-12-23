@@ -158,10 +158,19 @@ hooks.before('core/rules', 'update', async ({ record, old, user, db }) => {
     await save(record, old, user, db)
 })
 
-// Here, and not in a `before` hook: it has the final row, and also a rule that goes with its owner
+// `beforeCommit` has no change for a rule that one transaction creates and deletes
+hooks.before('core/rules', 'delete', async ({ record, db }) => {
+    await deleteSecrets(db, record.id)
+})
+
+// Here, and not in a `before` hook: it has the final row, and also a rule that goes with its owner, which no `before`
+// hook sees
 hooks.beforeCommit('core/rules', async ({ changes, user, db }) => {
     for (const { id, record } of changes) {
         if (record === null) await deleteSecrets(db, id)
-        else if (user !== null) for (const check of ruleChecks()) await check(record, db)
+        // Not for a rule that is off: else a rule that no longer passes could not be turned off
+        else if (user !== null && record.enabled) {
+            for (const check of ruleChecks()) await check(record, db)
+        }
     }
 })
