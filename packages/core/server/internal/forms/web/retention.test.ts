@@ -14,10 +14,13 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // The delete of the old submissions of a web form.
 const DAY = 24 * 60 * 60 * 1000
+const MINUTE = 60 * 1000
+// The waits before the later rounds of the job
+const ROUNDS = [1, 5, 15, 60].map(minutes => minutes * MINUTE)
 
 /** A server with a signed-in admin. */
-async function start(env?: Record<string, string>) {
-    const forms = await startFormsServer(env)
+async function start(env?: Record<string, string>, logged?: boolean) {
+    const forms = await startFormsServer(env, logged)
     const clients = testClients(forms.server)
     const admin = await clients.signIn('admin')
 
@@ -42,11 +45,24 @@ async function start(env?: Record<string, string>) {
         await forms.server.clock.advance(ms)
         await forms.server.jobs.idle()
     }
+    /** A busy machine can leave a row, which a later round then deletes. */
+    async function rounds() {
+        for (const wait of ROUNDS) await pass(wait)
+    }
+    /**
+     * Moves the clock to the next 03:30, when the job runs. The next one is then a day away, so that the waits of
+     * the rounds do not reach it.
+     */
+    async function night() {
+        const since = (await now()) - 3.5 * 60 * MINUTE
+        await pass(DAY - (since % DAY))
+    }
+    const waiting = () => query(forms.directory, 'SELECT * FROM _jobs')
     async function stop() {
         clients.close()
         await forms.stop()
     }
-    return { forms, publish, now, count, clientIds, pass, stop }
+    return { forms, publish, now, count, clientIds, pass, rounds, night, waiting, stop }
 }
 
 describe('old submissions', () => {
@@ -61,7 +77,7 @@ describe('old submissions', () => {
     })
 
     test('go each night by the days of their own publication, with their files', async () => {
-        const { forms, publish, count, pass } = app
+        const { forms, publish, count, pass, rounds } = app
         const { server } = forms
         const short = await publish({ retention_days: 1 })
         const long = await publish({ retention_days: 90 })
@@ -84,8 +100,8 @@ describe('old submissions', () => {
         const now = await app.now()
         // More than two batches, all of one time
         await forms.submissions(short, { client: 'old', count: 450, created: now })
-        // One day old only after the clock moved, less one hour
-        await forms.submissions(short, { client: 'new', count: 1, created: now + DAY + DAY / 24 })
+        // One day old only three hours after the clock moved, which is later than the last round
+        await forms.submissions(short, { client: 'new', count: 1, created: now + DAY + DAY / 8 })
         await forms.submissions(long, { client: 'kept', count: 1, created: now })
 
         const [row] = query(
@@ -102,6 +118,7 @@ describe('old submissions', () => {
         expect(blobs()).toHaveLength(1)
 
         await pass(2 * DAY)
+        await rounds()
 
         expect(count(short)).toBe(1)
         expect(count(long)).toBe(1)
@@ -135,53 +152,119 @@ describe('old submissions', () => {
         await forms.submissions(form, { client: 'stuck', count: 201, created: now })
         await forms.submissions(form, { client: 'free', count: 1, created: now + 1 })
 
-        expect(await forms.prune(now + 2 * DAY)).toBeNull()
+        expect((await forms.prune(now + 2 * DAY)).next).toBeNull()
 
         expect(count(form)).toBe(201)
     })
 
-    test('a delete that gets a passing error is tried again, five times at most', async () => {
+    test('a run tries each row once, and counts the rows that a passing error left', async () => {
         const { forms, publish, clientIds } = app
         const form = await publish({ retention_days: 1 })
         const created = await app.now()
-        await forms.submissions(form, { client: 'flaky2', count: 1, created })
-        await forms.submissions(form, { client: 'flaky5', count: 1, created: created + 1 })
-        await forms.submissions(form, { client: 'after', count: 1, created: created + 2 })
+        const codes = ['storage', 'hook_timeout', 'server_busy', 'internal']
+        for (const [index, client] of codes.entries()) {
+            await forms.submissions(form, { client, count: 1, created: created + index })
+        }
 
-        const { next, tries } = await forms.flaky({ now: created + 2 * DAY })
+        const { run, tries } = await forms.failing(form, created + 2 * DAY)
 
-        expect(next).toBeNull()
-        expect(tries).toEqual({ 'flaky2-0': 3, 'flaky5-0': 5 })
-        expect(clientIds(form)).toEqual(['flaky5-0'])
+        expect(run).toEqual({ next: null, left: 3 })
+        expect(tries).toEqual(Object.fromEntries(codes.map(code => [`${code}-0`, 1])))
+        expect(clientIds(form)).toHaveLength(4)
         // Not for the tests after this one
         await forms.prune(created + 2 * DAY)
     })
 
-    test('a run that is late stops the tries, and the next run takes the row', async () => {
-        const { forms, publish, clientIds } = app
-        const form = await publish({ retention_days: 1 })
-        const created = await app.now()
-        await forms.submissions(form, { client: 'first', count: 1, created })
-        await forms.submissions(form, { client: 'flaky1', count: 1, created: created + 1 })
-        const now = created + 2 * DAY
-
-        const late = await forms.flaky({ now, lateAfterFailure: true })
-        expect(late.tries).toEqual({ 'flaky1-0': 1 })
-        expect(clientIds(form)).toEqual(['flaky1-0'])
-
-        await forms.flaky({ now, after: late.next })
-        expect(clientIds(form)).toEqual([])
-    })
-
     test('a delete that takes longer than one run goes on in a new run', async () => {
-        const { forms, publish, count, pass } = app
+        const { forms, publish, count, pass, rounds } = app
         const form = await publish({ retention_days: 1 })
-        // Over 5 s of deletes, after which a run stops and asks for a new one
         await forms.submissions(form, { client: 'slow', count: 140, created: await app.now() })
+        // Longer than the 5 s after which a run stops and asks for a new one
+        await forms.slow(5_300)
 
         await pass(2 * DAY)
+        await rounds()
 
         expect(count(form)).toBe(0)
+    })
+})
+
+describe('a row that a delete leaves', () => {
+    let app: Awaited<ReturnType<typeof start>>
+
+    beforeAll(async () => {
+        app = await start({}, true)
+    })
+
+    afterAll(async () => {
+        await app?.stop()
+    })
+
+    const lines = (text: string) =>
+        app.forms
+            .log()
+            .split('\n')
+            .filter(line => line.includes(text))
+
+    /** An old row whose delete the probe fails. */
+    async function oldRow(client: string) {
+        const form = await app.publish({ retention_days: 1 })
+        const created = (await app.now()) - 2 * DAY
+        await app.forms.submissions(form, { client, count: 1, created })
+        return form
+    }
+
+    test('by a passing error goes in a later round', async () => {
+        const { forms, count, pass, night } = app
+        const form = await oldRow('heavy')
+        await forms.heavy(true)
+
+        await night()
+        expect(count(form)).toBe(1)
+
+        await forms.heavy(false)
+        await pass(ROUNDS[0] - 1_000)
+        expect(count(form)).toBe(1)
+        await pass(1_000)
+        expect(count(form)).toBe(0)
+        expect(lines('forms.retention')).toEqual([])
+    })
+
+    test('after the last round waits for the next night, with one line in the log', async () => {
+        const { forms, count, pass, night, waiting } = app
+        const form = await oldRow('heavy')
+        await forms.heavy(true)
+
+        await night()
+        for (const wait of ROUNDS) {
+            expect(waiting()).toHaveLength(1)
+            // The round has not run before its wait ends
+            const [job] = waiting()
+            await pass(wait - 1_000)
+            expect(waiting()).toEqual([job])
+            expect(lines('rows were not deleted')).toEqual([])
+            await pass(1_000)
+        }
+
+        expect(count(form)).toBe(1)
+        expect(waiting()).toEqual([])
+        expect(lines('forms.retention')).toHaveLength(1)
+        expect(lines('rows were not deleted')).toHaveLength(1)
+
+        await forms.heavy(false)
+        await night()
+        expect(count(form)).toBe(0)
+    })
+
+    test('by a refusal makes no new round', async () => {
+        const { count, night, waiting } = app
+        const form = await oldRow('stuck')
+
+        await night()
+
+        expect(count(form)).toBe(1)
+        expect(waiting()).toEqual([])
+        expect(lines('delete failed').length).toBeGreaterThan(0)
     })
 })
 
@@ -198,20 +281,20 @@ describe('a run that is cut', () => {
     })
 
     test('runs again and deletes the rest', async () => {
-        const { forms, publish, count, pass } = app
+        const { forms, publish, count, pass, rounds } = app
         const form = await publish({ retention_days: 1 })
-        // Over 3 s of deletes, and one run has 3 s here
         await forms.submissions(form, { client: 'slow', count: 90, created: await app.now() })
+        // Longer than the 3 s that one run has here
+        await forms.slow(3_300)
 
         await pass(2 * DAY)
         const left = count(form)
         expect(left).toBeGreaterThan(0)
         expect(left).toBeLessThan(90)
 
-        // So that the number of the next runs does not come from the speed of the machine
-        await forms.hurry()
         // The waits before the other four runs of a job
         for (const wait of [10_000, 20_000, 40_000, 80_000]) await pass(wait)
+        await rounds()
         expect(count(form)).toBe(0)
     })
 })

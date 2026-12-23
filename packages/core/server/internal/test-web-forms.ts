@@ -1,5 +1,5 @@
 // For the server tests of web forms: a published form, what its page sends, and what the server holds.
-import { appendFileSync, globSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,7 +16,7 @@ import { vi } from 'vitest'
 // many files with their tickets in one, for a test that needs them for a submit. A route that counts the open uploads
 // of a form. And a route that holds the writer, so that a test can make two requests overlap. For the delete of old
 // submissions: a route that makes many of them with a date of the test, a route that deletes the old ones of a given
-// time, and a hook that refuses or slows the delete of a row by the start of its client id.
+// time, and a hook that refuses, slows or times out the delete of a row by the start of its client id.
 const PROBE = `
 import { files, hooks, kv, reject, routes } from 'ferrobase:server'
 import { SUBMITS, UPLOAD_BYTES, UPLOADS } from './internal/forms/web/limits'
@@ -28,58 +28,73 @@ hooks.before('core/form_submission_files', 'create', ({ record }) => {
     if (record.name === 'fail.pdf') throw reject('probe_failure', 'The probe refuses this file.')
 })
 
-hooks.before('core/form_submissions', 'delete', async ({ record }) => {
-    if (record.client_id.startsWith('stuck')) throw reject('probe_failure', 'The probe keeps this row.')
-    if (!record.client_id.startsWith('slow') || (await kv.get('probe:hurry'))) return
-    // Well below the 100 ms of the hook, so that a busy machine still passes. Many rows make a run late
-    const end = Date.now() + 40
+const burn = ms => {
+    const end = Date.now() + ms
     while (Date.now() < end);
+}
+
+hooks.before('core/form_submissions', 'delete', async ({ record }) => {
+    const { client_id } = record
+    if (client_id.startsWith('stuck')) throw reject('probe_failure', 'The probe keeps this row.')
+    // More than the 100 ms of the hook: the server gives \`hook_timeout\`
+    if (client_id.startsWith('heavy') && (await kv.get('probe:heavy'))) burn(150)
+    if (!client_id.startsWith('slow')) return
+    const slow = await kv.get('probe:slow')
+    if (slow === null) return
+    // Slow for a time from the first delete, not for a count of rows: a busy machine then does less of this work
+    const until = slow.until ?? Date.now() + slow.forMs
+    if (slow.until === undefined) await kv.set('probe:slow', { ...slow, until })
+    // Well below the 100 ms of the hook
+    if (Date.now() < until) burn(40)
 })
 
-// The slow deletes are fast from now on
-routes.post('/probe/hurry', async () => {
-    await kv.set('probe:hurry', true)
+routes.post('/probe/set', async request => {
+    const { key, value } = await request.json()
+    await kv.set(key, value)
     return Response.json(true)
 }, { public: true })
 
-// The delete of a row whose client id starts with \`flaky<n>\` gets \`hook_timeout\` n times, as a busy server gives it
-routes.post('/probe/flaky', async (request, ctx) => {
-    const { now, after, lateAfterFailure } = await request.json()
+// One run over one publication, where each delete fails with the code that its client id starts with
+routes.post('/probe/failing', async (request, ctx) => {
+    const { now, publication } = await request.json()
     const real = ctx.admin.db
     const tries = {}
-    let failures = 0
     const db = {
-        find: (collection, query) => real.find(collection, query),
+        find: (collection, query) => {
+            if (collection !== 'core/form_publications') return real.find(collection, query)
+            return real.find(collection, { ...query, where: { _and: [query.where, { id: { _eq: publication } }] } })
+        },
         get: (collection, id) => real.get(collection, id),
         delete: async (collection, id) => {
             const { client_id } = await real.get(collection, id)
-            const flaky = /^flaky(\\d+)/.exec(client_id)
-            if (flaky) {
-                tries[client_id] = (tries[client_id] ?? 0) + 1
-                if (tries[client_id] <= Number(flaky[1])) {
-                    failures++
-                    const error = new Error('the server could not do this write in time')
-                    throw Object.assign(error, { code: 'hook_timeout' })
-                }
-            }
-            await real.delete(collection, id)
+            tries[client_id] = (tries[client_id] ?? 0) + 1
+            throw Object.assign(new Error('the probe fails this delete'), { code: client_id.split('-')[0] })
         },
     }
-    const next = await prune(db, now, after, () => lateAfterFailure && failures > 0)
-    return Response.json({ next, tries })
+    const run = await prune(db, now, null, () => false)
+    return Response.json({ run, tries })
 }, { public: true })
 
 routes.post('/probe/submissions', async (request, ctx) => {
     const { form, publication, client, from, count, created } = await request.json()
     // In small parts: the \`beforeCommit\` hook of automation gets all rows of one transaction, and has 100 ms
     for (let start = from; start < from + count; start += 20) {
-        await ctx.admin.db.transaction(async tx => {
+        const write = () => ctx.admin.db.transaction(async tx => {
             for (let i = start; i < Math.min(start + 20, from + count); i++) {
                 const client_id = client + '-' + i
                 const row = { form, publication, client_id, created, answers: { name: 'Ada' } }
                 await tx.create('core/form_submissions', row)
             }
         })
+        // A busy machine can pass the 100 ms. Nothing is saved then, so write again, as a client does
+        for (let attempt = 1; ; attempt++) {
+            try {
+                await write()
+                break
+            } catch (error) {
+                if (error.code !== 'hook_timeout' || attempt === 5) throw error
+            }
+        }
     }
     return Response.json(true)
 }, { public: true })
@@ -150,29 +165,28 @@ export interface FormsServer {
     hold: (ms: number) => Promise<unknown>
     /** Makes `count` submissions of a form, with the client ids `<client>-0` and after. */
     submissions: (form: Form, rows: Submissions) => Promise<unknown>
-    /** Deletes the submissions that are too old at `now`, as the job does, in one run. */
-    prune: (now: number) => Promise<unknown>
     /**
-     * Like `prune`, but the delete of a row with the client id `flaky<n>-…` gets a passing error n times. With
-     * `lateAfterFailure`, the run is late from the first of these errors on.
+     * Deletes the submissions that are too old at `now`, with no time limit for a run. A row that a busy machine could
+     * not delete gets four more runs, as the rounds of the job give it. It gives the last run.
      */
-    flaky: (run: FlakyRun) => Promise<Flaky>
-    /** Makes the deletes of the rows with a `slow` client id fast. */
-    hurry: () => Promise<unknown>
+    prune: (now: number) => Promise<Run>
+    /** One run over the form at `now`, where each delete fails with the code that its client id starts with. */
+    failing: (form: Form, now: number) => Promise<{ run: Run; tries: Record<string, number> }>
+    /** Makes the deletes of the rows with a `slow` client id slow, for `forMs` from the first of them. */
+    slow: (forMs: number) => Promise<unknown>
+    /** While `on`, the delete of a row with a `heavy` client id gets `hook_timeout`. */
+    heavy: (on: boolean) => Promise<unknown>
+    /** What a server that started with `logged` wrote to its log. */
+    log: () => string
     stop: () => Promise<void>
 }
 
-export interface FlakyRun {
-    now: number
-    after?: unknown
-    lateAfterFailure?: boolean
-}
-
-export interface Flaky {
+/** What one run of the delete of old submissions gives. */
+export interface Run {
     /** Where the run stopped, or null at the end. */
     next: unknown
-    /** The deletes of each flaky row, by its client id. */
-    tries: Record<string, number>
+    /** The rows that a passing error left. */
+    left: number
 }
 
 export interface Submissions {
@@ -181,8 +195,14 @@ export interface Submissions {
     created: number
 }
 
-/** A server of a copy of the app with the probe. `env` has settings of the server. */
-export async function startFormsServer(env: Record<string, string> = {}): Promise<FormsServer> {
+/**
+ * A server of a copy of the app with the probe. `env` has settings of the server. A test server has no log database,
+ * so with `logged` a file takes its stderr, and a failed start then has no message.
+ */
+export async function startFormsServer(
+    env: Record<string, string> = {},
+    logged = false
+): Promise<FormsServer> {
     const app = makeScratchApp({})
     addPage(app)
     writeFileSync(join(app.dir, 'packages/core/server/forms-probe.ts'), PROBE)
@@ -191,7 +211,14 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
     // The server makes its data directory here
     vi.stubEnv('TMPDIR', directory)
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
-    const server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    const logFile = join(directory, 'server.log')
+    let binary = app.binary
+    if (logged) {
+        binary = join(directory, 'ferrobase-logged')
+        const script = `#!/bin/sh\nexec '${app.binary}' "$@" 2>>'${logFile}'\n`
+        writeFileSync(binary, script, { mode: 0o755 })
+    }
+    const server = await startServer({ app: app.dir, binary, env: 'test' })
     vi.unstubAllEnvs()
 
     async function probe(route: string, body: unknown) {
@@ -223,10 +250,14 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
             await probe('submissions', { ...part, ...made })
         }
     }
-    const prune = (now: number) => probe('prune', { now })
-    const flaky = ({ now, after = null, lateAfterFailure = false }: FlakyRun) =>
-        probe('flaky', { now, after, lateAfterFailure })
-    const hurry = () => probe('hurry', {})
+    async function prune(now: number): Promise<Run> {
+        let run: Run = await probe('prune', { now })
+        for (let round = 1; round <= 4 && run.left > 0; round++) run = await probe('prune', { now })
+        return run
+    }
+    const failing = ({ publication }: Form, now: number) => probe('failing', { publication, now })
+    const slow = (forMs: number) => probe('set', { key: 'probe:slow', value: { forMs } })
+    const heavy = (on: boolean) => probe('set', { key: 'probe:heavy', value: on })
 
     async function tickets({ publication }: Form, client: string, field: string, count: number) {
         const response = await server.fetch('/api/core/probe/tickets', {
@@ -253,8 +284,10 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
         hold,
         submissions,
         prune,
-        flaky,
-        hurry,
+        failing,
+        slow,
+        heavy,
+        log: () => readFileSync(logFile, 'utf8'),
         stop,
     }
 }
