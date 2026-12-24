@@ -61,10 +61,14 @@ const startTimer = globalThis.setTimeout
 const limits = []
 globalThis.setTimeout = (run, ms, ...args) => {
     if (ms < 1000) return startTimer(run, ms, ...args)
-    limits.push(run)
+    limits.push({ run, ms })
     return startTimer(run, ${60 * MINUTE}, ...args)
 }
-const endLimits = () => { for (const run of limits.splice(0)) run() }
+// Ferrobase ends a job after this time by default, so a limit of core that is not shorter never comes
+const JOB_LIMIT_MS = 10_000
+const endLimits = () => {
+    for (const { run, ms } of limits.splice(0)) if (ms < JOB_LIMIT_MS) run()
+}
 
 globalThis.coreNotify = { bindNotifications, isMuted, provideNotificationKinds, endLimits }
 
