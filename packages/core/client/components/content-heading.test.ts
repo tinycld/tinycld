@@ -8,8 +8,10 @@ import {
     pageChanged,
     setPageReader,
 } from '@tinycld/core/client/internal/lib/page-focus'
+import { LayerScope } from '@tinycld/core/client/ui/overlay/escape'
 import { useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
 import { Fragment, type ReactNode, StrictMode } from 'react'
+import { createPortal } from 'react-dom'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { h } from '../../../../tests/element'
 
@@ -124,6 +126,84 @@ it('gives the focus to the opener when the new content is gone before the layer'
     await nextFrame()
     await nextFrame()
     expect(focused()).toBe(byId('next'))
+})
+
+/** A surface that stays in the document after its close, as a sheet that slides out. */
+function surfaceOf(id: string) {
+    const surface = document.createElement('div')
+    surface.id = id
+    document.body.append(surface)
+    const draw = ({ isOpen = true }: { isOpen?: boolean }, ...content: ReactNode[]) =>
+        h(Sheet, { key: id, surface, isOpen }, ...content)
+    return draw
+}
+
+function Sheet(props: { surface: HTMLElement; isOpen: boolean; children?: ReactNode }) {
+    const { surface, isOpen, children } = props
+    useLayerFocus({ isActive: isOpen, container: surface })
+    return createPortal(h(LayerScope, { isActive: isOpen, onEscape: () => {} }, children), surface)
+}
+
+const twoFrames = async () => {
+    await nextFrame()
+    await nextFrame()
+}
+
+it('takes the focus at once in the open layer, and leaves it to the opener at the close', async () => {
+    const draw = showWithLayer(next())
+    byId('next').focus()
+    const sheet = surfaceOf('sheet')
+    const yes = () => h('button', { key: 'yes', id: 'yes' }, 'Yes')
+    draw(next(), sheet({}, one(1), yes()))
+    expect(focused()).toBe(byId('yes'))
+    draw(next(), sheet({}, one(2), yes()))
+    expect(focusedText()).toBe('Step 2')
+    draw(next(), sheet({ isOpen: false }, one(3), yes()))
+    await twoFrames()
+    expect(focused()).toBe(byId('next'))
+})
+
+it('waits in a layer for the end of the one above it', async () => {
+    const draw = showWithLayer(next())
+    byId('next').focus()
+    const [below, above] = [surfaceOf('below'), surfaceOf('above')]
+    const ask = () => h('button', { key: 'ask', id: 'ask' }, 'Ask')
+    const yes = () => h('button', { key: 'yes', id: 'yes' }, 'Yes')
+    draw(next(), below({}, one(1), ask()))
+    draw(next(), below({}, one(1), ask()), above({}, yes()))
+    draw(next(), below({}, one(2), ask()), above({}, yes()))
+    expect(focused()).toBe(byId('yes'))
+    draw(next(), below({}, one(2), ask()), above({ isOpen: false }, yes()))
+    await twoFrames()
+    expect(focusedText()).toBe('Step 2')
+})
+
+it('gives the focus to the opener when both layers close before the content got it', async () => {
+    const draw = showWithLayer(next())
+    byId('next').focus()
+    const [below, above] = [surfaceOf('below'), surfaceOf('above')]
+    const ask = () => h('button', { key: 'ask', id: 'ask' }, 'Ask')
+    const yes = () => h('button', { key: 'yes', id: 'yes' }, 'Yes')
+    draw(next(), below({}, one(1), ask()))
+    draw(next(), below({}, one(1), ask()), above({}, yes()))
+    draw(next(), below({}, one(2), ask()), above({}, yes()))
+    draw(next(), below({ isOpen: false }, one(2), ask()), above({ isOpen: false }, yes()))
+    await twoFrames()
+    expect(focused()).toBe(byId('next'))
+})
+
+it('leaves the focus to a field that the user chose, and that closed the layer', async () => {
+    const field = () => h('input', { key: 'field', id: 'field' })
+    const draw = showWithLayer(one(1), next(), field())
+    byId('next').focus()
+    const popover = surfaceOf('popover')
+    const yes = () => h('button', { key: 'yes', id: 'yes' }, 'Yes')
+    draw(one(1), next(), field(), popover({}, yes()))
+    draw(one(2), next(), field(), popover({}, yes()))
+    byId('field').focus()
+    draw(one(2), next(), field())
+    await twoFrames()
+    expect(focused()).toBe(byId('field'))
 })
 
 for (const [name, title] of [

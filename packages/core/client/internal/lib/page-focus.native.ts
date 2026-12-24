@@ -4,8 +4,9 @@
 import { IsFocusedContext, NavigationContext } from '@react-navigation/native'
 import type { PageReader } from '@tinycld/core/client/internal/lib/page-reader'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
+import { useIsInLayer } from '@tinycld/core/client/ui/overlay/escape'
 import { isPageCovered, onPageUncovered } from '@tinycld/core/client/ui/overlay/front-layer'
-import { type RefObject, use, useEffect, useRef } from 'react'
+import { type RefObject, use, useCallback, useEffect, useRef } from 'react'
 import { type HostInstance, Platform, TextInput, type TextInstance } from 'react-native'
 
 type Heading = HostInstance
@@ -74,19 +75,37 @@ function endOfContent(heading: Heading | null): void {
 export const fieldInUse = (): HostInstance | null => TextInput.State.currentlyFocusedInput() ?? null
 
 /** New content with a heading of its own. A field that has the focus, and is not `before`, took it with the content. */
-export function showContent(ref: RefObject<Heading | null>, before: HostInstance | null): void {
+function showContent(
+    ref: RefObject<Heading | null>,
+    before: HostInstance | null,
+    isInLayer: boolean
+): void {
     const heading = ref.current
     if (heading === null) return
-    if (isPageCovered()) {
+    if (!isInLayer && isPageCovered()) {
         waiting = ref
         return
     }
-    // In a change of page, `pageChanged` comes directly after this
-    isContentShown = !isPageKnown()
+    // In a change of page, `pageChanged` comes directly after this. A layer has no part in it.
+    isContentShown = !isInLayer && !isPageKnown()
     const field = fieldInUse()
     if (field !== null && field !== before) return
     moved = heading
     moveFocus(heading)
+}
+
+/** The function that gives the cursor to the heading of new content. `before`: `fieldInUse` before the change. */
+export function useShowContent(ref: RefObject<TextInstance | null>) {
+    // The step of a page below another one can change, as after a slow save
+    const isShown = use(IsFocusedContext) !== false
+    const isInLayer = useIsInLayer()
+    useScreenShown(ref)
+    return useCallback(
+        (before: HostInstance | null) => {
+            if (isShown) showContent(ref, before, isInLayer)
+        },
+        [ref, isShown, isInLayer]
+    )
 }
 
 /** Not while the user types: a field with `autoFocus` keeps the cursor. */
@@ -135,7 +154,7 @@ export function usePageHeading() {
 }
 
 /** Asks for the cursor one more time when the screen of the heading is at its place. */
-export function useScreenShown(ref: RefObject<TextInstance | null>): void {
+function useScreenShown(ref: RefObject<TextInstance | null>): void {
     const navigation = use(NavigationContext)
     useEffect(
         () =>

@@ -1,3 +1,4 @@
+import { ContentHeading } from '@tinycld/core/client/components/ContentHeading'
 import { FormMessage } from '@tinycld/core/client/internal/components/connect/FormMessage'
 import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
@@ -131,6 +132,10 @@ function SetupView({ setup, onConfirm, onCancel }: SetupViewProps) {
     if (setup === null) return null
     return (
         <View className="gap-3">
+            {/* The button that the user pressed is gone */}
+            <ContentHeading aria-level={3} className="text-base font-semibold text-foreground">
+                Set up an authenticator app
+            </ContentHeading>
             <TotpSetupPanel setup={setup} onConfirm={onConfirm} isReusable />
             <View className="flex-row justify-center">
                 <Button

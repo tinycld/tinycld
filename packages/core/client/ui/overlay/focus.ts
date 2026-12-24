@@ -202,8 +202,10 @@ export function useLayerFocus({
         return () => {
             open = open.filter(other => other !== layer)
             layer.isClosed = true
-            if (restoreRef.current) restoreOnClose(layer, containerRef.current)
-            nextFrame(() => pageFocus?.layerClosed())
+            const surface = containerRef.current
+            pageFocus?.layerCloses(surface)
+            if (restoreRef.current) restoreOnClose(layer, surface)
+            nextFrame(() => pageFocus?.layerClosed(surface))
         }
     }, [isActive])
 
@@ -295,8 +297,10 @@ export const hasOpenLayer = (): boolean =>
 interface PageFocus {
     /** True when the page takes the focus in place of the opener of a layer. */
     takes: (opener: HTMLElement | null) => boolean
+    /** Called at each close. The surface can stay in the document, as a sheet that slides out. */
+    layerCloses: (surface: HTMLElement | null) => void
     /** Called one frame after each close, also when the layer gave no focus back. */
-    layerClosed: () => void
+    layerClosed: (surface: HTMLElement | null) => void
 }
 
 let pageFocus: PageFocus | undefined
@@ -315,6 +319,17 @@ export const isInLayer = (element: HTMLElement): boolean => layerAround(element)
 
 const openLayerAround = (element: HTMLElement | null) =>
     open.findLast(({ containerRef }) => containerRef.current?.contains(element))
+
+/** Also true for two elements of the page. */
+export const isInSameLayer = (one: HTMLElement, other: HTMLElement): boolean =>
+    layerAround(one) === layerAround(other)
+
+/** True when `element` is in the top layer, or in the page with no layer above it. */
+export function isUncovered(element: HTMLElement): boolean {
+    const layer = openLayerAround(element)
+    if (layer === undefined) return !hasOpenLayer()
+    return layer === open.findLast(({ holdsFocus }) => holdsFocus)
+}
 
 /** On web, Reanimated plays an exit on a copy that has the real children, and they go away with it. */
 function isInExitCopy(element: HTMLElement): boolean {

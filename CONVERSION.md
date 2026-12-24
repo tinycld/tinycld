@@ -327,9 +327,10 @@ A list with its detail beside it keeps one `PageHeading` while the detail change
 ```
 
 - `takesFocusOnMount={false}` is for the first content of a page that must not take the focus at its load, such as a public form in a frame of another site. A change of `step` still moves the focus.
-- A field with `autoFocus` that mounts with the content keeps the focus. With an open layer, the heading waits for the end of the layer.
+- On web, a field with `autoFocus` that mounts with the content keeps the focus. On native this is not proved: see `docs/v1/native-trial.md`.
+- Below an open layer, the heading waits for the end of the layer. In the open layer, such as a form in a `Dialog`, it takes the focus at once. The first focus in a layer that opens is the one of the layer, so give the first content there `takesFocusOnMount={false}`.
 - The heading gets the focus and the screen reader says it, so add no live region for it.
-- On native only the cursor of the screen reader moves. Scroll the page yourself.
+- On native only the cursor of the screen reader moves. Scroll the page yourself. In a `Drawer` on native the heading also waits for the end of the drawer, so do not use it there.
 
 ```tsx
 import { PageStack } from '@tinycld/core/client/components/PageStack'

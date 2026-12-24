@@ -1033,6 +1033,7 @@ Do each step with VoiceOver on iOS and TalkBack on Android, in the layout of a p
 | Sign out | any place of the form. The address stays, so the app does not move the cursor. Write down if it is lost | not run | not run |
 | "Continue" in a step of the setup, and then a step from the list | the heading of the step that opens. Write down if iOS moves the cursor after that | not run | not run |
 | "Use an authenticator app" in the sign-in of an organization that requires a second step | the heading "Set up an authenticator app" | not run | not run |
+| A `ContentHeading` that mounts together with a field that has `autoFocus`. No screen of core has one, so change one for the trial | the field. The app reads which field has the focus before the native event comes, so the heading can take the cursor. Write down the order | not run | not run |
 
 A way back does not put the cursor on the row that the user pressed, as the web does.
 

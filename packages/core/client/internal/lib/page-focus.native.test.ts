@@ -2,6 +2,7 @@
 import { IsFocusedContext, NavigationContext } from '@react-navigation/native'
 import { cleanup, render } from '@testing-library/react'
 import { ContentHeading } from '@tinycld/core/client/components/ContentHeading'
+import { LayerScope } from '@tinycld/core/client/ui/overlay/escape'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import {
     type ContextType,
@@ -179,6 +180,38 @@ it('moves the cursor to the new content, and not to the main heading of the new 
     expect(cursor.mock.calls).toEqual([['Step 1']])
     goTo(screen('C'))
     expect(cursor).toHaveBeenLastCalledWith('C')
+})
+
+it('moves the cursor at once in an open layer, and not while the layer closes', async () => {
+    const Sheet = ({ isOpen, children }: { isOpen: boolean; children?: ReactNode }) => {
+        useFrontLayer(isOpen, 'root')
+        return h(LayerScope, { isActive: isOpen, onEscape: () => {} }, children)
+    }
+    const first = { takesFocusOnMount: false }
+    const sheet = (value: number, isOpen = true) =>
+        h(Sheet, { key: 'sheet', isOpen }, step(value, first))
+    const { rerender } = render(app(sheet(1)))
+    rerender(app(sheet(2)))
+    expect(cursor.mock.calls).toEqual([['Step 2']])
+    rerender(app(sheet(3, false)))
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    expect(cursor.mock.calls).toEqual([['Step 2']])
+})
+
+it('leaves the cursor when the content of a page below another one changes', () => {
+    const page = (value: number, isFocused: boolean) =>
+        createElement(
+            IsFocusedContext.Provider,
+            { key: 'page', value: isFocused },
+            step(value, { takesFocusOnMount: false })
+        )
+    const { rerender } = render(app(page(1, true)))
+    rerender(app(page(1, false)))
+    rerender(app(page(2, false)))
+    expect(cursor).not.toHaveBeenCalled()
+    rerender(app(page(2, true)))
+    rerender(app(page(3, true)))
+    expect(cursor.mock.calls).toEqual([['Step 3']])
 })
 
 it('waits for the end of a layer above the new content', async () => {

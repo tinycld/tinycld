@@ -166,6 +166,8 @@ test('a wrong code shows its reason, and a cancelled proof keeps the setup', asy
 }) => {
     await openSecurity(page, await newMember())
     await page.getByTestId('totp-start').click()
+    // The button goes away, and the focus goes to the heading of what comes in its place
+    await expect(page.getByRole('heading', { name: 'Set up an authenticator app' })).toBeFocused()
     const secret = await secretText(page)
     const code = page.getByTestId('totp-confirm-code')
     const wrong = String((Number(totpCode(secret)) + 1) % 1_000_000).padStart(6, '0')
