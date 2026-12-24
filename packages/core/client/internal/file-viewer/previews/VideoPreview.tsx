@@ -1,5 +1,5 @@
 import type { PreviewProps } from '@tinycld/core/client/file-viewer/types'
-import { useMediaPlace } from '@tinycld/core/client/internal/file-viewer/use-media-place'
+import { proofOf, useMediaPlace } from '@tinycld/core/client/internal/file-viewer/use-media-place'
 import { ViewerFile } from '@tinycld/core/client/internal/file-viewer/ViewerFile'
 import { View } from 'react-native'
 
@@ -18,7 +18,7 @@ export function VideoPreview(props: PreviewProps) {
                         onLoadedMetadata={({ currentTarget }) => goBack(currentTarget)}
                         onError={({ currentTarget }) => {
                             keep(currentTarget)
-                            onFail()
+                            onFail(proofOf(currentTarget))
                         }}
                         style={{ maxWidth: '100%', maxHeight: '100%' }}
                     >
