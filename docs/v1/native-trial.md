@@ -431,7 +431,7 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 
 **By hand on Android:** each part of the table that did not run.
 
-**On native, only a small part of the logo ran.** On Android, in dark: **Upload logo** offers the photo library and the documents and no camera, and **Reposition** opens "Frame your logo" with round corners. No picture was chosen or saved. The e2e spec `tests/e2e/org-branding.spec.ts` covers the web at both sizes. The dialog is the one of "The avatar", so its gestures ran there on iOS. By hand on iOS and Android, as an owner or an admin, in light and dark:
+**On Android, only a small part of the logo ran.** There, in dark: **Upload logo** offers the photo library and the documents and no camera, and **Reposition** opens "Frame your logo" with round corners. No picture was chosen or saved. The e2e spec `tests/e2e/org-branding.spec.ts` covers the web at both sizes. The dialog is the one of "The avatar", so its gestures ran there on iOS. By hand on iOS and Android, as an owner or an admin, in light and dark:
 
 1. Open **Settings**, **Branding**, and touch **Upload logo**. Does the sheet offer the photo library and the documents, and no camera? Cancel each of the two. Nothing changes.
 2. Choose a PNG with transparent parts from the documents. The dialog "Frame your logo" opens, and its frame has round corners and is no circle. Zoom and drag, then **Save**. Does the same part show in the section and in the More drawer, with the neutral surface of the frame behind it and not the color of the initials? On a tablet, also in the bar at the left.
@@ -451,7 +451,7 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 
 **By hand on iOS. Not run after the correction** (2026-12-24):
 
-1. Sign in to two servers. Open **Settings**, **App terms**, then **More**, and touch the other server. The other server opens, and the log has no line with `Live Query Error`. Do the same from the page of an app, and back to the first server. The cause: the host of the sheets of the new server drew the open drawer of the old one again, and its five reads started on the closed connection. `change-of-user.test.ts` covers it with the code for native in a browser document.
+1. Install a package that has terms: see "The terms of a package" in `CONVERSION.md`. Sign in to two servers. Open **Settings**, **App terms**, then **More**, and touch the other server. The other server opens, and the log has no line with `Live Query Error`. Do the same from the page of an app, and back to the first server. The cause: the host of the sheets of the new server drew the open sheet of the old one again, and its reads started on the closed connection. `change-of-user.test.ts` proves it with a small sheet and the code for native, in a browser document. That the five lines of the log are the five reads of the drawer is from the code.
 2. Save about ten servers. Open **Change server**, and scroll, in light and in dark. No text and no card shows behind the clock, and the area behind the clock has the color of the page. Touch the field: "Connect" still comes above the keyboard. Do the last point on Android too.
 
 ### The setup steps

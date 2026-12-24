@@ -57,6 +57,11 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   component as the second argument. Web portals keep every context and need nothing. An overlay `Drawer`
   (gluestack's own portal) carries the same registered contexts, on every
   platform.
+- **A change of the user or the server.** The page and its layers go. A new sheet
+  host does not draw the layers of the tree before it. A layer in the root host can
+  render one time more with the data of the old user. So a query in a layer takes
+  the user id from `useFerrobase()`, which is of the same user as the data, and not
+  from `useAuth()`: with the new id, it would read on the closed connection.
 - **Dismissal.** Outside `pointerdown` in the capture phase, scoped to the
   surface's own subtree so a submenu or a nested popover reads as inside;
   Escape as a capture-phase key listener (react-native-web's TextInput
@@ -349,6 +354,8 @@ its own Escape handling and its own hard unmount on close.
   reaches on native, in the frame of the app.
 - `packages/core/client/ui/overlay/blur-on-close.test.ts` pins which input loses the
   focus on native when a surface closes.
+- `packages/core/client/ui/overlay/change-of-user.test.ts` pins that no layer
+  mounts again after a change of the user or the server, on web and on native.
 - `packages/core/client/ui/dialog/dialog-navigation.test.ts` pins what each
   surface does when the path changes, on web and on native.
 - Every package's e2e suite is the acceptance test; the migration plan
