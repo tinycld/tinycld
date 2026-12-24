@@ -125,11 +125,13 @@ test('each run that starts has its notice, also two at the same time', async () 
     const { result } = await renderWith('First', 'Second')
     const [first, second] = (await savedRules()).map(({ id }) => String(id))
     useToastStore.setState({ toasts: [] })
-    await act(async () => {
-        result.current.runNow.mutate({ id: String(first), name: 'First' })
-        result.current.runNow.mutate({ id: String(second), name: 'Second' })
-        await vi.waitFor(() => expect(useToastStore.getState().toasts).toHaveLength(2))
-    })
+    const { mutateAsync } = result.current.runNow
+    await act(() =>
+        Promise.all([
+            mutateAsync({ id: String(first), name: 'First' }),
+            mutateAsync({ id: String(second), name: 'Second' }),
+        ])
+    )
     const titles = useToastStore.getState().toasts.map(({ title }) => title)
     expect(titles.sort()).toEqual(['“First” started', '“Second” started'])
 })
