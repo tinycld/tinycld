@@ -7,7 +7,7 @@ import type { Db } from 'ferrobase:server'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
-import { idPagesOf } from '@tinycld/core/server/internal/offboard/ids'
+import { firstIdsOf, idPagesOf } from '@tinycld/core/server/internal/offboard/ids'
 
 export const LOST_RUNS_JOB = 'automation-lost-runs'
 /**
@@ -44,19 +44,17 @@ function endSome(
     return db.transaction(
         async tx => {
             const now = Date.now()
-            const lost = await tx.find('core/rule_runs', {
-                // By rule, for the index
-                where: {
-                    rule: { _in: ruleIds },
-                    fired_at: { _lt: now - LOST_AGE },
-                    finished_at: { _is_null: true },
-                    ...(left.length > 0 && { id: { _nin: left } }),
-                },
-                limit: size,
-            })
-            onFound(lost.map(({ id }) => id))
+            // By rule, for the index. Only the ids: some large plans fill the memory of the job
+            const where = {
+                rule: { _in: ruleIds },
+                fired_at: { _lt: now - LOST_AGE },
+                finished_at: { _is_null: true },
+                ...(left.length > 0 && { id: { _nin: left } }),
+            }
+            const lost = await firstIdsOf(tx, 'core/rule_runs', where, size)
+            onFound(lost)
             const set = { error: LOST, run_plan: null, finished_at: now }
-            for (const { id } of lost) await tx.update('core/rule_runs', id, set)
+            for (const id of lost) await tx.update('core/rule_runs', id, set)
             return lost.length
         },
         { key }

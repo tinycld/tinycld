@@ -221,61 +221,59 @@ describe('the prune', () => {
 })
 
 interface Query {
-    limit: number
-    orderBy?: unknown
     where: unknown
+    groupBy?: readonly string[]
 }
 
 /**
- * A `db` of rules that each have more runs than stay. A test server has no way to make a delete slow or to fail it.
- * One delete of runs takes `time`, and it takes less than a full batch.
+ * A `db` of rules that each have more runs than stay: `old` of them are to delete. A test server has no way to make a
+ * delete slow or to fail it. One transaction that deletes runs takes `time`.
  */
-function fake(ids: string[], { time = 0, failing = '', code = '' } = {}) {
+function fake(ids: string[], { time = 0, failing = '', code = '', old = 60 } = {}) {
     let now = 0
     vi.spyOn(Date, 'now').mockImplementation(() => now)
-    const queries: Query[] = []
     const pruned: string[] = []
-    const rows = (total: number) =>
-        Array.from({ length: total }, (_, index) => ({ id: `${index}` }))
-    let rule = ''
+    const sizes: number[] = []
+    const enqueue = vi.fn()
+
+    /** The groups of `names`, or their number for a query with no group. */
+    const groupsOf = (names: readonly string[], { groupBy }: Query) =>
+        groupBy === undefined
+            ? [{ group: [], values: { count: names.length } }]
+            : names.map((name, index) => ({ group: [name, index], values: { runs: 200 + old } }))
+
+    async function aggregate(collection: string, query: Query) {
+        if (collection === 'core/webhook_deliveries') {
+            if (failing === 'deliveries') throw new Error('no deliveries')
+            return groupsOf([], query)
+        }
+        if (collection === 'core/rules' || query.groupBy?.[0] === 'rule') {
+            return groupsOf(ids, query)
+        }
+        const where = JSON.stringify(query.where)
+        const rule = where.match(/"_eq":"(r\d+)"/)?.[1] ?? ''
+        if (rule === failing) throw Object.assign(new Error('no runs'), code && { code })
+        const total = where.includes('finished_at') ? old : 200 + old
+        return groupsOf(
+            Array.from({ length: total }, (_, index) => `${rule}-${index}`),
+            query
+        )
+    }
     const tx = {
-        async find(collection: string, query: Query) {
-            if (collection === 'core/webhook_deliveries') {
-                if (failing === 'deliveries') throw new Error('no deliveries')
-                return []
-            }
-            rule = JSON.stringify(query.where).match(/"_eq":"(r\d+)"/)?.[1] ?? ''
-            if (rule === failing) throw Object.assign(new Error('no runs'), code && { code })
-            queries.push(query)
-            return rows(query.limit === 200 ? 200 : 60)
-        },
-        async batch() {
+        aggregate: async (_collection: string, { where }: { where: { id: { _in: string[] } } }) =>
+            where.id._in.map(id => ({ group: [id] })),
+        async batch(deletes: readonly { id: string }[]) {
             now += time
-            pruned.push(rule)
+            sizes.push(deletes.length)
+            pruned.push(deletes[0]?.id.split('-')[0] ?? '')
         },
     }
-    const db = {
-        // For the ids of the rules, and for the numbers of their runs
-        aggregate: async () =>
-            ids.map(id => ({ group: [id], values: { count: ids.length, runs: 260 } })),
-        transaction: (work: (handle: typeof tx) => unknown) => work(tx),
-    }
-    const server = { jobs: { enqueue: vi.fn() }, log: { error: vi.fn() } }
+    const db = { aggregate, transaction: (work: (handle: typeof tx) => unknown) => work(tx) }
+    const server = { jobs: { enqueue }, log: { error: vi.fn() } }
     const run = (payload: PrunePayload = {}) =>
         prune(payload, ...([db, server] as unknown as [never, never]))
-    return { run, server, pruned, queries }
+    return { run, server, pruned, sizes }
 }
-
-describe('the runs of one rule', () => {
-    test('are read in the order of the index', async () => {
-        const { run, queries } = fake(['r1'])
-        await run()
-        expect(queries.find(query => query.limit === 100)?.orderBy).toEqual([
-            { field: 'fired_at', direction: 'asc' },
-        ])
-        vi.restoreAllMocks()
-    })
-})
 
 describe('an error in the prune', () => {
     test('of one rule does not stop the rules after it', async () => {
@@ -308,8 +306,8 @@ describe('a delete that passes a limit of time', () => {
     })
 
     test('gets a next round with a wait and smaller parts, and the rounds have an end', async () => {
-        const { run, server, queries } = fake(['r1', 'r2'], slow)
-        const sizes: number[] = []
+        const { run, server, sizes } = fake(['r1', 'r2'], { ...slow, old: 100 })
+        const largest: number[] = []
         let payload: PrunePayload = {}
         for (const [round, delay] of ROUND_WAITS.entries()) {
             await run(payload)
@@ -317,10 +315,10 @@ describe('a delete that passes a limit of time', () => {
             expect(server.jobs.enqueue).toHaveBeenLastCalledWith('automation-prune', payload, {
                 delay,
             })
-            sizes.push(queries.at(-1)?.limit ?? 0)
+            largest.push(Math.max(...sizes.splice(0)))
         }
         expect(server.jobs.enqueue).toHaveBeenCalledTimes(ROUND_WAITS.length)
-        expect(sizes).toEqual([100, 25, 6, 1])
+        expect(largest).toEqual([100, 25, 6, 1])
         // The job of the next day is the last net
         await run(payload)
         expect(server.jobs.enqueue).toHaveBeenCalledTimes(ROUND_WAITS.length)
@@ -352,47 +350,19 @@ describe('the time of a job', () => {
 
     // Else the rest of a rule would wait for the next day, and the log would name a wrong cause
     test('a prune that cannot make the new job fails, and passes no rule', async () => {
-        let now = 0
-        vi.spyOn(Date, 'now').mockImplementation(() => now)
-        const batch = vi.fn(async () => {
-            now += 6_000
-        })
-        // No old delivery, and each rule has full batches
-        const find = async (collection: string, { limit }: Query) =>
-            collection === 'core/webhook_deliveries'
-                ? []
-                : Array.from({ length: limit }, (_, index) => ({ id: `${index}` }))
-        const db = {
-            aggregate: async () =>
-                ['r1', 'r2'].map(id => ({ group: [id], values: { count: 2, runs: 900 } })),
-            transaction: (work: (tx: object) => unknown) => work({ find, batch }),
-        }
-        const enqueue = vi.fn().mockRejectedValue(new Error('the disk is full'))
-        const server = { jobs: { enqueue }, log: { error: vi.fn() } }
-        await expect(prune({}, db as never, server as never)).rejects.toThrow('the disk is full')
-        expect(batch).toHaveBeenCalledTimes(1)
+        const { run, server, pruned } = fake(['r1', 'r2'], { time: 6_000, old: 700 })
+        server.jobs.enqueue.mockRejectedValue(new Error('the disk is full'))
+        await expect(run()).rejects.toThrow('the disk is full')
+        expect(pruned).toEqual(['r1'])
         expect(server.log.error).not.toHaveBeenCalled()
         vi.restoreAllMocks()
     })
 
     test('a prune with more to do goes on in a new job', async () => {
-        let now = 0
-        vi.spyOn(Date, 'now').mockImplementation(() => now)
-        const enqueue = vi.fn()
-        const deleted: string[] = []
-        // Each transaction takes 3 s, and each find of a transaction gives a full batch
-        const tx = {
-            find: async () => Array.from({ length: 100 }, (_, index) => ({ id: String(index) })),
-            batch: async () => {
-                now += 3_000
-                deleted.push('batch')
-            },
-        }
-        const db = { transaction: (work: (handle: typeof tx) => unknown) => work(tx) }
-        const server = { jobs: { enqueue }, log: { error: vi.fn() } }
-        await prune({ afterRule: 'r1' }, db as never, server as never)
-        expect(deleted).toHaveLength(2)
-        expect(enqueue).toHaveBeenCalledWith('automation-prune', { afterRule: 'r1' })
+        const { run, server, pruned } = fake(['r2', 'r3'], { time: 3_000, old: 300 })
+        await run({ afterRule: 'r1' })
+        expect(pruned).toEqual(['r2', 'r2'])
+        expect(server.jobs.enqueue).toHaveBeenCalledWith('automation-prune', { afterRule: 'r1' })
         vi.restoreAllMocks()
     })
 })

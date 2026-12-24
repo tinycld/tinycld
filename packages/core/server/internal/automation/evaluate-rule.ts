@@ -23,6 +23,7 @@ import type {
     FieldsContext,
     Row,
 } from '@tinycld/core/server/internal/automation/parts'
+import { isTooLarge, shortSummary } from '@tinycld/core/server/internal/automation/run-bounds'
 import type {
     PlannedField,
     Rule,
@@ -72,6 +73,8 @@ const BAD_CONDITIONS = 'The conditions of this rule are not correct.'
 const TOO_LONG = 'The conditions of this rule take too long.'
 const NO_TIME_LEFT = 'Your other rules used the time for this event.'
 const BAD_ACTIONS = 'The actions of this rule are not correct.'
+const TOO_LARGE =
+    'The values of this record and the actions of this rule are too large together. No action was done.'
 export const BAD_VALUES = 'The values of this event are not available.'
 
 /** The row with all its fields, with the access of the package that has the trigger. */
@@ -217,7 +220,7 @@ export async function evaluate(
 
     const fields = plannedFields(visible, record)
     // Without the dynamic values: the answers of a form go away with the submission, and a copy would stay
-    const summary = summaryOf(fields)
+    const summary = shortSummary(summaryOf(fields))
     try {
         if (record !== null) {
             const { db } = trigger.entry.parts.server
@@ -257,6 +260,7 @@ export async function evaluate(
         actions: actions.data.map(withoutSecret),
         fields: record && fields,
     }
+    if (isTooLarge(plan)) return ended({ matched: true, error: TOO_LARGE, summary })
     return ended({ matched: true, summary, plan })
 }
 

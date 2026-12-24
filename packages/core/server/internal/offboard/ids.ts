@@ -1,4 +1,6 @@
-import type { Address, AggregateDb, Where } from 'ferrobase:server'
+import type { Address, AggregateDb, AggregateGroup, Measure, Where } from 'ferrobase:server'
+
+type FieldName<A extends Address> = NonNullable<Measure<A>['field']>
 
 /** The most groups that `db.aggregate` gives. It has no `limit`, and fails above this number. */
 const MOST_GROUPS = 1_000
@@ -6,18 +8,14 @@ const MOST_GROUPS = 1_000
 const ID_LENGTH = 26
 const ID_CHARACTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
-/**
- * The ids of the rows that match, in their order, in parts of 1,000 at most. For work on each row of a person:
- * `db.find` gives the full rows, and a few rows with a large `json` field fill the memory of a hook or a job. Without an
- * index of the fields of `where` and then `id`, each part reads all rows that match. Give no `prefix`: it is for the
- * parts of a part.
- */
-export async function* idPartsOf<A extends Address>(
+/** One group for each row that matches: its id, and the value of `field` if there is one. Give no `prefix`. */
+async function* groupPartsOf<A extends Address>(
     db: AggregateDb,
     collection: A,
     where: Where<NoInfer<A>>,
+    field?: FieldName<NoInfer<A>>,
     prefix = ''
-): AsyncGenerator<string[], void, void> {
+): AsyncGenerator<AggregateGroup['group'][], void, void> {
     const inPart = {
         _and: [
             where,
@@ -42,10 +40,10 @@ export async function* idPartsOf<A extends Address>(
     if (count <= MOST_GROUPS) {
         const groups = await db.aggregate(collection, {
             where: inPart,
-            groupBy: ['id'],
+            groupBy: field === undefined ? ['id'] : ['id', field],
             measures: [{ fn: 'count', as: 'count' }],
         })
-        yield groups.map(({ group }) => String(group[0]))
+        yield groups.map(({ group }) => group)
         return
     }
     // Too many: one part for each character after the start that all these ids have
@@ -54,7 +52,34 @@ export async function* idPartsOf<A extends Address>(
     let same = 0
     while (first[same] === last[same]) same += 1
     for (const next of ID_CHARACTERS) {
-        yield* idPartsOf(db, collection, where, first.slice(0, same) + next)
+        yield* groupPartsOf(db, collection, where, field, first.slice(0, same) + next)
+    }
+}
+
+/**
+ * The ids of the rows that match, in their order, in parts of 1,000 at most. For work on each row of a person:
+ * `db.find` gives the full rows, and a few rows with a large `json` field fill the memory of a hook or a job. Without an
+ * index of the fields of `where` and then `id`, each part reads all rows that match.
+ */
+export async function* idPartsOf<A extends Address>(
+    db: AggregateDb,
+    collection: A,
+    where: Where<NoInfer<A>>
+): AsyncGenerator<string[], void, void> {
+    for await (const part of groupPartsOf(db, collection, where)) {
+        yield part.map(([id]) => String(id))
+    }
+}
+
+/** As `idPartsOf`, with the value of one date or number of each row. */
+export async function* datedPartsOf<A extends Address>(
+    db: AggregateDb,
+    collection: A,
+    where: Where<NoInfer<A>>,
+    field: FieldName<NoInfer<A>>
+): AsyncGenerator<{ id: string; at: number }[], void, void> {
+    for await (const part of groupPartsOf(db, collection, where, field)) {
+        yield part.map(([id, at]) => ({ id: String(id), at: Number(at) }))
     }
 }
 
@@ -74,6 +99,21 @@ export async function* idPagesOf(
             yield part.slice(start, start + size)
         }
     }
+}
+
+/** The first `size` ids that match. */
+export async function firstIdsOf<A extends Address>(
+    db: AggregateDb,
+    collection: A,
+    where: Where<NoInfer<A>>,
+    size: number
+): Promise<string[]> {
+    const ids: string[] = []
+    for await (const part of idPartsOf(db, collection, where)) {
+        ids.push(...part)
+        if (ids.length >= size) break
+    }
+    return ids.slice(0, size)
 }
 
 /** All the ids of `idPartsOf`. Their number has no limit here, so count first. */

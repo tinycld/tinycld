@@ -3,15 +3,18 @@ import type { Row } from '@tinycld/core/server/automation/registry'
 import { CORE_SHAPE } from '@tinycld/core/server/internal/automation/core-shape'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { CORE_AUTOMATION } from '@tinycld/core/shared/internal/lib/automation/core-defs'
-import { expect, test, vi } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
 type Tables = Map<string, Map<string, Row>>
 
 /** A `Db` with real transactions: what one writes is there only after its commit, which a test can make fail. */
 function fakeDb() {
     let tables: Tables = new Map()
+    /** The values of `kv`, which are a part of a transaction too. */
+    let stored = new Map<string, unknown>()
     let isNextRefused = false
     let made = 0
+    let isRefused = (_name: string, _set: object) => false
 
     function tableOf(given: Tables, name: string) {
         const table = given.get(name) ?? new Map<string, Row>()
@@ -29,6 +32,7 @@ function fakeDb() {
                 return row
             },
             async update(name: string, id: string, set: object) {
+                if (isRefused(name, set)) throw new Error('out of memory')
                 const old = tableOf(given, name).get(id)
                 const row = { ...old, ...set, id, _version: Number(old?._version ?? 0) + 1 }
                 tableOf(given, name).set(id, row)
@@ -37,16 +41,26 @@ function fakeDb() {
             async delete(name: string, id: string) {
                 tableOf(given, name).delete(id)
             },
+            /** The one query of a step: the end of one run. */
+            async aggregate(name: string, { where }: { where: { id: { _eq: string } } }) {
+                const row = tableOf(given, name).get(where.id._eq)
+                return row === undefined ? [] : [{ group: [row.finished_at ?? null] }]
+            },
             as: () => access,
         }
         return access
     }
     async function commit(run: (tx: unknown) => Promise<unknown>) {
         const copy: Tables = new Map([...tables].map(([name, rows]) => [name, new Map(rows)]))
-        const answer = await run(accessTo(copy))
+        const before = new Map(stored)
+        const undo = (error: unknown) => {
+            stored = before
+            throw error
+        }
+        const answer = await run(accessTo(copy)).catch(undo)
         if (isNextRefused) {
             isNextRefused = false
-            throw Object.assign(new Error('the disk is full'), { code: 'storage' })
+            undo(Object.assign(new Error('the disk is full'), { code: 'storage' }))
         }
         tables = copy
         return answer
@@ -62,12 +76,26 @@ function fakeDb() {
         get: (name: string, id: string) => accessTo(tables).get(name, id),
         find: (name: string) => accessTo(tables).find(name),
     }
+    const kv = {
+        get: async (key: string) => stored.get(key) ?? null,
+        async set(key: string, value: unknown, { ifAbsent = false } = {}) {
+            if (ifAbsent && stored.has(key)) return false
+            stored.set(key, value)
+            return true
+        },
+        delete: async (key: string) => stored.delete(key),
+    }
     return {
+        kv,
         db: { ...now, as: () => now, transaction } as unknown as Db,
         put: (name: string, row: Row) => void tableOf(tables, name).set(row.id, row),
         rows: (name: string) => [...tableOf(tables, name).values()],
         refuseNextCommit: () => {
             isNextRefused = true
+        },
+        /** From now on, each update for which `refused` is true fails. */
+        refuseUpdates: (refused: typeof isRefused) => {
+            isRefused = refused
         },
     }
 }
@@ -81,7 +109,9 @@ async function prepare(action: object = APPLY_LABEL, { hasNotify = true } = {}) 
     vi.resetModules()
     const { addEntries } = await import('@tinycld/core/server/internal/automation/entries')
     const { notifyOwner } = await import('@tinycld/core/server/internal/automation/notify-owner')
-    const { runStep } = await import('@tinycld/core/server/internal/automation/run-step')
+    const { runStep, STEP_ATTEMPTS } = await import(
+        '@tinycld/core/server/internal/automation/run-step'
+    )
     const fake = fakeDb()
     addEntries(
         'core',
@@ -118,12 +148,13 @@ async function prepare(action: object = APPLY_LABEL, { hasNotify = true } = {}) 
     })
     const server = {
         jobs: { enqueue: vi.fn() },
-        kv: { set: vi.fn(async () => true), delete: vi.fn(async () => true) },
+        kv: fake.kv,
         log: { warn: vi.fn(), error: vi.fn() },
         notify: { notifyUsers: vi.fn(), notifyAdministrators: vi.fn() },
     } as unknown as EngineServer
-    const step = () => runStep({ runIds: ['run'], action: 0 }, 1, fake.db, server)
-    return { ...fake, step, server }
+    const step = (attempt = 1, runIds = ['run']) =>
+        runStep({ runIds, action: 0 }, attempt, fake.db, server)
+    return { ...fake, step, server, attempts: STEP_ATTEMPTS }
 }
 
 test('a notification has the same key when its step runs again', async () => {
@@ -167,6 +198,67 @@ test('the row of an action and its result are one transaction, and the job runs 
         { label: 'label', record_id: 'new', collection: 'users', user: 'ada' },
     ])
     expect(rows('core/rule_runs')).toMatchObject([{ results: DONE, run_plan: null }])
+})
+
+describe('a run that no attempt can go on with', () => {
+    const NOT_FINISHED =
+        'The server could not finish this run. It is not known if the last action was done.'
+    const startsNext = ['automation-step', { runIds: ['next'], action: 0 }]
+
+    // Each action of the run fails, so its end counts for the rule
+    async function prepareRun(actions: object[]) {
+        const all = await prepare(NOTIFY, { hasNotify: false })
+        const [run] = all.rows('core/rule_runs')
+        const plan = run?.run_plan as object
+        all.put('core/rule_runs', { ...run, id: 'run', run_plan: { ...plan, actions } })
+        const { enqueue } = all.server.jobs
+        return { ...all, enqueue: vi.mocked(enqueue) }
+    }
+
+    test.each<[string, object[], (name: string, set: object) => boolean]>([
+        ['its end', [NOTIFY], (_name, set) => 'finished_at' in set && 'results' in set],
+        ['a result', [NOTIFY, NOTIFY], (_name, set) => 'results' in set],
+        ['the failure of the rule', [NOTIFY], name => name === 'core/rules'],
+    ])('for the write of %s ends, and the next run starts', async (_what, actions, isRefused) => {
+        const { step, attempts, rows, refuseUpdates, enqueue } = await prepareRun(actions)
+        refuseUpdates(isRefused)
+        for (let attempt = 1; attempt < attempts; attempt++) {
+            await expect(step(attempt, ['run', 'next'])).rejects.toThrow('out of memory')
+        }
+        expect(rows('core/rule_runs')).toMatchObject([{ results: [], run_plan: { actions } }])
+        enqueue.mockClear()
+        await step(attempts, ['run', 'next'])
+        expect(rows('core/rule_runs')).toMatchObject([
+            { error: NOT_FINISHED, run_plan: null, finished_at: expect.any(Number) },
+        ])
+        expect(enqueue.mock.calls).toEqual([startsNext])
+        expect(rows('core/rules')).toMatchObject([{ enabled: true }])
+    })
+
+    test('stays as it is when the step has its result', async () => {
+        const { step, attempts, rows, enqueue } = await prepareRun([NOTIFY, NOTIFY])
+        await step(1, ['run', 'next'])
+        const before = rows('core/rule_runs')
+        enqueue.mockClear()
+        await step(attempts, ['run', 'next'])
+        expect(rows('core/rule_runs')).toEqual(before)
+        expect(enqueue).not.toHaveBeenCalled()
+    })
+
+    test('stays as it is when it has its end, and starts the next one only one time', async () => {
+        const { step, attempts, rows, enqueue } = await prepareRun([NOTIFY])
+        await step(1, ['run', 'next'])
+        const before = rows('core/rule_runs')
+        await step(attempts, ['run', 'next'])
+        expect(rows('core/rule_runs')).toEqual(before)
+        expect(enqueue.mock.calls).toEqual([startsNext])
+    })
+
+    test('starts the next one when it went away with its rule', async () => {
+        const { step, attempts, enqueue } = await prepareRun([NOTIFY])
+        await step(attempts, ['gone', 'next'])
+        expect(enqueue.mock.calls).toEqual([startsNext])
+    })
 })
 
 test('two jobs of one step write one row', async () => {

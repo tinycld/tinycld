@@ -1022,7 +1022,15 @@ describe('a run', () => {
         await remove(member, 'core/labels', row.id)
         // It gives the job all its tries
         expect(await runsOf(member, id)).toMatchObject([
-            { results: [{ status: 'error', message: 'The action did not end.' }, OK] },
+            {
+                results: [
+                    {
+                        status: 'error',
+                        message: 'The action did not end. It is not known if it was done.',
+                    },
+                    OK,
+                ],
+            },
         ])
         const names = (await rows(member, 'core/labels')).map(({ name }) => name)
         expect(names).toEqual(['by loop'])

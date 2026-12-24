@@ -79,7 +79,9 @@ Only an owner or an admin sees the runs of a rule of the organization.
 
 Below each run you see its actions. **Skipped** means that an action did not run, with the reason. **Run again** does the same run for the same item, with the rule as it is now.
 
-The history keeps the last 200 runs of a rule.
+The history keeps the last 200 runs of a rule. It shows only the start of a long text, with **…** at the end. The actions use the full text.
+
+When the texts of an item are very long, about 500,000 characters together, a rule cannot run for this item. The run history then says that the values are too large, and no action was done.
 
 ## A rule that goes off by itself
 

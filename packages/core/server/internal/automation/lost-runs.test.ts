@@ -150,7 +150,7 @@ describe('the time of the job', () => {
                 // As the server, which refuses another key
                 expect(key).toMatch(/^[\w-]{16,64}$/)
                 now += 6_000
-                return work({ find: async () => [], update: vi.fn() })
+                return work({ aggregate: async () => [{ values: { count: 0 } }], update: vi.fn() })
             },
         }
         const server = { jobs: { enqueue: vi.fn() }, log: { warn: vi.fn() } }
@@ -166,9 +166,10 @@ describe('an error of the job of each day', () => {
         vi.restoreAllMocks()
     })
 
+    /** The query of `idPartsOf`: the filter of the job is the first part of its `where`. */
     interface Query {
-        limit: number
-        where: { rule?: { _in: string[] }; id?: { _nin?: string[] } }
+        groupBy?: readonly string[]
+        where: { _and: readonly [{ rule: { _in: string[] }; id?: { _nin: string[] } }] }
     }
 
     /**
@@ -191,12 +192,14 @@ describe('an error of the job of each day', () => {
                 now += each
                 const written: string[] = []
                 const answer = await work({
-                    find: async (_collection: string, { where, limit }: Query) =>
-                        [...open]
-                            .filter(([, rule]) => where.rule?._in.includes(rule))
-                            .filter(([id]) => !ended.includes(id) && !where.id?._nin?.includes(id))
-                            .slice(0, limit)
-                            .map(([id]) => ({ id })),
+                    async aggregate(_collection: string, { where, groupBy }: Query) {
+                        const [{ rule: rules, id: left }] = where._and
+                        const found = [...open]
+                            .filter(([, rule]) => rules._in.includes(rule))
+                            .filter(([id]) => !ended.includes(id) && !left?._nin.includes(id))
+                        if (groupBy === undefined) return [{ values: { count: found.length } }]
+                        return found.map(([id]) => ({ group: [id] }))
+                    },
                     async update(_collection: string, id: string) {
                         written.push(id)
                         if (id === bad || written.length > fits) throw new Error('too slow')

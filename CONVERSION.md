@@ -1665,6 +1665,11 @@ provideAutomation('widgets', definitions, {
 - **An action must not send its secret.** A person who edits the rule keeps the stored secret, does not see it, and can enter a new address. Use the secret only to sign.
 - **`onRun` runs at most one time for a run.** A stop of the server can lose it. So put no data in it that must be complete.
 - **The text of an error of an action is for the user.** `throw new Error('…')`, `reject` and `skip` put their text in the history of the rule, and the owner of the rule reads it. So put no secret, no address and no answer of another server in it. For all other errors, the history says only that the action failed, and the log has the error.
+- **The row of a run has limits,** in `packages/core/server/internal/automation/run-bounds.ts`: a job has 16 MiB of memory, and code cannot catch `out_of_memory`.
+    - The values in the history: 500 characters for each text, and 8 KiB together. A cut has `…`.
+    - The texts of the results: 500 characters for each one, and about 64,000 together. A cut has `…`. Each action keeps its result.
+    - The plan, which has the full values and the actions: 512 KiB. It is never cut. Above the limit, the run ends with an error in the history, and no action runs.
+- **A step has 6 attempts.** Attempt 5 does not run the action: it writes an error for it, and the run goes on. Attempt 6 is for a run that no attempt could read or write. It ends the run with an error, does not call `onRun`, does not count a failure of the rule, and starts the next run of the event.
 - **These stop the load.** The old code showed such an action as not available, or ignored the error.
     - A native action with no `run`, or a record action with one.
     - A relation param with no `mayUseRecord`.

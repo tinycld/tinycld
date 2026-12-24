@@ -81,7 +81,6 @@ export interface CoreSend {
 
 // A job has 10 s, and the result must still be written
 const ACTION_LIMIT_MS = 8_000
-const MAX_MESSAGE = 500
 
 /** Its message is for the history. */
 class ActionTimeLimit extends Error {}
@@ -105,9 +104,9 @@ function messageOf(error: unknown, secret: string | null): string | undefined {
     if (known !== undefined) return known
     const isOfAction = code === 'rejected' || (code === undefined && error.name === 'Error')
     if (!isOfAction) return undefined
-    // Before the cut, which could leave a part of the secret
+    // Before the cut of `boundedResult`, which could leave a part of the secret
     const [line = ''] = withoutText(error.message, secret).split('\n')
-    return line.slice(0, MAX_MESSAGE)
+    return line
 }
 
 /**

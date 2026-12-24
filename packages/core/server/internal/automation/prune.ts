@@ -1,10 +1,10 @@
 // Deletes old runs and old deliveries, once each day.
 
-import type { Db } from 'ferrobase:server'
+import type { Db, Where } from 'ferrobase:server'
 import { isPassing } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
-import { idPagesOf } from '@tinycld/core/server/internal/offboard/ids'
+import { datedPartsOf, idPagesOf, idPartsOf } from '@tinycld/core/server/internal/offboard/ids'
 
 export const PRUNE_JOB = 'automation-prune'
 const KEPT_RUNS = 200
@@ -35,84 +35,62 @@ export interface PrunePayload {
 
 const partOf = (round: number) => Math.max(1, Math.floor(BATCH / 4 ** round))
 
+type Pruned = 'core/webhook_deliveries' | 'core/rule_runs'
+
 /**
- * Each transaction here has a key of its own: a job that runs again does not find the same rows, and a key by the order
- * of the writes would then give it the answer of another rule.
+ * Deletes the rows that match, and reads only their ids: some large runs or bodies fill the memory of the job. True when
+ * the time of the job ended before the last one.
  */
-function pruneDeliveries(db: Db, batch: number, size: number) {
+async function deleteAll<A extends Pruned>(
+    db: Db,
+    collection: A,
+    where: Where<NoInfer<A>>,
+    size: number,
+    isLate: () => boolean
+): Promise<boolean> {
+    let hasDeleted = false
+    for await (const part of idPartsOf(db, collection, where)) {
+        for (let start = 0; start < part.length; start += size) {
+            if (hasDeleted && isLate()) return true
+            await deleteSome(db, collection, part.slice(start, start + size))
+            hasDeleted = true
+        }
+    }
+    return false
+}
+
+function deleteSome(db: Db, collection: Pruned, ids: string[]) {
     return db.transaction(
         async tx => {
-            const now = Date.now()
-            const old = await tx.find('core/webhook_deliveries', {
-                where: {
-                    received_at: { _lt: now - DELIVERY_AGE },
-                    _or: [
-                        { body: { _is_null: true } },
-                        { received_at: { _lt: now - LOST_DELIVERY_AGE } },
-                    ],
-                },
-                orderBy: [{ field: 'received_at', direction: 'asc' }],
-                limit: size,
+            // A delete of a rule since the read took its runs too, and a delete of a row that is gone is an error
+            const there = await tx.aggregate(collection, {
+                where: { id: { _in: ids } },
+                groupBy: ['id'],
+                measures: [{ fn: 'count', as: 'rows' }],
             })
-            if (old.length > 0) {
-                await tx.batch(
-                    old.map(({ id }) => ({ delete: 'core/webhook_deliveries' as const, id }))
-                )
-            }
-            return old.length
+            if (there.length === 0) return
+            await tx.batch(there.map(({ group }) => ({ delete: collection, id: String(group[0]) })))
         },
-        { key: `prune-deliveries-${batch}` }
+        // By the first row: a job that runs again does not find the same rows, and it finds no row that is deleted
+        { key: `prune-from-${ids[0]}` }
     )
 }
 
-function pruneRuns(db: Db, ruleId: string, batch: number, size: number) {
-    return db.transaction(
-        async tx => {
-            const newest = await tx.find('core/rule_runs', {
-                where: { rule: { _eq: ruleId } },
-                orderBy: [
-                    { field: 'fired_at', direction: 'desc' },
-                    { field: 'id', direction: 'desc' },
-                ],
-                limit: KEPT_RUNS,
-            })
-            const last = newest[KEPT_RUNS - 1]
-            if (!last) return 0
-            const old = await tx.find('core/rule_runs', {
-                where: {
-                    _and: [
-                        { rule: { _eq: ruleId } },
-                        {
-                            _or: [
-                                { fired_at: { _lt: last.fired_at } },
-                                {
-                                    _and: [
-                                        { fired_at: { _eq: last.fired_at } },
-                                        { id: { _lt: last.id } },
-                                    ],
-                                },
-                            ],
-                        },
-                        // A young run with no end can still be at work
-                        {
-                            _or: [
-                                { finished_at: { _is_null: false } },
-                                { fired_at: { _lte: Date.now() - DAY } },
-                            ],
-                        },
-                    ],
-                },
-                // The order of the index. By the default order, by id, each batch would read and sort all old runs
-                orderBy: [{ field: 'fired_at', direction: 'asc' }],
-                limit: size,
-            })
-            if (old.length > 0) {
-                await tx.batch(old.map(({ id }) => ({ delete: 'core/rule_runs' as const, id })))
-            }
-            return old.length
-        },
-        { key: `prune-runs-${ruleId}-${batch}` }
-    )
+interface DatedRun {
+    id: string
+    at: number
+}
+
+const newestFirst = (a: DatedRun, b: DatedRun) => b.at - a.at || (a.id < b.id ? 1 : -1)
+
+/** The oldest run of the rule that stays, or undefined when there are not so many. */
+async function lastKeptRun(db: Db, ruleId: string): Promise<DatedRun | undefined> {
+    let newest: DatedRun[] = []
+    const ofRule = { rule: { _eq: ruleId } }
+    for await (const part of datedPartsOf(db, 'core/rule_runs', ofRule, 'fired_at')) {
+        newest = [...newest, ...part].sort(newestFirst).slice(0, KEPT_RUNS)
+    }
+    return newest[KEPT_RUNS - 1]
 }
 
 /** The rules of `ids` that have more runs than stay. */
@@ -127,19 +105,38 @@ async function longRules(db: Db, ids: string[]) {
 }
 
 /** True when the time of the job ended before the last old delivery. */
-async function pruneAllDeliveries(db: Db, size: number, isLate: () => boolean) {
-    for (let batch = 0; (await pruneDeliveries(db, batch, size)) === size; batch++) {
-        if (isLate()) return true
+function pruneDeliveries(db: Db, size: number, isLate: () => boolean) {
+    const now = Date.now()
+    const where = {
+        received_at: { _lt: now - DELIVERY_AGE },
+        _or: [{ body: { _is_null: true } }, { received_at: { _lt: now - LOST_DELIVERY_AGE } }],
     }
-    return false
+    return deleteAll(db, 'core/webhook_deliveries', where, size, isLate)
 }
 
 /** True when the time of the job ended before the last old run of the rule. */
-async function pruneAllRuns(db: Db, ruleId: string, size: number, isLate: () => boolean) {
-    for (let batch = 0; (await pruneRuns(db, ruleId, batch, size)) === size; batch++) {
-        if (isLate()) return true
+async function pruneRuns(db: Db, ruleId: string, size: number, isLate: () => boolean) {
+    const last = await lastKeptRun(db, ruleId)
+    if (last === undefined) return false
+    const where = {
+        _and: [
+            { rule: { _eq: ruleId } },
+            {
+                _or: [
+                    { fired_at: { _lt: last.at } },
+                    { _and: [{ fired_at: { _eq: last.at } }, { id: { _lt: last.id } }] },
+                ],
+            },
+            // A young run with no end can still be at work
+            {
+                _or: [
+                    { finished_at: { _is_null: false } },
+                    { fired_at: { _lte: Date.now() - DAY } },
+                ],
+            },
+        ],
     }
-    return false
+    return deleteAll(db, 'core/rule_runs', where, size, isLate)
 }
 
 /**
@@ -173,7 +170,7 @@ export async function prune(
 
     let hasMoreDeliveries = false
     try {
-        hasMoreDeliveries = await pruneAllDeliveries(db, size, isLate)
+        hasMoreDeliveries = await pruneDeliveries(db, size, isLate)
     } catch (error) {
         noteError(error)
         log.error('automation.prune', 'old deliveries could not be deleted', {
@@ -188,7 +185,7 @@ export async function prune(
             if (long.has(id)) {
                 let hasMoreRuns = false
                 try {
-                    hasMoreRuns = await pruneAllRuns(db, id, size, isLate)
+                    hasMoreRuns = await pruneRuns(db, id, size, isLate)
                 } catch (error) {
                     noteError(error)
                     log.error('automation.prune', 'old runs of a rule could not be deleted', {
