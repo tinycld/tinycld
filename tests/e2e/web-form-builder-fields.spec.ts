@@ -579,6 +579,25 @@ test('previews the draft with its defaults', async ({ page }) => {
     await expect(dialog.getByTestId('form-preview-viewport-phone')).toHaveCount(0)
 })
 
+test('no sheet opens above the question of a dirty form when a phone turns', async ({ page }) => {
+    const firstPage = await newForm(page, 'Turned question')
+    await addField(page, firstPage, 'text', 'Name')
+    const sheet = page.getByTestId('form-panel-sheet')
+    await page.setViewportSize({ width: PHONE.height, height: PHONE.width })
+    await expect(page.getByTestId('form-panel')).toBeVisible()
+    await page.goBack()
+    const question = page.getByRole('dialog', { name: 'Discard changes?' })
+    await expect(question).toBeVisible()
+
+    await page.setViewportSize(PHONE)
+    // The column is gone, so the turn is done
+    await expect(page.getByTestId('form-panel')).toHaveCount(0)
+    await expect(sheet).toHaveCount(0)
+    await question.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(question).toHaveCount(0)
+    await expect(sheet).toBeVisible()
+})
+
 // Chromium takes the insets of a phone from the debugger. This shows the place of the parts, and not that the system
 // bars of a device leave them their presses: only a device shows that.
 test('the preview keeps clear of the notch and the system bars when a phone turns', async ({

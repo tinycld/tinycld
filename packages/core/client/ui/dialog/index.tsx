@@ -141,8 +141,8 @@ function sizeClass(size: DialogSize, placement: DialogPlacement, isMobile: boole
 /**
  * What keeps clear of the notch and the system bars in a `full` dialog: the
  * content of a surface that is the whole screen, and else the surface, which
- * is so near the edges that a notch covers a part of it. The other sizes keep
- * clear by themselves.
+ * is so near the edges that a notch covers a part of it. The content of the
+ * other sizes keeps clear by the free part around the surface and its padding.
  */
 type SafeAreaPart = 'content' | 'surface' | null
 
