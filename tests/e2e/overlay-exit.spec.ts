@@ -61,8 +61,26 @@ test('a slow page shows the exit of a drawer to its end', async ({ page }) => {
         observer.observe(document.body, { childList: true, subtree: true })
     })
     await button(page, 'Close').click()
+    // No locator with a role finds the drawer from the start of its exit
     await expect(help(page)).toHaveCount(0)
+    await expect.poll(() => exitCopies(page)).toBe(0)
     expect(await page.evaluate(() => Reflect.get(window, 'exitEnds'))).toEqual(['end'])
+})
+
+test('a press during the exit of a question goes to the dialog below it', async ({ page }) => {
+    await login(page)
+    await openSettingsItem(page, 'Rules')
+    await page.getByTestId('rule-new').click()
+    await page.getByTestId('rule-name').fill('Draft')
+    await page.keyboard.press('Escape')
+    const question = page.getByRole('dialog', { name: 'Discard changes?', exact: true })
+    await expect(question).toBeVisible()
+    await enterEnded(question)
+    // An exit that never ends by itself: the press comes before the time limit takes the copy away
+    await page.addStyleTag({ content: '* { animation-duration: 60s !important; }' })
+    await button(page, 'Keep editing').click()
+    await page.mouse.click(5, 5)
+    await expect(question).toBeVisible()
 })
 
 test('a drawer goes away when the end of its exit does not come', async ({ page }) => {

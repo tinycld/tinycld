@@ -153,6 +153,7 @@ State after Task 19 of Plan 1. `legacy/tests/e2e/` has the old files. A lane tha
 | `web-forms-helpers.ts` | `tests/e2e/web-forms-helpers.ts` has the helpers of the builder, `public-form-helpers.ts` those of publishing and of the public page. The old file stays in `legacy/` for the specs that are there |
 | `e2e-setup-helpers.ts` of core | In `@tinycld/core/e2e-helpers`, from `tests/e2e/setup-helpers.ts`. `attachSetupLogo` takes a file of `drawPicture`, so `ONE_PIXEL_PNG_BASE64` is gone. `inviteFromSetup` works when the Team step is there (Task 19). `test.use({ seedEnv: 'test-setup' })` gives an owner whose setup is open |
 | `package-terms-helpers.ts` | In `tests/e2e/`, for the specs of core |
+| `rules-helpers.ts` | New in `tests/e2e/`: the rule builder, for the specs about the triggers and actions of a package |
 | `first-frame-helpers.ts`, `slow-frames.ts` | In `tests/e2e/`, for the specs of core. `readFirstFrame` also reads the animations of the elements in the surface |
 | `realtimeOutage` | With the live documents |
 | `shortcutStubInstalled`, `skipWithoutShortcutStub`, `skipWithoutFormsStub`, `skipWithoutReportsStub`, `LANDED_URL` | Not moved. No spec needs them |

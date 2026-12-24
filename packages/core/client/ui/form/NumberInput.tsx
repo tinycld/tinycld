@@ -367,6 +367,7 @@ function NumberInputView({
                     blurOnSubmit={blurOnSubmit}
                     selectTextOnFocus={selectTextOnFocus}
                     {...focusProps}
+                    disableFullscreenUI
                     dataSet={autoFocusDataSet(focusProps)}
                     accessibilityLabel={accessibilityLabel ?? label}
                     {...invalidA11y(

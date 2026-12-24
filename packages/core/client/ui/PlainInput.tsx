@@ -24,6 +24,7 @@ export const PlainInput = forwardRef<TextInputInstance, TextInputProps>(
                 style={[styles.base, style]}
                 {...rest}
                 {...focusProps}
+                disableFullscreenUI
                 dataSet={autoFocusDataSet({ ...rest, ...focusProps })}
             />
         )
