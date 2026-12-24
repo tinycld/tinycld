@@ -30,6 +30,29 @@ const copyOf = (value: unknown) =>
 export const copyValues = (values: FormValues): FormValues =>
     Object.fromEntries(Object.entries(values).map(([key, value]) => [key, copyOf(value)]))
 
+/**
+ * `values` as the form must hold them, with null for each value that is missing. A mounted input of react-hook-form
+ * remembers the first value that it had. For a missing one it shows that value again, and puts it back in the form: the
+ * text of one record then comes into the next one, or a text that another person took away comes back. `fields` are the
+ * fields that the form has now.
+ */
+const filled = (values: FormValues, fields: readonly string[]): FormValues => {
+    const missing = Object.fromEntries(fields.map(field => [field, null]))
+    const known = Object.entries(copyValues(values)).map(([key, value]) => [key, value ?? null])
+    return { ...missing, ...Object.fromEntries(known) }
+}
+
+/** The values of the form without what `filled` put there. `row` has the values that the null came for. */
+export const withoutFilled = (values: FormValues, row: FormValues): FormValues =>
+    Object.fromEntries(
+        Object.entries(values).map(([key, value]) => [
+            key,
+            value === null && row[key] === undefined ? undefined : value,
+        ])
+    )
+
+const valuesIn = (form: Form, { base }: LiveDraft) => withoutFilled(form.getValues(), base)
+
 interface CellError {
     type?: string
     message?: string
@@ -86,9 +109,16 @@ function show(form: Form, before: FormValues, { state, draft }: Merged) {
             key,
             asTyped(raw[key], before[key], draft[key]),
         ])
-        form.setValues(copyValues(Object.fromEntries(next)))
+        form.setValues(filled(Object.fromEntries(next), []))
     }
-    form.resetDefaultValues(copyValues(state.base))
+    // The form can hold a missing value as null or, from its first render, as undefined. Only the same one is no change
+    const held = form.getValues()
+    const missingIn = (key: string) => (held[key] === undefined ? undefined : null)
+    const missing = Object.keys(held).filter(key => state.base[key] === undefined)
+    form.resetDefaultValues({
+        ...copyValues(state.base),
+        ...Object.fromEntries(missing.map(key => [key, missingIn(key)])),
+    })
 }
 
 type Rules = Pick<Input, 'complete' | 'computedOf'>
@@ -128,7 +158,7 @@ const senders = new WeakMap<FormValues, RecordDraft>()
 function change(draft: RecordDraft, step: Step, isNew = false) {
     const { left, place } = draft
     const rules = left ?? place?.rules()
-    const raw = left?.values ?? place?.form.getValues()
+    const raw = left?.values ?? (place && valuesIn(place.form, draft.state))
     if (!rules || !raw) return
     const values = rules.complete(copyValues(raw))
     const merged = step(draft.state, values, rules.computedOf, Date.now())
@@ -147,7 +177,8 @@ function change(draft: RecordDraft, step: Step, isNew = false) {
 
 function leave(draft: RecordDraft, { complete, computedOf }: Rules) {
     if (!draft.place) return
-    draft.left = { values: copyValues(draft.place.form.getValues()), complete, computedOf }
+    const values = copyValues(valuesIn(draft.place.form, draft.state))
+    draft.left = { values, complete, computedOf }
     draft.place = undefined
 }
 
@@ -211,7 +242,8 @@ export function useLiveDraft(input: Input) {
         const { values: typed } = waiting.left
         Object.assign(waiting, { left: undefined, place })
         visit.draft = waiting
-        if (!sameValue(form.getValues(), typed)) form.reset(copyValues(typed))
+        const held = form.getValues()
+        if (!sameValue(held, typed)) form.reset(filled(typed, Object.keys(held)))
         change(
             waiting,
             (state, now, computedOf, at) => receive(state, now, values, computedOf, at),
@@ -239,7 +271,7 @@ export function useLiveDraft(input: Input) {
             // An edit of one record must never go into another one
             leave(before.draft, rules)
             visit.draft.state = startDraft(values)
-            form.reset(copyValues(values))
+            form.reset(filled(values, Object.keys(form.getValues())))
             setFieldNotes(form.control, {})
         }
         if (!visit.draft.place) enter()
@@ -255,7 +287,10 @@ export function useLiveDraft(input: Input) {
     return {
         draft: () => visit.draft,
         /** What the user has in the form now, or had when the form went to another record. */
-        typed: () => visit.draft.left?.values ?? (visit.draft.place?.form ?? form).getValues(),
+        typed: () => {
+            const { left, place, state } = visit.draft
+            return left?.values ?? valuesIn(place?.form ?? form, state)
+        },
         /** True when this form does not show the draft: it left the record. */
         hasLeft: () => visit.draft.place?.form !== form,
         /** What the next save starts from. */
