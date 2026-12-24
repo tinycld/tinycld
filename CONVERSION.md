@@ -1278,7 +1278,7 @@ import { usePackage } from '@ferrobase/client/react'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import type { FormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import { atomic, useMutation } from '@tinycld/core/client/lib/mutations'
-import { type PatchResult, useFormEdit } from '@tinycld/core/client/ui/forms'
+import { type PatchResult, useAutoPatch, useFormEdit } from '@tinycld/core/client/ui/forms'
 import { toDateString } from '@tinycld/core/shared/lib/dates'
 import {
     type StoredRows,
@@ -1347,14 +1347,28 @@ export function useOrderEdit(host: FormHost, order: Order, lines: Line[] | undef
     }
     return { edit, onSave, isSaving: save.isPending }
 }
+
+/** A screen with no Save button: each change saves itself. */
+export function useOrderAutoSave(host: FormHost, order: Order, lines: Line[] | undefined) {
+    const { edit, write } = useOrderForm(host, order, lines)
+    // No `onError`: then a refusal is a message, also when the user left the record
+    const save = useMutation({ mutationFn: write })
+    useAutoPatch(edit, async split => {
+        await save.mutateAsync({ ...split, id: order.id })
+    })
+    return edit
+}
 ```
+
+- **The id goes in the variables, not in `write`.** `useMutation` takes the `mutationFn` of the last render. When the user goes to another order while a save waits, a `write` that reads `order.id` puts the changes of the first order in the second one.
 
 - **Tell the form how each save ended:** `markSaved(result.written)`, or `edit.onError`. Code that catches the error itself calls `edit.markFailed(result.written)`. `useAutoPatch` does this for you. The answer is necessary. With no answer, the form waits five minutes. In that time, the next save sends the changed cells again, but it does not insert a new row again. So when the save was refused and nobody told the form, the user loses that new row if they leave the form before the five minutes are over. A refusal after the five minutes still counts: the edits come back.
 - Give back the same `written` object. It names the save and its record. The form ignores an object that it does not know, a copy also.
 - The variables of the mutation are the result of `patch()`, with the id of its record. `edit.onError` gets them from TanStack Query, and finds the save by them. Without them, it takes each open save of the record as refused.
 - **Another record in the same form:** the form drops the edits that nobody sent. `useAutoPatch` sends a change that waits to the `save` of its own record. A screen with a Save button asks the user first. An answer for the record before changes nothing in the new one, and its error is a message.
 - **`useAutoPatch(edit, save)`** runs one save at a time for a record, also when the user leaves the record and comes back, or closes the screen and opens it again. The form then starts with the changes that still wait. So `save` must always end.
-- **A refused save after the user left the record:** no form is there to show it, and the edits are gone. So `save` itself tells the user. Give it the `mutateAsync` of a `useMutation` with no `onError`: that shows a message.
+- **A refused save after the user left the record:** no form is there to show it, and the edits are gone. So `save` itself tells the user. Call the `mutateAsync` of a `useMutation` with no `onError`, as in `useOrderAutoSave`: that shows a message.
+- **`save` must `await` the `mutateAsync`.** Without the `await` (or with `mutate`), the form takes the save as done before the server answered. Then a refused change is no longer an edit, so the form does not send it again, and two saves of one record can run at the same time. `save` gives nothing back, so `useAutoPatch(edit, save.mutateAsync)` does not compile.
 - **Two presses at one time:** the second `patch()` waits for the first, and does not insert a new row again. A changed cell is in both. So disable the button while the save runs.
 - **A `set_value` rule acts only after an act of the user in this form.** For a change of another client, that client or the server sets the value.
 - Write an update with `updatedFieldsOf`, never with `toRecord` of the whole row: that sets back what another person wrote in the other cells.
