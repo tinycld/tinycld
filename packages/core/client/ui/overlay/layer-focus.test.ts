@@ -300,13 +300,17 @@ describe('onRestoreFocus', () => {
     })
 
     // In development, StrictMode runs each effect, its cleanup and the effect again when a layer opens
-    it.each(['web', 'ios', 'android'] as const)('waits for the close in StrictMode, on %s', async os => {
+    it.each([
+        'web',
+        'ios',
+        'android',
+    ] as const)('waits for the close in StrictMode, on %s', async os => {
         setOS(os)
         const onRestoreFocus = vi.fn()
         const container = mountSurface()
         const { rerender } = renderHook((props: Options) => useLayerFocus(props), {
             // On web, a layer has no node when its effects run the first time
-            initialProps: { isActive: true, container: null, onRestoreFocus },
+            initialProps: { isActive: true, container: null, onRestoreFocus } as Options,
             wrapper: StrictMode,
         })
         rerender({ isActive: true, container, onRestoreFocus })

@@ -45,13 +45,10 @@ const PANELS = {
     'dialog as a sheet': (isOpen, children) => dialog('sheet', isOpen, children),
     sheet: (isOpen, children) => h(Sheet, { isOpen, onClose: noop }, children),
     drawer: (isOpen, children) =>
-        h(
-            Drawer,
-            { isOpen, onClose: noop },
-            h(DrawerContent, null, h(DrawerBody, null, children))
-        ),
+        h(Drawer, { isOpen, onClose: noop }, h(DrawerContent, null, h(DrawerBody, null, children))),
     popover: (isOpen, children) => popover({ presentation: 'popover' }, isOpen, children),
-    'popover as a sheet': (isOpen, children) => popover({ presentation: 'sheet' }, isOpen, children),
+    'popover as a sheet': (isOpen, children) =>
+        popover({ presentation: 'sheet' }, isOpen, children),
 } satisfies Record<string, (isOpen: boolean, children: ReactNode) => ReactElement>
 const ALL = Object.keys(PANELS) as (keyof typeof PANELS)[]
 const NOT_THE_DRAWER = ALL.filter(name => name !== 'drawer')
@@ -80,7 +77,8 @@ afterEach(() => {
     Platform.OS = webOS
 })
 
-const field = (testID: string, autoFocus = false) => h(TextInput, { testID, autoFocus, key: testID })
+const field = (testID: string, autoFocus = false) =>
+    h(TextInput, { testID, autoFocus, key: testID })
 const focus = (testID: string) => act(() => screen.getByTestId(testID).focus())
 const root = (overlay: ReactNode) =>
     h(
@@ -127,7 +125,10 @@ describe.each(['ios', 'android'] as const)('on %s', os => {
 
     test('a layer takes the focus from the field of the layer below it', () => {
         const overlay = (isOpen: boolean) =>
-            PANELS.drawer(true, [field('below'), h('div', { key: 'q' }, PANELS.dialog(isOpen, null))])
+            PANELS.drawer(true, [
+                field('below'),
+                h('div', { key: 'q' }, PANELS.dialog(isOpen, null)),
+            ])
         const { rerender } = render(root(overlay(false)))
         focus('below')
         blurred = []
