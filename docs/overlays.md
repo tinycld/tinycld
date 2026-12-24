@@ -65,6 +65,10 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   component as the second argument. Web portals keep every context and need nothing. An overlay `Drawer`
   (gluestack's own portal) carries the same registered contexts, on every
   platform.
+- **Errors.** An error in the content of a surface goes to the error boundary
+  around the place where the surface is declared, on every platform. The host is
+  above all boundaries, so the kit catches the error there and throws it again
+  in the surface (`overlay/error-relay.tsx`). A package adds nothing for this.
 - **Dismissal.** Outside `pointerdown` in the capture phase, scoped to the
   surface's own subtree so a submenu or a nested popover reads as inside;
   Escape as a capture-phase key listener (react-native-web's TextInput
@@ -146,6 +150,11 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   surfaces leave the focus in the field while the user types: a tooltip
   (`pointerTransparent`), and the list of names of an editor, which is not in the
   kit.
+  Limit: this is for a text input of React Native. An editor is a web view, and
+  the kit takes no focus from it: its keyboard can stay open below a surface with
+  no field, and the keys can go to the hidden text. A blur in the page of the
+  editor is not a way out, because it can cut the page off from the keyboard of
+  Android. The device steps are in `docs/v1/native-trial.md`.
   A surface that starts to close takes the focus from a text input in it, so that
   the keyboard closes. An input of the page below, or of a surface above, keeps
   the focus. A drawer does this when it accepts a swipe, before it slides away. An
