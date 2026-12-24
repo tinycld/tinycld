@@ -37,7 +37,7 @@ export function useLandingRedirect(from: string, href: Href | null): void {
     useEffect(() => {
         // With a noted step, the move of this visit is on its way
         if (pathname !== from || target === null || hasLandingStep(from)) return
-        // The router has the path of a move before its page is on the screen
+        // One has the path of a move before its page is on the screen
         const isHere = () => (readCommittedUrl()?.pathname ?? pathname) === from
         return sendOn(from, JSON.parse(target) as Href, isHere)
     }, [target, pathname, from, readCommittedUrl])

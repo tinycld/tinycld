@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 type OnState = (state: { routes: { name: string }[] }) => void
 
 const h = vi.hoisted(() => ({
-    /** The path that the router has, also when its page is not on the screen yet. */
+    /** The path that One has, also when its page is not on the screen yet. */
     pathname: '/gizmos',
     replace: vi.fn(),
     // No promise: the app is native
