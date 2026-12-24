@@ -193,6 +193,13 @@ These specs also sign in as a superuser, but the paragraph does not name them. T
 | Signs in as a superuser through REST | `text/tests/comments.spec.ts`, `suggestion-thread-flow.spec.ts` | 2 specs | Seeded users and rows | - |
 | Install and first-boot specs | `tests/install/`, 3 specs | 3 specs | Package operations of Ferrobase have tests of their own. The `org` lane decides which specs stay | - |
 
+**Raw writes of a signed-in user are not superuser writes.** A spec makes them with `auth.fetch` of `ownerOf` (`tests/e2e/harness/accounts.ts`), on the data API of the server, only for a setup that the test is not about. A comment in the spec says why.
+
+| Setup | File | Why not through the UI |
+|---|---|---|
+| 51 labels, for a log of more than one page | `tests/e2e/audit-log.spec.ts` | The form makes one label at a time |
+| A setting with a secret | `tests/e2e/audit-log.spec.ts` | No screen of core stores one |
+
 ## Stubs for unit tests
 
 These are the files of `tests/` in the workspace root of the old stack (the directory that holds the clones of `main`). The rule stays: UI behavior has e2e tests, and a unit test is only for a very complex hook or for code with no UI.

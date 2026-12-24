@@ -472,6 +472,19 @@ iOS, 2026-12-24, the device of "The run on iOS of 2026-12-24". Android: not run.
 | Profile: a photo of the library, a drag, a turn with the dialog open, **Save**, **Remove** | works |
 | **Change email** | the note with the new address shows. No mail was sent |
 
+### The audit log
+
+**Not run on a device.** `tests/e2e/audit-log.spec.ts` covers the web at both sizes. By hand on iOS and Android, as an owner, with a second device of an admin:
+
+1. Open **Settings**, **Audit log**. The rows scroll, and no row is wider than the screen. The times are in the time zone and the format of the phone.
+2. Touch a change: it opens in place. Scroll it away and back: it is still open, and no other row is.
+3. Type three characters in the search, then touch a row while the keyboard is open. The first touch opens the row.
+4. **All types** opens a menu that scrolls when it is long. **All dates** opens a sheet with a calendar. Choose a day.
+5. Leave the log open, and change a label on the other device. **Show new changes** comes at the bottom, above the tab bar, and no row moves. Touch it: the list goes to the top, with the new change.
+6. Put the app in the background, change a label on the other device, and come back. The button comes.
+7. **Sign-in events**: a sign-in of the phone has the name "App on iOS" or "App on Android". Open another screen, sign in on the other device as a member, and come back: the new event shows.
+8. With VoiceOver and TalkBack: does the reader say that a row is open or closed, and does it say that new changes came?
+
 ### The password, the second factor, the devices and the app passwords
 
 **Not run on Android.** The e2e specs `change-password`, `security-mfa`, `signed-in-devices` and `sign-in-security` cover the web at both sizes. The result of iOS is below the steps. By hand on iOS and Android, as a user with a password and no authenticator app:

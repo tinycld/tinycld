@@ -438,10 +438,16 @@ describe('the collections of a feature package', () => {
         expect(await entriesOf(owner, row.id)).toEqual([])
     })
 
-    test('an event of a user who does not exist has no actor', async () => {
-        const id = newId()
-        await member.connection.call('widgets.report', { id, actor: newId() })
-        expect(await entriesOf(owner, id)).toMatchObject([{ actor: null, actor_name: null }])
+    // The screen shows "System" only for an event that had no person
+    test('an event of a user who does not exist differs from one with no actor', async () => {
+        for (const [actor, actor_name] of [
+            [newId(), ''],
+            [null, null],
+        ]) {
+            const id = newId()
+            await member.connection.call('widgets.report', { id, actor })
+            expect(await entriesOf(owner, id)).toMatchObject([{ actor: null, actor_name }])
+        }
     })
 
     test('no code changes the scope or the user of a label, also with full authority', async () => {

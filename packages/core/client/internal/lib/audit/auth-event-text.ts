@@ -1,0 +1,80 @@
+import type { AuthEventName, EventRow } from '@ferrobase/client/auth/events'
+import { wordsOf } from '@tinycld/core/client/internal/lib/audit/audit-text'
+import { isRecord } from '@tinycld/core/client/lib/errors'
+
+// Each event of the server, so that a new one of a later version is an error of the types
+const NAMES: Record<AuthEventName, string> = {
+    sign_in: 'Signed in',
+    'sign_in.failed': 'Sign-in failed',
+    'sign_in.failed_suppressed': 'More failed sign-ins',
+    sign_out: 'Signed out',
+    'sign_out.all': 'Signed out everywhere',
+    'session.reuse': 'An old session key was used again',
+    'session.expired': 'Session ended',
+    'password.changed': 'Password changed',
+    'password.reset': 'Password reset',
+    'password.reset_link': 'Password reset link made',
+    'password.set': 'Password set',
+    'email.change_requested': 'Email change requested',
+    'email.changed': 'Email changed',
+    'email.verified': 'Email verified',
+    'mfa.enabled': 'Second factor turned on',
+    'mfa.disabled': 'Second factor turned off',
+    'mfa.reset': 'Second factor removed',
+    'mfa.recovery_used': 'Recovery code used',
+    'mfa.recovery_regenerated': 'New recovery codes made',
+    'mfa.required_changed': 'Rule for the second factor changed',
+    'invite.created': 'Invited',
+    'invite.revoked': 'Invite revoked',
+    'invite.accepted': 'Invite accepted',
+    'user.role_changed': 'Role changed',
+    'user.disabled': 'Account disabled',
+    'user.enabled': 'Account enabled',
+    'user.superuser_changed': 'Server administrator changed',
+    'user.deleted': 'Account deleted',
+    'user.renamed': 'Username changed',
+    'api_token.created': 'API token made',
+    'api_token.revoked': 'API token revoked',
+    'app_password.created': 'App password made',
+    'app_password.revoked': 'App password revoked',
+    basic_signin: 'Signed in with an app password',
+    'identity.linked': 'Sign-in provider linked',
+    'identity.unlinked': 'Sign-in provider removed',
+    'provider.changed': 'Settings of a sign-in provider changed',
+    'provider.removed': 'Settings of a sign-in provider removed',
+    'impersonation.start': 'An administrator started to work as this person',
+    'impersonation.stop': 'An administrator stopped working as this person',
+    'key.rotated': 'Signing key changed',
+    'key.master_rotated': 'Main key changed',
+    'secrets.reset': 'Secrets reset',
+    'secret.set': 'Secret set',
+    'secret.removed': 'Secret removed',
+    'setup.completed': 'Setup completed',
+    'setup.locked': 'Setup locked',
+    'token.cli': 'Session made on the server',
+    'mail.failed': 'An email was not sent',
+    'mail.dropped': 'An email was dropped',
+}
+
+/** The words for an event. A server that is newer than the app can send one that the app does not know. */
+export const eventName = (event: string): string =>
+    Object.hasOwn(NAMES, event) ? NAMES[event as AuthEventName] : wordsOf(event)
+
+const FACTS = ['name', 'role', 'email', 'method', 'protocol', 'reason'] as const
+
+const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
+
+/**
+ * The facts of an event that help a person to read it. It is a list of what may show, because the detail can hold more, for
+ * example for a person who manages the server.
+ */
+export function eventFacts({ detail }: Pick<EventRow, 'detail'>): string | null {
+    if (!isRecord(detail)) return null
+    const { old, new: now } = detail
+    const change = isText(old) && isText(now) ? [`${old} → ${now}`] : []
+    const facts = FACTS.flatMap(key => {
+        const value = detail[key]
+        return isText(value) ? [`${wordsOf(key)}: ${value.replaceAll('_', ' ')}`] : []
+    })
+    return [...change, ...facts].join(' · ') || null
+}

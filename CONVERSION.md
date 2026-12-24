@@ -1090,7 +1090,9 @@ The first four are CPU time: the time in which the hook and its calls of the dat
   )
   ```
 
-- When the `actor` of an `auditEvent` does not exist, the entry has no actor.
+- When the `actor` of an `auditEvent` does not exist, the entry has no actor, and its `actor_name` is an empty text. The screen shows "Unknown person". With `actor: null` the name is null too, and the screen shows "System".
+- The screen (**Settings**, **Audit log**) shows the address of a collection and a verb in plain words: `widgets/parts` as "Widgets: parts", `backup.created` as "Backup created". So choose names that a person can read. The filters have each verb and type that is in the log (`core.auditFacets`), and need no list.
+- The entry does not say that the user wrote with an API token, or that an administrator worked as the user.
 - **A write of many records.** Write at most 200 records of a collection with a log in one write. All `beforeCommit` hooks of the collection share the 100 ms, also those of your package. On a development machine (Apple Silicon, 14 cores, under load) the log alone took about 40 ms of the clock for 500 inserts and 55 ms for 500 updates. The limit is CPU time now, and this is not measured again, and not on a slow server. See "Limits" for what happens above the limit.
 - Rows that a cascade deletes count too. For a parent that can have more than 200, delete the children first, in parts.
 - `audit.RegisterCollections` with many names is one call for each collection.
@@ -3152,7 +3154,7 @@ The pin `6fcd7676` has these. No code of core uses them yet, but for the SQL rea
 
 ### The native audit of records
 
-For lane 1a, which decides if it replaces `auditCollection` of core. "The audit log" in the README. A package names its collections, and Ferrobase writes one row of the core collection `audit` for each changed record, in the transaction of the change and with the actor. It uses no time of a hook:
+**It does not replace `auditCollection` of core** (lane 1a, 2026-12-24): see the list. Do not use it for a collection that must show in the audit log of the settings. "The audit log" in the README. A package names its collections, and Ferrobase writes one row of the core collection `audit` for each changed record, in the transaction of the change and with the actor. It uses no time of a hook:
 
 ```ts
 import { registries } from 'ferrobase:server'
@@ -3169,7 +3171,7 @@ registries.provide('ferrobase.audit', { collection: 'orders', fields: ['title', 
 
 ### Sign-in events
 
-For lane 1a. "Auth" in the README. The log of the sign-ins, the resets and the changes of an account, in a function or in a route with a user:
+"Auth" in the README. The audit log of the settings shows them, with `auth.admin.events`. The log of the sign-ins, the resets and the changes of an account, in a function or in a route with a user:
 
 ```ts
 import { rpc } from 'ferrobase:server'

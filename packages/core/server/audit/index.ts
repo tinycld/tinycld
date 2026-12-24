@@ -100,9 +100,11 @@ function contentOf(address: string, { record, old }: AuditChange, config: AuditC
 }
 
 async function actorOf(db: AuditDb, actor: string | null) {
-    const user = actor === null ? null : await db.get('users', actor)
-    // The relation refuses the id of a user who does not exist, and a job would then fail at each attempt
-    return user === null ? { actor: null, actor_name: null } : { actor, actor_name: user.name }
+    if (actor === null) return { actor, actor_name: null }
+    const user = await db.get('users', actor)
+    // The relation refuses the id of a user who does not exist, and a job would then fail at each attempt. The empty name
+    // tells the screen that there was a person: null is an event that no person started.
+    return user === null ? { actor: null, actor_name: '' } : { actor, actor_name: user.name }
 }
 
 /**

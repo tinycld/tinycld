@@ -1,0 +1,51 @@
+// The parts that the two tabs of the audit log have in common.
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
+import { useRecord } from '@tinycld/core/client/lib/use-record'
+import { useUsers } from '@tinycld/core/client/lib/use-users'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { View } from 'react-native'
+
+const TIME: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' }
+
+/** The time in the zone and the language of the device. */
+export const timeText = (at: number) => new Date(at).toLocaleString(undefined, TIME)
+
+/** The user with this id, and the name to show. A deleted user has no name any more, so the log can give the one it kept. */
+export function usePerson(id: string | null, keptName?: string | null) {
+    const { record } = useRecord(useUsers(), id)
+    const name = record?.name || keptName || record?.email || 'Unknown person'
+    return { record, name }
+}
+
+/** The box of a row in a list, whose first and last rows have the round corners. */
+export const rowBox = (isFirst: boolean, isLast: boolean) =>
+    `border-x border-t border-border bg-surface ${isFirst ? 'rounded-t-xl' : ''} ${isLast ? 'rounded-b-xl border-b' : ''}`
+
+interface MoreButtonProps {
+    isVisible: boolean
+    isLoading?: boolean
+    label: string
+    testID: string
+    onPress: () => void
+}
+
+/** The way to older rows, below a list. */
+export function MoreButton({ isVisible, isLoading = false, ...rest }: MoreButtonProps) {
+    const { label, testID, onPress } = rest
+    const touchTarget = useTouchTarget()
+    if (!isVisible) return null
+    return (
+        <View className="min-h-14 items-center justify-center">
+            <Button
+                variant="outline"
+                size="sm"
+                className={touchTarget}
+                // Not disabled: a browser takes the focus from a disabled button
+                onPress={isLoading ? undefined : onPress}
+                testID={testID}
+            >
+                <ButtonText>{isLoading ? 'Loading…' : label}</ButtonText>
+            </Button>
+        </View>
+    )
+}
