@@ -20,10 +20,13 @@ function isOfOtherServer(uri: string, server: string | null): boolean {
  * `transform` can give an address of each form, such as a file of the app. It does not get the address of another server.
  */
 export function imageAddress(
-    uri: string,
+    written: string,
     server: string | null,
     transform?: ImageUriTransform
 ): string | null {
+    // `![x](< https://…>)` keeps its space here, and a browser takes it away. So each check and `transform` get the address
+    // that would load.
+    const uri = written.trim()
     if (isOfOtherServer(uri, server)) return null
     const address = transform ? transform(uri) : uri
     // The native app has no page that a path could belong to

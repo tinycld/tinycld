@@ -22,9 +22,11 @@ const WEB_ALIAS = {
     // The default file of each one is CommonJS, and Node reads what that one imports
     'react-native-svg': inApp('node_modules/react-native-svg/lib/module/index.js'),
     'react-native-marked': inApp('node_modules/react-native-marked/dist/module/index.js'),
-    // `react-native-marked` imports these two. Only the source of the second one is no CommonJS.
+    // `react-native-marked` imports these two
     '@jsamr/react-native-li': inApp('node_modules/@jsamr/react-native-li/lib/module/index.js'),
-    'react-native-reanimated-table': inApp('node_modules/react-native-reanimated-table/src/index'),
+    'react-native-reanimated-table': inApp(
+        'node_modules/react-native-reanimated-table/lib/module/index.js'
+    ),
 }
 
 interface TestFiles {

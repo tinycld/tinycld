@@ -156,6 +156,38 @@ for (const { layout, options, isPhone } of [
     })
 }
 
+const CODE = `Run this:
+
+\`\`\`
+curl -X POST https://cloud.example.com/api/shop/orders --header "Content-Type: application/json" --data '{"a":1}'
+\`\`\`
+`
+
+test.describe('a long line of code on a phone', () => {
+    test.use({ viewport: PHONE })
+
+    test('scrolls in its block to its end, and the page does not scroll sideways', async ({
+        page,
+    }) => {
+        await openTopic(page, CODE, true)
+        const code = page.getByText('curl -X POST')
+        await expect(code).toBeVisible()
+        const isEndVisible = () =>
+            code.evaluate(element => {
+                const range = document.createRange()
+                range.selectNodeContents(element)
+                return range.getBoundingClientRect().right <= window.innerWidth
+            })
+        expect(await isEndVisible()).toBe(false)
+        // Only the block
+        expect(await wideParents(code)).toHaveLength(1)
+        await code.hover({ position: { x: 20, y: 5 } })
+        await page.mouse.wheel(2_000, 0)
+        await expect.poll(isEndVisible).toBe(true)
+        expect(await page.evaluate(() => document.documentElement.scrollLeft)).toBe(0)
+    })
+})
+
 const LISTS = `1. first
 2. second
 3. third
@@ -203,7 +235,13 @@ const PICTURES = `![The mark of the app](images/picture.png)
 
 ![A chart of the sales](${OTHER_SERVER}/chart.png)
 
+Above the picture.
+
 ![](${OTHER_SERVER}/no-text.png)
+
+Below the picture.
+
+![With spaces](<  ${OTHER_SERVER}/spaces.png>)
 
 [![The shop](${OTHER_SERVER}/shop.png)](help://core:groups)
 
@@ -229,10 +267,54 @@ test('a picture has its text, and one of another server shows only its text', as
 
     await expect(page.getByText('A chart of the sales', { exact: true })).toBeVisible()
     await expect(page.getByRole('img', { name: 'A chart of the sales' })).toHaveCount(0)
-    await expect(page.locator(`[src^="${OTHER_SERVER}"]`)).toHaveCount(0)
+    await expect(page.getByText('With spaces', { exact: true })).toBeVisible()
+    await expect(page.locator(`[src*="${OTHER_SERVER}"]`)).toHaveCount(0)
+    expect(await blockAfter(page.getByText('Above the picture.', { exact: true }))).toEqual({
+        text: '',
+        parts: 0,
+        isLow: true,
+        next: 'Below the picture.',
+    })
     await link(page, 'The shop').click()
     await expect(drawer(page, 'Groups')).toBeVisible()
     expect(refused).toEqual([])
+})
+
+/** What shows in the block below the one of the target. */
+const blockAfter = (target: Locator) =>
+    target.evaluate(element => {
+        let block = element
+        while (block.nextElementSibling === null && block.parentElement) block = block.parentElement
+        const after = block.nextElementSibling
+        return {
+            text: after?.textContent,
+            parts: after?.querySelectorAll('img, svg, span, [role], [tabindex]').length,
+            // Lower than a line of text
+            isLow: (after?.getBoundingClientRect().height ?? Number.POSITIVE_INFINITY) < 15,
+            next: after?.nextElementSibling?.textContent,
+        }
+    })
+
+const CELLS = `| Picture | Kind |
+|---|---|
+| [![The shop](${OTHER_SERVER}/shop.png)](help://core:groups) | with a text |
+| [![](${OTHER_SERVER}/no-text.png)](help://core:groups) | with no text |
+| [A link](help://core:groups) | of words |
+`
+
+test('in a table, the text of a picture of another server is a link, and no text is no link', async ({
+    page,
+}) => {
+    await openTopic(page, CELLS)
+    const lookOf = (name: string) =>
+        page.getByText(name, { exact: true }).evaluate(element => {
+            const { color, fontSize } = getComputedStyle(element)
+            return { color, fontSize }
+        })
+    await expect(link(page, 'The shop')).toBeVisible()
+    expect(await lookOf('The shop')).toEqual(await lookOf('A link'))
+    // The links of the frame are `a` elements
+    await expect(page.locator('[role="link"]:not(a)')).toHaveText(['The shop', 'A link'])
 })
 
 const linksOf = (server: string) => `The [groups](help://core:groups) are a topic.
@@ -275,6 +357,13 @@ for (const { how, press } of PRESSES) {
             expect(page.context().pages()).toHaveLength(1)
         })
 
+        test('a picture that is a link opens its topic', async ({ page }) => {
+            await openTopic(page, '[![The mark](images/picture.png)](help://core:groups)')
+            await expect(page.locator(`img[src$="${PICTURE}"]`)).toBeAttached()
+            await press(link(page, 'The mark'))
+            await expect(drawer(page, 'Groups')).toBeVisible()
+        })
+
         test('a link opens a new tab for another site, a file and a token', async ({
             page,
             context,
@@ -283,6 +372,10 @@ for (const { how, press } of PRESSES) {
             const answer = { contentType: 'text/html', body: '<title>Outside</title>' }
             await context.route('https://www.example.com/**', route => route.fulfill(answer))
             await context.route('**/api/files/report.pdf', route => route.fulfill(answer))
+            // The page of an invite can take the token out of its address
+            await context.addInitScript(() => {
+                Object.assign(window, { firstAddress: window.location.href })
+            })
             await openTopic(page, linksOf(server.url))
             const address = page.url()
             const title = await page.title()
@@ -298,6 +391,7 @@ for (const { how, press } of PRESSES) {
                 await press(link(page, name))
                 const tab = await opened
                 await tab.waitForURL(target => target.href.startsWith(url.split('#')[0]))
+                expect(await tab.evaluate(() => Reflect.get(window, 'firstAddress'))).toBe(url)
                 await tab.close()
                 await expect(page).toHaveURL(address)
                 await expect(heading(page, 'Servers')).toBeVisible()

@@ -7,8 +7,12 @@ import {
     isSvgAddress,
 } from '@tinycld/core/client/internal/lib/markdown/image-address'
 import { openLink } from '@tinycld/core/client/internal/lib/markdown/links'
-import { ImageLabel, MarkdownImage } from '@tinycld/core/client/internal/lib/markdown/MarkdownImage'
-import { MarkdownLink } from '@tinycld/core/client/internal/lib/markdown/MarkdownLink'
+import {
+    ImageLabel,
+    MarkdownImage,
+    PictureWords,
+} from '@tinycld/core/client/internal/lib/markdown/MarkdownImage'
+import { MarkdownLink, PictureLink } from '@tinycld/core/client/internal/lib/markdown/MarkdownLink'
 import {
     firstTopMargin,
     markerBoxWidth,
@@ -19,15 +23,8 @@ import { TaskMark } from '@tinycld/core/client/internal/lib/markdown/TaskMark'
 import { MarkdownTable } from '@tinycld/core/client/internal/lib/markdown/table'
 import { DONE, NOT_DONE } from '@tinycld/core/client/internal/lib/markdown/task-list'
 import { getResolvedAddress } from '@tinycld/core/client/lib/server-address'
-import { isValidElement, type ReactNode } from 'react'
-import {
-    type ImageStyle,
-    Pressable,
-    Text,
-    type TextStyle,
-    View,
-    type ViewStyle,
-} from 'react-native'
+import { cloneElement, isValidElement, type ReactNode } from 'react'
+import { type ImageStyle, Text, type TextStyle, View, type ViewStyle } from 'react-native'
 import { Renderer } from 'react-native-marked'
 
 type Content = string | ReactNode[]
@@ -47,6 +44,16 @@ interface TokenRendererOptions {
     /** How far the text of a list is from the margin. */
     listIndent: number
     bodySize: number
+}
+
+/** Gives the words of a picture this style. The library draws the parts of a link first, and tells them no style. */
+function withWordsIn(text: Content, style?: TextStyle): Content {
+    if (typeof text === 'string') return text
+    return text.map(part =>
+        isValidElement<{ style?: TextStyle }>(part) && part.type === PictureWords
+            ? cloneElement(part, { style })
+            : part
+    )
 }
 
 /**
@@ -97,6 +104,8 @@ export class TokenRenderer extends Renderer {
     }
 
     override link(text: Content, href: string, styles?: TextStyle, title?: string): ReactNode {
+        // Its one part was a picture that shows nothing
+        if (text.length === 0) return null
         return (
             <MarkdownLink
                 key={this.getKey()}
@@ -104,7 +113,7 @@ export class TokenRenderer extends Renderer {
                 onPress={() => openLink(href, this.options.onLinkPress)}
                 style={styles}
             >
-                {this.prose(text)}
+                {withWordsIn(this.prose(text), styles)}
             </MarkdownLink>
         )
     }
@@ -129,14 +138,13 @@ export class TokenRenderer extends Renderer {
             return this.text([this.link(words, href, linkStyle)], textStyle)
         }
         return (
-            <Pressable
+            <PictureLink
                 key={this.getKey()}
-                accessibilityRole="link"
-                accessibilityLabel={alt || title || 'Link'}
+                label={alt || title || 'Link'}
                 onPress={() => openLink(href, this.options.onLinkPress)}
             >
                 {this.image(uri, alt, style, title)}
-            </Pressable>
+            </PictureLink>
         )
     }
 
@@ -144,7 +152,11 @@ export class TokenRenderer extends Renderer {
         const { imageMaxHeight, textStyle } = this.options
         const address = this.addressOf(uri)
         const words = alt || title
-        if (address === null) return words ? this.text(words, textStyle) : null
+        if (address === null) {
+            return words ? (
+                <PictureWords key={this.getKey()} words={words} style={textStyle} />
+            ) : null
+        }
         const isOfLibrary = imageMaxHeight === undefined && isSvgAddress(address)
         const picture = isOfLibrary ? (
             super.image(address, alt, style, title)
