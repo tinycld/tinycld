@@ -13,10 +13,9 @@ import { usePublicSubmit } from '@tinycld/core/client/internal/lib/web-forms/use
 import { useFormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import { useForm, zodResolver } from '@tinycld/core/client/ui/form'
 import { FormRenderer, useSchemaRefResolver } from '@tinycld/core/client/ui/forms'
-import { applyComputed } from '@tinycld/core/shared/internal/lib/forms/compute'
 import { WEB_FORM_HOST_KEY } from '@tinycld/core/shared/internal/lib/forms/core-hosts'
 import { fileLimitIssues } from '@tinycld/core/shared/internal/lib/web-forms/file-limits'
-import { sentValues } from '@tinycld/core/shared/internal/lib/web-forms/sent-values'
+import { outgoingValues } from '@tinycld/core/shared/internal/lib/web-forms/sent-values'
 import { answersIssue, MAX_FILES } from '@tinycld/core/shared/internal/lib/web-forms/submission'
 import { toDateString } from '@tinycld/core/shared/lib/dates'
 import {
@@ -144,11 +143,7 @@ function usePublicFormBody(token: string, form: PublicForm, receivedAt: number) 
     if (!host) throw new Error('core:web_form host missing from the registry')
     const today = toDateString(new Date())
     const context: EvalContext = useMemo(() => ({ today, userId: '' }), [today])
-    const outgoing = (values: FormValues) => {
-        const computed = applyComputed(form.definition, host, values)
-        const state = evaluate(form.definition, computed, context)
-        return sentValues(form.definition, state, values)
-    }
+    const outgoing = (values: FormValues) => outgoingValues(form.definition, host, values, context)
     const defaults = applyDefaults(form.definition, context)
     const initialSchema = buildSchema(
         form.definition,
