@@ -23,7 +23,22 @@ const SCHEMA = `
 import { collection, date, defineSchema, inList, relation, text, user } from '@ferrobase/client/schema'
 const notGuest = () => inList(user.role, ['owner', 'admin', 'member'])
 export default defineSchema({
-    notes: collection({ fields: { title: text() } }),
+    notes: collection({
+        fields: { title: text() },
+        rules: { read: notGuest, create: notGuest, update: notGuest, delete: notGuest },
+    }),
+    remarks: collection({
+        fields: {
+            note: relation('notes', { required: true, onDelete: 'cascade' }),
+            parent_id: relation('remarks', { onDelete: 'cascade' }),
+            body: text({ required: true }),
+            resolved_at: date(),
+            author: relation('users', { onDelete: 'setNull' }),
+            author_name: text(),
+            created_at: date({ required: true }),
+        },
+        indexes: [{ fields: ['note', 'id'] }, { fields: ['parent_id'] }],
+    }),
     comments: collection({
         fields: {
             note: relation('notes', { required: true, onDelete: 'cascade' }),
@@ -34,6 +49,7 @@ export default defineSchema({
             author: relation('users', { onDelete: 'setNull' }),
             author_name: text(),
             created_at: date({ required: true }),
+            edited_at: date(),
         },
         indexes: [{ fields: ['note', 'id'] }, { fields: ['parent_id'] }],
         rules: { read: notGuest, create: notGuest, update: notGuest, delete: notGuest },
@@ -64,8 +80,32 @@ bindComments({ hooks, reject, notifications }, {
     type: 'comment_mention',
     pathOf: ({ id, note, parent_id }) => '/a/widgets/' + note + '?thread=' + (parent_id ?? id),
 }, ${MOST})
+// A field that only this package has, as \`CONVERSION.md\` describes it: after \`bindComments\`
+hooks.before('widgets/comments', 'create', ({ record }) => {
+    record.edited_at = null
+})
+hooks.before('widgets/comments', 'update', ({ record, old }) => {
+    if (record.body !== old.body) record.edited_at = Date.now()
+})
+// With the limit of production
+bindComments({ hooks, reject, notifications }, {
+    collection: 'widgets/remarks',
+    target: { collection: 'widgets/notes', field: 'note' },
+    type: 'comment_mention',
+    pathOf: ({ note }) => '/a/widgets/' + note,
+})
 
 const admin = { public: true }
+routes.post('/remarks', async (request, { admin: { db } }) => {
+    const { note, author, body, count } = await request.json()
+    const row = { note, author, parent_id: null, resolved_at: null, author_name: null, created_at: 1 }
+    const ops = Array.from({ length: count }, () => ({
+        create: 'widgets/remarks',
+        record: { ...row, body: body.padEnd(4000, '字') },
+    }))
+    await db.batch(ops)
+    return Response.json({})
+}, admin)
 routes.post('/create', async (request, { admin: { db } }) => {
     const { address, record } = await request.json()
     return Response.json(await db.create(address, record))
@@ -190,6 +230,14 @@ describe('a new comment', () => {
         })
     })
 
+    test('has the time of the server', async () => {
+        const start = Date.now()
+        const id = await write(by.member, { created_at: 1, edited_at: 5 })
+        const row = await stored(id)
+        expect(row?.created_at).toBeGreaterThanOrEqual(start)
+        expect(row?.edited_at).toBeNull()
+    })
+
     test('of a visitor keeps the name that the server code gives, with no marks of direction', async () => {
         const { id } = await post('create', {
             address: COMMENTS,
@@ -285,6 +333,18 @@ describe('a change', () => {
         )
     })
 
+    test('of a field that only the package has comes from its own hook', async () => {
+        const id = await write(by.member)
+        await expect(
+            update(by.member, COMMENTS, id, { body: 'New', edited_at: 5 })
+        ).rejects.toMatchObject(refusal('not_changeable', 'edited_at'))
+        await update(by.admin, COMMENTS, id, { resolved_at: 7 })
+        expect(await stored(id)).toMatchObject({ edited_at: null })
+        const start = Date.now()
+        await update(by.member, COMMENTS, id, { body: 'New' })
+        expect((await stored(id))?.edited_at).toBeGreaterThanOrEqual(start)
+    })
+
     test('by server code can move a comment', async () => {
         const id = await write(by.member)
         await post('update', { address: COMMENTS, id, set: { place: 'end' } })
@@ -325,6 +385,18 @@ describe('a deleted comment', () => {
         expect(await mentionsOf(id)).toEqual([])
         expect(await noticesOf(by.admin)).toEqual([])
     })
+
+    // A `beforeCommit` hook of the comments, also one that does nothing, has no memory for these 60 MB of text
+    test('of a record with the most and the longest comments can go with it', async () => {
+        const remarks = { note, author: by.member.id, body: 'Long ', count: 100 }
+        for (let made = 0; made < 4900; made += remarks.count) await post('remarks', remarks)
+        await post('remarks', { ...remarks, count: 99 })
+        await post('remarks', { ...remarks, body: token(by.admin), count: 1 })
+        await expect.poll(() => noticesOf(by.admin), { timeout: 10_000 }).toHaveLength(1)
+        await remove(by.member, NOTES, note)
+        await settleJobs(server)
+        expect(await noticesOf(by.admin)).toEqual([])
+    }, 120_000)
 
     test('gets no notification from a delivery that comes later', async () => {
         const deliver = (id: string) =>
