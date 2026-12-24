@@ -33,7 +33,11 @@ import {
     type FailedEventPayload,
 } from '@tinycld/core/server/internal/automation/failed-event'
 import { storeAnswer, storedAnswer } from '@tinycld/core/server/internal/automation/job-answers'
-import { PACKAGE_TIME, PLANS_COST } from '@tinycld/core/server/internal/automation/limits'
+import {
+    LARGE_RECORD,
+    PACKAGE_TIME,
+    PLANS_COST,
+} from '@tinycld/core/server/internal/automation/limits'
 import {
     DISPATCH_JOB,
     type DispatchPayload,
@@ -64,7 +68,7 @@ import {
 } from '@tinycld/core/server/internal/automation/runs'
 import { mayRead } from '@tinycld/core/server/internal/automation/too-large'
 import { withinTime } from '@tinycld/core/server/internal/time-limit'
-import { LARGEST_SIZE } from '@tinycld/core/shared/internal/lib/automation/rule-size'
+import { countOf, LARGEST_SIZE } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 
 const MAX_CHANGES = 50
 export const DISPATCH_ATTEMPTS = 5
@@ -110,6 +114,8 @@ const TRIED_TTL = 30 * 24 * 60 * 60 * 1000
 interface Tried {
     ruleId: string
     step: 'evaluates' | 'reads' | 'writes' | 'done'
+    /** How many the texts of the record have. The last attempt does not read the record, which can be too large for it. */
+    characters: number
 }
 
 interface Part {
@@ -156,9 +162,13 @@ const usedTimeOf = ({ after, cut }: EventChange, place: Place) =>
         : 0
 
 /** Gives the function that keeps, for the last attempt, at which rule the last try is. */
-async function noteOf(db: Db, { kv }: EngineServer) {
+async function noteOf({ record }: Subject, db: Db, { kv }: EngineServer) {
     const key = await storeAnswer(db, TRIED_KEY, `automation.tried:${crypto.randomUUID()}`)
-    return (tried: Tried) => kv.set(key, tried, { ttl: TRIED_TTL })
+    const { characters } = countOf(record)
+    return (at: Omit<Tried, 'characters'>) => {
+        const tried: Tried = { ...at, characters }
+        return kv.set(key, tried, { ttl: TRIED_TTL })
+    }
 }
 
 /** Reads the full rule and evaluates it. Null when it has no run for the event. */
@@ -196,7 +206,7 @@ async function evaluatePart(
 ): Promise<Part> {
     const room = roomOf(change, attempt)
     const runs: Part['runs'] = []
-    const note = attempt === LAST_TRY ? await noteOf(db, server) : undefined
+    const note = attempt === LAST_TRY ? await noteOf(subject, db, server) : undefined
     let last: Place | undefined
     let keptCost = 0
     for (const { place, rules } of groups) {
@@ -233,7 +243,7 @@ async function evaluatePart(
             const found = isReadable
                 ? await evaluateHead(head, subject, db, server, sharedTime).catch(onError)
                 : null
-            const tried: Tried = { ruleId, step: found === null ? 'done' : 'writes' }
+            const tried = { ruleId, step: found === null ? 'done' : 'writes' } as const
             // One more time: with the step before it, the rule would have the fault of a slow server
             await note?.(tried).catch(() => note(tried))
             if (found === null) continue
@@ -438,10 +448,14 @@ async function giveUpRule(
     return { next, failed: { ruleId: rule.id, owner, error: errorOf(rule, tried) } }
 }
 
-/** A rule that is not larger than a save permits cannot end an evaluation alone, so what it got did that. */
+/**
+ * What ended the tries. A rule that is not larger than a save permits is not the cause when the record is large. With a
+ * small record, a function of the package can hang for this rule, and only its failures turn the rule off.
+ */
 function errorOf({ size }: RuleHead, tried: Tried | null): FailedEventPayload['error'] {
     if (tried?.step !== 'evaluates') return 'server'
-    return size !== null && size <= LARGEST_SIZE ? 'record' : 'rule'
+    const isSaved = size !== null && size <= LARGEST_SIZE
+    return isSaved && tried.characters > LARGE_RECORD ? 'record' : 'rule'
 }
 
 /**

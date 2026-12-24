@@ -77,8 +77,7 @@ provideAutomation(
             'label-told': {
                 owners: async () => (await kv.get('owners')) ?? [],
                 wantsRule: (_config, { name }) => {
-                    const kept = []
-                    while (name === 'fills the memory') kept.push(new Array(100_000).fill(kept.length))
+                    while (name === 'hangs') {}
                     return true
                 },
                 onRun: ({ rule }) => kv.set('told:' + rule.id, rule.name.length),
@@ -111,6 +110,11 @@ rpc.define('core.probeSize', async ({ op, id, ids, key, value, text, size, colle
             WITH RECURSIVE action(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM action WHERE n < \${value})
             SELECT json_group_array(json_object('uid', '' || n, 'ref', 'gadgets:note', 'params', json_object('title', \${text}))) FROM action
         ) WHERE id = \${id}\`)
+    // The hook sees a small row, and the job, which starts after the commit, sees the large one
+    if (op === 'large label') return db.transaction(async tx => {
+        const { id } = await tx.create('core/labels', { name: 'x', color: 'red', scope: 'shared' })
+        await tx.sql\`UPDATE core_labels SET color = replace(hex(zeroblob(2000000)), '0', 'x') WHERE id = \${id}\`
+    })
     // Not the plan and the summary: the runs of large rules do not fit in one answer
     if (op === 'runs') return db.sql\`SELECT matched, error, record_id, finished_at FROM core_rule_runs WHERE rule = \${id}\`
     if (op === 'rows') return db.sql\`SELECT rule, count(*) AS count FROM core_rule_runs WHERE error = \${value} GROUP BY rule\`
@@ -424,19 +428,32 @@ test('the engine takes a larger rule than a save', () => {
     expect(LARGEST_SIZE).toBeLessThan(RULE_COST)
 })
 
+const failuresOf = async (id: string) => {
+    const [rule] = await find('core/rules', { id: { _eq: id } })
+    return { enabled: rule?.enabled, failed_runs: rule?.failed_runs }
+}
+
 test('20 records that fill the memory do not turn off a rule that a save takes', async () => {
     const id = await make(member, { trigger_ref: 'gadgets:label-told' })
-    for (let record = 0; record < 20; record++) await addLabel('fills the memory')
+    for (let record = 0; record < 20; record++) await probe({ op: 'large label' })
     await settleJobs(server, { expected: 'out_of_memory', rounds: 400 })
     const error =
         'The server could not run this rule for this item. The item can be too large. This does not count as a failure of the rule.'
     const refused = { matched: 0, error }
     expect(await runsOf(id)).toMatchObject(Array.from({ length: 20 }, () => refused))
-    const rule = { enabled: true, failed_runs: 0 }
-    expect(await find('core/rules', { id: { _eq: id } })).toMatchObject([rule])
+    expect(await failuresOf(id)).toEqual({ enabled: true, failed_runs: 0 })
     await addLabel()
     await settleJobs(server)
     expect((await runsOf(id)).filter(({ matched }) => matched === 1)).toHaveLength(1)
+}, 120_000)
+
+test('a function of a package that hangs for a small record is a failure of the rule', async () => {
+    const id = await make(member, { trigger_ref: 'gadgets:label-told' })
+    await addLabel('hangs')
+    await settleJobs(server, { rounds: 400 })
+    const error = 'The server could not finish this rule in time.'
+    expect(await runsOf(id)).toMatchObject([{ matched: 0, error }])
+    expect(await failuresOf(id)).toEqual({ enabled: true, failed_runs: 1 })
 }, 120_000)
 
 test('an answer of `owners` that is no person takes the event from nobody', async () => {

@@ -83,6 +83,9 @@ export const RULE_COST = 2 * 1024 * 1024
  */
 export const PLANS_COST = 4 * 1024 * 1024
 
+/** With more characters than this, a record can be what ends the evaluation of a rule. Then no failure is counted. */
+export const LARGE_RECORD = 250_000
+
 const MOST_ORG = 5_000
 
 /**

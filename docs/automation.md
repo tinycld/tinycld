@@ -409,10 +409,11 @@ One job starts the rules for an event. It has five attempts, in about 150 s.
   The rule at which the attempts ended gets an error in its history:
   - "The server could not run this rule for this item. The item can be too large.
     This does not count as a failure of the rule." The evaluation of the rule
-    ended the attempts, and the rule is not larger than a save permits. So the
-    record is the cause, or a function of the package that got it.
-  - "The server could not finish this rule in time." The same, for a rule that is
-    larger than that. This counts as a failure of the rule.
+    ended the attempts, the rule is not larger than a save permits, and the texts
+    of the record have more than 250,000 characters (`LARGE_RECORD`).
+  - "The server could not finish this rule in time." The same, for a larger rule
+    or a smaller record. For example, a function of the package does not end for
+    this rule. This counts as a failure of the rule.
   - "The server was too slow to run this rule. The rule did not cause this." The
     write of the run ended the attempts. This does not count.
 

@@ -20,7 +20,7 @@ export const FAILED_EVENT_ATTEMPTS = 5
 
 const ERRORS = {
     rule: 'The server could not finish this rule in time.',
-    // The rule is not large, so what it got is the cause
+    // The rule is not large, and the record is (`LARGE_RECORD`)
     record: 'The server could not run this rule for this item. The item can be too large. This does not count as a failure of the rule.',
     server: TOO_SLOW,
 }

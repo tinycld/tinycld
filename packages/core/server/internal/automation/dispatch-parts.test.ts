@@ -446,25 +446,35 @@ test('only the rule at which the tries end gets the error', async () => {
     })
     await runAll()
     expect(runs.filter(({ error }) => error !== null)).toMatchObject([
-        { rule: 'org-2', error: OF_RECORD },
+        { rule: 'org-2', error: NOT_FINISHED },
     ])
     expect(runs.map(({ rule }) => rule).sort()).toEqual(['ada-1', 'org-2', 'org-3'])
-    expect(world.rules.map(({ failed_runs }) => failed_runs)).toEqual([0, 0, 0, 0])
+    expect(world.rules.map(({ failed_runs }) => failed_runs)).toEqual([0, 1, 0, 0])
 })
 
-// The engine evaluates no rule with an unknown size, but the rule can change between two attempts
+const cardOf = (characters: number) => ({ id: 'c', title: 'now', body: 'x'.repeat(characters) })
+
 test.each([
-    [LARGEST_SIZE, OF_RECORD, 0],
-    [LARGEST_SIZE + 1, NOT_FINISHED, 1],
-])('with the size %i, a rule that ends the tries gets its error', async (size, error, count) => {
+    { size: LARGEST_SIZE, characters: 250_001, error: OF_RECORD, count: 0 },
+    { size: LARGEST_SIZE, characters: 200_000, error: NOT_FINISHED, count: 1 },
+    { size: LARGEST_SIZE + 1, characters: 250_001, error: NOT_FINISHED, count: 1 },
+])('a rule of size $size that ends the tries for a record of $characters characters has $count failures', async ({
+    size,
+    characters,
+    error,
+    count,
+}) => {
     const { runAll, runs, world } = await start([ofOrg('org-1', { size })], { fields: hang })
+    world.card = cardOf(characters)
     await runAll()
     expect(runs).toMatchObject([{ rule: 'org-1', error }])
     expect(world.rules).toMatchObject([{ failed_runs: count }])
 })
 
+// The engine evaluates no rule with an unknown size, but the rule can change between two attempts
 test('a rule whose size is unknown at the end of the tries has a failure', async () => {
     const { runAll, runs, world } = await start([ofOrg('org-1', { size: 1 })], { fields: hang })
+    world.card = cardOf(250_001)
     world.beforeTransaction = (_key, attempt) => {
         if (attempt === ATTEMPTS) Object.assign(world.rules[0] ?? {}, { size: null })
     }
@@ -493,7 +503,8 @@ test('no job goes back to a number of rules with which the server ended an earli
 
 /** The server stops at this rule in the last try, before the evaluation. */
 const stopsAt = (ruleId: string) => (value: unknown) => {
-    const isHere = JSON.stringify(value) === JSON.stringify({ ruleId, step: 'evaluates' })
+    const { ruleId: at, step } = value as { ruleId?: string; step?: string }
+    const isHere = at === ruleId && step === 'evaluates'
     return isHere ? hang() : undefined
 }
 
@@ -936,8 +947,7 @@ describe('when the error cannot be written', () => {
     })
 
     test.each(['before', 'after'])('a stop %s the write gives it one time', async at => {
-        const above = ofOrg('org-1', { size: LARGEST_SIZE + 1 })
-        const { world, runAll, runs } = await start([above], { fields: hang })
+        const { world, runAll, runs } = await start([ofOrg('org-1')], { fields: hang })
         const stop = (key: string, attempt: number) => {
             if (!key.startsWith('write-the-failed-run')) return
             if (attempt < ATTEMPTS) throw new Error('a stop')
@@ -946,7 +956,6 @@ describe('when the error cannot be written', () => {
         else world.afterTransaction = stop
         await runAll()
         expect(runs).toMatchObject([{ rule: 'org-1', error: NOT_FINISHED }])
-        // One time, also with more than one attempt
         expect(world.rules).toMatchObject([{ failed_runs: 1 }])
     })
 

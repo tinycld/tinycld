@@ -3,7 +3,7 @@
 // The write of such a rule can fail for the same size: its hook has 100 ms, and the memory of a job is small. So each one
 // has a job of its own, and the jobs that found it only go on without it.
 
-import type { Db, ReadDb } from 'ferrobase:server'
+import type { AggregateDb, Db } from 'ferrobase:server'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { ended, evaluatedValues } from '@tinycld/core/server/internal/automation/evaluate-rule'
 import { tellRuleStopped } from '@tinycld/core/server/internal/automation/failed-runs'
@@ -57,10 +57,14 @@ const isTooLarge = ({ size }: Pick<Rule, 'size'>) => size === null || size > RUL
  * Whether anybody can hear of the rule or correct it. Nobody does that for a personal rule of a deleted person, and
  * `ruleActor` runs no such rule. So its size starts no job, or a rule that cannot be turned off would start one each day.
  */
-async function hasReader(db: ReadDb, { scope, owner }: Pick<Rule, 'scope' | 'owner'>) {
+async function hasReader(db: AggregateDb, { scope, owner }: Pick<Rule, 'scope' | 'owner'>) {
     if (scope === 'org') return true
-    const user = await db.get('users', owner)
-    return user !== null && !user.deleted
+    // Not the full user: its other fields can be large
+    const [user] = await db.aggregate('users', {
+        where: { id: { _eq: owner }, deleted: { _eq: false } },
+        measures: [{ fn: 'count', as: 'count' }],
+    })
+    return Number(user?.values.count ?? 0) > 0
 }
 
 /**
