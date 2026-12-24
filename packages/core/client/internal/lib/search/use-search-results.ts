@@ -1,6 +1,6 @@
 import type { Connection } from '@ferrobase/client'
 import { useFerrobase } from '@ferrobase/client/react'
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { problemOf } from '@tinycld/core/client/internal/lib/search/search-texts'
 import { reportQueryError } from '@tinycld/core/client/lib/query-errors'
 import { useDebouncedValue } from '@tinycld/core/client/lib/use-debounced-value'
@@ -83,7 +83,9 @@ export function useSearchResults(text: string, packages: readonly SearchPackage[
         refetchOnWindowFocus: false,
         // With no network, each package fails after its time, and the notes say it
         networkMode: 'always',
-        placeholderData: keepPreviousData,
+        // The rows of the last text stay, but not those of the last user
+        placeholderData: (last, lastQuery) =>
+            lastQuery?.queryKey[1] === userId ? last : undefined,
     })
 
     const found = isError ? { ...NOTHING, failed: asked.scope } : (data?.result ?? NOTHING)
@@ -91,6 +93,8 @@ export function useSearchResults(text: string, packages: readonly SearchPackage[
         typed: typed.query,
         problem,
         result: problem === null ? resultIn(found, typed.scope) : NOTHING,
+        /** While it is not `searchId`, the rows are those of the last text. */
+        typedId: typed.id,
         searchId: data?.searchId ?? '',
         isSearching: problem === null && (typed.id !== asked.id || isFetching),
     }

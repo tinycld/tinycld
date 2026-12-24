@@ -1,6 +1,7 @@
 import { SlotEntryBoundary } from '@tinycld/core/client/components/SlotEntries'
 import { ScrollAboveKeyboard } from '@tinycld/core/client/internal/components/ScrollAboveKeyboard'
 import { SearchBar } from '@tinycld/core/client/internal/components/search/SearchBar'
+import { SearchFailure } from '@tinycld/core/client/internal/components/search/SearchFailure'
 import {
     type GivenActions,
     useSearchPalette,
@@ -39,6 +40,8 @@ export function PaletteContent({ packages, isFull }: PaletteContentProps) {
         <>
             {actions}
             <Field palette={palette} />
+            <CountAnnouncement text={palette.countText} />
+            <SearchFailure failure={palette.openFailure} />
             {/* On a phone, the keyboard covers what is below the list */}
             <Notes isVisible={isFull} notes={palette.notes} border="border-b" />
             <Results palette={palette} isFull={isFull} />
@@ -85,7 +88,7 @@ function Field({ palette }: { palette: Palette }) {
             value={palette.fieldText}
             onChangeText={palette.setFieldText}
             onKeyPress={palette.onKeyPress}
-            onSubmitEditing={palette.pickSelected}
+            onSubmitEditing={palette.enter}
             placeholder={chips.length === 0 ? 'Search everywhere…' : 'Search…'}
             isBusy={palette.isSearching}
             onClose={palette.close}
@@ -117,6 +120,16 @@ const LIST_ROLE = Platform.OS === 'web' ? ({ role: 'listbox' } as object) : null
 
 /** On native, `useSearchPalette` gives the texts to the screen reader itself. */
 const LIVE = Platform.OS === 'web' ? 'polite' : undefined
+
+/** Says the number of the results. It is empty while a search runs, so the same number after another search is new too. */
+function CountAnnouncement({ text }: { text: string }) {
+    if (Platform.OS !== 'web') return null
+    return (
+        <Text aria-live="polite" className="sr-only">
+            {text}
+        </Text>
+    )
+}
 
 function Results({ palette, isFull }: { palette: Palette; isFull: boolean }) {
     const sections = palette.sections.map((section, index) => (

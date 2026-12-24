@@ -997,6 +997,13 @@ Faults that this run found:
 | The back button. The first press closes only the keyboard | the search closes | no button | owed |
 | Turn the phone with a typed text | the text stays, and nothing is below the camera | owed | owed |
 | Tablet: Search in the bar at the left | a dialog opens, and the label of the open app is in it | owed | owed |
-| Tablet with a keyboard: `/`, then a word, the arrow keys, ↵ and Esc | the first letter is there, the arrow keys select a row, ↵ opens it, Esc closes the search | owed | owed |
+| Tablet with a keyboard: `/` outside a text field | iOS: the search opens, and the field does not get the `/`. Android: nothing, because the app gets no shortcut there | owed | owed |
+| Tablet with a keyboard: open the search with a touch, type a word, then ↵ at once | the first row of that word opens, when it comes | owed | owed |
 | VoiceOver and TalkBack | after a search it reads the number of results and the notes one time. Each row is a button, and a label reads "Remove" and its name | owed | owed |
 | Airplane mode, then a word | after 5 seconds a note names each app that did not answer | owed | owed |
+
+What a hardware keyboard does, from the code of today (not from a run):
+
+- **↵ opens the first row, and ⌫ removes the last label.** The native text field tells the app only of these two keys and of the characters.
+- **↑ and ↓ do not move the selection**, on iOS and on Android. A touch opens another row.
+- **Esc does not close the search.** On iOS, `ShortcutsProvider` compares the key with the key codes of Android, and iOS has other codes. Android gives the app no shortcuts. The close button closes the search, and on Android the back button too.

@@ -1,26 +1,20 @@
+import { recoveryOf } from '@tinycld/core/client/internal/lib/load-recovery'
 import { reportRenderError } from '@tinycld/core/client/internal/lib/render-error'
 import { scrub } from '@tinycld/core/client/internal/lib/sentry-scrub'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { AlertTriangle } from 'lucide-react-native'
-import { type ErrorBoundaryProps, isChunkLoadError } from 'one'
+import type { ErrorBoundaryProps } from 'one'
 import { useEffect } from 'react'
-import { Platform, ScrollView, Text, View } from 'react-native'
-
-/** Another render cannot get a file that did not load, so the page must load again. A native app has all its files. */
-const actionFor = ({ error, retry }: ErrorBoundaryProps) =>
-    Platform.OS === 'web' && isChunkLoadError(error)
-        ? { label: 'Reload', run: () => location.reload() }
-        : { label: 'Try again', run: () => void retry() }
+import { ScrollView, Text, View } from 'react-native'
 
 /**
  * Shows in the place of a page that threw while it rendered, and reports the error. Each route file exports it as
  * `ErrorBoundary`: for a file that has none, One shows a view of its own and reports nothing. One uses no such export of
  * the root layout, so that file has `RootErrorBoundary`.
  */
-export function AppErrorBoundary(props: ErrorBoundaryProps) {
-    const { error } = props
-    const action = actionFor(props)
+export function AppErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+    const action = recoveryOf(error, () => void retry())
     const dangerColor = useThemeColor('danger')
     useEffect(() => reportRenderError(error), [error])
     return (

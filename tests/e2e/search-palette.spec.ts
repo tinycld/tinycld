@@ -2,15 +2,19 @@
 // the order of the rows in `merge-rows.test.ts`. `core-alone/search.spec.ts` has the app with no package.
 import type { Page, WebSocket } from '@playwright/test'
 import { readFirstFrame, watchFirstFrame } from './first-frame-helpers'
+import { endSessionsOf } from './harness/accounts'
 import { expect, test } from './harness/test'
 import {
+    appShell,
+    expectSignedInAs,
     layoutSizeOf,
     login,
+    loginAs,
     navigateToPackage,
+    openSettingsItem,
     openUserMenu,
     PHONE,
     signInWith,
-    signOut,
     TEST_COLLABORATOR_EMAIL,
     TEST_COLLABORATOR_PASSWORD,
 } from './helpers'
@@ -188,7 +192,8 @@ test('the first key after the opening goes to the field', async ({ page }) => {
     await expect(field(page)).toHaveValue('roadmap')
 })
 
-test('keys that come before the code of the search has loaded are not lost', async ({ page }) => {
+/** Holds the code of the content of the search. Gives the function that lets it go. */
+async function holdContent(page: Page): Promise<() => void> {
     let letGo = () => {}
     const held = new Promise<void>(resolve => {
         letGo = resolve
@@ -199,6 +204,26 @@ test('keys that come before the code of the search has loaded are not lost', asy
         if ((await response.text()).includes(': scope to ')) await held
         await route.fulfill({ response })
     })
+    return () => letGo()
+}
+
+test('a backspace before the code of the search has loaded removes the app', async ({ page }) => {
+    const letGo = await holdContent(page)
+    await startInAlpha(page)
+    await page.keyboard.press('/')
+    const early = page.getByLabel('Search across packages')
+    await expect(early).toBeFocused()
+    await expect(early).toHaveValue(`${ALPHA}: `)
+    await page.keyboard.press('Backspace')
+    await expect(early).toHaveValue('')
+    await page.keyboard.type('onboarding')
+    letGo()
+    await expect(rows(page)).toHaveCount(2)
+    await expect(chip(page, ALPHA)).toHaveCount(0)
+})
+
+test('keys that come before the code of the search has loaded are not lost', async ({ page }) => {
+    const letGo = await holdContent(page)
     await startInAlpha(page)
     await page.keyboard.press('/')
     const early = page.getByLabel('Search across packages')
@@ -266,14 +291,253 @@ test('says when there are no rows, more rows, or too many words', async ({ page 
     await expect(rows(page)).toHaveCount(0)
 })
 
-test('the next user sees no text and no rows of the last one', async ({ page }) => {
+/** Holds the answers of the server to the calls of `name`. Call it before the page loads the app. */
+async function holdAnswers(page: Page, name: string) {
+    let isHolding = false
+    let held: (() => void)[] = []
+    await page.routeWebSocket('**/ws', socket => {
+        const server = socket.connectToServer()
+        const calls = new Set<string>()
+        socket.onMessage(message => {
+            const frame = JSON.parse(String(message))
+            if (frame.t === 'call' && frame.name === `${name}.search`) calls.add(frame.id)
+            server.send(message)
+        })
+        server.onMessage(message => {
+            const send = () => socket.send(message)
+            const isAnswer = calls.size > 0 && calls.delete(JSON.parse(String(message)).id)
+            if (isHolding && isAnswer) held.push(send)
+            else send()
+        })
+    })
+    return {
+        start: () => {
+            isHolding = true
+        },
+        arrived: () => expect.poll(() => held.length).toBeGreaterThan(0),
+        release: () => {
+            isHolding = false
+            for (const send of held) send()
+            held = []
+        },
+    }
+}
+
+test.describe('Enter before the rows of the new text', () => {
+    /** Shows the rows of `roadmap`, and types a text whose rows do not come yet. */
+    async function typeNextText(page: Page) {
+        const answers = await holdAnswers(page, ALPHA)
+        await startInAlpha(page)
+        await openSearch(page)
+        await page.keyboard.type('roadmap')
+        await expect(rows(page)).toHaveCount(2)
+        answers.start()
+        await page.keyboard.press('ControlOrMeta+a')
+        await page.keyboard.type('onboarding')
+        return answers
+    }
+
+    test('opens the first row of the new text', async ({ page }) => {
+        const answers = await typeNextText(page)
+        await page.keyboard.press('Enter')
+        await answers.arrived()
+        // The rows of the last text stay in view, and none of them opens
+        await expect(rows(page)).toHaveCount(2)
+        answers.release()
+        await expect(palette(page)).toHaveCount(0)
+        await expect(page.getByTestId(`${ALPHA}-detail`)).toHaveText('alpha-1')
+    })
+
+    test('opens nothing after another key', async ({ page }) => {
+        const answers = await typeNextText(page)
+        await page.keyboard.press('Enter')
+        await page.keyboard.press('ArrowDown')
+        await answers.arrived()
+        answers.release()
+        await expect(row(page, 'Alpha onboarding subtitle')).toBeVisible()
+        await expect(rows(page)).toHaveCount(1)
+        await expect(page.getByTestId(`${ALPHA}-landing`)).toBeAttached()
+        // The key is still good for the next Enter
+        await page.keyboard.press('Enter')
+        await expect(page.getByTestId(`${ALPHA}-detail`)).toHaveText('alpha-1')
+    })
+
+    test('opens nothing after Escape', async ({ page }) => {
+        const answers = await typeNextText(page)
+        await page.keyboard.press('Enter')
+        await answers.arrived()
+        await page.keyboard.press('Escape')
+        answers.release()
+        await expect(palette(page)).toHaveCount(0)
+        await expect(page.getByTestId(`${ALPHA}-landing`)).toBeVisible()
+    })
+
+    test('a click opens the row that is in view', async ({ page }) => {
+        const answers = await typeNextText(page)
+        await answers.arrived()
+        await row(page, 'Alpha planning subtitle').click()
+        await expect(page.getByTestId(`${ALPHA}-detail`)).toHaveText('alpha-3')
+    })
+})
+
+test('a screen reader gets the number of the results once for a search', async ({ page }) => {
+    const answers = await holdAnswers(page, BETA)
     await startInAlpha(page)
+    await openSearchOfAll(page)
+    answers.start()
+    await page.keyboard.type('onboarding')
+    await expect(rows(page)).toHaveCount(1)
+    await answers.arrived()
+    const count = palette(page)
+        .locator('[aria-live="polite"]')
+        .getByText(/^\d+ results?$/)
+    await expect(count).toHaveCount(0)
+    answers.release()
+    await expect(count).toHaveText('2 results')
+})
+
+interface Break {
+    /** A text that only the file has: the names of the files say nothing. */
+    texts: string[]
+    /** What the page gets in place of the file. */
+    how: 'no file' | 'a file that throws'
+}
+
+/** Breaks one file of the app until `heal`. Call it before the page loads the app. */
+async function breakChunk(page: Page, { texts, how }: Break) {
+    let isBroken = true
+    await page.route('**/assets/chunk-*.js', async route => {
+        const response = await route.fetch()
+        const code = await response.text()
+        const isIt = isBroken && texts.every(text => code.includes(text))
+        if (!isIt) await route.fulfill({ response })
+        else if (how === 'no file') await route.abort()
+        else await route.fulfill({ response, body: 'throw new Error("The spec asked for it")' })
+    })
+    return {
+        heal: () => {
+            isBroken = false
+        },
+    }
+}
+
+const button = (page: Page, name: string) =>
+    palette(page).getByRole('button', { name, exact: true })
+
+test.describe('when a file does not load', () => {
+    const CONTENT = [': scope to ']
+    const ACTIONS = ['useSearchActions', ALPHA]
+
+    async function reload(page: Page) {
+        const loaded = page.waitForEvent('load')
+        await button(page, 'Reload').click()
+        await loaded
+        await expect(page.getByTestId(`${ALPHA}-landing`)).toBeVisible()
+    }
+
+    test('the search says so, and loads the page again', async ({ page }) => {
+        const chunk = await breakChunk(page, { texts: CONTENT, how: 'no file' })
+        await startInAlpha(page)
+        await openSearch(page)
+        await expect(palette(page).getByText('The search did not load.')).toBeVisible()
+        chunk.heal()
+        await reload(page)
+        await openSearch(page)
+        await expect(chip(page, ALPHA)).toBeVisible()
+    })
+
+    test('a row that cannot open says so, and loads the page again', async ({ page }) => {
+        const chunk = await breakChunk(page, { texts: ACTIONS, how: 'no file' })
+        await startInAlpha(page)
+        await openSearch(page)
+        await page.keyboard.type('Onboarding checklist')
+        await expect(rows(page)).toHaveCount(1)
+        await page.keyboard.press('Enter')
+        await expect(palette(page).getByText('Could not open this result.')).toBeVisible()
+        chunk.heal()
+        await reload(page)
+        await openSearch(page)
+        await page.keyboard.type('Onboarding checklist')
+        await expect(rows(page)).toHaveCount(1)
+        await page.keyboard.press('Enter')
+        await expect(page.getByTestId(`${ALPHA}-detail`)).toHaveText('alpha-1')
+    })
+
+    // A load of the page brings the same file again, so this error gets the other button
+    for (const texts of [CONTENT, ACTIONS]) {
+        test(`an error in the file with "${texts[0]}" gives another try`, async ({ page }) => {
+            await breakChunk(page, { texts, how: 'a file that throws' })
+            await startInAlpha(page)
+            await openSearch(page)
+            if (texts === ACTIONS) {
+                await page.keyboard.type('Onboarding checklist')
+                await expect(rows(page)).toHaveCount(1)
+                await page.keyboard.press('Enter')
+            }
+            await expect(button(page, 'Try again')).toBeVisible()
+            await expect(button(page, 'Reload')).toHaveCount(0)
+        })
+    }
+})
+
+test('the search leaves out a hidden app, and goes away with the last one', async ({
+    page,
+    startSecondServer,
+}) => {
+    const called: string[] = []
+    page.on('websocket', socket =>
+        socket.on('framesent', ({ payload }) => {
+            const { t, name } = JSON.parse(String(payload))
+            if (t === 'call' && name.endsWith('.search')) called.push(name)
+        })
+    )
+    // Of its own: the apps are hidden for all users
+    const { url } = await startSecondServer()
+    await login(page, { startAt: `${url}/a/settings` })
+    await openSettingsItem(page, 'Apps')
+    await page.getByRole('checkbox', { name: 'Search Alpha' }).click()
+    await expect(page.getByTestId(`nav-${ALPHA}`)).toHaveCount(0)
+    await page.getByTestId('nav-search').click()
+    await page.keyboard.type(`${ALPHA}: onboarding`)
+    await expect(field(page)).toHaveValue(`${ALPHA}: onboarding`)
+    await expect(chip(page, ALPHA)).toHaveCount(0)
+    await field(page).fill('onboarding')
+    await expect(row(page, 'Beta onboarding subtitle')).toBeVisible()
+    await expect(rows(page)).toHaveCount(1)
+    expect(new Set(called)).toEqual(new Set([`${BETA}.search`]))
+    await page.keyboard.press('Escape')
+    await expect(palette(page)).toHaveCount(0)
+
+    await page.getByRole('checkbox', { name: 'Search Beta' }).click()
+    await expect(page.getByTestId('nav-search')).toHaveCount(0)
+    await page.keyboard.press('/')
+    // The next key shows that the page has done the one before
+    await page.keyboard.press('Shift+?')
+    await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible()
+    await expect(palette(page)).toHaveCount(0)
+})
+
+// The end of the frame closes the search before the store resets, so the unit tests of the store and of
+// `use-search-results.ts` have the two parts that this case cannot turn red.
+test('the next user sees no text and no rows of the last one', async ({
+    page,
+    server,
+    newMember,
+}) => {
+    const { id, email, password } = await newMember()
+    await loginAs(page, email, password)
+    await navigateToPackage(page, ALPHA)
     await openSearch(page)
     await page.keyboard.type('onboarding')
     await expect(row(page, 'Alpha onboarding subtitle')).toBeVisible()
-    await page.keyboard.press('Escape')
-    await signOut(page)
+    await endSessionsOf(server, id)
+    await expect(page.getByTestId('identifier')).toBeVisible()
+    await expect(palette(page)).toHaveCount(0)
     await signInWith(page, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD)
+    // Before the user menu, whose button an open search covers
+    await expect(appShell(page)).toBeAttached()
+    await expect(palette(page)).toHaveCount(0)
+    await expectSignedInAs(page, TEST_COLLABORATOR_EMAIL)
     await navigateToPackage(page, ALPHA)
     await openSearch(page)
     await expect(field(page)).toHaveValue('')

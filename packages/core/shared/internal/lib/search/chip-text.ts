@@ -1,8 +1,27 @@
+import { parseQuery } from '@tinycld/core/shared/internal/lib/search/parse-query'
 import type { SearchRow } from '@tinycld/core/shared/lib/search/types'
 
 /** The chips as the user types them: `gizmos: cogs: `. For the text after them, use `remainder` of `parseQuery`. */
 export function chipsToText(chips: readonly string[]): string {
     return chips.map(name => `${name}: `).join('')
+}
+
+interface RawTextChange {
+    last: string
+    next: string
+    names: readonly string[]
+}
+
+/**
+ * The text after a change in a field that shows the chips as text. With only chips in it, a backspace takes the last one
+ * away, as it does where the chips are labels. It compares the texts, because a native field changes its text after the
+ * event of the key.
+ */
+export function rawTextAfter({ last, next, names }: RawTextChange): string {
+    const { chips, remainder } = parseQuery(last, names)
+    const isBackspace = last !== '' && next === last.slice(0, -1)
+    if (!isBackspace || chips.length === 0 || remainder !== '') return next
+    return chipsToText(chips.slice(0, -1))
 }
 
 type SelectHandler = (row: SearchRow) => void

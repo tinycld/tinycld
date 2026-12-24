@@ -1,12 +1,16 @@
 import type { SlotEntry } from 'ferrobase:packages'
 import { useQueries } from '@tanstack/react-query'
+import type { Failure } from '@tinycld/core/client/internal/components/search/SearchFailure'
 import { isComposingKey } from '@tinycld/core/client/internal/lib/is-composing-key'
+import { recoveryOf } from '@tinycld/core/client/internal/lib/load-recovery'
+import { LOAD_RETRY } from '@tinycld/core/client/internal/lib/search/load-retry'
 import {
     type LoadedSearch,
     loadSearch,
     searchEntryOf,
 } from '@tinycld/core/client/internal/lib/search/registry'
 import { listText, resultNotes } from '@tinycld/core/client/internal/lib/search/search-texts'
+import { useHeldEnter } from '@tinycld/core/client/internal/lib/search/use-held-enter'
 import { useSearchResults } from '@tinycld/core/client/internal/lib/search/use-search-results'
 import { useSelectedRow } from '@tinycld/core/client/internal/lib/search/use-selected-row'
 import {
@@ -43,6 +47,7 @@ function useLoadedSearches(packages: SearchPackage[]) {
             staleTime: Number.POSITIVE_INFINITY,
             structuralSharing: false,
             networkMode: 'always' as const,
+            ...LOAD_RETRY,
         })),
     })
 }
@@ -65,7 +70,7 @@ function groupByPackage(rows: readonly SearchRow[]): Record<string, SearchRow[]>
     return groups
 }
 
-const countText = (count: number) => (count === 1 ? '1 result' : `${count} results`)
+const countTextOf = (count: number) => (count === 1 ? '1 result' : `${count} results`)
 
 /** The keys that work now. The `:` and the ⌫ show only when they do something. */
 function keyHintsOf(fieldText: string, chips: string[], packages: SearchPackage[]): string[] {
@@ -91,7 +96,10 @@ export function useSearchPalette(installed: SearchPackage[]) {
     }))
     const labelOf = (name: string) => packages.find(entry => entry.name === name)?.label ?? name
 
-    const { typed, result, searchId, problem, isSearching } = useSearchResults(text, packages)
+    const { typed, typedId, result, searchId, problem, isSearching } = useSearchResults(
+        text,
+        packages
+    )
     const { chips, remainder } = typed
     const sections = buildSections(groupByPackage(result.rows), packages, chips, result.rows)
     // In the order of the screen
@@ -117,16 +125,31 @@ export function useSearchPalette(installed: SearchPackage[]) {
             return
         }
         setWaitsFor(row.package)
-        const load = loaded[installed.findIndex(({ name }) => name === row.package)]
+        const load = loadOf(row.package)
         if (load?.isError) void load.refetch()
     }
-    const waitsForLoad = loaded.some(
-        ({ isFetching }, index) => isFetching && installed[index]?.name === waitsFor
-    )
-    const openNote =
-        waitsFor === null || waitsForLoad ? [] : ['Could not open this result. Try again.']
+    const loadOf = (name: string) =>
+        loaded[installed.findIndex(installedOne => installedOne.name === name)]
+    const waitedLoad = waitsFor === null ? undefined : loadOf(waitsFor)
+    const openFailure: Failure | null =
+        waitedLoad === undefined || waitedLoad.isFetching
+            ? null
+            : {
+                  text: 'Could not open this result.',
+                  // The queue still has the row, so it opens after a load that works
+                  recovery: recoveryOf(waitedLoad.error, () => void waitedLoad.refetch()),
+              }
+    const { enter, forget } = useHeldEnter({
+        typedId,
+        canOpen: selected !== undefined && searchId === typedId,
+        isSearching,
+        open: () => {
+            if (selected) pick(selected)
+        },
+    })
 
     const changeText = (nextChips: string[], rest: string) => {
+        forget()
         picks.forget()
         setWaitsFor(null)
         setText(chipsToText(nextChips) + rest)
@@ -154,6 +177,8 @@ export function useSearchPalette(installed: SearchPackage[]) {
     const onKeyPress = (event: TextInputKeyPressEvent) => {
         const native = event.nativeEvent as Partial<KeyboardEvent>
         if (isComposingKey(native)) return
+        // `onSubmitEditing` comes after this one
+        if (native.key !== 'Enter') forget()
         const lastChip = chips.at(-1)
         if (native.key === 'ArrowDown') moveSelection(1)
         else if (native.key === 'ArrowUp') moveSelection(-1)
@@ -163,9 +188,11 @@ export function useSearchPalette(installed: SearchPackage[]) {
     }
 
     const emptyText = listText({ problem, isSearching, result })
-    const notes = [...openNote, ...resultNotes(result, labelOf)]
-    const count = rows.length === 0 ? [] : [countText(rows.length)]
-    useNativeAnnouncement(isSearching ? '' : [emptyText, ...count, ...notes].join(' ').trim())
+    const notes = resultNotes(result, labelOf)
+    // Not for each package that answers: only when the search has its end
+    const countText = isSearching || rows.length === 0 ? '' : countTextOf(rows.length)
+    const spoken = [openFailure?.text, emptyText, countText, ...notes].filter(Boolean).join(' ')
+    useNativeAnnouncement(isSearching ? '' : spoken)
 
     return {
         actions: installed.flatMap(({ name }, index): GivenActions[] => {
@@ -186,13 +213,13 @@ export function useSearchPalette(installed: SearchPackage[]) {
         selected,
         select,
         pick,
-        pickSelected: () => {
-            if (selected) pick(selected)
-        },
+        enter,
         listId,
         optionId,
         labelOf,
         emptyText,
+        countText,
+        openFailure,
         notes,
         keyHints: keyHintsOf(remainder, chips, packages),
         isSearching,
