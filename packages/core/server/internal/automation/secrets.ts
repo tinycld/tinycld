@@ -37,6 +37,7 @@ export async function takeSecrets(
     const rows = await secretsOf(tx, ruleId)
     const rowOf = new Map(rows.map(row => [row.action_uid, row]))
     const writes: BatchOperation[] = []
+    const added: { action_uid: string; value: string }[] = []
     const keep = new Set<string>()
     for (const [index, action] of actions.entries()) {
         const { uid, ref, params } = action
@@ -57,20 +58,24 @@ export async function takeSecrets(
                 const message = `A secret has at most ${SECRET_MAX} characters.`
                 throw reject('secret_too_long', message, { field })
             }
-            writes.push(
-                row === undefined
-                    ? {
-                          create: 'core/rule_secrets',
-                          record: { rule: ruleId, action_uid: uid, ...set },
-                      }
-                    : { update: 'core/rule_secrets', id: row.id, set }
-            )
+            if (row === undefined) added.push({ action_uid: uid, ...set })
+            else writes.push({ update: 'core/rule_secrets', id: row.id, set })
         } else if (stored?.ref !== ref || row === undefined) {
             throw reject('secret_missing', 'Enter the secret again.', { field })
         }
         params[key] = SAVED_SECRET
         keep.add(uid)
     }
-    writes.push(...rows.filter(row => !keep.has(row.action_uid)).map(deleteOf))
+    // A new secret takes the row of one that goes, with another uid and value: one write in place of two
+    const free = rows.filter(row => !keep.has(row.action_uid))
+    for (const set of added) {
+        const row = free.pop()
+        writes.push(
+            row === undefined
+                ? { create: 'core/rule_secrets', record: { rule: ruleId, ...set } }
+                : { update: 'core/rule_secrets', id: row.id, set }
+        )
+    }
+    writes.push(...free.map(deleteOf))
     if (writes.length > 0) await tx.batch(writes)
 }

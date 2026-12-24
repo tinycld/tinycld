@@ -49,16 +49,21 @@ const valuesOf = ({ trigger_config, conditions, actions }: RuleParts) => [
 export const sizeOfRule = (rule: RuleParts): number => sizeOf(rule.name, ...valuesOf(rule))
 
 /**
- * The most that a save takes. No real rule comes near. Each write of a rule copies all its values some times, and the
- * hooks of a write have 100 ms.
+ * The most that a save takes, in the builder and on the server. A rule with the most conditions and with 6 params in
+ * each of 100 actions has 1,466 values.
  *
- * These numbers are interim. They rise when the pin has G120, a `before` hook that does not copy the full record, and
- * G123, a read that names its fields.
+ * Each write of a rule copies all its values some times, and the hooks of a write have 100 ms of CPU time. Measured
+ * (2026-12-24): the largest rule needs 10 to 14 ms, with a new secret in each action. With 200 actions and 5,000 values,
+ * it needed 28 to 31 ms. The margin must be large, because a slow machine needs some times more, and a person does not
+ * see that a save is too slow: after `hook_timeout`, the client sends the write again for 31 s and says nothing (G127).
+ *
+ * These numbers are interim. They rise or go when the pin has G120, a `before` hook that does not copy the full record,
+ * and G123, a read that names its fields.
  */
 export const RULE_LIMITS = {
-    actions: 200,
+    actions: 100,
     /** The JSON values of the trigger, the conditions and the actions. */
-    values: 5_000,
+    values: 1_500,
     /** The characters of the JSON of the same parts and of the name. */
     characters: 64 * 1024,
 }
@@ -69,21 +74,42 @@ export const LARGEST_SIZE = 256 * (RULE_LIMITS.values + 1) + 2 * RULE_LIMITS.cha
 // Server code has no `Intl`, so `toLocaleString` gives no commas there
 const withCommas = (count: number) => String(count).replace(/\B(?=(\d{3})+$)/g, ',')
 
-/** Which limit the rule is over, as a text for the person, or null. */
-export function problemOfSize(rule: RuleParts): string | null {
+/** With the number that the rule has, so that the person knows how much must go. */
+const tooLarge = (what: string, most: number, toDo: string) =>
+    `This rule has ${what}. A rule has at most ${withCommas(most)}. ${toDo}`
+
+/**
+ * Which limit the rule is over, as a text for the person, or the `size` of a rule that is over none. One count gives
+ * both, because the hook of a save has little time.
+ */
+export function checkedSize(rule: RuleParts): { problem: string } | { size: number } {
     const { actions, values, characters } = RULE_LIMITS
     if (Array.isArray(rule.actions) && rule.actions.length > actions) {
-        return `This rule has more than ${withCommas(actions)} actions, which is the most. Remove some, or make a second rule.`
+        const what = `${withCommas(rule.actions.length)} actions`
+        return { problem: tooLarge(what, actions, 'Remove some, or make a second rule.') }
     }
     const parts = valuesOf(rule)
     const count = countOf(...parts)
     if (count.values > values) {
-        return `This rule has more than ${withCommas(values)} values in its trigger, conditions and actions, which is the most. Remove some, or make a second rule.`
+        const what = `${withCommas(count.values)} values in its trigger, conditions and actions`
+        return { problem: tooLarge(what, values, 'Remove some, or make a second rule.') }
     }
-    const isTooLong = () => JSON.stringify([rule.name, ...parts]).length > characters
-    // The first test is for speed: it needs no JSON of a very long text
-    if (count.characters > characters || isTooLong()) {
-        return `This rule has more than ${withCommas(characters)} characters in all its texts together, which is the most. Make its texts shorter.`
+    // A very long text needs no JSON, which takes time. Its length without the marks of the JSON is near enough
+    const length =
+        count.characters > 2 * characters
+            ? count.characters
+            : JSON.stringify([rule.name, ...parts]).length
+    if (length > characters) {
+        const what = `${withCommas(length)} characters in all its texts together`
+        const over = length - characters
+        const toDo = `Make its texts at least ${withCommas(over)} character${over === 1 ? '' : 's'} shorter.`
+        return { problem: tooLarge(what, characters, toDo) }
     }
-    return null
+    return { size: sizeOf(rule.name) + memoryOf(count) }
+}
+
+/** Which limit the rule is over, as a text for the person, or null. */
+export function problemOfSize(rule: RuleParts): string | null {
+    const checked = checkedSize(rule)
+    return 'problem' in checked ? checked.problem : null
 }

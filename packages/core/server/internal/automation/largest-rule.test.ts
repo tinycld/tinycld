@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import {
@@ -153,9 +154,33 @@ const ruleWith = (owner: string, values: Row = {}) => ({
     ...values,
 })
 
+/**
+ * Runs writes whose hooks must all end in time. After `hook_timeout`, the client sends a write again for 31 s and says
+ * nothing (G127), and a job starts again too. So a write that passes at a second try looks like a good one. The log
+ * tells it, and at once.
+ */
+async function inTime<T>(run: () => Promise<T>): Promise<T> {
+    const timeouts = () => linesOf(logs, 'hook_timeout')
+    const before = timeouts().length
+    const checkLog = () => expect(timeouts().slice(before), 'a hook ran out of time').toEqual([])
+    let isDone = false
+    const watch = async () => {
+        while (!isDone) {
+            checkLog()
+            await setTimeout(25)
+        }
+    }
+    const running = withLog(server, run).finally(() => {
+        isDone = true
+    })
+    const [result] = await Promise.all([running, watch()])
+    checkLog()
+    return result
+}
+
 async function make(client: SignedInClient, values: Row = {}) {
     const row = ruleWith(client.id, values)
-    await withLog(server, () => insert(client, 'core/rules', row))
+    await inTime(() => insert(client, 'core/rules', row))
     return row.id
 }
 
@@ -223,7 +248,7 @@ describe('the largest rule', () => {
         const { size } = await ruleOf(id)
         expect(size).toBe(sizeOfRule(ruleWith('', { actions: LARGEST })))
         expect(await secretsOf(id)).toEqual(eachHas(secretOf('s')))
-        await withLog(server, async () => {
+        await inTime(async () => {
             await update(boss, 'core/rules', id, { enabled: false })
             await update(boss, 'core/rules', id, { enabled: true })
             await update(boss, 'core/rules', id, { name: 'q' })
@@ -232,19 +257,22 @@ describe('the largest rule', () => {
         expect(await ruleOf(id)).toMatchObject({ name: 'q', enabled: true, size })
         expect(await secretsOf(id)).toEqual(eachHas(secretOf('t')))
         const kept = largestActions(SAVED_SECRET).slice(1)
-        await withLog(server, () => update(boss, 'core/rules', id, { actions: kept }))
+        await inTime(() => update(boss, 'core/rules', id, { actions: kept }))
         expect((await ruleOf(id)).size).toBeLessThan(size as number)
         expect(await secretsOf(id)).toHaveLength(kept.length)
     })
 
-    // Each action then loses its stored secret and gets another row: the most writes that one save can make
-    test('can get a new uid in each action, six times', async () => {
+    // The most expensive save: each secret goes, and each action brings another one
+    test('can get a new uid in each action, with one write for each secret', async () => {
         const id = await make(boss, { actions: LARGEST })
-        for (const mark of ['a', 'b', 'c', 'd', 'e', 'f']) {
-            const actions = largestActions(secretOf(mark), mark)
-            await withLog(server, () => update(boss, 'core/rules', id, { actions }))
-            expect(await secretsOf(id)).toEqual(eachHas(secretOf(mark)))
-        }
+        const idsOf = async () =>
+            (await find('core/rule_secrets', { rule: { _eq: id } })).map(row => row.id).sort()
+        const before = await idsOf()
+        const actions = largestActions(secretOf('n'), 'n')
+        await inTime(() => update(boss, 'core/rules', id, { actions }))
+        expect(await secretsOf(id)).toEqual(eachHas(secretOf('n')))
+        // Each row has another secret now. New rows would be a create and a delete for each
+        expect(await idsOf()).toEqual(before)
     })
 
     // Else the rule is saved, and the next save of it is refused
@@ -260,7 +288,7 @@ describe('the largest rule', () => {
             insert(boss, 'core/rules', ruleWith(boss.id, { name: long, actions }))
         ).rejects.toMatchObject({ reason: 'too_large' })
         const id = await make(boss, { actions })
-        await withLog(server, () => update(boss, 'core/rules', id, { name: 'q' }))
+        await inTime(() => update(boss, 'core/rules', id, { name: 'q' }))
     })
 
     test.each<[string, Row]>([
@@ -280,19 +308,28 @@ describe('the largest rule', () => {
     test('goes off after its owner is deleted', async () => {
         const leaver = await clients.signIn('admin')
         const id = await make(leaver, { ...PERSONAL, actions: LARGEST })
-        expect(await removeUser(leaver)).toMatchObject({ personalRulesStopped: 1 })
-        await settleJobs(server)
+        await inTime(async () => {
+            expect(await removeUser(leaver)).toMatchObject({ personalRulesStopped: 1 })
+            await settleJobs(server)
+        })
         expect(await ruleOf(id)).toMatchObject({ enabled: false })
     })
 })
 
 const [firstAction = { uid: '0', ref: '', params: {} }, ...otherActions] = LARGEST
 const { p0 = '' } = firstAction.params
+const TOO_LONG = 'has 65,537 characters in all its texts together. A rule has at most 65,536.'
 const TOO_LARGE: [string, Row][] = [
-    ['200 actions', { actions: [...LARGEST, { uid: 'z', ref: 'gadgets:note', params: {} }] }],
-    ['5,000 values', { trigger_config: { cron: '' }, actions: LARGEST }],
     [
-        '65,536 characters',
+        'has 101 actions. A rule has at most 100.',
+        { actions: [...LARGEST, { uid: 'z', ref: 'gadgets:note', params: {} }] },
+    ],
+    [
+        'has 1,501 values in its trigger, conditions and actions. A rule has at most 1,500.',
+        { trigger_config: { cron: '' }, actions: LARGEST },
+    ],
+    [
+        TOO_LONG,
         {
             actions: [
                 { ...firstAction, params: { ...firstAction.params, p0: `${p0}x` } },
@@ -300,13 +337,13 @@ const TOO_LARGE: [string, Row][] = [
             ],
         },
     ],
-    ['65,536 characters', { name: 'rr', actions: LARGEST }],
+    [TOO_LONG, { name: 'rr', actions: LARGEST }],
 ]
 
 test.each(
     TOO_LARGE
-)('a save of more than %s is refused, and the text names the limit', async (limit, values) => {
-    const refused = { reason: 'too_large', message: expect.stringContaining(`more than ${limit}`) }
+)('a save above a limit is refused, and the text says: %s', async (text, values) => {
+    const refused = { reason: 'too_large', message: expect.stringContaining(text) }
     await expect(insert(boss, 'core/rules', ruleWith(boss.id, values))).rejects.toMatchObject(
         refused
     )
