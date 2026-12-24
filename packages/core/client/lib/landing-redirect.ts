@@ -1,19 +1,17 @@
+import { nextStep, RETURN_PAUSE_MS } from '@tinycld/core/client/internal/lib/landing-retry'
 import {
     endLandingMove,
     forgetLandingStep,
     hasLandingStep,
+    hasLeftLanding,
     isOnTheWay,
+    noteLandingLeft,
     noteLandingStep,
 } from '@tinycld/core/client/internal/lib/landing-step'
 import { getResolvedAddress, probeServer } from '@tinycld/core/client/lib/server-address'
 import { useReadCommittedUrl, useUrl } from '@tinycld/core/client/lib/use-url'
 import { type Href, Link, router, routerStore } from 'one'
 import { useCallback, useEffect, useRef } from 'react'
-
-/** The pauses before the next tries to load a file that did not come from a server that answers. */
-const RETRY_PAUSES_MS = [1_000, 3_000]
-const NO_SERVER_PAUSE_MS = 3_000
-const RETURN_PAUSE_MS = 1_000
 
 /** The path of an address, in the form of `useUrl`. */
 const pathOf = (address: string) => decodeURIComponent(address.split(/[?#]/)[0])
@@ -33,6 +31,9 @@ const isServerThere = () =>
 /**
  * Gives a reader that is true while One loads the page that the user chose. The path of One stays at `from` in that
  * time. One does not always tell the end of a load, so a new path is an end too.
+ *
+ * A limit: when a load throws, One tells no end and the path stays. The reader is then true until the next load or the
+ * end of the visit. The landing page still loads its file again, but it opens no document.
  */
 function useReadIsLeaving(from: string): () => boolean {
     const isLeaving = useRef(false)
@@ -83,15 +84,29 @@ interface UserReaders {
     isLeaving: () => boolean
 }
 
-/** Notes the move until the router has the full path, or another one. The landing page is gone before that. */
-function noteMove(from: string, to: string, readPath: () => string): void {
+/**
+ * Makes the move, and notes it until the router has the full path, or another one, or is back. The landing page is gone
+ * before that.
+ */
+function moveOn(from: string, to: string, href: Href, readPath: () => string): void {
     noteLandingStep(from, to)
-    const stop = router.subscribe(() => {
+    // Not only in the step: the next visit forgets that one
+    let hasLeft = false
+    const look = () => {
         const path = readPath()
-        if (path === from || isOnTheWay(path, to)) return
-        endLandingMove(to)
-        stop()
-    })
+        if (path !== from) {
+            hasLeft = true
+            noteLandingLeft(from)
+        }
+        if (hasLeft && !isOnTheWay(path, to)) {
+            endLandingMove(to)
+            stop()
+        }
+    }
+    const stop = router.subscribe(look)
+    // One tells a move before it has its path, and then only the path that shows. A Back can come before that one. The
+    // promise ends when One has the path, or when it loads the document in place of the move and the path stays.
+    void Promise.resolve(router.replace(href)).then(look)
 }
 
 /**
@@ -104,7 +119,8 @@ function sendOn(from: string, href: Href, { readPath, isLeaving }: UserReaders):
     let isStopped = false
     let pause: ReturnType<typeof setTimeout> | undefined
     const later = (ms: number, act: () => void) => {
-        pause = setTimeout(act, ms)
+        // A move can stop all of it before it returns
+        if (!isStopped) pause = setTimeout(act, ms)
     }
 
     // A user who is on the way to another page can still press Back before it shows, and no render tells that
@@ -112,17 +128,15 @@ function sendOn(from: string, href: Href, { readPath, isLeaving }: UserReaders):
         if (isHere()) act()
         else later(RETURN_PAUSE_MS, () => whenHere(act))
     }
-    // The same Back can come after the move, so a user who is here some time later needs a new one
+    // The same Back can come after the move, and the user then needs a new one
     const watchForReturn = () =>
-        later(RETURN_PAUSE_MS, () =>
-            whenHere(() => {
-                forgetLandingStep(from)
-                load(0)
-            })
-        )
+        later(RETURN_PAUSE_MS, () => {
+            if (!hasLeftLanding(from) || !isHere()) return watchForReturn()
+            forgetLandingStep(from)
+            load(0)
+        })
     const move = () => {
-        noteMove(from, pathOf(address), readPath)
-        router.replace(href)
+        moveOn(from, pathOf(address), href, readPath)
         watchForReturn()
     }
 
@@ -139,14 +153,14 @@ function sendOn(from: string, href: Href, { readPath, isLeaving }: UserReaders):
     const retry = async (failures: number) => {
         const isAnswered = await isServerThere()
         if (isStopped) return
-        // A document would show the error page of the browser
-        if (!isAnswered) later(NO_SERVER_PAUSE_MS, () => load(failures))
-        else if (failures < RETRY_PAUSES_MS.length)
-            later(RETRY_PAUSES_MS[failures], () => load(failures + 1))
-        // It would stop the load of the page that the user chose
-        else if (!isHere() || isLeaving()) later(RETURN_PAUSE_MS, () => load(failures))
-        // The server can have a new version, without this file. A new document gets the files of that version.
-        else location.replace(address)
+        const step = nextStep({
+            isAnswered,
+            failures,
+            isHere: isHere(),
+            isLeaving: isLeaving(),
+        })
+        if (step === 'document') location.replace(address)
+        else later(step.pauseMs, () => load(step.failures))
     }
 
     // With a noted step, the move of this visit is on its way

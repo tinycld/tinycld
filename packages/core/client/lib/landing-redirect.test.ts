@@ -218,12 +218,31 @@ it('sends a user who pressed Back after the move to the target of that time', as
     moveThePath()
     moveThePath()
     const { rerender } = land(HOME)
-    // The Back comes before a render with the new path
+    // The Back comes before a render with the new path, and never in the task of the move itself
+    await pass(0)
     h.pathname = '/gizmos'
     rerender({ target: '/gizmos/other' as Href })
     expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
     await pass(LONG)
     expect(h.replace.mock.calls).toEqual([['/gizmos/home'], ['/gizmos/other']])
+})
+
+// One answers a move with a load of the document when the app is older than the server
+it('does not repeat a move that leaves the path as it is', async () => {
+    const { rerender } = land(HOME)
+    await pass(LONG)
+    rerender({ target: '/gizmos/other' as Href })
+    await pass(LONG)
+    expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
+})
+
+it('sets no timer when the move itself takes the landing page away', async () => {
+    const { arrive } = holdFile()
+    const { unmount } = land(HOME)
+    h.replace.mockImplementationOnce(() => unmount())
+    await arrive()
+    expect(h.replace).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
 })
 
 it('does not move the user after the landing page went away', async () => {
@@ -383,6 +402,14 @@ it('ends the note of its move when the user goes to another page', () => {
     land('/widgets/one/home' as Href)
     tell('/widgets')
     tell('/cogs')
+    expect(landingPathOf('/widgets')).toBe('/widgets')
+    expect(h.listeners.size).toBe(0)
+})
+
+it('ends the note of its move when the user comes back to the landing page', () => {
+    land('/widgets/one/home' as Href)
+    tell('/widgets')
+    tell('/gizmos')
     expect(landingPathOf('/widgets')).toBe('/widgets')
     expect(h.listeners.size).toBe(0)
 })
