@@ -1,4 +1,5 @@
-import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
+import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
+import { describedBy, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useCoveredInputProps } from '@tinycld/core/client/ui/overlay/covered'
 import { autoFocusDataSet } from '@tinycld/core/client/ui/overlay/focus'
@@ -28,6 +29,8 @@ type NumberInputCommonProps = {
     hideError?: boolean
     /** With `hideError`: the id of the element with the error, for a screen reader. */
     errorId?: string
+    /** The id of a note that the caller shows beside the error, for a screen reader. */
+    noteId?: string
     increment?: number
     /** The limits of the steppers. The schema of the form must have them too: a typed number can be outside them. */
     min?: number
@@ -284,6 +287,7 @@ function NumberInputView({
     hint,
     hideError = false,
     errorId,
+    noteId,
     increment = 1,
     min,
     allowDecimal = false,
@@ -315,7 +319,8 @@ function NumberInputView({
     const iconColor = useThemeColor('foreground')
     const focusProps = useCoveredInputProps({ autoFocus, editable: !disabled })
 
-    const stepSize = isCompact ? 'size-8' : 'size-11'
+    const isFinger = useCoarsePointer()
+    const stepSize = isCompact && !isFinger ? 'size-8' : 'size-11'
     const rowClass = hideSteppers
         ? 'flex-row items-center'
         : `flex-row items-center ${isCompact ? 'self-start gap-1.5' : 'gap-2'}`
@@ -362,9 +367,13 @@ function NumberInputView({
                     blurOnSubmit={blurOnSubmit}
                     selectTextOnFocus={selectTextOnFocus}
                     {...focusProps}
+                    disableFullscreenUI
                     dataSet={autoFocusDataSet(focusProps)}
                     accessibilityLabel={accessibilityLabel ?? label}
-                    {...invalidA11y(hasError, hideError ? errorId : ownErrorId)}
+                    {...invalidA11y(
+                        hasError,
+                        describedBy(hasError && !hideError ? ownErrorId : errorId, noteId)
+                    )}
                     testID={inputTestID}
                     placeholder={placeholder}
                     placeholderTextColor={placeholderColor}

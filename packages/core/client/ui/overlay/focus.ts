@@ -397,6 +397,13 @@ function askOwner(layer: Layer): boolean {
  */
 export const BACKDROP_PROPS = { dataSet: { overlayBackdrop: 'true' } } as object
 
+/** A screen reader finds one "Close": the one of the surface, or else the backdrop. */
+export function backdropName(hasCloseButton: boolean) {
+    return hasCloseButton
+        ? ({ accessible: false, importantForAccessibility: 'no' } as const)
+        : ({ accessibilityRole: 'button', accessibilityLabel: 'Close' } as const)
+}
+
 function isUnclaimed(container: HTMLElement) {
     const active = document.activeElement as HTMLElement | null
     if (!active || active === document.body || container.contains(active)) return true

@@ -388,17 +388,18 @@ for (const { name, html, css = '' } of BURSTS) {
 test('a scroll bar that comes and goes with the height has an end', async ({ page }) => {
     await openPage(page)
     const count = await countMessages(page)
-    // The browser of the tests shows no bar that takes room, as those of some systems do. This takes the same room.
-    const width = await frameOf(page).evaluate(frame => {
-        const width = frame.clientWidth
-        new ResizeObserver(() => {
-            frame.style.maxWidth = frame.clientHeight > 500 ? `${width - 20}px` : ''
-        }).observe(frame)
-        return width
-    })
+    const width = await frameOf(page).evaluate(frame => frame.clientWidth)
     const css = `.part { height: 510px }
         @media (max-width: ${width - 10}px) { .part { height: 490px } }`
     await show(page, '<div class="part">Part</div>', css)
+    await expect(frameOf(page)).toHaveCSS('height', '510px')
+    // The browser of the tests shows no bar that takes room, as those of some systems do. This takes the same room. Each
+    // document has a new frame, so it starts after the document came.
+    await frameOf(page).evaluate((frame, width) => {
+        new ResizeObserver(() => {
+            frame.style.maxWidth = frame.clientHeight > 500 ? `${width - 20}px` : ''
+        }).observe(frame)
+    }, width)
     await expect.poll(count).toBeGreaterThan(8)
     // A pointer at rest is no input, also when the document changes below it
     await documentOf(page)
@@ -829,6 +830,131 @@ test('images of our server come, and the app tells that others are missing', asy
         )
     await show(page, '<img alt="moved" src="/moved.png">')
     await expect(sentence).toBeVisible()
+})
+
+const SCRIPT = '**/html-surface.js'
+const silentSentence = (page: Page) =>
+    page.getByRole('alert').getByText('This document cannot be shown here.')
+
+/** The ends of the load of the frame with this text, which the app sees at the same time. */
+async function countLoads(page: Page, text: string) {
+    await page.evaluate(() => {
+        const loads: string[] = []
+        Object.assign(window, { loads })
+        const onLoad = ({ target }: Event) => {
+            if (target instanceof HTMLIFrameElement) loads.push(target.srcdoc)
+        }
+        document.addEventListener('load', onLoad, true)
+    })
+    const countOf = (text: string) =>
+        (Reflect.get(window, 'loads') as string[]).filter(page => page.includes(text)).length
+    return () => page.evaluate(countOf, text)
+}
+
+/** From now on, the time of the page goes on only by `runFor`. A slow machine cannot bring the sentence early. */
+const stopClock = (page: Page) => page.clock.pauseAt(Date.now() + 60_000)
+
+const retryButton = (page: Page) => page.getByRole('button', { name: 'Try again' })
+
+test('a sentence is in place of a document whose script did not come, until the user tries again', async ({
+    page,
+}) => {
+    await page.clock.install()
+    await openPage(page)
+    const loads = await countLoads(page, 'The document')
+    await page.context().route(SCRIPT, route => route.abort())
+    await stopClock(page)
+    await show(page, '<div style="height: 700px">The document</div>')
+    await expect.poll(loads).toBeGreaterThan(0)
+    await page.clock.runFor(2999)
+    await expect(silentSentence(page)).toBeHidden()
+    await page.clock.runFor(1)
+    // The user is in a browser already, so it does not send them to one
+    await expect(page.getByRole('alert')).toHaveText(
+        'This document cannot be shown here. Download it.'
+    )
+    await expect(frameOf(page)).toHaveCount(0)
+    const retry = retryButton(page)
+    // It takes the focus only when the place of the document had it
+    await expect(retry).not.toBeFocused()
+
+    const before = await loads()
+    await retry.focus()
+    await page.keyboard.press('Enter')
+    await expect(frameOf(page)).toBeVisible()
+    await expect(silentSentence(page)).toBeHidden()
+    const place = page.locator(':focus').filter({ has: frameOf(page) })
+    await expect(place).toHaveJSProperty('tabIndex', -1)
+    await expect.poll(loads).toBeGreaterThan(before)
+    await page.clock.runFor(3000)
+    await expect(silentSentence(page)).toBeVisible()
+    await expect(retry).toBeFocused()
+
+    await page.context().unroute(SCRIPT)
+    await page.keyboard.press('Enter')
+    await expect(frameOf(page)).toHaveCSS('height', '700px')
+    await page.clock.runFor(10_000)
+    await expect(silentSentence(page)).toBeHidden()
+    await expect(frameOf(page)).toHaveCSS('height', '700px')
+    await expect(place).toHaveJSProperty('tabIndex', -1)
+})
+
+test('the sentence does not take the focus from another part of the page', async ({ page }) => {
+    await page.clock.install()
+    await openPage(page)
+    const loads = await countLoads(page, '<p>Text')
+    await page.context().route(SCRIPT, route => route.abort())
+    await stopClock(page)
+    await show(page, '<p>Text</p>')
+    await expect.poll(loads).toBeGreaterThan(0)
+    await page.clock.runFor(3000)
+    const before = await loads()
+    await retryButton(page).click()
+    await expect.poll(loads).toBeGreaterThan(before)
+    const field = page.getByLabel('CSS', { exact: true })
+    await field.focus()
+    await page.clock.runFor(3000)
+    await expect(silentSentence(page)).toBeVisible()
+    await expect(field).toBeFocused()
+})
+
+test('the next document has no sentence of the last one', async ({ page }) => {
+    await page.clock.install()
+    await openPage(page)
+    const loads = await countLoads(page, '<p>First')
+    await page.context().route(SCRIPT, route => route.abort())
+    await stopClock(page)
+    await show(page, '<p>First</p>')
+    await expect.poll(loads).toBeGreaterThan(0)
+    await page.clock.runFor(3000)
+    await expect(silentSentence(page)).toBeVisible()
+    await page.context().unroute(SCRIPT)
+    await show(page, '<div style="height: 300px">Second</div>')
+    await expect(frameOf(page)).toHaveCSS('height', '300px')
+    await page.clock.runFor(10_000)
+    await expect(silentSentence(page)).toBeHidden()
+})
+
+test('a document whose script or image is slow gets no sentence', async ({ page }) => {
+    await page.clock.install()
+    await openPage(page)
+    const answers: (() => Promise<void>)[] = []
+    await page.context().route(SCRIPT, route => {
+        answers.push(() => route.continue())
+    })
+    await show(page, '<div style="height: 500px">Slow</div>')
+    await expect.poll(() => answers.length).toBeGreaterThan(0)
+    await page.clock.runFor(10_000)
+    await expect(silentSentence(page)).toBeHidden()
+    await page.context().unroute(SCRIPT)
+    for (const answer of answers) await answer()
+    await expect(frameOf(page)).toHaveCSS('height', '500px')
+
+    await page.context().route('**/never.png', () => {})
+    await show(page, '<div style="height: 600px">Text</div><img src="/never.png" hidden>')
+    await expect(frameOf(page)).toHaveCSS('height', '600px')
+    await page.clock.runFor(10_000)
+    await expect(silentSentence(page)).toBeHidden()
 })
 
 test('the print has the full document with its name, and no script, and leaves nothing', async ({

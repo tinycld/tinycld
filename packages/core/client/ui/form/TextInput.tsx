@@ -1,4 +1,4 @@
-import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
+import { describedBy, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useCoveredInputProps } from '@tinycld/core/client/ui/overlay/covered'
 import { autoFocusDataSet } from '@tinycld/core/client/ui/overlay/focus'
@@ -51,6 +51,8 @@ export type TextInputProps<T extends FieldValues = Record<string, unknown>> = Om
     hideError?: boolean
     /** With `hideError`: the id of the element with the error, for a screen reader. */
     errorId?: string
+    /** The id of a note that the caller shows beside the error, for a screen reader. */
+    noteId?: string
     wrapperProps?: ViewProps
     addon?: ReactNode
     onBlur?: () => void
@@ -71,6 +73,7 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
         hint,
         hideError = false,
         errorId,
+        noteId,
         name,
         control,
         wrapperProps = {},
@@ -108,6 +111,7 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
                         // look belong to this component.
                         {...inputProps}
                         {...focusProps}
+                        disableFullscreenUI
                         ref={inputRef}
                         dataSet={autoFocusDataSet({ ...inputProps, ...focusProps })}
                         secureTextEntry={reveal.secureTextEntry}
@@ -121,7 +125,10 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
                             onBlurProp?.()
                         }}
                         accessibilityLabel={accessibilityLabel ?? label}
-                        {...invalidA11y(hasError, hideError ? errorId : ownErrorId)}
+                        {...invalidA11y(
+                            hasError,
+                            describedBy(hasError && !hideError ? ownErrorId : errorId, noteId)
+                        )}
                         testID={testID ?? name}
                         placeholderTextColor={placeholderColor}
                         className={`border rounded-lg px-3 py-2.5 text-base text-foreground bg-background ${borderClass} ${revealPadding}`}

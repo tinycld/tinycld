@@ -35,6 +35,11 @@ interface MarkdownRendererProps {
      */
     onLinkPress?: LinkPressHandler
     /**
+     * False for a link that a press must not follow, for a place with no app around the text: its words then show as
+     * text, and no link. Give the same function in each render: a new one draws all again.
+     */
+    followsLink?: (href: string) => boolean
+    /**
      * Writes `Ctrl`, `Shift` and `Alt` for `⌘`, `⇧` and `⌥` on a computer that is not from Apple, and not in code. It is
      * for the help. Turn it off for a text of a user, whose `⌘` must stay.
      */
@@ -85,6 +90,7 @@ const PLAIN_TEXT = { paddingBottom: MARKDOWN_TRAILING_SPACE }
 export function MarkdownRenderer({
     body,
     onLinkPress,
+    followsLink,
     translateModifierKeys = true,
     shortcutTableHeuristic = true,
     transformImageUri,
@@ -110,6 +116,7 @@ export function MarkdownRenderer({
                           translatesKeys: translateModifierKeys && !isApplePlatform,
                           findsShortcutTables: shortcutTableHeuristic,
                           onLinkPress: href => linkPress.current?.(href),
+                          followsLink,
                           transformImageUri,
                           imageMaxHeight,
                           textStyle: styles.text,
@@ -125,6 +132,7 @@ export function MarkdownRenderer({
             styles,
             translateModifierKeys,
             shortcutTableHeuristic,
+            followsLink,
             transformImageUri,
             imageMaxHeight,
             scale,

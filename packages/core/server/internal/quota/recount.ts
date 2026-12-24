@@ -19,14 +19,6 @@ export interface RecountDb extends CounterDb {
         collection: 'core/storage_usage',
         query: { readonly where: { readonly entry: { readonly _in: readonly string[] } } }
     ): Promise<Counter[]>
-    find(
-        collection: 'users',
-        query: {
-            readonly where: { readonly id: { readonly _gt: string } }
-            readonly orderBy: readonly [{ readonly field: 'id'; readonly direction: 'asc' }]
-            readonly limit: number
-        }
-    ): Promise<{ readonly id: string }[]>
     aggregate(
         collection: string,
         query: {
@@ -46,8 +38,8 @@ export interface Correction {
     counted: number
 }
 
-// The filter of the owners also has the size
-const OWNERS_PER_READ = MAX_FILTER_VALUES - 1
+/** The most users of `recountOwners`. The filter of the owners also has the size. */
+export const OWNERS_PER_READ = MAX_FILTER_VALUES - 1
 
 type Counted = Map<string, number>
 
@@ -143,20 +135,18 @@ export async function recountTotal(
     return correct(db, pkg, [total], counted)
 }
 
-/** Corrects the counters of the next users after the id `after`. `last` is null when there are no more users. */
+/**
+ * Corrects the counters of these users, at most `OWNERS_PER_READ`. The list of the ids can be older than the transaction:
+ * - A user who came after it is not in it, and needs no correction: the hooks counted each write of this user.
+ * - A user who is gone has no row and no counter, because the relations of both follow the delete. So the sum is 0, and
+ *   nothing is written.
+ */
 export async function recountOwners(
     db: RecountDb,
     pkg: string,
     sources: readonly StorageSource[],
-    after: string
-): Promise<{ corrections: Correction[]; last: string | null }> {
-    const users = await db.find('users', {
-        where: { id: { _gt: after } },
-        orderBy: [{ field: 'id', direction: 'asc' }],
-        limit: OWNERS_PER_READ,
-    })
-    if (users.length === 0) return { corrections: [], last: null }
-    const ids = users.map(({ id }) => id)
+    ids: readonly string[]
+): Promise<Correction[]> {
     const counted: Counted = new Map()
     for (const source of sources) {
         if (source.ownerField === undefined) continue
@@ -165,7 +155,5 @@ export async function recountOwners(
         }
     }
     const entries = ids.map(id => entryOf(pkg, id))
-    const corrections = await correct(db, pkg, entries, counted)
-    // One more transaction would only find that no users remain
-    return { corrections, last: ids.length < OWNERS_PER_READ ? null : ids[ids.length - 1] }
+    return correct(db, pkg, entries, counted)
 }

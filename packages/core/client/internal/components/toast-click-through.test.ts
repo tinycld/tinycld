@@ -27,19 +27,27 @@ describe('ToastRenderer', () => {
             duration: 4000,
             action: { label: 'Undo', onPress: () => {} },
         })
-        const { container, getByText } = render(h(OverlayProvider, null, h(ToastRenderer)))
+        const { container, getByRole, getByText } = render(
+            h(OverlayProvider, null, h(ToastRenderer))
+        )
 
         const takesPress = (node: Element | null) => {
             if (!node) throw new Error('a part of the toast is missing')
             return getComputedStyle(node).pointerEvents !== 'none'
         }
         expect(takesPress(container.querySelector('[data-testid="toast-card"]'))).toBe(false)
-        expect(takesPress(getByText('Sprint 1 completed'))).toBe(false)
-        expect(takesPress(getByText('3 completed · 1 moved to Sprint 2'))).toBe(false)
+        // Android does not know `pointerEvents` of a `Text`, so each text and the icon has a view for it
+        const icon = container.querySelector('[data-testid="toast-card"] svg')
+        const text = getByText('Sprint 1 completed')
+        const body = getByText('3 completed · 1 moved to Sprint 2')
+        for (const part of [text, body, icon]) {
+            expect(part?.parentElement?.dataset.testid).toBeUndefined()
+            expect(takesPress(part?.parentElement ?? null)).toBe(false)
+        }
 
         expect(takesPress(container.querySelector('[aria-label="Dismiss notification"]'))).toBe(
             true
         )
-        expect(takesPress(getByText('Undo').parentElement)).toBe(true)
+        expect(takesPress(getByRole('button', { name: 'Undo' }))).toBe(true)
     })
 })

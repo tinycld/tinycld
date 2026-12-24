@@ -3,6 +3,7 @@
 import { type SeedStart, startServer, type TestServer } from '@ferrobase/client/testing'
 import { type Browser, type BrowserContext, test as base } from '@playwright/test'
 import { type NewMember, type NewMemberRole, newMemberOf } from './accounts'
+import { prepareTraces } from './frame-trace'
 import {
     attachFreezes,
     endWatches,
@@ -10,6 +11,7 @@ import {
     freezeRecords,
     watchFrozenPages,
 } from './frozen-page'
+import { type TakeTurn, takeThreadTurn } from './process-state'
 
 export { expect } from '@playwright/test'
 export type { TestServer }
@@ -23,6 +25,8 @@ interface TestFixtures {
     watchesFreezes: boolean
     /** Where the lines of the watch go: the log of the run. */
     freezeLog: { say: (line: string) => void }
+    /** Who may take the state of the threads: a freeze on purpose must not take the turn of a real one. */
+    threads: { takeTurn: TakeTurn }
     /** The watch of all pages of the test. `context` ends it before its pages close, for the last look at a failed test. */
     freezes: { end: () => Promise<void> }
 }
@@ -82,24 +86,31 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     },
     watchesFreezes: [true, { option: true }],
     freezeLog: { say: line => console.warn(line) },
+    threads: { takeTurn: takeThreadTurn },
     workerBrowser: [{}, { scope: 'worker' }],
     browser: [
         async ({ browser, workerBrowser }, use) => {
             workerBrowser.browser = browser
             browser.on('context', context => workerBrowser.watch?.(context))
+            // Nothing waits for it, so it delays no test. A browser that closes before its end has no problem.
+            prepareTraces(browser).then(problem => {
+                if (problem === undefined || !browser.isConnected()) return
+                console.warn(`A freeze in this worker can have no trace. ${problem}`)
+            })
             await use(browser)
         },
         { scope: 'worker' },
     ],
     freezes: [
-        async ({ watchesFreezes, freezeLog, workerBrowser }, use, testInfo) => {
+        async ({ watchesFreezes, freezeLog, threads, workerBrowser }, use, testInfo) => {
             if (!watchesFreezes) {
                 await use({ end: async () => undefined })
                 return
             }
             const records = freezeRecords(
                 name => testInfo.outputPath(name),
-                line => freezeLog.say(`${testInfo.titlePath.join(' › ')}: ${line}`)
+                line => freezeLog.say(`${testInfo.titlePath.join(' › ')}: ${line}`),
+                threads.takeTurn
             )
             const watches: FreezeWatch[] = []
             const watch = (context: BrowserContext) => {

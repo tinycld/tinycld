@@ -1,5 +1,5 @@
-// The settings screens Appearance and Servers, and the links of About. The order of the apps has no case here yet:
-// `package-order.test.ts` and `packages.test.ts` cover the order itself.
+// The settings screens Appearance and Servers, and the links of About. The order of the apps is in
+// `app-order.spec.ts`.
 import type { Page } from '@playwright/test'
 import { withSettings } from './harness/operator-settings'
 import { expect, test } from './harness/test'

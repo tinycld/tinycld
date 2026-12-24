@@ -25,9 +25,8 @@ const failingKind: NotificationKind = {
         throw new Error('storage')
     },
 }
-const off = { note_shared: false }
 const db: ReadDb = { get: async () => null, find: async () => [] }
-const base = { kind: selfKind, reader: member, preferences: null, record: null, db }
+const base = { kind: selfKind, reader: member, isOff: false, record: null, db }
 
 test.each([
     ['a kind for the reader', {}, 'deliver'],
@@ -49,19 +48,15 @@ test.each([
         },
         'hidden',
     ],
-    ['a type that is off', { preferences: off }, 'muted'],
-    ['a type that is on', { preferences: { note_shared: true } }, 'deliver'],
-    ['a type that is not in the preferences', { preferences: { other: false } }, 'deliver'],
-    ['preferences that are no object', { preferences: 'x' }, 'deliver'],
-    ['a value that is no switch', { preferences: { note_shared: 0 } }, 'deliver'],
-    ['a type with no switch', { kind: unmutable, preferences: { note_lost: false } }, 'deliver'],
+    ['a type that is off', { isOff: true }, 'muted'],
+    ['a type with no switch', { kind: unmutable, isOff: true }, 'deliver'],
 ])('%s', async (_name, change, expected) => {
     expect(await decide({ ...base, ...change })).toBe(expected)
 })
 
 // `muted` for a record that the reader cannot read would tell that the record is there
-test('the access comes before the preferences', async () => {
-    const hidden = { ...base, preferences: off }
+test('the access comes before the switch', async () => {
+    const hidden = { ...base, isOff: true }
     expect(await decide({ ...hidden, kind: recordKind(false), record })).toBe('hidden')
     expect(await decide({ ...hidden, kind: recordKind(true), record: null })).toBe('hidden')
     expect(await decide({ ...hidden, kind: adminKind })).toBe('hidden')
@@ -76,7 +71,7 @@ test('the owner of the record gets the reader, the record and the database', asy
 
 test('an error of canRead is not an answer', async () => {
     await expect(decide({ ...base, kind: failingKind, record })).rejects.toThrow('storage')
-    await expect(decide({ ...base, kind: failingKind, record, preferences: off })).rejects.toThrow(
+    await expect(decide({ ...base, kind: failingKind, record, isOff: true })).rejects.toThrow(
         'storage'
     )
 })

@@ -2,9 +2,9 @@
 
 import { type Db, type JobContext, log } from 'ferrobase:server'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
+import { activePersons } from '@tinycld/core/server/internal/automation/owner'
 import { PACKAGE_LIMIT_MS } from '@tinycld/core/server/internal/classifier/call-package'
 import { type ClassifiedRecord, findSource } from '@tinycld/core/server/internal/classifier/entries'
-import { activeUsers } from '@tinycld/core/server/internal/classifier/members'
 import type { UserResult } from '@tinycld/core/server/internal/classifier/save'
 import { withinTime } from '@tinycld/core/server/internal/time-limit'
 
@@ -42,7 +42,7 @@ export async function giveResult({ payload, job, db }: JobContext<ResultPayload>
         log.warn('classifier.result', 'the package of a result is gone', { app })
         return
     }
-    const [user] = await activeUsers(db, [payload.user])
+    const [user] = await activePersons(db, [payload.user])
     if (user === undefined || (await savedRow(db, payload)) === null) return
 
     let action: unknown

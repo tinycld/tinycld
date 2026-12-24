@@ -21,7 +21,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { addPage, makeScratchApp } from '../packages/core/server/internal/scratch-app.ts'
-import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
+import { buildEditorPages } from './build-editor-page.mjs'
 import { assertHolderLives, stopIfSignalled, unlessStopped, withLock } from './clone-lock.mjs'
 import { linksProblem } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
@@ -334,7 +334,7 @@ async function proveTesting(texts, { write, run }) {
 const PHASES = {
     // Its builds are of the app, and must not hold a fixture package
     problemOf: appDir => linksProblem(appDir) ?? pinProblem(appDir),
-    buildPage: () => buildEditorPage(CORE_PAGE),
+    buildPages: buildEditorPages,
     makeServerApp,
     proof: (appDir, texts, dirs, mode) =>
         withTemporaryFiles(appDir, tools =>
@@ -357,7 +357,7 @@ export function main(
 async function prove({ appDir, texts, mode, phases, stopped }) {
     const problem = phases.problemOf(appDir)
     if (problem) throw new Error(problem)
-    await unlessStopped(stopped, phases.buildPage())
+    await unlessStopped(stopped, phases.buildPages(appDir))
     await stopIfSignalled(stopped)
 
     const outDir = mkdtempSync(join(tmpdir(), 'tinycld-import-proof-'))

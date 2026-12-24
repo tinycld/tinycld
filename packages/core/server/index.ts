@@ -14,3 +14,5 @@ import './internal/shell/public-config'
 import './internal/terms'
 import './internal/webhooks'
 import './rpc'
+// The last one: the hooks run in the order of the imports, and `setup` changes the value of a setting
+import './internal/shell/stored-size'

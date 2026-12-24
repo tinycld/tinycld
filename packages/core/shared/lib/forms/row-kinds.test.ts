@@ -187,8 +187,10 @@ describe('row kinds in the submit schema', () => {
     })
 
     it('refuses a row of a kind the table does not have', () => {
-        const paths = problems({ name: 'N', lines: [{ id: 'r1', kind: 'other' }] }).map(p => p.path)
-        expect(paths).toContain('lines.0.kind')
+        expect(problems({ name: 'N', lines: [{ id: 'r1', kind: 'other' }] })).toContainEqual({
+            path: 'lines.0.kind',
+            message: 'This table has no rows of this kind',
+        })
     })
 })
 

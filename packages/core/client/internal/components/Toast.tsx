@@ -1,6 +1,7 @@
 import { railWidth } from '@tinycld/core/client/components/workspace/rail-width'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { type Toast as ToastType, useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
@@ -110,6 +111,9 @@ const VARIANT_ICONS = {
     error: XCircle,
 } as const
 
+/** For a view around each text and the icon: on Android a `Text` has no `pointerEvents`, and it takes the press. */
+const NO_PRESS = { pointerEvents: 'none' } as const
+
 function entranceOffset(edge: ToastEdge, isReducedMotion: boolean) {
     if (isReducedMotion) return 0
     return edge === 'top' ? -20 : 20
@@ -203,7 +207,9 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
                 ...shadow,
             }}
         >
-            <Icon size={18} color={variantColor} style={{ marginTop: 1 }} />
+            <View style={NO_PRESS}>
+                <Icon size={18} color={variantColor} style={{ marginTop: 1 }} />
+            </View>
 
             {/* The variant otherwise shows only as a colour; the testID lets e2e assert it. */}
             <View
@@ -211,22 +217,32 @@ function ToastCard({ toast, edge }: { toast: ToastType; edge: ToastEdge }) {
                 pointerEvents="box-none"
                 testID={`toast-variant-${toast.variant}`}
             >
-                <Text className="text-sm font-semibold text-foreground" pointerEvents="none">
-                    {toast.title}
-                </Text>
+                <View style={NO_PRESS}>
+                    <Text className="text-sm font-semibold text-foreground">{toast.title}</Text>
+                </View>
                 <ToastBody isVisible={!!toast.body} body={toast.body} color={mutedColor} />
                 <ToastAction action={toast.action} color={variantColor} />
             </View>
 
-            <Pressable
-                onPress={() => removeToast(toast.id)}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Dismiss notification"
-            >
-                <X size={16} color={mutedColor} />
-            </Pressable>
+            <DismissButton color={mutedColor} onPress={() => removeToast(toast.id)} />
         </Animated.View>
+    )
+}
+
+// The target of a finger takes the padding of the card and the gap beside the text, so the card keeps its size
+const IN_PADDING = '-my-3.5 -mr-3.5 -ml-2.5 items-center justify-center'
+
+function DismissButton({ color, onPress }: { color: string; onPress: () => void }) {
+    const touchTarget = useTouchTarget()
+    return (
+        <Pressable
+            onPress={onPress}
+            className={touchTarget && `${touchTarget} ${IN_PADDING}`}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss notification"
+        >
+            <X size={16} color={color} />
+        </Pressable>
     )
 }
 
@@ -241,11 +257,14 @@ function ToastBody({
 }) {
     if (!isVisible) return null
     return (
-        <Text style={{ fontSize: 13, color }} pointerEvents="none">
-            {body}
-        </Text>
+        <View style={NO_PRESS}>
+            <Text style={{ fontSize: 13, color }}>{body}</Text>
+        </View>
     )
 }
+
+// The target of a finger takes the padding of the card, and some of the text above it, which is no target
+const BELOW_TEXT = '-mt-2.5 -mb-3.5 justify-center'
 
 function ToastAction({
     action,
@@ -254,9 +273,14 @@ function ToastAction({
     action?: { label: string; onPress: () => void }
     color: string
 }) {
+    const touchTarget = useTouchTarget()
     if (!action) return null
     return (
-        <Pressable onPress={action.onPress} style={{ marginTop: 4 }}>
+        <Pressable
+            onPress={action.onPress}
+            accessibilityRole="button"
+            className={touchTarget ? `${touchTarget} ${BELOW_TEXT}` : 'mt-1'}
+        >
             <Text style={{ fontSize: 13, fontWeight: '600', color }}>{action.label}</Text>
         </Pressable>
     )

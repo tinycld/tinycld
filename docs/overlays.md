@@ -31,8 +31,9 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
 
 - **The layer host.** A view at the app root for a Dialog; a Sheet has its own
   above the tab bar of a phone. On native, a Popover and a Menu use an RN
-  `Modal` in place of a host (full-screen, status bar translucent, so
-  `measureInWindow` and the layer share a coordinate space). Layers stack in
+  `Modal` (full-screen, status bar translucent, so `measureInWindow` and the
+  layer share a coordinate space). On iOS it is in no host. On Android it is in the
+  root host, only so that it goes after its blur. Layers stack in
   mount order, so a menu inside a dialog inside a dialog needs no z-index.
   A sheet that opens while a layer above the tab bar is open (a centered Dialog,
   a Drawer, on web also a Popover) goes to the root host, so the last surface to
@@ -56,15 +57,21 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   phone turns below an open sheet is out of reach too, also on web. A panel that
   a package draws over its page by hand does not hide the page: use a surface of
   the kit.
-- **Contexts on native.** A Dialog, a Sheet and a phone Popover render in a host
-  at the app root, so the declaring screen's React contexts do not reach them
-  there. A package whose layer content reads its own context registers it once
-  with `carryIntoOverlays(MyContext)` from `@tinycld/core/client/ui/overlay/carried-contexts`;
+- **Contexts on native.** A Dialog, a Sheet and a phone Popover, and on Android
+  each Popover and Menu, render in a host at the app root, so the declaring
+  screen's React contexts do not reach them there. A package whose layer content
+  reads its own context registers it once with `carryIntoOverlays(MyContext)`
+  from `@tinycld/core/client/ui/overlay/carried-contexts`;
   the portal reads the value where the layer is declared and provides it again
   inside. A provider that sets more contexts from the same value gives its own
   component as the second argument. Web portals keep every context and need nothing. An overlay `Drawer`
   (gluestack's own portal) carries the same registered contexts, on every
   platform.
+- **A change of the user or the server.** The page and its layers go. A new sheet
+  host does not draw the layers of the tree before it. A layer in the root host can
+  render one time more with the data of the old user. So a query in a layer takes
+  the user id from `useFerrobase()`, which is of the same user as the data, and not
+  from `useAuth()`: with the new id, it would read on the closed connection.
 - **Errors.** An error in the content of a surface goes to the error boundary
   around the place where the surface is declared, on every platform. A native host,
   and the portal of a `Drawer` also on web, is above all boundaries, so the kit
@@ -159,9 +166,40 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   A surface that starts to close takes the focus from a text input in it, so that
   the keyboard closes. An input of the page below, or of a surface above, keeps
   the focus. A drawer does this when it accepts a swipe, before it slides away. An
-  inline Drawer does none of this. The iOS simulator (iOS 26.5) shows that the
-  keyboard closes with the surface. The run on Android, and the run of the open on
-  the two, are not done: `docs/v1/native-trial.md`.
+  inline Drawer does none of this. The iOS simulator (iOS 26.5) and the Android
+  emulator (API 37) show that the keyboard closes with the surface. The state of
+  each case is in `docs/v1/native-trial.md`.
+- **A hardware keyboard on Android.** After a blur, Android still gives the keys to
+  the last input. And when the view with the focus goes away, or no view has it at
+  the first key, Android gives the focus to the first view that takes it, which can
+  be a button: Space or Enter would press it. So each surface but a Popover, which
+  is a window of its own, has a hidden input that holds the focus when no field of
+  the surface takes it. And the app starts with a hidden view that takes the focus
+  and does nothing (`overlay/focus-holder.tsx`). The results on a device are in
+  `docs/v1/native-trial.md`. Before API 30 there is no hidden input, because a
+  `ScrollView` there would use the first press only to take the focus from it. The
+  focus does not go back to the button that opened the surface: React Native 0.88
+  can focus only a text input there.
+- **A removed layer on Android.** React Native sends a blur at the end of the JS
+  task, and the removal of a view in the same task can come before it, also from a
+  microtask or an effect. So the content of each layer that goes away stays until a
+  later task (`afterBlur`). A Sheet that closes (also a Dialog on a phone) shows the
+  children of its last open render until then, so an owner can give `null` when its
+  record is gone. A component in the content that takes its field away by its own
+  state or store has no such help. A form that opens another surface at its save
+  must close (`isOpen`) and not get a new `key`. At a change of the user or the
+  server, the content goes at once (`overlay/kept-content.ts`). Known limits: the
+  main thread can stop for a full JS task between the two queues of React Native
+  (`dispatchMountItems`), and the removal then goes first. A field with `autoFocus`
+  that closes before its focus event comes gets no blur. The sidebar of a phone goes
+  at once when its package goes away, or when a turn makes the screen wide, while it
+  is open.
+- **A small room.** On a phone on its side, the keyboard can leave about 120 of the
+  height. The title row and the footer of a Dialog and a Sheet then get small, and
+  below 160 the title row goes away. The backdrop is then the "Close" of a screen
+  reader. A header of your own does not change by itself.
+- **One "Close".** The backdrop of a Sheet with no title is a button "Close" for a
+  screen reader. When the content has a close button of its own, pass `hasOwnClose`.
 - **Animation.** Only predefined Reanimated animations. A custom keyframe
   makes Reanimated pin the element's width and height on web after it runs,
   which is why dialogs could not grow with their content. An animated style of
@@ -169,7 +207,8 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   On web, Reanimated plays an `exiting` animation on a copy of the element, and
   only the end event of the browser takes the copy away. So each element of the
   kit with an `exiting` (the Drawer, and the backdrops of the Drawer and the
-  Dialog) has the ref of `useExitLimit` (`overlay/exit-limit.ts`). When the event
+  Dialog) has the ref of `useExitLimit` (`overlay/exit-limit.ts`). It makes the
+  copy `inert`, so a press during the exit goes to what is below. When the event
   does not come, it takes the copy away about 100 ms after the exit. On a slow
   machine it waits for an exit that still moves, up to five times its length.
   A Sheet has a timer of its own, and a Popover and a Menu have no exit.
@@ -198,7 +237,8 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   Header and footer never move. Anything that must not scroll — a segmented
   control, a search field — goes between them as an ordinary child.
 - On native, a centered dialog stays between the status bar and the soft
-  keyboard: it rises, and its body scrolls. A `full` dialog does not do this.
+  keyboard: it rises, and its body scrolls. A `full` dialog does not rise: it ends
+  above the keyboard.
 - `Dialog.Footer` is the button row. `Dialog.CancelButton` and
   `Dialog.ActionButton` (`isDestructive`, `isDisabled`, `testID`) are the
   buttons; other content is allowed (a left-aligned "Add people"). While a
@@ -373,6 +413,8 @@ A `Drawer` draws below each centered Dialog, and below a Sheet that is in the ro
 host (one that opened above such a dialog or above a drawer). These also make it
 inert. The help drawer can open from a dialog, so `HelpDrawer` has a portal of its
 own in the root host. Another drawer that opens from one of them needs the same.
+On Android each `Drawer` is in the root host, for the rule "A removed layer on
+Android": there, the last layer to open is on top.
 
 Migrating `Drawer` onto the overlay engine is still open; until then it keeps
 its own Escape handling and its own hard unmount on close.
@@ -390,6 +432,8 @@ its own Escape handling and its own hard unmount on close.
   reaches on native, in the frame of the app.
 - `packages/core/client/ui/overlay/blur-on-close.test.ts` pins which input loses the
   focus on native when a surface closes.
+- `packages/core/client/ui/overlay/change-of-user.test.ts` pins that no layer
+  mounts again after a change of the user or the server, on web and on native.
 - `packages/core/client/ui/overlay/blur-on-open.test.ts` pins which input loses the
   focus on native when a surface opens.
 - `packages/core/client/ui/overlay/notices.test.ts` pins that the messages and the

@@ -85,9 +85,8 @@ describe('shouldOpenWizard', () => {
     it('stays closed with a row that cannot be read', () => {
         expect(shouldOpenWizard({ ...base, hasRow: true })).toBe(false)
     })
-    it('opens for an admin, who may write the row, and for nobody below', () => {
-        expect(shouldOpenWizard({ ...started, role: 'admin' })).toBe(true)
-        for (const role of ['member', 'guest', null]) {
+    it('opens only for an owner: an admin can do steps, and cannot end the setup', () => {
+        for (const role of ['admin', 'member', 'guest', null]) {
             expect(shouldOpenWizard({ ...base, role })).toBe(false)
             expect(shouldOpenWizard({ ...started, role })).toBe(false)
         }

@@ -8,7 +8,7 @@ import (
 )
 
 func TestEmbedCodeMatchesTheAppFixture(t *testing.T) {
-	raw, err := os.ReadFile("../core/lib/web-forms/fixtures/embed-cases.json")
+	raw, err := os.ReadFile("../packages/core/shared/internal/lib/web-forms/fixtures/embed-cases.json")
 	if err != nil {
 		t.Fatal(err)
 	}

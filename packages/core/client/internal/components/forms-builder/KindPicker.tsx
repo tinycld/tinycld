@@ -1,3 +1,4 @@
+import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
@@ -81,9 +82,16 @@ interface TriggerProps {
 }
 
 function Trigger({ hasShortcut, onPress, testID }: TriggerProps) {
+    const finger = useFingerTarget()
     if (!hasShortcut) {
         return (
-            <Button variant="outline" size="sm" onPress={onPress} testID={testID}>
+            <Button
+                variant="outline"
+                size="sm"
+                className={finger}
+                onPress={onPress}
+                testID={testID}
+            >
                 <ButtonText>Add field</ButtonText>
             </Button>
         )
@@ -94,6 +102,7 @@ function Trigger({ hasShortcut, onPress, testID }: TriggerProps) {
             shortcut={{ keys: 'a', scope: 'compose' }}
             variant="outline"
             size="sm"
+            className={finger}
             onPress={onPress}
             testID={testID}
         />

@@ -91,6 +91,7 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
                 // Spread before the owned props for the same reason as TextInput.
                 {...inputProps}
                 {...focusProps}
+                disableFullscreenUI
                 dataSet={autoFocusDataSet({ ...inputProps, ...focusProps })}
                 multiline
                 numberOfLines={numberOfLines}
@@ -101,7 +102,7 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
                 }}
                 onBlur={field.onBlur}
                 accessibilityLabel={accessibilityLabel ?? label}
-                {...invalidA11y(hasError, hideError ? errorId : ownErrorId)}
+                {...invalidA11y(hasError, hasError && !hideError ? ownErrorId : errorId)}
                 testID={testID ?? name}
                 placeholderTextColor={placeholderColor}
                 textAlignVertical="top"

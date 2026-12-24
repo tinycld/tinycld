@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 import { cleanup, render } from '@testing-library/react'
 import { Landing } from '@tinycld/core/client/internal/components/workspace/Landing'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { h } from '../../../../../../tests/element'
 
 const app = vi.hoisted(() => ({
     apps: [{ href: '/a/shop' }],
     areKnown: true,
     prompt: { isReady: true, href: null as string | null },
+    shouldSetUp: false as boolean | undefined,
     /** Where each render sends the user. */
     targets: [] as unknown[],
 }))
@@ -21,27 +22,43 @@ vi.mock('@tinycld/core/client/internal/lib/use-saved-package-order', () => ({
 vi.mock('@tinycld/core/client/internal/lib/terms/use-terms-prompt', () => ({
     useTermsPrompt: () => app.prompt,
 }))
+vi.mock('@tinycld/core/client/internal/lib/setup/use-should-open-setup', () => ({
+    useShouldOpenSetup: () => app.shouldSetUp,
+}))
 vi.mock('@tinycld/core/client/lib/landing-redirect', () => ({
     useLandingRedirect: (_from: string, target: unknown) => app.targets.push(target),
 }))
 
-afterEach(() => {
-    cleanup()
-    app.targets = []
+beforeEach(() => {
+    Object.assign(app, { areKnown: true, shouldSetUp: false, targets: [] })
+    app.prompt = { isReady: true, href: null }
 })
+afterEach(cleanup)
 
-const start = h(Landing, { from: '/a' })
+const TERMS = '/a/settings/package-terms'
+// A new element for each render: with the same one, React does nothing
+const start = () => h(Landing, { from: '/a' })
 
 it('goes to the terms and never to an app before them', () => {
     app.prompt = { isReady: false, href: null }
-    const { rerender } = render(start)
-    app.prompt = { isReady: true, href: '/a/settings/package-terms' }
-    rerender(h(Landing, { from: '/a' }))
-    expect(new Set(app.targets)).toEqual(new Set([null, '/a/settings/package-terms']))
+    const { rerender } = render(start())
+    app.prompt = { isReady: true, href: TERMS }
+    rerender(start())
+    expect(new Set(app.targets)).toEqual(new Set([null, TERMS]))
 })
 
 it('goes to the first app in the first render when there is nothing to ask', () => {
-    app.prompt = { isReady: true, href: null }
-    render(start)
+    render(start())
     expect(new Set(app.targets)).toEqual(new Set(['/a/shop']))
+})
+
+it('goes to the setup, and never to an app or to the terms before it', () => {
+    app.shouldSetUp = undefined
+    app.prompt = { isReady: true, href: TERMS }
+    const { rerender } = render(start())
+    app.shouldSetUp = true
+    // The setup itself waits for the apps
+    app.areKnown = false
+    rerender(start())
+    expect(new Set(app.targets)).toEqual(new Set([null, '/a/setup/next']))
 })

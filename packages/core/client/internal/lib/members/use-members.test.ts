@@ -7,7 +7,7 @@ import { statesInterval, useMembers } from '@tinycld/core/client/internal/lib/me
 import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
 import { currentDb, type Db } from '@tinycld/core/client/lib/data'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
-import { currentSession, type Session } from '@tinycld/core/client/lib/session'
+import { currentSession, type Session, startSession } from '@tinycld/core/client/lib/session'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import type { DetachedWindowAPI } from 'happy-dom'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
@@ -24,6 +24,8 @@ beforeAll(async () => {
     const { happyDOM } = window as typeof window & { happyDOM: DetachedWindowAPI }
     happyDOM.setURL(server.url)
     setActiveServer(server.url)
+    // As a page of the app does
+    startSession()
     const opened = currentSession()
     if (opened === null) throw new Error('the app has no session')
     session = opened
