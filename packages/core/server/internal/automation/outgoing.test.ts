@@ -657,6 +657,13 @@ describe('on a server that reaches the test servers', () => {
             expect(lastPost()?.body).toMatchObject({ record: { title: 'a part', pin: '1234' } })
         })
 
+        test('has the full text of a field that is too long for the plan', async () => {
+            const title = `${'x'.repeat(400_000)} the end`
+            expect(await run(member, webhookTo(hook.url), { title })).toEqual(OK)
+            const { record } = lastPost()?.body as { record: Row }
+            expect([String(record.title).length, record.title === title]).toEqual([400_008, true])
+        })
+
         test('has only the rule when the run has no record', async () => {
             const { id, name } = await makeRule(member, webhookTo(hook.url), {
                 trigger_ref: 'core:manual',

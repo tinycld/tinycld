@@ -4,7 +4,11 @@ import { escapedForUrl } from '@tinycld/core/server/internal/automation/action-p
 import { sendOnce } from '@tinycld/core/server/internal/automation/budget'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { POSTS } from '@tinycld/core/server/internal/automation/limits'
-import type { CoreSend, PlannedStep } from '@tinycld/core/server/internal/automation/run-action'
+import type {
+    CoreSend,
+    PlannedStep,
+    SendGiven,
+} from '@tinycld/core/server/internal/automation/run-action'
 import {
     OWN_HEADERS,
     signatureOf,
@@ -44,11 +48,13 @@ function addressOf(ofRule: unknown, filled: string) {
 }
 
 /** What the rule may see of the event, and no more. */
-function bodyOf({ rule: { id, name }, trigger, fields }: PlannedStep) {
+async function bodyOf(
+    { rule: { id, name }, trigger, fields }: PlannedStep,
+    values: SendGiven['values']
+) {
     const rule = { id, name }
     if (trigger.collection === null || fields === null) return { rule }
-    const record = Object.fromEntries(fields.map(({ key, value }) => [key, value]))
-    return { collection: trigger.collection, record, rule }
+    return { collection: trigger.collection, record: await values.all(), rule }
 }
 
 /** The headers of our own format, which `provideWebhookSource` takes. Without a secret there is no signature. */
@@ -88,11 +94,11 @@ export const postWebhook: CoreSend = {
     checks: { url: webhookAddress },
     // A value is data of another person. It stays one part of the path, the query or the fragment
     escapes: { url: value => escapedForUrl(value).replaceAll('.', VALUE_DOT) },
-    async run(step, { params, signal }) {
+    async run(step, { params, values, signal }) {
         const url = addressOf(step.action.params.url, params.url ?? '')
         // Owed: here a webhook of a rule of the demo user is skipped, with `isDemoUser` of `server/demo` (G10). Before
         // the claim, so that it takes no place in the hour.
-        const body = new TextEncoder().encode(JSON.stringify(bodyOf(step)))
+        const body = new TextEncoder().encode(JSON.stringify(await bodyOf(step, values)))
         const headers = {
             'Content-Type': 'application/json',
             'User-Agent': 'TinyCld/1.0',

@@ -30,7 +30,11 @@ import {
     RECORD_EXISTS,
     runRecordAction,
 } from '@tinycld/core/server/internal/automation/record-action'
-import type { ActionResult, PlannedField } from '@tinycld/core/server/internal/automation/runs'
+import {
+    type ActionResult,
+    cutFieldsOf,
+    type PlannedField,
+} from '@tinycld/core/server/internal/automation/runs'
 import { secretOfAction, withoutText } from '@tinycld/core/server/internal/automation/stored-secret'
 import type { RuleActionItem } from '@tinycld/core/shared/internal/lib/automation/api'
 import type { z } from '@tinycld/core/shared/internal/lib/zod-config'
@@ -65,12 +69,16 @@ export interface PlannedStep {
     finish(tx: Tx, result: ActionResult): Promise<void>
 }
 
+export interface SendGiven extends Pick<ActionContext, 'params' | 'signal'> {
+    values: ReturnType<typeof fieldValues>
+}
+
 /**
  * An action of core that sends a message. It gets the step, which has full authority, so that it can count its sends and
  * send one time at most. An action of a package gets an `ActionContext`.
  */
 export interface CoreSend {
-    run(step: PlannedStep, given: Pick<ActionContext, 'params' | 'signal'>): Promise<void>
+    run(step: PlannedStep, given: SendGiven): Promise<void>
     /** What the history shows when the action comes to its time limit. */
     tooLate: string
     /** By param: the check of its text when a person saves the rule. The text still has its placeholders. */
@@ -138,17 +146,11 @@ async function filesOf(step: PlannedStep): Promise<TriggerFile[]> {
     return row === null ? [] : give(row, { db: entry.parts.server.db, ownerId })
 }
 
-interface Prepared {
-    params: ActionContext['params']
-    values: ReturnType<typeof fieldValues>
-    signal: AbortSignal
-}
-
 /** What an action gets. Nothing in it has full authority. */
 export function makeActionContext(
     step: PlannedStep,
     { parts }: Entry,
-    { params, values, signal }: Prepared
+    { params, values, signal }: SendGiven
 ): ActionContext {
     const { rule, owner, trigger, record, depth, server } = step
     const db = parts.server.db.as(owner)
@@ -158,6 +160,7 @@ export function makeActionContext(
         trigger,
         params,
         record,
+        cutFields: cutFieldsOf(step.fields),
         db: {
             get: (collection, id) => db.get(collection, id),
             find: (collection, query) => db.find(collection, query),
@@ -189,8 +192,11 @@ async function perform(
     signal: AbortSignal
 ) {
     const { entry, action } = found
-    const values = fieldValues(step)
     const triggerRef = step.trigger.ref
+    const values = fieldValues(step, async () => {
+        const trigger = findTrigger(triggerRef)
+        return trigger ? currentRecord(step, trigger.entry) : null
+    })
     const send = ownValue(entry.sends, action.id)
     const params = await filledParams(found, step.action.params, {
         triggerRef,
@@ -205,7 +211,7 @@ async function perform(
     } else {
         // Reading the params can take all the time, and then the run has its result
         signal.throwIfAborted()
-        if (send) await send.run(step, { params, signal })
+        if (send) await send.run(step, { params, values, signal })
         else await ownValue(entry.parts.actions, action.id)?.run?.(ctx)
     }
 }

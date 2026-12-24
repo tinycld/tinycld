@@ -251,9 +251,8 @@ async function tellEnd({ results, error }: End, run: Run, rule: Rule, server: En
     const plan = planOf(run)
     const trigger = plan && findTrigger(plan.trigger)
     if (!plan || !trigger) return
-    const record = await recordOfRun(trigger, run, visibleRecord(run, plan))
-    const failed = error !== null || results.some(isFailed)
-    await tellRunEnded(trigger, rule, { matched: true, error, failed, record }, server)
+    const outcome = { matched: true, failed: error !== null || results.some(isFailed) }
+    await tellRunEnded(trigger, rule, outcome, () => recordOfRun(trigger, run, plan), server)
 }
 
 /** `attempt` is 1 for the first time that the job runs. */

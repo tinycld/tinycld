@@ -94,7 +94,7 @@ describe('the plan of a run', () => {
             actions: Array(count).fill({ uid: 'a', ref: 'core:notify', params: { title: 'x' } }),
         })
         expect(isTooLarge(withActions(1_000))).toBe(false)
-        // These took 3,750 actions to fill the memory of a step
+        // A plan with 3,750 of them filled the memory of a step
         expect(isTooLarge(withActions(1_250))).toBe(true)
         const withValues = (count: number): RunPlan => ({
             ...planWith(''),
@@ -104,11 +104,27 @@ describe('the plan of a run', () => {
         expect(isTooLarge(withValues(12_000))).toBe(true)
     })
 
-    /** A rule of the organization, for a record with this text. */
-    function evaluated(body: string) {
+    const HELLO = { uid: 'a', ref: 'core:notify', params: { title: 'Hello' } }
+
+    interface Given {
+        actions?: object[]
+        /** The value of a function of the package. */
+        answer?: unknown
+        cuts?: Map<string, string>
+    }
+
+    /** A rule of the organization, for a record with these texts. */
+    function evaluated(
+        texts: Record<string, string>,
+        { actions = [HELLO], answer, cuts = new Map() }: Given = {}
+    ) {
         const user = { id: 'ada', role: 'admin' }
         const db = { get: async () => user } as never
-        const schema = { 'gadgets/notes': { fields: { body: { type: 'text' } } } }
+        const names = Object.keys(texts)
+        const fields = Object.fromEntries(names.map(name => [name, { type: 'text' }]))
+        const schema = { 'gadgets/notes': { fields } }
+        const answers = async () => [{ key: 'a', label: 'A', type: 'text', value: answer }]
+        const triggerParts = new Map(answer === undefined ? [] : [['changed', { fields: answers }]])
         const trigger = {
             ref: 'gadgets:changed',
             trigger: {
@@ -116,13 +132,14 @@ describe('the plan of a run', () => {
                 label: 'C',
                 collection: 'gadgets/notes',
                 on: 'create',
-                fields: ['body'],
+                fields: names,
             },
-            entry: { parts: { schema, server: { db } }, triggerParts: new Map() },
+            entry: { parts: { schema, server: { db } }, triggerParts },
         }
         const subject = {
             trigger,
-            record: { id: 'note', body },
+            cuts,
+            record: { id: 'note', ...texts },
             isDeleted: false,
             changed: [],
             owners: new Set(),
@@ -135,21 +152,69 @@ describe('the plan of a run', () => {
             scope: 'org',
             owner: 'ada',
             enabled: true,
-            actions: [{ uid: 'a', ref: 'core:notify', params: { title: 'Hello' } }],
+            actions,
         } as unknown as Rule
         return evaluate(rule, subject, db, {} as never)
     }
 
-    test('has the full text, and the history a short one', async () => {
-        const body = 'x'.repeat(100_000)
-        const run = await evaluated(body)
+    const KIB_64 = 64 * 1024
+
+    test('has the full text of 64 KiB, and the history a short one', async () => {
+        const body = 'x'.repeat(KIB_64)
+        const run = await evaluated({ body })
         expect(run).toMatchObject({ matched: true, error: null })
-        expect(run?.plan?.fields?.map(({ value }) => value)).toEqual([body])
+        expect(run?.plan?.fields).toEqual([
+            { key: 'body', label: 'Body', type: 'text', value: body },
+        ])
         expect(run?.summary).toEqual({ body: `${'x'.repeat(499)}…` })
     })
 
-    test('ends the run with an error that says why when it is too large', async () => {
-        const run = await evaluated('x'.repeat(MAX_PLAN_COST))
+    test.each([
+        ['Latin', 'x'.repeat(2_000_000), 'x'.repeat(KIB_64)],
+        ['not Latin', '漢'.repeat(700_000), '漢'.repeat(21_845)],
+        // The limit is inside a pair of surrogates
+        ['of pairs', `x${'😀'.repeat(20_000)}`, `x${'😀'.repeat(16_383)}`],
+    ])('has the first 64 KiB of a longer text, %s, with its length', async (_what, body, value) => {
+        const run = await evaluated({ title: 'short', body })
+        expect(run).toMatchObject({ matched: true, error: null })
+        expect(run?.plan?.fields).toEqual([
+            { key: 'title', label: 'Title', type: 'text', value: 'short' },
+            { key: 'body', label: 'Body', type: 'text', value, cut: true, length: body.length },
+        ])
+    })
+
+    test('has less of each long text until it fits', async () => {
+        const names = Array.from({ length: 20 }, (_, index) => `body${index}`)
+        const long = '漢'.repeat(100_000)
+        const run = await evaluated({
+            title: 'short',
+            ...Object.fromEntries(names.map(name => [name, long])),
+        })
+        const [title, ...texts] = run?.plan?.fields ?? []
+        expect(title).toEqual({ key: 'title', label: 'Title', type: 'text', value: 'short' })
+        expect(texts).toHaveLength(20)
+        for (const text of texts) {
+            expect(text).toMatchObject({ cut: true, length: 100_000, value: '漢'.repeat(10_922) })
+        }
+    })
+
+    test('shares the start of a text with the other rules of the event', async () => {
+        const cuts = new Map<string, string>()
+        await evaluated({ body: 'x'.repeat(100_000) }, { cuts })
+        expect([...cuts.values()]).toEqual(['x'.repeat(KIB_64)])
+        cuts.set([...cuts.keys()][0] ?? '', 'of the first rule')
+        const run = await evaluated({ body: 'x'.repeat(100_000) }, { cuts })
+        expect(run?.plan?.fields).toMatchObject([{ value: 'of the first rule' }])
+    })
+
+    const text = 'x'.repeat(MAX_PLAN_COST)
+
+    test.each<[string, Given]>([
+        ['its actions', { actions: [{ ...HELLO, params: { title: text } }] }],
+        // No row has it, so an action could not get the rest
+        ['a value of the package', { answer: text }],
+    ])('ends the run with an error that says why when %s are too large', async (_what, given) => {
+        const run = await evaluated({ body: text }, given)
         expect(run).toMatchObject({
             matched: true,
             plan: null,

@@ -11,7 +11,7 @@ import {
 import { allEntries, findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import type { Actor } from '@tinycld/core/server/internal/automation/owner'
 import type { ActionContext, Row } from '@tinycld/core/server/internal/automation/parts'
-import type { PlannedField } from '@tinycld/core/server/internal/automation/runs'
+import { type PlannedField, startOf } from '@tinycld/core/server/internal/automation/runs'
 
 type Cell = Awaited<ReturnType<ActionContext['row']>>[number]['value']
 
@@ -32,10 +32,27 @@ interface FieldsOfStep {
     fields: readonly PlannedField[] | null
 }
 
-/** Reads the values of the fields, each related record one time. */
-export function fieldValues({ trigger, owner, fields }: FieldsOfStep) {
+/**
+ * Reads the values of the fields, each related record one time. `readRecord` gives the record as it is now, as the rule
+ * may see it now. It runs one time at most, and only when an action uses a text that is cut in the plan.
+ */
+export function fieldValues(
+    { trigger, owner, fields }: FieldsOfStep,
+    readRecord: () => Promise<Row | null>
+) {
     const found = findTrigger(trigger.ref)
     const names = new Map<string, Promise<string | null>>()
+    let current: Promise<Row | null> | undefined
+
+    /** For a cut text, all of it when the row still has the text of the event, and else its start. */
+    async function fullValue(field: PlannedField): Promise<unknown> {
+        if (!field.cut) return field.value
+        current ??= readRecord()
+        const now = (await current)?.[field.key]
+        const isOfEvent =
+            typeof now === 'string' && now.length === field.length && now.startsWith(field.value)
+        return isOfEvent ? now : startOf(field)
+    }
 
     /** Null for a record that is gone, or that the owner of the rule may not see. */
     function relatedName(key: string, id: string) {
@@ -56,7 +73,9 @@ export function fieldValues({ trigger, owner, fields }: FieldsOfStep) {
         return record && (await nameOf(shape.target, record, owner))
     }
 
-    async function cellOf({ key, type, value }: PlannedField): Promise<Cell> {
+    async function cellOf(field: PlannedField): Promise<Cell> {
+        const { key, type } = field
+        const value = await fullValue(field)
         if (value === null || value === undefined || value === '') return null
         if (type === 'relation') return (await relatedName(key, String(value))) || null
         if (typeof value === 'number' || typeof value === 'boolean') return value
@@ -64,6 +83,12 @@ export function fieldValues({ trigger, owner, fields }: FieldsOfStep) {
     }
 
     return {
+        /** By key, as they are in the record. */
+        async all(): Promise<Record<string, unknown>> {
+            const values: [string, unknown][] = []
+            for (const field of fields ?? []) values.push([field.key, await fullValue(field)])
+            return Object.fromEntries(values)
+        },
         async row() {
             const cells: { label: string; type: PlannedField['type']; value: Cell }[] = []
             for (const field of fields ?? []) {

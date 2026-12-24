@@ -22,17 +22,21 @@ import type {
     DynamicField,
     FieldsContext,
     Row,
+    RunOutcome,
 } from '@tinycld/core/server/internal/automation/parts'
 import {
+    type CutTexts,
+    fittedPlan,
     hasTooLargeActions,
-    isTooLarge,
     shortSummary,
 } from '@tinycld/core/server/internal/automation/run-bounds'
-import type {
-    PlannedField,
-    Rule,
-    Run,
-    RunPlan,
+import {
+    cutFieldsOf,
+    type PlannedField,
+    type Rule,
+    type Run,
+    type RunPlan,
+    visibleRecord,
 } from '@tinycld/core/server/internal/automation/runs'
 import { withoutSecret } from '@tinycld/core/server/internal/automation/stored-secret'
 import {
@@ -53,6 +57,8 @@ export interface Subject {
     trigger: NonNullable<ReturnType<typeof findTrigger>>
     /** The record, with all its fields: only the functions of the package get it. Null for a run with no record. */
     record: Row | null
+    /** One for all the rules of the event, so that their plans share the starts of the long texts. */
+    cuts?: CutTexts
     isDeleted: boolean
     /** The fields that an update changed. */
     changed: readonly string[]
@@ -267,8 +273,9 @@ export async function evaluate(
         actions: actions.data.map(withoutSecret),
         fields: record && fields,
     }
-    if (isTooLarge(plan)) return tooLarge()
-    return ended({ matched: true, summary, plan })
+    const fitted = fittedPlan(plan, subject.cuts ?? new Map())
+    if (fitted === null) return tooLarge()
+    return ended({ matched: true, summary, plan: fitted })
 }
 
 /** Whether the record is the event of the trigger at all, for any rule. `db` is what the function of the package gets. */
@@ -325,18 +332,25 @@ export const evaluatedValues = ({ matched, error, summary, plan }: Evaluated) =>
     finished_at: plan === null ? Date.now() : null,
 })
 
-/** Tells the trigger of a run that ended. An error in its function does not change the run. */
+/** What `onRun` gets of the record. */
+type EndedRecord = Pick<RunOutcome, 'record' | 'cutFields'>
+
+/**
+ * Tells the trigger of a run that ended. An error in its function does not change the run. `recordOf` reads the row, which
+ * can be large, so it runs only for a trigger that listens.
+ */
 export async function tellRunEnded(
     { entry, trigger }: Subject['trigger'],
     rule: Rule,
-    run: Pick<Run, 'matched' | 'error'> & { failed: boolean; record: Row | null },
+    run: Pick<Run, 'matched'> & { failed: boolean },
+    recordOf: () => EndedRecord | Promise<EndedRecord>,
     { log }: EngineServer
 ): Promise<void> {
     const onRun = entry.triggerParts.get(trigger.id)?.onRun
     if (onRun === undefined) return
     const outcome = {
         rule: { id: rule.id, name: rule.name },
-        record: run.record,
+        ...(await recordOf()),
         matched: run.matched === true,
         failed: run.failed,
     }
@@ -353,9 +367,12 @@ export async function tellRunEnded(
 /** The record with all its fields, for `onRun`. The values that the plan has are there when the row is gone. */
 export async function recordOfRun(
     { entry }: Subject['trigger'],
-    { collection, record_id }: Run,
-    visible: Row | null
-): Promise<Row | null> {
-    if (!collection || !record_id) return null
-    return (await storedRow(entry, collection, record_id)) ?? visible
+    run: Run,
+    plan: RunPlan | null
+): Promise<EndedRecord> {
+    const { collection, record_id } = run
+    if (!collection || !record_id) return { record: null, cutFields: [] }
+    const stored = await storedRow(entry, collection, record_id)
+    if (stored !== null || plan === null) return { record: stored, cutFields: [] }
+    return { record: visibleRecord(run, plan), cutFields: cutFieldsOf(plan.fields) }
 }

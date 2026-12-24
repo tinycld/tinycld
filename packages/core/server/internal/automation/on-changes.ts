@@ -255,12 +255,14 @@ async function marksOf(collection: string, changes: readonly Change[], kv: Engin
     return marks
 }
 
-/** The event of a deleted record. No read can give its values later, so a long text loses its end. */
+/** The event of a deleted record. No read can give its values later, so a long text loses its end, and gets a sign there. */
 function fittedText(id: string, values: readonly unknown[]): string {
     const cutTo = (maxBytes: number) => {
-        const cut = values.map(value =>
-            typeof value === 'string' ? cutText(value, maxBytes) : value
-        )
+        const cut = values.map(value => {
+            if (typeof value !== 'string') return value
+            const start = cutText(value, maxBytes)
+            return start.length === value.length ? value : `${start}…`
+        })
         return JSON.stringify([id, cut] satisfies EventRow)
     }
     let limit = MAX_DELETED_TEXT

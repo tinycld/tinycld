@@ -147,6 +147,7 @@ test('an action gets no object with full authority', async () => {
     const { run } = await prepare(async ctx => void names.push(...Object.keys(ctx)))
     await run()
     expect(names.sort()).toEqual([
+        'cutFields',
         'db',
         'files',
         'owner',

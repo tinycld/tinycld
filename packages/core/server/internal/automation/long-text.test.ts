@@ -1,0 +1,255 @@
+// A record with a long text starts its rules. The plan of the run keeps only the start of the text, and an action gets the
+// full text from the row, when the row still has it and the owner of the rule may read it.
+
+import { newId, type Row } from '@ferrobase/client'
+import { startServer } from '@ferrobase/client/testing'
+import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
+import {
+    insert,
+    rows,
+    type SignedInClient,
+    testClients,
+} from '@tinycld/core/server/internal/schema-client'
+import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import {
+    settleJobs,
+    startWithJobs,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+
+const SCHEMA = `
+import { and, bool, collection, defineSchema, eq, relation, text, user } from '@ferrobase/client/schema'
+export default defineSchema({
+    notes: collection({
+        fields: { title: text(), body: text(), secret: text(), owner: relation('users'), is_open: bool() },
+        rules: { read: row => eq(row.owner, user.id) },
+        fieldRules: { secret: { read: row => eq(row.is_open, true) } },
+    }),
+})
+`
+
+// A text of some MiB does not fit in an answer, so the probe keeps only what the tests compare
+const SERVER = `
+import { db, hooks, kv, rpc } from 'ferrobase:server'
+import { provideAutomation } from '@tinycld/core/server/automation/registry'
+
+const shapeOf = text => typeof text !== 'string' ? text : { length: text.length, start: text.slice(0, 3), end: text.slice(-9) }
+
+const changes = {
+    delete: id => db.delete('widgets/notes', id),
+    longer: async id => db.update('widgets/notes', id, { body: (await db.get('widgets/notes', id)).body + '.' }),
+    'other start': async id => {
+        const { body } = await db.get('widgets/notes', id)
+        await db.update('widgets/notes', id, { body: 'y' + body.slice(1) })
+    },
+    'other owner': async id => db.update('widgets/notes', id, { owner: (await db.find('users', { limit: 1 }))[0].id }),
+    close: id => db.update('widgets/notes', id, { is_open: false }),
+    nothing: () => {},
+}
+
+provideAutomation(
+    'widgets',
+    {
+        triggers: [{ id: 'note-added', label: 'Added', collection: 'widgets/notes', on: 'create', fields: ['title', 'body', 'secret'] }],
+        actions: [
+            { id: 'change', label: 'Change', kind: 'native', params: [{ key: 'how', type: 'text' }] },
+            { id: 'keep', label: 'Keep', kind: 'native', params: [{ key: 'text', type: 'text' }] },
+        ],
+    },
+    {
+        server: { db, hooks, rpc },
+        schema: {
+            'widgets/notes': {
+                fields: {
+                    title: { type: 'text' },
+                    body: { type: 'text' },
+                    secret: { type: 'text', hasReadRule: true },
+                    owner: { type: 'relation', target: 'users' },
+                    is_open: { type: 'boolean' },
+                },
+            },
+        },
+        triggers: {
+            'note-added': {
+                onRun: ({ rule, record, cutFields }) =>
+                    kv.set('ended:' + rule.id, { cutFields, body: shapeOf(record?.body) }),
+            },
+        },
+        actions: {
+            change: { run: async ({ params, record }) => void (await changes[params.how](record.id)) },
+            keep: {
+                async run({ rule, params, record, cutFields, row }) {
+                    const cells = Object.fromEntries((await row()).map(({ label, value }) => [label, shapeOf(value)]))
+                    const ofRecord = { body: shapeOf(record.body), secret: shapeOf(record.secret) }
+                    await kv.set('kept:' + rule.id, { text: shapeOf(params.text), record: ofRecord, cutFields, row: cells })
+                },
+            },
+        },
+    }
+)
+
+rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field }, ctx) => {
+    if (op === 'get') return kv.get(key)
+    await ctx.admin.db.create('widgets/notes', { id, owner, title: 'a note', is_open: true, [field]: char.repeat(count) + ' the end.' })
+})
+`
+
+let app: ScratchApp
+let server: TestServer
+let clients: ReturnType<typeof testClients>
+
+beforeAll(async () => {
+    app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
+    addPage(app)
+    // The probe is the code of a package with full authority in a call
+    app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
+    server = await startWithJobs(() =>
+        startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    )
+    clients = testClients(server)
+})
+
+afterAll(async () => {
+    clients?.close()
+    await server?.stop()
+    app?.remove()
+})
+
+const probe = (client: SignedInClient, args: Row) =>
+    client.connection.call('widgets.probe', args) as Promise<Row | null>
+
+const endsWith = (field: string, value: string) => ({
+    match: 'all',
+    groups: [{ match: 'all', conditions: [{ field, op: 'contains', value }] }],
+})
+
+const keep = (field: string) => ({
+    uid: 'b',
+    ref: 'widgets:keep',
+    params: { text: `{{${field}}}` },
+})
+const change = (how: string) => ({ uid: 'a', ref: 'widgets:change', params: { how } })
+
+async function addRule(client: SignedInClient, values: Row) {
+    const id = newId()
+    await insert(client, 'core/rules', {
+        id,
+        name: 'rule',
+        scope: 'personal',
+        owner: client.id,
+        trigger_ref: 'widgets:note-added',
+        conditions: { match: 'all', groups: [] },
+        ...values,
+    })
+    return id
+}
+
+async function addNote(
+    client: SignedInClient,
+    text: { char: string; count: number },
+    field = 'body'
+) {
+    await probe(client, { op: 'add', id: newId(), owner: client.id, field, ...text })
+    await settleJobs(server)
+}
+
+type Run = Row & { matched: boolean; error: string | null; results: ActionResult[] }
+
+async function runOf(client: SignedInClient, rule: string) {
+    const runs = (await rows(client, 'core/rule_runs')) as Run[]
+    const [run, ...more] = runs.filter(run => run.rule === rule)
+    expect(more).toEqual([])
+    return run
+}
+
+const keptOf = (client: SignedInClient, rule: string) =>
+    probe(client, { op: 'get', key: `kept:${rule}` })
+
+const MIB = 1024 * 1024
+const KEPT_BYTES = 64 * 1024
+
+test.each([
+    { what: 'Latin', char: 'x', bytes: 1 },
+    { what: 'not Latin', char: '漢', bytes: 3 },
+])('a text of 2 MiB, $what, starts its rule, and the action gets all of it', async given => {
+    const { char, bytes } = given
+    const member = await clients.signIn('member')
+    const actions = [change('nothing'), keep('body')]
+    const rule = await addRule(member, { conditions: endsWith('body', 'the end'), actions })
+    const other = await addRule(member, { conditions: endsWith('body', 'not there'), actions })
+    const count = Math.floor((2 * MIB) / bytes)
+    await addNote(member, { char, count })
+
+    expect(await runOf(member, rule)).toMatchObject({
+        matched: true,
+        error: null,
+        results: [{ status: 'ok' }, { status: 'ok' }],
+    })
+    expect(await runOf(member, other)).toMatchObject({ matched: false, error: null, results: [] })
+    const full = { length: count + 9, start: char.repeat(3), end: ' the end.' }
+    const kept = Math.floor(KEPT_BYTES / bytes)
+    expect(await keptOf(member, rule)).toEqual({
+        text: full,
+        cutFields: ['body'],
+        record: {
+            body: { length: kept + 1, start: char.repeat(3), end: `${char.repeat(8)}…` },
+            secret: null,
+        },
+        row: { Title: expect.anything(), Body: full, Secret: null },
+    })
+    // The trigger gets the row as it is now
+    expect(await probe(member, { op: 'get', key: `ended:${rule}` })).toEqual({
+        cutFields: [],
+        body: full,
+    })
+})
+
+test('each of 100 rules starts for a text of 2 MiB', async () => {
+    const member = await clients.signIn('member')
+    const ids: string[] = []
+    const actions = [change('nothing')]
+    for (let rule = 0; rule < 100; rule += 1) ids.push(await addRule(member, { actions }))
+    await addNote(member, { char: '漢', count: Math.floor((2 * MIB) / 3) })
+    const runs = (await rows(member, 'core/rule_runs')) as Run[]
+    expect(runs.map(({ rule }) => rule).sort()).toEqual(ids.sort())
+    for (const run of runs) expect(run).toMatchObject({ error: null, results: [{ status: 'ok' }] })
+})
+
+const START = { length: KEPT_BYTES + 1, start: 'xxx', end: 'xxxxxxxx…' }
+
+test.each([
+    ['is gone', 'delete', 'body', { cutFields: ['body'], body: START }],
+    ['is longer now', 'longer', 'body', { cutFields: [], body: expect.anything() }],
+    ['has another start now', 'other start', 'body', { cutFields: [], body: expect.anything() }],
+    ['is not readable now', 'other owner', 'body', { cutFields: [], body: expect.anything() }],
+    ['has a field that is not readable now', 'close', 'secret', expect.anything()],
+])('an action gets only the start when the record %s', async (_what, how, field, ended) => {
+    const member = await clients.signIn('member')
+    const rule = await addRule(member, { actions: [change(how), keep(field)] })
+    await addNote(member, { char: 'x', count: 300_000 }, field)
+    expect(await runOf(member, rule)).toMatchObject({
+        error: null,
+        results: [{ status: 'ok' }, { status: 'ok' }],
+    })
+    expect(await keptOf(member, rule)).toMatchObject({
+        text: START,
+        cutFields: [field],
+        record: { [field]: START },
+        row: { [field === 'body' ? 'Body' : 'Secret']: START },
+    })
+    expect(await probe(member, { op: 'get', key: `ended:${rule}` })).toEqual(ended)
+})
+
+test('a rule of the organization gets the full text of a field that its owner cannot read', async () => {
+    const [boss, member] = [await clients.signIn('owner'), await clients.signIn('member')]
+    const rule = await addRule(boss, {
+        scope: 'org',
+        actions: [change('close'), keep('secret')],
+    })
+    await addNote(member, { char: 'x', count: 300_000 }, 'secret')
+    expect(await keptOf(boss, rule)).toMatchObject({
+        text: { length: 300_009, start: 'xxx', end: ' the end.' },
+        cutFields: ['secret'],
+    })
+})
