@@ -175,7 +175,7 @@ export function createEditorSession(
      * input or left the app.
      */
     let isPressOver = false
-    /** The input that had the focus after the press, until the editor takes it. */
+    /** The input that had the focus after the press, until the press ends. */
     let inputAtPress: object | null = null
     /** For which editor and record a surface with `startOpen` began its edit. */
     let startedWith: WarmEditorLease['acquire'] | null = null
@@ -216,6 +216,7 @@ export function createEditorSession(
         const end = endPress
         endPress = noPress
         awaited = null
+        inputAtPress = null
         end()
     }
 
