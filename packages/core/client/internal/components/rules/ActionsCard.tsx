@@ -1,4 +1,4 @@
-import { MoveAnnouncement } from '@tinycld/core/client/internal/components/MoveAnnouncement'
+import { Announcement } from '@tinycld/core/client/internal/components/Announcement'
 import { ActionEntry } from '@tinycld/core/client/internal/components/rules/ActionEntry'
 import { RuleCard } from '@tinycld/core/client/internal/components/rules/RuleCard'
 import {
@@ -70,7 +70,7 @@ export function ActionsCard({ form, catalog, trigger, stored }: ActionsCardProps
             disabledHint={noTriggerHint(form.draft)}
         >
             {entries}
-            <MoveAnnouncement {...moves.announcement} />
+            <Announcement {...moves.announcement} />
             <Problem text={problemAt(form.errors, 'actions')} />
             <AddActionMenu
                 buttonRef={addButton}

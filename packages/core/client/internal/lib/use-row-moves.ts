@@ -5,9 +5,9 @@ import {
     nextPlace,
     settleOrders,
 } from '@tinycld/core/client/internal/lib/row-order'
+import { useAnnouncement } from '@tinycld/core/client/internal/lib/use-announcement'
 import { log } from '@tinycld/core/client/lib/logger'
-import { useLayoutEffect, useRef, useState } from 'react'
-import { AccessibilityInfo, Platform } from 'react-native'
+import { useLayoutEffect, useRef } from 'react'
 
 interface RowMovesOptions<T> {
     data: T[]
@@ -29,7 +29,7 @@ export function useRowMoves<T>({
     onReorder,
     isDraggable,
 }: RowMovesOptions<T>) {
-    const [announcement, setAnnouncement] = useState({ count: 0, text: '' })
+    const { announcement, announce } = useAnnouncement()
     const given = useRef<readonly string[][]>([])
     const lastKeys = useRef<readonly string[]>([])
     const draggedKey = useRef<string | null>(null)
@@ -60,15 +60,6 @@ export function useRowMoves<T>({
 
     function canStep(key: string, direction: Direction): boolean {
         return nextPlace(data, placeOf(key), direction, isFixed) !== null
-    }
-
-    function announce(text: string): void {
-        if (Platform.OS === 'web') {
-            setAnnouncement(({ count }) => ({ count: count + 1, text }))
-            return
-        }
-        // In the queue: the focus moves too, and VoiceOver reads the name of the control
-        AccessibilityInfo.announceForAccessibilityWithOptions(text, { queue: true })
     }
 
     /** Gives the order to the caller. `onRefused` runs when the caller returns a promise and it rejects. */
