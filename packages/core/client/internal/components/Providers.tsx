@@ -1,6 +1,9 @@
 import { NavigationThemeProvider } from '@tinycld/core/client/internal/components/NavigationThemeProvider'
 import { ThemedStatusBar } from '@tinycld/core/client/internal/components/ThemedStatusBar'
-import { EditorPages } from '@tinycld/core/client/internal/lib/editor/native-host/EditorPages'
+import {
+    EditorFocusInput,
+    EditorPages,
+} from '@tinycld/core/client/internal/lib/editor/native-host/EditorPages'
 import { EditorSingletonProvider } from '@tinycld/core/client/internal/lib/editor/warm/editor-singleton'
 import { useThemeStore } from '@tinycld/core/client/internal/lib/stores/theme-store'
 import { useResolvedTheme } from '@tinycld/core/client/internal/lib/use-theme-preference'
@@ -30,6 +33,9 @@ export function Providers({ children }: { children: ReactNode }) {
                             {/* Inside all others: Drax draws the dragged copy of an item in a layer of its own provider,
                                 and that copy needs the overlay host and the theme */}
                             <DraxProvider style={styles.fill}>
+                                {/* Before all other views: when an editor leaves its place, Android gives the focus to the
+                                    first view that can take it */}
+                                <EditorFocusInput />
                                 {/* Above the routes, so that the editor stays when the user goes to another section */}
                                 <EditorSingletonProvider>{children}</EditorSingletonProvider>
                                 <EditorPages />

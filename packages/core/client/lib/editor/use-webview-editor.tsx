@@ -7,6 +7,7 @@ import {
     type HeightStore,
 } from '@tinycld/core/client/internal/lib/editor/height-store'
 import { CaretScrollContext } from '@tinycld/core/client/internal/lib/editor/native-host/caret-scroll'
+import { focusInput } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
 import { createPageFocus } from '@tinycld/core/client/internal/lib/editor/native-host/page-focus'
 import { editorPages } from '@tinycld/core/client/internal/lib/editor/native-host/page-pool'
 import { useKeyboardInset } from '@tinycld/core/client/internal/lib/editor/native-host/use-keyboard-inset'
@@ -21,12 +22,13 @@ import {
     useCallback,
     useContext,
     useEffect,
+    useLayoutEffect,
     useMemo,
     useRef,
     useState,
     useSyncExternalStore,
 } from 'react'
-import { View, type ViewInstance } from 'react-native'
+import { AppState, TextInput, View, type ViewInstance } from 'react-native'
 import { deriveToolbarState } from './derive-toolbar-state'
 import { type EditorMessage, makeMessage, readEditorMessage } from './message-bus/types'
 import {
@@ -166,6 +168,7 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
     )
     const pageFocus = useOnce(() =>
         createPageFocus({
+            input: focusInput,
             place: () => placeOf(measureRef),
             give: (position, isFirst) => {
                 editorPages.focus(key, isFirst)
@@ -191,6 +194,7 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
         hasPage.current = false
         stateStore.set({})
         pageFocus.reset()
+        pageFocus.endHold()
         if (noteFocus(false)) latest.current.onFocusChange?.(false)
         latest.current.onPageLost?.()
     }, [stateStore, pageFocus, noteFocus])
@@ -264,6 +268,18 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
     useEffect(() => {
         post(makeMessage('format', FORMAT_SET_EDITABLE, editable))
     }, [post, editable])
+    // The end comes after the page left its place on the screen, because that is in the render before this effect
+    useEffect(() => {
+        pageFocus.setWritable(editable)
+        return () => pageFocus.setWritable(false)
+    }, [pageFocus, editable])
+    useEffect(() => pageFocus.watchInput(), [pageFocus])
+    useEffect(() => {
+        const subscription = AppState.addEventListener('change', state => {
+            if (state === 'background') pageFocus.endHold()
+        })
+        return () => subscription.remove()
+    }, [pageFocus])
 
     const lastInit = useRef<PostedInit | null>(null)
     useEffect(() => {
@@ -298,8 +314,11 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
     )
     const commands = useMemo(() => {
         const built = buildWebViewEditorCommands(post)
-        // The value comes from a dialog, and the text input of the dialog took the focus of the web view
-        const keepFocus = () => pageFocus.focus('keep')
+        // The value comes from a dialog, and the text input of the dialog took the focus of the web view. That input loses
+        // the focus before the page gets it, and only now the app can see that it has the focus.
+        const keepFocus = () => {
+            pageFocus.focus('keep', TextInput.State.currentlyFocusedInput() != null)
+        }
         return {
             ...built,
             setLink: (url: string) => {
@@ -383,7 +402,8 @@ function EditorBox({
     onShow,
 }: EditorBoxProps) {
     const height = useSyncExternalStore(heightStore.subscribe, heightStore.get, heightStore.get)
-    useEffect(onShow, [onShow])
+    // In the commit that moves the web view. After it, the page can already say that it lost the focus.
+    useLayoutEffect(onShow, [onShow])
     const caret = useEditorState(caretStore)
     const scroll = useContext(CaretScrollContext)
     useEffect(() => {

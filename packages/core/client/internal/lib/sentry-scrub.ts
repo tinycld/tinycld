@@ -66,6 +66,9 @@ const PRIVATE_IN_TEXT: [RegExp, string][] = [
     ],
     // The access token, a JWT. `cut` can take its last part away.
     [/\beyJ[\w-]+\.[\w-]+(?:\.[\w-]*)?/g, FILTERED],
+    // The token of a share link, in the path of its page: 64 letters and digits (`newShareToken`). A slash before it can be
+    // escaped, and its `2F` looks like a part of the word. A SHA-256 in hex goes too: no report needs one.
+    [/(^|[^a-z0-9]|%(?:25)*2F)[a-z0-9]{64}(?![a-z0-9])/gi, `$1${FILTERED}`],
     // A recovery code: its number and ten characters of Crockford base 32
     [/\b\d-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}\b/gi, FILTERED],
     // JSON in a text, and JSON in a string of other JSON
