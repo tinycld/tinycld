@@ -3675,6 +3675,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Item | When, and by whom |
 |---|---|
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
+| Move the focus at a change of page. After a press on a settings row, or after `Agree` in the terms of an app, the focus is on `body`, so a user of the keyboard or of a screen reader starts at the top of the page again | The lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |

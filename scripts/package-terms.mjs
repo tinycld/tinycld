@@ -48,6 +48,7 @@ function moduleOf(slot) {
 function relativeImports(source, file, module) {
     return source.statements
         .filter(statement => ts.isImportDeclaration(statement))
+        .filter(statement => !statement.importClause?.isTypeOnly)
         .map(statement => statement.moduleSpecifier.text)
         .filter(path => path.startsWith('.'))
         .filter(path => withoutExtension(posix.join(posix.dirname(file), path)) === module)

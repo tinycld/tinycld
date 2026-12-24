@@ -104,6 +104,9 @@ test('an import of the terms by a relative path is a problem', () => {
     }
     const other = `${CALL}\nimport { help } from './help'`
     assert.deepEqual(problemsOf({ 'manifest.ts': WITH_SLOT, 'server/index.ts': other }), [])
+    // The build drops it
+    const typeOnly = `${CALL}\nimport type { Terms } from '../terms'`
+    assert.deepEqual(problemsOf({ 'manifest.ts': WITH_SLOT, 'server/index.ts': typeOnly }), [])
 })
 
 test('a slot in a comment of the manifest is no slot', () => {
