@@ -20,6 +20,7 @@ import { withdraw } from '@tinycld/core/server/internal/notify/withdraw'
 const record = { collection: 'widgets/notes', id: 'own' }
 const jobs = {
     withdraw: db => withdraw({ record, userIds: null, until: 1 }, db),
+    'withdraw for some users': db => withdraw({ record, userIds: ['own'], until: 1 }, db),
     'deleted user': db => deleteUnreadOf('own', db),
 }
 rpc.define('core.probeReads', async ({ job }, ctx) => {
@@ -38,11 +39,14 @@ rpc.define('core.probeReads', async ({ job }, ctx) => {
 })
 `
 
-const JOBS = ['withdraw', 'deleted user']
+const JOBS = ['withdraw', 'withdraw for some users', 'deleted user']
 const OLD_ROWS = 20_000
 const OWN_ROWS = 10
 
-/** The old rows are of few users and few records, so the statistics say that each of these has thousands of rows. */
+/**
+ * The old rows are of few users and few records, so the statistics say that each of these has thousands of rows. With many
+ * of one of them, SQLite has a good index for the withdraw for some users, and a wrong index does not show.
+ */
 const FILL = `
 WITH RECURSIVE one(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM one WHERE n + 1 < :all)
 INSERT INTO core_notifications
