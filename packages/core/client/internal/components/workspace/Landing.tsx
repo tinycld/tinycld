@@ -29,5 +29,6 @@ export function Landing({ from }: { from: string }) {
     const target = first ? (first.href as Href) : appHref('settings')
     // It sends the user on one time. An order that arrives later changes the rail, and the user stays on that page.
     useLandingRedirect(from, isSettled ? target : null)
-    return isSettled ? null : <LoadingState />
+    // Also after that: without a connection, the page can take long to come
+    return <LoadingState />
 }
