@@ -206,15 +206,21 @@ The `tinycld` repo has more stubs of the same kind in `tests/*-stub.*`. The same
 
 A linked fixture package is outside `packages/`, but it is inside the app, so its imports find the `node_modules` of the app. A small package `fixt` with one route, linked in this way in the copy of `workspace.md`, gave exit 0 for `ferrobase build`, and its route was in the output.
 
-**A link in `packages/` changes the base set of that directory for each command, also for `dev`.** A running `dev` finds a new link with no restart (`README.md:2169`), and its database then records the stub packages. When the links are gone, the next start on that database stops with `package_removed` (`README.md:1173`). So these rules apply. **Not built yet (Task 21):** `scripts/e2e.mjs` makes no link and removes none.
+**A link in `packages/` changes the base set of that directory for each command, also for `dev`.** A running `dev` finds a new link with no restart (`README.md:2169`), and its database then records the stub packages. When the links are gone, the next start on that database stops with `package_removed` (`README.md:1173`). So `scripts/e2e.mjs` and `scripts/fixture-links.mjs` have these rules:
 
-- The e2e command makes the links at its start and removes them at its end, also after a failure or an interrupt. At its start it also removes links that a stopped run left.
-- The command removes only links that go to `tests/fixtures/packages/`. It never removes a clone.
-- The command refuses to start while a `dev` server runs on the same app directory. To do both at one time, use a second lane directory for the e2e run.
-- Only the specs of core need the fixtures. The e2e run of a feature makes no link.
-- An option of `scripts/e2e.mjs` makes the links before the one build. There is no second build.
+- `pnpm run e2e` makes the links before its one build and removes them at its end, also after a failure or a signal. At its start it also removes links that a stopped run left.
+- The command removes only links that go to `tests/fixtures/packages/`. It never removes a clone, and it stops when a clone has the name of a fixture.
+- The command refuses to start while a `dev` server runs on the same app directory. It knows only a server that `pnpm run dev` started: that writes its process id to `.ferrobase/dev.pid`. To do both at one time, use a second lane directory for the e2e run.
+- Only the specs of core need the fixtures. A run that names only specs of features makes no link. Thus `--skip-build` needs a last build of the same kind.
+- `pnpm run dev` refuses to start while a link is in `packages/`. After a run that the system killed, delete the links.
 
-These cases wait for the fixture packages, because core has no package with a page:
+The packages are `shortcutstub` (pages, with a guarded editor below `guard/`) and `notestub` (one page), for what needs two packages. Neither depends on the other. A new fixture is a directory in `tests/fixtures/packages/`, whose name ends with `stub`: `pnpm-workspace.yaml` leaves these out of the workspace, because pnpm would refuse `pnpm run` while the link is there. So pnpm installs no dependency of a fixture. It has the files of a feature: `package.json`, `manifest.ts` and the `tsconfig.json` of "Types of a feature" in `CONVERSION.md`. Core code never names a fixture: `scripts/fixture-links.test.mjs` checks it.
+
+- **Two places read the `tsconfig.json` of a fixture.** `tsc` reads it from the link, where `../../tsconfig.json` is the file of the app. The build of Ferrobase reads it from the real directory, where the same text is `tests/fixtures/tsconfig.json`, which extends the file of the app.
+- **`pnpm run check` sees a fixture only as a file of `tests/`:** the `tsc` of the app and Biome read it. A fixture with a `server/` or a `schema.ts` needs a step of its own there, as a feature has: the lane that adds it adds the step.
+- To check one fixture as a feature, while it is linked (in an e2e run it is): `pnpm exec tsc --noEmit -p packages/shortcutstub`.
+
+These cases had to wait for the fixture packages, and no spec has them yet:
 
 - A spec for each of `navigateToPackage`, `packageScreen`, `clickSidebarItem` and `openSettingsItem`.
 - A real settings screen of a package in `PackageSettingsScreen`.

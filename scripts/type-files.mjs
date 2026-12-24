@@ -1,6 +1,6 @@
 // The generated type files: what `ferrobase types` needs before it, and what a check needs after it.
 import { spawnSync } from 'node:child_process'
-import { existsSync, globSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 
 const GENERATED_PROJECT = 'tsconfig.ferrobase.json'
@@ -10,9 +10,14 @@ const GENERATED_PROJECT = 'tsconfig.ferrobase.json'
  * but in a new clone it stops because the file is not there. So it starts from an empty one.
  */
 export function startProjects(appDir) {
-    for (const config of globSync('packages/*/tsconfig.json', { cwd: appDir })) {
-        const file = join(appDir, dirname(config), GENERATED_PROJECT)
-        const isUsed = readFileSync(join(appDir, config), 'utf8').includes(GENERATED_PROJECT)
+    const packagesDir = join(appDir, 'packages')
+    if (!existsSync(packagesDir)) return
+    // Not a glob: it does not go through a link, and the e2e run links the fixture packages
+    for (const name of readdirSync(packagesDir)) {
+        const config = join(packagesDir, name, 'tsconfig.json')
+        if (!existsSync(config)) continue
+        const file = join(packagesDir, name, GENERATED_PROJECT)
+        const isUsed = readFileSync(config, 'utf8').includes(GENERATED_PROJECT)
         if (isUsed && !existsSync(file)) writeFileSync(file, '{}\n')
     }
 }

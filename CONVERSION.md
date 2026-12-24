@@ -278,7 +278,7 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 }
 ```
 
-- This example compiles. It did not run in a feature yet: the fixture packages (Task 21 of the base lane) are the first ones.
+- This example compiles. It did not run in a feature yet.
 - The update rule lets only the author close an order. A real screen shows a button only to a user whom the rule permits.
 ## Route and link
 
@@ -3347,6 +3347,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Item | When, and by whom |
 |---|---|
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
+| The keys `t <letter>` that open a package. The old manifest gave the letter in `nav.shortcut`, and a manifest of Ferrobase has no such field. So v1 has no key to open a package, and the case is not in `tests/e2e/keyboard-shortcuts.spec.ts`. A client slot of data of core can give the letter | Open: the owner decides |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on web, with its e2e spec. It works there since `2e5c2431`, but no screen shows it yet: a help topic is plain text there (`HelpBody.web.tsx`). The files and the cases are in "Open work for what the pin has" of `FERROBASE-GAPS.md` | Lane 1g, with the help screens |

@@ -111,7 +111,7 @@ pnpm install
 
 | Task | Command (in `$L/tinycld`) |
 |---|---|
-| Dev server | `../ferrobase/ferrobase dev --app . --data ../data --port 0 --seed` |
+| Dev server | `pnpm run dev --port 0 --seed`: `ferrobase dev` with `--app . --data ../data`, and its process id in `.ferrobase/dev.pid`, which the e2e run reads |
 | Test server | `../ferrobase/ferrobase test-server --app . --prebuilt ../build` |
 | Server tests | `FERROBASE_BIN="$PWD/../ferrobase/ferrobase" pnpm exec vitest run` |
 | Commit in a feature | `git -C packages/mail commit ...` |
@@ -315,6 +315,7 @@ A file of the app or of core imports core by name, and the text names the side: 
 - `packages/core/server/internal/package-imports.test.ts` proves what the build and `tsc` permit and refuse to a feature.
 - **Each feature has its own TypeScript project,** and the one of the app does not read the features: see "Types of a feature" in `CONVERSION.md`. `pnpm run check` runs all of them.
 - Without the `paths` entry, Playwright and a config file fail: the module search of Node adds no extension.
+- The fixture packages of `tests/fixtures/packages/` are packages that use these texts: a `.tsx` file, a directory with `index.tsx` and a file with a `.native` version. With the links of an e2e run, `ferrobase build`, `build-native`, `tsc -p packages/shortcutstub` and Biome take them. A fixture needs one file more than a feature, `tests/fixtures/tsconfig.json`: see "Stub packages" in `test-harness.md`.
 
 The proof (2026-12-22, Ferrobase `4f345674`) used one probe file for each form: a `.ts` file, a `.tsx` file, a directory with `index.tsx`, a file with `.web` and `.native` versions, and a pair with no plain file. The probe is not in the repo.
 
