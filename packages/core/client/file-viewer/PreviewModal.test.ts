@@ -98,6 +98,16 @@ it('mounts the viewer again for another file, and not for the same one', async (
     await waitFor(() => expect(dialog()?.textContent).toContain('viewer of b'))
 })
 
+it('takes the viewer of the new type when the type of the open file changes', async () => {
+    const { update } = show({ isVisible: true, source: fileOf('a') })
+    await waitFor(() => expect(dialog()?.textContent).toContain('viewer of a'))
+    const sameType = fileOf('a', 'Application/X-Cog; version=2')
+    update({ isVisible: true, source: { ...sameType, displayName: 'new name' } })
+    expect(dialog()?.textContent).toContain('viewer of a')
+    update({ isVisible: true, source: fileOf('a', 'application/x-other') })
+    await waitFor(() => expect(dialog()?.textContent).toContain('application/x-other'))
+})
+
 it('goes away with no error when the list of files gets empty', async () => {
     const { update } = show({ isVisible: true, source: fileOf('a') })
     await waitFor(() => expect(dialog()).not.toBeNull())

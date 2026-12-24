@@ -570,6 +570,46 @@ The screens of the help did not run on iOS. The e2e spec `tests/e2e/help.spec.ts
 8. Open the search on a phone. No screen of core has `HelpSearchButton` yet, so use a package that has it. Can you scroll to the last row above the keyboard? Does one touch on a row open the topic while the keyboard shows?
 9. With VoiceOver and with TalkBack: the reader stays in the drawer and in the search, reads the title of the drawer, reads each row as a button, and finds **Close**.
 
+## A rendered document on Android
+
+**Not done on a device.** `HtmlSurface` shows a document that the server makes from the file of a user. On Android, `DocumentView` puts it in a sandboxed frame in the page of the web view (`surface-shell.ts`), and the policy of that page lets the frame load no address. The spec `tests/fixture-pages/rendered-html/surface-shell.spec.ts` proves this in Chromium 156. Until these steps pass, `isDocumentHeldBack` holds each document back on Android.
+
+**Prepare the run, on the Android emulator:**
+
+1. For the run only: let `isDocumentHeldBack` in `document-hold.ts` return `false`.
+2. For the run only: make a page with a `ScrollView`. In it, put 20 lines of text, an `HtmlSurface` with `ariaLabel="Report"`, and 20 more lines.
+3. Start `python3 -m http.server 9999` in an empty directory, and run `adb reverse tcp:9999 tcp:9999`. Each load of the web view gives a line in its log. Give each link its own path, such as `http://127.0.0.1:9999/link-1`.
+4. The document has these links, each as a block 40 points high:
+   - `<a href="…">` with no `target`, and one with `target="_self"`. Then one with `target="_top"`, and one with `target="_blank"`.
+   - An `<a>` around a `<rect>` in an `<svg>`, with `href`, and one with `xlink:href`.
+   - An `<a>` with no address in an `<svg>`, with `<animate attributeName="href" values="…;…" dur="1s" repeatCount="indefinite" />`.
+   - An `<svg>` with a `<use>` of an `<a>`.
+   - An `<a>` in an `<mtext>` in a `<math>`.
+   - A `<form action="…">` with a button.
+5. Add a button to the page that makes the app busy: `setInterval(() => { const end = Date.now() + 2000; while (Date.now() < end) {} }, 2010)`. A second button stops it.
+6. Write the version of the web view here: `adb shell dumpsys webviewupdate`.
+
+| Step | Correct result | Android |
+|---|---|---|
+| 1. Open the page | The document shows. If it is empty, look first if the library asked about `about:srcdoc` in `onShouldStartLoadWithRequest` | not done |
+| 2. The height | The document has its full height with no scroll bar, and the lines of the page come directly after it. If the height stays at 120 points, look at the `url` of the messages: it must be `null` or `about:blank` | not done |
+| 3. Press each link with the app free | A link with `http` opens the browser one time, and the document stays. The log has only the requests of the browser. The form does nothing | not done |
+| 4. Make the app busy. Press each link, with 3 s between two presses | The document stays. **The log has no request before the browser opens.** The browser can open late, when the app answers | not done |
+| 5. The same with no script: change the address of `html-surface.js` in `surface-document.ts` to a wrong one, for the run only | The log has no request, and no browser opens. An empty place or an error of the web view in place of the document is permitted: the policy stopped the load | not done |
+| 6. The control for steps 4 and 5: with the wrong address of step 5, give `page` to the web view on Android too, and not `surfaceShell(…)`. Make the app busy, and press the link with `target="_self"` | The log **has** a request. If it has none, the app was not busy or the press did not arrive, and steps 4 and 5 prove nothing | not done |
+| 7. With a mouse, press a link with the middle button. With a keyboard, press ⌃ and Enter on a link. Do it with step 5 too | The log has no request of the web view | not done |
+| 8. A document that is cut: `.a { height: 300vh }`, with a text at its end | It scrolls to its end in its frame, and then the page scrolls. Compare with the page as in step 6: did the frame change it? | not done |
+| 9. Two fingers make the document larger | The same as with the page as in step 6 | not done |
+| 10. End the process of the web view: `adb root`, then `adb shell ps -A \| grep sandboxed_process`, then `adb shell kill -9 <pid>` | The document comes again. After the third time, the sentence "The document could not be shown." is in its place, and the app stays | not done |
+| 11. An image of the server, and one of `http://127.0.0.1:9999` | The first one shows. For the second one, the sentence "Some images are not shown." shows, and the log has no request | not done |
+| 12. TalkBack | It says "Report" one time for the document, and it reads the text and each link | not done |
+
+After the run, undo the changes for the run. When each step has its correct result, one commit of its own takes the switch out: see the row **BLOCKS** in "Open items" of `CONVERSION.md`.
+
+**What the web view must have, from the documentation and not measured:** the minimum API of the app is 24, and the system updates the web view by itself. The frame, its sandbox and the policy need version 40 or later: `srcdoc` 37, `frame-src` 25, `sandbox` 5, `form-action` and `base-uri` 40. `html-surface.js` needs version 80 (`??`). An older one shows the document 120 points high, and a pressed link does nothing. No old version was tried.
+
+**From the source of Chromium, not measured:** the web view opens no new tab for a press with the middle button or with Ctrl (`openNewTab` in `AwWebContentsDelegateAdapter.java` is empty). In Chromium on a computer such a press does open a tab, and neither the policy nor the sandbox stops it. Step 7 is for this.
+
 ## Drag and drop on the web
 
 - **Drag and drop works on the web since `27adc964` (G52).** The web build runs the worklets transform, as the native build does. An app with Reanimated must have `react-native-worklets` in `package.json`, or the build stops with `web_transform`.

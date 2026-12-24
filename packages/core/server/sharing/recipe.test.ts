@@ -91,6 +91,10 @@ async function share(user: SignedInClient) {
         token,
         open: () => post('share/open', { token }),
         change: () => post('share/title', { title: 'Sunrise' }, sessionToken),
+        download: () =>
+            fetch(`${server.url}/api/widgets/share/file`, {
+                headers: { 'X-Share-Token': sessionToken },
+            }),
         read: async (): Promise<Row | undefined> => {
             const links: Row[] = await (await fetch(`${server.url}/api/widgets/probe/links`)).json()
             return links.find(link => link.token === token)
@@ -124,6 +128,25 @@ test('the recipe has correct types', () => {
     expect(lines.filter(line => line.endsWith('/share.ts'))).toHaveLength(1)
     expect(lines.filter(line => line.endsWith('/share-offboard.ts'))).toHaveLength(1)
     expect(lines.filter(line => line.includes('error'))).toEqual([])
+})
+
+test('a visitor gets the bytes of the file, and the link counts one download', async () => {
+    const link = await share(await clients.signIn('member'))
+    expect(await link.read()).toMatchObject({ downloads: 0, day_downloads: 0 })
+
+    const response = await link.download()
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Content-Type')).toBe('image/png')
+    expect(await response.text()).toBe('png')
+    expect(await link.read()).toMatchObject({ downloads: 1, day_downloads: 1 })
+})
+
+test('a body that is not JSON opens no link', async () => {
+    const response = await fetch(`${server.url}/api/widgets/share/open`, {
+        method: 'POST',
+        body: 'no JSON',
+    })
+    expect(await refusalOf(response)).toEqual([404, 'link_not_found'])
 })
 
 describe('the owner of a link leaves', () => {
