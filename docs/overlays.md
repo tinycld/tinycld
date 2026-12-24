@@ -66,9 +66,10 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   (gluestack's own portal) carries the same registered contexts, on every
   platform.
 - **Errors.** An error in the content of a surface goes to the error boundary
-  around the place where the surface is declared, on every platform. The host is
-  above all boundaries, so the kit catches the error there and throws it again
-  in the surface (`overlay/error-relay.tsx`). A package adds nothing for this.
+  around the place where the surface is declared, on every platform. A native host,
+  and the portal of a `Drawer` also on web, is above all boundaries, so the kit
+  catches the error there and throws it again in the surface
+  (`overlay/error-relay.tsx`). A package adds nothing for this.
 - **Dismissal.** Outside `pointerdown` in the capture phase, scoped to the
   surface's own subtree so a submenu or a nested popover reads as inside;
   Escape as a capture-phase key listener (react-native-web's TextInput

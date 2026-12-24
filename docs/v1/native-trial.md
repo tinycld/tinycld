@@ -836,7 +836,7 @@ import { PackageSidebar } from '@tinycld/core/client/components/workspace/Packag
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
-import { Drawer, DrawerContent } from '@tinycld/core/client/ui/drawer'
+import { Drawer, DrawerBackdrop, DrawerContent } from '@tinycld/core/client/ui/drawer'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { useState } from 'react'
 import { Button, ScrollView, Text, TextInput } from 'react-native'
@@ -895,6 +895,7 @@ export default function OverlayTrial() {
                 </Dialog.Footer>
             </Dialog>
             <Drawer {...props('Drawer')}>
+                <DrawerBackdrop />
                 <DrawerContent>{message}</DrawerContent>
             </Drawer>
             <Sheet {...props('Sheet')}>
