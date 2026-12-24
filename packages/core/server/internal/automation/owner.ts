@@ -13,6 +13,8 @@ const PERSONS: ReadonlySet<string> = new Set<Role>(['owner', 'admin', 'member'])
 
 const NOT_ADMIN = 'The author of this rule is not an admin any more. An admin must save it again.'
 const NOT_ACTIVE = 'The author of this rule cannot use rules any more.'
+const OTHER_OWNER =
+    'This rule has another owner now, so this run stopped. The next runs use the rights of the new owner.'
 
 /** Whether the user writes and runs the rules of the organization. */
 export const isManager = ({ role }: { role: string }) => MANAGERS.has(role)
@@ -29,4 +31,20 @@ export async function ruleActor(
         return { refused: isOrg ? NOT_ADMIN : NOT_ACTIVE }
     }
     return { id: user.id, role: user.role as Role }
+}
+
+/**
+ * As `ruleActor`, for a run that is at work. `owner` is the one at the event, and the rule can have another one now.
+ * Ferrobase does not look at the row of a user in `as`, and the owner can be deleted or lose the role during an action.
+ * So ask in the transaction that acts: the server has one writer, and no change of the owner comes before its commit.
+ */
+export async function runActor(
+    db: ReadDb,
+    { id, scope }: Pick<Rec<'core/rules'>, 'id' | 'scope'>,
+    owner: string
+): Promise<Actor | { refused: string }> {
+    const actor = await ruleActor(db, { scope, owner })
+    if (!('refused' in actor)) return actor
+    const now = await db.get('core/rules', id)
+    return now !== null && now.owner !== owner ? { refused: OTHER_OWNER } : actor
 }

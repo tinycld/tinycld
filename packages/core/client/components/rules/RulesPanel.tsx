@@ -1,5 +1,6 @@
 import { usePackage } from '@ferrobase/client/react'
 import { and, eq } from '@tanstack/db'
+import { materialize } from '@tanstack/react-db'
 import { RuleBuilder } from '@tinycld/core/client/components/rules/RuleBuilder'
 import { SortableList } from '@tinycld/core/client/components/SortableList'
 import { type RuleDialog, RuleRow } from '@tinycld/core/client/internal/components/rules/RuleRow'
@@ -12,6 +13,7 @@ import {
 } from '@tinycld/core/client/internal/components/settings/use-dialogs'
 import { mergeReorderedSubset } from '@tinycld/core/client/internal/lib/automation/condition-helpers'
 import type { Rule, RuleScope } from '@tinycld/core/client/internal/lib/automation/draft'
+import { runsAsText } from '@tinycld/core/client/internal/lib/automation/rule-summary'
 import { useAutomationCatalog } from '@tinycld/core/client/internal/lib/automation/use-automation-catalog'
 import { useLastRuns } from '@tinycld/core/client/internal/lib/automation/use-last-runs'
 import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/use-rule-mutations'
@@ -20,6 +22,7 @@ import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-targ
 import { logFailure } from '@tinycld/core/client/lib/errors'
 import { useShortcutScope } from '@tinycld/core/client/lib/shortcuts/scopes'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
+import { useUsers } from '@tinycld/core/client/lib/use-users'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { type ButtonShortcut, ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import schema from '@tinycld/core/schema'
@@ -39,6 +42,7 @@ export interface RulesPanelProps {
 
 function useRules(scope: RuleScope, pkgFilter: string | undefined) {
     const rules = usePackage('core').collection(schema.rules)
+    const users = useUsers()
     const {
         data,
         isReady,
@@ -48,8 +52,21 @@ function useRules(scope: RuleScope, pkgFilter: string | undefined) {
     } = useMyLiveQuery(
         (q, { userId }) => {
             const all = q.from({ rule: rules })
-            if (scope === 'org') return all.where(({ rule }) => eq(rule.scope, 'org'))
-            return all.where(({ rule }) => and(eq(rule.scope, 'personal'), eq(rule.owner, userId)))
+            const ofScope =
+                scope === 'org'
+                    ? all.where(({ rule }) => eq(rule.scope, 'org'))
+                    : all.where(({ rule }) =>
+                          and(eq(rule.scope, 'personal'), eq(rule.owner, userId))
+                      )
+            return ofScope.select(({ rule }) => ({
+                ...rule,
+                ownerRow: materialize(
+                    q
+                        .from({ user: users })
+                        .where(({ user }) => eq(user.id, rule.owner))
+                        .findOne()
+                ),
+            }))
         },
         { queryKey: ['rules', scope] }
     )
@@ -76,6 +93,7 @@ function useRules(scope: RuleScope, pkgFilter: string | undefined) {
     }
 }
 
+type ListedRule = ReturnType<typeof useRules>['all'][number]
 type DialogKind = RuleDialog | 'create'
 
 const NEW_SHORTCUT: ButtonShortcut = { keys: 'n', scope: 'list', group: 'Rules' }
@@ -179,9 +197,10 @@ function RuleRows(props: RuleListProps & { catalog: CatalogResponse }) {
     const { rules, catalog, canEdit, onOpen, menuButton, openedId } = props
     const { lastRuns, isReady: hasLastRuns, isError: hasNoLastRuns } = useLastRuns()
     const { reorder, setEnabled, runNow } = useRuleMutations()
-    const rowOf = (rule: Rule) => (
+    const rowOf = (rule: ListedRule) => (
         <RuleRow
             rule={rule}
+            runsAs={runsAsText(rule, rule.ownerRow)}
             catalog={catalog}
             canEdit={canEdit}
             lastRun={lastRuns.get(rule.id)}

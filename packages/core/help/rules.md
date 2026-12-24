@@ -56,6 +56,8 @@ The signing secret of a webhook is not shown again after you save it. To change 
 
 A rule of the organization acts with the access of the owner or admin who last changed what it does. A new name, another place in the list, or the switch does not change that. The rule sees each field of the item. Its run history shows values of the items to each owner and admin, also of items that they cannot open.
 
+The list shows this person after **Runs as**. When the person is deleted, disabled or no longer an owner or admin, the rule does not run. The next owner or admin who changes the rule, also with the switch or its place in the list, then takes the place of this person. Only an owner or an admin sees that another person is disabled or has another role now.
+
 A guest cannot use rules.
 
 ## Test a rule
