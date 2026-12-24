@@ -1,10 +1,33 @@
 # Speed of automation
 
-The times of the Go code and of the TypeScript code. **The numbers of the TypeScript code are provisional.** They are from the version `b2088dee` of Ferrobase, on a busy machine. Measure them again with the new version (see "Measure again").
+The times of the Go code and of the TypeScript code.
 
-## Result of the TypeScript code
+## Result of the TypeScript code at `6fcd7676`
 
-The runs were on 2026-12-23. Each number names its form:
+The run was on 2026-12-24, at a load of 8 to 14 on 14 cores. Emulators of phones used some of the cores. The two forms are in turns. "New runtime" and "kept runtime" are explained in the next part.
+
+| Target | New runtime | 3 kept runtimes |
+|---|---|---|
+| A write with no rule: the hook adds at most 1 ms | **Met:** 0.40 ms | **Met:** 0.40 ms |
+| 10 rules, to the end of the last run: at most 25 ms | **Missed:** 74 ms | **Met:** 6.8 ms |
+| One delivery: at most 25 ms | **Missed:** 35 ms | **Met:** 1.2 ms |
+
+Each number is the median of the rounds, with the lowest and the highest. The Go times are from directly before and after, at a load of 12 to 7: the median of 3 counts each.
+
+| Case | Go | New runtime: 3 rounds, load 8 to 14 | 3 kept runtimes: 2 rounds, load 9 to 12 |
+|---|---|---|---|
+| A write with no rule: what the hook adds | 0.013 and 0.011 ms | 0.40 ms (0.39 to 0.40) | 0.40 ms (0.39 to 0.41) |
+| 10 rules: to the end of the last run | 3.5 and 3.3 ms | 74.0 ms (73.1 to 76.9) | 6.8 ms (6.6 to 7.1) |
+| 10 rules: to the notification | In the time above | 107 ms (106 to 111) | 7.7 ms (7.3 to 8.1) |
+| 100 rules: to the end of the last run | Not measured | 581 ms (573 to 598) | 82 ms (75 to 88) |
+| One delivery: to the answer | 1.06 and 1.08 ms | 35.0 ms (34.3 to 35.7) | 1.2 ms (1.2 to 1.3) |
+| An empty route | Not measured | 33.5 ms (32.4 to 34.0) | 0.38 ms (0.33 to 0.43) |
+
+The run was for 5 rounds. It stopped in round 3: a call of the script to its server got `EADDRNOTAVAIL`, so the machine gave it no free port. The cause is not known.
+
+## Result of the TypeScript code at `b2088dee`
+
+These numbers are for the comparison. The runs were on 2026-12-23, on a busy machine. Each number names its form:
 
 - **New runtime:** each call of a route or a job starts in a new runtime. This is the default at `b2088dee`.
 - **Kept runtime:** a shared thread keeps idle runtimes for the next call (`FERROBASE_SERVER_CODE_SHARED_IDLE_RUNTIMES`).
