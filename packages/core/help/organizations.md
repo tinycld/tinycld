@@ -23,6 +23,29 @@ Each member has one role:
 You give only a role that is below your own. So an owner can invite an admin, and
 an admin can invite a member or a guest.
 
+## Change a role
+
+1. Open **Settings → Members** and choose the person.
+2. Choose the new role. It applies at once, also in the open app of the person.
+
+You can change only a person whose role is below your own, and not your own role.
+
+A new role stops each link that you sent to the person. If the person did not
+accept the invite yet, the app asks you first. After the change, choose **Make a
+new link** and send it. The new link gives the new role.
+
+## Choose the apps of a member
+
+Choose the person in the list, then go to **Access to apps**. For each app, choose
+one of these:
+
+- **Default**: the role decides. A member has full access, and a guest has none.
+- **Full**: the person uses the app and changes its data.
+- **Read-only**: the person sees the data and does not change it.
+- **None**: the person has no access.
+
+An owner and an admin always have full access to each app.
+
 ## Invite a person
 
 1. Open **Settings → Members**.
@@ -69,4 +92,5 @@ can then invite only a guest.
 Type a part of the name or of the email in the search field above the list. The
 list has the owners first, then the admins, the members and the guests.
 
-To share with many members at once, see [Groups](help://core:groups).
+To share with many members at once, see [Groups](help://core:groups). For a member
+who cannot sign in, see [Help a member sign in](help://core:member-sign-in-help).

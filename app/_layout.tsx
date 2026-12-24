@@ -10,6 +10,7 @@ import { RootErrorBoundary } from '@tinycld/core/client/internal/components/Root
 import { ThemeSync } from '@tinycld/core/client/internal/components/ThemeSync'
 import { ToastRenderer } from '@tinycld/core/client/internal/components/Toast'
 import { AuthGate } from '@tinycld/core/client/internal/components/workspace/AuthGate'
+import { FrameLayer } from '@tinycld/core/client/internal/components/workspace/FrameLayer'
 import { WorkspaceLayout } from '@tinycld/core/client/internal/components/workspace/WorkspaceLayout'
 import { FilePickerSheetHost } from '@tinycld/core/client/internal/file-viewer/FilePickerSheetHost'
 import { acceptLinkToken } from '@tinycld/core/client/internal/lib/accept-link-token'
@@ -48,11 +49,13 @@ function App() {
         <Providers>
             {/* Always there, also while the sign-in or an error shows: it holds the address, so the page of a link opens
                 after them with all its params */}
-            <Navigator>
-                <FrameErrorBoundary>
-                    <Page />
-                </FrameErrorBoundary>
-            </Navigator>
+            <FrameLayer>
+                <Navigator>
+                    <FrameErrorBoundary>
+                        <Page />
+                    </FrameErrorBoundary>
+                </Navigator>
+            </FrameLayer>
             {/* In no boundary: when it unmounts, the app takes that as the end of the root and reads its links again */}
             <LateLink />
             <RootErrorBoundary view={OverlayErrorNotice}>

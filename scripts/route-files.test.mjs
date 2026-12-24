@@ -27,6 +27,11 @@ test('the root layout has the boundary as a component, because One uses no expor
     assert.doesNotMatch(source, /as ErrorBoundary/)
 })
 
+test('the root layout has the navigator in the part that hides behind an overlay', () => {
+    // `front-layer.test.ts` tests the part itself, in an app without the root layout
+    assert.match(read(ROOT_LAYOUT), /<FrameLayer>\s*<Navigator>.*<\/Navigator>\s*<\/FrameLayer>/s)
+})
+
 test('the late link of the root layout is in no boundary', () => {
     const source = read(ROOT_LAYOUT)
     assert.equal(source.split('<LateLink />').length, 2)
