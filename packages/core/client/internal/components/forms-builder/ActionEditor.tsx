@@ -24,6 +24,7 @@ import {
     NumberText,
     optionsOf,
     PickMenu,
+    PlainNumberText,
     RemoveButton,
     RULE_INPUT_CLASS,
 } from './rule-parts'
@@ -139,17 +140,18 @@ function DateLiteral({
 function DaysText({
     days,
     onChange,
+    onBlur,
     testID,
     isVisible,
-}: { days: number; isVisible: boolean } & Omit<ValueInputProps, 'value' | 'onBlur'>) {
+}: { days: number; isVisible: boolean } & Omit<ValueInputProps, 'value'>) {
     if (!isVisible) return null
-    const write = (n: number | null) => onChange({ addDays: [{ today: [] }, Math.trunc(n ?? 0)] })
     return (
-        <NumberText
+        <PlainNumberText
             value={days}
-            onChange={write}
+            onChange={n => onChange({ addDays: [{ today: [] }, n] })}
+            onBlur={onBlur}
             label="Days from today"
-            emptyAs={0}
+            allowDecimal={false}
             testID={`${testID}-days`}
         />
     )
@@ -179,6 +181,7 @@ function DateValue({ value, onChange, onBlur, testID }: ValueInputProps) {
             <DaysText
                 days={days}
                 onChange={onChange}
+                onBlur={onBlur}
                 testID={testID}
                 isVisible={pick.mode === 'today_plus'}
             />
@@ -283,8 +286,9 @@ function SetValueInput({
     if (kind === 'number')
         return (
             <NumberText
-                value={typeof value === 'number' ? value : null}
+                value={typeof value === 'number' || typeof value === 'string' ? value : null}
                 onChange={onChange}
+                onBlur={onBlur}
                 label="Value"
                 testID={testID}
             />

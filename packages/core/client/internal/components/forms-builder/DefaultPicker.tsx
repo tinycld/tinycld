@@ -4,17 +4,22 @@ import { useWatch } from '@tinycld/core/client/ui/form'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import {
-    coerceLiteral,
     type DefaultPick,
     expressionToPick,
     type PickMode,
     picksFor,
     pickToExpression,
 } from '@tinycld/core/shared/internal/lib/forms/builder'
-import { useState } from 'react'
 import { useFormState } from 'react-hook-form'
 import { Pressable, Text, View } from 'react-native'
-import { type Choice as ChipChoice, ChoiceChips, isMultipleField, optionsOf } from './rule-parts'
+import {
+    type Choice as ChipChoice,
+    ChoiceChips,
+    isMultipleField,
+    NumberText,
+    optionsOf,
+    PlainNumberText,
+} from './rule-parts'
 import type { useEditorForm } from './use-editor-form'
 
 type Editor = ReturnType<typeof useEditorForm>
@@ -126,17 +131,22 @@ function LiteralInput(props: LiteralProps) {
     const placeholder = useThemeColor('field-placeholder')
     if (pick.mode !== 'literal' || kind === 'toggle') return null
     if (kind === 'select' && choices.length) return <OptionChips {...props} />
-    const text = String(pick.value)
-    // The raw text is kept while typing so a number can pass through "1." on its way to "1.5".
+    if (kind === 'number')
+        return (
+            <NumberText
+                value={typeof pick.value === 'number' ? pick.value : String(pick.value)}
+                onChange={value => onChange({ mode: 'literal', value: value ?? '' })}
+                onBlur={onBlur}
+                className={INPUT_CLASS}
+                label="Default value"
+                testID="form-default-value"
+            />
+        )
     return (
         <PlainInput
-            value={text}
+            value={String(pick.value)}
             onChangeText={value => onChange({ mode: 'literal', value })}
-            onBlur={() => {
-                onChange({ mode: 'literal', value: coerceLiteral(kind, text) })
-                onBlur()
-            }}
-            keyboardType={kind === 'number' ? 'numeric' : 'default'}
+            onBlur={onBlur}
             placeholder={kind === 'date' ? 'YYYY-MM-DD' : undefined}
             placeholderTextColor={placeholder}
             className={INPUT_CLASS}
@@ -146,28 +156,19 @@ function LiteralInput(props: LiteralProps) {
     )
 }
 
-function DaysField({ days, onChange }: { days: number; onChange: (pick: DefaultPick) => void }) {
-    // The typed text is local, so the field can be empty while the person retypes it.
-    const [text, setText] = useState(String(days))
-    const change = (value: string) => {
-        setText(value)
-        onChange({ mode: 'today_plus', days: Number.parseInt(value, 10) || 0 })
-    }
+function DaysInput({ pick, onChange, onBlur }: InputProps & { onBlur: () => void }) {
+    if (pick.mode !== 'today_plus') return null
     return (
-        <PlainInput
-            value={text}
-            keyboardType="number-pad"
-            onChangeText={change}
+        <PlainNumberText
+            value={pick.days}
+            onChange={days => onChange({ mode: 'today_plus', days })}
+            onBlur={onBlur}
+            allowDecimal={false}
             className={INPUT_CLASS}
-            accessibilityLabel="Days from today"
+            label="Days from today"
             testID="form-default-days"
         />
     )
-}
-
-function DaysInput({ pick, onChange }: InputProps) {
-    if (pick.mode !== 'today_plus') return null
-    return <DaysField days={pick.days} onChange={onChange} />
 }
 
 function DefaultError({ message }: { message: string | undefined }) {
@@ -240,6 +241,7 @@ export function DefaultPicker({ editor, fieldKey, kind }: DefaultPickerProps) {
                 {items}
             </Menu>
             <LiteralInput
+                key={`value:${fieldKey}`}
                 pick={current}
                 kind={kind}
                 choices={p.choices}
@@ -247,7 +249,13 @@ export function DefaultPicker({ editor, fieldKey, kind }: DefaultPickerProps) {
                 onChange={write}
                 onBlur={p.validate}
             />
-            <DaysInput key={fieldKey} pick={current} kind={kind} onChange={write} />
+            <DaysInput
+                key={`days:${fieldKey}`}
+                pick={current}
+                kind={kind}
+                onChange={write}
+                onBlur={p.validate}
+            />
             <DefaultError message={p.error} />
         </View>
     )
