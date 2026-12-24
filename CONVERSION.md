@@ -782,6 +782,8 @@ What the hook does when another person saves:
 - A text that the user types during a save stays a change. After a refused save, each typed value is still a change.
 - With another `name`, the form drops all of the row before.
 
+The hook is for a flat form. It is not for a list of rows with inputs of their own, which move by index: a row that lacks a value can take that of the row that had its place.
+
 `packages/widgets/schema.ts`:
 
 ```ts
@@ -996,6 +998,7 @@ function ColorField({ control }: { control: Control<BinValues> }) {
 ```
 
 - **Give the live row at each render**, and `undefined` while it loads or when it is gone. When the row goes away while the form is open, the text stays on the screen, and a save says that another person deleted it. So do not close the dialog and do not take the form away when the row goes.
+- **`values` has each key of the schema**, also when the row has no value there. Give the empty value of the input, as `valuesOf` above: `''` for a text, `false` for a `Toggle`. For a field that is `nullish()` in the schema, such as a choice, give `null`, or `undefined` with `LiveValues<T>` as the type of the result of `valuesOf`. tsc finds a missing key. The form has null for `undefined`, so in a control of your own (`useController`, `form.watch`) compare with `== null`. The schema and `changes()` get a null only when the user made it or the row has it.
 - **`changes()`** checks the form. `null` means that the save cannot go on, and the user sees why. `{}` means that there is nothing to write.
 - **Give the result of `changes()` to `mutate` as it is.** `markSaved` and `onError` find the save by that object. `markSaved` throws for a copy. When the write needs more, such as an id, read it in `mutationFn`.
 - **Each save must end with `markSaved` or `onError`.** Put both in the options of `useMutation`.
