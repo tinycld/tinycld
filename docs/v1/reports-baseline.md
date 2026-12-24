@@ -2,22 +2,22 @@
 
 The report engine of the Go server gave these results. The TypeScript engine must give the same results. This page tells you the form of the files, how to make them again, and which Go tests have no result here.
 
-The files are in `packages/core/server/internal/reports/corpus/`. They hold 2,989 cases and the ledger runs. The size is 4.4 MB. A script writes them: do not edit them by hand.
+The files are in `packages/core/server/internal/reports/corpus/`. They hold 2,988 cases and the ledger runs. The size is 4.4 MB. A script writes them: do not edit them by hand.
 
 ## The files
 
 | File | Cases | What the reports use |
 |---|---|---|
-| `flat.json` | 478 | Rows, filters, sorts, links and parameters |
-| `groups.json` | 917 | Group levels, totals, openings, fills and rollups |
-| `formulas.json` | 1,327 | Formulas and lookups |
+| `flat.json` | 435 | Rows, filters, sorts, links and parameters |
+| `groups.json` | 906 | Group levels, totals, openings, fills and rollups |
+| `formulas.json` | 1,380 | Formulas and lookups |
 | `pivot.json` | 67 | Pivot columns |
 | `layout.json` | 148 | Sections and rows of a statement |
 | `nest.json` | 28 | Nested child rows |
 | `drill.json` | 24 | Cells and rows that open another report |
 | `ledger/*.json` | 27 runs | A balance report over many accounts, and three statements |
 
-A case is in the file of the last part of the engine that it needs. The order is: flat, groups, formulas, pivot, layout, nest, drill. So a case of `layout.json` can also have groups and formulas.
+A case is in the file of the last part of the engine that it needs. The order is: flat, groups, formulas, pivot, layout, nest, drill. So a case of `layout.json` can also have groups and formulas. The recorder looks at the whole definition: a formula in a sort key, in the label of a group or in the label of an option also puts the case in `formulas.json`. A test of a filter (`eq`, `in`, `exists`, …) and a total of a link (`sum`, `count`, …) are not formulas.
 
 ## The form of a file of cases
 
@@ -38,6 +38,13 @@ A file stores each equal value one time. A case refers to it by a name or by a n
 
 The text before `~` is the real key of a source or the real name of a collection.
 
+A source is the registration of the Go server, without the parts that have a default value:
+
+- The field `id` is not in the list. Each source has it: `{ key: 'id', column: 'id', label: 'ID', type: 'relation' }`, with the aggregates `count` and `countDistinct`.
+- `column` is there only when it is not equal to `key`.
+- A field with no `aggregates` has only `count` and `countDistinct`.
+- `hooks` of a source is a list of names: the functions that the source has (`admit`, `currency`, `fiscalStartMonth`, `heading`). It is not the property `hooks` of a case, which has the answers.
+
 A packed row is `[n, value, value, …]`. The number `n` is the position of its property names in `keys`. The property `cells` of a result row is packed in the same way.
 
 A case has these properties:
@@ -48,9 +55,9 @@ A case has these properties:
 | `fixture`, `spec` | Names in `fixtures` and `specs`. |
 | `user` | The name of the reader in `users` of the fixture. |
 | `params`, `options` | The input of the run. An empty `expand` or `collapse` is not the same as none. |
-| `cursor` | `{ area, case }`: the run starts at `page.next` of that case. `{ text }`: the run gets this bad cursor. |
-| `limits` | The limits of the engine that the test changed: `rowCap`, `foldCap`, `pageSize`, `maxPage`, `lookupColumns`. |
-| `hooks` | A number in `parts`. It has the answers of the functions of a source (`currency`, `fiscalStartMonth`, `heading`) in this run. A function that the run did not call is not there. |
+| `cursor` | `{ area, case }`: the run starts at `page.next` of that case. See "Cursors". `{ text }`: the run gets this bad cursor. |
+| `limits` | The limits of the engine that the test changed. The limits with no change are: `rowCap` 5,000 (the rows of a pivot, a layout or a nested report), `foldCap` 5,000 (the keys in `expand` or `collapse`), `pageSize` 200, `maxPage` 1,000 and `lookupColumns` 1,000. |
+| `hooks` | A number in `parts`. It has the answers of the functions of a source (`currency`, `fiscalStartMonth`, `heading`) in this run. A function that the run did not call is not there. See "The functions of a source". |
 | `result` | The result. `rows` has numbers in `rows`. `page` is the value. Each other property is a number in `parts`. |
 | `refusal` | The run was refused: `status`, `message`, and `problems` with a `code` and a `message` at each path. |
 
@@ -74,15 +81,27 @@ const result = (file, { page, rows, ...parts }) => ({
 })
 ```
 
+### Cursors
+
+1,194 cases start at a cursor of another case. That case has the same rows, reader, definition, parameters, options and limits, but not in these cases:
+
+- In 11 cases the test changes the rows between the two pages. The other case has the rows of the page before. The tests are `TestACursorAfterAGroupWhoseParentMovedLaterSkipsNothing`, `TestACursorInAGroupThatMovedLaterSkipsAndRepeatsNothing`, `TestAGroupAddedOrRemovedBetweenPagesSkipsNoOther`, `TestAGroupedPageSeamRepeatsNoRow`, `TestAMovedGroupOffThePageIsReadOverTheGroupsAPageCanReach`, `TestAPageStartsAfterItsCursorWhenRowsChange`, `TestAPageWhoseOpenGroupWasRemovedGoesOnFromTheNextGroup`, `TestARowRemovedBetweenPagesSkipsNoOther`, `TestAnOpenedGroupKeepsItsRows`, `TestTheShownRowsReadOfAMovedGroupKeepsThePages`.
+- In 14 cases the test gives a cursor to a run with another definition or other options, and the run is refused. The tests are `TestACursorIsRefusedAfterTheViewerSortChanges`, `TestAFormulaSortKeyPagesWithBlanksLast`, `TestAGroupCursorFromAnotherFoldStateIsRefused`, `TestAGroupedCursorIsRefusedAfterASpecChangeOrASortChange`, `TestAMalformedCursorOfTheRightShapeIsRefused`, `TestInlinePagesAcrossAnInlinedGroup`, `TestRaggedCursorFromAnotherGroupingIsRefused`.
+
 ### Values that are not the values of Go
 
 - **Dates.** A field of the type `date` or `autodate` is in milliseconds (UTC) in the rows of `records`. A blank date is `null`. In a result, each text that is a full date and time of PocketBase (`2026-03-01 08:00:00.000Z`) is also in milliseconds. This occurs only in the cells and in the `label` of a row. A `label` is a text, so it has the milliseconds as a text.
+- **Dates in a definition.** A date in `specs`, `params` or `options` stays the text of PocketBase. 4 cases have such a full date and time in the filter: the cases of `TestTypedInstantIsNotZoned`, and one case each of `TestDayComparisonsOfADateTimeInTheZone` and `TestTypedDayComparisonsOfADateTimeInTheZone`. The test of the TypeScript engine converts this text to milliseconds.
 - **Days.** A day (`2026-03-01`) stays a text, in a row, in a parameter and in a result.
 - **Yes and no.** A field of the type `bool` is `true` or `false`.
 - **Large whole numbers.** A whole number over 2^53 is `{ "$int": "9007199254740993" }`, because JavaScript cannot hold it. Two tests have such results: `TestAnAmountParamValueIsChecked` and `TestRunTotalsMoneyExactly`.
 - **A number that is too large.** One definition has the number `1e400`. `JSON.parse` gives `Infinity` for it.
 - **`topics`.** The list has the form of the Go server (`collection/<name>`). The TypeScript engine gives names of collections: compare the names.
 - **Left out.** The password and the token key of a user, the creation times of the collections of core, and fields of these collections that are empty in each row.
+
+### The functions of a source
+
+In 457 results the source of the report has a `currency` function, and the case has no answer for it, because the Go engine did not call it. The TypeScript engine can call a function in more cases than Go. The runner of the cases must then make the case fail with a clear text, for example `The engine called currency of zoo.feedings, and the case has no answer`. It must not go on with an empty value, because the result can then be equal by chance.
 
 ### Rights
 
@@ -108,6 +127,8 @@ Two recordings gave files with equal bytes.
 
 `writer` is the name and the arguments of the Go function that writes the lines (`withLedgerLines` in `ledger_scale_test.go`, `withBenchLedger` in `layout_bench_test.go`). The lines are not in the files.
 
+The reader of each run is `ann`. `ann` can read all the lines, the accounts and the entries, because the rule of the three collections asks for a grant in `zoo_ledger_access`, and the row of `ann` there has `can_read: true`. The rule does not look at the values of a line. So the test needs no `visible` for the rows that the writer adds.
+
 - `keys` and `rows` have the packed form of the other files. `columns` has the lists of columns.
 - A run has `params`, `options`, `sha256` and `pages`. A page has `Result` and `Cursor`, as in `ledgerCanonical`.
 - An id of a record of the fixture is its key in angle brackets, for example `<ann>`. `keys` of the fixture has the id of each key. The dates are days, as texts.
@@ -128,23 +149,33 @@ The recorder also writes `<new directory>-report.json`. It has the number of cas
 
 ## Runs that are left out
 
-The tests below made a run that is not in the files. Some of these tests also have other runs that are in the files.
+The tests below made a run that is not in the files. The task in the first column ports that run. Some of these tests also have other runs that are in the files.
 
-| Reason | Tests |
-|---|---|
-| A fault that the test puts in the engine | `TestAFailedRuleProbeFailsTheRun`, `TestAFailedValuesQueryFailsTheRun` |
-| A source, definition, parameter or option of more than 30,000 bytes | `TestASelectInAListIsBound`, `TestASelectWithManyOptionsShowsItsLabels`, `TestCellsManyReadersOfARowWithASmallCell`, `TestCollapseTakesAtMostTheFoldCapOfKeys`, `TestExpandTakesTheFoldCapOfTheDeepestKeys`, `TestThousandsOfExpandedKeysRun` |
-| A time limit | `TestARuleProbeIsUnderTheRunTimeLimit`, `TestARunThatFailsEndsItsReadTransaction`, `TestRunStopsAtTheTimeLimit` |
-| More than 1,000 rows in the fixture | `TestABalanceShapedReportOverTwoThousandLinesSearchesLinesPerRow`, `TestAGroupedPageHoldsAtMostAThousandRows`, `TestAGroupedRunOfAUnionWithManyOpenGroupsReadsItsRowsOnce`, `TestAGroupedRunOfManyOpenGroupsReadsItsDetailsOnce`, `TestASelectEqualToATextIsServedByTheColumnIndex`, `TestASelectInAListIsPreparedOnceWithoutStatistics`, `TestASelectInAListIsServedByTheColumnIndex`, `TestASixThousandGroupReportReturnsEveryGroup`, `TestASixThousandRowGroupedReportPagesToItsEnd`, `TestAnOpenedGroupIsReadByItsLinkIndex` |
+| Task | Reason | Tests |
+|---|---|---|
+| 11 | A fault that the test puts in the engine | `TestAFailedRuleProbeFailsTheRun`, `TestAFailedValuesQueryFailsTheRun` |
+| 4 | A number whose written form decides the answer (`1e3`): JSON.parse gives 1000 | `TestAnAmountParamValueIsChecked` |
+| 4 | A source, definition, parameter or option of more than 30,000 bytes | `TestCellsManyReadersOfARowWithASmallCell` |
+| 6 | A source, definition, parameter or option of more than 30,000 bytes | `TestASelectInAListIsBound`, `TestASelectWithManyOptionsShowsItsLabels` |
+| 8 | A source, definition, parameter or option of more than 30,000 bytes | `TestCollapseTakesAtMostTheFoldCapOfKeys`, `TestExpandTakesTheFoldCapOfTheDeepestKeys`, `TestThousandsOfExpandedKeysRun` |
+| 7, 11 | A time limit | `TestRunStopsAtTheTimeLimit` |
+| 11 | A time limit | `TestARuleProbeIsUnderTheRunTimeLimit`, `TestARunThatFailsEndsItsReadTransaction` |
+| 6 | More than 1,000 rows in the fixture | `TestASelectEqualToATextIsServedByTheColumnIndex`, `TestASelectInAListIsPreparedOnceWithoutStatistics`, `TestASelectInAListIsServedByTheColumnIndex` |
+| 8 | More than 1,000 rows in the fixture | `TestAGroupedPageHoldsAtMostAThousandRows`, `TestAGroupedRunOfAUnionWithManyOpenGroupsReadsItsRowsOnce`, `TestAGroupedRunOfManyOpenGroupsReadsItsDetailsOnce`, `TestASixThousandGroupReportReturnsEveryGroup`, `TestASixThousandRowGroupedReportPagesToItsEnd`, `TestAnOpenedGroupIsReadByItsLinkIndex` |
+| 9 | More than 1,000 rows in the fixture | `TestABalanceShapedReportOverTwoThousandLinesSearchesLinesPerRow` |
 
 These runs are also left out:
 
-- 86 tests and subtests run an old form of the SQL (`legacy.go`) and compare it with the new form. The new form has a case. The TypeScript engine has no old form.
+- 86 tests and subtests run an old form of the SQL (`legacy.go`). Most of them compare its result with the result of the new form. The new form has a case. Two subtests are different: `no statistics/without the stored-column term the sales are scanned` and `after ANALYZE/without the stored-column term the sales are scanned` of `TestASelectInAListIsServedByTheColumnIndex`. Their new form has no case, because the fixture has more than 1,000 rows. The TypeScript engine has no old form.
 - The fuzz test has its first 5 seeds here. Task 10 ports the test with all its seeds.
 
 ## Go tests with no case
 
-1,263 Go tests are in the files of `core/server/reports`. 535 of them have no case. The task in the first column ports them. `orderedrows_test.go` is not in the table, because it tests a helper of the Go tests.
+The files of `core/server/reports` have 1,264 Go tests. Each test is in at least one of these places:
+
+- 685 tests have a case with their name.
+- 43 tests have only runs that are equal to a run of another test. See "Tests with an equal run".
+- 536 tests have no case. They are in the table below. The task in the first column ports them.
 
 | Task | Go file | Tests |
 |---|---|---|
@@ -219,6 +250,7 @@ These runs are also left out:
 | 6 | `zonerange_test.go` | `TestZoneDayWhereMidnightIsSkipped` |
 | 7 | `bounds_test.go` | `TestAFilterOnALinkAndADayBoundsTheBaseTable`, `TestADryCompileOfAFilteredSpecWritesNoBound` |
 | 7 | `detailopen_test.go` | `TestOpenPathKeepsOnlyAPathOfThePackage` |
+| 7 | `orderedrows_test.go` | `TestRequireOrderedRowsNeedsASort` |
 | 7 | `partbounds_test.go` | `TestAPartHoldsOnlyTheBoundsItStores` |
 | 7 | `relation_test.go` | `TestALabelFallsBackToTheFirstFieldOfAnyType`, `TestARecordLabelIsComputedOncePerRow` |
 | 7 | `rows_test.go` | `TestWHoldsOnlyRowsTheReaderMayList`, `TestAHiddenLinkedRowLeavesEmptyCellsAndKeepsTheRow`, `TestAToOneLinkToASuperuserOnlyCollectionGivesEmptyCellsAndKeepsTheParent`, `TestRequiredLinkDropsRowsWithoutIt`, `TestAToManyTotalCountsOnlyVisibleLinkedRows`, `TestFilterExistsAndNotExists`, `TestExistsLinkRowsTheReaderCannotSeeDoNotMatch`, `TestAFilterOnAnUnsetParamMatchesEveryRow`, `TestAnUnsetParamUnderNotOrNotExistsMatchesEveryRow`, `TestAFilterReadsAFormulaColumnAndAToManyTotal`, `TestRowCompileErrors`, `TestAMultipleChoiceParamInAFilter`, `TestAFormulaColumnIsAGroupKey`, `TestAFilterPathFollowsFourLinksAndNotFive`, `TestExistsWithABlankWhereFieldIsFalseNotNull`, `TestWithDoesNotApplyToAnExistsLink` |
@@ -304,6 +336,107 @@ These runs are also left out:
 | 16 | `options_test.go` | `TestParamOptionsRefuseAnOAuthTokenThroughTheMiddleware` |
 | 16 | `saved_rules_test.go` | `TestSavedReportsAreReadOnlyForOAuthTokens` |
 | 16 | `token_test.go` | All 9: `TestRunHoldsAnOAuthTokenToItsScopes`, `TestRunRefusesATokenBeforeItSaysAnAmountIsTooLarge`, `TestRunRefusesADraftSpecToAnOAuthToken`, `TestRunHoldsAParamsSourceToTheScopes`, `TestATokenListsAndRunsASavedReport`, `TestExportHoldsAnOAuthTokenToItsScopes`, `TestExportHoldsThePickLabelsToTheScopes`, `TestExportRefusesATokenBeforeItSaysTooManyRows`, `TestTheOtherReportRoutesStayClosedToAToken` |
+
+## Tests with an equal run
+
+Each run of these tests is equal to a run of another test: the same fixture, reader, input and answer. The files keep it one time, with the name of the other test. A test with a number in the first column also checks something that is not in a result, and that task ports it.
+
+| Task | Go file | Test | The case with the equal run |
+|---|---|---|---|
+|  | `balance_shape_test.go` | `TestABalanceShapedReportRunsBalancesByNormalSide` | `formulas.json`: `TestABalanceShapedReportHoistsItsOpeningLookupOnce #3` |
+|  | `balance_shape_test.go` | `TestABalanceShapedReportShowsQuietActiveGroupsOnAll` | `formulas.json`: `TestABalanceShapedReportCutAtAPageSeamGoesOnOnTheNextPage #11` |
+|  | `blank_text_test.go` | `TestARunGivesTheBlankTextBesideTheNullValue` | `flat.json`: `TestABlankTextChangesOnlyTheBlankCells` |
+|  | `blankabove_test.go` | `TestBlankAboveTheFirstLevelBlanksOnlyTheTotal` | `formulas.json`: `TestBlankAboveMarksTheResultColumn` |
+| 11 | `columncover_test.go` | `TestAColumnRuleWithNoIndexOnItsColumnKeepsTheJoin` | `flat.json`: `TestAColumnRuleThatShowsEveryRowReadsTheStoredKey #2` |
+|  | `detaillabel_test.go` | `TestNestedChildRowsNameTheirLabelColumn` | `nest.json`: `TestAColumnIsSortableExactlyWhenTheRunAcceptsItsSort/nested_children #5` |
+|  | `drillpivot_test.go` | `TestAPivotCellOfABlankDateHasNoDrill` | `drill.json`: `TestABlankPivotBoundIsBound` |
+| 8 | `fill_test.go` | `TestFillAddsRecordsWithNoRows` | `formulas.json`: `TestAFillKeysetLoopsOverItsParentRowsFirst/one_level_with_a_where` |
+| 8 | `fill_test.go` | `TestFillComputesNothingUnderAFoldedAncestor` | `groups.json`: `TestAFillKeysetLoopsOverItsParentRowsFirst/three_levels_of_fill` |
+| 8 | `fill_test.go` | `TestFillComputesOnlyUnderExpandedParents` | `formulas.json`: `TestAFillKeysetLoopsOverItsParentRowsFirst/two_levels,_the_deeper_where_reads_its_parent` |
+|  | `grouponly_test.go` | `TestGroupOnly_FigureBlankColumnStaysOnSubtotalRows` | `formulas.json`: `TestABlankColumnLeavesEveryOtherCell` |
+|  | `grouponly_test.go` | `TestGroupOnly_SubtotalRowDropsCells` | `formulas.json`: `TestGroupOnly_ColumnFlag` |
+|  | `grouponly_test.go` | `TestGroupOnly_TotalRow` | `formulas.json`: `TestGroupOnly_ColumnFlag` |
+|  | `groups_test.go` | `TestGroupByAMonthBucket` | `groups.json`: `TestABucketLabelFormulaSpellsTheBucketsKey #6` |
+| 4 | `header_test.go` | `TestSpecWithoutHeaderIsUnchanged` | `flat.json`: `TestALiveRequestKeepsItsTopics`, `TestRunGivesAHeaderLineForTheChosenOption #2` |
+| 8 | `leaforder_test.go` | `TestTheDetailStatementComputesItsOpenGroupsOnce` | `groups.json`: `TestAGroupedDetailStatementOfACollectionFindsItsGroupByAnIndex`; `layout.json`: `TestLayoutSectionsAndComputedRows` |
+| 8 | `leafrows_test.go` | `TestAMovedGroupIsReadOverTheGroupsAPageCanReach` | `formulas.json`: `TestACursorInAGroupThatMovedLaterSkipsAndRepeatsNothing`, `TestACursorInAGroupThatMovedLaterSkipsAndRepeatsNothing #3`, `TestACursorInAGroupThatMovedLaterSkipsAndRepeatsNothing #4`, `TestACursorInAGroupThatMovedLaterSkipsAndRepeatsNothing #5` and 1 more |
+| 9 | `lookup_test.go` | `TestALookupOnADetailRowIsComputedOnce` | `formulas.json`: `TestAFormulaOverAMixedSumLookupHasNoValue #15`, `TestAFormulaOverAMixedSumLookupHasNoValue #16` |
+| 9 | `lookup_test.go` | `TestAnOuterLeafInANestedLookupReadsTheReportRow` | `formulas.json`: `TestAnOuterLeafCorrelatesALookupToItsRow` |
+|  | `nest_test.go` | `TestNestedChildRowsHangUnderTheirParent` | `nest.json`: `TestAColumnIsSortableExactlyWhenTheRunAcceptsItsSort/nested_children #5` |
+|  | `nest_test.go` | `TestNestedRowsStopAtTheRowCap` | `nest.json`: `TestNestedRowsKeepTheLowestParentsAtTheRowCap` |
+|  | `noticeparts_test.go` | `TestANoticeOfOneSentenceGivesNoParts` | `formulas.json`: `TestABlankMixedSumLookupCellCarriesNoCurrency` |
+| 9 | `pagedcells_test.go` | `TestARowsOwnLookupsAreComputedForThePagesRows` | `formulas.json`: `TestAHoistedValueTheCellsReadSeveralTimesIsComputedOnce` |
+| 9 | `pagedcells_test.go` | `TestGroupsWithChildRowsComputeTheirCellsForThePage` | `nest.json`: `TestCellsComputedForThePageKeepTheResult/groups_with_child_rows`, `TestCellsComputedForThePageKeepTheResult/groups_with_child_rows #2` |
+| 7 | `partbounds_test.go` | `TestAFilterOnAUnionSearchesEachPart` | `flat.json`: `TestABoundedUnionSendsNoUnionCTE` |
+| 7 | `partbounds_test.go` | `TestPartBoundsKeepTheTopics` | `flat.json`: `TestABoundedUnionSendsNoUnionCTE` |
+| 14 | `percent_scale_test.go` | `TestPercentExportsPrintTheScale` | `formulas.json`: `TestAPercentBindsItsScale` |
+|  | `pivot_test.go` | `TestPivotSplitsTheCellByValue` | `pivot.json`: `TestABucketedPivotColumnCarriesItsBucketType/month` |
+|  | `ragged_test.go` | `TestRaggedPagesEqualTheWholeRun` | `groups.json`: `TestRaggedCursorFromAnotherGroupingIsRefused`, `TestRaggedGroupRowsPageAtEveryLimit #34`, `TestRaggedGroupRowsPageAtEveryLimit #35`, `TestRaggedGroupRowsPageAtEveryLimit #36` and 18 more |
+|  | `result_extras_test.go` | `TestARunWithoutParamsEchoesAnEmptyList` | `flat.json`: `TestALiveRequestKeepsItsTopics` |
+|  | `rowstotal_test.go` | `TestManyRecomputeTotalsOverOneParentUnderAHaving` | `groups.json`: `TestEveryReportStatementIsPreparedOnce #3` |
+|  | `rules_test.go` | `TestARunThroughAGrantRuleKeepsItsTopics` | `flat.json`: `TestALinkToARuleThatReadsNoRowSearchesByKey`, `TestARuleAnswerBelongsToOneRunAndOneReader #3` |
+|  | `run_test.go` | `TestRunReportsAnAmountTooLarge` | `flat.json`: `TestAFailedRunNamesWhatItRead` |
+| 7, 11 | `run_test.go` | `TestRunStopsAtTheTimeLimit` | `flat.json`: `TestALiveRequestKeepsItsTopics` |
+|  | `run_test.go` | `TestRunWithNoHeaderGivesAnEmptyListNeverNull` | `flat.json`: `TestALiveRequestKeepsItsTopics` |
+|  | `run_test.go` | `TestTheRowCapNoticeIsGivenOnce` | `pivot.json`: `TestAPivotAndALayoutStillStopAtTheRowCap #2` |
+|  | `sectionpercent_test.go` | `TestPercentOfSectionReadsTheTotalWhenTheSectionIsFolded` | `layout.json`: `TestPercentOfSectionIsAPercentColumn`, `TestPercentOfSectionOnEveryRow` |
+| 6 | `statement_test.go` | `TestToManyTotalsOfOneParentRowShareOneCTEPerLevel` | `groups.json`: `TestEveryReportStatementIsPreparedOnce #3`; `layout.json`: `TestHelperColumnsOnlyForColumnsThatHaveThem #3` |
+|  | `union_run_test.go` | `TestAUnionRunNamesEveryPartsTopic` | `flat.json`: `TestAUnionRunNamesEveryPartsCollection` |
+|  | `union_run_test.go` | `TestAUnionRunReadsTheRowsOfEveryPart` | `flat.json`: `TestAUnionRunNamesEveryPartsCollection` |
+|  | `viewsort_test.go` | `TestARunningValueIsNotAViewerSortKey` | `formulas.json`: `TestAColumnIsSortableExactlyWhenTheRunAcceptsItsSort/a_running_value #4` |
+|  | `viewsort_test.go` | `TestResultColumnsSayWhichSort` | `formulas.json`: `TestAColumnIsSortableExactlyWhenTheRunAcceptsItsSort/a_running_value #5`; `nest.json`: `TestAColumnIsSortableExactlyWhenTheRunAcceptsItsSort/nested_children #5`; `pivot.json`: `TestABucketedPivotColumnCarriesItsBucketType/month` |
+|  | `viewsort_test.go` | `TestRunningValuesKeepTheSpecsOrderUnderAViewerSort` | `formulas.json`: `TestAColumnIsSortableExactlyWhenTheRunAcceptsItsSort/a_running_value #3` |
+
+## Tests with a case that check more than the result
+
+These tests have a case, or an equal run. They also check something that is not in the result. The task in the first column ports that part.
+
+A result has `topics`, so a test that only looks at the topics is not here. A test that compares the result with the result of the old SQL form is not here.
+
+| Task | Go file | Tests | What they also check |
+|---|---|---|---|
+| 4 | `groups_test.go` | `TestAFormulaRefusesToCombineCurrencies` | `Validate` gives the same answer without a run |
+| 4 | `header_test.go` | `TestSpecWithoutHeaderIsUnchanged` | The stored definition is the posted one, and has no part that was not posted |
+| 4 | `inline_test.go` | `TestInlineRefusals` | `Validate` gives the same answer without a run |
+| 4 | `layout_test.go` | `TestLayoutErrors`, `TestLayoutRefusesBadSectionKeys` | `Validate` gives the same answer without a run |
+| 4 | `muted_test.go` | `TestMutedRefusals` | `Validate` gives the same answer without a run |
+| 4 | `periodstatement_test.go` | `TestAFictionalProfitAndLossByMonthRunsOnTheMergedEngine` | `Validate` gives the same answer without a run |
+| 4 | `relation_test.go` | `TestAPivotOverALinkChoosesItsLabelField`, `TestALinkColumnShowsTheChosenLabelField` | `Validate` gives the same answer without a run |
+| 4 | `relation_test.go` | `TestALabelFieldFollowsItsAlias` | The load replaces an old name (an alias) |
+| 4 | `sectionpercent_test.go` | `TestAReaderOfARefusedPercentColumnNeverRuns`, `TestPercentOfSectionIsAPercentColumn` | `Validate` gives the same answer without a run |
+| 4 | `showwhen_test.go` | `TestALayoutMayPlaceAShowWhenColumn` | `Validate` gives the same answer without a run |
+| 4 | `sortformula_test.go` | `TestASortFormulaMayLookUp` | `Validate` gives the same answer without a run |
+| 4 | `v2_test.go` | `TestASpecWithEveryV2PartIsKeptWhole` | The stored definition is the posted one, and has no part that was not posted |
+| 4 | `within_test.go` | `TestWithinRowMayReadASectionWhoseWithinRowReadsItsOwn` | `Validate` gives the same answer without a run |
+| 5 | `apps_test.go` | `TestARefusalBelongsToTheAppThatWasChecked` | The check of the sources accepts or refuses them |
+| 5 | `sharedcurrency_test.go` | `TestAmountsOfTwoSourcesThatShareACurrencyCombine` | The check of the sources accepts or refuses them |
+| 5 | `union_run_test.go` | `TestAUnionOfPartsWithLiteralRulesRuns` | The check of the sources accepts or refuses them |
+| 5 | `union_shape_test.go` | `TestATwoUnionReportTotalsOnlyTheUnblankedColumnAboveTheInnerLevel` | The check of the sources accepts or refuses them |
+| 6 | `zonerange_test.go` | `TestDateColumnIgnoresTheZone`, `TestTypedDayAgainstADateColumnIgnoresTheZone`, `TestTypedDayBetweenAgainstADateColumnIgnoresTheZone`, `TestTypedDayWithNoZoneIsUTC`, `TestTypedInstantIsNotZoned`, `TestZoneUnknownOrLocalIsUTC` | The time zone does not change the statements |
+| 7 | `detailopen_test.go` | `TestDetailOpenDropsABadPathAndLogsOncePerRun` | The log has one line for each run |
+| 7 | `heading_test.go` | `TestARunReadsHeadingAndFiscalStartOnceForItsReader` | The heading and the fiscal start are read one time, for the reader |
+| 7, 11 | `run_test.go` | `TestRunStopsAtTheTimeLimit` | The run stops at the time limit, and the route gives the error |
+| 7 | `union_plan_test.go` | `TestUnionPartBlankKeyKeepsPartIndexes`, `TestUnionPartBlankJSONKeyKeepsPartIndexes` | The query plan uses the index of each part |
+| 8 | `onetotal_test.go` | `TestAPagedRunReadsItsGroupsAndTotalInOneStatement` | The number of statements, and what each one reads |
+| 8 | `pagedgroups_test.go` | `TestAGroupedRunReadsItsTotalWithItsPage`, `TestAPagedGroupRunSendsOnePageStatementWithItsTotal`, `TestAPivotAndALayoutKeepOneGroupStatement`, `TestThePageAndTotalStatementsComputeNoDetailSortKey` | The number of statements, and what each one reads |
+| 8 | `run_test.go` | `TestGroupKeysCompareByType` | The text "1" and the number 1 are two group keys |
+| 9 | `boundvalues_test.go` | `TestAPercentBindsItsScale`, `TestStartOfMonthBindsItsDay` | The value is bound and not in the text of the statement |
+| 9 | `mixedcondition_test.go` | `TestABalanceShapedReportHoistsItsOpeningLookupOnce` | The number of lookups in the statement |
+| 10 | `boundvalues_test.go` | `TestABlankPivotBoundIsBound` | The value is bound and not in the text of the statement |
+| 10 | `cells_test.go` | `TestCellsChainOfRowsChecksEachRowOnce` | Each earlier row is checked one time: the number of compiled parts |
+| 10 | `layout_test.go` | `TestLayoutRefusesAHugeExpansion`, `TestLayoutRefusesAWideExpansion` | The refusal comes in less than 2 s |
+| 11 | `columncover_test.go` | `TestAColumnRuleThatShowsEveryRowReadsTheStoredKey`, `TestAColumnRuleWithNoIndexOnItsColumnKeepsTheJoin` | The form of the rule in the statement, and the query plan |
+| 11 | `columnrule_test.go` | `TestAColumnRuleKeepsTheTablesIndexes`, `TestAColumnRulesValuesAreAskedOnceAndBound`, `TestALongValuesListKeepsTheRuleInTheStatement` | The form of the rule in the statement, and the query plan |
+| 11 | `columnrule_test.go` | `TestAColumnRuleReadsTheListAPIsRows` | The form of the rule and of the query of its values |
+| 11 | `readtx_test.go` | `TestARunReadsOneSnapshot`, `TestARunInATransactionReadsThatTransaction` | The run reads one snapshot, or the transaction that calls it |
+| 11 | `rules_test.go` | `TestALinkToARuleThatReadsNoRowSearchesByKey` | The form of the rule in the statement, and the query plan |
+| 14 | `exportearlycap_test.go` | `TestAnExportAtTheCapIsNeverRefusedFromTheGroupCounts` | The exported file |
+| 14 | `inline_test.go` | `TestInlineExport` | The exported file |
+| 14 | `muted_test.go` | `TestMutedExportIgnoresIt` | The exported file |
+| 14 | `natural_test.go` | `TestASortByTheNaturalKeyOrdersTheRowsAndTheCSV` | The exported file |
+| 14 | `openinglabel_test.go` | `TestAnOpeningLabelNamesATextOrAComputedValue`, `TestAnOpeningLabelNamesTheMonthOfADayParam`, `TestAnOpeningLabelValueByBucket`, `TestAnOpeningLabelWithNoValueLeavesTheTokenOut` | The label in an exported file |
+| 14 | `percent_scale_test.go` | `TestPercentExportsPrintTheScale` | The exported file |
+| 16 | `token_reads_test.go` | `TestClosedToScopes` | The collections that are not in the scopes of a token |
 
 ## Tests of the speed techniques
 
