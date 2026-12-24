@@ -5,6 +5,9 @@
 // of its form, and `<img name="getElementById">` that of the document. So all that touches the fragment or the document
 // comes from the prototypes. This script is in the head, so it saves them before the parser reads the fragment. After that,
 // never read a property of a node of the fragment or of `document`.
+//
+// With no answer for this file, a document on web has no guard of its links. That is accepted: a document cannot cause it,
+// the policy of the app permits no page of another site in a frame, and the pages of the app refuse to be in one.
 ;(() => {
     const method = (type, name) => Function.prototype.call.bind(type.prototype[name])
     const getter = (type, name) =>
@@ -36,20 +39,24 @@
     }
 
     // A document with `vh` in its CSS follows the height of the frame, which follows the document: each message would
-    // bring the next one. So the height can change only this many times with no other cause.
-    const MAX_CHANGES = 5
-    // A document can bring some causes itself, again and again: the end of a transition, a font of an `@media`, and a
-    // scroll bar of the app that comes and goes with the height. Each permits one more change, at most this many times.
-    const MAX_REPEATS = 20
-    // For all causes together. An image permits one more change too, and a document can have very many of them.
-    const MAX_ALLOWED = 1000
-    let changes = 0
-    let repeats = 0
-    let allowed = 0
+    // bring the next one. So a change of the height needs a cause. With none, the document is cut at once: the frame keeps
+    // its height, and the rest scrolls in it. When all is quiet, `settle` corrects the height.
+    //
+    // A document can also bring a cause itself, again and again: the end of a transition, a font of an `@media`, or a
+    // scroll bar of the app that comes and goes with the height. So the causes are limited until the document is at rest
+    // with its right height, and one that follows the height of its frame never is.
+    const MAX_CAUSES = 20
+    // A width and an image cost nothing the first time: a drag of the window has many widths
+    const MAX_FIRST = 300
+    const MAX_REPAIRS = 3
+    const QUIET_MS = 1000
+    let causes = 0
+    let repairs = 0
+    /** The widths and the images that were a cause already. */
+    const seen = new Set()
+    let settling
     let told = { height: null, isCut: false }
     let width = 0
-    const widths = new Set()
-    const loaded = new Set()
 
     function measure() {
         // Not by its id only: the parser gives the `id` of an `<html>` in the fragment to the real one
@@ -66,51 +73,90 @@
         return Math.ceil(root.getBoundingClientRect().height)
     }
 
-    function allowOne({ isRepeat, isFirstLoad }) {
-        if (allowed >= MAX_ALLOWED) return
-        if (isRepeat && repeats < MAX_REPEATS) repeats += 1
-        else if (!isFirstLoad) return
-        allowed += 1
-        changes = MAX_CHANGES - 1
+    const isRight = height => height === told.height && !told.isCut
+
+    function tellHeight(height, isCut) {
+        told = { height, isCut }
+        tell({ type: 'height', height, isCut })
     }
 
-    function tellHeight({ isRepeat = false, isFirstLoad = false } = {}) {
-        const isOtherWidth = window.innerWidth !== width
-        width = window.innerWidth
-        if (!widths.has(width)) {
-            widths.add(width)
-            loaded.clear()
-            changes = 0
-            repeats = 0
-            allowed = 0
+    function settleLater() {
+        clearTimeout(settling)
+        settling = setTimeout(settle, QUIET_MS)
+    }
+
+    function renew() {
+        causes = 0
+        repairs = 0
+        seen.clear()
+    }
+
+    /** There was no cause and no change for some time. */
+    function settle() {
+        const height = measure()
+        if (isRight(height)) {
+            renew()
+            return
+        }
+        if (repairs >= MAX_REPAIRS) return
+        repairs += 1
+        tellHeight(height, false)
+        settleLater()
+    }
+
+    function isPermitted(first) {
+        if (first !== undefined && !seen.has(first) && seen.size < MAX_FIRST) {
+            seen.add(first)
+            return true
+        }
+        causes += 1
+        return causes <= MAX_CAUSES
+    }
+
+    /** `first` is the width or the image of the cause. */
+    function onCause(first) {
+        const height = measure()
+        // A cause that changes nothing does not count: an image can load again and again in a right document
+        if (isRight(height)) return
+        settleLater()
+        if (isPermitted(first)) tellHeight(height, false)
+        else cut(height)
+    }
+
+    function cut(height) {
+        if (height !== told.height && !told.isCut) tellHeight(told.height, true)
+    }
+
+    function onResize() {
+        if (window.innerWidth !== width) {
+            width = window.innerWidth
+            onCause(width)
+            return
         }
         const height = measure()
-        const isNew = height !== told.height
-        if (isNew && changes >= MAX_CHANGES) {
-            allowOne({ isRepeat: isRepeat || isOtherWidth, isFirstLoad })
-        }
-        // The rest scrolls in the frame
-        const isCut = isNew && changes >= MAX_CHANGES
-        if (isNew && !isCut) changes += 1
-        // Nothing changed for the app
-        if (isCut === told.isCut && (isCut || !isNew)) return
-        told = { height: isCut ? told.height : height, isCut }
-        tell({ type: 'height', ...told })
+        if (isRight(height)) return
+        settleLater()
+        cut(height)
     }
 
-    /** The user or the device did it, so a document cannot repeat it, and all starts again. */
+    /** The user or the device did it. A document cannot repeat it, so all starts again. */
     function onUser() {
-        widths.clear()
-        tellHeight()
+        renew()
+        onCause()
     }
 
-    const onRepeat = () => tellHeight({ isRepeat: true })
+    /**
+     * A pointer that goes in and out of a part with `:hover` uses up the repairs of a right document, and no event tells
+     * of such a change. So each input permits the repairs again. They come only when all is quiet.
+     */
+    function onInput() {
+        if (repairs >= MAX_REPAIRS) settleLater()
+        repairs = 0
+    }
 
     /** An image came or failed. An `<animate>` can give it a new address again and again, so only its first one counts. */
     function onLoad({ target }) {
-        const isFirstLoad = !loaded.has(target)
-        loaded.add(target)
-        tellHeight({ isFirstLoad })
+        if (!seen.has(target)) onCause(target)
     }
 
     /**
@@ -126,14 +172,20 @@
     function watch() {
         openNoLinkHere()
         // The events are also for a change that the observer cannot see: one of a part with an absolute place
-        new ResizeObserver(() => tellHeight()).observe(root)
+        new ResizeObserver(onResize).observe(root)
         // A browser draws no frame below the visible part of the page, and then the observer waits
         listen(window, 'load', onLoad)
         // Not all of them go up, so on the way down
         for (const cause of ['load', 'error']) listen(document, cause, onLoad, true)
         for (const cause of ['toggle', 'change']) listen(document, cause, onUser, true)
-        for (const cause of ['transitionend', 'animationend']) listen(document, cause, onRepeat)
-        listen(fonts, 'loadingdone', onRepeat)
+        // Not `pointerover`, which also comes when a part moves below a pointer at rest
+        for (const input of ['pointermove', 'pointerdown', 'keydown']) {
+            listen(document, input, onInput, true)
+        }
+        for (const cause of ['transitionend', 'animationend']) {
+            listen(document, cause, () => onCause())
+        }
+        listen(fonts, 'loadingdone', () => onCause())
         listen(window.matchMedia('(prefers-color-scheme: dark)'), 'change', onUser)
     }
     // Not before: the height of a part of the document is not that of the document
@@ -191,7 +243,8 @@
         if (event.button > 1) return
         try {
             const link = elementsOf(event).find(node => isLink(node) && addressOf(node) !== null)
-            if (link !== undefined) follow(addressOf(link))
+            // A browser does not read the spaces around an address
+            if (link !== undefined) follow(addressOf(link).trim())
         } catch {
             // The address of a user can be no address, and then there is nothing to open
         }
