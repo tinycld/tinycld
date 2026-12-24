@@ -22,7 +22,7 @@ import {
     update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import { linesOf, logOf, startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
 import {
     isLimitOfTime,
     settleJobs,
@@ -388,13 +388,14 @@ afterAll(async () => {
     app?.remove()
 })
 
-async function request(path: string, body?: unknown, to = server) {
-    const response = await fetch(`${to.url}/api/${path}`, {
-        ...(body !== undefined && { method: 'POST', body: JSON.stringify(body) }),
+const request = (path: string, body?: unknown, to = server) =>
+    withLog(to, async () => {
+        const response = await fetch(`${to.url}/api/${path}`, {
+            ...(body !== undefined && { method: 'POST', body: JSON.stringify(body) }),
+        })
+        expect(response.status, path).toBe(200)
+        return response.json()
     })
-    expect(response.status, path).toBe(200)
-    return response.json()
-}
 
 const makeLabels = (
     options: typeof OPTIONS,
@@ -409,6 +410,11 @@ const newUser = async (role = 'member') => (await server.signIn({ role })).id
 async function newUsers(count: number) {
     const users: string[] = []
     while (users.length < count) users.push(await newUser())
+    // Do not remove this wait (G105). Each new user starts `after` hooks, and each of these loads the server code on the
+    // threads of the routes. On a busy machine, the next call waits behind 100 loads, and gets a 500 (its limit of 10 s)
+    // or a 503 (its thread is abandoned) before its code starts. Users of a seed start the same hooks. The wait has no
+    // limit of its own, and a hook that fails ends it too
+    await server.hooks.settled()
     return users
 }
 

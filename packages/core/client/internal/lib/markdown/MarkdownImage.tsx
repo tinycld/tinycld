@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react'
-import { Image, type ImageStyle, View } from 'react-native'
+import { Image, type ImageStyle, Text, type TextStyle, View } from 'react-native'
 
 /** The one part that a screen reader finds of a picture. With no text for it, the reader skips the picture. */
 export function ImageLabel({ label, children }: { label?: string; children: ReactNode }) {
@@ -8,6 +8,15 @@ export function ImageLabel({ label, children }: { label?: string; children: Reac
         <View accessible accessibilityRole="image" accessibilityLabel={label}>
             {children}
         </View>
+    )
+}
+
+/** The words in the place of a picture that does not load. */
+export function PictureWords({ words, style }: { words: ReactNode; style?: TextStyle }) {
+    return (
+        <Text selectable style={style}>
+            {words}
+        </Text>
     )
 }
 
