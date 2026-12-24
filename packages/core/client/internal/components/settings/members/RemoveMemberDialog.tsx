@@ -137,7 +137,7 @@ interface RemoveMemberDialogProps {
     isOpen: boolean
     onClose: () => void
     onRemoved: () => void
-    onRestoreFocus: () => void
+    onRestoreFocus: (() => void) | undefined
 }
 
 /** Removes a member for ever, after the manager typed the name. Give it a new `key` for each open. */

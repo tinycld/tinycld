@@ -1,6 +1,6 @@
 // The drawer of a member: what a manager does with the account of another person. `org-roles.test.ts` covers which roles the
 // server permits, `members.spec.ts` the list, and `invite-flow.spec.ts` the invites. The mail of a reset link waits for G27.
-// A change of the access to a package has no case here yet: `use-package-access.test.ts` has its data.
+// The access to a package uses the fixture packages: `use-package-access.test.ts` has the data.
 import type { Browser, Page } from '@playwright/test'
 import { askForProof } from './ask-for-proof'
 import {
@@ -16,28 +16,31 @@ import {
 import { withSettings } from './harness/operator-settings'
 import { reactStatesWith, readableStores, recordPage } from './harness/readable'
 import { expect, type TestServer, test } from './harness/test'
+import { watchSaves } from './held-writes'
 import {
     appShell,
     expectSignedInAs,
+    findMember,
     login,
     loginAs,
+    memberRow,
     openMembers,
     openSettings,
     openSettingsItem,
     PHONE,
+    settingsLink,
     signInWith,
     TEST_USER_EMAIL,
     TEST_USER_NAME,
 } from './helpers'
+import { addNote, addNotes, notesOf, typeNote } from './note-stub'
 
 type Account = Pick<NewMember, 'email' | 'password'>
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
-const row = (page: Page, email: string) => page.getByTestId(`member-row-${email}`)
 const role = (page: Page, name: string) => page.getByTestId(`role-option-${name}`)
-const membersLink = (page: Page) =>
-    page.getByTestId('settings-index').getByRole('link', { name: 'Members', exact: true })
+const membersLink = (page: Page) => settingsLink(page, 'Members')
 const mfaStatus = (page: Page) => page.getByTestId('member-mfa-status')
 const linkUrl = (page: Page) => page.getByTestId('reset-link-url')
 const proof = (page: Page) => page.getByRole('dialog', { name: 'Confirm it is you' })
@@ -47,8 +50,7 @@ const toast = (page: Page) => page.getByTestId('toast-card')
 async function openMember(page: Page, email: string, name = 'New User') {
     // The drawer of another person can have the same name, and it stays while it slides out
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await page.getByRole('textbox', { name: 'Search members', exact: true }).fill(email)
-    await row(page, email).click()
+    await (await findMember(page, email)).click()
     const drawer = dialog(page, name)
     await expect(drawer).toContainText(email)
     return drawer
@@ -99,8 +101,8 @@ for (const { layout, viewport } of [
         // The role moves the person to another place in the list
         await drawer.getByRole('button', { name: 'Close', exact: true }).click()
         await expect(drawer).toHaveCount(0)
-        await expect(row(page, account.email)).toContainText('Guest')
-        await expect(row(page, account.email)).toBeFocused()
+        await expect(memberRow(page, account.email)).toContainText('Guest')
+        await expect(memberRow(page, account.email)).toBeFocused()
         await member.close()
     })
 
@@ -667,7 +669,42 @@ test('with no free seat, the server refuses a member role for a guest, and an en
     await context.close()
 })
 
-test('the drawer shows the groups of the member, and the access to each app', async ({
+// `org-pkgaccess.test.ts` has each write that the server refuses
+test('a member with read-only access to an app reads there, and the server refuses a write', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    const account = await newMember()
+    const member = await openAs(browser, account)
+    await addNotes(member.page, ['Before the change'])
+
+    const saves = watchSaves(page)
+    await login(page)
+    await openMembers(page)
+    await openMember(page, account.email)
+    const level = (name: string) => page.getByTestId(`package-access-notestub-${name}`)
+    await expect(level('default')).toBeChecked()
+    await level('readonly').click()
+    await expect(level('readonly')).toBeChecked()
+    // The radio shows the new level before the server has it
+    await expect.poll(() => saves).toHaveLength(1)
+
+    await typeNote(member.page, 'Not permitted')
+    await expect(toast(member.page)).toContainText(
+        'Your access to the notestub package is read-only.'
+    )
+    await expect(notesOf(member.page)).toHaveText(['Before the change'])
+
+    // The open page of the member can write again at once
+    await level('default').click()
+    await expect.poll(() => saves).toHaveLength(2)
+    await addNote(member.page, 'Permitted again')
+    await expect(notesOf(member.page)).toHaveCount(2)
+    await member.close()
+})
+
+test('the drawer shows the groups of the member, and sets the access to an app', async ({
     page,
     newMember,
 }) => {
@@ -678,6 +715,11 @@ test('the drawer shows the groups of the member, and the access to each app', as
     const drawer = await openMember(page, account.email)
     // The apps of an e2e run are the fixture packages
     await expect(drawer.getByRole('radiogroup', { name: 'Access to Shortcut Stub' })).toBeVisible()
+    const level = (name: string) => page.getByTestId(`package-access-automationstub-${name}`)
+    await expect(level('default')).toHaveText('Default (Full)')
+    await expect(level('default')).toBeChecked()
+    await level('readonly').click()
+    await expect(level('readonly')).toBeChecked()
     await expect(drawer).not.toContainText('Groups')
     await page.keyboard.press('Escape')
 
@@ -693,4 +735,5 @@ test('the drawer shows the groups of the member, and the access to each app', as
     await openMembers(page)
     await openMember(page, account.email)
     await expect(page.getByTestId(`member-group-${group}`)).toBeVisible()
+    await expect(level('readonly')).toBeChecked()
 })

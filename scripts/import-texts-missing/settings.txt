@@ -4,5 +4,4 @@
 @tinycld/core/components/setup/wizard/SetupWizardShell
 @tinycld/core/components/setup/wizard/StepHeading
 @tinycld/core/lib/packages/derive-components  read the slot with `slot` of `ferrobase:packages`: see "Client slot" in `CONVERSION.md`
-@tinycld/core/lib/setup/types
-@tinycld/core/lib/setup/wizard-logic
+@tinycld/core/lib/setup/wizard-logic  `WizardSummary` is in `@tinycld/core/client/lib/setup/types`: see "Setup step" in `CONVERSION.md`

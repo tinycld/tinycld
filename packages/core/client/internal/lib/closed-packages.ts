@@ -1,4 +1,5 @@
 import { useIsWaitOver } from '@tinycld/core/client/internal/lib/start-wait'
+import { useTermsFacts } from '@tinycld/core/client/internal/lib/terms/use-package-terms'
 import { useHiddenNames } from '@tinycld/core/client/internal/lib/use-hidden-apps'
 import { type NavPackage, usePackages, useSortedPackages } from '@tinycld/core/client/lib/packages'
 import { useCallback, useMemo } from 'react'
@@ -11,6 +12,7 @@ interface GateFacts {
     /** False while the names in `hidden` can still come. */
     hiddenReady: boolean
     pendingTerms: ReadonlySet<string>
+    /** False while the app does not know if the terms of the package are accepted. */
     termsReady: boolean
     /** The package has terms that the owner must accept. */
     declaresTerms: boolean
@@ -27,16 +29,22 @@ export function gateOf(name: string, facts: GateFacts): PackageGate {
     return facts.pendingTerms.has(name) ? 'terms' : 'open'
 }
 
-// No package can declare terms yet
-const NO_TERMS = { pendingTerms: new Set<string>(), termsReady: true, declaresTerms: false }
-
 /** A function that gives the gate of each package. It is a new one only when an answer can change. */
-function useGateOf(): (name: string) => PackageGate {
+export function useGateOf(): (name: string) => PackageGate {
     const { hidden, isReady, isError } = useHiddenNames()
     const hiddenReady = useIsWaitOver({ isReady, isError })
+    const terms = useTermsFacts()
     return useCallback(
-        (name: string) => gateOf(name, { hidden, hiddenReady, ...NO_TERMS }),
-        [hidden, hiddenReady]
+        (name: string) =>
+            gateOf(name, {
+                hidden,
+                hiddenReady,
+                pendingTerms: terms.pending,
+                // With no limit of time, unlike the hidden apps: nobody may use an app before its terms are accepted
+                termsReady: !terms.unknown.has(name),
+                declaresTerms: terms.declared.has(name),
+            }),
+        [hidden, hiddenReady, terms]
     )
 }
 
@@ -73,11 +81,19 @@ const nameOfApp = (app: NavPackage) => app.package
 /** The apps of the rail, the tab bar and the start page, in the order of the user. */
 export const useOpenApps = (): NavPackage[] => useOpenPackages(useSortedPackages(), nameOfApp)
 
-/** False while a list of `useOpenPackages` is empty only because the hidden apps are not known. */
+/**
+ * False while a list of `useOpenPackages` misses an app only because the hidden apps or the terms are not known. After the
+ * wait of the start it is true, also when an app whose terms are not known stays closed.
+ */
 export function useAreAppsKnown(): boolean {
     const { isReady, isError } = useHiddenNames()
-    const isOver = useIsWaitOver({ isReady, isError })
+    const terms = useTermsFacts()
+    const isHiddenOver = useIsWaitOver({ isReady, isError })
+    const areTermsOver = useIsWaitOver({
+        isReady: terms.unknown.size === 0,
+        isError: terms.failed.size === terms.unknown.size,
+    })
     // With only core, there is nothing to wait for
     const hasPackages = usePackages().some(({ name }) => name !== 'core')
-    return isOver || !hasPackages
+    return (isHiddenOver && areTermsOver) || !hasPackages
 }

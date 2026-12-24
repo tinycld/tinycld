@@ -669,13 +669,14 @@ G22 stays open. The interim of the app: 50 ms after the move, call `requestFocus
 
 - **Date:** 2026-12-23. An iPhone 17 simulator with iOS 26.5, and an emulator with API 37. The debug binary of each, with `ferrobase dev`.
 - **The screen:** a trial screen, now removed, with two notes and one reply in `EditorScrollView`. A script typed the text: Maestro on iOS, `adb shell input` on Android.
+- **The commit:** no output of the iOS run records it.
 
 | Test | iOS | Android |
 |---|---|---|
 | The first press starts the edit, the keyboard opens, and the caret is near the press | yes | yes |
 | Type in note 1, move to note 2, type, and move back: all texts are there, with the bold text, the list and the table | yes | yes |
 | Each text is saved to its own record | yes | yes |
-| Keys during a move | the keys of about 200 ms are lost, none goes to the wrong note | the same, but more than 500 ms at a machine load of 460 |
+| Keys during a move | the keys of about 200 ms are lost. None went to the wrong note | the same, but more than 500 ms at a machine load of 460. **On 2026-12-24, two keys went into another input of the screen**, see the open defect below |
 | The toolbar: bold, bullet list, link | yes | yes |
 | Text after "Apply" of the link dialog goes into the link, and the keyboard is open | yes | yes |
 | The list of a trigger is at the caret, and a press picks a name | yes | yes |
@@ -736,7 +737,16 @@ G104: the text of a draft is in a file of its own, in the folder `tinycld-drafts
 
 **Android can stop the app before it says that the app goes to the back.** One time, `am force-stop` came directly after the home key, and the log of the system had no `wm_on_paused_called` before the stop. The text since the last write was then lost. The timers make that at most 5 s of typing.
 
-**Owed on iOS:** the order of the files changed after the run on iOS, and the run on Android has the new order. Before, each write made a new file and then deleted the old one. Now a draft keeps its file, and a removal deletes the file before the entry of the index. Unit tests with real files cover the new order. Run these steps again on iOS: a second write of a draft with a stop and a start, "Discard", "A save" and "Sign out".
+**The order of the files changed after the run on iOS of 2026-12-23.** Before, each write made a new file and then deleted the old one. Now a draft keeps its file, and a removal deletes the file before the entry of the index. The run on Android has the new order. On iOS, the steps that the change touches ran again on 2026-12-24, at `254e8a1f`, on the same simulator:
+
+| Step, with the new order | iOS |
+|---|---|
+| Write a draft, type more, stop the process and start the app | the second write is in the same file. "Continue" gives both words back |
+| "Discard" | the file is gone, and none of the two words is in a file |
+| A save, then stop and start the app | the file is gone, the word is in no file, and the record shows the saved text with no row |
+| Sign out with three drafts, one of them in an open edit | the three files and the file of the user are gone, and none of six words is in a file, also after a new start. The file with the id of a user of another server stays |
+
+The other rows of the first table did not run again on iOS.
 
 **A stop of the app during a write** can leave a temporary file with the text. On Android it is in the folder of the drafts, and the next start deletes it. On iOS it is not: from the source of Foundation (`Data+Writing.swift` of `swift-foundation`), an app in the sandbox writes it to a directory that the system gives (`itemReplacementDirectory`). The Foundation of iOS 26.5 can differ from this source. The start of the app does not look there. Nobody saw such a file; a write needs some milliseconds.
 
@@ -747,8 +757,58 @@ The files are not encrypted by the app, and the test does not look at the free s
 - Android does not open the keyboard for a page in which the user did not press before. The first press is on the read view, so a hidden text input takes the focus first and opens the keyboard.
 - A text input that goes away with the focus closes the keyboard. The same hidden input takes the focus from the input of a dialog before that.
 - A move of a web view ends with a layout, which can come after the page got the focus on a slow device. Android then takes the focus away. So the page gets the focus again after the first layout at its place. Before this correction, the page lost the focus in 5 of 64 edits, and after it in 0 of 130.
-- In 1 of these 130 edits, at a machine load of 185, the keyboard did not open and four of five keys were lost. The next edit opened the keyboard.
 - A `blur()` in the page while the keyboard writes a word cuts the page off from the keyboard. The page does it only after the web view lost the focus.
+
+**Corrected: a new edit could show no keyboard on Android.** In 1 of these 130 edits, at a machine load of 185, the keyboard did not open and four of five keys were lost. The next edit was good. On 2026-12-24, a trial page on the emulator forced the order of the events, with the code before the correction. "Opened" is 4 s or more after the press.
+
+| Forced order, old code | The keyboard opened |
+|---|---|
+| None: the first edit after a start of the app | 2 of 2. In one of them the keyboard closed again by itself, near the keys |
+| None: 5 edits one after the other | 5 of 5. In the first one it came 2.9 s after the focus |
+| `Keyboard.isVisible()` held at true with the keyboard closed, first edit after a start | **0 of 3**. The first key then opened it |
+| The same, in a page that already got keys | 3 of 3 |
+| The keyboard of another input closes at the press, first edit after a start | 5 of 5. The event of the close came before the focus each time. A later event was not forced, so it is not ruled out |
+| Another input goes away before the press | 1 of 1, and 2 of 2 after keys |
+| Keys before the press, with no focus in the app | 2 of 2 |
+| The JS thread is busy for 6 s at the press, and the keys come after that | 3 of 3 |
+| The same, and the keys come in these 6 s | 3 of 3, but all five keys were lost each time |
+
+- **Proved: an old value of `Keyboard.isVisible()` keeps the keyboard closed** in the first edit after a start, because `pageViewOf` (`page-view.ts`) then did not use the hidden input. In a page that already got keys, it did no harm. An edit after a press only, with no key, was not tried alone. Nobody saw such an old value without the hold.
+- **The four lost keys: a well supported cause.** The log of that edit shows that the keys came too early. The press was at 10:43:07.5, the page got its text at 09.2 and again at 09.7, the script typed at 11.1, and Android connected the keyboard to the page only at 11.8. One key arrived.
+- **The closed keyboard in that edit: not proved.** The log has no request to show the keyboard, and the keyboard never got a normal text input. This agrees with a hidden input that was not used.
+
+The correction: an edit always uses the hidden input until its page had the focus for the first time. When React Native thinks that this input already has the focus, it ignores `focus()`, so the input first gives the focus away. Each later focus of the same edit keeps the old rule: the user can be typing then, and the hidden input would cut the word off. On iOS there is no hidden input, so nothing changes. The runs below, on the emulator, are of `bcda503e`. There, a second press in an open edit still counted as a new edit. The rule of "until the first focus" came after it, and has only unit tests:
+
+| Order, new code | The keyboard opened, and all five keys arrived |
+|---|---|
+| `Keyboard.isVisible()` held at true, first edit after a start | 3 of 3 |
+| React Native thinks that the hidden input has the focus | 2 of 2. The log shows that the input really got the focus. With the old code it did not, but the keyboard opened too, in a page that already got keys |
+| Both together, in a page that already got keys | 3 of 3 |
+| None: the first edit after a start | 3 of 3 |
+| None: 10 edits one after the other | 10 of 10 |
+
+**Owed on Android after this correction:** an edit with a kept draft while keys come; a press in an open edit while keys come; and a first layout that comes after the focus was given and before the page says that it has it. The hidden input now gives the focus away and takes it again in that last case.
+
+**Open defect: keys that come while the page has no focus are lost, or go into another input.** The most usual case is a press on another text while an edit is open: the keyboard is open then, so a user of a phone can lose keys too. There are two such times:
+
+- **From the press to the focus of the page.** On Android, 0.18 to 0.47 s in the 10 plain edits, and 0.8 to 2.1 s in the first edit after a start. This time begins with the `touch` event in JS, so the time before JS gets the press is not in it. On a slow machine it is longer. It was not measured on iOS. In 9 of the 10 plain edits, and in the six first edits, the keyboard came after the focus of the page and the page kept its focus, so a user who waits for the keyboard loses nothing. In the last plain edit the page lost the focus again, through the hidden input, 0.06 s after the keyboard came. It got it back 0.16 s later, 0.71 s after the press.
+- **While an open editor moves to another place.** The web view moves when its `PortalHost` mounts at another place: another surface takes the editor, or the screen draws the surface in another parent. On iOS, the keys of about 200 ms are lost. On Android, 0.13 to 0.48 s for each move: with a key about each 0.15 s and three moves, 1 to 3 of 52 keys were lost in each of 3 runs, and 2 to 3 with the old code. The keyboard closes and opens again in that time. One time, two of the lost keys were in another text input of the screen. G22 in `FERROBASE-GAPS.md` has the cause, which inputs can get the keys, the case of a button with a hardware keyboard, and the rule until a correction: the window of a native editor has no other text input.
+
+In that last plain edit, the page got its focus a second time 2 ms after it said that it had the first one. From the code, the web view got the size of its place in the 0.3 s between the two, and Android can take the focus away at that layout. The message of the page does not tell if its focus came before the layout or after it, so the second focus stays. The new rule does not change it: the keyboard was not open yet, so the hidden input still takes part.
+
+No screen of core uses `LazyEditor` now. The time before the first focus is a known limit, with no correction planned. The hidden input could take these keys and give them to the page, but it would cut a word in work of the keyboard, and Backspace and Enter are no text.
+
+**Open defect: a start of the app can come up signed out.** It was seen one time on Android, at a very high load. No log of that start is there, so nobody knows which of these ways it was. Each one was forced on 2026-12-24:
+
+| Way | Result | State |
+|---|---|---|
+| The key store answers a read later than the 10 s of Ferrobase, or fails one time | The sign-in form showed for about 1 s or more, and then the app opened | corrected: the form shows only after two failures one after the other. A unit test; not run on a device |
+| The app stops after the server renewed the session, and before it saved the new token | With the next request 10 s after the lost one, the user stays signed in. After 31 s: **signed out for good.** Both in a test with a real server. Also seen on the emulator, with a proxy that held the answer and 2 min 13 s before the next request: the server answered 401, and its session has the end reason `reuse` | open: G114 |
+| The same, two times, and a third start 20 s after the first renewal | Signed out for good, in a test with a real server | open: G114 |
+| The server renews the session, and the answer never comes | The user can be signed out for good: it depends on the time of the network. In a test with a real server, the second request came after 30 s and got 401 | open: G114 |
+| The server answers 500, 503, 429, 502 with HTML, or 401 with another code | The session stays, and the app shows that the server does not answer | no defect |
+
+G114 in `FERROBASE-GAPS.md` has the reason and two settings that make it less frequent. None of them is set. iOS has the same code. On the web the token is in a cookie, which the server takes 5 more times and not only one, so two stops do not sign the user out there. The forced starts did not run on iOS or on the web.
 
 ## Safe area
 

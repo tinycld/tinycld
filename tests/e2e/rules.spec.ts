@@ -3,8 +3,17 @@
 import type { Locator, Page } from '@playwright/test'
 import { deleteUser, disableUser, newMemberOf } from './harness/accounts'
 import { expect, type TestServer, test } from './harness/test'
-import { holdWrites } from './held-writes'
-import { layoutSizeOf, login, loginAs, openMembers, openSettingsItem, PHONE } from './helpers'
+import { holdWrites, watchSaves } from './held-writes'
+import {
+    findMember,
+    helpTopicLink,
+    layoutSizeOf,
+    login,
+    loginAs,
+    openMembers,
+    openSettingsItem,
+    PHONE,
+} from './helpers'
 
 test.use({ seedEnv: 'test-rules' })
 
@@ -303,8 +312,7 @@ test.describe('Rules', () => {
 
         await login(page, { startAt: server.url })
         await openMembers(page)
-        await page.getByRole('textbox', { name: 'Search members', exact: true }).fill(author.email)
-        await page.getByTestId(`member-row-${author.email}`).click()
+        await (await findMember(page, author.email)).click()
         const drawer = page.getByRole('dialog', { name: 'New User', exact: true })
         await expect(drawer).toContainText(author.email)
         await page.getByTestId('role-option-member').click()
@@ -773,6 +781,7 @@ test.describe('Rules', () => {
 
     // The order after a reload. The movement of the row is a known defect of the list (G52), so it is not looked at.
     test('a dropped rule keeps its place after a reload', async ({ page, newMember }) => {
+        const saves = watchSaves(page)
         const { email, password } = await newMember('member')
         await loginAs(page, email, password)
         await openRules(page)
@@ -790,6 +799,8 @@ test.describe('Rules', () => {
         await page.mouse.move(from.x + from.width / 2, to.y + 4, { steps: 12 })
         await page.mouse.up()
         await expect.poll(order).toEqual(['Third', 'First', 'Second'])
+        // The new order is the one write of this test with more than one row. It shows before the server has it.
+        await expect.poll(() => saves.some(save => JSON.parse(save).length > 1)).toBe(true)
         await page.reload()
         await expect.poll(order).toEqual(['Third', 'First', 'Second'])
 
@@ -867,10 +878,7 @@ test.describe('Rules', () => {
         await login(page)
         await page.getByTestId('nav-help').click()
         await page.getByPlaceholder('Search help topics').fill('automation')
-        await page
-            .getByTestId('help-topics')
-            .getByRole('link', { name: 'Automation rules' })
-            .click()
+        await helpTopicLink(page, 'rules').click()
         await expect(page.getByText('A rule waits for something that happens')).toBeVisible()
         await expect(page).toHaveURL(/\/a\/help\/core\/rules$/)
     })

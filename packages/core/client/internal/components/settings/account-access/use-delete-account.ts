@@ -33,9 +33,12 @@ function explained(error: unknown): unknown {
 /** The answer of the server when it does not know the session any more. */
 const isGone = (error: unknown) => error instanceof SignInError && error.code === 'session_ended'
 
-/** When the next sign-in is at work or done, nobody reads a notice now, and the next sign-out would show it. */
-function tellAtSignIn(text: string): void {
-    if (currentSession()?.auth.state !== 'signedOut') return
+/**
+ * When the next sign-in is at work or done, nobody reads a notice now, and the next sign-out would show it. The app can
+ * also show another server now, whose form must not tell about this account.
+ */
+function tellAtSignIn({ auth }: Db, text: string): void {
+    if (currentSession()?.auth !== auth || auth.state !== 'signedOut') return
     useSignInNoticeStore.getState().setNotice(text)
 }
 
@@ -49,7 +52,7 @@ function noteLostAnswer(db: Db): void {
     const tell = () => {
         // A sign-out of the user clears the id of the last user, and an end by the server keeps it
         const isEndedByServer = db.auth.lastUserId === db.userId
-        if (lost.has(db) && isEndedByServer) tellAtSignIn(PROBABLY_DELETED)
+        if (lost.has(db) && isEndedByServer) tellAtSignIn(db, PROBABLY_DELETED)
     }
     if (db.isClosed) tell()
     else db.closed.addEventListener('abort', tell, { once: true })
@@ -60,7 +63,7 @@ async function leave(db: Db): Promise<void> {
     // Another user of this device can be signed in now
     if (db.isClosed) throw sessionEnded()
     await signOutOf(db.auth)
-    tellAtSignIn(PROBABLY_DELETED)
+    tellAtSignIn(db, PROBABLY_DELETED)
 }
 
 /**
@@ -101,6 +104,6 @@ export function useDeleteAccount(withProof: Reauth['withProof']) {
             lost.delete(db)
             throw explained(error)
         }
-        tellAtSignIn('Your account is deleted.')
+        tellAtSignIn(db, 'Your account is deleted.')
     }
 }

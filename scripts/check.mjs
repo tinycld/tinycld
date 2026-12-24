@@ -199,17 +199,22 @@ function build() {
     return outcome
 }
 
-function guards() {
+/** Runs `step` with the names of the feature packages in the scope, or skips it when there is none. */
+function withFeatures(step) {
     const features = featureNames().filter(name => only === undefined || name === only)
-    if (features.length === 0) {
-        return skipped(
-            only === undefined ? 'no feature package in packages/' : `${only} is no feature package`
-        )
-    }
+    if (features.length > 0) return step(features)
+    return skipped(
+        only === undefined ? 'no feature package in packages/' : `${only} is no feature package`
+    )
+}
+
+function guards(features) {
     // After a failed build, `../build` can hold an older one
     if (!isBuilt) return { status: 'failed', output: 'It reads the build, and the build failed.' }
     return run(process.execPath, ['scripts/package-guards.mjs', ...features])
 }
+
+const terms = features => run(process.execPath, ['scripts/package-terms.mjs', ...features])
 
 function biome() {
     // A package of only Markdown or SQL has no file for Biome. With no `--package`, no file means a broken config.
@@ -251,7 +256,8 @@ const steps = [
     ['vitest run', () => bin('vitest', ['run', ...scope], { env: { FERROBASE_BIN: FERROBASE } })],
     ['unit tests outside the Vitest directories', strays],
     ['ferrobase build', build],
-    ['guards of the package access', guards],
+    ['guards of the package access', () => withFeatures(guards)],
+    ['terms of the packages', () => withFeatures(terms)],
     ['one copy of core', () => coreOutcome(sourcesOf(resolve(APP_DIR, MAPS_DIR)))],
     ['imports of the features', () => proveImports('--web', 'packages/core/exports')],
     [
