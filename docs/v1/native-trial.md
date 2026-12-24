@@ -1031,7 +1031,15 @@ The cause of the bad case: JS hears of a focus only by an event (`_onFocus`, `Te
 | `5a03ccb4c`, turn 5 | closed 3 of 3 | open 5 of 5 |
 | `566342fe4`, turn 6 | closed 1 of 1 | open 5 of 5 |
 
-The cause, from the source: a letter of a hardware keyboard ends the touch mode of Android (`ViewRootImpl.java:9207`), and React Native opens the keyboard for `focus()` only in touch mode (`ReactEditText.kt:427`). So the hidden input takes the focus and asks for no keyboard. This is a rule of React Native, and `page-view.ts`, which asks, is the same file in `v1`. With letters after the focus, the keyboard app opens itself, as in the faults of the kit with a key. In turn 4 the letters of the busy time went into the field above, and that can have opened it in two of the three runs. This is not proved. A user who presses and only waits stays in touch mode, so the keyboard must open. That is from the source, and the next turn runs it first, with and without letters.
+**The probable cause**, from the source: a letter of a hardware keyboard ends the touch mode of Android (`ViewRootImpl.java:9207`), and React Native opens the keyboard for `focus()` only in touch mode (`ReactEditText.kt:427`). So the hidden input takes the focus and asks for no keyboard. This is a rule of React Native, and `page-view.ts`, which asks, is the same file in `v1`. No run read the touch mode at that time.
+
+**One result speaks against it:** in the table of "a new edit could show no keyboard" above, JS was busy for 6 s, the keys came in these 6 s, and the keyboard opened 3 of 3. A possible reason is that those keys went into an input. Now they go into `FocusPark`, which is no input.
+
+**Not proved:**
+
+- The keyboard app opens itself when a key goes into an input. This would explain these 3 runs, the open keyboard with letters after the focus, and the two open runs of turn 4, where the letters went into the field above.
+- `v1` of now has the same result. The runs of turn 4 had its editor host, but not `FocusPark` of the kit. `v1` with `FocusPark` did not run on a device.
+- The keyboard opens for a user who presses and only waits. From the source it must, because that user stays in touch mode. The next turn runs this first.
 
 **The correction.** The sixth turn ran the form with `FocusPark`. The second focus after a menu has only unit tests.
 
