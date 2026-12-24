@@ -1,6 +1,6 @@
 import { type Connection, FerrobaseError } from '@ferrobase/client'
 import { useFerrobase } from '@ferrobase/client/react'
-import { type QueryClient, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { useTotalUse } from '@tinycld/core/client/internal/components/settings/storage/use-storage'
 import { readAfterSignals } from '@tinycld/core/client/internal/lib/read-after-signals'
 import { watchUsers } from '@tinycld/core/client/internal/lib/watch-users'
@@ -9,6 +9,7 @@ import { isSessionEnd } from '@tinycld/core/client/lib/errors'
 import { QueryRefusal } from '@tinycld/core/client/lib/query-errors'
 import type { Rpc } from '@tinycld/core/ferrobase-rpc'
 import { usersOfPages } from '@tinycld/core/shared/internal/lib/quota/storage-use'
+import { createWorkQueue } from '@tinycld/core/shared/internal/lib/work-queue'
 import { useFocusEffect } from 'one'
 import { useCallback, useEffect, useRef } from 'react'
 
@@ -24,8 +25,6 @@ const REST_MS = 2_000
 
 /** What did not load: the list, its next page, or the new read after a change. `tooMany` has no use of a new try. */
 export type LoadProblem = 'list' | 'next' | 'update' | 'tooMany'
-
-const keyOf = (userId: string | undefined) => ['core', 'storage-use-by-user', userId]
 
 async function readPage(connection: Connection<Rpc>, after: Page['next']): Promise<Page> {
     try {
@@ -45,16 +44,57 @@ async function readPage(connection: Connection<Rpc>, after: Page['next']): Promi
 const shouldTryAgain = (failures: number, error: Error) =>
     !isSessionEnd(error) && !(error instanceof QueryRefusal) && failures < 1
 
+interface Reads {
+    /** Reads all open pages again. Like `next`, it gives a failure in the state of the query and does not reject. */
+    all: () => Promise<unknown>
+    next: () => Promise<unknown>
+    /** Aborts at a sign-out. */
+    closed: AbortSignal
+}
+
 /**
- * Waits until no read of the list runs. A new one would stop it, and the next page or the change would be lost. Not with
- * `refetchQueries`: it skips a query with no screen and returns at once, so this loop would block the app.
+ * Each read of the list, one at a time. In React Query a read stops the one that runs, so the next page or a change would
+ * be lost.
  */
-async function settle(queryClient: QueryClient, queryKey: readonly unknown[]) {
-    const query = queryClient.getQueryCache().find({ queryKey, exact: true })
-    while (query?.state.fetchStatus === 'fetching') {
-        // The state of the query has the failure
-        await query.promise?.catch(() => undefined)
+function createReader({ all, next, closed }: Reads) {
+    const end = new AbortController()
+    const queue = createWorkQueue(1)
+
+    async function inTurn(work: () => Promise<unknown>) {
+        try {
+            await queue(end.signal, work)
+        } catch (error) {
+            // Work that waits at the end does not run
+            if (!end.signal.aborted) throw error
+        }
     }
+
+    /** Has no effect while an earlier call waits or runs: the end of the list and a button can come many times. */
+    function once(work: () => Promise<unknown>) {
+        let isAsked = false
+        return async () => {
+            if (isAsked) return
+            isAsked = true
+            await inTurn(work)
+            isAsked = false
+        }
+    }
+
+    const { signal, stop } = readAfterSignals({
+        inTurn,
+        read: all,
+        collectMs: COLLECT_MS,
+        restMs: REST_MS,
+    })
+    function close() {
+        end.abort()
+        stop()
+        closed.removeEventListener('abort', close)
+    }
+    // The hook can stay for a moment after a sign-out
+    if (closed.aborted) close()
+    else closed.addEventListener('abort', close)
+    return { signal, close, readAll: once(all), readNext: once(next) }
 }
 
 /**
@@ -67,50 +107,50 @@ async function settle(queryClient: QueryClient, queryKey: readonly unknown[]) {
 export function useUserPages() {
     // The app has one type of connection, which knows no function
     const connection = useFerrobase().connection as Connection<Rpc>
-    const queryClient = useQueryClient()
-    const userId = useDb()?.userId
+    const db = useDb()
     const { totals } = useTotalUse()
     const query = useInfiniteQuery({
-        queryKey: keyOf(userId),
-        queryFn: ({ pageParam }) => readPage(connection, pageParam),
+        queryKey: ['core', 'storage-use-by-user', db?.userId],
+        // The use of `signal` ends the read of the other pages when the screen closes
+        queryFn: ({ pageParam, signal }) => {
+            signal.throwIfAborted()
+            return readPage(connection, pageParam)
+        },
         initialPageParam: null as Page['next'],
         getNextPageParam: ({ next }) => next,
         retry: shouldTryAgain,
+        // React Query starts no read by itself, also not at a focus or a reconnect: only the reader does
+        enabled: false,
     })
     const { data, error, hasNextPage, fetchNextPage, refetch } = query
 
-    const markOld = useRef<() => void>(undefined)
+    const reader = useRef<ReturnType<typeof createReader>>(undefined)
     useEffect(() => {
-        const queryKey = keyOf(userId)
-        const { signal, stop } = readAfterSignals({
-            settle: () => settle(queryClient, queryKey),
-            read: () => queryClient.refetchQueries({ queryKey, exact: true }),
-            collectMs: COLLECT_MS,
-            restMs: REST_MS,
+        if (db === null) return
+        const made = createReader({
+            all: () => refetch(),
+            next: () => fetchNextPage(),
+            closed: db.closed,
         })
-        const close = watchUsers(connection, { onChange: signal, logName: 'core.storage.watch' })
-        markOld.current = signal
+        reader.current = made
+        void made.readAll()
+        const stopWatch = watchUsers(connection, {
+            onChange: made.signal,
+            logName: 'core.storage.watch',
+        })
         return () => {
-            stop()
-            close()
+            made.close()
+            stopWatch()
         }
-    }, [connection, queryClient, userId])
+    }, [connection, db, refetch, fetchNextPage])
     useEffect(() => {
-        if (totals !== undefined) markOld.current?.()
+        if (totals !== undefined) reader.current?.signal()
     }, [totals])
-    useFocusEffect(useCallback(() => markOld.current?.(), []))
-
-    const isLoadingMore = useRef(false)
-    const loadMore = useCallback(async () => {
-        if (isLoadingMore.current) return
-        isLoadingMore.current = true
-        await settle(queryClient, keyOf(userId))
-        await fetchNextPage()
-        isLoadingMore.current = false
-    }, [queryClient, userId, fetchNextPage])
+    useFocusEffect(useCallback(() => reader.current?.signal(), []))
 
     const problem = problemOf(query)
-    const retry = () => void (problem === 'next' ? loadMore() : refetch({ cancelRefetch: false }))
+    const loadMore = () => void reader.current?.readNext()
+    const retry = () => (problem === 'next' ? loadMore() : void reader.current?.readAll())
     return {
         users: usersOfPages(data?.pages ?? []),
         isLoading: query.isFetching,

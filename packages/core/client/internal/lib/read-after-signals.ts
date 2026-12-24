@@ -1,6 +1,6 @@
 interface ReadAfterSignals {
-    /** Waits for a read that runs already, or ends it: its answer can be older than the signal. */
-    settle: () => Promise<unknown>
+    /** Runs the work when no other read of the same data runs: the answer of that one can be older than the signal. */
+    inTurn: (work: () => Promise<void>) => Promise<void>
     /** Neither of the two rejects. */
     read: () => Promise<unknown>
     /** Signals that come in this time give one read. */
@@ -13,7 +13,7 @@ interface ReadAfterSignals {
  * Reads again a short time after a signal that the data is old. One read runs at a time, and a signal during a read gives
  * one more read after it.
  */
-export function readAfterSignals({ settle, read, collectMs, restMs = 0 }: ReadAfterSignals) {
+export function readAfterSignals({ inTurn, read, collectMs, restMs = 0 }: ReadAfterSignals) {
     let timer: ReturnType<typeof setTimeout> | undefined
     let isReading = false
     let isOld = false
@@ -21,8 +21,7 @@ export function readAfterSignals({ settle, read, collectMs, restMs = 0 }: ReadAf
     let restEnd = 0
 
     async function readNow() {
-        await settle()
-        // Another reader of the same data can have started since then
+        // Another reader of the same data can have started since the signal
         if (isStopped) return
         isOld = false
         await read()
@@ -35,7 +34,7 @@ export function readAfterSignals({ settle, read, collectMs, restMs = 0 }: ReadAf
         timer = setTimeout(async () => {
             timer = undefined
             isReading = true
-            await readNow()
+            await inTurn(readNow)
             isReading = false
             if (isOld) schedule()
         }, waitMs)

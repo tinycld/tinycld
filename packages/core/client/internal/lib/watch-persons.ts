@@ -20,7 +20,10 @@ function startWatch(connection: Pick<Connection, 'channel'>, queryClient: QueryC
     }
 
     const { signal, stop } = readAfterSignals({
-        settle,
+        async inTurn(work) {
+            await settle()
+            await work()
+        },
         read: () => queryClient.refetchQueries(filters),
         collectMs: COLLECT_MS,
     })

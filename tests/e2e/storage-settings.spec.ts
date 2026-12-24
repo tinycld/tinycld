@@ -323,14 +323,14 @@ const LAST_EMAIL = 'user@tinycld.org'
 async function changeListCalls(page: Page) {
     const state: { reason?: string; isHeld?: boolean; onlyNext?: boolean } = {}
     let release = () => {}
+    let count = 0
     await page.routeWebSocket('**/ws', socket => {
         const server = socket.connectToServer()
         socket.onMessage(message => {
             const { t, id, name, args } = JSON.parse(String(message))
-            const isMeant =
-                t === 'call' &&
-                name === 'core.storageUseByUser' &&
-                (!state.onlyNext || args.after !== undefined)
+            const isOfList = t === 'call' && name === 'core.storageUseByUser'
+            if (isOfList) count += 1
+            const isMeant = isOfList && (!state.onlyNext || args.after !== undefined)
             if (isMeant && state.reason !== undefined) {
                 const error = { code: 'rejected', message: 'text', reason: state.reason }
                 socket.send(JSON.stringify({ t: 'callResult', id, ok: false, error }))
@@ -339,6 +339,7 @@ async function changeListCalls(page: Page) {
         })
     })
     return {
+        count: () => count,
         start: (next: typeof state) => Object.assign(state, next),
         stop() {
             state.reason = undefined
@@ -428,9 +429,35 @@ test('a next page that does not load has a sentence and a button', async ({
     await expect(failure(page).getByRole('alert')).toHaveText('More users did not load.')
     await expect(row(page, 'person50@tinycld.org')).toBeVisible()
     calls.stop()
-    await failure(page).getByRole('button', { name: 'Try again' }).click()
+    calls.start({ isHeld: true, onlyNext: true })
+    await failure(page).getByRole('button', { name: 'Try again' }).press('Enter')
+    await expect(page.getByRole('progressbar', { name: 'Loading users' })).toBeVisible()
+    // The button is gone, and the focus is not back at the start of the page
+    await expect(page.getByTestId('storage-end')).toBeFocused()
+    calls.stop()
     await expect(failure(page)).toHaveCount(0)
     await scrollTo(page, row(page, LAST_EMAIL))
+})
+
+test('the list is read again when the user comes back to the screen', async ({ page }) => {
+    const calls = await changeListCalls(page)
+    await login(page)
+    await openStorage(page)
+    await expect(row(page, TEST_COLLABORATOR_EMAIL)).toBeVisible()
+    // The reads of the start: a later one of them would show the same
+    await expect(async () => {
+        const before = calls.count()
+        await page.waitForTimeout(3_000)
+        expect(calls.count()).toBe(before)
+    }).toPass()
+    await openSettingsItem(page, 'Labels')
+    await expect(limit(page)).toBeHidden()
+    calls.start({ reason: 'broken' })
+    await openStorage(page)
+    await expect(failure(page).getByRole('alert')).toHaveText(
+        'The list can be out of date, because the last update did not load.'
+    )
+    await expect(row(page, TEST_COLLABORATOR_EMAIL)).toBeVisible()
 })
 
 test('a list that does not load keeps the limit and the total', async ({ page }) => {
@@ -455,9 +482,8 @@ test('an organization that is too large for the list gets a sentence, and no par
     calls.start({ reason: 'too_many_users' })
     await login(page)
     await openStorage(page)
-    await expect(
-        page.getByText('This organization has too many users for this list.')
-    ).toBeVisible()
+    const text = 'This organization has too many users for this list.'
+    await expect(page.getByRole('alert').filter({ hasText: text })).toBeVisible()
     await expect(page.getByTestId(/^storage-user-/)).toHaveCount(0)
     await expect(total(page)).toContainText('11.0 GB')
     await expect(limit(page)).toHaveValue('5.03')

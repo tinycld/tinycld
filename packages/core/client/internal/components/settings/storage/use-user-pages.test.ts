@@ -8,6 +8,7 @@ import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-ho
 import { openDb } from '@tinycld/core/client/lib/data'
 import type { Rpc } from '@tinycld/core/ferrobase-rpc'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import { useFocusEffect } from 'one'
 import { afterAll, afterEach, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 
 // The order of the calls, the signals and the scroll to the end, which a spec cannot hold still. The screen has e2e tests.
@@ -71,6 +72,7 @@ async function open() {
         return calls[index] ?? expect.fail('no call')
     }
     return {
+        db,
         calls,
         nextCall,
         result,
@@ -105,10 +107,12 @@ test('the end of the list gives the next page one time, and the rows stay', asyn
     expect(second.after).toBe('b')
     expect(list.ids()).toEqual(['a', 'b'])
     expect(list.result.current.isLoading).toBe(true)
-    await second.answer(pageOf(['c']))
+    // With a next one, so that a second load would show
+    await second.answer(pageOf(['c'], 'c'))
     await waitFor(() => expect(list.ids()).toEqual(['a', 'b', 'c']))
-    expect(list.result.current).toMatchObject({ isLoading: false, hasMore: false })
+    await quiet()
     expect(list.calls).toHaveLength(3)
+    expect(list.result.current).toMatchObject({ isLoading: false, hasMore: true })
 })
 
 test('a change reads all open pages again, with the old rows until the end', async () => {
@@ -148,9 +152,77 @@ test('a change during the next page does not stop that page', async () => {
     await list.loadMore()
     const more = await list.nextCall()
     list.signal()
+    await quiet()
+    expect(list.calls).toHaveLength(3)
     await more.answer(pageOf(['b']))
     await waitFor(() => expect(list.ids()).toEqual(['a', 'b']))
     expect((await list.nextCall()).after).toBeUndefined()
+})
+
+test('a change and the end of the list, both during a read that no signal started, lose nothing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const list = await openSettled(pageOf(['a'], 'a'))
+    list.signal()
+    await (await list.nextCall()).fail(refusal('not_allowed'))
+    await (await list.nextCall()).fail(refusal('not_allowed'))
+    await waitFor(() => expect(list.result.current.problem).toBe('update'))
+    await act(async () => list.result.current.retry())
+    const again = await list.nextCall()
+
+    list.signal()
+    await list.loadMore()
+    await quiet()
+    expect(list.calls).toHaveLength(5)
+    await again.answer(pageOf(['b'], 'b'))
+    const more = await list.nextCall()
+    expect(more.after).toBe('b')
+    await more.answer(pageOf(['c'], 'c'))
+    const first = await list.nextCall()
+    expect(first.after).toBeUndefined()
+    await first.answer(pageOf(['changed'], 'changed'))
+    const second = await list.nextCall()
+    expect(second.after).toBe('changed')
+    await second.answer(pageOf(['c'], 'c'))
+    await waitFor(() => expect(list.ids()).toEqual(['changed', 'c']))
+    await quiet()
+    expect(list.calls).toHaveLength(8)
+})
+
+test('two reads after changes have a rest of 2 s between them', async () => {
+    const list = await openSettled(pageOf(['a']))
+    const end = Date.now()
+    list.signal()
+    await list.nextCall()
+    // A timer can be some milliseconds early
+    expect(Date.now() - end).toBeGreaterThan(1_900)
+})
+
+// The stack of a device keeps the screen below another one. In a browser it mounts again, and the first read does this.
+test('the focus of the screen reads the list again', async () => {
+    const list = await openSettled(pageOf(['a']))
+    await quiet()
+    expect(list.calls).toHaveLength(2)
+    const [onFocus] = vi.mocked(useFocusEffect).mock.lastCall ?? expect.fail('no focus effect')
+    act(() => void onFocus())
+    await (await list.nextCall()).answer(pageOf(['b']))
+    await waitFor(() => expect(list.ids()).toEqual(['b']))
+})
+
+test('a sign-out during a read ends it, and the app goes on', async () => {
+    const list = await openSettled(pageOf(['a'], 'a'))
+    await list.loadMore()
+    await (await list.nextCall()).answer(pageOf(['b'], 'b'))
+    list.signal()
+    const running = await list.nextCall()
+    list.signal()
+    await list.loadMore()
+    list.db.close()
+    // A loop with no end would hold this timer for ever
+    await quiet()
+    await running.answer(pageOf(['a'], 'a'))
+    list.signal()
+    await quiet()
+    expect(list.calls).toHaveLength(4)
 })
 
 test('a next page that fails keeps the rows, and `retry` loads it', async () => {

@@ -32,7 +32,10 @@ const PERSONS = 57
 
 /** More users than one page of the list, for the environment `test-many-users`. Person 01 uses the most. */
 export async function seedManyUsers(ctx: SeedContext) {
+    const bytesOf = (index: number) => (PERSONS + 1 - index) * 2 ** 20
+    let total = 0
     for (let index = 1; index <= PERSONS; index++) {
+        total += bytesOf(index)
         const number = String(index).padStart(2, '0')
         const { id } = await ctx.users.create({
             email: `person${number}@tinycld.org`,
@@ -40,8 +43,9 @@ export async function seedManyUsers(ctx: SeedContext) {
             role: 'member',
             password: PASSWORD,
         })
-        await putCounter(ctx, 'widgets', id, (PERSONS + 1 - index) * 2 ** 20)
+        await putCounter(ctx, 'widgets', id, bytesOf(index))
     }
+    await putCounter(ctx, 'widgets', null, total)
 }
 
 /**

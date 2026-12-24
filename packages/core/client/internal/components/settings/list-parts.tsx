@@ -12,8 +12,15 @@ export const ListColumn = ({ children }: { children: ReactNode }) => (
 )
 
 /** The one sentence that shows in place of a list. */
-export function ListMessage({ text }: { text: string }) {
-    return <Text className="py-6 text-center text-base text-muted-foreground">{text}</Text>
+export function ListMessage({ text, isAlert }: { text: string; isAlert?: boolean }) {
+    return (
+        <Text
+            accessibilityRole={isAlert ? 'alert' : undefined}
+            className="py-6 text-center text-base text-muted-foreground"
+        >
+            {text}
+        </Text>
+    )
 }
 
 /** In the row of a user who cannot sign in. */
