@@ -177,7 +177,8 @@ const jsonOf = (bytes: number) => `é${'x'.repeat(bytes - 4)}`
 const KIB = 1024
 // An emoji is one character, and its `length` is 2
 const LONGEST_NAME = '🙂'.repeat(100)
-const LONG_NAME = `${LONGEST_NAME}n`
+// The server looks at the `length` first, and counts the characters only up to a `length` of 200
+const LONG_NAMES = [`${LONGEST_NAME}n`, 'n'.repeat(101)]
 const refusal = (reason: string, field: string) => ({ code: 'rejected', reason, field })
 
 describe('the size of what a client stores', () => {
@@ -216,12 +217,14 @@ describe('the size of what a client stores', () => {
             const longest = { [field]: LONGEST_NAME }
             await insert(client, address, { ...rowFor(address, client, 'inserted'), ...longest })
             await update(client, address, row.id, longest)
-            const long = { [field]: LONG_NAME }
             const tooLong = refusal('name_too_long', field)
-            await expect(
-                insert(client, address, { ...rowFor(address, client, 'other'), ...long })
-            ).rejects.toMatchObject(tooLong)
-            await expect(update(client, address, row.id, long)).rejects.toMatchObject(tooLong)
+            for (const name of LONG_NAMES) {
+                const long = { [field]: name }
+                await expect(
+                    insert(client, address, { ...rowFor(address, client, 'other'), ...long })
+                ).rejects.toMatchObject(tooLong)
+                await expect(update(client, address, row.id, long)).rejects.toMatchObject(tooLong)
+            }
         }
     })
 
@@ -243,9 +246,11 @@ describe('the size of what a client stores', () => {
         const row = { id: newId(), package: LONGEST_NAME }
         await insert(owner, 'core/hidden_apps', row)
         await remove(owner, 'core/hidden_apps', row.id)
-        await expect(
-            insert(owner, 'core/hidden_apps', { id: newId(), package: LONG_NAME })
-        ).rejects.toMatchObject(refusal('name_too_long', 'package'))
+        for (const name of LONG_NAMES) {
+            await expect(
+                insert(owner, 'core/hidden_apps', { id: newId(), package: name })
+            ).rejects.toMatchObject(refusal('name_too_long', 'package'))
+        }
     })
 
     test('a user keeps 200 preferences, also with many in one write', async () => {
