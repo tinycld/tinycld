@@ -50,6 +50,10 @@ const SIDE_CLASS: Record<SheetSide, string> = {
     top: 'absolute left-0 right-0 top-0 rounded-b-2xl border-b border-border',
 }
 
+// A screen reader finds one "Close": the one of the title row, or else the backdrop.
+const CLOSE_BACKDROP = { accessibilityRole: 'button', accessibilityLabel: 'Close' } as const
+const QUIET_BACKDROP = { accessible: false, importantForAccessibility: 'no' } as const
+
 // Footer padding depends on which edge the sheet rests on; the footer is a
 // descendant, so the side reaches it by context rather than a prop.
 const SheetSideContext = createContext<SheetSide>('bottom')
@@ -307,6 +311,7 @@ function SheetRoot({
     const heightStyle = fillsHost ? { height: maxHeight } : { maxHeight }
     const room = surfaceRoom(cap)
     const showsHandle = !hideHandle && room === 'full'
+    const hasCloseButton = Boolean(title) && room !== 'tiny'
     const keyboardOverlap = keyboard.overlap
     const sheetStyle = useAnimatedStyle(() => ({
         transform: [
@@ -356,8 +361,7 @@ function SheetRoot({
                                     if (wasConsumedByLayerDismissal(native)) return
                                     close()
                                 }}
-                                accessibilityRole="button"
-                                accessibilityLabel="Close"
+                                {...(hasCloseButton ? QUIET_BACKDROP : CLOSE_BACKDROP)}
                             />
                         </Animated.View>
 
