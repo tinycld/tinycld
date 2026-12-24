@@ -1525,7 +1525,8 @@ Owed on iOS:
 | Phone: More, then Search | the search has the full screen, its top line is below the camera, and the keyboard opens | owed | owed |
 | Safari on an iPhone: the same | the keyboard opens with no second touch | owed | - |
 | Type a word at once | no letter gets lost | owed | owed |
-| `minutes`, then scroll to the last row | the row shows above the keyboard, and one touch opens its record. The keyboard closes | owed | owed |
+| `minutes`, then scroll to the last row | the list ends directly above its note, and the note directly above the keyboard, with no empty band. One touch on the row opens its record, and the keyboard closes | owed | owed |
+| The same with the phone on its side | the same, and the list still shows a row | owed | owed |
 | ⌫ with no text after a label | the label goes away. A label also goes with one touch | owed | owed |
 | The back button. The first press closes only the keyboard | the search closes | no button | owed |
 | Turn the phone with a typed text | the text stays, and nothing is below the camera | owed | owed |
