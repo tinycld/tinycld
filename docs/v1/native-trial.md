@@ -457,7 +457,7 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 1. Install a package that has terms: see "The terms of a package" in `CONVERSION.md`. Sign in to two servers. Open **Settings**, **App terms**, then **More**, and touch the other server. The other server opens, and the log has no line with `Live Query Error`. Do the same from the page of an app, and back to the first server. The cause: the host of the sheets of the new server drew the open sheet of the old one again, and its reads started on the closed connection. `change-of-user.test.ts` proves it with a small sheet and the code for native, in a browser document. That the five lines of the log are the five reads of the drawer is from the code.
 2. Save about ten servers. Open **Change server**, and scroll, in light and in dark. No text and no card shows behind the clock, and the area behind the clock has the color of the page. Touch the field: "Connect" still comes above the keyboard. Do the last point on Android too.
 
-**Android**, 2026-12-24, eight servers: after a touch on the field, the field shows above the keyboard and "Connect" is below it. One scroll brings "Connect" above the keyboard, and one press on it works. The return key works too. Step 1 did not run as it is written.
+**Android**, 2026-12-24, eight servers: after a touch on the field, the field shows above the keyboard and "Connect" is below it. One scroll brings "Connect" above the keyboard, and one press on it works. The return key works too. Step 1 did not run as it is written. After this run, `PreAuthScreen` got the scroll of `KeyboardScrollView` on Android, which goes on until the hint and the button show. **Not run:** this correction on a device, and the same page with many servers on iOS.
 
 ### The setup steps
 
@@ -468,7 +468,7 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 
 **Android**, 2026-12-24, at `27fb668ec`: step 1 works. In step 2, the list has "present step", "done" and "not done". TalkBack and "skipped" did not run. These work too: the logo, the terms with **Not now**, a hidden app, an invite (the link shows, and the form is empty for the next person), **Skip this step**, the end page and **Open the app**. The change of the color did not run.
 
-**Open defect on Android: the system back closes the app after "Continue" or "Skip this step".** Steps: on a new server, press **Continue** in **Organization** and in **Apps**, then the system back in **Team**. The start screen of the phone shows, and not the step before. The same after **Skip this step** in **Apps**: back on the end page leaves the app. After a press on a step in the list, back opens the step before. It occurred 2 of 2 times. `useGoOn` says that Back opens the last step again. The cause is not proven: only the first way goes through the page `next`, which `useLandingRedirect` replaces.
+**In a development build, the system back closed the app after "Continue" or "Skip this step" (corrected; the run on a device after the correction is open).** Steps: on a new server, press **Continue** in **Organization** and in **Apps**, then the system back in **Team**. The start screen of the phone showed, and not the step before. It occurred 2 of 2 times, with `ferrobase dev`. The cause: One draws the app in `StrictMode`, and React then runs the effects of a new page two times in a development build. `useLandingRedirect` made its move from `next` two times, and One opens a page that is already open as the only page (see "A replace can lose the pages behind it"). `landing-redirect.test.ts` proves the correction. A release build runs each effect one time, so it does not have this fault. That is from the code: no release build ran on a device.
 
 ### Hidden apps
 
@@ -597,6 +597,24 @@ Three repairs were necessary:
 - **The user does not return to the page before.** The state of a private page goes away when a public page opens, so `router.back()` starts at `/a`, and that page sends the user to the landing target. In this run the target was also `/a/settings`, so the screen did not show the difference. An e2e test showed the address `/a` for the same call on web, which now uses the history of the browser.
 - The swipe needs a stack, and the root of the app is a `Slot`. The swipe works inside the settings, which have a stack.
 - The root stack that corrects both waits for G33: see "Next pin raise" in `FERROBASE-GAPS.md`.
+
+**A replace can lose the pages behind it (native, also in a release build).** This is a fault of One 2.24.0, from its source (`linkTo` in `src/router/router.ts`) and from a trial of that source with its native target in a document of a test. It was not seen on a device. A `replace` opens its page as the only page of the app in two cases:
+
+- **The module of the page did not load yet since the start of the app.** One tests this itself (`linkToColdRoute.test.ts`).
+- **The page is already open, also with another query.** So a move must not run two times.
+
+After that, the system back of Android closes the app. On iOS, the swipe has nothing to go back to. `push` and `navigate` do not have the fault, and the web does not have it. A patch of One is a decision of the owner, so the fault stays. The places in the app that replace a page:
+
+| Place | What is behind it |
+|---|---|
+| **The start page of a package, with `useLandingRedirect`** | **The app that the user came from.** The first press on a tab opens the start page, and that page replaces itself with a page that did not load yet. Back then closes the app and does not open the first app again. A later visit is correct |
+| `/` and `/a` (`Landing`) | At the start of the app, nothing. After "Go to the start page" or the logo of the rail, the page of that press |
+| `/a/setup/next` | The step before. Its page is the one of all steps, so it loaded already |
+| A switch or a disconnect of a server, the end of a page of a link, `AuthGate` | Pages of another server, or of a user who is signed out. The user must not go back to them |
+| Close of a rule that a notification opened (`RulesScreen`) | The page that the user came from. The page stays the same and only its query goes, so this is the second case on each close |
+| `useNavigateBack` with no page to go back to | Nothing |
+
+A feature lane that needs the page before must open the last page itself with `openPage`, and not the start page of its package.
 
 **Not run:** a real phone, a release binary, a tablet or a phone in landscape, a change of the theme of the device while the app runs, the notice on iOS, and the return of the connection on a device: `ferrobase dev` loads the app again when it starts. The e2e specs test the last one on web.
 

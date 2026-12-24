@@ -4,8 +4,9 @@
 // gives each place.
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
+import { PreAuthScreen } from '@tinycld/core/client/internal/components/connect/PreAuthScreen'
 import { offsetBelowField } from '@tinycld/core/client/internal/components/reveal-below-field'
-import { createRef } from 'react'
+import { createRef, type ReactNode } from 'react'
 import { Keyboard, Platform, type ScrollViewInstance, TextInput } from 'react-native'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../tests/element'
@@ -46,14 +47,16 @@ afterEach(() => {
     Platform.OS = webOS
 })
 
-async function openKeyboard(focused: 'inside' | 'outside', stickyHeaderIndices?: number[]) {
+const fields = [
+    h(TextInput, { key: 'first', testID: 'first' }),
+    h(TextInput, { key: 'inside', testID: 'inside' }),
+]
+
+const openKeyboard = (focused: 'inside' | 'outside', stickyHeaderIndices?: number[]) =>
+    openKeyboardOn(h(KeyboardScrollView, { stickyHeaderIndices }, ...fields), focused)
+
+async function openKeyboardOn(page: ReactNode, focused: 'inside' | 'outside') {
     const scrolled = vi.spyOn(HTMLElement.prototype, 'scroll').mockImplementation(() => {})
-    const page = h(
-        KeyboardScrollView,
-        { stickyHeaderIndices },
-        h(TextInput, { key: 'first', testID: 'first' }),
-        h(TextInput, { key: 'inside', testID: 'inside' })
-    )
     render(h('div', null, page, h(TextInput, { testID: 'outside' })))
     act(() => screen.getByTestId(focused).focus())
     const show = listeners.get('keyboardDidShow')
@@ -68,6 +71,13 @@ test('the page scrolls until the button below the field shows', async () => {
     const scrolled = await openKeyboard('inside')
     expect(scrolled).toHaveBeenCalledWith(
         expect.objectContaining({ top: FIELD.y + FIELD.height + 80 - KEYBOARD_TOP })
+    )
+})
+
+test('a page before the sign-in shows the hint and the button below the field', async () => {
+    const scrolled = await openKeyboardOn(h(PreAuthScreen, null, ...fields), 'inside')
+    expect(scrolled).toHaveBeenCalledWith(
+        expect.objectContaining({ top: FIELD.y + FIELD.height + 140 - KEYBOARD_TOP })
     )
 })
 
@@ -93,7 +103,7 @@ test('the page stays when the field is not in it', async () => {
 })
 
 test('a field with room below it does not move, and a field stays in view', () => {
-    const view = { viewTop: 100, viewBottom: 500, offset: 10 }
+    const view = { below: 80, viewTop: 100, viewBottom: 500, offset: 10 }
     expect(offsetBelowField({ ...view, fieldTop: 300, fieldBottom: 348 })).toBeNull()
     // A field of many lines: only its top can stay
     expect(offsetBelowField({ ...view, fieldTop: 132, fieldBottom: 600 })).toBe(10 + 20)
