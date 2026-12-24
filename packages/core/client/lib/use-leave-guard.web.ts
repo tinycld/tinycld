@@ -2,7 +2,8 @@
 // used: it hears the browser's Back after `one` has left the screen, restores each move as a Back of one step, and its
 // `proceed` changes the address without the move.
 import { type NavigationAction, useNavigation, usePreventRemove } from '@react-navigation/native'
-import { type Href, router, useBlocker, useFocusEffect } from 'one'
+import { openPage } from '@tinycld/core/client/lib/open-page'
+import { type Href, useBlocker, useFocusEffect } from 'one'
 import { useCallback, useEffect, useState } from 'react'
 
 /**
@@ -25,7 +26,7 @@ export function useLeaveGuard(isDirty: boolean) {
     const navigation = useNavigation()
     const guarding = isDirty && leaving === null
 
-    // A link and `router.push` or `replace` keep the editor in the history but unmount it, so no removal is seen
+    // A link and `openPage` keep the editor in the history but unmount it, so no removal is seen
     const blocker = useBlocker(() => guarding && !isBrowserMove())
     const link =
         blocker.state === 'blocked' && isElsewhere(blocker.location) ? blocker.location : null
@@ -43,7 +44,7 @@ export function useLeaveGuard(isDirty: boolean) {
         if (leaving === null) return
         if (leaving.kind === 'browser') window.history.go(leaving.delta)
         // A held `replace` goes as a push: `one` does not say which of the two it held
-        else if (leaving.kind === 'link') router.push(leaving.href as Href)
+        else if (leaving.kind === 'link') openPage(leaving.href as Href)
         // The `source` as held, also when it is absent: the dispatch of a screen adds the key of its own route, which
         // the navigator above does not know, so it would do nothing
         else navigation.dispatch({ ...leaving.action, source: leaving.action.source })

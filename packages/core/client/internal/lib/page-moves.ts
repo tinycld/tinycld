@@ -1,0 +1,122 @@
+// The one place that calls the moves of One. On web, a move of One waits for the files of its page and then moves the user,
+// also one who chose another page in that time. So the files come first here, and only the newest move of the user goes on.
+import { type Href, Link, router, routerStore } from 'one'
+import { Platform } from 'react-native'
+
+export type MoveAction = 'push' | 'navigate' | 'replace'
+
+interface Move {
+    address: string
+    isWaiting: boolean
+}
+
+/** The last page that the user chose. Null after a Back. */
+let newest: Move | null = null
+
+/**
+ * A press in this time after the start of a load of the document takes the place of that load. The browser does not tell
+ * when a load ends with no new document, so there are two limits. After a download in the same tab, or a load that the
+ * user stopped, a press in this time opens its page as a document. And a document that comes later than this can take the
+ * place of the page of a press.
+ */
+const DOCUMENT_LOAD_MS = 10_000
+let documentLoadUntil = 0
+
+// Only web opens documents
+const isDocumentOnItsWay = () => Platform.OS === 'web' && performance.now() < documentLoadUntil
+
+function openDocument(address: string, action: MoveAction): void {
+    documentLoadUntil = performance.now() + DOCUMENT_LOAD_MS
+    if (action === 'replace') location.replace(address)
+    else location.assign(address)
+}
+
+/** True while the page that the user chose is on its way. A move of the app itself must then wait. */
+export const isPageOnItsWay = (): boolean => newest?.isWaiting === true || isDocumentOnItsWay()
+
+export const addressOf = (href: Href): string => Link.resolveHref(href)
+
+// One keeps a page with a query under its path or under its full address
+const isIn = (pages: object, address: string): boolean =>
+    address in pages || routerStore.normalizeLoaderPath(address) in pages
+
+/**
+ * Loads the files of a page. Null when there is nothing to wait for: the files are there, or the app is native. The
+ * promise gives false when a file did not come. One gives the same answer for both, but it forgets the load of a page
+ * that did not come. It also forgets the oldest of 200 pages, in each of its two lists by itself: a page that is in one of
+ * them came.
+ *
+ * Without the second argument of `preloadRoute`: with it, One itself loads the document when a file is gone, also for a
+ * page that the user does not want now.
+ */
+export function loadPage(address: string): Promise<boolean> | null {
+    // One resolves an address that is not a full path, and has no file for it
+    if (Platform.OS !== 'web' || !address.startsWith('/')) return null
+    const isLoaded = () => isIn(routerStore.preloadedLoaderData, address)
+    if (isLoaded()) return null
+    const loading = routerStore.preloadRoute(address)
+    return loading?.then(() => isLoaded() || isIn(routerStore.preloadingLoader, address)) ?? null
+}
+
+const withoutHash = (address: string) => address.split('#', 1)[0]
+const addressOfOne = () => routerStore.routeInfo?.unstable_globalHref ?? ''
+const addressOfBrowser = () => location.pathname + location.search
+
+/**
+ * True when the page of `address` is open. One has a new address before the browser has it: after a push of ours the page
+ * comes, and after a Back it goes.
+ */
+function isOpen(address: string): boolean {
+    if (Platform.OS !== 'web' || address !== addressOfOne()) return false
+    return address === addressOfBrowser() + location.hash || newest?.address === address
+}
+
+export function movePage(href: Href, action: MoveAction): void {
+    const address = addressOf(href)
+    const move = { address, isWaiting: false }
+    const isHere = isOpen(address)
+    newest = move
+    const go = (hasFiles: boolean) => {
+        move.isWaiting = false
+        // The server can have a new version, without the files of this one. A new document gets the files of that version.
+        // And a document that already loads would take the place of the page.
+        if (!hasFiles || isDocumentOnItsWay()) openDocument(address, action)
+        else void router[action](href)
+    }
+
+    // The older move is over, and the user is where they want to be
+    if (isHere && !isDocumentOnItsWay()) return
+    const loading = isDocumentOnItsWay() ? null : loadPage(address)
+    move.isWaiting = loading !== null
+    if (loading === null) go(true)
+    else
+        void loading.then(hasFiles => {
+            if (newest === move) go(hasFiles)
+        })
+}
+
+/** The Back of One. The browser tells it only later, so it ends the older move here. */
+export function goBack(): void {
+    newest = null
+    router.back()
+}
+
+// Native has none of these events. In the capture phase, because a guard of unsaved work can stop the event.
+globalThis.addEventListener?.(
+    'popstate',
+    () => {
+        // A Back of One ends here with one address for both, and the user can have pressed a link since then
+        if (addressOfBrowser() !== withoutHash(addressOfOne())) newest = null
+    },
+    { capture: true }
+)
+globalThis.addEventListener?.('beforeunload', event => {
+    // Later, because a guard can ask the user. This code goes on when the user stays.
+    setTimeout(() => {
+        documentLoadUntil = event.defaultPrevented ? 0 : performance.now() + DOCUMENT_LOAD_MS
+    })
+})
+// A Back can show this document again, as it was when the user left it
+globalThis.addEventListener?.('pageshow', () => {
+    documentLoadUntil = 0
+})
