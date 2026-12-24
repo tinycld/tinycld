@@ -912,6 +912,7 @@ The corrections of the faults of Android. "The state of the input" is `adb shell
 
 | Step | Correct result | iOS | Android |
 |---|---|---|---|
+| 21a. **Do this one first.** Trial page: touch **Prompt**, `input text abc`, then `input keyevent KEYCODE_ENTER`, which closes the dialog. Read the state of the input. Then `KEYCODE_SPACE` | the view with the focus has no text and no role (`FocusPark`), or no view has the focus. Space presses nothing. Before the correction, a button got the focus and Space pressed it. Then the same on its side, where **Prompt** is a centered dialog | no such rule | not done |
 | 22. **Settings**, **Groups**, **New group**. Touch **Name**, so that the soft keyboard is open, type a name on the soft keyboard and touch **Save**. Read the state of the input with the drawer open. Close the drawer and read it again. Then the same with the name from `input text` | `mInputShown=false` each time, and no field of the page has the focus. Do it with and without the commit that makes the hidden input of the editor not editable outside an edit. **When it fails with that commit, the blur of the kit comes too late:** write down the view with the focus | no fault | not done |
 | 23. The same as step 1, with `input text abc` in place of the keys, while the dialog is open. Then `input keyevent KEYCODE_SPACE` and `KEYCODE_ENTER`, two times each | the name has no new letter, no button is pressed, and the soft keyboard stays closed. The served view is the input in the dialog, not **Name**. The same for **Drawer** and **Sidebar** of the trial page | not done | not done |
 | 24. Trial page: touch "Page field", then **Sheet**, which has a field with `autoFocus` | the soft keyboard stays open, and `input text abc` goes to "Sheet field" | not done | not done |
@@ -922,7 +923,12 @@ The corrections of the faults of Android. "The state of the input" is `adb shell
 | 29. Trial page: touch **Message**, then touch the text "Trial", the icon and the free part of the card, each above a button of the page | the button takes each press | not done | not done |
 | 30. **Settings**, **Security**, **Set up an authenticator app**, touch **Code** | **Turn on** is above the keyboard, and one press on it works. Then the same in the sign-in that asks for the second step | not done. The page of iOS has no correction | not done |
 | 31. On its side, turned left and right: the user menu of the rail | its top is below the clock, its foot is above the bar of the system, and a scroll reaches **Sign out** | not done | not done |
-| 32. **New group** upright: the list of `uiautomator dump --compressed`. Then the **More** sheet | one "Close" in each. In a sheet with a title it is the button of the title | not done | not done |
+| 32. **New group** upright: the list of `uiautomator dump --compressed`. Then the **More** sheet | one "Close" in each. In a sheet with a title it is the button of the title, and in **More** it is "Close menu". On iOS, the list of the Xcode test | not done | not done |
+| 33. On its side, turned left and right, and upright: trial page, **Full**. Touch "Full field 1", scroll, touch **Cancel** | **Cancel** is above the keyboard, with no empty strip between the two, and one press on it works. With the keyboard closed, the dialog is as before | not done | not done |
+| 34. On its side: trial page, **Dialog**, touch "Dialog field 1". When the title row is away, the list of the accessibility elements | one "Close": the backdrop. When the keyboard closes, it is the button of the title | not done | not done |
+| 35. Steps 22 and 25 with the animations of the system off (`settings put global animator_duration_scale 0`), and with `input text abc` in "Add a person" of the drawer of a group before the drawer closes | the same results. A drawer has no exit then, so its field goes at once: write down if the keyboard stays open for it | no such rule | not done |
+| 36. An emulator with API 29 or older: trial page, **Dialog**, scroll it, and touch **Message** one time. Then **More** in the tab bar, and **Settings** in it | one press works each time. The keys of a hardware keyboard can go to the hidden field of the page there: this is a known limit | no such rule | not done |
+| 37. Trial page: **Sidebar**, close it with a press beside it, then `KEYCODE_SPACE` | nothing is pressed, and the soft keyboard stays closed | no such rule | not done |
 
 ```tsx
 import { LazyEditor } from '@tinycld/core/client/components/editor/LazyEditor'
@@ -932,6 +938,7 @@ import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { Drawer, DrawerBackdrop, DrawerContent } from '@tinycld/core/client/ui/drawer'
+import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { useState } from 'react'
 import { Button, ScrollView, Text, TextInput } from 'react-native'
@@ -974,9 +981,20 @@ export default function OverlayTrial() {
                 onCommit={async () => {}}
                 renderEditor={({ EditorComponent }) => <EditorComponent />}
             />
-            {['Sheet', 'Dialog', 'Drawer', 'Groups', 'Error'].map(button)}
+            {['Prompt', 'Sheet', 'Dialog', 'Full', 'Drawer', 'Groups', 'Error'].map(button)}
             {message}
             <Button title="Sidebar" onPress={showSidebar} />
+            <PromptDialog {...props('Prompt')} title="Prompt" requiresServer={false} onSubmit={hide('Prompt')} />
+            <Dialog {...props('Full')} title="Full" presentation="dialog" size="full">
+                <Dialog.Body>
+                    {LINES.map(line => (
+                        <TextInput key={line} placeholder={`Full field ${line}`} />
+                    ))}
+                </Dialog.Body>
+                <Dialog.Footer>
+                    <Dialog.CancelButton onPress={hide('Full')} />
+                </Dialog.Footer>
+            </Dialog>
             <Dialog {...props('Dialog')} title="Dialog" presentation="dialog">
                 <Dialog.Body>
                     {button('Sheet')}
@@ -1057,14 +1075,15 @@ The corrections of the faults of iOS:
 | A centered dialog above the keyboard | passed upright. In landscape: see the faults |
 | The rail beside an open sheet after a turn | passed: it is not in the list, and it comes back with its full height |
 
-Faults. The kit has a correction for each one but the first, whose cause is in the hidden input of the editor. **No device ran the corrections yet:** steps 22 to 32 above. What changed:
+Faults. The kit has a correction for each one but the first, whose cause is in the hidden input of the editor. **No device ran the corrections yet:** steps 21a to 37 above. What changed:
 
-- Keys to a hidden field: each layer has a hidden input that takes the focus and opens no keyboard, and the app starts with a view that takes the focus and does nothing for a key (`ui/overlay/focus-holder.tsx`). Without the second one, Android gives the focus to the first button or field of the page when the view with the focus goes away while a hardware keyboard is in use.
+- The keyboard that stays after **Save**: a second possible cause is in the kit. React Native sends the blur at the end of the JS task. The removal of the views waits from its commit on, and a layout animation of Reanimated that runs at that time mounts it earlier (`notifyDelegatesOfUpdates` in `executeLayoutAnimationsRequests`). This is read in the source and not seen on a device. A removed dialog or sheet now stays one frame more on Android, and the form of a new group closes and does not go away at once.
+- Keys to a hidden field: each layer has a hidden input that takes the focus and asks for no keyboard, and the app starts with a view that takes the focus and does nothing for a key (`ui/overlay/focus-holder.tsx`). Without the second one, Android gives the focus to the first button or field of the page when the view with the focus goes away while a hardware keyboard is in use.
 - Landscape: the inputs refuse the full-screen editor, and the title row and the buttons get small when the keyboard leaves less than 280, and the title row goes away below 160 (`ui/sheet/surface-room.ts`).
 - The card of a message: on Android a `Text` does not know `pointerEvents`, and it took the press. Each text and the icon now has a view that refuses it.
 - **Turn on**: the page scrolls until the space of a button below the field shows.
 - The user menu: a popover stays out of the system bars.
-- "Close": the backdrop of a sheet with a title is not in the list.
+- "Close": the backdrop of a sheet with a title is not in the list, and also not the one of **More**. This is for iOS too.
 
 | Fault | Weight | Cause | Proposal |
 |---|---|---|---|
@@ -1095,6 +1114,8 @@ The device and the binary of the first run, with a plain bundle of `d34dfee3`. T
 | "New rule" with a name, then the X | not done | the keyboard closes, and both buttons of "Discard changes?" show |
 | A drawer of a group after a turn | the X and the buttons are clear of the camera, and **Edit group** opens above it | not done |
 | A `full` dialog with fields and the keyboard | **failed**: the keyboard covers **Cancel** and **Save** | not done |
+
+The code has a correction for the two faults below. No device ran it yet: steps 32 and 33.
 
 After **Save** on its side, the keyboard stays for "Add a person" in the drawer of the group. This is correct: that field has `autoFocus` in the layout of a tablet. The rail was not in the list beside the open sheet.
 
