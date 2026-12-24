@@ -20,8 +20,9 @@ export interface ShareLink {
 declare const checked: unique symbol
 
 /**
- * A link that `resolveShareLink` found open. Only that function makes this type, so a route cannot run with a row that
- * nobody checked. The mark is only in the type: the value has no such field.
+ * A link that `resolveShareLink` found open. A plain row does not have this type, so a route cannot take one by mistake.
+ * Do not copy it with other values: `{ ...link, target: 'other' }` keeps the type, and nobody checked that link. The mark
+ * is only in the type: the value has no such field.
  */
 export type CheckedShareLink = ShareLink & { readonly [checked]: true }
 
