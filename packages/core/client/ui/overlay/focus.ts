@@ -22,7 +22,7 @@ interface UseFocusTrapOptions {
      * see null, and never come back.
      */
     container: HTMLElement | null
-    /** Focused on open instead of the first focusable. */
+    /** Focused on open instead of the first focusable. That one gets the focus when this one cannot take it. */
     initialFocusRef?: RefObject<{ focus: () => void } | null>
     /** Keep Tab inside the container. Off for a menu, whose focus is roving. */
     trap?: boolean
@@ -52,8 +52,8 @@ interface UseFocusTrapOptions {
      */
     onRestoreFocus?: () => void
     /**
-     * Native: the field that has the focus keeps it when the layer opens. For a layer that only shows something while the
-     * user types on, such as a tooltip.
+     * The field that has the focus keeps it when the layer opens, and the layer gives none back when it closes. For a
+     * layer that only shows something while the user types on, such as a tooltip.
      */
     leavesFocus?: boolean
 }
@@ -210,14 +210,14 @@ export function useLayerFocus({
             layer.isClosed = true
             const surface = containerRef.current
             pageFocus?.layerCloses(surface)
-            if (restoreRef.current) restoreOnClose(layer, surface)
+            if (restoreRef.current && layer.holdsFocus) restoreOnClose(layer, surface)
             nextFrame(() => pageFocus?.layerClosed(surface))
         }
     }, [isActive])
 
     useEffect(() => {
         if (Platform.OS !== 'web' || !isActive || typeof document === 'undefined') return
-        if (!container) return
+        if (!container || leavesFocus) return
 
         const cancelMove = whenVisible(container, () =>
             moveFocusIn(container, initialFocusRef?.current)
@@ -249,7 +249,7 @@ export function useLayerFocus({
             cancelMove()
             container.removeEventListener('keydown', onKeyDown)
         }
-    }, [isActive, container, initialFocusRef, trap])
+    }, [isActive, container, initialFocusRef, trap, leavesFocus])
 }
 
 /** One open of a surface. */
@@ -298,8 +298,10 @@ interface ClosingLayer {
 let closing: readonly ClosingLayer[] = []
 
 /** True until the frame after the close of the last layer: until then, the layer can give the focus back. */
-export const hasOpenLayer = (): boolean =>
-    closing.length > 0 || open.some(layer => layer.holdsFocus)
+export const hasOpenLayer = (): boolean => closing.length > 0 || isLayerOpen()
+
+/** False for a layer that closed in this frame. */
+export const isLayerOpen = (): boolean => topLayer() !== undefined
 
 /** What the focus after a change of page needs from the layers (`page-focus.ts`), so that only one of the two moves it. */
 interface PageFocus {

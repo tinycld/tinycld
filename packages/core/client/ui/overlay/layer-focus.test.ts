@@ -389,6 +389,17 @@ describe('the focus on close', () => {
     })
 })
 
+describe('a layer that leaves the focus, as a tooltip', () => {
+    it('takes no focus at its open and gives none at its close', async () => {
+        const { close } = openLayer({ leavesFocus: true })
+        expect(document.activeElement).toBe(byId('opener'))
+        byId('opener').blur()
+        close()
+        await nextFrame()
+        expect(document.activeElement).toBe(document.body)
+    })
+})
+
 describe('onRestoreFocus', () => {
     const toElsewhere = () => vi.fn(() => byId('elsewhere').focus())
 

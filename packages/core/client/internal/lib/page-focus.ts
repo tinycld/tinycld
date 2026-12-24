@@ -7,6 +7,7 @@ import {
     hasOpenLayer,
     isInLayer,
     isInSameLayer,
+    isLayerOpen,
     isUncovered,
     setPageFocus,
 } from '@tinycld/core/client/ui/overlay/focus'
@@ -383,18 +384,22 @@ setPageFocus({
             moveFocus({ isNewPage: isWaiting })
             return true
         }
-        // It goes to the layer below
-        if (hasOpenLayer()) return false
-        // The layer opened while the region had the focus, and the region has no `tabindex` now
-        if (opener !== null && opener === region) {
+        // The region has no `tabindex` now
+        const isRegion = opener !== null && opener === region
+        const isLost = opener !== null && (isRegion || !canTakeFocus(opener))
+        // It goes to the layer below. A layer that closes together with this one gives the focus to nothing, so an opener
+        // that is lost does not wait for it.
+        if (isLost ? isLayerOpen() : hasOpenLayer()) return false
+        // The layer opened while the region had the focus
+        if (isRegion) {
             isWaiting = false
             focusStart()
             return true
         }
         if (isWaiting) {
             // The page has an element that a dialog with its own address came from
-            const isStillThere = opener !== null && region?.contains(opener) && canTakeFocus(opener)
-            if (isStillThere && !isLeft(opener)) return false
+            if (opener !== null && !isLost && region?.contains(opener) && !isLeft(opener))
+                return false
             moveFocus({ isNewPage: true })
             return true
         }
@@ -405,7 +410,7 @@ setPageFocus({
         }
         // The layer can still have the focus, while it slides out
         const isFree = () => true
-        if (opener !== null && !canTakeFocus(opener)) {
+        if (isLost) {
             held ??= opener
             giveBack(isFree)
             return true

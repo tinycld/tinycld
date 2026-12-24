@@ -419,22 +419,89 @@ describe('a layer that closes, and its opener', () => {
         expect(focused()).toBe(document.body)
     })
 
-    for (const [name, left] of [
-        ['is deleted', []],
-        ['is hidden', [opener({ style: { display: 'none' } })]],
-        ['is in a hidden part', [wrapped({ style: { visibility: 'hidden' } })]],
-        ['is inert', [wrapped({ inert: true })]],
-        ['is hidden from a screen reader', [wrapped({ 'aria-hidden': true })]],
-        ['is disabled', [opener({ disabled: true })]],
+    it('gives the start of the page the focus when the opener is deleted', async () => {
+        const app = showOpener(heading('A'))
+        app.openLayer()(heading('A'))
+        await nextFrame()
+        await nextFrame()
+        expect(focused()).toBe(headingOf('A'))
+    })
+
+    for (const [name, draw, props] of [
+        ['is hidden', opener, { style: { display: 'none' } }],
+        ['is disabled', opener, { disabled: true }],
+        ['is in a hidden part', wrapped, { style: { visibility: 'hidden' } }],
+        ['is inert', wrapped, { inert: true }],
+        ['is hidden from a screen reader', wrapped, { 'aria-hidden': true }],
     ] as const) {
         it(`gives the start of the page the focus when the opener ${name}`, async () => {
+            const app = showApp(heading('A'), draw({}))
+            const before = byId('opener')
+            before.focus()
+            app.openLayer()(heading('A'), draw(props))
+            await nextFrame()
+            await nextFrame()
+            // Another element would only be a deleted opener
+            expect(byId('opener')).toBe(before)
+            expect(focused()).toBe(headingOf('A'))
+        })
+    }
+
+    // "Discard" closes both. On a phone both are sheets, which stay in the document while they slide out
+    describe.each([
+        ['the question first', ['question', 'sheet'] as const],
+        ['the sheet first', ['sheet', 'question'] as const],
+    ])('a question closes with the sheet below it, %s', (_, order) => {
+        type Name = (typeof order)[number]
+        type Surfaces = Record<Name, HTMLElement>
+
+        function TwoLayers({ open, surfaces }: { open: readonly Name[]; surfaces: Surfaces }) {
+            const [first, second] = order
+            useLayerFocus({ isActive: open.includes(first), container: surfaces[first] })
+            useLayerFocus({ isActive: open.includes(second), container: surfaces[second] })
+            return null
+        }
+
+        function mountSurface(content: string) {
+            const surface = document.createElement('div')
+            surface.innerHTML = content
+            document.body.append(surface)
+            return surface
+        }
+
+        /** The question has the focus. */
+        function openBoth() {
+            const surfaces = {
+                sheet: mountSurface('<input id="field">'),
+                question: mountSurface('<button id="discard">Discard</button>'),
+            }
+            const draw = (...open: Name[]) => h(TwoLayers, { open, surfaces })
+            const { rerender } = render(draw('sheet'))
+            rerender(draw('sheet', 'question'))
+            expect(focused()).toBe(byId('discard'))
+            return () => rerender(draw())
+        }
+
+        it('gives the start of the page the focus when the opener of the sheet is deleted', async () => {
             const app = showOpener(heading('A'))
-            app.openLayer()(heading('A'), ...left)
+            const closeBoth = openBoth()
+            app.draw(heading('A'))
+            closeBoth()
             await nextFrame()
             await nextFrame()
             expect(focused()).toBe(headingOf('A'))
         })
-    }
+
+        it('gives the region the focus when it had it before', async () => {
+            const app = showApp()
+            goTo('/b', app)
+            expect(focused()).toBe(byId('region'))
+            openBoth()()
+            await nextFrame()
+            await nextFrame()
+            expect(focused()).toBe(byId('region'))
+        })
+    })
 
     for (const [when, wait] of [
         ['at once', async () => {}],

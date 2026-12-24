@@ -166,8 +166,10 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   before the start. Above another open surface, that surface gets the focus, on
   the element that takes it when the surface opens.
   Limit: the engine looks at the opener only at the close. When the opener goes
-  away later, for example after a slow delete, the focus falls to `body`. So close
-  the surface after the change, or give it an `onRestoreFocus`.
+  away later, for example after a slow delete, the focus falls to `body`. An opener
+  that is disabled at the close and on again after it, as a button during a save,
+  does not get the focus back: the start of the page keeps it. So close the surface
+  after the change, or give it an `onRestoreFocus`.
 - **Focus on native.** A surface that opens takes the focus from the field that
   has it, so that no key goes to a hidden field. The keyboard closes, or it stays
   for a field with `autoFocus` in the surface. When the surface closes, the
