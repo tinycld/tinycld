@@ -44,6 +44,11 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
     below it. Open the outer one first.
   - A sheet that `keepsDraft` hides stays below a centered Dialog that opens in
     that time and is still open on the way back. Escape asks the sheet first.
+- **The notices.** The messages (toasts) and the notice of the connection have a
+  host above all the layers. The user can read and press them above each one, and
+  a press on them closes no layer. A package shows a message with the toast store
+  and never draws in this host. Limit: on native, a Popover or a Menu that is not
+  a sheet covers them, because its `Modal` is a window of its own.
 - **The screen reader.** While a Dialog, a Sheet or a Drawer is open on native, a
   screen reader reaches only the front one, and the messages and notices of the
   app. A package adds nothing for this. In the frame of the app, each bar beside
@@ -133,12 +138,20 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   element that opened the first. When a row of a menu in a dialog closes both and
   opens a third layer, that is the element that opened the dialog. When a press on
   the backdrop opens a question, "Keep editing" gives the focus to the surface
-  below the question, and not to the field that had it. On native, a
-  surface that starts to close takes the focus from a text input in it, so that
-  the keyboard closes (not proven on a device yet: `docs/v1/native-trial.md`). An
-  input of the page below, or of a surface above, keeps the focus. A drawer does
-  this when it accepts a swipe, before it slides away. An inline Drawer does not
-  do it.
+  below the question, and not to the field that had it.
+- **Focus on native.** A surface that opens takes the focus from the field that
+  has it, so that no key goes to a hidden field. The keyboard closes, or it stays
+  for a field with `autoFocus` in the surface. When the surface closes, the
+  keyboard stays closed: the field of the page does not get the focus back. Two
+  surfaces leave the focus in the field while the user types: a tooltip
+  (`pointerTransparent`), and the list of names of an editor, which is not in the
+  kit.
+  A surface that starts to close takes the focus from a text input in it, so that
+  the keyboard closes. An input of the page below, or of a surface above, keeps
+  the focus. A drawer does this when it accepts a swipe, before it slides away. An
+  inline Drawer does none of this. The iOS simulator (iOS 26.5) shows that the
+  keyboard closes with the surface. The run on Android, and the run of the open on
+  the two, are not done: `docs/v1/native-trial.md`.
 - **Animation.** Only predefined Reanimated animations. A custom keyframe
   makes Reanimated pin the element's width and height on web after it runs,
   which is why dialogs could not grow with their content. An animated style of
@@ -170,6 +183,8 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
 - `Dialog.Body` scrolls once the dialog reaches 90% of the viewport height.
   Header and footer never move. Anything that must not scroll — a segmented
   control, a search field — goes between them as an ordinary child.
+- On native, a centered dialog stays between the status bar and the soft
+  keyboard: it rises, and its body scrolls. A `full` dialog does not do this.
 - `Dialog.Footer` is the button row. `Dialog.CancelButton` and
   `Dialog.ActionButton` (`isDestructive`, `isDisabled`, `testID`) are the
   buttons; other content is allowed (a left-aligned "Add people").
@@ -358,6 +373,11 @@ its own Escape handling and its own hard unmount on close.
   reaches on native, in the frame of the app.
 - `packages/core/client/ui/overlay/blur-on-close.test.ts` pins which input loses the
   focus on native when a surface closes.
+- `packages/core/client/ui/overlay/blur-on-open.test.ts` pins which input loses the
+  focus on native when a surface opens.
+- `packages/core/client/ui/overlay/notices.test.ts` pins that the messages and the
+  notice of the connection are above each layer, and that a press on them closes
+  none.
 - `packages/core/client/ui/dialog/dialog-navigation.test.ts` pins what each
   surface does when the path changes, on web and on native.
 - Every package's e2e suite is the acceptance test; the migration plan
