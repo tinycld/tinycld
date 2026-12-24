@@ -11,14 +11,14 @@ import {
 } from '@tinycld/core/client/internal/components/settings/members/use-package-access'
 import type { Member } from '@tinycld/core/client/internal/lib/members/use-members'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
-import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useServerActionState } from '@tinycld/core/client/lib/use-writes-available'
+import { ChoiceGroup } from '@tinycld/core/client/ui/choice'
 import {
     ACCESS_LEVELS,
     type AccessLevel,
     hasEachPackage,
 } from '@tinycld/core/shared/internal/lib/package-access'
-import { Pressable, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 
 const LEVEL_LABELS: Readonly<Record<AccessLevel, string>> = {
     full: 'Full',
@@ -78,64 +78,43 @@ function PackageRow({ userId, entry }: { userId: string; entry: MemberPackage })
     const { isDisabled, accessibilityHint } = useServerActionState({
         isDisabled: setAccess.isPending,
     })
-    const options = CHOICES.map(option => (
-        <LevelOption
-            key={option}
-            testID={`package-access-${name}-${option}`}
-            label={
-                option === 'default'
-                    ? `Default (${LEVEL_LABELS[defaultLevel]})`
-                    : LEVEL_LABELS[option]
-            }
-            isChosen={option === choice}
-            isDisabled={isDisabled}
-            hint={accessibilityHint}
-            onChoose={() => setAccess.mutate({ pkg: name, choice: option })}
-        />
-    ))
+    const touchTarget = useTouchTarget()
+    const options = CHOICES.map(option => {
+        const isChosen = option === choice
+        const levelLabel =
+            option === 'default' ? `Default (${LEVEL_LABELS[defaultLevel]})` : LEVEL_LABELS[option]
+        return {
+            value: option,
+            label: levelLabel,
+            hint: accessibilityHint,
+            testID: `package-access-${name}-${option}`,
+            className: `items-center justify-center rounded-md border px-3 py-1.5 ${touchTarget} ${isDisabled ? 'opacity-60' : ''} ${isChosen ? 'border-primary bg-primary' : 'border-border bg-background'}`,
+            content: <LevelText label={levelLabel} isChosen={isChosen} />,
+        }
+    })
     return (
         <View className="gap-1.5">
             <Text className="text-sm font-medium text-foreground">{label}</Text>
-            <View
-                accessibilityRole="radiogroup"
-                accessibilityLabel={`Access to ${label}`}
+            <ChoiceGroup
+                label={`Access to ${label}`}
+                options={options}
+                value={choice}
+                onChoose={option => setAccess.mutate({ pkg: name, choice: option })}
+                // Each choice saves at once: on the way to another level, the person would lose the app for a moment
+                arrowKeys="move"
+                isDisabled={isDisabled}
                 className="flex-row flex-wrap gap-1.5"
-            >
-                {options}
-            </View>
+            />
         </View>
     )
 }
 
-interface LevelOptionProps {
-    testID: string
-    label: string
-    isChosen: boolean
-    isDisabled: boolean
-    hint: string | undefined
-    onChoose: () => void
-}
-
-function LevelOption({ testID, label, isChosen, isDisabled, hint, onChoose }: LevelOptionProps) {
-    const touchTarget = useTouchTarget()
-    const choose = () => {
-        if (!isChosen) onChoose()
-    }
+function LevelText({ label, isChosen }: { label: string; isChosen: boolean }) {
     return (
-        <Pressable
-            testID={testID}
-            {...choiceA11y('radio', isChosen, isDisabled)}
-            accessibilityLabel={label}
-            accessibilityHint={hint}
-            disabled={isDisabled}
-            onPress={choose}
-            className={`items-center justify-center rounded-md border px-3 py-1.5 web:focus-visible:ring-2 web:focus-visible:ring-ring ${touchTarget} ${isDisabled ? 'opacity-60' : ''} ${isChosen ? 'border-primary bg-primary' : 'border-border bg-background'}`}
+        <Text
+            className={`text-sm font-medium ${isChosen ? 'text-primary-foreground' : 'text-foreground'}`}
         >
-            <Text
-                className={`text-sm font-medium ${isChosen ? 'text-primary-foreground' : 'text-foreground'}`}
-            >
-                {label}
-            </Text>
-        </Pressable>
+            {label}
+        </Text>
     )
 }

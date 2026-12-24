@@ -6,9 +6,9 @@ import {
 import { useMemberAccount } from '@tinycld/core/client/internal/lib/members/use-member-account'
 import { type Member, memberName } from '@tinycld/core/client/internal/lib/members/use-members'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
-import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useServerActionState } from '@tinycld/core/client/lib/use-writes-available'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
+import { ChoiceGroup } from '@tinycld/core/client/ui/choice'
 import {
     isRole,
     ROLE_DESCRIPTIONS,
@@ -17,7 +17,7 @@ import {
     type Role,
 } from '@tinycld/core/shared/lib/roles'
 import { useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 
 interface RoleSectionProps {
     member: Member
@@ -33,6 +33,7 @@ export function RoleSection({ member, roles, reason }: RoleSectionProps) {
     const { isDisabled, accessibilityHint } = useServerActionState({
         isDisabled: changeRole.isPending,
     })
+    const touchTarget = useTouchTarget()
     // The role stays after the close: on a phone, the dialog still shows it while it slides out
     const [asked, setAsked] = useState<{ role: Role; isOpen: boolean } | null>(null)
     const close = () => setAsked(current => current && { ...current, isOpen: false })
@@ -58,23 +59,31 @@ export function RoleSection({ member, roles, reason }: RoleSectionProps) {
     }
     // The mark is on the role of the live row: it moves only when the server took the change
     const options = ROLE_ORDER.filter(other => other === role || roles.includes(other)).map(
-        option => (
-            <RoleOption
-                key={option}
-                role={option}
-                isChosen={option === role}
-                isDisabled={isDisabled}
-                hint={accessibilityHint}
-                onChoose={() => choose(option)}
-            />
-        )
+        option => {
+            const isChosen = option === role
+            return {
+                value: option,
+                label: ROLE_LABELS[option],
+                hint: accessibilityHint ?? ROLE_DESCRIPTIONS[option],
+                testID: `role-option-${option}`,
+                className: `flex-row items-start gap-3 rounded-lg border p-3 ${touchTarget} ${isDisabled ? 'opacity-60' : ''} ${isChosen ? 'border-primary bg-surface' : 'border-border'}`,
+                content: <RoleOption role={option} isChosen={isChosen} />,
+            }
+        }
     )
     return (
         <MemberSection title="Role">
             <UnavailableReason text={accessibilityHint} testID="role-unavailable" />
-            <View accessibilityRole="radiogroup" accessibilityLabel="Role" className="gap-1">
-                {options}
-            </View>
+            <ChoiceGroup
+                label="Role"
+                options={options}
+                value={role}
+                onChoose={choose}
+                // Each choice saves at once: on the way to another role, the person would have the access of this one
+                arrowKeys="move"
+                isDisabled={isDisabled}
+                className="gap-1"
+            />
             <InvitedRoleDialog
                 name={memberName(member)}
                 role={asked?.role ?? role}
@@ -132,36 +141,15 @@ function Reason({ text }: { text: string | null }) {
     )
 }
 
-interface RoleOptionProps {
-    role: Role
-    isChosen: boolean
-    isDisabled: boolean
-    /** Why a change is not possible now. */
-    hint: string | undefined
-    onChoose: () => void
-}
-
-function RoleOption({ role, isChosen, isDisabled, hint, onChoose }: RoleOptionProps) {
-    const touchTarget = useTouchTarget()
-    const choose = () => {
-        if (!isChosen) onChoose()
-    }
+function RoleOption({ role, isChosen }: { role: Role; isChosen: boolean }) {
     return (
-        <Pressable
-            testID={`role-option-${role}`}
-            {...choiceA11y('radio', isChosen, isDisabled)}
-            accessibilityLabel={ROLE_LABELS[role]}
-            accessibilityHint={hint ?? ROLE_DESCRIPTIONS[role]}
-            disabled={isDisabled}
-            onPress={choose}
-            className={`flex-row items-start gap-3 rounded-lg border p-3 web:focus-visible:ring-2 web:focus-visible:ring-ring ${touchTarget} ${isDisabled ? 'opacity-60' : ''} ${isChosen ? 'border-primary bg-surface' : 'border-border'}`}
-        >
+        <>
             <Dot isChosen={isChosen} />
             <View className="min-w-0 flex-1 gap-0.5">
                 <Text className="text-sm font-medium text-foreground">{ROLE_LABELS[role]}</Text>
                 <Text className="text-sm text-muted-foreground">{ROLE_DESCRIPTIONS[role]}</Text>
             </View>
-        </Pressable>
+        </>
     )
 }
 

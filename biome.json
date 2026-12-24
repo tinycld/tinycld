@@ -193,6 +193,18 @@
             "plugins": ["./biome-plugins/a11y-state-on-web.grit"]
         },
         {
+            "includes": [
+                "**/*.tsx",
+                "!**/*.test.tsx",
+                "!tests/**",
+                "!packages/**/tests/**",
+                "!__tests__/**",
+                "!packages/**/__tests__/**",
+                "!packages/core/client/ui/choice/**"
+            ],
+            "plugins": ["./biome-plugins/choice-by-hand.grit"]
+        },
+        {
             "includes": ["**/*.ts", "**/*.tsx", "!**/*.native.ts", "!**/*.native.tsx"],
             "plugins": ["./biome-plugins/animated-hook-dependencies.grit"]
         },
