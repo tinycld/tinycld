@@ -555,7 +555,7 @@ describe('the collections of a feature package', () => {
         await update(member, 'widgets/parts', id, { title: second })
         await remove(member, 'widgets/parts', id)
         const cut = (letter: string, length: number) =>
-            `${letter.repeat(length)}… [cut: 300000 characters]`
+            `${letter.repeat(length)}… [cut, 300000 characters in all]`
         const log = await entriesOf(owner, id)
         expect(log).toHaveLength(4)
         expect(new Set(log.map(entry => entry.resource_label))).toEqual(

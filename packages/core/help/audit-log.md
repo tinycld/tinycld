@@ -19,6 +19,7 @@ Each row has the person, the action, the type of the record, its name and the ti
 - **Unknown person** is a person that the server did not find.
 - A deleted person keeps the name that they had at the time of the change. **Deleted person** had no name.
 - **Hidden** is a value that the log does not show, for example a password. **Empty** is a field with no value.
+- The log shows only the start of a long text. When only the end changed, the old and the new value look the same.
 - A personal label or a personal rule shows with no name, because only its owner can see it.
 
 Some changes have the name of a person who did not make them in their own session. The row then has one of these texts:

@@ -10,7 +10,7 @@ const JSON_MAX = 64 * 1024
 function cutText(text: string, max: number): string {
     if (text.length <= max) return text
     const isInPair = /[\uD800-\uDBFF]/.test(text.charAt(max - 1))
-    return `${text.slice(0, isInPair ? max - 1 : max)}… [cut: ${text.length} characters]`
+    return `${text.slice(0, isInPair ? max - 1 : max)}… [cut, ${text.length} characters in all]`
 }
 
 export const cutLabel = (label: string | null) => label && cutText(label, LABEL_MAX)

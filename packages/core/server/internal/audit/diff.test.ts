@@ -52,7 +52,7 @@ describe('diffOf', () => {
 })
 
 describe('a long value', () => {
-    const cut = (start: string, length: number) => `${start}… [cut: ${length} characters]`
+    const cut = (start: string, length: number) => `${start}… [cut, ${length} characters in all]`
     const x = (length: number) => 'x'.repeat(length)
 
     test('a text has 2,000 characters at most, and says how long it was', () => {
