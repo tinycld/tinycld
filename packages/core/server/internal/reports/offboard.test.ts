@@ -5,7 +5,7 @@ import { newId, type Row } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
 import { type SignedInClient, testClients } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 // The hook of core that calls the function. A package has at most one: when core has its own, delete this one.
 const HOOK = `
@@ -335,31 +335,68 @@ describe('the reports of a user who is deleted', () => {
     })
 })
 
-/** The seed of a package: a user with a draft and one with a published report. A later form takes both out. */
-const SEED = (isThere: boolean) => `
+/** The seed of a package with the body `body`. */
+const seedOf = (body: string) => `
 import { defineSeed } from '@ferrobase/client/seed'
 export default defineSeed(async ctx => {
-    for (const [name, published] of ${isThere ? "[['draft', false], ['published', true]]" : '[]'}) {
-        const email = name + '@example.test'
-        const user = await ctx.users.create({ email, role: 'member', password: 'seed-password-1' })
-        await ctx.db.create('core/reports', {
-            id: ctx.id(name), owner: user.id, title: name, spec: {}, published, updated: 1,
+    const person = email => ctx.users.create({ email, role: 'member', password: 'seed-password-1' })
+    const report = (name, owner, published) =>
+        ctx.db.create('core/reports', {
+            id: ctx.id(name), owner, title: name, spec: {}, published, updated: 1,
         })
-    }
+    ${body}
 })
 `
 
+/** A copy of the app with a seed and the hook, and one data directory. */
+function seededApp(body: string) {
+    const scratch = makeScratchApp({ 'seed.ts': seedOf(body) })
+    addPage(scratch)
+    const directory = join(scratch.dir, 'packages/core/server')
+    const entry = join(directory, 'index.ts')
+    writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe-hook'\n`)
+    writeFileSync(join(directory, 'probe-hook.ts'), HOOK)
+    const data = join(scratch.dir, '..', 'data')
+
+    function rowsOf(sql: string) {
+        const database = new DatabaseSync(join(data, 'db/data.sqlite'), { readOnly: true })
+        try {
+            return database.prepare(sql).all()
+        } finally {
+            database.close()
+        }
+    }
+
+    return {
+        run: () => scratch.run(['seed', '--env', 'test', '--data', data]),
+        /** The next run has this body. */
+        change: (next: string) =>
+            writeFileSync(join(scratch.dir, 'packages/widgets/seed.ts'), seedOf(next)),
+        reports: () =>
+            rowsOf(
+                `SELECT r.title, u.deleted, u.email FROM core_reports r
+                JOIN users u ON u.id = r.owner ORDER BY r.title`
+            ),
+        people: () => rowsOf("SELECT email FROM users WHERE email LIKE '%@example.test'"),
+        rowsOf,
+        remove: scratch.remove,
+    }
+}
+
+const HANDED_ON = { title: 'published', deleted: 0, email: 'user@tinycld.org' }
+const KEPT = { title: 'draft', deleted: 1, email: null }
+
 // The clean-up of a seed deletes the user as above, and then removes the row. A report with that owner keeps the row
 describe('a seed user who is taken out of the seed', () => {
-    let seeded: ScratchApp
+    const BOTH = `
+    for (const [name, published] of [['draft', false], ['published', true]]) {
+        const user = await person(name + '@example.test')
+        await report(name, user.id, published)
+    }`
+    let seeded: ReturnType<typeof seededApp>
 
     beforeAll(() => {
-        seeded = makeScratchApp({ 'seed.ts': SEED(true) })
-        addPage(seeded)
-        const directory = join(seeded.dir, 'packages/core/server')
-        const entry = join(directory, 'index.ts')
-        writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe-hook'\n`)
-        writeFileSync(join(directory, 'probe-hook.ts'), HOOK)
+        seeded = seededApp(BOTH)
     })
 
     afterAll(() => {
@@ -367,33 +404,77 @@ describe('a seed user who is taken out of the seed', () => {
     })
 
     test('the run passes, the draft keeps its row, and the published report has an heir', () => {
-        const data = join(seeded.dir, '..', 'data')
-        const run = () => seeded.run(['seed', '--env', 'test', '--data', data])
-        const rowsOf = (sql: string) => {
-            const database = new DatabaseSync(join(data, 'db/data.sqlite'), { readOnly: true })
-            try {
-                return database.prepare(sql).all()
-            } finally {
-                database.close()
-            }
-        }
-        const reports = () =>
-            rowsOf(
-                `SELECT r.title, u.deleted, u.email FROM core_reports r
-                JOIN users u ON u.id = r.owner ORDER BY r.title`
-            )
-        expect(run()).not.toContain('seed_clean_kept')
-        writeFileSync(join(seeded.dir, 'packages/widgets/seed.ts'), SEED(false))
+        expect(seeded.run()).not.toContain('seed_clean_kept')
+        seeded.change('')
 
         // It warns at each run, until a person removes the report
         for (const _ of ['first', 'second']) {
-            expect(run()).toContain('seed_clean_kept')
-            expect(reports()).toEqual([
-                { title: 'draft', deleted: 1, email: null },
-                { title: 'published', deleted: 0, email: 'user@tinycld.org' },
-            ])
+            expect(seeded.run()).toContain('seed_clean_kept')
+            expect(seeded.reports()).toEqual([KEPT, HANDED_ON])
         }
-        expect(rowsOf("SELECT email FROM users WHERE email LIKE '%@example.test'")).toEqual([])
+        expect(seeded.people()).toEqual([])
+    })
+})
+
+describe('a seed that deletes a user with a draft report', () => {
+    const MAKE = `
+    const user = await person('leaver@example.test')
+    await report('draft', user.id, false)
+    await report('published', user.id, true)`
+    const DELETE = `await ctx.users.delete('leaver@example.test')`
+    const DRAFTS_FIRST = `
+    const user = await ctx.users.get('leaver@example.test')
+    if (user !== null) {
+        const drafts = await ctx.db.find('core/reports', {
+            where: { owner: { _eq: user.id }, published: { _eq: false }, shipped_key: { _is_null: true } },
+        })
+        for (const { id } of drafts) await ctx.db.delete('core/reports', id)
+    }
+    ${DELETE}`
+    // A user who is marked deleted has no email, so the seed looks at the owner of each draft
+    const REPAIR = `
+    const drafts = await ctx.db.find('core/reports', { where: { published: { _eq: false } } })
+    for (const { id, owner } of drafts) {
+        if ((await ctx.db.get('users', owner)).deleted) await ctx.db.delete('core/reports', id)
+    }
+    ${DELETE}`
+
+    let seeded: ReturnType<typeof seededApp>
+
+    beforeEach(() => {
+        seeded = seededApp(MAKE)
+        seeded.run()
+    })
+
+    afterEach(() => {
+        seeded?.remove()
+    })
+
+    test('it passes when the seed deletes the drafts first', () => {
+        seeded.change(DRAFTS_FIRST)
+        for (const _ of ['first', 'second']) {
+            seeded.run()
+            expect(seeded.reports()).toEqual([HANDED_ON])
+            expect(seeded.people()).toEqual([])
+        }
+    })
+
+    // The delete commits before the removal of the row, so the failed run leaves the user marked deleted
+    test('it fails with a draft, at each run, until a seed deletes the draft', () => {
+        const restrict = /seed_failed[\s\S]*onDelete restrict/
+        seeded.change(DELETE)
+        for (const _ of ['first', 'second']) {
+            expect(seeded.run).toThrow(restrict)
+            expect(seeded.reports()).toEqual([KEPT, HANDED_ON])
+        }
+        // A seed that makes the user again must remove the old row first
+        seeded.change(MAKE)
+        expect(seeded.run).toThrow(restrict)
+
+        seeded.change(REPAIR)
+        seeded.run()
+        expect(seeded.reports()).toEqual([HANDED_ON])
+        expect(seeded.rowsOf('SELECT id FROM users WHERE deleted = 1')).toEqual([])
     })
 })
 
