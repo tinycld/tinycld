@@ -143,8 +143,8 @@ export function useFormState(
         [def, host, sent, stored]
     )
     const schema = useMemo(
-        () => buildSchema(def, host, state, schemas, recordSchema),
-        [def, host, state, schemas, recordSchema]
+        () => buildSchema(def, host, state, schemas, recordSchema, stored),
+        [def, host, state, schemas, recordSchema, stored]
     )
     return { state, schema, computed }
 }

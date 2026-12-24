@@ -330,7 +330,7 @@ describe('the kind of a value', () => {
     })
 
     test.each([
-        ['nick', 'toolong', 'Nick is too long'],
+        ['nick', 'toolong', 'Nick is too long: at most 5 characters'],
         ['nick', 3, 'Nick must be text'],
         ['tags', 'a', 'Tags must be a list'],
         ['tags', ['z'], 'Tags has a value that is not an option'],
@@ -397,13 +397,13 @@ describe('the kind of a value', () => {
     test('limits the text of a built-in column, and leaves a stored value', async () => {
         const long = 'x'.repeat(41)
         expect(await errorsOf({ record: { serial: long } })).toEqual({
-            serial: 'Serial is too long',
+            serial: 'Serial is too long: at most 40 characters',
         })
         expect(await errorsOf({ record: { serial: 'x'.repeat(40) } })).toEqual({})
         const old = { serial: long, title: 'a' }
         expect(await errorsOf({ old, record: { ...old, title: 'b' } })).toEqual({})
         expect(await errorsOf({ old, record: { serial: 'y'.repeat(41) } })).toEqual({
-            serial: 'Serial is too long',
+            serial: 'Serial is too long: at most 40 characters',
         })
     })
 })

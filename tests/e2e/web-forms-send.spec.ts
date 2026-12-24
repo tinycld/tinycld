@@ -216,7 +216,7 @@ test('a long text over its default limit sends nothing', async ({ page, browser 
     await visitor.getByLabel('Story', { exact: true }).fill('x'.repeat(10_001))
     await sendOf(visitor).click()
     const error = visitor.getByTestId('form-field-story-error')
-    await expect(error).toHaveText('Story is too long')
+    await expect(error).toHaveText('Story is too long: at most 10,000 characters')
     expect(posts).toEqual([])
 })
 

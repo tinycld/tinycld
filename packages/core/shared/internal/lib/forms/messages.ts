@@ -10,6 +10,16 @@ export function shown(value: unknown): string {
     return text.length > MAX_VALUE_LENGTH ? `${text.slice(0, MAX_VALUE_LENGTH)}…` : text
 }
 
+/** The name of a field, for a message. By characters, so that none is cut in two. */
+export function shortName(name: string): string {
+    const characters = [...name]
+    if (characters.length <= MAX_VALUE_LENGTH) return name
+    return `${characters.slice(0, MAX_VALUE_LENGTH).join('')}…`
+}
+
+/** 10000 as `10,000`. The engine of the server has no `Intl`. */
+export const grouped = (count: number) => String(count).replace(/\B(?=(\d{3})+$)/g, ',')
+
 export function listNames(names: string[]): string {
     if (names.length === 0) return 'none'
     const listed = names.slice(0, MAX_NAMES).join(', ')

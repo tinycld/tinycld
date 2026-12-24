@@ -3,6 +3,7 @@ import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
 import {
     isLongerThan,
     TEXT_DEFAULT_MAX,
+    tooLongText,
 } from '@tinycld/core/shared/internal/lib/forms/value-problem'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 import type { ZodTypeAny } from 'zod'
@@ -60,6 +61,8 @@ interface KindSchemaInput {
     missing: string
     label: string
     options?: { value: string }[]
+    /** What the record has. The server takes it as it is, also when the limits changed later. */
+    stored?: unknown
 }
 
 /**
@@ -80,14 +83,14 @@ function textLimit({ custom, builtin }: KindSchemaInput): number | undefined {
 }
 
 /** As the server counts: by characters, not by the UTF-16 units of `max` of the schema library. */
-const textWithin = (text: z.ZodString, max: number, label: string) =>
-    text.refine(value => !isLongerThan(value, max), `${label} is too long`)
+const textWithin = (text: z.ZodString, max: number, label: string, stored?: unknown) =>
+    text.refine(value => value === stored || !isLongerThan(value, max), tooLongText(label, max))
 
 function textSchema(input: KindSchemaInput): ZodTypeAny {
     const { required, missing, label } = input
     let t = z.string(absent(missing))
     const limit = textLimit(input)
-    if (limit) t = textWithin(t, limit, label)
+    if (limit) t = textWithin(t, limit, label, input.stored)
     return required ? t.trim().min(1, missing) : t.nullable()
 }
 
@@ -214,14 +217,24 @@ function kindRowSchema(columns: readonly TableColumn[], rowKinds: HostRowKind[])
     })
 }
 
-function tableSchema({ custom, builtin, required, missing }: KindSchemaInput): ZodTypeAny {
+function tableSchema(input: KindSchemaInput): ZodTypeAny {
+    const { custom, builtin, required, missing, stored } = input
     const columns = custom?.kind === 'table' ? custom.columns : (builtin?.columns ?? [])
     const rowKinds = builtin?.rowKinds
     const shape: Record<string, ZodTypeAny> = { id: z.string().min(1) }
     for (const c of columns) shape[c.key] = columnSchemaFor(c)
     const row = rowKinds ? kindRowSchema(columns, rowKinds) : z.object(shape).passthrough()
     const rows = z.array(row, absent(missing))
-    return required ? rows.min(1, missing) : rows.nullable()
+    const table = required ? rows.min(1, missing) : rows.nullable()
+    return Array.isArray(stored) ? withStoredCells(table, stored) : table
+}
+
+/** Takes a cell as the record has it: else one old cell would refuse each change of its table. */
+function withStoredCells(table: ZodTypeAny, stored: unknown[]): ZodTypeAny {
+    return z.unknown().superRefine((rows, ctx) => {
+        for (const issue of table.safeParse(rows).error?.issues ?? [])
+            if (!isStoredCell(rows, stored, issue.path)) ctx.addIssue({ ...issue })
+    })
 }
 
 const SCHEMA_BY_KIND: Record<string, (input: KindSchemaInput) => ZodTypeAny> = {
@@ -244,7 +257,8 @@ function schemaFor(
     host: FormHostDef,
     field: FormField,
     required: boolean,
-    options?: { value: string }[]
+    options?: { value: string }[],
+    stored?: unknown
 ): ZodTypeAny {
     const { kind, custom, builtin } = resolveKind(host, field)
     const multiple =
@@ -258,6 +272,7 @@ function schemaFor(
         missing: `${field.label} is required`,
         label: field.label,
         options,
+        stored,
     })
     return required ? s : s.optional()
 }
@@ -288,7 +303,9 @@ export function buildSchema(
     host: FormHostDef,
     state: FormState,
     schemas: HostSchemas = {},
-    recordSchema?: ZodTypeAny
+    recordSchema?: ZodTypeAny,
+    /** The values of a stored record. A text or a cell that is as it was stored is not too long. */
+    stored: Readonly<FormValues> = {}
 ) {
     const shape: Record<string, ZodTypeAny> = {}
     for (const f of def.fields) {
@@ -302,7 +319,7 @@ export function buildSchema(
         // read them from the definition.
         const own = kind === 'custom' && builtin?.component ? schemas[builtin.component] : undefined
         if (own) shape[f.key] = hostValueSchema(own, st.required, `${f.label} is required`)
-        else shape[f.key] = schemaFor(host, f, st.required, st.options)
+        else shape[f.key] = schemaFor(host, f, st.required, st.options, stored[f.key])
     }
     // Passthrough keeps hidden, row and collaborative values in the output, so the resolver can
     // hand them to splitValues. Only the keys in `shape` are validated.

@@ -2,6 +2,7 @@
 // values that its owner gives, so that no owner saves a value that each record is then refused for.
 import { DATE_RE } from '@tinycld/core/shared/internal/lib/forms/date-value'
 import type { CustomField } from '@tinycld/core/shared/internal/lib/forms/definition-schema'
+import { grouped } from '@tinycld/core/shared/internal/lib/forms/messages'
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -17,7 +18,11 @@ export interface ValueSpec {
     options?: readonly { value: string }[]
 }
 
-/** The limit of a text and a long text with no `maxLength`. A definition cannot give a larger one. */
+/**
+ * The limit of a text and a long text with no `maxLength`. A definition cannot give a larger one.
+ *
+ * An interim limit, as those of `record-size.ts`: raise or remove it with G120 and G123 of Ferrobase.
+ */
 export const TEXT_DEFAULT_MAX = 10_000
 
 /**
@@ -27,9 +32,12 @@ export const TEXT_DEFAULT_MAX = 10_000
 export const isLongerThan = (text: string, max: number) =>
     text.length > max && (text.length > 2 * max || [...text].length > max)
 
+export const tooLongText = (label: string, max: number) =>
+    `${label} is too long: at most ${grouped(max)} ${max === 1 ? 'character' : 'characters'}`
+
 function lengthProblem(label: string, value: unknown, max: number | undefined) {
     if (typeof value !== 'string') return `${label} must be text`
-    return max !== undefined && isLongerThan(value, max) ? `${label} is too long` : null
+    return max !== undefined && isLongerThan(value, max) ? tooLongText(label, max) : null
 }
 
 /** For a text with a limit of its own only: a rich text, a markdown text and a built-in. */
