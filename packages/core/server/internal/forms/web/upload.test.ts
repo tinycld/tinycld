@@ -178,7 +178,7 @@ describe('an upload', () => {
         const visit = await opened()
         const wrong = await send({ ...visit, stamp: 'x' }, 'cv', PDF)
         expect(await answerOf(wrong)).toMatchObject(refused(400, 'invalid_stamp'))
-        const { stamp } = await (await server.fetch(visit.form.path)).json()
+        const stamp = await forms.youngStamp(visit.form)
         const soon = await send({ ...visit, stamp }, 'cv', PDF)
         expect(await answerOf(soon)).toMatchObject(refused(400, 'too_fast'))
     })
