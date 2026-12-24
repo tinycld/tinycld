@@ -75,12 +75,20 @@ test.describe('with a finger', () => {
         expect(size.width).toBeGreaterThanOrEqual(44)
         expect(size.height).toBeGreaterThanOrEqual(44)
 
-        const target = await dismiss(page).boundingBox()
-        const card = await notices(page).boundingBox()
-        if (target === null || card === null) throw new Error('the message is not there')
-        expect(target.x + target.width).toBeLessThanOrEqual(card.x + card.width)
-        expect(target.y).toBeGreaterThanOrEqual(card.y)
-        expect(target.y + target.height).toBeLessThanOrEqual(card.y + card.height)
+        // Both in one call, because the message still slides in: two calls would measure it at two places
+        const insets = await dismiss(page).evaluate(control => {
+            const card = control.closest('[data-testid="toast-card"]')
+            if (card === null) throw new Error('the control is not in the message')
+            const inner = control.getBoundingClientRect()
+            const outer = card.getBoundingClientRect()
+            const gaps = [
+                inner.top - outer.top,
+                outer.right - inner.right,
+                outer.bottom - inner.bottom,
+            ]
+            return gaps.map(Math.round)
+        })
+        expect(Math.min(...insets)).toBeGreaterThanOrEqual(0)
         await dismiss(page).tap()
         await expect(notices(page)).toHaveCount(0)
     })

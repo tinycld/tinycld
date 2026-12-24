@@ -32,10 +32,16 @@ test('the owner hides an app in the Apps step', async ({ page, startSecondServer
     const note = page.getByRole('checkbox', { name: 'Note Stub', exact: true })
     const shortcut = page.getByRole('checkbox', { name: 'Shortcut Stub', exact: true })
     await expect(shortcut).toBeChecked()
+    // Not a fixed number: each new fixture package with a page is one more app
+    const chosen = page.getByRole('checkbox', { checked: true })
+    const others = (await chosen.count()) - 1
     await note.click()
     await expect(note).not.toBeChecked()
+    await expect(chosen).toHaveCount(others)
     await continueSetupStep(page, APPS)
-    await expect(setupDone(page)).toContainText('1 app is ready')
+    await expect(setupDone(page)).toContainText(
+        others === 1 ? 'ready1 app is ready' : `ready${others} apps are ready`
+    )
     await openAppFromSetup(page)
     await expect(page.getByTestId('nav-shortcutstub')).toBeVisible()
     await expect(page.getByTestId('nav-notestub')).toHaveCount(0)
