@@ -9,16 +9,22 @@ import {
     type SettingsSection,
     settingsSections,
 } from '@tinycld/core/client/internal/components/settings/settings-sections'
+import { useAreAppsKnown, useOpenPackages } from '@tinycld/core/client/internal/lib/closed-packages'
 import { useShownUser } from '@tinycld/core/client/internal/lib/use-shown-user'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
-import { usePackages } from '@tinycld/core/client/lib/packages'
+import { type InstalledPackage, usePackages } from '@tinycld/core/client/lib/packages'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { ScrollView, Text, View } from 'react-native'
 
-/** The settings page: the account, then the screens of core and of the packages that the role can open. */
+const nameOf = ({ name }: InstalledPackage) => name
+
+/** The settings page: the account, then the screens of core and of the open packages that the role can open. */
 export function SettingsIndex() {
     const { role, isSuperuser, isReady, isError } = useCurrentRole()
-    const sections = settingsSections(role, coreSettingsLinks, usePackages(), isSuperuser)
+    const areAppsKnown = useAreAppsKnown()
+    const isRoleLoading = !isReady && !isError
+    const packages = useOpenPackages(usePackages(), nameOf)
+    const sections = settingsSections(role, coreSettingsLinks, packages, isSuperuser)
     const account = sections.find(section => section.key === 'Account')
     const others = sections.filter(section => section !== account)
     return (
@@ -28,17 +34,17 @@ export function SettingsIndex() {
                     <AccountGroup rows={account?.rows ?? []} />
                     <SectionGroups sections={others} />
                 </View>
-                <RoleLoading isVisible={!isReady && !isError} />
+                <MoreLoading isVisible={isRoleLoading || !areAppsKnown} />
             </ScrollView>
         </SettingsPage>
     )
 }
 
 /**
- * For the specs, and for a screen reader on the web only: until the role is known, the groups for a manager are not there.
- * On native a screen reader says nothing about it.
+ * For the specs, and for a screen reader on the web only: until the role is known, the groups for a manager are not there,
+ * and until the hidden apps are known, the groups of the packages. On native a screen reader says nothing about it.
  */
-function RoleLoading({ isVisible }: { isVisible: boolean }) {
+function MoreLoading({ isVisible }: { isVisible: boolean }) {
     if (!isVisible) return null
     return (
         <View

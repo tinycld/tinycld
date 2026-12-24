@@ -108,6 +108,14 @@ describe('linkTarget', () => {
         '//example.org',
         '/\\example.org',
         '/\t/example.org',
+        // The parser makes `/ //example.org` of `[x](< //example.org>)`
+        '/ //example.org',
+        '/ /example.org',
+        '/ /\\example.org',
+        '/  https://example.org',
+        ' //example.org',
+        ' /\\example.org',
+        '  https://example.org',
         'https://cloud.example.com//example.org',
         '/#section',
     ])('does not open %j, which names no page', href => {

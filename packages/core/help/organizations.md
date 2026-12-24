@@ -7,8 +7,7 @@ order: 20
 
 ## What an organization is
 
-An **organization** is one workspace with its own members, apps and data. It has
-its own address, which is the address that you see in your browser.
+An **organization** is one workspace with its own members, apps and data.
 
 ## Roles
 

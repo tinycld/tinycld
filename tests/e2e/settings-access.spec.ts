@@ -1,5 +1,5 @@
-// The settings page of each role, at both sizes, and the refusal of a screen for an owner or an admin. The one screen of
-// the group System is for a superuser, and the owner of the seed is none: `sign-in-security.spec.ts` has its link.
+// The settings page of each role, at both sizes, and the refusal of a screen for an owner or an admin. The refusal of a
+// screen for the owner only is in `hidden-apps.spec.ts`, and the link for a superuser only in `sign-in-security.spec.ts`.
 import { expect, test } from './harness/test'
 import { login, loginAs, openSettings, openSettingsItem, PHONE } from './helpers'
 
@@ -26,7 +26,7 @@ for (const { layout, viewport } of SIZES) {
             // Until the role is known, the page has only the groups for each role
             await expect(page.getByTestId('settings-role-loading')).toHaveCount(0)
             await expect(heading('Organization')).toHaveCount(role === 'owner' ? 1 : 0)
-            await expect(heading('System')).toHaveCount(0)
+            await expect(heading('System')).toHaveCount(role === 'owner' ? 1 : 0)
             await expect(page.getByTestId('settings-link-account-security')).toBeVisible()
             // The server gives a guest no rule
             await expect(page.getByTestId('settings-link-account-rules')).toHaveCount(
