@@ -65,14 +65,20 @@ test('a new group has a description of 500 characters at most, and the refusal n
 
 test('a change has the same limit, and an empty description and a null stay possible', async () => {
     const { id } = await insert(owner, 'user_groups', group('Field team'))
-    await expect(
-        update(owner, 'user_groups', id, { description: TOO_LONG })
-    ).rejects.toMatchObject(refused)
+    const change = { description: TOO_LONG }
+    await expect(update(owner, 'user_groups', id, change)).rejects.toMatchObject(refused)
     expect(await descriptionOf(id)).toBe('Field team')
     for (const description of ['', null, LONGEST]) {
         await update(owner, 'user_groups', id, { description })
         expect(await descriptionOf(id)).toBe(description)
     }
+})
+
+// `group-schema.test.ts` has the same two texts for the form
+test('an emoji counts as one, as in the form', async () => {
+    const emoji = '😀'.repeat(499)
+    await insert(owner, 'user_groups', group(`${emoji}x`))
+    await expect(insert(owner, 'user_groups', group(`${emoji}xx`))).rejects.toMatchObject(refused)
 })
 
 // The trigger of Ferrobase. Core has no check of its own, so this tells when the limit goes away.
@@ -89,9 +95,7 @@ test('a long description that is stored already does not stop a new name', async
     const [path = ''] = globSync('*/db/data.sqlite', { cwd: temporary })
     const database = new DatabaseSync(join(temporary, path))
     try {
-        database
-            .prepare('UPDATE user_groups SET description = ? WHERE id = ?')
-            .run(TOO_LONG, id)
+        database.prepare('UPDATE user_groups SET description = ? WHERE id = ?').run(TOO_LONG, id)
     } finally {
         database.close()
     }

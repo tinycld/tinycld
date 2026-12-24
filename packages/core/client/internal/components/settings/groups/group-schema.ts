@@ -9,11 +9,7 @@ export const groupSchema = z.object({
         .string()
         .trim()
         .min(1, 'Name is required')
-        // The server counts characters. `max` of zod counts an emoji as two.
-        .refine(
-            name => [...name].length <= GROUP_NAME_MAX,
-            `Name must be ${GROUP_NAME_MAX} characters or fewer`
-        ),
+        .max(GROUP_NAME_MAX, `Name must be ${GROUP_NAME_MAX} characters or fewer`),
     description: z
         .string()
         .trim()

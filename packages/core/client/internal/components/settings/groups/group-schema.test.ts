@@ -27,5 +27,9 @@ describe('groupSchema', () => {
         expect(parse('Crew', 'x'.repeat(500)).success).toBe(true)
         const { error } = parse('Crew', 'x'.repeat(501))
         expect(error?.issues[0]?.message).toBe('Description must be 500 characters or fewer')
+        // An emoji counts as one, as on the server
+        const emoji = '😀'.repeat(499)
+        expect(parse('Crew', `${emoji}xx`).success).toBe(false)
+        expect(parse('Crew', `${emoji}x`).success).toBe(true)
     })
 })
