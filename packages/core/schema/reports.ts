@@ -11,8 +11,10 @@ import {
     exists,
     ferrobaseTables,
     int,
+    isNull,
     json,
     ne,
+    not,
     or,
     type RowProxy,
     type RuleExpr,
@@ -72,6 +74,17 @@ const hasEditorShare = (reportId: ReportId): RuleExpr =>
 const reports: CollectionDefinition<typeof reportFields> = collection({
     fields: reportFields,
     indexes: [{ fields: ['owner'] }, { fields: ['source'] }, { fields: ['published'] }],
+    fieldRules: {
+        // An editor passes the update rule, and must not take the report
+        owner: { write: row => eq(row.owner, user.id) },
+        published: { write: () => isOwnerOrAdmin() },
+        // `or()` of nothing is false: only server code writes these
+        source: { write: () => or() },
+        published_by: { write: () => or() },
+        broken: { write: () => or() },
+        shipped_key: { write: () => or() },
+        shipped_revision: { write: () => or() },
+    },
     rules: {
         read: row =>
             or(
@@ -90,7 +103,12 @@ const reports: CollectionDefinition<typeof reportFields> = collection({
             ),
         create: row => and(eq(row.owner, user.id), hasTitle(row)),
         update: row => and(or(eq(row.owner, user.id), hasEditorShare(row.id)), hasTitle(row)),
-        delete: row => or(eq(row.owner, user.id), and(eq(row.published, true), isOwnerOrAdmin())),
+        // A shipped report stays
+        delete: row =>
+            and(
+                isNull(row.shipped_key),
+                or(eq(row.owner, user.id), and(eq(row.published, true), isOwnerOrAdmin()))
+            ),
     },
 })
 
@@ -101,6 +119,16 @@ const managesShares = (row: Pick<RowProxy<typeof shareFields>, 'report'>): RuleE
         exists(reports, report => and(eq(report.id, row.report), eq(report.owner, user.id))),
         hasEditorShare(row.report)
     )
+
+const hasOneTarget = (row: Pick<RowProxy<typeof shareFields>, 'user' | 'group_id'>) =>
+    or(
+        and(isNull(row.user), not(isNull(row.group_id))),
+        and(isNull(row.group_id), not(isNull(row.user)))
+    )
+
+// The owner has each right already
+const isForOwner = (row: Pick<RowProxy<typeof shareFields>, 'report' | 'user'>) =>
+    exists(reports, report => and(eq(report.id, row.report), eq(report.owner, row.user)))
 
 const report_shares: CollectionDefinition<typeof shareFields> = collection({
     fields: shareFields,
@@ -119,8 +147,8 @@ const report_shares: CollectionDefinition<typeof shareFields> = collection({
                 ),
                 managesShares(row)
             ),
-        create: managesShares,
-        update: managesShares,
+        create: row => and(managesShares(row), hasOneTarget(row), not(isForOwner(row))),
+        update: row => and(managesShares(row), hasOneTarget(row)),
         delete: managesShares,
     },
 })

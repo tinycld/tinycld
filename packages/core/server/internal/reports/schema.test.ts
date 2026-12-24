@@ -12,8 +12,12 @@ import {
     unseen,
     update,
 } from '@tinycld/core/server/internal/schema-client'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import {
+    connectAs,
+    startCoreServer,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
+import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 
 let server: TestServer
 let clients: ReturnType<typeof testClients>
@@ -33,7 +37,8 @@ let editor: SignedInClient
 let adminEditor: SignedInClient
 
 beforeAll(async () => {
-    server = await startCoreServer()
+    // The seed has a shipped report, which no client can make
+    server = await startCoreServer('test-reports')
     clients = testClients(server)
     const signIn = (role: Role) => clients.signIn(role)
     ;[author, publisher, boss, admin, member, guest, viewer, editor, adminEditor] =
@@ -172,7 +177,6 @@ describe('update the definition', () => {
     })
 })
 
-// The rule of publish by role is a hook of Task 12. These are the cells that the rules decide.
 describe('publish', () => {
     const publish = (client: Client, id: string, published: boolean) =>
         update(client, REPORTS, id, { published })
@@ -208,6 +212,68 @@ describe('publish', () => {
         await expect(publish(guest, open.id, false)).rejects.toMatchObject(unseen)
         await expect(publish(viewer, draft.id, true)).rejects.toMatchObject(denied)
         await expect(publish(viewer, open.id, false)).rejects.toMatchObject(denied)
+    })
+
+    test('a member and a guest do not create a published report', async () => {
+        for (const client of [member, guest]) {
+            const row = report(client, { published: true })
+            await expect(insert(client, REPORTS, row)).rejects.toMatchObject(denied)
+        }
+    })
+
+    test('an owner and an editor share with the role member do not publish', async () => {
+        const { id } = await makeReport()
+        for (const client of [author, editor]) {
+            await expect(publish(client, id, true)).rejects.toMatchObject(denied)
+        }
+    })
+
+    test('a member creates a draft that sends published false', async () => {
+        const { id } = await insert(member, REPORTS, report(member, { published: false }))
+        expect(await reads(member, id)).toBe(true)
+    })
+
+    test('a member changes the title of a published report, and does not unpublish it', async () => {
+        const { id } = await makeReport()
+        await publish(adminEditor, id, true)
+        for (const client of [author, editor]) {
+            // The present value of `published` is no change
+            await update(client, REPORTS, id, { title: `Of ${client.id}`, published: true })
+            expect(await titleOf(author, id)).toBe(`Of ${client.id}`)
+            await expect(publish(client, id, false)).rejects.toMatchObject(denied)
+        }
+    })
+})
+
+describe('the fields that only the server writes', () => {
+    const fields: [string, Row[string]][] = [
+        ['source', 'widgets.orders'],
+        ['published_by', 'a user'],
+        ['broken', { reason: 'gone' }],
+        ['shipped_key', 'widgets.lines'],
+        ['shipped_revision', 1],
+    ]
+    // The id of a user is not known before the sign-in
+    const sent = (value: Row[string]) => (value === 'a user' ? member.id : value)
+    const refusalOf = (field: string) => ({ ...denied, message: expect.stringContaining(field) })
+
+    // An owner with the highest role: no role writes them
+    test.each(fields)('no client writes %s at a create', async (field, value) => {
+        const row = report(boss, { [field]: sent(value) })
+        await expect(insert(boss, REPORTS, row)).rejects.toMatchObject(refusalOf(field))
+    })
+
+    test.each(fields)('no client writes %s at an update', async (field, value) => {
+        const { id } = await insert(boss, REPORTS, report(boss))
+        await expect(update(boss, REPORTS, id, { [field]: sent(value) })).rejects.toMatchObject(
+            refusalOf(field)
+        )
+    })
+
+    test('a create that sends null in each of them passes', async () => {
+        const nulls = Object.fromEntries(fields.map(([field]) => [field, null]))
+        const { id } = await insert(member, REPORTS, report(member, nulls))
+        expect(await reads(member, id)).toBe(true)
     })
 })
 
@@ -252,6 +318,27 @@ describe('delete', () => {
                 await expect(remove(client, REPORTS, id)).rejects.toMatchObject(denied)
             }
         }
+    })
+
+    test('an admin with an editor share does not delete a draft of another user', async () => {
+        const { id } = await makeReport()
+        expect(await reads(adminEditor, id)).toBe(true)
+        await expect(remove(adminEditor, REPORTS, id)).rejects.toMatchObject(denied)
+    })
+
+    test('a shipped report is not deleted, not by its owner and not by an admin', async () => {
+        const { token } = await server.signInAs('user@tinycld.org')
+        const connection = await connectAs(server, { token })
+        onTestFinished(() => connection.close())
+        const found = await rows(admin, REPORTS)
+        const shipped = found.find(row => row.shipped_key === 'widgets.orders')
+        expect(shipped).toBeDefined()
+        const id = String(shipped?.id)
+        const owner = { id: String(shipped?.owner), connection }
+        for (const client of [owner, admin, boss]) {
+            await expect(remove(client, REPORTS, id)).rejects.toMatchObject(denied)
+        }
+        expect(await reads(member, id)).toBe(true)
     })
 
     test('the shares of a deleted report go away', async () => {
@@ -356,6 +443,47 @@ describe('change shares', () => {
     })
 })
 
+describe('the target of a share', () => {
+    const createRefused = async (client: Client, id: string, target: object) => {
+        const row = { id: newId(), report: id, role: 'viewer', ...target }
+        await expect(insert(client, SHARES, row)).rejects.toMatchObject(denied)
+    }
+
+    test('a new share does not name both a user and a group', async () => {
+        const { id } = await makeReport()
+        const group = await makeGroup()
+        await createRefused(author, id, { user: member.id, group_id: group.id })
+    })
+
+    test('a new share does not name neither a user nor a group', async () => {
+        const { id } = await makeReport()
+        await createRefused(author, id, {})
+        await createRefused(editor, id, { user: null, group_id: null })
+    })
+
+    test('a change does not give a share both targets or none', async () => {
+        const { id, viewerShare } = await makeReport()
+        const group = await makeGroup()
+        const groupShare = await share(author, id, { group_id: group.id }, 'viewer')
+        const changes: [string, Row][] = [
+            [viewerShare.id, { group_id: group.id }],
+            [viewerShare.id, { user: null }],
+            [groupShare.id, { user: member.id }],
+            [groupShare.id, { group_id: null }],
+        ]
+        for (const [shareId, set] of changes) {
+            await expect(update(author, SHARES, shareId, set)).rejects.toMatchObject(denied)
+        }
+    })
+
+    test('the owner of the report gets no share', async () => {
+        const { id } = await makeReport()
+        for (const client of [author, editor]) {
+            await createRefused(client, id, { user: author.id, role: 'editor' })
+        }
+    })
+})
+
 describe('read shares', () => {
     test('a manager reads each share, a viewer only its own, another user none', async () => {
         const { id, viewerShare, editorShare, adminShare } = await makeReport({ published: true })
@@ -443,18 +571,40 @@ describe('create and the owner', () => {
         }
     })
 
-    test('the owner does not give the report away', async () => {
+    test('an owner who is in no editor group does not give the report away', async () => {
         const { id } = await makeReport()
         await expect(update(author, REPORTS, id, { owner: member.id })).rejects.toMatchObject(
             denied
         )
     })
 
-    // The rule allows it, because the editor share holds before and after. The hook of Task 12 refuses each new owner
-    test('the rules alone let an editor change the owner', async () => {
+    // The update rule of the row holds through the group before and after, and the owner may write `owner`
+    test('an owner who is in an editor group of the report can give it away', async () => {
+        const group = await makeGroup(author)
         const { id } = await makeReport()
-        await update(editor, REPORTS, id, { owner: editor.id })
-        expect(await reads(author, id)).toBe(false)
+        await share(author, id, { group_id: group.id }, 'editor')
+        await update(author, REPORTS, id, { owner: member.id })
+        expect(await reads(member, id)).toBe(true)
+    })
+
+    test('an editor does not take the report or give it to a third user', async () => {
+        const { id } = await makeReport()
+        for (const client of [editor, adminEditor]) {
+            for (const owner of [client.id, member.id]) {
+                await expect(update(client, REPORTS, id, { owner })).rejects.toMatchObject(denied)
+            }
+        }
+    })
+
+    test('an editor does not take the report and delete it in one write', async () => {
+        const { id } = await makeReport()
+        await expect(
+            editor.connection.write([
+                { op: 'update', collection: REPORTS, id, set: { owner: editor.id } },
+                { op: 'delete', collection: REPORTS, id },
+            ])
+        ).rejects.toMatchObject(denied)
+        expect(await reads(author, id)).toBe(true)
     })
 })
 
