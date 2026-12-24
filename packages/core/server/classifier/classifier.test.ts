@@ -229,6 +229,8 @@ routes.post('/options', async request => {
     return Response.json(null)
 }, open)
 routes.get('/results/:id/:user', async (_request, { params: { id, user } }) => Response.json(await listOf('results:' + id + ':' + user)), open)
+routes.post('/results-of-many/:user', async (request, { params: { user } }) =>
+    Response.json(await Promise.all((await request.json()).map(id => listOf('results:' + id + ':' + user)))), open)
 routes.get('/evidence/:id', async (_request, { params: { id } }) => Response.json((await kv.get('evidence:' + id)) ?? 0), open)
 routes.get('/facts', async (_request, { admin }) =>
     Response.json({ available: await classifierAvailable(), threshold: await autoActionThreshold(admin.db) }), open)
@@ -491,12 +493,8 @@ const runStep = (app: string, recordId: string, requests: string[]) => {
  * `expected` is the error that the test makes in a job.
  */
 async function finish(id: string, expected?: string, to = server) {
-    for (let round = 0; round < 12; round++) {
-        await settleJobs(to, { expected })
-        if ((await requestsOf(id, to)).length === 0) return
-        // The longest delay of a next step. `settleJobs` does not wait for a delay
-        await to.clock.advance(80_000)
-    }
+    await withLog(to, () => settleJobs(to, { expected, delayed: 'classifier-step' }))
+    if ((await requestsOf(id, to)).length === 0) return
     throw new Error(`the classification has no end\n${logOf(logs).slice(-4_000)}`)
 }
 
@@ -1319,10 +1317,11 @@ describe('the daily job for requests that no job ends', () => {
         const errorOf = new Map(
             (await rowsOf('classifications')).map(({ record_id, error }) => [record_id, error])
         )
-        for (const { record_id } of old) {
-            expect(errorOf.get(record_id)).toBe('interrupted')
-            expect(await toldOf(record_id)).toMatchObject([{ result: { error: 'interrupted' } }])
-        }
+        const oldRecords = old.map(({ record_id }) => record_id)
+        expect(oldRecords.map(id => errorOf.get(id))).toEqual(oldRecords.map(() => 'interrupted'))
+        // One call for all: each call loads the server code, which takes 0.5 s on a busy machine
+        const told: Told[][] = await request(`widgets/results-of-many/${boss.id}`, oldRecords)
+        expect(told).toMatchObject(oldRecords.map(() => [{ result: { error: 'interrupted' } }]))
         expect(errorOf.get(ofNoPackage.record_id)).toBe('package_gone')
         expect(errorOf.has(ofGuest.record_id)).toBe(false)
         // One line for each job that ended some
@@ -1344,11 +1343,13 @@ describe('the limits of a person', () => {
     ])('are %s', async (_limit, before, age) => {
         await fill(boss.id, before, age)
         expect(await classify({ subject: SURE })).toMatchObject({ label: 'Junk' })
-        expect(await classify({ subject: SURE })).toEqual({ error: 'too_many', costUsd: 0 })
-        expect(asked).toHaveLength(1)
         // Another person has an own count
-        const other = await classify({ subject: SURE, users: [member.id] })
-        expect(other).toMatchObject({ label: 'Junk' })
+        const id = await start({ subject: SURE, users: [boss.id, member.id] })
+        await finish(id)
+        const told = await toldOf(id)
+        expect(told.map(({ result }) => result)).toEqual([{ error: 'too_many', costUsd: 0 }])
+        expect(await toldOf(id, member.id)).toMatchObject([{ result: { label: 'Junk' } }])
+        expect(asked).toHaveLength(2)
         await server.clock.advance(DAY)
         expect(await classify({ subject: SURE })).toMatchObject({ label: 'Junk' })
     })

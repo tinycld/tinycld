@@ -16,7 +16,7 @@ Phase 0 documents. Paths are from the root of this repo.
 - `docs/v1/workspace.md`: the assembly of a v1 workspace.
 - `docs/v1/test-harness.md`: the test harness.
 - `docs/v1/feature-ci.yml`: the CI workflow that a feature repo copies.
-- `docs/v1/automation-speed.md`: the speed of automation: the times of the Go code, and the targets.
+- `docs/v1/automation-speed.md`: the speed of automation: the times of the Go code and of the new code, and the targets.
 - `docs/v1/notify-speed.md`: the speed of notifications: the times of the Go code and of the new code.
 - `docs/v1/reports-baseline.md`: the results of the Go report engine, their form, and the Go tests with no result.
 

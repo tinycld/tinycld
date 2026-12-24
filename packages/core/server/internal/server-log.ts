@@ -1,8 +1,8 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { TestServer } from '@ferrobase/client/testing'
 
-/** The most text of the log that the error of a failed start shows. */
+/** The most text of the log that the error of a failed start or a failed call shows. */
 const LOG_END = 8192
 
 /** The directory of the log, by the address of the server. */
@@ -10,8 +10,8 @@ const directories = new Map<string, string>()
 
 /**
  * Runs a call to a server of `startWithLog`. An answer with the status 500 never says why. So when `run` fails, its error
- * also gets what the server wrote in its log since the start of the call. Jobs that ran at that time can have lines there
- * too.
+ * also gets the end of what the server wrote in its log since the start of the call. Jobs that ran at that time can have
+ * lines there too.
  *
  *     await withLog(server, async () => {
  *         const response = await fetch(`${server.url}/api/widgets/make`, { method: 'POST' })
@@ -24,7 +24,8 @@ export async function withLog<T>(
 ): Promise<T> {
     const directory = directories.get(url)
     if (directory === undefined) throw new Error('withLog needs a server of startWithLog')
-    const start = logOf(directory).length
+    // Only the size, because a test makes many calls, and the log becomes long
+    const start = statSync(logFile(directory)).size
     const startTime = performance.now()
     try {
         return await run()
@@ -33,8 +34,9 @@ export async function withLog<T>(
         if (error instanceof Error) {
             // The log says that a call ran out of time, but not which limit it passed: the time of the call helps there
             const time = Math.round(performance.now() - startTime)
-            const lines = logOf(directory).slice(start).trim() || '(no line)'
-            error.message += `\nThe call took ${time} ms. The log of the server since its start:\n${lines}`
+            const added = readFileSync(logFile(directory)).subarray(start).toString().trim()
+            const lines = added.slice(-LOG_END) || '(no line)'
+            error.message += `\nThe call took ${time} ms. The end of the log of the server since its start:\n${lines}`
         }
         throw error
     }
