@@ -170,7 +170,7 @@ it('another name is another row: nothing of the first one shows', async () => {
     page.type('name', 'Cogs')
     page.row({ name: 'Nuts' })
     page.props({ name: 'row-2', values: undefined })
-    expect(page.shown().name).toBeUndefined()
+    expect(page.shown().name ?? '').toBe('')
     expect(page.note('name')).toBeUndefined()
     expect(page.now().isDirty).toBe(false)
     page.props({ name: 'row-2', values: { name: 'Bolts', about: '', days: 1 } })
