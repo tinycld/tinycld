@@ -1,13 +1,18 @@
 // The comments of a feature: see "Comments" in CONVERSION.md. The server code of a package can use this file too.
 
-import { partsOf } from '@tinycld/core/shared/internal/lib/comment-parts'
+import {
+    mentionText,
+    partsOf,
+    unknownPersonText,
+} from '@tinycld/core/shared/internal/lib/comment-parts'
+import { escapeMarkdown } from '@tinycld/core/shared/lib/markdown-escape'
 
 /** The fields that the comment collection of each package has. A package adds its own, such as the place of the comment. */
 export interface BaseCommentRow {
     id: string
     /** The first comment of the thread. Null for that comment itself. */
     parent_id: string | null
-    /** Plain text, with a token for each mention. */
+    /** Plain text or Markdown, as the package decides, with a token for each mention. */
     body: string
     /** Only of the first comment of a thread. */
     resolved_at: number | null
@@ -74,6 +79,24 @@ export function parseMentions(body: string): ParsedMention[] {
         mentions.set(userId, { userId, range: { from, to: from + raw.length } })
     }
     return [...mentions.values()]
+}
+
+/**
+ * A Markdown body with `@Name` for each token, for a Markdown renderer. `nameOf` gives the name of now, null for an id of
+ * no user, and undefined when the caller does not know. A name shows as it is: it can have Markdown in it.
+ */
+export function mentionsAsMarkdown(
+    body: string,
+    nameOf: (userId: string) => string | null | undefined
+): string {
+    return partsOf(body)
+        .map(({ text, mention }) => {
+            if (mention === null) return text
+            const name = nameOf(mention.userId)
+            if (name === null) return escapeMarkdown(unknownPersonText(mention.name))
+            return escapeMarkdown(mentionText(name || mention.name))
+        })
+        .join('')
 }
 
 /** The most people whom one comment mentions. */

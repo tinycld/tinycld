@@ -4,6 +4,7 @@ import {
     commentProblem,
     groupCommentsByKey,
     hasUnresolvedThreads,
+    mentionsAsMarkdown,
     parseMentions,
 } from '@tinycld/core/shared/lib/comments'
 import { describe, expect, test } from 'vitest'
@@ -35,6 +36,19 @@ describe('parseMentions', () => {
     test('two calls give the same answer', () => {
         expect(idsOf('[[@ann]]')).toEqual(idsOf('[[@ann]]'))
     })
+})
+
+test('mentionsAsMarkdown writes the name of now, and a name cannot bring Markdown', () => {
+    const names = new Map<string, string | null>([
+        ['ann', 'Ann Lee'],
+        ['eve', '[x](https://evil.test)'],
+        ['nobody', null],
+    ])
+    const shown = (body: string) => mentionsAsMarkdown(body, id => names.get(id))
+    // The escaped form is a mention too, as in the editor
+    expect(shown('**Hi** [[@ann|Ann Old]], \\[\\[@ann\\]\\]')).toBe('**Hi** @Ann Lee, @Ann Lee')
+    expect(shown('[[@eve]]')).toBe('@\\[x\\]\\(https\\://evil\\.test\\)')
+    expect(shown('[[@nobody|Bo]] [[@later|Cy]] [[@later]]')).toBe('Bo @Cy @someone')
 })
 
 describe('commentProblem', () => {
