@@ -24,6 +24,7 @@ import { withLock } from './clone-lock.mjs'
 import { linksProblem } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 import { checkLockfile } from './lockfile.mjs'
+import { outDirsOf } from './out-dirs.mjs'
 
 const APP_ID = 'org.tinycld.app'
 const PLATFORMS = ['ios', 'android']
@@ -184,7 +185,7 @@ function buildAndroid({ run, remove, copy }) {
 }
 
 function runnersFor(appDir) {
-    const logDir = resolve(appDir, '../native-logs')
+    const logDir = resolve(appDir, outDirsOf(appDir).nativeLogs)
 
     function spawn(command, args, { cwd = '.', env = {}, stdio }) {
         console.log(`== ${command} ${args.join(' ')}`)

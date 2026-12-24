@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { takeLock } from './clone-lock.mjs'
 import { DEV_PID_FILE, devProblem, linksProblem } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
+import { outDirsOf } from './out-dirs.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const FERROBASE = resolve(APP_DIR, '../ferrobase/ferrobase')
@@ -48,7 +49,7 @@ function spawnDev() {
     const args = process.argv.slice(2).filter(arg => arg !== '--')
     const defaults = [
         ['--app', '.'],
-        ['--data', '../data'],
+        ['--data', outDirsOf(APP_DIR).data],
     ].filter(([flag]) => !args.some(arg => arg === flag || arg.startsWith(`${flag}=`)))
 
     return spawn(FERROBASE, ['dev', ...defaults.flat(), ...args], {
