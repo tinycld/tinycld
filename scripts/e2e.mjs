@@ -11,19 +11,21 @@ import { dirname, join, resolve } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
-import { buildApp, MAPS_DIR } from './build-warnings.mjs'
+import { buildApp } from './build-warnings.mjs'
 import { copyPdfAssets } from './copy-pdf-assets.mjs'
 import { devProblem, holdFixtures, linkedFixtures, needsFixtures } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
+import { outDirsOf } from './out-dirs.mjs'
 import { startProjects } from './type-files.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const FERROBASE = resolve(APP_DIR, '../ferrobase/ferrobase')
 const PLAYWRIGHT = join(APP_DIR, 'node_modules/.bin/playwright')
 const SKIP_BUILD = '--skip-build'
+const DIRS = outDirsOf(APP_DIR)
 const BUILDS = {
-    alone: { out: '../build-alone', maps: '../build-alone-maps' },
-    app: { out: '../build', maps: MAPS_DIR },
+    alone: { out: DIRS.aloneBuild, maps: DIRS.aloneMaps },
+    app: { out: DIRS.build, maps: DIRS.maps },
 }
 
 // pnpm can hand the `--` of `pnpm run e2e -- …` to the script, and after a `--` Playwright reads an option as a file
