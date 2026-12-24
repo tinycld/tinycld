@@ -44,6 +44,15 @@ export interface ShareEditorEntry {
     component: ComponentType<{ mount: EditorMount }>
 }
 
+/**
+ * The path of the route of a package that makes HTML of a file, with its query, such as `/api/pkg/widgets/render/7`. The
+ * options are those of the caller of `useRenderedHtml`. Never put a token in it.
+ */
+export type RenderedHtmlAddress = (
+    source: FilePreviewSource,
+    options: Record<string, string>
+) => string
+
 /** The viewers and the editors of core and of all packages, as `usePreviews` gives them. */
 export interface Previews {
     /**
@@ -90,6 +99,8 @@ export interface PreviewContribution {
     previews?: Record<string, { load: LoadPart<PreviewProps>; htmlCss?: string }>
     /** By the full type. */
     shareEditors?: Record<string, { load: LoadPart<{ mount: EditorMount }> }>
+    /** By the full type. `useRenderedHtml` and `fetchRenderedHtml` ask this address. */
+    renderedHtml?: Record<string, RenderedHtmlAddress>
     /** By an id with the name of the package, such as `widgets.open`. Each function is a hook, as `registerPreviewAction` says. */
     actions?: Record<string, () => PreviewAction>
 }

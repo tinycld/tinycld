@@ -1,5 +1,6 @@
 # The public modules of lane 1f (search, quota and sharing). The format is that of base.txt.
 @tinycld/core/client/components/DropZone
+@tinycld/core/client/file-viewer/HtmlSurface
 @tinycld/core/client/file-viewer/PdfCanvasViewer @tinycld/core/file-viewer/previews/PdfCanvasViewer
 @tinycld/core/client/file-viewer/PreviewModal
 @tinycld/core/client/file-viewer/Thumbnail
@@ -8,14 +9,17 @@
 @tinycld/core/client/file-viewer/picked-file
 @tinycld/core/client/file-viewer/preview-action-registry
 @tinycld/core/client/file-viewer/registry
+@tinycld/core/client/file-viewer/rendered-html @tinycld/core/file-viewer/fetch-rendered-html
 @tinycld/core/client/file-viewer/types
 @tinycld/core/client/file-viewer/upload-store
 @tinycld/core/client/file-viewer/use-pick-files
 @tinycld/core/client/file-viewer/use-previews
 @tinycld/core/client/file-viewer/use-thumbnail-url @tinycld/core/file-viewer/use-authed-file-url
 @tinycld/core/client/lib/file-drop/use-file-drop
+@tinycld/core/client/lib/print/print-html @tinycld/core/lib/print
 @tinycld/core/client/lib/save-file
 @tinycld/core/shared/lib/file-naming @tinycld/core/file-viewer/file-naming
+@tinycld/core/shared/lib/print/render-print-envelope
 @tinycld/core/shared/lib/thumbnail-address
 @tinycld/core/server/quota/storage-source
 @tinycld/core/server/search/define-search

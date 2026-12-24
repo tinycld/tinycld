@@ -4,6 +4,7 @@ import type {
     PreviewContribution,
     PreviewRegistryEntry,
     Previews,
+    RenderedHtmlAddress,
     ShareEditorEntry,
 } from '@tinycld/core/client/file-viewer/types'
 import { DEFAULT_PREVIEWS } from '@tinycld/core/client/internal/file-viewer/default-previews'
@@ -24,8 +25,16 @@ type Entry = SlotEntry<PreviewContribution>
 interface Parts {
     previews: Map<string, PreviewRegistryEntry>
     shareEditors: Map<string, ShareEditorEntry>
+    renderedHtml: Map<string, RenderedHtmlAddress>
     actions: Map<string, () => PreviewAction>
 }
+
+const noParts = (): Parts => ({
+    previews: new Map(),
+    shareEditors: new Map(),
+    renderedHtml: new Map(),
+    actions: new Map(),
+})
 
 /** `useAction` is a hook of a package. `PreviewActions` calls it. */
 export interface GivenAction {
@@ -40,10 +49,11 @@ interface PreviewsState {
      */
     isReady: boolean
     previews: Previews
+    renderedHtmlFor: (mimeType: string) => RenderedHtmlAddress | undefined
     actions: readonly GivenAction[]
 }
 
-const registered: Parts = { previews: new Map(), shareEditors: new Map(), actions: new Map() }
+const registered = noParts()
 const given = new Map<Entry, Parts>()
 
 /** The slot has the order, and not the time of the answers. So an entry that loads late has the place that it always has. */
@@ -51,12 +61,14 @@ function combine(): Omit<PreviewsState, 'isReady'> {
     const all = [registered, ...slot(SLOT).flatMap(entry => given.get(entry) ?? [])]
     const previews = new Map(all.flatMap(parts => [...parts.previews]))
     const shareEditors = new Map(all.flatMap(parts => [...parts.shareEditors]))
+    const renderedHtml = new Map(all.flatMap(parts => [...parts.renderedHtml]))
     const actions = new Map(all.flatMap(parts => [...parts.actions]))
     return {
         previews: {
             previewFor: mimeType => pickPreview(mimeType, previews, DEFAULT_PREVIEWS),
             shareEditorFor: mimeType => shareEditors.get(plainMimeType(mimeType)),
         },
+        renderedHtmlFor: mimeType => renderedHtml.get(plainMimeType(mimeType)),
         actions: [...actions].map(([id, useAction]) => ({ id, useAction })),
     }
 }
@@ -112,8 +124,8 @@ async function take(entry: Entry): Promise<void> {
 function partsOf(contribution: PreviewContribution): Parts {
     const value: unknown = contribution
     if (!isRecord(value)) throw new Error('The default export of the entry is no object')
-    const { previews = {}, shareEditors = {}, actions = {} } = contribution
-    const parts: Parts = { previews: new Map(), shareEditors: new Map(), actions: new Map() }
+    const { previews = {}, shareEditors = {}, renderedHtml = {}, actions = {} } = contribution
+    const parts = noParts()
     for (const [pattern, { load, htmlCss }] of Object.entries(previews)) {
         const preview = lazyPart(checked(load, `previews['${pattern}'].load`))
         parts.previews.set(plainMimeType(pattern), { preview, htmlCss })
@@ -121,6 +133,10 @@ function partsOf(contribution: PreviewContribution): Parts {
     for (const [mimeType, { load }] of Object.entries(shareEditors)) {
         const component = lazyPart(checked(load, `shareEditors['${mimeType}'].load`))
         parts.shareEditors.set(plainMimeType(mimeType), { component })
+    }
+    for (const [mimeType, address] of Object.entries(renderedHtml)) {
+        const name = `renderedHtml['${mimeType}']`
+        parts.renderedHtml.set(plainMimeType(mimeType), checked(address, name))
     }
     for (const [id, useAction] of Object.entries(actions)) {
         parts.actions.set(id, checked(useAction, `actions['${id}']`))

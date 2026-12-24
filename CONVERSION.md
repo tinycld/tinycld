@@ -2819,6 +2819,53 @@ export default contribution
 - `registerPreview`, `registerShareEditor` and `registerPreviewAction` are still there, for code that surely loads. An entry of the slot wins over them.
 - Until G25, an entry of a feature cannot import a type or a component of core. Leave out the type: `ferrobase types` and `tsc` still compare the entry with the slot.
 
+**A document that the server makes, and the print.** For a file that no browser shows, a route of the package makes a fragment of HTML. The package gives the path of that route in its entry of `core.previews`, beside `previews`:
+
+```ts
+renderedHtml: {
+    'application/x-order': ({ record }, options) =>
+        `/api/pkg/widgets/render/${record?.id}?${new URLSearchParams(options)}`,
+},
+```
+
+```tsx
+import { HtmlSurface } from '@tinycld/core/client/file-viewer/HtmlSurface'
+import { fetchRenderedHtml, useRenderedHtml } from '@tinycld/core/client/file-viewer/rendered-html'
+import { canPrintHtml, printHtml } from '@tinycld/core/client/lib/print/print-html'
+import { renderPrintEnvelope } from '@tinycld/core/shared/lib/print/render-print-envelope'
+
+const { data, error, isLoading } = useRenderedHtml(source)
+const serverFetch = useServerFetch()
+const print = useMutation({
+    mutationFn: async () => {
+        const { html } = await fetchRenderedHtml(serverFetch, source, { images: 'embed' })
+        await printHtml(renderPrintEnvelope(html, printCss, source.displayName))
+    },
+})
+
+<ScrollView>
+    <HtmlSurface html={data.html} css={previewCss} ariaLabel={`Preview of ${source.displayName}`} />
+</ScrollView>
+```
+
+| Old | New |
+|---|---|
+| `fetchRenderedHtml(source, options)` of `file-viewer/fetch-rendered-html` | In a component that shows the document: `useRenderedHtml(source, options)`. In a mutation: `fetchRenderedHtml(serverFetch, source, options)`. Both are in `@tinycld/core/client/file-viewer/rendered-html` |
+| The two addresses in core, and the options `sheet`, `range`, `scope`, `images` | The function in `renderedHtml` of the package. Each option is a string, and core does not read it |
+| `commentMode`, `anchor` and `onAnchor` of `HtmlSurface` | Gone |
+| `renderPrintEnvelope(fragment, css)` | `renderPrintEnvelope(fragment, css, title)`. The title is a plain text. A browser offers it as the name of a PDF |
+| `handlePrint(page)` of the package | `printHtml(page)`. Show the button only when `canPrintHtml` is true |
+
+- **The fragment has the text of other users.** The route must still escape it. As a second protection, no script and no event handler of the fragment runs, a form sends nothing, and a `<meta>` or a `<link>` has no effect.
+- Images come from our server, or as `data:` or `blob:`. An image of another server is blocked, also in the print, because that server would see who reads the document. Above the document, the user reads "Images from other sites are not shown." The frame sends no token and no cookie that you can rely on, so an image of a file needs a signed address, or comes as `data:`.
+- A pressed link opens in a new tab, or in the browser of the device. Only `http`, `https` and `mailto` open.
+- `HtmlSurface` is as high as its document, so put it in a `ScrollView`. Do not use `vh` in its CSS: the height of the frame follows the document. Over 100,000 points, the rest scrolls in the frame.
+- The document is light, also when the app is dark. CSS with its own `color-scheme` changes that.
+- The route gives an `ETag`. The hook sends it at the next request, and a 304 keeps the document. The user is in the key of the cache.
+- `useRenderedHtml` needs a signed-in user. On the page of a share, call `fetchRenderedHtml` with a `serverFetch` for the visitor.
+- **A package that needs a click on a part of the document** (a cell, a comment) cannot give a script as a text: the page policy refuses it. Its script must be a file with an address on our server, and `HtmlSurface` must get a prop for that address, which puts it in the frame with the nonce. No lane needed it until now. Ask the owner of core first.
+- `printHtml` resolves when the print dialog closes, also when the user cancels it. On native, it rejects until G21.
+
 **A drop of files, and the list of the uploads.** `DropZone` takes files that the user drags from the computer, and `useUploadStore` has the uploads that run or failed:
 
 ```tsx

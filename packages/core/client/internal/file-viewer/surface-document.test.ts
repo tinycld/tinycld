@@ -1,0 +1,46 @@
+import { surfaceDocument } from '@tinycld/core/client/internal/file-viewer/surface-document'
+import { expect, it } from 'vitest'
+
+const origin = 'https://app.test'
+const pageOf = (html: string, css = '') => surfaceDocument({ html, css, origin })
+const nonceOf = (page: string) => /<script nonce="([^"]*)"/.exec(page)?.[1]
+
+it('has the fragment and the CSS of the package', () => {
+    const page = pageOf('<p>&amp;</p>', '.a > b { margin: 0 }')
+    expect(page).toContain('<p>&amp;</p>')
+    expect(page).toContain('.a > b { margin: 0 }')
+})
+
+it('has a new nonce for each document, which its policy names', () => {
+    const pages = [pageOf('a'), pageOf('a')]
+    const nonces = pages.map(nonceOf)
+    expect(new Set(nonces).size).toBe(2)
+    for (const [index, nonce] of nonces.entries()) {
+        expect(nonce).toMatch(/^[0-9a-f]{32}$/)
+        expect(pages[index]).toContain(`script-src 'nonce-${nonce}'`)
+    }
+})
+
+it('has its policy, its base and its script before the fragment, which can swallow all after it', () => {
+    const page = pageOf('<!-- <textarea>')
+    const places = ['Content-Security-Policy', '<base ', '<script ', '<!-- <textarea>']
+    const found = places.map(text => page.indexOf(text))
+    expect(found).not.toContain(-1)
+    expect(found).toEqual(found.toSorted((a, b) => a - b))
+    expect(page).toContain('src="https://app.test/html-surface.js"')
+})
+
+it('permits images of the server, and no connection and no form', () => {
+    const page = pageOf('')
+    for (const part of [
+        "default-src 'none'",
+        'img-src https://app.test data: blob:',
+        "form-action 'none'",
+    ]) {
+        expect(page).toContain(part)
+    }
+})
+
+it('keeps CSS with the end of a style element in its place', () => {
+    expect(pageOf('', 'a{}</style><b>')).toContain('a{}<\\/style><b>')
+})
