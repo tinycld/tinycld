@@ -125,19 +125,28 @@ beforeAll(async () => {
     const entry = join(code, 'index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(code, 'probe.ts'), PROBE)
-    // Each action of a run is a job, and these rules have many
     const engine = join(code, 'internal/automation/engine.ts')
-    const text = readFileSync(engine, 'utf8')
-    const step = '({ payload, job, db }) => runStep(payload, job.attempt, db, server)'
-    expect(text).toContain(step)
-    writeFileSync(
-        engine,
-        text.replace(
-            step,
-            `async ({ payload, job, db }) => {
-                if ((await kv.get('no-steps')) === null) await runStep(payload, job.attempt, db, server)
-            }`
-        )
+    const swap = (from: string, to: string) => {
+        const text = readFileSync(engine, 'utf8')
+        expect(text).toContain(from)
+        writeFileSync(engine, text.replace(from, to))
+    }
+    // Each action of a run is a job, and these rules have many
+    swap(
+        '({ payload, job, db }) => runStep(payload, job.attempt, db, server)',
+        `async ({ payload, job, db }) => {
+            if ((await kv.get('no-steps')) === null) await runStep(payload, job.attempt, db, server)
+        }`
+    )
+    swap(
+        'notify: { notifyUsers, notifyAdministrators }',
+        `notify: {
+            notifyAdministrators,
+            notifyUsers: async (...given) => {
+                if ((await kv.get('no-notices')) !== null) throw new Error('no notices now')
+                return notifyUsers(...given)
+            },
+        }`
     )
     server = await startWithJobs(() => {
         directory = process.env.TMPDIR ?? ''
@@ -243,10 +252,10 @@ const MANY_CONDITIONS = {
     groups: [
         {
             match: 'any',
-            conditions: Array.from({ length: 1_000 }, () => ({
+            conditions: Array.from({ length: 100 }, (_, index) => ({
                 field: 'name',
                 op: 'contains',
-                value: 'x',
+                value: index === 0 ? 'x' : 'y'.repeat(200),
             })),
         },
     ],
@@ -300,7 +309,7 @@ let member: SignedInClient
 let other: SignedInClient
 beforeEach(async () => {
     // The rules of an earlier test stay, and the next events do not belong to their owners
-    for (const key of ['closed', 'no-steps', 'held', 'released', 'outcomes']) {
+    for (const key of ['closed', 'no-steps', 'no-notices', 'held', 'released', 'outcomes']) {
         await probe({ op: 'delete', key })
     }
     member = await clients.signIn('member')
@@ -444,6 +453,16 @@ describe('a rule that is too large to run', () => {
         await expectOff([id])
     })
 
+    test('goes off alone for a schedule when nobody knows its size', async () => {
+        const mine = await make(other, DAILY)
+        const id = await makeTooLarge(member, DAILY, { size: null })
+        await probe({ op: 'due', ids: [id, mine] })
+        await startSchedules()
+        await settleJobs(server)
+        expect(await runsOf(mine)).toHaveLength(1)
+        await expectOff([id])
+    })
+
     test('starts no job when its owner is deleted, and stops no other rule', async () => {
         const mine = await make(other)
         const large = await makeSome(member)
@@ -521,6 +540,16 @@ describe('a rule that is too large to run', () => {
         await settleJobs(server)
         expect(await runsOf(id)).toHaveLength(2)
     }, 120_000)
+
+    test('goes off also when its owner cannot be told, and the log says it', async () => {
+        const id = await makeTooLarge(member)
+        await probe({ op: 'set', key: 'no-notices', value: true })
+        await addLabel()
+        await settleJobs(server, { expected: 'no notices now' })
+        await expectOff([id])
+        expect(await noticesOf(member)).toEqual([])
+        expect(logOf(app.dir)).toContain('nobody was told that a rule is too large')
+    })
 
     test('does not stop the writes of another person', async () => {
         const id = await makeTooLarge(member, {}, { value: 100_000 })

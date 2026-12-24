@@ -131,28 +131,19 @@ export interface DueRule extends Pick<Rule, 'id' | 'scope' | 'owner' | 'size'> {
     at: number
 }
 
-const compareDue = (a: DueRule, b: DueRule) => a.at - b.at || (a.id < b.id ? -1 : 1)
-
-/** The first `limit` rules that are due after `after`, in the order of their time and then of their id. */
-export async function dueRules(
+/**
+ * The rules that are due and have an id after `after`, in the order of their ids, in parts of at most 1,000. The order is
+ * not that of their times: the first ones of a time are known only after a read of all of them.
+ */
+export async function* dueRules(
     db: AggregateDb,
-    after: Pick<DueRule, 'id' | 'at'> | undefined,
-    limit: number
-): Promise<DueRule[]> {
-    const isLater = after && {
-        _or: [
-            { next_run_at: { _gt: after.at } },
-            { _and: [{ next_run_at: { _eq: after.at } }, { id: { _gt: after.id } }] },
-        ],
-    }
+    after: string | undefined
+): AsyncGenerator<DueRule[], void, void> {
     const where: Where<'core/rules'> = {
-        _and: [
-            { enabled: { _eq: true } },
-            { next_run_at: { _lte: Date.now() } },
-            ...(isLater ? [isLater] : []),
-        ],
+        enabled: { _eq: true },
+        next_run_at: { _lte: Date.now() },
+        ...(after !== undefined && { id: { _gt: after } }),
     }
-    let first: DueRule[] = []
     for await (const ids of idPartsOf(db, 'core/rules', where)) {
         const [from = '', to = ''] = [ids[0], ids.at(-1)]
         const groups = await db.aggregate('core/rules', {
@@ -165,15 +156,12 @@ export async function dueRules(
                 { fn: 'min', field: 'size', as: 'size' },
             ],
         })
-        const found = groups.map(({ group: [id], values }) => ({
+        yield groups.map(({ group: [id], values }) => ({
             id: String(id),
             scope: scopeOf(values.scope),
             owner: String(values.owner),
             at: Number(values.at),
             size: sizeOf(values.size),
         }))
-        // Only what this job can take, so that very many rules do not fill its memory
-        first = [...first, ...found].sort(compareDue).slice(0, limit)
     }
-    return first
 }

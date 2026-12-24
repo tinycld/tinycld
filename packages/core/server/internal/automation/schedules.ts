@@ -3,18 +3,16 @@
 import type { Db } from 'ferrobase:server'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { requestRun } from '@tinycld/core/server/internal/automation/request-run'
-import { dueRules } from '@tinycld/core/server/internal/automation/rule-reads'
+import { type DueRule, dueRules } from '@tinycld/core/server/internal/automation/rule-reads'
 import { JOB_TIME, type Rule } from '@tinycld/core/server/internal/automation/runs'
 import { mayRead } from '@tinycld/core/server/internal/automation/too-large'
 import { nextRun, parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
 
 export const SCHEDULES_JOB = 'automation-schedules'
-/** Each job looks at all the rules that are due, and only then takes the first ones. */
-const BATCH = 1_000
 
 export interface SchedulesPayload {
-    /** The last rule of the batch before. A rule that could not start stays due, and must not hold the others back. */
-    after?: { at: number; id: string }
+    /** The last rule of the job before. A rule that could not start stays due, and must not hold the others back. */
+    after?: string
 }
 
 function nextTime({ trigger_config }: Pick<Rule, 'trigger_config'>) {
@@ -45,37 +43,40 @@ function runRule(id: string, at: number, db: Db, server: EngineServer) {
     )
 }
 
+async function startRule(head: DueRule, db: Db, server: EngineServer) {
+    const { id: ruleId, at } = head
+    try {
+        const isRead = !(await mayRead(db, head, server)) || (await runRule(ruleId, at, db, server))
+        if (isRead) return
+        server.log.warn(
+            'automation.schedule',
+            'the schedule of a rule cannot be read, so the rule does not run',
+            { ruleId }
+        )
+    } catch (error) {
+        server.log.error('automation.schedule', 'a schedule could not start its rule', {
+            ruleId,
+            error: String(error),
+        })
+    }
+}
+
+/**
+ * When the server ends this job, the next attempt starts at the same place. A rule that has its next time is not due
+ * any more, so each attempt comes further.
+ */
 export async function runDueRules({ after }: SchedulesPayload, db: Db, server: EngineServer) {
     const end = Date.now() + JOB_TIME
-    const due = await dueRules(db, after, BATCH)
-    let done = 0
-    for (const head of due) {
-        const { id: ruleId, at } = head
-        try {
-            const isRead =
-                !(await mayRead(db, head, server)) || (await runRule(ruleId, at, db, server))
-            if (!isRead) {
-                server.log.warn(
-                    'automation.schedule',
-                    'the schedule of a rule cannot be read, so the rule does not run',
-                    { ruleId }
-                )
-            }
-        } catch (error) {
-            server.log.error('automation.schedule', 'a schedule could not start its rule', {
-                ruleId,
-                error: String(error),
+    for await (const part of dueRules(db, after)) {
+        for (const head of part) {
+            await startRule(head, db, server)
+            if (Date.now() < end) continue
+            const next: SchedulesPayload = { after: head.id }
+            // With its own key: a job that runs again can come to another rule
+            await db.transaction(() => server.jobs.enqueue(SCHEDULES_JOB, next), {
+                key: `schedule-next-${head.id}`,
             })
+            return
         }
-        done += 1
-        if (Date.now() >= end) break
     }
-    const last = due[done - 1]
-    const hasMore = done < due.length || due.length === BATCH
-    if (!hasMore || !last) return
-    const next: SchedulesPayload = { after: { at: last.at, id: last.id } }
-    // With its own key: a job that runs again can find another batch
-    await db.transaction(() => server.jobs.enqueue(SCHEDULES_JOB, next), {
-        key: `schedule-next-${last.id}`,
-    })
 }

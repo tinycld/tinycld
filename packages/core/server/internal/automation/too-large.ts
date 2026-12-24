@@ -4,8 +4,10 @@
 // has a job of its own, and the jobs that found it only go on without it.
 
 import type { Db, ReadDb } from 'ferrobase:server'
+import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { ended, evaluatedValues } from '@tinycld/core/server/internal/automation/evaluate-rule'
 import { tellRuleStopped } from '@tinycld/core/server/internal/automation/failed-runs'
+import { storedAnswer } from '@tinycld/core/server/internal/automation/job-answers'
 import { RULE_COST } from '@tinycld/core/server/internal/automation/limits'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import {
@@ -19,6 +21,7 @@ import type { Rule } from '@tinycld/core/server/internal/automation/runs'
 export const TOO_LARGE_JOB = 'automation-too-large'
 export const TOO_LARGE_ATTEMPTS = 5
 const DAY = 24 * 60 * 60 * 1000
+const OFF_KEY = 'turn-off-the-large-rule'
 
 export interface TooLargePayload {
     ruleId: string
@@ -84,6 +87,14 @@ export async function turnOff(
     db: Db,
     server: EngineServer
 ) {
+    const isLast = attempt >= TOO_LARGE_ATTEMPTS
+    // An earlier attempt turned it off, and then its owner was not told
+    const earlier = attempt > 1 ? await storedAnswer<string | null>(db, OFF_KEY) : null
+    if (earlier !== null) {
+        const { answer: runId } = earlier
+        if (runId !== null) await tell(ruleId, 'tooLarge', runId, isLast, db, server)
+        return
+    }
     const { kv, log } = server
     const head = await headOfRuleOn(db, ruleId)
     if (head === null || !isTooLarge(head)) {
@@ -92,19 +103,17 @@ export async function turnOff(
         return
     }
     if (!(await hasReader(db, head))) return
-    const isLast = attempt >= TOO_LARGE_ATTEMPTS
     if (isLast) {
         log.error('automation.too_large', 'a rule that is too large cannot be turned off', {
             ruleId,
         })
     }
-    const name = await nameOfRule(db, ruleId)
-    await db.transaction(
+    const runId = await db.transaction(
         async tx => {
             // A person can delete it at each moment
-            if ((await headOf(tx, ruleId)) === null) return
+            if ((await headOf(tx, ruleId)) === null) return null
             if (!isLast) await tx.update('core/rules', ruleId, { enabled: false })
-            const { id: runId } = await tx.create('core/rule_runs', {
+            const run = await tx.create('core/rule_runs', {
                 rule: ruleId,
                 fired_at: Date.now(),
                 results: [],
@@ -113,11 +122,39 @@ export async function turnOff(
                 record_id: null,
                 ...evaluatedValues(ended({ error: isLast ? TOO_LARGE.staysOn : TOO_LARGE.isOff })),
             })
-            const rule = { ...head, name }
-            const cause = isLast ? 'tooLargeAndOn' : 'tooLarge'
-            await tellRuleStopped(tx, rule, { cause, time: runId }, server)
             if (!isLast) await kv.delete(markOf(ruleId))
+            return run.id
         },
-        { key: isLast ? 'tell-of-the-large-rule' : 'turn-off-the-large-rule' }
+        { key: isLast ? 'say-that-the-large-rule-stays-on' : OFF_KEY }
     )
+    if (runId === null) return
+    await tell(ruleId, isLast ? 'tooLargeAndOn' : 'tooLarge', runId, isLast, db, server)
+}
+
+/** Not with the write that turns the rule off: a notice that fails must not turn the rule on again. */
+async function tell(
+    ruleId: string,
+    cause: 'tooLarge' | 'tooLargeAndOn',
+    runId: string,
+    isLast: boolean,
+    db: Db,
+    server: EngineServer
+) {
+    try {
+        const head = await headOf(db, ruleId)
+        if (head === null) return
+        const rule = { ...head, name: await nameOfRule(db, ruleId) }
+        await db.transaction(tx => tellRuleStopped(tx, rule, { cause, time: runId }, server), {
+            key: 'tell-of-the-large-rule',
+        })
+    } catch (error) {
+        // The run in the history of the rule says it too
+        if (isLast) {
+            server.log.error('automation.too_large', 'nobody was told that a rule is too large', {
+                ruleId,
+                ...kindOfError(error),
+            })
+        }
+        throw error
+    }
 }

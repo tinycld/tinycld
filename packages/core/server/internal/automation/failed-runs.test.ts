@@ -8,7 +8,8 @@ const result = (status: ActionResult['status']): ActionResult => ({ ref: 'gadget
 async function count(
     given: Partial<Rule> & { enabled: boolean; failed_runs: number },
     results: ActionResult[],
-    owner: object | null = { id: 'ada', role: 'admin' }
+    owner: object | null = { id: 'ada', role: 'admin' },
+    noticeError?: Error
 ) {
     const rule = { id: 'r', name: 'My rule', scope: 'personal', owner: 'ada', ...given }
     const update = vi.fn(async (_collection: string, _id: string, set: object) => ({
@@ -17,15 +18,18 @@ async function count(
         _version: 7,
     }))
     const warn = vi.fn()
+    const error = vi.fn()
     const notify = { notifyUsers: vi.fn(), notifyAdministrators: vi.fn() }
+    if (noticeError) notify.notifyUsers.mockRejectedValue(noticeError)
     const tx = { update, get: async () => owner } as unknown as Tx
     await countFailure(tx, rule as Rule, results, {
-        log: { warn },
+        log: { warn, error },
         notify,
     } as unknown as Parameters<typeof countFailure>[3])
     return {
         changes: update.mock.calls.map(([, , set]) => set),
         warnings: warn.mock.calls,
+        errors: error.mock.calls,
         toUsers: notify.notifyUsers.mock.calls,
         toAdministrators: notify.notifyAdministrators.mock.calls,
     }
@@ -33,7 +37,7 @@ async function count(
 
 const failed = [result('error'), result('error')]
 const LAST = { enabled: true, failed_runs: 19 }
-const none = { changes: [], warnings: [], toUsers: [], toAdministrators: [] }
+const none = { changes: [], warnings: [], errors: [], toUsers: [], toAdministrators: [] }
 const REQUEST = {
     type: 'automation_disabled',
     title: 'A rule was turned off',
@@ -50,6 +54,7 @@ test('the 20th failure in a row turns the rule off, and its owner is told one ti
     expect(await count(LAST, failed)).toEqual({
         changes: [{ failed_runs: 20, enabled: false }],
         warnings: [['automation.rule_off', expect.any(String), { ruleId: 'r', cause: 'failed' }]],
+        errors: [],
         toUsers: [[['ada'], REQUEST, KEY]],
         toAdministrators: [],
     })
@@ -73,6 +78,15 @@ test('a rule of the organization tells its owner, or the administrators', async 
             toAdministrators: [[REQUEST, KEY]],
         })
     }
+})
+
+test('a notice that fails keeps the rule off, and the log says it', async () => {
+    const { changes, errors } = await count(LAST, failed, undefined, new Error('no notice'))
+    expect(changes).toEqual([{ failed_runs: 20, enabled: false }])
+    expect(errors).toEqual([
+        ['automation.rule_off', 'nobody was told of a rule that went off', expect.any(Object)],
+    ])
+    expect(JSON.stringify(errors)).not.toContain('My rule')
 })
 
 test('a long name keeps the text that says what to do', async () => {

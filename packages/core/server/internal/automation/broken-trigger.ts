@@ -257,8 +257,8 @@ export async function writeBrokenTrigger(
 ) {
     const end = Date.now() + JOB_TIME
     const isLast = attempt >= BROKEN_TRIGGER_ATTEMPTS
-    const { log, jobs } = server
-    const { triggerRef, firedAt } = payload
+    const { log } = server
+    const { triggerRef } = payload
     const changes = eventsOf(payload)
     const ids = { trigger: triggerRef, records: changes.map(({ id }) => id) }
     const trigger = findTrigger(triggerRef)
@@ -266,17 +266,43 @@ export async function writeBrokenTrigger(
         log.warn('automation.dispatch', 'the trigger of a failed event is gone', ids)
         return
     }
-    // An earlier attempt made the next job, and the server stopped after that
-    if (attempt > 1 && (await storedAnswer(db, NEXT_KEY)) !== null) return
+    let untold: { error: unknown } | undefined
+    if (payload.place === undefined) {
+        try {
+            await tellAdministrators(trigger, db, server)
+        } catch (error) {
+            untold = { error }
+            if (isLast) {
+                log.error(
+                    'automation.dispatch',
+                    'the administrators were not told of a broken trigger',
+                    { ...ids, ...kindOfError(error) }
+                )
+            }
+        }
+    }
+    // Not when an earlier attempt made the next job, and then failed or was stopped
+    const isDone = attempt > 1 && (await storedAnswer(db, NEXT_KEY)) !== null
+    if (!isDone) await writePart(payload, trigger, changes, isLast, end, db, server)
+    // For another attempt. The rows do not wait for it
+    if (untold !== undefined) throw untold.error
+}
 
+/** Writes rows while there is time, and starts the next job. */
+async function writePart(
+    payload: BrokenTriggerPayload,
+    trigger: Subject['trigger'],
+    changes: readonly EventChange[],
+    isLast: boolean,
+    end: number,
+    db: Db,
+    server: EngineServer
+) {
+    const { log, jobs } = server
+    const { triggerRef, firedAt } = payload
     const start = payload.place ?? { isOrgDone: false, change: 0, done: 0 }
     const progress: Progress = { place: start, isUseful: false, failed: [] }
     let isEnd = false
-    try {
-        if (payload.place === undefined) await tellAdministrators(trigger, db, server)
-    } catch (error) {
-        progress.failure = { error }
-    }
     try {
         // No full rule: the row in the history needs none, and a large one would end this job for all the others
         const counts = await countRules(db, triggerRef, payload.sourceRule)
@@ -286,6 +312,7 @@ export async function writeBrokenTrigger(
     } catch (error) {
         progress.failure ??= { error }
     }
+    const ids = { trigger: triggerRef, records: changes.map(({ id }) => id) }
     // The next attempt goes from the same place, and what has a row takes little time
     const { failure, failed, place, isUseful } = progress
     if (failure !== undefined && !isLast) throw failure.error

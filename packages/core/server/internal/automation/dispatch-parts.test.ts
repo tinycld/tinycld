@@ -130,6 +130,8 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
     const broken: BrokenTriggerPayload[] = []
     /** How many jobs of a broken trigger wait after each other. */
     const brokenJobs: number[] = []
+    /** As the answer of `attemptAll`, for each of these jobs. */
+    const attemptsOfBroken: (number | null)[] = []
     const notes = new Map<string, { value: unknown; end: number }>()
     const steps: string[][] = []
     const parted: number[] = []
@@ -255,7 +257,7 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         brokenJobs.push(broken.length)
         while (broken.length > 0) {
             // At one time, as on a server with more than one place for jobs
-            await Promise.all(
+            const counts = await Promise.all(
                 broken
                     .splice(0)
                     .map(payload =>
@@ -264,6 +266,7 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
                         )
                     )
             )
+            attemptsOfBroken.push(...counts)
             brokenJobs.push(broken.length)
         }
         return attempts
@@ -291,6 +294,7 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         notify,
         parted,
         brokenJobs,
+        attemptsOfBroken,
         runJob,
         runAll,
         /** The rules of each list of runs whose actions go one after the other. */
@@ -804,6 +808,21 @@ describe('when a function of the package fails', () => {
             const others = idsOf(all).filter(id => id !== 'person-3-rule-1')
             expect(rulesOf(runs)).toEqual(others.sort())
             expect(lost()).toMatchObject([{ ruleIds: ['person-3-rule-1'] }])
+        })
+
+        test('a notice that fails holds back no error', async () => {
+            const { runAll, runs, notify, log, lost, attemptsOfBroken } = await startSlow({
+                owners: () => people,
+            })
+            notify.notifyAdministrators.mockRejectedValue(new Error('no notice'))
+            await runAll()
+            expect(rulesOf(runs)).toEqual(idsOf(all).sort())
+            expect(lost()).toEqual([])
+            // Only the first job has the notice, and its other attempts write nothing
+            expect(attemptsOfBroken.filter(count => count !== 1)).toEqual([null])
+            expect(notify.notifyAdministrators).toHaveBeenCalledTimes(ATTEMPTS)
+            const lines = log.error.mock.calls.map(([, text]) => text)
+            expect(lines).toContain('the administrators were not told of a broken trigger')
         })
 
         test('the jobs end when nothing can be written', async () => {

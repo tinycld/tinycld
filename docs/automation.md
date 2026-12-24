@@ -451,7 +451,9 @@ is `RULE_COST` in `limits.ts`, and a rule with no `size` counts as too large. Th
 rule gets one run with the reason and no record, and its owner gets the same
 notification. The owner can make it smaller or delete it. When the server cannot
 turn it off, because the write of the row takes too long, the rule stays on and
-does not run. Its owner hears it one time in a day at most. A personal rule of a
+does not run. Its owner hears it one time in a day at most. When the notification
+fails each time, the rule is off all the same: the history of the rule and a line
+in the log say it. A personal rule of a
 deleted person stays as it is, and no job tries to turn it off for its size.
 
 ## Receiving webhooks
