@@ -950,3 +950,21 @@ To run it: start `ferrobase dev` with `--seed --env test-rules`, sign in, and op
 
 - **A menu that hangs from the top edge above the sheet is not in the accessibility tree on iOS.** Seen for the menus of the field, the test and the value. The menu of the trigger, which rests on the bottom edge, is in the tree. So Maestro pressed these rows by their place on the screen. The cause is not known. VoiceOver was not tried.
 - Not run: a real phone, a release bundle.
+
+## The search
+
+**Nothing of it ran on a device.** The spec in `tests/fixture-pages/search/` covers the web at both sizes. No package of the app gives a search yet, so put the two packages of that directory in `packages/` of a copy of the app.
+
+| Step | Correct result | iOS | Android |
+|---|---|---|---|
+| Phone: More, then Search | the search has the full screen, its top line is below the camera, and the keyboard opens | owed | owed |
+| Safari on an iPhone: the same | the keyboard opens with no second touch | owed | - |
+| Type a word at once | no letter gets lost | owed | owed |
+| `minutes`, then scroll to the last row | the row shows above the keyboard, and one touch opens its record. The keyboard closes | owed | owed |
+| ⌫ with no text after a label | the label goes away. A label also goes with one touch | owed | owed |
+| The back button. The first press closes only the keyboard | the search closes | no button | owed |
+| Turn the phone with a typed text | the text stays, and nothing is below the camera | owed | owed |
+| Tablet: Search in the bar at the left | a dialog opens, and the label of the open app is in it | owed | owed |
+| Tablet with a keyboard: `/`, then a word, the arrow keys, ↵ and Esc | the first letter is there, the arrow keys select a row, ↵ opens it, Esc closes the search | owed | owed |
+| VoiceOver and TalkBack | after a search it reads the number of results and the notes one time. Each row is a button, and a label reads "Remove" and its name | owed | owed |
+| Airplane mode, then a word | after 5 seconds a note names each app that did not answer | owed | owed |

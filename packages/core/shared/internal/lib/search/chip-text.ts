@@ -44,5 +44,9 @@ export function createPickQueue() {
             handler(row)
             return true
         },
+        /** Drops the held row, because the user goes on with another text. */
+        forget(): void {
+            held = null
+        },
     }
 }

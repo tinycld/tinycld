@@ -431,7 +431,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.search` (see "Search") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -1883,7 +1883,8 @@ The total was not measured above 1,000,000 rows. When a run fails, the job runs 
 
 | Old | New |
 |---|---|
-| `@tinycld/core/lib/search/types` | `@tinycld/core/shared/lib/search/types`: `SearchRow`, `SourceRow`, `SearchRequest`, `SearchAnswer`, `SearchAdapterModule` |
+| `@tinycld/core/lib/search/types` | `@tinycld/core/shared/lib/search/types`: `SearchRow`, `SourceRow`, `SearchRequest`, `SearchAnswer`, `SearchAdapterModule`, `SearchContribution` |
+| `search: { adapter }` in the manifest | An entry in the slot `core.search`, below |
 | `row.slug` of `SearchRow` | `row.package` |
 | No date in a row | `at`, the date that orders the rows, in ms, or null. The rows of all packages go from new to old |
 | `@tinycld/core/lib/use-api-search` | `@tinycld/core/client/lib/use-api-search`, with the same options and the same result |
@@ -1919,6 +1920,38 @@ defineSearch({ rpc, log, reject }, 'widgets', async (request, { db }) => {
 - **A text that finds too much** (the error `too_many_rows` of `run`) gives the caller `rejected` with the reason `too_many_matches`, and no line in the log.
 - **Each other error of `run`, or a malformed row,** gives the caller `rejected` with the reason `search_failed`. The log has the package and the kind of the error. It does not have the text of the error, because that can have the words of the user.
 - **The answer has only the keys of `SourceRow`.** The app adds the name of the package. Put a value that only your package needs in `fields`.
+
+**The part of a package in the client.** The search shows a package only when it gives an entry in the slot `core.search`. An entry with no function `<package>.search` on the server shows as a failure in each search, so add both in one change. The entry is a small module, and it loads the actions when the search opens:
+
+```ts
+// manifest.ts
+client: { slots: { 'core.search': 'client/search' } },
+```
+
+```ts
+// client/search.ts
+import type { SearchContribution } from '@tinycld/core/shared/lib/search/types'
+
+const search: SearchContribution = { load: () => import('./search-actions') }
+export default search
+```
+
+```ts
+// client/search-actions.ts
+import { packageHref } from '@tinycld/core/client/lib/org-routes'
+import type { SearchRow } from '@tinycld/core/shared/lib/search/types'
+import { type Href, router } from 'one'
+
+const onSelect = (row: SearchRow) => router.push(`${packageHref('widgets')}/${row.id}` as Href)
+
+export const useSearchActions = () => ({ onSelect })
+```
+
+- The search has the label, the icon and the place of `nav` in the manifest. `label` in the entry replaces the label.
+- The search calls `useSearchActions` of each package while it is open, also of one with no rows. So the hook only takes a navigation function or a store: it never reads, subscribes or writes.
+- A user types the `name` of the package and a colon to search only that package.
+- The search leaves out a hidden app: no name and no call.
+- `tests/fixture-pages/search/packages/` has two full examples.
 
 ## Share links
 

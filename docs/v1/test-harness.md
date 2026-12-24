@@ -147,7 +147,7 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1c reports | Each `reports-…` spec, `sheet-swipe-refuse`, `sheet-in-drawer` | The screens of the lane, and the fixture package `salesstub`. The part of `sheet-in-drawer` with the drawer of a group is done: `tests/e2e/groups.spec.ts` |
 | 1d automation | `menu-pointer-focus`: the focus stays in the search while the options come | A way to hold the answer of a live query. The search itself, with the arrow keys and Enter, is in `tests/e2e/rules.spec.ts` |
 | 1e notify and editor | `notify-registry` | The registry (G5) |
-| 1f search and sharing | `search-palette` | The search, and its fixture packages |
+| 1f search and sharing | `search-palette` is written, with its two packages, in `tests/fixture-pages/search/` | The fixture packages in the e2e run |
 | 1g settings and help | `package-terms-owner`, `package-terms-blocked`, `admin`, `admin-role-access` (the other cases) | The screens of the lane, and the fixture package `termsstub` |
 | 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
 
@@ -201,7 +201,8 @@ The `tinycld` repo has more stubs of the same kind in `tests/*-stub.*`. The same
 | Helper or pattern today | File | Uses | v1 replacement | Gap |
 |---|---|---|---|---|
 | Scripts that write the packages `shortcut-stub`, two search stubs, `forms-host-stub`, `salesstub` and `termsstub` | `tests/scripts/scaffold-*.ts` | 5 CI steps | Fixture packages in the `tinycld` repo, in `tests/fixtures/packages/<name>/`. The e2e run links each one to `packages/<name>`. Ferrobase accepts such a link (`workspace.md`, row 1). Names have no hyphen: `shortcutstub`, `formsstub` | - |
-| Sources that the search and report stubs register from Go | `tests/scripts/reports-stub/`, `scaffold-search-stubs.ts` | 5 CI steps | TS entries in the registry of core | G5 |
+| Sources that the report stubs register from Go | `tests/scripts/reports-stub/` | 5 CI steps | TS entries in the registry of core | G5 |
+| Sources that the search stubs register from Go | `scaffold-search-stubs.ts` (removed) | 1 CI step | `defineSearch` and an entry in the slot `core.search`, in the packages of `tests/fixture-pages/search/` | - |
 
 A linked fixture package is outside `packages/`, but it is inside the app, so its imports find the `node_modules` of the app. A small package `fixt` with one route, linked in this way in the copy of `workspace.md`, gave exit 0 for `ferrobase build`, and its route was in the output.
 

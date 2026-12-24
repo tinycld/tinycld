@@ -80,4 +80,13 @@ describe('createPickQueue', () => {
         expect(onSelect).toHaveBeenCalledTimes(1)
         expect(onSelect).toHaveBeenCalledWith(later)
     })
+
+    it('does not open a row that the user left', () => {
+        const queue = createPickQueue()
+        const onSelect = vi.fn()
+        queue.pick(row)
+        queue.forget()
+        expect(queue.register('gizmos', onSelect)).toBe(false)
+        expect(onSelect).not.toHaveBeenCalled()
+    })
 })
