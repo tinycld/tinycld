@@ -304,6 +304,21 @@ describe('a form with a stored definition that is not valid', () => {
         await expect(publish({ form })).rejects.toMatchObject(refused('invalid_definition', 'form'))
     })
 
+    test('says which field has the error, and what to do', async () => {
+        const form = await createForm()
+        const story = { ...toggle, key: 'story', kind: 'textarea', label: 'Story' }
+        const defaults = { story: 'x'.repeat(10_001) }
+        await admin.connection.call('core.probeRaw', {
+            id: form,
+            definition: JSON.stringify({ ...definition, fields: [story], defaults }),
+        })
+        await expect(publish({ form })).rejects.toMatchObject({
+            ...refused('invalid_definition', 'form'),
+            message:
+                'This form has an error. In "Story": Story default is too long: at most 10,000 characters. Open the form in the editor, correct it and save it. Then make the link.',
+        })
+    })
+
     test('keeps a link that it has, which a visitor still gets', async () => {
         const made = await publish({ enabled: true })
         await spoil(made.form)
