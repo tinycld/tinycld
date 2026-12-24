@@ -1,9 +1,15 @@
 import { Refusal } from '@tinycld/core/client/internal/components/settings/list-parts'
-import { HeirField } from '@tinycld/core/client/internal/components/settings/members/HeirField'
 import {
-    movedWork,
+    HeirField,
+    useHeirs,
+} from '@tinycld/core/client/internal/components/settings/members/HeirField'
+import {
+    type PackageWork,
     type RemovalAnswer,
+    removalNews,
     rulesNotMoved,
+    workOf,
+    workTitle,
 } from '@tinycld/core/client/internal/lib/members/handover'
 import { type Member, memberName } from '@tinycld/core/client/internal/lib/members/use-members'
 import {
@@ -14,6 +20,7 @@ import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { errorToString } from '@tinycld/core/client/lib/errors'
 import { usePackages } from '@tinycld/core/client/lib/packages'
+import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useReauth } from '@tinycld/core/client/lib/use-reauth'
 import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
@@ -26,7 +33,7 @@ import {
     useWatch,
     z,
 } from '@tinycld/core/client/ui/form'
-import { type ReactNode, useRef } from 'react'
+import { type ReactNode, useEffect, useRef } from 'react'
 import { useFormState } from 'react-hook-form'
 import { Text, type TextInputInstance, View } from 'react-native'
 
@@ -51,6 +58,15 @@ const workOptions = (name: string) => [
     },
 ]
 
+/** Long enough for a list of counts. */
+const NEWS_MS = 12_000
+
+function showNews(name: string, body: string | null) {
+    if (body === null) return
+    const title = `${name} is removed`
+    useToastStore.getState().addToast({ title, body, variant: 'info', duration: NEWS_MS })
+}
+
 function useRemoval(member: Member, onRemoved: () => void) {
     const name = memberName(member)
     const nameInput = useRef<TextInputInstance>(null)
@@ -67,8 +83,12 @@ function useRemoval(member: Member, onRemoved: () => void) {
         operation: 'members.remove',
         isReusable: true,
         save: async ({ work, heir }) => {
+            const isGiven = work === 'give'
+            const shown = isGiven ? (preview.data ?? null) : null
             try {
-                await remove({ userId: member.id, name, heirId: work === 'give' ? heir : null })
+                const heirId = isGiven ? heir : null
+                const done = await remove({ userId: member.id, name, heirId })
+                if (done !== null) showNews(name, removalNews(name, done, shown))
             } catch (failure) {
                 // The browser took the focus from the button, which was off
                 focusName()
@@ -80,19 +100,28 @@ function useRemoval(member: Member, onRemoved: () => void) {
     const { control, isBusy, setValue } = form
     const [work, heirId] = useWatch({ control, name: ['work', 'heir'] })
     const isGiving = work === 'give'
-    const isPreviewed = preview.isSuccess && preview.variables === heirId
-    const isReady = isFormSubmittable(useFormState({ control })) && (!isGiving || isPreviewed)
+    const heirList = useHeirs(member.id)
+    const heir = heirList.heirs.find(({ id }) => id === heirId)
+    const isCounted = heir !== undefined && preview.isSuccess && preview.variables === heir.id
+    const isReady = isFormSubmittable(useFormState({ control })) && (!isGiving || isCounted)
     const chooseHeir = (id: string) => {
         setValue('heir', id, { shouldValidate: true })
         if (id !== '') preview.mutate(id)
     }
+    // Another manager can disable, remove or make a guest of the chosen person. When that is taken back, an old count must
+    // not come back with the person.
+    const isHeirGone = heirId !== '' && heir === undefined
+    useEffect(() => {
+        if (isHeirGone) setValue('heir', '', { shouldValidate: true })
+    }, [isHeirGone, setValue])
     return {
         ...form,
         name,
         nameInput,
         proofDialog,
         preview,
-        heirId,
+        heirList,
+        heir,
         chooseHeir,
         isGiving,
         canRemove: isReady && !isBusy,
@@ -115,7 +144,7 @@ interface RemoveMemberDialogProps {
 export function RemoveMemberDialog(props: RemoveMemberDialogProps) {
     const { member, isOpen, onClose, onRemoved, onRestoreFocus } = props
     const form = useRemoval(member, onRemoved)
-    const { control, name, isBusy, send, preview } = form
+    const { control, name, isBusy, send, preview, heir } = form
     // A refusal shows in the form, so the form stays until the answer
     const close = () => {
         if (!isBusy) onClose()
@@ -147,15 +176,15 @@ export function RemoveMemberDialog(props: RemoveMemberDialogProps) {
                     />
                     <Heir isVisible={form.isGiving}>
                         <HeirField
-                            leaverId={member.id}
-                            value={form.heirId}
+                            list={form.heirList}
+                            chosen={heir}
                             onChange={form.chooseHeir}
                             isDisabled={isBusy}
                         />
                         <Preview
-                            isVisible={form.heirId !== ''}
+                            isVisible={heir !== undefined}
                             preview={preview}
-                            onRetry={() => form.chooseHeir(form.heirId)}
+                            onRetry={() => form.chooseHeir(heir?.id ?? '')}
                         />
                     </Heir>
                     <TextInput
@@ -237,32 +266,42 @@ function PreviewFailure({ error, onRetry }: { error: Error | null; onRetry: () =
 function Moved({ answer }: { answer: RemovalAnswer | undefined }) {
     const installed = usePackages()
     if (answer === undefined) return null
-    const work = movedWork(answer, installed)
-    const rows = work.map(({ name, label, count }) => (
-        <View key={name} testID={`moved-${name}`} className="flex-row justify-between gap-3">
+    const packages = workOf(answer, installed).map(work => (
+        <PackageCounts key={work.name} work={work} />
+    ))
+    return (
+        <View className="gap-2 rounded-lg bg-surface-secondary p-3">
+            <Text className="text-sm font-medium text-foreground">{workTitle(answer)}</Text>
+            {packages}
+            <RulesNote count={rulesNotMoved(answer)} />
+        </View>
+    )
+}
+
+function PackageCounts({ work }: { work: PackageWork }) {
+    const rows = work.counts.map(({ key, label, count }) => (
+        <View key={key} className="flex-row justify-between gap-3">
             <Text className="min-w-0 flex-1 text-sm text-foreground">{label}</Text>
             <Text className="text-sm text-foreground">{count}</Text>
         </View>
     ))
     return (
-        <View className="gap-1 rounded-lg bg-surface-secondary p-3">
-            <Text className="text-sm font-medium text-foreground">
-                {work.length === 0
-                    ? 'This person owns no work that can get a new owner.'
-                    : 'Records that get the new owner:'}
-            </Text>
+        <View testID={`work-of-${work.name}`} className="gap-1">
+            <Text className="text-sm text-muted-foreground">{work.label}</Text>
             {rows}
-            <RulesNote count={rulesNotMoved(answer)} />
         </View>
     )
 }
 
 function RulesNote({ count }: { count: number }) {
     if (count === 0) return null
-    const subject = count === 1 ? '1 rule' : `${count} rules`
+    const text =
+        count === 1
+            ? '1 rule of the organization cannot go to this person, because only an owner or an admin can own it. An admin can turn it on again later and then owns it.'
+            : `${count} rules of the organization cannot go to this person, because only an owner or an admin can own them. An admin can turn them on again later and then owns them.`
     return (
         <Text testID="rules-not-moved" className="text-sm text-foreground">
-            {`${subject} of the organization cannot go to this person, because only an owner or an admin can own one. An admin can turn it on again later and then owns it.`}
+            {text}
         </Text>
     )
 }

@@ -12,30 +12,42 @@ const nameOf = ({ name, email }: Person) => name || email || 'No name'
 /** So few that the rest of the dialog stays on the screen. The search finds the others. */
 const MOST_SHOWN = 5
 
-function findPersons(persons: Person[], leaverId: string, query: string) {
+function findPersons(persons: Person[], query: string) {
     const text = query.trim().toLowerCase()
-    return persons
-        .filter(({ id, isGuest }) => !isGuest && id !== leaverId)
-        .filter(({ name, email }) => `${name}\n${email ?? ''}`.toLowerCase().includes(text))
+    return persons.filter(({ name, email }) =>
+        `${name}\n${email ?? ''}`.toLowerCase().includes(text)
+    )
+}
+
+/**
+ * Who can get the work of a person who leaves: anybody with an active account who is no guest. The server refuses the
+ * others. The list follows the changes of the users, so a chosen person can go out of it.
+ */
+export function useHeirs(leaverId: string) {
+    const { persons, isReady, isError, retry } = usePersons()
+    // After a failure the list can be old
+    const heirs = isError ? [] : persons.filter(({ id, isGuest }) => !isGuest && id !== leaverId)
+    return { heirs, isReady, isError, retry }
 }
 
 interface HeirFieldProps {
-    leaverId: string
-    /** The id of the chosen person, or an empty text. */
-    value: string
+    list: ReturnType<typeof useHeirs>
+    chosen: Person | undefined
+    /** It gets the id of a person, or an empty text. */
     onChange: (personId: string) => void
     isDisabled: boolean
 }
 
-/** Chooses who gets the work of a person who leaves: anybody with an active account who is no guest. */
-export function HeirField({ leaverId, value, onChange, isDisabled }: HeirFieldProps) {
-    const { persons, isReady, isError, retry } = usePersons()
+/** Chooses who gets the work of a person who leaves. */
+export function HeirField({ list, chosen, onChange, isDisabled }: HeirFieldProps) {
+    const { heirs, isReady, isError, retry } = list
     const [query, setQuery] = useState('')
     const input = useRef<TextInputInstance>(null)
     const chosenRow = useRef<ViewInstance>(null)
-    const chosen = persons.find(({ id }) => id === value)
     if (isError) return <PersonsFailure onRetry={retry} />
-    if (!isReady) return null
+    if (!isReady) {
+        return <Text className="text-sm text-muted-foreground">Loading the persons…</Text>
+    }
     if (chosen) {
         const change = () => {
             onChange('')
@@ -58,7 +70,7 @@ export function HeirField({ leaverId, value, onChange, isDisabled }: HeirFieldPr
             if (chosenRow.current) moveFocus(chosenRow.current)
         })
     }
-    const found = findPersons(persons, leaverId, query)
+    const found = findPersons(heirs, query)
     const rows = found
         .slice(0, MOST_SHOWN)
         .map(person => <PersonRow key={person.id} person={person} onPress={() => choose(person)} />)
@@ -144,6 +156,7 @@ function ChosenPerson({ ref, person, onChange, isDisabled }: ChosenPersonProps) 
             ref={ref}
             tabIndex={-1}
             testID="heir-chosen"
+            role="group"
             accessibilityLabel={`The new owner is ${nameOf(person)}`}
             className="flex-row items-center gap-3 rounded-lg border border-border px-3 py-2 web:outline-none"
         >

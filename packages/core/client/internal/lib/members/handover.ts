@@ -1,6 +1,7 @@
-// What the dialog that removes a member says about the work that goes to another person. Core knows no package, so it reads
-// only the names of the counts: "Offboard" in CONVERSION.md tells the rule to the packages.
+// What the dialog that removes a member says about the work. Core knows no package, so it shows each count that a package
+// gives, with the key as its name: see "Offboard" in CONVERSION.md.
 import type { Auth } from '@ferrobase/client/auth'
+import { fieldLabel } from '@tinycld/core/client/internal/lib/field-label'
 
 export type RemovalAnswer = Pick<
     Awaited<ReturnType<Auth['admin']['remove']>>,
@@ -12,37 +13,95 @@ interface NamedPackage {
     readonly nav: { readonly label: string } | null
 }
 
-export interface MovedWork {
-    /** The name of a package, for the `key` of a row. */
+export interface PackageWork {
+    /** The name of the package, for the `key` of a row. */
     name: string
     label: string
-    count: number
+    counts: { key: string; label: string; count: number }[]
 }
 
-const isMoved = (count: string) => count.endsWith('Moved') && !count.endsWith('NotMoved')
+const CORE_LABELS: Readonly<Record<string, string>> = {
+    orgRulesMoved: 'Rules of the organization that get the new owner',
+    orgRulesOff: 'Rules of the organization that go off',
+    personalRulesOff: 'Personal rules that go off',
+    ruleSecretsDeleted: 'Secrets of the personal rules that are deleted',
+}
 
-/** The records that go to the new owner, for each package that has some, in the order of the labels. */
-export function movedWork(
-    { reassigned, packages }: RemovalAnswer,
-    installed: readonly NamedPackage[]
-): MovedWork[] {
-    const counts = new Map<string, number>()
-    const add = (name: string, count: number) => counts.set(name, (counts.get(name) ?? 0) + count)
+// It has a sentence of its own: see `rulesNotMoved`
+const NOT_MOVED = 'orgRulesNotMoved'
+
+/** Each count that is not zero, with the name of its package. */
+function countsOf({ reassigned, packages }: RemovalAnswer) {
     // The key is `<package>/<collection>.<field>`
-    for (const [field, count] of Object.entries(reassigned)) add(field.split('/')[0], count)
-    for (const [name, ofPackage] of Object.entries(packages)) {
-        for (const [key, count] of Object.entries(ofPackage)) if (isMoved(key)) add(name, count)
-    }
+    const ofFields = Object.entries(reassigned).map(([field, count]) => {
+        const [name, key = ''] = field.split('/')
+        return { name, key, label: fieldLabel(key.split('.')[0]), count, isMoved: true }
+    })
+    const ofHooks = Object.entries(packages).flatMap(([name, counts]) =>
+        Object.entries(counts).map(([key, count]) => {
+            const label = (name === 'core' ? CORE_LABELS[key] : undefined) ?? fieldLabel(key)
+            // Nobody knows what a count of a package means, so it can be work that moves
+            return { name, key, label, count, isMoved: name !== 'core' || key === 'orgRulesMoved' }
+        })
+    )
+    return [...ofFields, ...ofHooks].filter(({ count }) => count !== 0)
+}
+
+/** What the removal does, for each package that has a count, in the order of the labels. */
+export function workOf(answer: RemovalAnswer, installed: readonly NamedPackage[]): PackageWork[] {
     const labelOf = (name: string) => {
-        if (name === 'core') return 'Rules of the organization'
+        if (name === 'core') return 'Organization'
         return installed.find(entry => entry.name === name)?.nav?.label ?? name
     }
-    return [...counts]
-        .filter(([, count]) => count > 0)
-        .map(([name, count]) => ({ name, label: labelOf(name), count }))
+    const shown = countsOf(answer).filter(({ name, key }) => name !== 'core' || key !== NOT_MOVED)
+    return [...new Set(shown.map(({ name }) => name))]
+        .map(name => ({
+            name,
+            label: labelOf(name),
+            counts: shown
+                .filter(row => row.name === name)
+                .map(({ key, label, count }) => ({ key, label, count })),
+        }))
         .sort((a, b) => a.label.localeCompare(b.label))
+}
+
+/** The sentence above the counts. */
+export function workTitle(answer: RemovalAnswer): string {
+    const counts = countsOf(answer)
+    if (counts.length === 0) return 'The person who leaves owns no work.'
+    if (!counts.some(({ isMoved }) => isMoved)) return 'No records go to this person.'
+    return 'What the removal does:'
 }
 
 /** The rules of the organization that the new owner cannot have, because only an owner or an admin can. */
 export const rulesNotMoved = ({ packages }: RemovalAnswer): number =>
-    packages.core?.orgRulesNotMoved ?? 0
+    packages.core?.[NOT_MOVED] ?? 0
+
+const asText = (answer: RemovalAnswer) =>
+    countsOf(answer)
+        .map(({ name, key, count }) => `${name}/${key} ${count}`)
+        .sort()
+        .join('\n')
+
+/**
+ * What the manager does not know after the removal, or null. `shown` is the count before the press: a record can come or
+ * go between the two. It is null when the work stayed as it was.
+ */
+export function removalNews(
+    leaver: string,
+    done: RemovalAnswer,
+    shown: RemovalAnswer | null
+): string | null {
+    const { personalRulesOff = 0, orgRulesOff = 0 } = done.packages.core ?? {}
+    const rulesOff = personalRulesOff + orgRulesOff
+    const news: string[] = []
+    if (rulesOff > 0) {
+        news.push(`${rulesOff === 1 ? '1 rule' : `${rulesOff} rules`} of ${leaver} went off.`)
+    }
+    if (shown !== null && asText(shown) !== asText(done)) {
+        const counts = countsOf(done).map(({ label, count }) => `${label}: ${count}`)
+        const list = counts.join(', ') || 'nothing'
+        news.push(`The work changed after the count. The removal did this: ${list}.`)
+    }
+    return news.join(' ') || null
+}

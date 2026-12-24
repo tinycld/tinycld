@@ -87,8 +87,8 @@ for a time, choose **Disable the account** instead.
 3. Choose what happens to the work:
    - **Keep their work**: all records stay as they are. The rules that the person
      owns go off.
-   - **Give their work to another person**: choose the new owner. The app then shows
-     how many records of each app go to that person.
+   - **Give their work to another person**: choose the new owner, who cannot be a guest.
+     The app then shows what the removal does in each app, with the number of records.
 4. Type the name of the person, then choose **Remove**. The app can ask for your own
    password first.
 

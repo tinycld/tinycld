@@ -106,7 +106,7 @@ async function create(collection: string, values: Row): Promise<string> {
 }
 
 interface Removal {
-    to?: SignedInClient
+    to?: { id: string }
     isDryRun?: boolean
     isRefused?: boolean
 }
@@ -289,6 +289,38 @@ describe('a delete that does not end', () => {
             status: 200,
             body: { dryRun: true, reassigned: {} },
         })
+        expect(await stateOf(leaver)).toEqual(before)
+    })
+
+    test('a guest cannot get the work, and nothing changes', async () => {
+        const leaver = await makeLeaver()
+        const heir = await clients.signIn('guest')
+        const before = await stateOf(leaver)
+        const message = 'A guest cannot take the work. Choose another person.'
+        const detail = { package: 'core', reason: 'guest_heir', message }
+        const refused = { status: 409, body: { error: { code: 'offboard_refused', detail } } }
+        for (const isDryRun of [true, false]) {
+            expect(await removeUser(leaver, { to: heir, isDryRun })).toMatchObject(refused)
+        }
+        expect(await stateOf(leaver)).toEqual(before)
+    })
+
+    test('nobody but a live user who stays can get the work', async () => {
+        const leaver = await makeLeaver()
+        const disabled = await clients.signIn('member')
+        const set = await boss.fetch(`/api/auth/admin/users/${disabled.id}`, {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ disabled: true }),
+        })
+        expect(set.status).toBe(200)
+        const deleted = await clients.signIn('member')
+        expect((await removeUser(deleted)).status).toBe(200)
+        const before = await stateOf(leaver)
+        const refused = { status: 400, body: { error: { code: 'transfer_target_invalid' } } }
+        for (const to of [disabled, deleted, leaver, { id: newId() }]) {
+            expect(await removeUser(leaver, { to })).toMatchObject(refused)
+        }
         expect(await stateOf(leaver)).toEqual(before)
     })
 

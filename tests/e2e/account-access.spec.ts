@@ -116,7 +116,9 @@ test('after a lost answer, the user reads that the account is still there, or is
     await openDelete(page, account)
     await emailField(page).fill(account.email)
     await confirmButton(page).click()
-    await expect(question(page).getByRole('alert')).toContainText('Your account is still there')
+    await expect(question(page).getByRole('alert')).toContainText(
+        'Your account was still there a moment ago'
+    )
 
     // Now the server does the work, and only its answer is lost
     isSent = true

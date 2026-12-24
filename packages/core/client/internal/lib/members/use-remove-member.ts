@@ -1,4 +1,5 @@
 import { isAnswerLost } from '@tinycld/core/client/internal/lib/answer-lost'
+import type { RemovalAnswer } from '@tinycld/core/client/internal/lib/members/handover'
 import { useMemberStep } from '@tinycld/core/client/internal/lib/members/member-steps'
 import { readStates } from '@tinycld/core/client/internal/lib/members/use-members'
 import { SignInError, useAccountStep } from '@tinycld/core/client/lib/auth'
@@ -35,7 +36,9 @@ export interface Removal {
     heirId: string | null
 }
 
-/** Removes a member. It resolves when the person is gone, also when the answer of the server was lost. */
+/**
+ * Removes a member. It resolves when the person is gone, with what the server did, or with null when its answer was lost.
+ */
 export function useRemoveMember(withProof: WithProof) {
     const step = useMemberStep(REFUSALS)
     const accountStep = useAccountStep()
@@ -50,14 +53,15 @@ export function useRemoveMember(withProof: WithProof) {
         return !states.has(userId)
     }
 
-    return async ({ userId, name, heirId }: Removal): Promise<void> => {
+    return async ({ userId, name, heirId }: Removal): Promise<RemovalAnswer | null> => {
         const transferTo = heirId ?? undefined
         try {
-            await withProof(() => step(auth => auth.admin.remove(userId, { transferTo })))
+            return await withProof(() => step(auth => auth.admin.remove(userId, { transferTo })))
         } catch (error) {
             if (!isAnswerLost(error)) throw error
-            if (await isGoneAfter(name, userId)) return
-            const text = `The answer of the server did not arrive. ${name} is still a member. Try again.`
+            if (await isGoneAfter(name, userId)) return null
+            // After a time-out the server can still be at work
+            const text = `The answer of the server did not arrive. ${name} was still a member a moment ago. Look at the list before you try again.`
             throw new SignInError('offline', { text })
         }
     }

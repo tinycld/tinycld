@@ -1,6 +1,7 @@
 import { FerrobaseError } from '@ferrobase/client'
 import { LEFT_FORM_TITLE, showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { failureText } from '@tinycld/core/client/internal/lib/failure-text'
+import { fieldLabel } from '@tinycld/core/client/internal/lib/field-label'
 import { isFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
 import { log } from '@tinycld/core/client/lib/logger'
 import { UserError } from '@tinycld/core/client/lib/user-error'
@@ -155,15 +156,6 @@ function placeFieldErrors<T extends FieldValues>(
         else unplaced.push(message)
     }
     return unplaced
-}
-
-/** `due_date` and `dueDate` as "Due date". */
-function fieldLabel(field: string): string {
-    const words = field
-        .replaceAll('_', ' ')
-        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-        .toLowerCase()
-    return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
 /**

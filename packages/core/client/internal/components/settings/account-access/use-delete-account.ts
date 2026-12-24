@@ -40,8 +40,9 @@ export function useDeleteAccount(withProof: Reauth['withProof']) {
                 'The answer of the server did not arrive, so it is not known if your account is deleted. Try again when the connection is back.'
             throw new SignInError('offline', { text })
         }
+        // After a time-out the server can still be at work
         const text =
-            'The answer of the server did not arrive. Your account is still there. Try again.'
+            'The answer of the server did not arrive. Your account was still there a moment ago. Wait a minute before you try again.'
         throw new SignInError('offline', { text })
     }
 

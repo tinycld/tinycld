@@ -7,6 +7,7 @@ import { log } from '@tinycld/core/client/lib/logger'
 import { checkUser } from '@tinycld/core/client/lib/server-fetch'
 import {
     currentSession,
+    DeviceStorageError,
     type SessionProblem,
     signOutOf,
     subscribeSession,
@@ -116,6 +117,10 @@ function refusalTextOf({ code, detail, message }: FerrobaseError): string {
     return isOfPackage ? singleLine(String(detail.message), 500) : singleLine(message, 200)
 }
 
+/** For an error with the code `storage`. Ferrobase itself writes the text about a store of the device that hangs. */
+const isOfDevice = (error: FerrobaseError) =>
+    error instanceof DeviceStorageError || error.message.startsWith('The store did not ')
+
 function signInErrorOf(error: unknown): SignInError {
     if (isNoAnswer(error)) {
         const text = 'The server did not answer. Check your connection and try again.'
@@ -125,7 +130,9 @@ function signInErrorOf(error: unknown): SignInError {
         return new SignInError('unknown', { text: 'Something went wrong. Try again.' })
     }
     if (error.code === 'storage') {
-        const text = 'This device could not save the sign-in. Unlock the device and try again.'
+        const text = isOfDevice(error)
+            ? 'This device could not save the sign-in. Unlock the device and try again.'
+            : 'The server could not read or save its data. Try again later.'
         return new SignInError('storage', { text })
     }
     // The server writes "a password has at least 12 characters"

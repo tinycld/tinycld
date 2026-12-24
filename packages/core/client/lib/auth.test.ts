@@ -176,6 +176,21 @@ test('a sign-in that a sign-out ends has no message for the user, and the log ge
     ])
 })
 
+test('a failure of the database of the server is not told as one of the device', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
+    setActiveServer(server.url)
+    const textOf = (message: string) => {
+        const failure = new FerrobaseError('storage', message)
+        return signInStep(() => Promise.reject(failure)).catch((error: Error) => error.message)
+    }
+    expect(await textOf('the user cannot be deleted: disk I/O error')).toBe(
+        'The server could not read or save its data. Try again later.'
+    )
+    // The text of Ferrobase for a store of the device that does not answer
+    expect(await textOf('The store did not write within 10000 ms')).toContain('This device')
+})
+
 test('the text of a package that refuses a delete reaches the caller, and it is no failure in the log', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     onTestFinished(() => warn.mockRestore())

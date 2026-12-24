@@ -1,13 +1,15 @@
 // A manager removes a member for ever. `offboard.test.ts` of core has what the server does with the work, and
 // `org-roles.test.ts` who can do it. No package is in this app, so the counts of a package and its refusal are answers that
 // the spec writes: they have the form that `offboard.test.ts` gets from the server.
-import type { Page, Route } from '@playwright/test'
+import type { Browser, Page, Route } from '@playwright/test'
 import { askForProof } from './ask-for-proof'
+import { changeRole } from './harness/accounts'
 import { expect, test } from './harness/test'
 import {
     login,
     loginAs,
     openMembers,
+    openSettingsItem,
     PHONE,
     sendInvite,
     TEST_COLLABORATOR_EMAIL,
@@ -92,11 +94,16 @@ for (const { layout, viewport } of [
         const leaver = await newMember()
         const guest = await newMember('guest')
         await page.setViewportSize(viewport)
+        let isMember = true
         await page.route(ONE_USER, async route => {
             if (!isDelete(route) || !isDryRun(route)) return route.fallback()
+            // The first person is an owner and the second a member, who cannot own a rule of the organization
+            isMember = !isMember
             const packages = {
-                core: { orgRulesMoved: 0, orgRulesNotMoved: 2, personalRulesOff: 1 },
-                widgets: { keysMoved: 3, draftsClosed: 9 },
+                core: isMember
+                    ? { orgRulesMoved: 0, orgRulesOff: 2, orgRulesNotMoved: 2 }
+                    : { orgRulesMoved: 2, orgRulesOff: 0, orgRulesNotMoved: 0 },
+                widgets: { keysHandedOver: 3, draftsClosed: 0 },
             }
             const reassigned = { 'widgets/parts.owner': 4 }
             await route.fulfill({ json: { reassigned, packages, dryRun: true } })
@@ -115,16 +122,18 @@ for (const { layout, viewport } of [
         await find.fill(TEST_USER_EMAIL)
         await page.getByTestId(`heir-${TEST_USER_EMAIL}`).click()
         await expect(page.getByTestId('heir-chosen')).toContainText(TEST_USER_NAME)
-        await expect(page.getByTestId('moved-widgets')).toHaveText('widgets7')
-        await expect(page.getByTestId('moved-core')).toHaveCount(0)
-        await expect(page.getByTestId('rules-not-moved')).toContainText('2 rules')
+        await expect(page.getByTestId('work-of-widgets')).toHaveText(
+            'widgetsParts4Keys handed over3'
+        )
+        await expect(page.getByTestId('work-of-core')).toContainText('that get the new owner2')
+        await expect(page.getByTestId('rules-not-moved')).toHaveCount(0)
 
         await page.getByRole('button', { name: 'Choose another person', exact: true }).click()
         await expect(preview(page)).toHaveCount(0)
         await expect(confirmButton(page)).toBeDisabled()
         await find.fill(TEST_COLLABORATOR_EMAIL)
         await page.getByTestId(`heir-${TEST_COLLABORATOR_EMAIL}`).click()
-        await expect(page.getByTestId('moved-widgets')).toBeVisible()
+        await expect(page.getByTestId('rules-not-moved')).toContainText('2 rules')
         await expect(confirmButton(page)).toBeEnabled()
 
         const sent = page.waitForRequest(request => request.method() === 'DELETE')
@@ -132,14 +141,67 @@ for (const { layout, viewport } of [
         const { searchParams } = new URL((await sent).url())
         expect([...searchParams.keys()]).toEqual(['transferTo'])
         await expectRemoved(page, leaver.email)
+        // The server did the removal and found nothing of what the written count said
+        await expect(page.getByText('The work changed after the count.')).toBeVisible()
     })
 }
 
-test('the server counts the work, and a count that failed keeps the button off', async ({
+/** The member makes a rule of the organization, in a browser of their own. */
+async function makeOrgRule(browser: Browser, account: { email: string; password: string }) {
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    await loginAs(page, account.email, account.password)
+    await openSettingsItem(page, 'Rules')
+    await page.getByTestId('rules-tab-org').click()
+    await page.getByTestId('rule-new').click()
+    await page.getByTestId('rule-name').fill('Rule of a leaver')
+    await page.getByRole('button', { name: /^Trigger: / }).click()
+    await page.getByTestId('trigger-option-core:manual').click()
+    await page.getByRole('button', { name: 'add action', exact: true }).click()
+    await page.getByTestId('action-option-core:notify').click()
+    await page.getByTestId('rule-param-title').getByRole('textbox').fill('t')
+    await page.getByTestId('rule-builder-save').click()
+    await expect(page.getByTestId('rule-builder')).toHaveCount(0)
+    await context.close()
+}
+
+test('a chosen person who becomes a guest is not chosen any more', async ({
     page,
+    server,
     newMember,
 }) => {
-    const { email } = await newMember()
+    const leaver = await newMember()
+    const heir = await newMember('admin')
+    await login(page)
+    await openRemoval(page, leaver.email)
+    await nameField(page).fill(NAME)
+    await page.getByTestId('work-give').click()
+    const find = page.getByRole('textbox', { name: 'Find the new owner', exact: true })
+    await find.fill(heir.email)
+    await page.getByTestId(`heir-${heir.email}`).click()
+    await expect(preview(page)).toContainText('owns no work')
+    await expect(confirmButton(page)).toBeEnabled()
+
+    await changeRole(server, heir.id, 'guest')
+    await expect(page.getByTestId('heir-chosen')).toHaveCount(0)
+    await expect(preview(page)).toHaveCount(0)
+    await expect(confirmButton(page)).toBeDisabled()
+    await expect(question(page)).toContainText('No person found')
+
+    // The person is in the list again, and the manager must choose again
+    await changeRole(server, heir.id, 'admin')
+    await expect(page.getByTestId(`heir-${heir.email}`)).toBeVisible()
+    await expect(confirmButton(page)).toBeDisabled()
+})
+
+test('the server counts the work, and a count that failed keeps the button off', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    const account = await newMember('admin')
+    const { email } = account
+    await makeOrgRule(browser, account)
     await login(page)
     await askForProof(page, '/api/auth/admin/users/*')
     await openRemoval(page, email)
@@ -154,10 +216,23 @@ test('the server counts the work, and a count that failed keeps the button off',
     await expect(preview(page)).toContainText('you gave no proof')
     await expect(confirmButton(page)).toBeDisabled()
     await preview(page).getByRole('button', { name: 'Count again', exact: true }).click()
-    await expect(preview(page)).toContainText('owns no work')
+    await expect(page.getByTestId('work-of-core')).toHaveText(
+        'OrganizationRules of the organization that get the new owner1'
+    )
     await expect(confirmButton(page)).toBeEnabled()
 
-    // The dry run changed nothing
+    // With no new owner, the manager reads after the removal that the rule went off
+    await page.getByTestId('work-keep').click()
+    await confirmButton(page).click()
+    await expectRemoved(page, email)
+    await expect(page.getByText(`1 rule of ${NAME} went off.`)).toBeVisible()
+})
+
+test('a dialog that closes with no removal gives the focus back', async ({ page, newMember }) => {
+    const { email } = await newMember()
+    await login(page)
+    await openRemoval(page, email)
+    await nameField(page).fill(NAME)
     await question(page).getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(page.getByTestId('member-remove')).toBeFocused()
     await page.keyboard.press('Escape')
@@ -202,7 +277,9 @@ test('after a lost answer, the dialog tells if the person is still a member', as
     await openRemoval(page, email)
     await nameField(page).fill(NAME)
     await confirmButton(page).click()
-    await expect(question(page).getByRole('alert')).toContainText(`${NAME} is still a member`)
+    await expect(question(page).getByRole('alert')).toContainText(
+        `${NAME} was still a member a moment ago`
+    )
 
     // Now the server does the work, and only its answer is lost
     isSent = true

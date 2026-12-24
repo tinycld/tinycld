@@ -100,6 +100,7 @@ function MemberManager() {
                 ref={list}
                 tabIndex={-1}
                 testID="members-list"
+                role="region"
                 accessibilityLabel="Members"
                 className="flex-1 web:outline-none"
             >

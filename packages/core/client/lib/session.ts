@@ -52,6 +52,13 @@ export interface Session {
 // The waits before the start asks again, while the user is not known. The last one repeats.
 const RETRY_MS = [1_000, 2_000, 4_000, 8_000, 15_000]
 
+/** A store of this device failed. The server also has an error with the code `storage`, for its own database. */
+export class DeviceStorageError extends FerrobaseError {
+    constructor(message: string) {
+        super('storage', message)
+    }
+}
+
 /**
  * Ferrobase takes each error that is no `FerrobaseError` for a failure of the network, and the errors of a key store
  * are none. The value can be a token, so it is taken out of the text of the error before the log gets it. A store that
@@ -67,10 +74,7 @@ function checkedStorage(store: TokenStorage): TokenStorage {
             return result
         } catch (error) {
             const text = error instanceof Error ? error.message : String(error)
-            const failure = new FerrobaseError(
-                'storage',
-                value ? text.replaceAll(value, '[value]') : text
-            )
+            const failure = new DeviceStorageError(value ? text.replaceAll(value, '[value]') : text)
             if (!isFailing) log.error('core.session.storage', failure)
             isFailing = true
             throw failure

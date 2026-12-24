@@ -147,6 +147,15 @@ export async function disableUser(server: TestServer, userId: string): Promise<v
     await (await ownerOf(server)).admin.update(userId, { disabled: true })
 }
 
+/** Gives a user another role, as another manager does at the same time. */
+export async function changeRole(
+    server: TestServer,
+    userId: string,
+    role: NewMemberRole
+): Promise<void> {
+    await (await ownerOf(server)).admin.update(userId, { role })
+}
+
 /** Deletes the user with this email. The row stays in `users`, with no email. */
 export async function deleteUser(server: TestServer, email: string): Promise<void> {
     const auth = await ownerOf(server)
