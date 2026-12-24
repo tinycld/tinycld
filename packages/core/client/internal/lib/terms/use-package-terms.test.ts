@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 // The page of the test has another origin than the test server:
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
+import { FerrobaseError } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
-import { act, cleanup } from '@testing-library/react'
+import { act, cleanup, renderHook } from '@testing-library/react'
 import {
     useAreAppsKnown,
     useOpenPackages,
@@ -11,6 +12,7 @@ import {
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { publicQueryClient } from '@tinycld/core/client/internal/lib/public-query-client'
 import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
+import { START_WAIT_MS, useStartWaitClock } from '@tinycld/core/client/internal/lib/start-wait'
 import {
     usePackageTermsList,
     useTermsDecision,
@@ -90,22 +92,41 @@ const nameOf = (name: string) => name
 const ACCEPT = { version: '2', decision: 'accepted' } as const
 const DECLINE = { version: '2', decision: 'declined' } as const
 
-async function openTerms(role: 'owner' | 'admin' | 'member', name: string) {
+type Subscribe = Db['connection']['subscribe']
+
+async function openTerms(
+    role: 'owner' | 'admin' | 'member',
+    name: string,
+    /** Replaces the read of the decisions. `read` is the real one. */
+    readDecisions = (read: Subscribe, ...args: Parameters<Subscribe>) => read(...args)
+) {
     const { id, token } = await server.signIn({ role })
     const auth = (() => token) as unknown as Parameters<typeof openDb>[0]['auth']
     const db: Db = openDb({ url: server.url, auth }, id)
     onTestFinished(() => db.close())
-    const subscribe = vi.spyOn(db.connection, 'subscribe')
+    const read = db.connection.subscribe.bind(db.connection)
+    const subscribe = vi
+        .spyOn(db.connection, 'subscribe')
+        .mockImplementation((...args) =>
+            args[0] === 'core/terms_decisions' ? readDecisions(read, ...args) : read(...args)
+        )
     const write = vi.spyOn(db.connection, 'write')
     const onDecided = vi.fn()
+    let hasOpened = false
     const view = renderLiveHook(
-        () => ({
-            ...usePackageTermsList(),
-            ...useTermsDecision({ onDecided }),
-            gate: usePackageGate(name),
-            open: useOpenPackages(NAMES, nameOf),
-            areAppsKnown: useAreAppsKnown(),
-        }),
+        () => {
+            const gate = usePackageGate(name)
+            const open = useOpenPackages(NAMES, nameOf)
+            // A page of the app mounts in the first render that has it open, also when the next one closes it
+            hasOpened ||= gate === 'open' || open.includes(name)
+            return {
+                ...usePackageTermsList(),
+                ...useTermsDecision({ onDecided }),
+                gate,
+                open,
+                areAppsKnown: useAreAppsKnown(),
+            }
+        },
         { db }
     )
     /** The filters of the reads of the decisions. */
@@ -113,14 +134,101 @@ async function openTerms(role: 'owner' | 'admin' | 'member', name: string) {
         subscribe.mock.calls
             .filter(([address]) => address === 'core/terms_decisions')
             .map(([, query]) => JSON.stringify(query))
-    return { ...view, db, write, onDecided, reads }
+    /** True when one render, the present one or an earlier one, had the app open. */
+    const wasOpen = () => hasOpened
+    return { ...view, db, write, onDecided, reads, wasOpen }
 }
+
+/** A promise that the test ends. */
+function hold() {
+    let release = () => {}
+    const held = new Promise<void>(resolve => {
+        release = resolve
+    })
+    return { held, release }
+}
+
+const WITHOUT_DEPOT = NAMES.filter(name => name !== 'depot')
+/** The hidden apps are known, and only the state of the terms is not. The apps with no terms do not wait for it. */
+const isOnlyDepotUnknown = ({ gate, open }: { gate: string; open: string[] }) =>
+    expect({ gate, open }).toEqual({ gate: 'loading', open: WITHOUT_DEPOT })
+
+describe('while the state of the terms is not known, the app is closed in each render', () => {
+    test('when the text does not come', async () => {
+        const { held, release } = hold()
+        given.terms = [termsOf('depot', () => held.then(() => ({ version: '2', body: 'Yes.' })))]
+        const member = await openTerms('member', 'depot')
+        await member.until(isOnlyDepotUnknown)
+        expect(member.result.current.isReady).toBe(false)
+        await member.until(
+            ({ gate }) => expect(gate).toBe('terms'),
+            async () => release()
+        )
+        expect(member.wasOpen()).toBe(false)
+    })
+
+    test('when the decisions do not come', async () => {
+        given.terms = [termsOf('depot')]
+        const { held, release } = hold()
+        const member = await openTerms('member', 'depot', (read, ...args) => {
+            let end = () => {}
+            let hasEnded = false
+            void held.then(() => {
+                if (!hasEnded) end = read(...args)
+            })
+            return () => {
+                hasEnded = true
+                end()
+            }
+        })
+        await member.until(isOnlyDepotUnknown)
+        // The text is there, so only the decisions are missing
+        await member.until(({ entries }) => expect(entries).toHaveLength(1))
+        expect(member.result.current).toMatchObject({ gate: 'loading', isReady: false })
+        await member.until(
+            ({ gate }) => expect(gate).toBe('terms'),
+            async () => release()
+        )
+        expect(member.wasOpen()).toBe(false)
+    })
+
+    test('when the read of the decisions fails', async () => {
+        given.terms = [termsOf('depot')]
+        const member = await openTerms('member', 'depot', (_read, _address, _query, handlers) => {
+            queueMicrotask(() => handlers.onError?.(new FerrobaseError('invalid_query', 'No')))
+            return () => {}
+        })
+        await member.until(isOnlyDepotUnknown)
+        // The start page does not wait for a read that failed
+        await member.until(({ areAppsKnown }) => expect(areAppsKnown).toBe(true))
+        expect(member.result.current.gate).toBe('loading')
+        expect(member.wasOpen()).toBe(false)
+    })
+})
+
+test('the start page waits for the terms, but only for the time of the start', async () => {
+    given.terms = [termsOf('depot', () => hold().held)]
+    const member = await openTerms('member', 'depot')
+    await member.until(isOnlyDepotUnknown)
+    expect(member.result.current.areAppsKnown).toBe(false)
+
+    // Only now: the connection needs the real timers
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => {
+        vi.useRealTimers()
+    })
+    renderHook(useStartWaitClock)
+    act(() => vi.advanceTimersByTime(START_WAIT_MS - 1))
+    expect(member.result.current.areAppsKnown).toBe(false)
+    act(() => vi.advanceTimersByTime(1))
+    expect(member.result.current.areAppsKnown).toBe(true)
+    isOnlyDepotUnknown(member.result.current)
+    expect(member.wasOpen()).toBe(false)
+})
 
 test('an acceptance of the owner opens the app for each user', async () => {
     given.terms = [termsOf('shop')]
     const member = await openTerms('member', 'shop')
-    // Before the state is known: closed, and the apps with no terms wait for nothing of it
-    expect(member.result.current.gate).toBe('loading')
     await member.until(({ gate }) => expect(gate).toBe('terms'))
     expect(member.result.current.open).toEqual(NAMES.filter(name => name !== 'shop'))
     const pending = { package: 'shop', name: 'SHOP', version: '2', state: 'pending' }
@@ -129,6 +237,7 @@ test('an acceptance of the owner opens the app for each user', async () => {
 
     const owner = await openTerms('owner', 'shop')
     await owner.until(({ gate }) => expect(gate).toBe('terms'))
+    expect([member.wasOpen(), owner.wasOpen()]).toEqual([false, false])
     act(() => owner.result.current.decide({ package: 'shop', ...ACCEPT }))
     await member.until(({ gate }) => expect(gate).toBe('open'))
     await owner.until(({ gate }) => expect(gate).toBe('open'))
@@ -142,10 +251,7 @@ test('the app stays closed until the server took the acceptance', async () => {
     given.terms = [termsOf('stock')]
     const owner = await openTerms('owner', 'stock')
     await owner.until(({ gate }) => expect(gate).toBe('terms'))
-    let release = () => {}
-    const held = new Promise<void>(resolve => {
-        release = resolve
-    })
+    const { held, release } = hold()
     owner.write.mockRestore()
     const original = owner.db.connection.write.bind(owner.db.connection)
     const write = vi
@@ -252,6 +358,24 @@ describe('terms that the app cannot read', () => {
             'core.terms',
             expect.any(Error),
             { package: 'depot' },
+        ])
+    })
+
+    test('because the package gives two texts keep the app closed and give one line in the log', async () => {
+        const logged = vi.spyOn(log, 'error').mockImplementation(() => {})
+        onTestFinished(() => logged.mockRestore())
+        given.terms = [termsOf('depot'), termsOf('depot')]
+        const member = await openTerms('member', 'depot')
+        await member.until(({ gate, isReady }) =>
+            expect({ gate, isReady }).toEqual({ gate: 'terms', isReady: true })
+        )
+        expect(member.result.current.entries).toEqual([])
+        expect(logged.mock.calls).toEqual([
+            [
+                'core.terms',
+                new Error('A package gives more than one entry of terms'),
+                { package: 'depot' },
+            ],
         ])
     })
 

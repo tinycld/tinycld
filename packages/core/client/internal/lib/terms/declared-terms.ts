@@ -11,13 +11,20 @@ const CONTEXT = 'core.terms'
 
 type TermsEntry = SlotEntry<PackageTerms>
 
-/** The terms of the installed packages, one entry for each package. The list is fixed in the build. */
-export function declaredTerms(): readonly TermsEntry[] {
-    const byPackage = new Map<string, TermsEntry>()
-    for (const entry of slot('core.terms')) {
-        if (!byPackage.has(entry.package)) byPackage.set(entry.package, entry)
-    }
-    return [...byPackage.values()]
+interface DeclaredTerms {
+    readonly package: string
+    /** One, in a package that is correct. */
+    readonly entries: readonly TermsEntry[]
+}
+
+/** The installed packages that have terms. The list is fixed in the build. */
+export function declaredTerms(): readonly DeclaredTerms[] {
+    const given = slot('core.terms')
+    const names = new Set(given.map(entry => entry.package))
+    return [...names].map(name => ({
+        package: name,
+        entries: given.filter(entry => entry.package === name),
+    }))
 }
 
 // The type check of a package can be skipped, so the value can have any form
@@ -31,20 +38,23 @@ function checked(terms: Partial<PackageTerms> | undefined): PackageTerms {
 }
 
 /** Null for terms that a new try does not correct. */
-async function loadTerms(entry: TermsEntry): Promise<PackageTerms | null> {
+async function loadTerms(declared: DeclaredTerms): Promise<PackageTerms | null> {
     try {
+        const [entry, ...others] = declared.entries
+        // The server knows one version, and nothing tells which text belongs to it
+        if (others.length > 0) throw new Error('A package gives more than one entry of terms')
         return checked((await entry.load()).default)
     } catch (error) {
         // The query tries again, and also when the network comes back
         if (isChunkLoadError(error)) throw error
-        log.error(CONTEXT, error, { package: entry.package })
+        log.error(CONTEXT, error, { package: declared.package })
         return null
     }
 }
 
-const queryOf = (entry: TermsEntry) => ({
-    queryKey: [CONTEXT, entry.package],
-    queryFn: () => loadTerms(entry),
+const queryOf = (declared: DeclaredTerms) => ({
+    queryKey: [CONTEXT, declared.package],
+    queryFn: () => loadTerms(declared),
     // A file of the build. It does not change, and one wrong file gives one line in the log
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: Number.POSITIVE_INFINITY,
@@ -62,12 +72,12 @@ const dataOf = (results: { data: PackageTerms | null | undefined }[]) =>
  * let the two differ, and only the packages with terms wait for this small file.
  */
 export function useDeclaredTerms(): ReadonlyMap<string, PackageTerms | null | undefined> {
-    const entries = useMemo(declaredTerms, [])
-    const queries = useMemo(() => entries.map(queryOf), [entries])
+    const declared = useMemo(declaredTerms, [])
+    const queries = useMemo(() => declared.map(queryOf), [declared])
     // The terms are the same for each user, and a page above the sign-in asks for them too
     const loaded = useQueries({ queries, combine: dataOf }, publicQueryClient)
     return useMemo(
-        () => new Map(entries.map((entry, index) => [entry.package, loaded[index]])),
-        [entries, loaded]
+        () => new Map(declared.map((terms, index) => [terms.package, loaded[index]])),
+        [declared, loaded]
     )
 }

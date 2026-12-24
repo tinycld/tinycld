@@ -6,7 +6,10 @@ import { useLandingRedirect } from '@tinycld/core/client/lib/landing-redirect'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import type { Href } from 'one'
 
-/** True when the first app is known: the hidden apps are, and the saved order too when there is something to order. */
+/**
+ * True when the first app is known: the hidden apps and the state of the terms are, and the saved order too when there is
+ * something to order. It is also true after the wait of the start.
+ */
 function useIsSettled(appCount: number): boolean {
     const { isReady, isError } = useSavedPackageOrder()
     const isOrderOver = useIsWaitOver({ isReady, isError })

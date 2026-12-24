@@ -1831,7 +1831,8 @@ provideTerms('widgets', terms)
 | `pkg_terms`, `terms_version` and `terms_accepted_version` of the registry | Nothing. The newest acceptance in `core/terms_decisions` is compared with the version of the build |
 | `useTermsBlocked`, `useTermsOpen` | `usePackageGate`, `useOpenPackages` of `client/internal/lib/closed-packages`, only in core |
 
-- **Do both.** With only the slot, the package is closed and the server refuses each decision (`unknown_package`). With only `provideTerms`, the package is open and nobody is asked.
+- **Do both.** With only the slot, the package is closed and the server refuses each decision (`unknown_package`). With only `provideTerms`, the package is open and nobody is asked. `pnpm run check` fails for a package with one half (`scripts/package-terms.mjs`). It reads the source: write `'core.terms'` in `manifest.ts` itself, and the call at the top of a file that the server entry imports. It does not see a call that never runs.
+- **Give one entry to the slot.** With two, the app cannot know which text the owner must read. The package stays closed, with one line in the log.
 - **Import no client code and no Markdown file in `terms.ts`:** the server entry imports it too.
 - **The version is compared for equality only.** A version that comes back after the owner accepted another one asks again.
 - **Terms that are not valid** stop the load of the server code. In the client they keep the package closed, with one line in the log (`core.terms`).

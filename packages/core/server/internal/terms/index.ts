@@ -3,7 +3,7 @@ import { checkDecision, TermsError } from '@tinycld/core/server/internal/terms/c
 import { serverTerms } from '@tinycld/core/server/internal/terms/entries'
 import { newestDecision, timeAfter } from '@tinycld/core/shared/internal/lib/terms'
 
-// The rules give a decision to the owner only. This also holds for a seed and for other server code, which have no user.
+// The rules let only the owner decide. A seed and other server code have no rules, but this hook checks them too.
 hooks.before('core/terms_decisions', 'create', async ({ record, db }) => {
     const ofPackage = { package: { _eq: record.package } } as const
     const accepted = newestDecision(
