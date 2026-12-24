@@ -1,12 +1,20 @@
+import type { Db } from 'ferrobase:server'
 import {
+    administratorsJob,
+    type Call,
+    DELIVER_RUNS,
     type DeliverPayload,
     deliver,
     deliverJob,
-    MAX_USERS,
 } from '@tinycld/core/server/internal/notify/deliver'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
 import { activeUsers } from '@tinycld/core/server/internal/notify/people'
-import { type PushPayload, pushJob, sendPushes } from '@tinycld/core/server/internal/notify/push'
+import {
+    PUSH_TRIES,
+    type PushPayload,
+    pushJob,
+    sendPushes,
+} from '@tinycld/core/server/internal/notify/push'
 import {
     checkedRequest,
     type NotificationRequest,
@@ -56,55 +64,87 @@ export interface Notifications {
     withdrawNotifications(record: RecordRef, userIds?: readonly string[]): Promise<void>
 }
 
-type AdministratorsPayload = Pick<DeliverPayload, 'key' | 'request'>
+/**
+ * The most users of one job. So a call to at most this many makes one job, and all of them get the notification or none:
+ * the caller can stop between two jobs. The payload of a job has at most 256 KiB, and an id has 29 bytes in it.
+ */
+const MOST_USERS = 5000
 
-const administratorsJob = (pkg: string) => `${pkg}.notify.administrators`
+/**
+ * The job for the administrators runs no code of a package, so only a server that is busy or has no disk space makes it
+ * fail. Its runs go on for more than 3 hours, because nobody hears of the loss of this one.
+ */
+const ADMINISTRATORS_TRIES = 12
+
+/** It makes the deliveries to the owner and each active admin. */
+async function deliverToAdministrators(
+    call: Call,
+    attempt: number,
+    db: Db,
+    enqueue: (userIds: string[], call: Call) => Promise<void>,
+    log: NotifyServer['log']
+) {
+    try {
+        const people = await activeUsers(db, { roles: ['owner', 'admin'] })
+        const ids = people.map(({ id }) => id)
+        await enqueue(ids, call)
+    } catch (error) {
+        if (attempt >= ADMINISTRATORS_TRIES) {
+            const { type, record = null } = call.request
+            const text =
+                'the administrators did not get a notification, and core does not try again'
+            log.error('notify.administrators', text, { type, package: call.package, record })
+        }
+        throw error
+    }
+}
 
 /**
  * Binds the delivery to a package. Call it one time, at the top of the server entry of the package. It defines the jobs
  * `<package>.notify.…`, which have the rights of the package.
  */
 export function bindNotifications(server: NotifyServer, pkg: string): Notifications {
-    const { jobs, newId } = server
+    const { jobs, log, newId } = server
 
-    async function enqueueDeliveries(userIds: readonly string[], base: AdministratorsPayload) {
+    async function enqueueDeliveries(userIds: readonly string[], call: Call) {
         const users = [...new Set(userIds)]
-        for (let start = 0; start < users.length; start += MAX_USERS) {
-            const payload: DeliverPayload = {
-                ...base,
-                userIds: users.slice(start, start + MAX_USERS),
-                group: start / MAX_USERS,
-            }
+        for (let start = 0; start < users.length; start += MOST_USERS) {
+            const some = users.slice(start, start + MOST_USERS)
+            const payload: DeliverPayload = { ...call, userIds: some }
             await jobs.enqueue(deliverJob(pkg), payload)
         }
     }
 
     // The caller can have only the rights of a user, who cannot read who is an administrator. The job has full authority.
-    jobs.define<AdministratorsPayload>(administratorsJob(pkg), async ({ payload, db }) => {
-        const people = await activeUsers(db, { roles: ['owner', 'admin'] })
-        await enqueueDeliveries(
-            people.map(({ id }) => id),
-            payload
-        )
-    })
-    jobs.define<DeliverPayload>(deliverJob(pkg), ({ payload, job, db }) =>
-        deliver(payload, job.attempt, db, pkg, server)
+    jobs.define<Call>(
+        administratorsJob(pkg),
+        ({ payload, job, db }) =>
+            deliverToAdministrators(payload, job.attempt, db, enqueueDeliveries, log),
+        { attempts: ADMINISTRATORS_TRIES }
     )
-    jobs.define<PushPayload>(pushJob(pkg), ({ payload, job, db }) =>
-        sendPushes(payload, job.attempt, db, pkg, server)
+    jobs.define<DeliverPayload>(
+        deliverJob(pkg),
+        ({ payload, job, db }) => deliver(payload, job.attempt, db, pkg, server),
+        { attempts: DELIVER_RUNS }
+    )
+    jobs.define<PushPayload>(
+        pushJob(pkg),
+        ({ payload, job, db }) => sendPushes(payload, job.attempt, db, pkg, server),
+        { attempts: PUSH_TRIES }
     )
     jobs.define<WithdrawPayload>(withdrawJob(pkg), ({ payload, db }) => withdraw(payload, db))
 
-    const checkedBase = (request: NotificationRequest, options: NotifyOptions = {}) => ({
+    const checkedCall = (request: NotificationRequest, options: NotifyOptions = {}): Call => ({
         key: options.key ?? newId(),
+        package: pkg,
         request: checkedRequest(pkg, request),
     })
     return {
         async notifyUsers(userIds, request, options) {
-            await enqueueDeliveries(userIds, checkedBase(request, options))
+            await enqueueDeliveries(userIds, checkedCall(request, options))
         },
         async notifyAdministrators(request, options) {
-            await jobs.enqueue(administratorsJob(pkg), checkedBase(request, options))
+            await jobs.enqueue(administratorsJob(pkg), checkedCall(request, options))
         },
         withdrawNotifications: (record, userIds) => enqueueWithdraw(record, userIds, pkg, server),
     }

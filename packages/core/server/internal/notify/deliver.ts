@@ -2,36 +2,47 @@
 
 import type { Db, Tx } from 'ferrobase:server'
 import type { NotifyServer } from '@tinycld/core/server/internal/notify/bind'
-import { enqueuePushes, PUSH_WAIT_MS } from '@tinycld/core/server/internal/notify/push'
+import { LOST_TYPE } from '@tinycld/core/server/internal/notify/kinds'
+import { PUSH_WAIT_MS, type PushPayload, pushJob } from '@tinycld/core/server/internal/notify/push'
 import { decideFor } from '@tinycld/core/server/internal/notify/recipient'
 import {
     type NotificationRequest,
     notificationId,
 } from '@tinycld/core/server/internal/notify/request'
 
-export interface DeliverPayload {
+/** What a call gives to each of its jobs. */
+export interface Call {
     /** One key gives a user one notification of a type. */
     key: string
-    /** At most `MAX_USERS`. */
-    userIds: string[]
-    /** The number of the group in its call: 0, 1, 2, … */
-    group: number
+    /** The package of the type. Core tells the administrators about a loss from the jobs of each package. */
+    package: string
     request: NotificationRequest
+}
+
+export interface DeliverPayload extends Call {
+    /** More than `MAX_USERS` go in groups to other jobs. */
+    userIds: string[]
 }
 
 export const deliverJob = (pkg: string) => `${pkg}.notify.deliver`
 
-/**
- * The most users of one job. A job for each user is slow, because each run of a job starts the server code again
- * (docs/v1/notify-speed.md). All rows of a group are in one transaction, which has 1 s.
- */
-export const MAX_USERS = 40
+/** `notifyAdministrators` of the package. */
+export const administratorsJob = (pkg: string) => `${pkg}.notify.administrators`
 
 /**
- * The pushes of each group start this much later than those of the group before. The server sends to 16 devices at one time,
- * so the pushes of a crowd that start together wait for one another, and the last ones pass their limit.
+ * The most users that get their rows in one job. A job for each user is slow, because each run of a job starts the server
+ * code again (docs/v1/notify-speed.md). All rows of a group are in one transaction, which has 1 s.
  */
-const GROUP_DELAY_MS = 1000
+const MAX_USERS = 40
+
+/** The runs that try to deliver. Ferrobase waits 10, 20, 40 and 80 s between them. */
+const TRIES = 5
+
+/** The last run does not try again: it says what is lost. An error of `canRead` or a run that ends early cannot stop it. */
+export const DELIVER_RUNS = TRIES + 1
+
+/** The administrators get one notification for all losses of this time. */
+const LOST_WINDOW_MS = 60 * 60 * 1000
 
 interface Person {
     /** Of the notification. */
@@ -39,13 +50,28 @@ interface Person {
     userId: string
 }
 
-/** Writes the rows of the users who get a new one, and gives the ids of these rows. */
+function* groupsOf<T>(all: readonly T[], size: number) {
+    for (let start = 0; start < all.length; start += size) yield all.slice(start, start + size)
+}
+
+const peopleOf = ({ key, package: owner, request, userIds }: DeliverPayload): Promise<Person[]> =>
+    Promise.all(
+        userIds.map(async userId => ({
+            userId,
+            id: await notificationId(owner, key, request.type, userId),
+        }))
+    )
+
+/**
+ * Writes the rows of the users who get a new one, and gives the ids of these rows. A lost one has no text and no record,
+ * because nobody could say if the user has the access.
+ */
 async function writeRows(
     tx: Tx,
     people: Person[],
-    request: NotificationRequest,
-    pkg: string,
-    log: NotifyServer['log']
+    { package: owner, request }: Call,
+    log: NotifyServer['log'],
+    { isLost = false } = {}
 ): Promise<string[]> {
     const { type, title, body = null, path = null, record = null, details = null } = request
     const ids = people.map(({ id }) => id)
@@ -56,7 +82,7 @@ async function writeRows(
     if (fresh.length === 0) return []
 
     const userIds = fresh.map(({ userId }) => userId)
-    const decisions = await decideFor(tx, pkg, { type, userIds, record })
+    const decisions = await decideFor(tx, owner, { type, userIds, record, asksRecord: !isLost })
     for (const [user, decision] of decisions) {
         const extra = { type, user, record: record?.id ?? null }
         if (decision === 'hidden') {
@@ -68,6 +94,17 @@ async function writeRows(
     }
     const delivered = fresh.filter(({ userId }) => decisions.get(userId) === 'deliver')
     if (delivered.length === 0) return []
+    const content = isLost
+        ? { title: '', push_state: 'not_delivered' as const }
+        : {
+              title,
+              body,
+              path,
+              record_collection: record?.collection ?? null,
+              record_id: record?.id ?? null,
+              details,
+              push_state: 'waiting' as const,
+          }
     await tx.batch(
         delivered.map(({ id, userId }) => ({
             create: 'core/notifications',
@@ -75,13 +112,8 @@ async function writeRows(
                 id,
                 user: userId,
                 type,
-                package: pkg,
-                title,
-                body,
-                path,
-                record_collection: record?.collection ?? null,
-                record_id: record?.id ?? null,
-                details,
+                package: owner,
+                ...content,
                 is_read: false,
                 is_dismissed: false,
                 created_at: Date.now(),
@@ -93,43 +125,73 @@ async function writeRows(
 
 /** `attempt` is 1 for the first time that the job runs. */
 export async function deliver(
-    { key, userIds, group, request }: DeliverPayload,
+    payload: DeliverPayload,
     attempt: number,
     db: Db,
     pkg: string,
     server: NotifyServer
 ): Promise<void> {
     const { jobs, log } = server
-    const people = await Promise.all(
-        userIds.map(async userId => ({
-            userId,
-            id: await notificationId(pkg, key, request.type, userId),
-        }))
-    )
-    const [first] = people
-    if (first === undefined) return
-    if (attempt > 1 && people.length > 1) {
-        // One user made the group fail, and the others must not wait for that user
-        await db.transaction(
-            async () => {
-                for (const { userId } of people) {
-                    const one: DeliverPayload = { key, userIds: [userId], group, request }
-                    await jobs.enqueue(deliverJob(pkg), one)
-                }
-            },
-            { key: `notify-split-${first.id}` }
-        )
+    const { userIds } = payload
+    if (attempt > TRIES) return reportLoss(payload, db, pkg, server)
+    // One user can make a group fail, and the others must not wait for that user
+    const size = attempt > 1 && userIds.length <= MAX_USERS ? 1 : MAX_USERS
+    if (userIds.length > size) {
+        const split = async () => {
+            for (const group of groupsOf(userIds, size)) {
+                await jobs.enqueue(deliverJob(pkg), { ...payload, userIds: group })
+            }
+        }
+        await db.transaction(split, { key: 'notify-deliver-split' })
         return
     }
+    const people = await peopleOf(payload)
     // The question about the access is in the transaction. A user who loses the access before it gets no row, and one who
     // loses it later has a row that `withdrawNotifications` finds.
     await db.transaction(
         async tx => {
-            const written = await writeRows(tx, people, request, pkg, log)
-            await enqueuePushes(written, Date.now() + PUSH_WAIT_MS, pkg, server, {
-                delay: group * GROUP_DELAY_MS,
-            })
+            const ids = await writeRows(tx, people, payload, log)
+            if (ids.length === 0) return
+            const push: PushPayload = { ids, until: Date.now() + PUSH_WAIT_MS }
+            await jobs.enqueue(pushJob(pkg), push)
         },
-        { key: `notify-${first.id}` }
+        { key: 'notify-deliver-rows' }
     )
+}
+
+/** Each user gets a row that says so, and the administrators get one notification for all losses of an hour. */
+async function reportLoss(
+    payload: DeliverPayload,
+    db: Db,
+    pkg: string,
+    { jobs, log }: NotifyServer
+): Promise<void> {
+    const { type, record = null } = payload.request
+    const ids = { type, package: payload.package, record_collection: record?.collection ?? null }
+    const details = { ...ids, record_id: record?.id ?? null }
+    const notice: Call = {
+        key: `lost:${Math.floor(Date.now() / LOST_WINDOW_MS)}`,
+        package: 'core',
+        request: {
+            type: LOST_TYPE,
+            title: 'Some notifications were not delivered',
+            body: 'Their users see an empty notification. The log of the server has the types and the ids.',
+            details,
+        },
+    }
+    // More than one group when the job could not even make its groups
+    for (const group of groupsOf(await peopleOf(payload), MAX_USERS)) {
+        const lost = await db.transaction(async tx => {
+            const written = await writeRows(tx, group, payload, log, { isLost: true })
+            // A loss of this notice itself makes no other one
+            if (written.length > 0 && type !== LOST_TYPE) {
+                await jobs.enqueue(administratorsJob(pkg), notice, { key: notice.key })
+            }
+            return written
+        })
+        const users = group.filter(({ id }) => lost.includes(id)).map(({ userId }) => userId)
+        if (users.length === 0) continue
+        const text = 'these users did not get a notification, and core does not try again'
+        log.error('notify.deliver', text, { ...details, users })
+    }
 }
