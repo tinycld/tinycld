@@ -394,11 +394,11 @@ In three tries of an earlier run, a link to an app that was already open did not
 | Branding with the keyboard open: one press on a color or on "Save" | works, after a repair | works, after a repair: see below. The page scrolls to its last row of colors |
 | A member has no row "Branding" | works | not run |
 | About: `Bundle`, `App build`, the packages, and the two links open in the browser | works | `App build` and the packages show. A debug app has no `Bundle`. The first link opens Chrome. The second did not run |
-| Servers: add, switch, remove (with a question) the other and the current one, disconnect. The other server stays signed in | works. On 2026-12-24, the change from the drawer wrote `Live Query Error` in the log (repaired, not run after that: see "Two corrections after the run on iOS") | the list and the question of remove show. The rest did not run |
+| Servers: add, switch, remove (with a question) the other and the current one, disconnect. The other server stays signed in | works. On 2026-12-24, the change from the drawer wrote `Live Query Error` in the log. Repaired, and it works on the simulator: see "Two corrections after the run on iOS" | the list and the question of remove show. The rest did not run |
 | Appearance: theme, accent color | works | works: dark, and another accent |
 | Appearance: the drag of an app in a page that scrolls. The page stays, and the tab bar follows | works | works. After the drag, an arrow of the same row moves it from its new place |
 | Appearance: the arrow of a row | works (2026-12-24): the list, the arrows that are off, and the tab bar agree | works: the list, the disabled arrows and the tab bar agree |
-| The close control of a notice | works (2026-12-24). Its target was 32 pt. Now it is 44 pt, not run after that | not run |
+| The close control of a notice | works (2026-12-24). Its target was 32 pt. Now it is 44 pt, and a press at its edge closes the notice. The action of a notice works too. Its target was 15 pt, and is 44 pt now: that size was not run on a device | not run |
 | The saved order of the apps arrives after 2 s | The first app of the default order is open. Then only the tab bar changes | not run |
 | The labels: "Drag to move Shop", the name of the organization one time | read from the list of the accessibility elements, not with VoiceOver | the same, not with TalkBack |
 
@@ -449,14 +449,14 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 
 ### Two corrections after the run on iOS
 
-**By hand on iOS. Not run after the correction** (2026-12-24):
+**Run on iOS after the correction** (2026-12-24, `3d7bfe72`, simulator iPhone 17, iOS 26.5, debug binary). Step 1 works: three changes from the open drawer, one from **App terms** and two from the page of an app, and no `Live Query Error`. Step 2 works with eight servers. Its point about the keyboard was not looked at. **By hand on Android,** and for the keyboard of step 2 on both:
 
 1. Install a package that has terms: see "The terms of a package" in `CONVERSION.md`. Sign in to two servers. Open **Settings**, **App terms**, then **More**, and touch the other server. The other server opens, and the log has no line with `Live Query Error`. Do the same from the page of an app, and back to the first server. The cause: the host of the sheets of the new server drew the open sheet of the old one again, and its reads started on the closed connection. `change-of-user.test.ts` proves it with a small sheet and the code for native, in a browser document. That the five lines of the log are the five reads of the drawer is from the code.
 2. Save about ten servers. Open **Change server**, and scroll, in light and in dark. No text and no card shows behind the clock, and the area behind the clock has the color of the page. Touch the field: "Connect" still comes above the keyboard. Do the last point on Android too.
 
 ### The setup steps
 
-**By hand on iOS and Android. Not run on a device.** `tests/e2e/setup-steps.spec.ts` covers the web. Use a new server, as its owner:
+`tests/e2e/setup-steps.spec.ts` covers the web. **iOS** (2026-12-24, `3d7bfe72`, the same simulator): step 1 works. In step 2, the list of the accessibility elements is correct for "present step", "done" and "not done"; "skipped" and VoiceOver were not run. The terms and a hidden app in the step **Apps**, the end page and a new start of the app work too. **By hand on Android,** and with VoiceOver. Use a new server, as its owner:
 
 1. In the first step, touch the field for the name. The keyboard opens. Can you scroll to **Continue**, and does one touch on it save the name and open the next step while the keyboard is open?
 2. Read the list of the steps with VoiceOver and with TalkBack, or in the list of the accessibility elements. The present step is one element, with its name and "present step". Each other step has its name and "done", "skipped" or "not done".
