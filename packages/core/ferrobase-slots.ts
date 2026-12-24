@@ -7,6 +7,7 @@ import type { SidebarContribution as T3 } from './client/components/sidebar-prim
 import type { SidebarContribution as T4 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T5 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T6 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { PackageTerms as T7 } from './shared/lib/terms.ts'
 declare module 'ferrobase:packages' {
     interface SlotTypes {
         'core.issueAddress': T0
@@ -16,5 +17,6 @@ declare module 'ferrobase:packages' {
         'core.sidebarAfterNew': T4
         'core.sidebarAfterReports': T5
         'core.sidebarAfterTree': T6
+        'core.terms': T7
     }
 }

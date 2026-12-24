@@ -17,17 +17,16 @@ interface PackageGateProps {
 /** Mounts something of a package only while the package may show. Otherwise it says why it does not. */
 export function PackageGate({ name, children }: PackageGateProps) {
     const gate = usePackageGate(name)
-    const isHidden = gate === 'hidden'
-    // No package has the gate `terms` yet, and it has no screen
-    const isLoading = gate !== 'open' && !isHidden
+    const isClosed = gate === 'hidden' || gate === 'terms'
     return (
         <>
             {/* The owner can close the page that the user reads. The region is there before its text, because a screen
                 reader can miss one that comes with the text. */}
-            <View accessibilityLiveRegion="polite" className={isHidden ? 'flex-1' : ''}>
-                <TurnedOffApp isVisible={isHidden} />
+            <View accessibilityLiveRegion="polite" className={isClosed ? 'flex-1' : ''}>
+                <TurnedOffApp isVisible={gate === 'hidden'} />
+                <TermsNotAccepted isVisible={gate === 'terms'} />
             </View>
-            {isLoading ? <LoadingState /> : null}
+            {gate === 'loading' ? <LoadingState /> : null}
             {gate === 'open' ? children : null}
         </>
     )
@@ -51,6 +50,21 @@ function TurnedOffApp({ isVisible }: { isVisible: boolean }) {
             </Text>
             <WayOut label="Go to the start page" href={appHref('')} />
             <AppsLink />
+        </View>
+    )
+}
+
+function TermsNotAccepted({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return (
+        <View testID="pkg-terms-waiting" className="flex-1 items-center justify-center p-5">
+            <Text
+                accessibilityRole="header"
+                className="pb-2 text-center text-lg text-muted-foreground"
+            >
+                The owner must accept the terms of this app first.
+            </Text>
+            <WayOut label="Go to the start page" href={appHref('')} />
         </View>
     )
 }

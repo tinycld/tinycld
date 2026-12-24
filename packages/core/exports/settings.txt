@@ -10,4 +10,6 @@
 @tinycld/core/client/lib/help/types
 @tinycld/core/client/lib/help/use-report-issue
 @tinycld/core/server/branding
+@tinycld/core/server/terms/registry
 @tinycld/core/shared/lib/branding
+@tinycld/core/shared/lib/terms

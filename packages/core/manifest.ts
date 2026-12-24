@@ -22,7 +22,11 @@ export default defineManifest({
     // range of `fetch.allowCidr`: each member can then post to that range
     capabilities: { fetch: ['*'] },
     client: {
-        slotTypes: { ...sidebarSlots, issueAddress: 'client/lib/help/types#IssueAddress' },
+        slotTypes: {
+            ...sidebarSlots,
+            issueAddress: 'client/lib/help/types#IssueAddress',
+            terms: 'shared/lib/terms#PackageTerms',
+        },
     },
     secrets: {
         classifierApiKey: {

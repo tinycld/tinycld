@@ -365,7 +365,8 @@ export default function WidgetsLayout() {
 - **A list of packages in core leaves the closed ones out** with `useOpenPackages(entries, nameOf)` of `client/internal/lib/closed-packages`: for example the sources of a search, or the commands of a palette. For a client slot it depends on the slot:
   - **A slot that is drawn** leaves the closed packages out. `SlotEntries` and `SidebarSlot` do it. An owner that places its entries itself, such as tabs, calls `useOpenPackages(entries, nameOf)` with `const nameOf = (entry: SlotEntry<…>) => entry.package` outside the component. That hook is internal to core: the first feature that needs it asks for a public path.
   - **A slot that core reads as data**, such as `core.issueAddress`, keeps all packages. A package whose terms wait must still give its terms.
-- `useOpenApps()` is the same for the apps of the rail, in the order of the user. Do not read `hidden_apps` in another place. Until the hidden apps are known, the list has only the entries of core, for 2 seconds at most: `useAreAppsKnown()` is false in that time, so do not show an "empty" text then. A list that must show each installed package (Settings → Apps, About) uses `usePackages`.
+- **A package with terms is closed for each user until the owner accepts them:** see "The terms of a package" in "Registry registration". It is not in the lists, and at its address the user reads "The owner must accept the terms of this app first." While the app does not know the state, the package stays closed with no limit of time. The lists do not wait for it longer than for the hidden apps.
+- `useOpenApps()` is the same for the apps of the rail, in the order of the user. Do not read `hidden_apps` or `terms_decisions` in another place. Until the hidden apps are known, the list has only the entries of core, for 2 seconds at most: `useAreAppsKnown()` is false in that time, so do not show an "empty" text then. A list that must show each installed package (Settings → Apps, About) uses `usePackages`.
 - The provider, the event source and the setup step of the old manifest become entries of a client slot. The lane that owns the part of core declares the slot: see "Client slot".
 - A package with a `nav` entry must have `routes/index.tsx`.
 - The frame remembers the last page of each package, and the rail goes back to it. When a record is gone, call `clearLastPackageHref('<name>')` of `useWorkspaceStore`.
@@ -431,7 +432,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -507,7 +508,7 @@ const step = (await steps[0]?.load())?.default // SetupStep | undefined
 | `target` | Nothing. The name of a slot has its owner, and one place draws each slot | None |
 | `label` of an entry in a drawer | Nothing: the old slot did not draw it. The part draws its own heading | 1a |
 | `SlotContribution` and `label` for tabs: `setup-domain-options` of `mail` | A slot of `mail` whose default export is an object, `{ label, Panel }`. The step loads the entries, leaves out and reports each one that fails, and puts `SlotEntryBoundary` of `SlotEntries.tsx` around each `Panel` | 1g, and `mail` for its step |
-| The terms gate: no entry of a package whose terms are not accepted | Not here yet | 1g decides where it goes, with the terms of a package |
+| The terms gate: no entry of a package whose terms are not accepted | Nothing: `SlotEntries` and `SidebarSlot` leave the closed packages out | 1g |
 
 **Generated files.** `ferrobase types` writes `packages/<name>/ferrobase-slots.ts`, and `tsc` then compares the type of each entry with the type of the slot. The file of core is committed. The file of a feature depends on the peers that are present, so put `ferrobase-slots.ts` in the `.gitignore` of its repo, as the other generated type files. Git also ignores the file in the root of the app. `pnpm run check` fails when a file that git keeps is not current.
 
@@ -1796,6 +1797,47 @@ The screens of a package with rules of its own:
 - **Give `canEdit` for `scope="org"` only to an owner or an admin.** The server refuses each other user.
 - **Mount `RulesPanel` in a screen that scrolls.** The list does not scroll by itself.
 - **A row of a `SortableList` has no hook for data.** Its copy during a drag is above the providers, so `usePackage`, a live query or a mutation hook in the row ends the app at the first drag. Call the hooks in the list, and give the row props.
+
+**The terms of a package.** The owner must accept them before the app shows the package. One module of the package, `packages/widgets/terms.ts`, gives them to the client and to the server, so the two always have the same version:
+
+```ts
+import type { PackageTerms } from '@tinycld/core/shared/lib/terms'
+
+export default {
+    // A new value asks the owner again
+    version: '2026-11-01',
+    // Markdown
+    body: 'You agree to feed the widgets once a day.',
+} satisfies PackageTerms
+```
+
+```ts
+// manifest.ts
+server: 'server/index.ts',
+client: { slots: { 'core.terms': 'terms' } },
+```
+
+```ts
+// server/index.ts
+import { provideTerms } from '@tinycld/core/server/terms/registry'
+import terms from '../terms'
+
+provideTerms('widgets', terms)
+```
+
+| Old | New |
+|---|---|
+| `terms: { version, file }` of the manifest | The module `terms.ts`, with the text in it. The version has the same rule: 1 to 50 letters, digits, `.`, `_` or `-` |
+| `pkg_terms`, `terms_version` and `terms_accepted_version` of the registry | Nothing. The newest acceptance in `core/terms_decisions` is compared with the version of the build |
+| `useTermsBlocked`, `useTermsOpen` | `usePackageGate`, `useOpenPackages` of `client/internal/lib/closed-packages`, only in core |
+
+- **Do both.** With only the slot, the package is closed and the server refuses each decision (`unknown_package`). With only `provideTerms`, the package is open and nobody is asked.
+- **Import no client code and no Markdown file in `terms.ts`:** the server entry imports it too.
+- **The version is compared for equality only.** A version that comes back after the owner accepted another one asks again.
+- **Terms that are not valid** stop the load of the server code. In the client they keep the package closed, with one line in the log (`core.terms`).
+- **A decision:** the owner makes it, and nobody changes or deletes it. A hook of core gives `decided_at` and refuses with a reason: `unknown_package`, `not_current` (the client and the server have different versions, so the user must load the app again) or `already_accepted`.
+- **The seed of the package** can write a decision with `ctx.put('core/terms_decisions', { id, package, terms_version, decision, user })`. The hook checks it too. Give no `decided_at`.
+- Closed is not protected: the rules of your collections do not know the terms.
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 

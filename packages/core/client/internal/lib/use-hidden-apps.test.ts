@@ -34,6 +34,7 @@ vi.mock('ferrobase:packages', () => {
     })
     return {
         packages: [{ ...entry('core'), mount: null, nav: null }, entry('shop'), entry('stock')],
+        slot: () => [],
     }
 })
 
