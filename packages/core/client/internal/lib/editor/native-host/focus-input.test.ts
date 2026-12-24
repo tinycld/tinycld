@@ -121,11 +121,12 @@ test('the owner of a press hears of an end that it did not ask for', () => {
 
 test('it knows of the focus of another input only while the app can look', () => {
     const input = createFocusInput()
-    expect(input.isOtherFocused()).toBe(false)
-    const end = input.lookAtOthers(() => true)
-    expect(input.isOtherFocused()).toBe(true)
+    expect(input.otherFocused()).toBeNull()
+    const other = {}
+    const end = input.lookAtOthers(() => other)
+    expect(input.otherFocused()).toBe(other)
     end()
-    expect(input.isOtherFocused()).toBe(false)
+    expect(input.otherFocused()).toBeNull()
 })
 
 test('a press that ended before the input is enabled is not told', () => {

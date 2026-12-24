@@ -980,9 +980,9 @@ TalkBack did not start in time in this turn, so it has no result.
 - When the guard gets the focus with no press, the user moves with Tab. React then puts a new guard in its place, and Android gives the focus to the first view that can take it. A new guard does not take the focus by itself, from the source of Android (`View.java:25849` and `:14185`), so each key gives one change and no loop.
 - A screen reader does not get the guard (`importantForAccessibility`). An arrow key does not find it, because it is larger than the screen and so on no side of another view. Shift+Tab on the first view comes to the guard and goes back to the first view, so it does not go round to the last one. Each of these is from the source, and owed on a device.
 - When a page does not answer in 3 s after it is loaded, or the editor does not load, the hidden input goes away and the user gets a message. The start of the page has a limit of 10 s. When the process of the page stops during the wait, the app waits for the new page, and only a second stop gives the message. A press that ended in the background gives no message.
-- A page that comes after the press ended does not take the focus from another input.
+- A page that comes late does not take the focus from an input that the user went to during the wait, and that user gets no message. A kept text that comes after the page had the focus does not take it back either.
 - iOS has no hidden input. There, a press on a text takes the focus from another input only when its page is not ready. Its keys are then lost and do not go into that input, and the keyboard closes and opens again. When the page is ready, the keyboard stays, and keys can go into the other input until the page has the focus. Owed on iOS.
-- On iOS, a press does not end when the user goes to another input before the page comes. The page then takes the focus from that input.
+- iOS tells nobody that the user went to another input. So the app compares the input with the focus after the press with the one when the page comes. A user who presses again on the input that kept the focus is not seen, and the page takes the focus.
 
 **Known limits:**
 

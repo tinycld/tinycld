@@ -10,6 +10,7 @@ import {
 } from '@tinycld/core/client/internal/lib/editor/editor-test-surface'
 import { focusInput } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
 import { editorPages } from '@tinycld/core/client/internal/lib/editor/native-host/page-pool'
+import { DOCUMENT_REPLACE } from '@tinycld/core/client/internal/lib/editor/rich/webview/messages'
 import { startEditorPage } from '@tinycld/core/client/internal/lib/editor/rich/webview/page'
 import { onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
@@ -508,30 +509,107 @@ describe('a page that stops', () => {
     })
 
     test.each([
-        ['takes no focus from another input', true, 0],
-        ['takes the focus when no input has it', false, 1],
-    ])('a page that comes after the press ended %s', async (_, isOther, count) => {
+        ['takes no focus from another input', {}, 0],
+        ['takes the focus when no input has it', null, 1],
+    ])('a page that comes after the press ended %s', async (_, other, count) => {
         const note = newProbe()
         render(page(surface({ surfaceId: 'note:a', probe: note, value: 'one' })))
-        onTestFinished(focusInput.lookAtOthers(() => isOther))
+        onTestFinished(focusInput.lookAtOthers(() => other))
         act(() => note.handle?.edit())
         focusInput.endPresses()
-        const focus = vi.spyOn(editorPages, 'focus')
-        onTestFinished(() => focus.mockRestore())
+        const focus = spyOnFocus()
         await pass(300)
         expect(note.handle?.isEditing()).toBe(true)
         expect(focus.mock.calls.length > 0).toBe(count > 0)
     })
 
-    test('a page that comes during the press takes the focus also from another input', async () => {
-        const note = newProbe()
-        render(page(surface({ surfaceId: 'note:a', probe: note, value: 'one' })))
-        onTestFinished(focusInput.lookAtOthers(() => true))
+    function spyOnFocus() {
         const focus = vi.spyOn(editorPages, 'focus')
         onTestFinished(() => focus.mockRestore())
+        return focus
+    }
+
+    test('a page that comes during the press takes the focus from the input of before the press', async () => {
+        const note = newProbe()
+        render(page(surface({ surfaceId: 'note:a', probe: note, value: 'one' })))
+        const before = {}
+        onTestFinished(focusInput.lookAtOthers(() => before))
+        const focus = spyOnFocus()
         act(() => note.handle?.edit())
         await pass(300)
         expect(focus).toHaveBeenCalled()
+    })
+
+    // iOS has no hidden input that says so
+    test.each([
+        ['no input', null],
+        ['another one', {}],
+    ])('a page takes no focus from an input that the user went to after the press, from %s', async (_, before) => {
+        const note = newProbe()
+        render(page(surface({ surfaceId: 'note:a', probe: note, value: 'one' })))
+        let other: object | null = before
+        onTestFinished(focusInput.lookAtOthers(() => other))
+        const focus = spyOnFocus()
+        act(() => note.handle?.edit())
+        other = {}
+        await pass(300)
+        expect(note.handle?.isEditing()).toBe(true)
+        expect(focus).not.toHaveBeenCalled()
+    })
+
+    test('a page that does not come gives no message to a user who went to another input', async () => {
+        let other: object | null = null
+        onTestFinished(focusInput.lookAtOthers(() => other))
+        const { heard } = pressWithSilentPage()
+        await pass(100)
+        other = {}
+        await pass(11000)
+        expect(focusInput.isWanted()).toBe(false)
+        expect(heard).not.toHaveBeenCalled()
+    })
+
+    /** The page says that its text has the focus. */
+    const focusText = () => liveEditor()?.view.dom.dispatchEvent(new FocusEvent('focus'))
+
+    /** The page gets a kept text only after 150 ms, as on a slow device. */
+    function slowKeptTexts() {
+        const own = running
+        if (!own) throw new Error('no page')
+        const { receive } = own
+        vi.spyOn(own, 'receive').mockImplementation(data => {
+            if (String(data).includes(`"${DOCUMENT_REPLACE}"`)) setTimeout(() => receive(data), 150)
+            else receive(data)
+        })
+    }
+
+    test.each([
+        ['takes no focus from an input that the user went to', {}, 1],
+        ['puts the caret behind it when no input has the focus', null, 2],
+    ])('a kept text that comes later %s', async (_, next, count) => {
+        const note = newProbe()
+        const failed = vi.fn(async () => {
+            throw new Error('refused')
+        })
+        render(page(surface({ surfaceId: 'note:a', value: 'one', probe: note, onCommit: failed })))
+        await pass(100)
+        act(() => note.handle?.edit())
+        await pass(200)
+        type(' kept')
+        act(() => note.handle?.submit())
+        await pass(200)
+        let other: object | null = null
+        onTestFinished(focusInput.lookAtOthers(() => other))
+        const focus = spyOnFocus()
+        slowKeptTexts()
+        act(() => note.handle?.edit())
+        while (focus.mock.calls.length === 0) await pass(1)
+        focusText()
+        await pass(30)
+        expect(textNow()).toBe('one')
+        other = next
+        await pass(400)
+        expect(textNow()).toBe('one kept')
+        expect(focus).toHaveBeenCalledTimes(count)
     })
 
     test('a cancel before the page is ready ends the need for the hidden input', async () => {

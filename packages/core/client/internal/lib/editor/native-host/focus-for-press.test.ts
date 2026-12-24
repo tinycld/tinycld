@@ -46,5 +46,5 @@ test('on iOS, a press on a text whose page is ready leaves the focus to the page
     const field = focusField()
     focusInput.wantForPress({ isPageReady: true })
     expect(document.activeElement).toBe(field)
-    expect(focusInput.isOtherFocused()).toBe(true)
+    expect(focusInput.otherFocused()).toBe(field)
 })

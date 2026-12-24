@@ -170,8 +170,13 @@ export function createEditorSession(
     let awaited: RichEditorHandle | null = null
     /** The page can stop and start again during the wait. */
     let isStoppedOnce = false
-    /** The press ended with no editor: a message came, or the user went to another input or left the app. */
+    /**
+     * The editor had the focus in this edit, or the press ended before that: a message came, or the user went to another
+     * input or left the app.
+     */
     let isPressOver = false
+    /** The input that had the focus after the press, until the editor takes it. */
+    let inputAtPress: object | null = null
     /** For which editor and record a surface with `startOpen` began its edit. */
     let startedWith: WarmEditorLease['acquire'] | null = null
 
@@ -197,6 +202,8 @@ export function createEditorSession(
                 },
             })
             endLast()
+            // On iOS, the start of the press can take the focus from that input
+            inputAtPress = focusInput.otherFocused()
             awaited = null
             isStoppedOnce = false
             isPressOver = false
@@ -209,8 +216,17 @@ export function createEditorSession(
         const end = endPress
         endPress = noPress
         awaited = null
-        isPressOver = false
         end()
+    }
+
+    /**
+     * The user is in another input since the press, or since the editor had the focus. Android says it with the blur of
+     * the hidden input. iOS has none, so the input of now is compared with the one of the press.
+     */
+    function isInOtherInput() {
+        const other = focusInput.otherFocused()
+        if (!other) return false
+        return isPressOver || (endPress !== noPress && other !== inputAtPress)
     }
 
     /** The keys of the user go nowhere until the page is ready, so the user must hear of a page that does not answer. */
@@ -226,8 +242,10 @@ export function createEditorSession(
                 watchPress()
                 return
             }
+            const hasLeft = isInOtherInput()
             stopPress()
             isPressOver = true
+            if (hasLeft) return
             log.warn('core.editor.lazy', 'a press got no editor', {
                 error,
                 surfaceId: rules.surfaceId,
@@ -257,6 +275,7 @@ export function createEditorSession(
     function newSession(): Session {
         const { surfaceId, value, contentFormat, editorOptions } = rules
         const isReply = isDraft(rules)
+        isPressOver = false
         const own: Session = {
             owner: ownerNow(),
             value,
@@ -297,9 +316,13 @@ export function createEditorSession(
         tellContinued(session)
     }
 
-    /** Not when the editor comes late, and the user types in another input now. */
+    /** Not when the editor or a kept text comes late, and the user types in another input now. */
     function takeFocus(own: Session, from: RichEditorHandle) {
-        if (isPressOver && focusInput.isOtherFocused()) return
+        if (isInOtherInput()) {
+            stopPress()
+            isPressOver = true
+            return
+        }
         from.focus(own.at ?? 'end')
     }
 
@@ -737,7 +760,9 @@ export function createEditorSession(
         },
         noteFocus(hasFocus: boolean) {
             isFocused = hasFocus
-            if (hasFocus) stopPress()
+            if (!hasFocus) return
+            stopPress()
+            isPressOver = true
         },
         /** Not only an open session: the surface also has an editor to type in. */
         isEditing: () => editor !== null,

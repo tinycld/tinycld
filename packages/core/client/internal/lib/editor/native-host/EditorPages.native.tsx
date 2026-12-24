@@ -27,7 +27,7 @@ function otherInput() {
 
 /** They must be the first views of the app that can take the focus. */
 export function EditorFocusInput() {
-    useEffect(() => focusInput.lookAtOthers(() => otherInput() !== null), [])
+    useEffect(() => focusInput.lookAtOthers(otherInput), [])
     useEffect(() => {
         const subscription = AppState.addEventListener('change', state => {
             if (state === 'background') focusInput.endPresses()

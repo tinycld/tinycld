@@ -33,7 +33,7 @@ export function createFocusInput() {
     let hasFocus = false
     /** A press that the hidden input did not hear of yet. */
     let newPress: Press | null = null
-    let isOtherFocused = () => false
+    let otherFocused: () => object | null = () => null
     let state = { isWanted: false, isReady: true, isGuarded: false }
 
     function update() {
@@ -103,14 +103,14 @@ export function createFocusInput() {
          * input, as on iOS. Returns the end of the listener.
          */
         onPress: (listener: (isPageReady: boolean) => void) => listen(pressListeners, listener),
-        /** `look` says if an input has the focus that is not the hidden one. Returns the end of that. */
-        lookAtOthers(look: () => boolean): () => void {
-            isOtherFocused = look
+        /** `look` gives the input with the focus, when it is not the hidden one. Returns the end of that. */
+        lookAtOthers(look: () => object | null): () => void {
+            otherFocused = look
             return () => {
-                isOtherFocused = () => false
+                otherFocused = () => null
             }
         },
-        isOtherFocused: () => isOtherFocused(),
+        otherFocused: () => otherFocused(),
         /** The screen has a text that the user can edit. See `FocusGuard`. Returns the end of that. */
         guard: () => addTo(guards),
         isGuarded: () => state.isGuarded,
