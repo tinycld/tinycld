@@ -23,8 +23,21 @@ export function textProblem({ label, maxLength }: ValueSpec, value: unknown) {
     return null
 }
 
+type Options = NonNullable<ValueSpec['options']>
+const valuesOfOptions = new WeakMap<Options, ReadonlySet<unknown>>()
+
+/** One set for one list: the check of a definition asks for one long list with each value that a rule sets. */
+function valuesOf(options: Options): ReadonlySet<unknown> {
+    let values = valuesOfOptions.get(options)
+    if (values === undefined) {
+        values = new Set(options.map(option => option.value))
+        valuesOfOptions.set(options, values)
+    }
+    return values
+}
+
 function selectProblem({ label, multiple, options = [] }: ValueSpec, value: unknown) {
-    const allowed = new Set<unknown>(options.map(option => option.value))
+    const allowed = valuesOf(options)
     if (!multiple) return allowed.has(value) ? null : `${label} is not one of its options`
     if (!Array.isArray(value)) return `${label} must be a list`
     return value.every(item => allowed.has(item))

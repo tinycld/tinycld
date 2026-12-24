@@ -679,16 +679,18 @@ function hideLock(b: FormHostBuiltin | undefined): 'required' | 'locked' | null 
  */
 function hiddenRequiredIssues(def: CheckedDefinition, host: FormHostDef): DefinitionIssue[] {
     const builtins = new Map(host.builtin.map(b => [b.key, b]))
-    const heldOn = (page: string) =>
-        def.fields.find(
-            f => f.kind === 'builtin' && f.page === page && hideLock(builtins.get(f.key))
-        )
+    // The first locked field of each page, found one time: a search of all fields for each action takes too long
+    const heldOnPage = new Map<string, FormField>()
+    for (const f of def.fields) {
+        if (f.kind !== 'builtin' || heldOnPage.has(f.page)) continue
+        if (hideLock(builtins.get(f.key))) heldOnPage.set(f.page, f)
+    }
     const issues: DefinitionIssue[] = []
     def.rules.forEach((r, ri) => {
         r.actions.forEach((a, ai) => {
             if (a?.action !== 'hide') return
             const path = ['rules', ri, 'actions', ai]
-            const held = a.page ? heldOn(a.page) : undefined
+            const held = a.page ? heldOnPage.get(a.page) : undefined
             if (held)
                 issues.push({
                     path: [...path, 'page'],
