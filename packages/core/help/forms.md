@@ -43,7 +43,7 @@ On a narrow screen a quarter becomes a half, halves and thirds become full width
 
 The key of a field is set when you make it and never changes, so a new label keeps the stored values. When you delete a custom field, its stored values stay hidden. The editor also removes each rule, default or requirement that named it, and says what it removed.
 
-A field with **Hidden** on is not shown until a rule shows it. A web form sends its default, or the value that a rule sets. A hidden value is not secret: a visitor with technical knowledge can read it and change it. A field that a rule hides sends nothing.
+A field with **Hidden** on is not shown until a rule shows it. A web form sends its default, or the value that a rule sets. A hidden value is not secret: a visitor with technical knowledge can read it and change it. A field that a rule hides sends nothing, and the rules and formulas of the web form read it as empty. When the field shows again, its value comes back.
 
 ## Table columns
 

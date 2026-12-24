@@ -1,5 +1,13 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
 import { applyComputed } from '@tinycld/core/shared/internal/lib/forms/compute'
+import {
+    applyAct,
+    type HiddenValues,
+    type Kept,
+    newKept,
+    settleHidden,
+    stateOfCreate,
+} from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
 import { sentValues } from '@tinycld/core/shared/internal/lib/web-forms/sent-values'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import {
@@ -11,6 +19,7 @@ import {
 import {
     buildSchema,
     type HostSchemas,
+    prepareValues,
     withoutHiddenWrongNumbers,
 } from '@tinycld/core/shared/lib/forms/values'
 import { useEffect, useMemo, useRef } from 'react'
@@ -26,81 +35,72 @@ type Form = Pick<UseFormReturn<FormValues>, 'control' | 'watch' | 'getValues' | 
  * Applies the set_value actions of a rule when an act of the user makes the rule active. A rule that became active in
  * another way sets nothing: with the first values, with another record, or with a change of another person. The client
  * or the server that made that change is responsible for it, and a value from here would overwrite theirs.
+ *
+ * On a public page it also empties each field that a rule hides, and gives the value back when the field shows again.
  */
-function useSetValueRules(
+function useActsOnRules(
     def: FormDefinition,
     host: FormHost,
     { watch, getValues, setValue }: Form,
     ctx: EvalContext,
     isEditable: boolean,
-    hiddenStaysOnDevice: boolean
+    mode: HiddenValues
 ) {
-    // What a rule set in a field with Hidden on. It outlives a new subscription of the effect
-    const setByRule = useRef(new Map<string, unknown>())
+    // It outlives a new subscription of the effect
+    const keptRef = useRef<Kept | null>(null)
 
     // An effect, because an act of the user is an event of the form. A render cannot tell it from a live change
     useEffect(() => {
+        const isPublic = mode === 'public'
         const hasAction = def.rules.some(r => r.actions.some(a => a.action === 'set_value'))
-        const hidden = hiddenStaysOnDevice ? def.fields.filter(f => f.hidden) : []
-        if (!isEditable || (!hasAction && hidden.length === 0)) return
-        const stateNow = () => evaluate(def, applyComputed(def, host, getValues()), ctx)
-        const isHidden = new Set<string>(hidden.map(f => f.key))
-        let active = new Set(stateNow().activeRules)
+        if (!isEditable || def.rules.length === 0 || (!hasAction && !isPublic)) return
+        const form = { def, host, ctx }
+        if (keptRef.current === null) {
+            keptRef.current = newKept()
+            // The page starts without the defaults that a rule hides: they come back when their fields show
+            if (isPublic) settleHidden(form, applyDefaults(def, ctx), mode, keptRef.current)
+        }
+        const kept = keptRef.current
         let isApplying = false
 
-        const apply = () => {
-            // Each rule acts one time for each act of the user, so two rules that work against each other end
-            const done = new Set<string>()
-            for (;;) {
-                const { activeRules, setValues } = stateNow()
-                const fresh = def.rules.filter(
-                    r => activeRules.includes(r.key) && !active.has(r.key) && !done.has(r.key)
-                )
-                active = new Set(activeRules)
-                if (fresh.length === 0) return
-                for (const { key, actions } of fresh) {
-                    done.add(key)
-                    for (const a of actions)
-                        if (a.action === 'set_value' && a.field in setValues) {
-                            if (isHidden.has(a.field))
-                                setByRule.current.set(a.field, setValues[a.field])
-                            setValue(a.field, setValues[a.field], { shouldDirty: true })
-                        }
-                }
+        const write = (next: FormValues, written: ReadonlySet<string> = new Set()) => {
+            const held = getValues()
+            isApplying = true
+            try {
+                for (const [key, value] of Object.entries(next))
+                    if (written.has(key) || !Object.is(held[key], value))
+                        setValue(key, value, { shouldDirty: true })
+            } finally {
+                isApplying = false
             }
         }
-        // A field with Hidden on that is not shown holds the value of the owner again, so that no text of the user
-        // stays in it: a rule can show such a field and hide it later
-        const restoreHidden = () => {
-            if (hidden.length === 0) return
-            const { fields } = stateNow()
-            const defaults = applyDefaults(def, ctx)
-            for (const { key } of hidden) {
-                if (fields[key]?.visible) continue
-                const owner = setByRule.current.has(key)
-                    ? setByRule.current.get(key)
-                    : defaults[key]
-                const value = owner ?? null
-                if ((getValues(key) ?? null) !== value) setValue(key, value, { shouldDirty: true })
-            }
+        const activeNow = () => {
+            const { values, state } = settleHidden(form, { ...getValues() }, mode, kept)
+            if (isPublic) write(values)
+            return new Set(state.activeRules)
         }
+        let active = activeNow()
+
         const { unsubscribe } = watch((_values, { name }) => {
             if (isApplying) return
             // A change of the user has the name of its field
             if (name === undefined) {
-                active = new Set(stateNow().activeRules)
+                active = activeNow()
                 return
             }
-            isApplying = true
-            try {
-                apply()
-                restoreHidden()
-            } finally {
-                isApplying = false
-            }
+            // What the user types replaces what the page kept for the field. A cell is `<field>.<row>.<column>`
+            kept.aside.delete(name.split('.')[0])
+            const result = applyAct(form, { ...getValues() }, mode, kept, active)
+            active = result.active
+            write(result.values, result.written)
         })
         return unsubscribe
-    }, [def, host, ctx, isEditable, hiddenStaysOnDevice, watch, getValues, setValue])
+    }, [def, host, ctx, isEditable, mode, watch, getValues, setValue])
+}
+
+function hiddenValuesOf(isStored: boolean, hiddenStaysOnDevice: boolean): HiddenValues {
+    if (hiddenStaysOnDevice) return 'public'
+    return isStored ? 'edit' : 'create'
 }
 
 /**
@@ -126,10 +126,17 @@ export function useFormState(
     const { control } = form
     const values = useWatch({ control }) as FormValues
     const { defaultValues } = useControlState({ control })
-    useSetValueRules(def, host, form, ctx, isEditable, hiddenStaysOnDevice)
-    // Rules read the computed values, so a rule on a total reacts as rows change.
-    const typed = useMemo(() => applyComputed(def, host, values), [def, host, values])
-    const state = useMemo(() => evaluate(def, typed, ctx), [def, typed, ctx])
+    const mode = hiddenValuesOf(isStored, hiddenStaysOnDevice)
+    useActsOnRules(def, host, form, ctx, isEditable, mode)
+    // Rules read the values as the server does: a cleared number is none, and a total has the rows of now. The values of
+    // a public page have nothing in a field that a rule hides
+    const state = useMemo(
+        () =>
+            mode === 'create'
+                ? stateOfCreate({ def, host, ctx }, values)
+                : evaluate(def, prepareValues(def, host, values), ctx),
+        [def, host, ctx, values, mode]
+    )
     // The save leaves out a hidden wrong number, so a total on the screen leaves it out too
     const computed = useMemo(() => {
         const stored: FormValues = isStored ? { ...defaultValues } : {}

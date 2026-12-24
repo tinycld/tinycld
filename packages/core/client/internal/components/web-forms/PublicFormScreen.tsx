@@ -14,16 +14,12 @@ import { useFormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import { useForm, zodResolver } from '@tinycld/core/client/ui/form'
 import { FormRenderer, useSchemaRefResolver } from '@tinycld/core/client/ui/forms'
 import { WEB_FORM_HOST_KEY } from '@tinycld/core/shared/internal/lib/forms/core-hosts'
+import { firstPublicValues } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
 import { fileLimitIssues } from '@tinycld/core/shared/internal/lib/web-forms/file-limits'
 import { outgoingValues } from '@tinycld/core/shared/internal/lib/web-forms/sent-values'
 import { answersIssue, MAX_FILES } from '@tinycld/core/shared/internal/lib/web-forms/submission'
 import { toDateString } from '@tinycld/core/shared/lib/dates'
-import {
-    applyDefaults,
-    type EvalContext,
-    evaluate,
-    type FormValues,
-} from '@tinycld/core/shared/lib/forms/logic'
+import { type EvalContext, evaluate, type FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import { buildSchema } from '@tinycld/core/shared/lib/forms/values'
 import { useLocalSearchParams } from 'one'
 import { type ReactNode, type RefObject, useMemo, useRef } from 'react'
@@ -144,7 +140,7 @@ function usePublicFormBody(token: string, form: PublicForm, receivedAt: number) 
     const today = toDateString(new Date())
     const context: EvalContext = useMemo(() => ({ today, userId: '' }), [today])
     const outgoing = (values: FormValues) => outgoingValues(form.definition, host, values, context)
-    const defaults = applyDefaults(form.definition, context)
+    const defaults = firstPublicValues({ def: form.definition, host, ctx: context })
     const initialSchema = buildSchema(
         form.definition,
         host,

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import { checkHostRecord } from '@tinycld/core/server/internal/forms/check-record'
 import { asFormHost, gizmos } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
 import { widgetHost } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
 import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
@@ -11,6 +12,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { FormChoices } from './form-choices'
 import { useCreateFromChoices } from './use-form-create'
+import { useFormState } from './use-form-state'
 
 const plain = { id: 'f1', definition: defaultDefinitionFor(widgetHost) }
 const bug = {
@@ -87,6 +89,58 @@ describe('useFormCreate', () => {
             columns: { name: 'Hide' },
             fields: {},
         })
+    })
+    it('a wrong number that a rule hides is empty for the rules too, as for the server', async () => {
+        const on = { page: 'main' }
+        const hides = (key: string, condition: object, field: string) => ({
+            key,
+            when: [condition],
+            actions: [{ action: 'hide', field }],
+        })
+        const definition = definitionSchema.parse({
+            ...plain.definition,
+            fields: [
+                ...plain.definition.fields,
+                { ...on, key: 'count', kind: 'number', label: 'Count', max: 10 },
+                { ...on, key: 'why', kind: 'text', label: 'Why', required: true },
+            ],
+            rules: [
+                hides('r1', { field: 'name', op: 'eq', value: 'Hide' }, 'count'),
+                hides('r2', { field: 'count', op: 'gte', value: 5 }, 'why'),
+            ],
+        })
+        const form = { id: 'f3', definition }
+        const { result } = renderHook(() => {
+            const choices = { forms: [form], defaultForm: form, isReady: true }
+            const create = useCreateFromChoices(choices, gizmos, 'f3', ctx, { name: 'N' })
+            const state = useFormState(definition, gizmos, create.form, ctx, true)
+            return { create, state }
+        })
+        const set = (key: string, value: unknown) =>
+            act(() => result.current.create.form.setValue(key, value))
+        const isShown = (key: string) => result.current.state.state.fields[key].visible
+        set('count', 20)
+        expect(isShown('why')).toBe(false)
+        set('name', 'Hide')
+        expect(isShown('why')).toBe(true)
+        expect(await result.current.create.submit()).toBeNull()
+        expect(result.current.create.form.getFieldState('why').error?.message).toBe(
+            'Why is required'
+        )
+        set('why', 'text')
+        const sent = await result.current.create.submit()
+        expect(sent?.fields).toEqual({ why: 'text' })
+        // The number stays in the form: it shows again with the text of the user
+        expect(result.current.create.form.getValues('count')).toBe(20)
+        const checked = await checkHostRecord({
+            host: widgetHost,
+            definition,
+            siblings: async () => [],
+            record: { ...sent?.columns, fields: sent?.fields },
+            old: null,
+            client: { oldForm: null },
+        })
+        expect(checked.errors).toEqual({})
     })
     it('returns null and sets errors when required fields are empty', async () => {
         const { result } = renderCreate('f2')

@@ -429,13 +429,17 @@ export function withoutHiddenWrongNumbers(
 ): FormValues {
     const out: FormValues = { ...values }
     for (const f of def.fields) {
-        if (state.fields[f.key]?.visible || resolveKind(host, f).kind !== 'number') continue
+        if (state.fields[f.key]?.visible) continue
         const value = values[f.key]
-        if (value !== stored[f.key] && !schemaFor(host, f, false).safeParse(value).success)
-            delete out[f.key]
+        if (value !== stored[f.key] && isWrongNumber(host, f, value)) delete out[f.key]
     }
     return out
 }
+
+/** True for a text or a number outside the limits in a number field. */
+export const isWrongNumber = (host: FormHostDef, field: FormField, value: unknown): boolean =>
+    resolveKind(host, field).kind === 'number' &&
+    !schemaFor(host, field, false).safeParse(value).success
 
 /** The values with every table's rows completed and a cleared number as null. */
 export function completeTables(

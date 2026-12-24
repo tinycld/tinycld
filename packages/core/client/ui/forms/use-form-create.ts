@@ -1,6 +1,7 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
 import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { useForm } from '@tinycld/core/client/ui/form'
+import { stateOfCreate } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import {
     applyDefaults,
@@ -127,8 +128,7 @@ export function useCreateFromChoices(
 
     const submit = async (): Promise<SplitValues | null> => {
         if (!definition) return null
-        const current = prepareValues(definition, host, form.getValues())
-        const state = evaluate(definition, current, context)
+        const state = stateOfCreate({ def: definition, host, ctx: context }, form.getValues())
         schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema)
         let out: SplitValues | null = null
         await form.handleSubmit(values => {
