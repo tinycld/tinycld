@@ -65,6 +65,8 @@ for (const { layout, options, inBar } of LAYOUTS) {
             const from = await boxOf(grip)
             const to = await boxOf(handle(page, first[0]))
             await page.mouse.down()
+            // The row is lifted: its copy follows the pointer. A long first move before that ends the drag.
+            await expect(grip).toHaveCount(2)
             await page.mouse.move(from.x + 5, to.y - 4, { steps: 12 })
             await page.mouse.up()
             const changed = [last, ...first.slice(0, -1)]
