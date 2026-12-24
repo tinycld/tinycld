@@ -1203,6 +1203,7 @@ const onSave = async () => {
 - **Tell the form how each save ended:** `markSaved(result.written)`, or `edit.onError`. Code that catches the error itself calls `edit.markFailed(result.written)`. `useAutoPatch` does this for you. Until the answer, the form does not insert a sent row again.
 - Give back the same `written` object. It names the save.
 - Write an update with `updatedFieldsOf`, never with `toRecord` of the whole row: that sets back what another person wrote in the other cells.
+- A checklist with `storage: 'rows'` also has its plan in `tableWrites`. Write that plan, and not the items in `rows`: these have the items of other people too, and a compare with your live rows can insert a saved item again.
 - Positions are dense, 0 first.
 - The JSON column is written whole. Two people who save different custom fields at the same moment still overwrite each other.
 

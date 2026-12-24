@@ -65,10 +65,11 @@ import { useTableErrors } from './use-table-errors'
  * the rows in `tables` (computed cells filled) and the write plan in
  * `tableWrites`. An update has only the cells that the user changed, so write it
  * with `updatedFieldsOf`: the whole row would set back what another person wrote.
+ * A checklist with `storage: 'rows'` has its write plan there too.
  */
 export type PatchResult = SplitValues & {
     written: FormValues
-    /** For each host table in this patch: the rows to insert, update and remove, against the rows that the server has. */
+    /** For each host table and each checklist with `storage: 'rows'` in this patch: the rows to insert, update and remove, against the rows that the server has. */
     tableWrites: Record<string, TableWritePlan>
 }
 
@@ -89,14 +90,14 @@ function tableWritesOf(
     def: FormDefinition,
     host: FormHostDef,
     before: FormValues,
-    after: Record<string, TableRow[]>
+    { rows, tables }: SplitValues
 ): Record<string, TableWritePlan> {
     const out: Record<string, TableWritePlan> = {}
     for (const f of def.fields) {
-        const rows = after[f.key]
-        const columns = tableColumnsOf(host, f)
-        if (!rows || !columns) continue
-        out[f.key] = planTableWrites(rowsOf(before[f.key]) ?? [], rows, columns)
+        const after = tables[f.key] ?? (f.key in rows ? rowsOf(rows[f.key]) : undefined)
+        if (!after) continue
+        const columns = tableColumnsOf(host, f) ?? []
+        out[f.key] = planTableWrites(rowsOf(before[f.key]) ?? [], after, columns)
     }
     return out
 }
@@ -217,7 +218,7 @@ export function useEditFromChoices(
             ...split,
             fields: hasCustom ? { ...stored, ...lateFields, ...split.fields } : {},
             written,
-            tableWrites: tableWritesOf(definition, host, known, split.tables),
+            tableWrites: tableWritesOf(definition, host, known, split),
         }
     }
 

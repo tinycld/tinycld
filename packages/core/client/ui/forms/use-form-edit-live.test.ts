@@ -749,6 +749,33 @@ describe('the other array values', () => {
             ],
         })
         expect(result?.rows.steps).toEqual([item('n'), item('s', true)])
+        expect(result?.tableWrites).toEqual({
+            steps: {
+                insert: [],
+                update: [
+                    { id: 's', cells: { done: true }, before: { row: item('s'), position: 1 } },
+                ],
+                remove: [],
+            },
+        })
+    })
+
+    it('a saved item of a checklist in rows is not inserted again before the live items have it', async () => {
+        const h = startLists({}, [item('s')])
+        const { form } = h.result.current
+        act(() => form.setValue('steps', [item('s'), item('t')], { shouldDirty: true }))
+        const first = await act(() => h.result.current.patch())
+        expect(first?.tableWrites.steps.insert.map(w => w.row.id)).toEqual(['t'])
+        act(() => {
+            if (first) h.result.current.markSaved(first.written)
+        })
+        act(() => form.setValue('steps', [item('s'), item('t', true)], { shouldDirty: true }))
+        const second = await act(() => h.result.current.patch())
+        expect(second?.tableWrites.steps).toMatchObject({
+            insert: [],
+            update: [{ id: 't', cells: { done: true } }],
+            remove: [],
+        })
     })
 
     it('a list with no ids is one value', () => {
