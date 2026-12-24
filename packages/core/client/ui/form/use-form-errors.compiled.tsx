@@ -27,7 +27,3 @@ export function ErrorsOfLibrary({ control }: ErrorsProps) {
 export function ErrorsOfHook({ control }: ErrorsProps) {
     return <Summary errors={useFormErrors({ control })} />
 }
-
-export function ErrorsOfRows({ control }: ErrorsProps) {
-    return <Summary errors={useFormErrors({ control, name: 'rows' })} />
-}

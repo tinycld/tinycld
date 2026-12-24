@@ -1,14 +1,4 @@
-import { useMemo } from 'react'
-import {
-    type FieldErrors,
-    type FieldValues,
-    type UseFormStateProps,
-    useFormState,
-} from 'react-hook-form'
-
-type FormErrorsProps<T extends FieldValues> = Required<Pick<UseFormStateProps<T>, 'control'>> &
-    // Only the errors of these paths. Without it, all errors of the form.
-    Pick<UseFormStateProps<T>, 'name'>
+import { type Control, type FieldErrors, type FieldValues, useFormState } from 'react-hook-form'
 
 /**
  * The errors of a form, in a new object after each change. Use it for errors that a component shows as a whole, such as
@@ -18,9 +8,16 @@ type FormErrorsProps<T extends FieldValues> = Required<Pick<UseFormStateProps<T>
  * gave before. Compiled code sees no change in that object and draws nothing new. Only the outer object is new here, so
  * give a component this object or a text, and not a part such as `errors.rows`.
  */
-export function useFormErrors<T extends FieldValues>(props: FormErrorsProps<T>): FieldErrors<T> {
-    // The compiler would keep the copy by `state.errors`, which is the object that does not change
-    'use no memo'
-    const state = useFormState(props)
-    return useMemo(() => ({ ...state.errors }), [state])
+export function useFormErrors<T extends FieldValues>({
+    control,
+}: {
+    control: Control<T>
+}): FieldErrors<T> {
+    return copyOfErrors(useFormState({ control }))
+}
+
+// A function of its own, so that the compiler keeps the copy by the state, which is new after each change. With the copy
+// in the hook, it would keep it by `state.errors`, which stays the same object.
+function copyOfErrors<T extends FieldValues>(state: { errors: FieldErrors<T> }) {
+    return { ...state.errors }
 }

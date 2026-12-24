@@ -3,7 +3,7 @@ import { act, cleanup, render } from '@testing-library/react'
 import { createElement } from 'react'
 import { createFormControl } from 'react-hook-form'
 import { afterEach, expect, test } from 'vitest'
-import { type Crew, ErrorsOfHook, ErrorsOfLibrary, ErrorsOfRows } from './use-form-errors.compiled'
+import { type Crew, ErrorsOfHook, ErrorsOfLibrary } from './use-form-errors.compiled'
 
 afterEach(cleanup)
 
@@ -35,12 +35,8 @@ test('compiled code shows each late error from the hook', async () => {
     expect(shown()).toBe('Refused, Taken')
     act(() => form.setError('rows.0.title', server('Too long')))
     expect(shown()).toBe('Refused, Taken, Too long')
+    act(() => form.clearErrors('name'))
+    expect(shown()).toBe('Refused, Too long')
     act(() => form.clearErrors())
     expect(shown()).toBe('')
-})
-
-test('the errors of one path follow that path', async () => {
-    const { form, shown } = await submitted(ErrorsOfRows)
-    act(() => form.setError('rows.0.title', server('Too long')))
-    expect(shown()).toBe('Too long')
 })
