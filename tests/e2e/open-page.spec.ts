@@ -237,6 +237,46 @@ test('a press wins against a document that loads again', async ({ page }) => {
     await expect(page).toHaveURL(/\/a\/help$/)
 })
 
+// A download looks like a document on its way, so the next press opens its page as a document
+test('a press after a download in the same tab does not lose a draft', async ({ page }) => {
+    await page.route('**/report-of-a-test.csv', route =>
+        route.fulfill({
+            headers: { 'Content-Disposition': 'attachment; filename="report.csv"' },
+            contentType: 'text/csv',
+            body: 'a,b',
+        })
+    )
+    const questions: string[] = []
+    page.on('dialog', async dialog => {
+        questions.push(dialog.type())
+        await dialog.dismiss()
+    })
+    await login(page)
+    await navigateToPackage(page, 'shortcutstub')
+    await page.getByTestId('stub-open-guard').click()
+    await page.getByTestId('stub-guard-open-editor').click()
+    const draft = page.getByTestId('stub-guard-input')
+    await expect(draft).toBeVisible()
+    const moves = await noteMoves(page)
+
+    const download = page.waitForEvent('download')
+    await page.evaluate(() => location.assign('/report-of-a-test.csv'))
+    await download
+    await draft.fill('unsaved draft')
+    await page.getByTestId('nav-help').click()
+    await expect.poll(() => questions).toEqual(['beforeunload'])
+    await expect(draft).toHaveValue('unsaved draft')
+    // The same document: a new one has no notes
+    expect(await moves()).toEqual([])
+
+    // The user stayed, so no document is on its way, and the app itself asks
+    await page.getByTestId('nav-help').click()
+    await page.getByTestId('stub-leave-discard').click()
+    await expect(help(page)).toBeVisible()
+    expect(await moves()).toEqual(['/a/help'])
+    expect(questions).toEqual(['beforeunload'])
+})
+
 // The phone has other links: the rows of the drawer and the tabs
 test('on a phone, the newer press wins too', async ({ page }) => {
     await page.setViewportSize(PHONE)

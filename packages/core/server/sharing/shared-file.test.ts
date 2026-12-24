@@ -103,6 +103,7 @@ test('gives the bytes, with headers that keep the file apart from the app', asyn
         'x-content-type-options': 'nosniff',
         'content-security-policy': 'sandbox',
         'referrer-policy': 'no-referrer',
+        'cross-origin-resource-policy': 'same-origin',
     })
     expect(await response.text()).toBe('the bytes')
 })

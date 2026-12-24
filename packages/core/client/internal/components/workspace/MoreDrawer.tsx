@@ -8,6 +8,7 @@ import { MAX_VISIBLE_TABS } from '@tinycld/core/client/internal/components/works
 import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
 import { ServersDrawerSection } from '@tinycld/core/client/internal/components/workspace/ServersDrawerSection'
 import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
+import { useOpenSearch } from '@tinycld/core/client/internal/lib/search/use-open-search'
 import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-package'
 import { useShownUser } from '@tinycld/core/client/internal/lib/use-shown-user'
 import { useAuth } from '@tinycld/core/client/lib/auth'
@@ -18,7 +19,7 @@ import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-sto
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useOrgInfo } from '@tinycld/core/client/lib/use-org-info'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
-import { HelpCircle, LogOut, Settings, X } from 'lucide-react-native'
+import { HelpCircle, LogOut, Search, Settings, X } from 'lucide-react-native'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 
 /** What a phone has no tab for: the help, the settings, the servers, the sign-out and the packages after the first ones. */
@@ -49,6 +50,7 @@ export function MoreDrawer() {
                 showsVerticalScrollIndicator={false}
                 bounces={false}
             >
+                <SearchRow onNavigate={closeAnd} />
                 <DrawerRow
                     testID="nav-help"
                     label="Help"
@@ -114,6 +116,19 @@ function DrawerOrg() {
 
 interface OverflowProps {
     onNavigate: (action: () => void) => void
+}
+
+function SearchRow({ onNavigate }: OverflowProps) {
+    const { canSearch, openSearch } = useOpenSearch()
+    if (!canSearch) return null
+    return (
+        <DrawerRow
+            testID="nav-search"
+            label="Search"
+            Icon={Search}
+            onPress={() => onNavigate(openSearch)}
+        />
+    )
 }
 
 function OverflowPackages({ onNavigate }: OverflowProps) {

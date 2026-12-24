@@ -22,6 +22,7 @@ import {
     inertExemptionEpoch,
     subscribeInertExemptions,
 } from './inert-siblings'
+import { contentUser, keepUntilBlur, staysUntilBlur } from './kept-content'
 import { useIsModalLayerOpen } from './layer-stack'
 
 /**
@@ -35,10 +36,10 @@ import { useIsModalLayerOpen } from './layer-stack'
  * the root host, and only for what the user must see and press above each
  * layer: the messages and the notice of the connection.
  *
- * Popovers and menus on native use an RN `Modal` instead of a host (see
- * PopoverLayer): a full-screen, status-bar-translucent Modal shares
- * `measureInWindow`'s coordinate space and stacks above every host, also above
- * the notices.
+ * Popovers and menus on native use an RN `Modal` (see PopoverLayer): a
+ * full-screen, status-bar-translucent Modal shares `measureInWindow`'s
+ * coordinate space and stacks above every host, also above the notices. On
+ * Android that Modal is in the root host, only to go after its blur.
  */
 export type OverlayHostName = 'root' | 'sheet' | 'notices'
 
@@ -51,7 +52,8 @@ interface HostActions {
     registerHost: (host: OverlayHostName, node: HTMLElement | null) => void
     unregisterHost: (host: OverlayHostName) => void
     mount: (host: OverlayHostName, id: string, node: ReactNode) => void
-    unmount: (host: OverlayHostName, id: string) => void
+    /** `user`: the `contentUser()` of the last content. */
+    unmount: (host: OverlayHostName, id: string, user: number) => void
     /** Notes where a portal for the `sheet` host is, from its first passive effect until the answer is called. */
     settle: (host: OverlayHostName, id: string) => () => void
 }
@@ -98,8 +100,8 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     // passive effects of its commit, so a portal that mounts together with the
     // host is not in it yet, and goes to the host.
     const inRoot = useRef(new Set<string>())
-    // Android: the items whose portal is gone, until the next frame
-    const leaving = useRef(new Map<string, { host: OverlayHostName; frame: number }>())
+    // Android: the items whose portal is gone, until the blur of their field is sent
+    const leaving = useRef(new Map<string, { host: OverlayHostName; stay: () => void }>())
 
     const actions = useMemo<HostActions>(() => {
         const removeItem = (host: OverlayHostName, id: string) =>
@@ -112,7 +114,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
         const comeBack = (host: OverlayHostName, id: string) => {
             const left = leaving.current.get(id)
             if (!left) return
-            cancelAnimationFrame(left.frame)
+            left.stay()
             leaving.current.delete(id)
             if (left.host !== host) removeItem(left.host, id)
         }
@@ -153,14 +155,13 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
                     return { ...prev, [host]: next }
                 })
             },
-            unmount: (host, id) => {
-                if (Platform.OS !== 'android') return removeItem(host, id)
-                // After the blur of its field: see `useBlurOnClose`
-                const frame = requestAnimationFrame(() => {
+            unmount: (host, id, user) => {
+                if (!staysUntilBlur(user)) return removeItem(host, id)
+                const stay = keepUntilBlur(() => {
                     leaving.current.delete(id)
                     removeItem(host, id)
                 })
-                leaving.current.set(id, { host, frame })
+                leaving.current.set(id, { host, stay })
             },
             settle: (host, id) => {
                 if (host === 'sheet') {
@@ -363,13 +364,15 @@ export function PlacedPortal({ place, children }: { place: OverlayPlace; childre
     }, [settle, wanted, resolvedHost, id])
 
     // Re-published on every render so the host shows the latest children.
+    const user = useRef(0)
     useLayoutEffect(() => {
         if (Platform.OS === 'web') return
+        user.current = contentUser()
         mount(resolvedHost, id, relayErrors(withCarriedValues(carriedValues, children)))
     })
     useLayoutEffect(() => {
         if (Platform.OS === 'web') return
-        return () => unmount(resolvedHost, id)
+        return () => unmount(resolvedHost, id, user.current)
     }, [unmount, resolvedHost, id])
 
     if (Platform.OS !== 'web') return null

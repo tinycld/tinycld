@@ -36,6 +36,7 @@ import Animated, {
     withSpring,
     withTiming,
 } from 'react-native-reanimated'
+import { useClosingChildren } from './closing-children'
 import { keyboardCap, keyboardLiftFor, useKeyboardCover } from './keyboard-cover'
 import { SurfaceRoomProvider, surfaceRoom, useSurfaceRoom } from './surface-room'
 
@@ -148,6 +149,9 @@ function SheetRoot({
 }: SheetProps) {
     // A sheet that covered content opens by itself would draw over the cover.
     const isKeptOpen = useOpenUnlessCovered(isOpenProp)
+    // An abandoned sheet is still open here, so it has its live children: its
+    // owner needs them for the end of a save.
+    const shownChildren = useClosingChildren(isKeptOpen, children)
     // An abandoned sheet slides out as a closed one, and its content stays
     // mounted until the owner closes it.
     const { isAbandoned, watcher } = useCloseOnNavigate(isKeptOpen, onClose, closesOnNavigate)
@@ -408,7 +412,7 @@ function SheetRoot({
                                                 onClose={close}
                                             />
                                             <AbandonedScope isAbandoned={isAbandoned}>
-                                                {children}
+                                                {shownChildren}
                                             </AbandonedScope>
                                             <Handle
                                                 isVisible={showsHandle && side === 'top'}

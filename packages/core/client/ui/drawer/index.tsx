@@ -1,6 +1,9 @@
 'use client'
 import { createModal as createDrawer } from '@gluestack-ui/core/modal/creator'
-import { ExitAnimationContext } from '@gluestack-ui/core/overlay/creator'
+import {
+    OverlayProvider as DrawerPortalProvider,
+    ExitAnimationContext,
+} from '@gluestack-ui/core/overlay/creator'
 import { mergeRefs } from '@gluestack-ui/utils/common'
 import type { VariantProps } from '@gluestack-ui/utils/nativewind-utils'
 import { tva, useStyleContext, withStyleContext } from '@gluestack-ui/utils/nativewind-utils'
@@ -21,6 +24,7 @@ import {
     useBlurOnClose,
     useHoldNativeFocusOut,
 } from '@tinycld/core/client/ui/overlay/hold-native-focus'
+import { OverlayPortal } from '@tinycld/core/client/ui/overlay/host'
 import {
     useOverlayLayer,
     wasConsumedByLayerDismissal,
@@ -451,36 +455,53 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
     // the content at its provider (PortalProvider), so a context set above
     // UIDrawer does not reach the drawer's content. Around all the children, so
     // a Sheet placed beside DrawerContent (also inside the portal) sees it too.
+    const drawer = (
+        <UIDrawer
+            ref={ref}
+            {...props}
+            {...frontLayer}
+            style={style}
+            onClose={gluestackClose}
+            closeOnOverlayClick={closeOnOverlayClick}
+            isKeyboardDismissable={false}
+            pointerEvents="box-none"
+            className={drawerStyle({ size, anchor, class: className })}
+            context={{ size, anchor }}
+        >
+            <DrawerCloseContext.Provider value={props.onClose}>
+                <DrawerBackdropPressContext.Provider value={onBackdropPress}>
+                    <DrawerContentRefContext.Provider value={setContentNode}>
+                        <DrawerOverlayContext.Provider value>
+                            <AbandonedScope isAbandoned={isAbandoned}>
+                                {relayErrors(withCarriedValues(carriedValues, props.children))}
+                            </AbandonedScope>
+                        </DrawerOverlayContext.Provider>
+                    </DrawerContentRefContext.Provider>
+                </DrawerBackdropPressContext.Provider>
+            </DrawerCloseContext.Provider>
+        </UIDrawer>
+    )
     return (
         <>
             {watcher}
-            <UIDrawer
-                ref={ref}
-                {...props}
-                {...frontLayer}
-                style={style}
-                onClose={gluestackClose}
-                closeOnOverlayClick={closeOnOverlayClick}
-                isKeyboardDismissable={false}
-                pointerEvents="box-none"
-                className={drawerStyle({ size, anchor, class: className })}
-                context={{ size, anchor }}
-            >
-                <DrawerCloseContext.Provider value={props.onClose}>
-                    <DrawerBackdropPressContext.Provider value={onBackdropPress}>
-                        <DrawerContentRefContext.Provider value={setContentNode}>
-                            <DrawerOverlayContext.Provider value>
-                                <AbandonedScope isAbandoned={isAbandoned}>
-                                    {relayErrors(withCarriedValues(carriedValues, props.children))}
-                                </AbandonedScope>
-                            </DrawerOverlayContext.Provider>
-                        </DrawerContentRefContext.Provider>
-                    </DrawerBackdropPressContext.Provider>
-                </DrawerCloseContext.Provider>
-            </UIDrawer>
+            <DrawerPlace>{drawer}</DrawerPlace>
         </>
     )
 })
+
+/**
+ * On Android the drawer is in the root host, which keeps it until the blur of its field is sent (`afterBlur`). The portal
+ * of gluestack removes it in the task of the blur, and the exit animation is no help: with reduced motion there is none,
+ * and it can end before a long task does.
+ */
+function DrawerPlace({ children }: { children: React.ReactNode }) {
+    if (Platform.OS !== 'android') return children
+    return (
+        <OverlayPortal>
+            <DrawerPortalProvider>{children}</DrawerPortalProvider>
+        </OverlayPortal>
+    )
+}
 
 const DrawerBackdrop = React.forwardRef<
     React.ComponentRef<typeof UIDrawer.Backdrop>,

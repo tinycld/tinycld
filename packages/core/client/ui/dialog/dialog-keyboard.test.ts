@@ -1,13 +1,17 @@
 // @vitest-environment happy-dom
 //
 // A centered dialog above the soft keyboard. A document of a test has no layout, so the test gives the size of the host.
+import { FerrobaseProvider } from '@ferrobase/client/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, screen } from '@testing-library/react'
+import { PaletteContent } from '@tinycld/core/client/internal/components/search/PaletteContent'
 import { useWindowSizeStore } from '@tinycld/core/client/lib/stores/window-size-store'
 import { Dialog, type DialogProps } from '@tinycld/core/client/ui/dialog'
 import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
 import { resetLayers } from '@tinycld/core/client/ui/overlay/layer-stack'
 import { useSafeAreaInsets } from 'one'
-import { Keyboard, Platform, Text, TextInput } from 'react-native'
+import { type ComponentProps, useState } from 'react'
+import { AccessibilityInfo, Keyboard, Platform, Text, TextInput } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
@@ -17,7 +21,8 @@ type Listener = (event: { endCoordinates: { screenY: number }; duration: number 
 
 const webOS = Platform.OS
 const webWidth = useWindowSizeStore.getState().width
-const listeners = new Map<string, Listener>()
+// The content of a dialog can listen to the same event
+const listeners = new Set<{ name: string; listener: Listener }>()
 // An iPhone on its side: the keyboard leaves 200 of the 402
 const HOST = { x: 0, y: 0, width: 874, height: 402 }
 const KEYBOARD_TOP = 200
@@ -34,8 +39,9 @@ beforeEach(() => {
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(HOST.height)
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(HOST.width)
     vi.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, listener: Listener) => {
-        listeners.set(name, listener)
-        return { remove: () => listeners.delete(name) }
+        const entry = { name, listener }
+        listeners.add(entry)
+        return { remove: () => listeners.delete(entry) }
     }) as unknown as typeof Keyboard.addListener)
 })
 
@@ -65,6 +71,19 @@ function openDialog({ children, ...props }: Partial<DialogProps> = {}) {
     render(h(GestureHandlerRootView, null, h(OverlayProvider, null, dialog)))
 }
 
+/** The content of the search on a phone, with no package to search. */
+function FullSearch() {
+    const session = { userId: 'ada', connection: {} } as ComponentProps<
+        typeof FerrobaseProvider
+    >['value']
+    const [queryClient] = useState(() => new QueryClient())
+    return h(
+        QueryClientProvider,
+        { client: queryClient },
+        h(FerrobaseProvider, { value: session }, h(PaletteContent, { packages: [], isFull: true }))
+    )
+}
+
 const maxHeight = () => screen.getByTestId('dialog').style.maxHeight
 
 const lift = () => {
@@ -77,7 +96,9 @@ const lift = () => {
 /** React Native Web gives the place of a view one task later. */
 async function moveKeyboard(name: string, screenY: number) {
     await act(async () => {
-        listeners.get(name)?.({ endCoordinates: { screenY }, duration: 0 })
+        for (const entry of [...listeners]) {
+            if (entry.name === name) entry.listener({ endCoordinates: { screenY }, duration: 0 })
+        }
         await new Promise(resolve => setTimeout(resolve, 10))
     })
 }
@@ -88,6 +109,8 @@ describe.each([
 ] as const)('on %s', (os, shows, hides) => {
     beforeEach(() => {
         setOS(os)
+        // React Native Web does not have it
+        Object.assign(AccessibilityInfo, { announceForAccessibilityWithOptions: () => {} })
     })
 
     test('a centered dialog is not higher than the room above the keyboard', async () => {
@@ -178,6 +201,18 @@ describe.each([
         expect(below()).toBe(`${HOST.height - KEYBOARD_TOP}px`)
         await moveKeyboard(hides, HOST.height)
         expect(below()).toBe('21px')
+    })
+
+    test('in the full-screen search, only the dialog makes room for the keyboard', async () => {
+        useWindowSizeStore.setState({ width: 390 })
+        openDialog({ size: 'full', header: null, children: h(FullSearch) })
+        expect(screen.getByLabelText('Results')).not.toBeNull()
+        await moveKeyboard(shows, KEYBOARD_TOP)
+        const room = `${HOST.height - KEYBOARD_TOP}px`
+        const padded = [...document.querySelectorAll<HTMLElement>('*')].filter(
+            element => element.style.paddingBottom === room
+        )
+        expect(padded).toEqual([screen.getByTestId('dialog')])
     })
 
     // The title row is away in a tiny room, and its button "Close" with it

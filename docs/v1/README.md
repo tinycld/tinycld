@@ -16,7 +16,7 @@ Phase 0 documents. Paths are from the root of this repo.
 - `docs/v1/workspace.md`: the assembly of a v1 workspace.
 - `docs/v1/test-harness.md`: the test harness.
 - `docs/v1/feature-ci.yml`: the CI workflow that a feature repo copies.
-- `docs/v1/automation-speed.md`: the speed of automation: the times of the Go code, and the targets.
+- `docs/v1/automation-speed.md`: the speed of automation: the times of the Go code and of the new code, and the targets.
 - `docs/v1/notify-speed.md`: the speed of notifications: the times of the Go code and of the new code.
 
 The conversion guide is `CONVERSION.md`. Its section "Open items" lists work that is decided but not done. The section "Next pin raise" of `FERROBASE-GAPS.md` lists the work for the next version of Ferrobase.
@@ -77,6 +77,7 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 - In the app config, mount the routes of packages at `a/(app)`, and the public routes at `p`.
 - Give `tests/fixtures/packages/shortcutstub` one public route, `open`.
 - Add two cases to `tests/e2e/deep-link.spec.ts`: `/a/shortcutstub` opens inside the frame (the rail is visible), and `/p/shortcutstub/open` opens with no session and no frame.
+- Move the page of `tests/fixtures/packages/sharestub` to a public route, and open it in `tests/e2e/public-share.spec.ts` with nobody signed in.
 
 **Open until G60:** a changed client can lie about the size of a file, so it can pass the storage limit. It can also send a size that is too large, with no file, and fill the organization, so that nobody can add a file. A limit for each user makes this effect smaller. The server counts the size that the client writes in the record. After G60, a `before` hook of `registerStorageSources` sets the size field from the stored file (`fileField` of the source), and a test sends the size 1 for a file of 1,000 bytes. Lane 1f owns it.
 

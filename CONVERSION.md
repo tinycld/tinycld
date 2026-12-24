@@ -291,7 +291,7 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 
 | Old | New |
 |---|---|
-| `push`, `replace` and `navigate` of `useRouter()` or `router` | A package navigates with the link of the kit (`PressableLink`) or with `openPage(href, { action })` of `@tinycld/core/client/lib/open-page`: on web, `one` waits for the files of a page and then moves the user, also one who chose another page in that time. `scripts/open-page.test.mjs` refuses a direct call |
+| `push`, `replace` and `navigate` of `useRouter()` or `router` | A package navigates with the link of the kit (`PressableLink`) or with `openPage(href, { action })` of `@tinycld/core/client/lib/open-page`: on web, `one` waits for the files of a page and then moves the user, also one who chose another page in that time. `scripts/open-page.test.mjs` refuses a direct call. A limit: for 10 s after a download in the same tab or a stopped load, a press opens its page as a new document, because the browser does not tell that a load ended with no new document. A form with `useLeaveGuard` is safe, because the browser asks first. So keep no unsaved work only in memory without that guard |
 | `usePathname`, `useSegments`, `useGlobalSearchParams` | `useUrl()` of `@tinycld/core/client/lib/use-url`. Lint refuses the hooks of `one` |
 | `useLocalSearchParams` for the parameters of its own route | `useParams` of `one` |
 | `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known. It sends the user on one time for each visit. When the file of the target does not come, it loads the file again, for as long as the server does not answer. When the server answers and the file still does not come, the last way is `location.replace`: the target opens as a new document. It does not do that while a page that the user chose loads. So the landing page shows `LoadingState` while it waits, and not an empty page. Do not use `openPage` in an effect: it takes the place of the page that the user chose. Do not use `router.replace` there: it closes the overlay that the user opened, and it moves a user who chose another page while the file of the target was on its way or failed |
@@ -436,7 +436,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.setupSteps` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -1545,7 +1545,7 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 
 - Start the server in `startWithJobs(() => startServer(…))`, and wait with `await settleJobs(server)` (`packages/core/server/internal/test-server.ts`). Use `idle` only to see the state between two tries, and say so in a comment.
 - Look only at the rows of your own records, never at a count of all rows of a collection.
-- **Each step of the clock past a minute also runs `automation-schedules`,** the schedule of core for the rules of automation. Each run loads the server code again, which is about 47 ms of CPU. In `deliver.test.ts` this was 111 of 876 loads. A test with many steps makes fewer steps, or removes that schedule from its copy of the app, as `removeSchedules` in `packages/core/server/internal/notify/deliver.test.ts` does.
+- **Each step of the clock past a minute also runs `automation-schedules`,** the schedule of core for the rules of automation. Each run loads the server code again, which is about 47 ms of CPU. In `deliver.test.ts` this was 111 of 876 loads. A test with many steps makes fewer steps, or removes that schedule from its copy of the app with `removeSchedules` (`packages/core/server/internal/scratch-app.ts`). The schedule also starts with no step of the clock, at each full minute of the clock of the test. So a test that makes a rule due, and expects that it stays due, removes the schedule too: see `rules-guard.test.ts`. A test that needs the job only in some cases can turn it off in its copy, as `schedules.test.ts` does. A `before` hook reads the clock of the machine, and a job reads the clock of the test. So after a move of the clock, a rule that a client makes with a schedule can be due at once: see `schedules.test.ts`.
 - **Before you move the clock, wait until no job is at work.** The timers of the server code run on the clock of the test. So a move of the clock ends a job at work that has a time limit (`withinTime`, `AbortSignal.timeout`), though only some milliseconds passed. The error is a `TimeoutError`, and it comes only on a busy machine. Call `await settleJobs(server)` before `clock.advance`, or `idle` where the test must see the state between two tries. Only a test of the limit itself moves the clock while its job is at work.
 - A test that is near its time limit does too much on the server. Count its runs of jobs and hooks, and prove a pure rule in a unit test. Do not raise the limit.
 
@@ -1695,7 +1695,7 @@ provideAutomation('widgets', definitions, {
 - **A large write.** All the `beforeCommit` hooks of a collection have 100 ms of CPU time together, and the hook that starts the rules is one of them. Its time grows with the records and with their texts, and Ferrobase has no limit for their number (G115).
     - **Write at most 1,000 records of a collection that can have a trigger in one transaction.** Your own hooks share the 100 ms, and your records can be larger than those of the measurement. A person can add a rule at any time, so a write that commits today can be refused tomorrow.
     - **The bound is 2,000 records of one collection that rules wait for** (`MAX_EVENTS_OF_WRITE` in `packages/core/server/internal/automation/limits.ts`). Each collection has its own hook, so each one counts alone. A record counts one time for each trigger that has a rule. A write with more is refused with the reason `too_many_records`, and nothing of it is written. The number decides, and not the time, so the answer is the same on each computer. With no rule on the trigger there is no such refusal.
-    - **The person who writes gets the text**, and the rules can be of other people. So it names no rule: "This write has 2001 records of widgets/orders, and automation rules wait for them. The most is 2000 at one time. Turn off these rules, or write the records in parts. They can be rules of other people." A delete has the same text with "This delete removes" and "delete the records in parts". When more than one trigger waits, the text gives the number of the events, which is not that of the records.
+    - **The person who writes gets the text**, and a rule can be of another person. So it names no rule: "This write has 2001 records of widgets/orders, and automation waits for them. The most is 2000 at one time. Turn off the rules for them, or write the records in parts. A rule can be of another person." A delete has the same text with "This delete removes" and "delete the records in parts". When more than one trigger waits, the text gives the number of the events, which is not that of the records.
     - **A delete with a cascade counts too.** The records that go with their parent are in the same write. So when a trigger is on their delete, first delete them in parts of at most 1,000 in a job, and then the parent. `calendar` has such a trigger today: with a rule on it, the delete of a calendar with more than 2,000 events is refused.
     - **Put no `delete` or `update` trigger on `core/label_assignments`, `core/rule_runs` or `core/classifications`** while the bound exists. The delete of a label, a rule or a label of the classifier changes many of their records, and a rule would stop it. Nothing checks this at the load. The limit goes away at the pin with the durable `after` hooks (G88).
     - **The delete of a user is never refused for this**, however many records it changes: the fields with `offboard: 'reassign'`, and what `hooks.offboard` writes. Ferrobase runs no `beforeCommit` hook for that transaction. For the same reason, these changes start no rule.
@@ -1710,7 +1710,7 @@ provideAutomation('widgets', definitions, {
         | 5,000 | 50 ms | 75 ms | 25 ms | 50 ms |
         | 5,000, no rule | 20 ms | 16 ms | 6 ms | 6 ms |
 
-        The limits in the test were 8, 12, 16, 20, 25, 30, 40, 50, 60, 75 and 90 ms on the CI. On the M4 Pro they were 4, 6, 8, 10, 15, 20, 25, 30, 40, 50, 60, 75 and 90 ms, at a load of 50 to 65. Before the correction, 5,000 records with short texts took 40 to 50 ms on the M4 Pro, and failed at 100 ms on the CI. The rows with a rule and more than 2,000 records were measured with a higher bound. The tests of the bound are `large-write.test.ts` and `large-delete.test.ts` in `packages/core/server/internal/automation`.
+        The limits in the test were 8, 12, 16, 20, 25, 30, 40, 50, 60, 75 and 90 ms on the CI. On the M4 Pro they were 4, 6, 8, 10, 15, 20, 25, 30, 40, 50, 60, 75 and 90 ms, at a load of 50 to 65. Before the correction, 5,000 records with short texts took 40 to 50 ms on the M4 Pro, and failed at 100 ms on the CI. The rows with a rule and more than 2,000 records were measured with a higher bound. The tests of the bound are `large-write.test.ts` and `large-delete.test.ts` in `packages/core/server/internal/automation`. `large-write.test.ts` also passed on the M4 Pro at a load of 75 to 81, in one run.
 - **The order of the rules of one event:** the rules of the organization by `position`, then the rules of each user, one user after the other. When the rules need more than one job (5 s, or 100 runs), a next job goes on after the last rule of the organization or the last user. The rules of one user are always in one job, so a save refuses too many of them that are on for one trigger (`too_many_rules`, with the number in `server/internal/automation/limits.ts`). That job does not wait for the actions of the part before it. It asks `accepts` and `owners` of the trigger again, so these two give the same answer for the same event.
 - **Each action of a rule has a `uid`.** It names the secret of the action, so a new action never takes the `uid` of another one.
 - **An area of core** that has the collection of a trigger in the definitions of core gives its parts with `provideTriggerParts('core:<id>', parts)`, imported from `@tinycld/core/server/internal/automation`. Until then, a trigger in `waiting` is not in the catalog.
@@ -2049,7 +2049,8 @@ The total was not measured above 1,000,000 rows. When a run fails, the job runs 
 
 | Old | New |
 |---|---|
-| `@tinycld/core/lib/search/types` | `@tinycld/core/shared/lib/search/types`: `SearchRow`, `SourceRow`, `SearchRequest`, `SearchAnswer`, `SearchAdapterModule` |
+| `@tinycld/core/lib/search/types` | `@tinycld/core/shared/lib/search/types`: `SearchRow`, `SourceRow`, `SearchRequest`, `SearchAnswer`, `SearchAdapterModule`, `SearchContribution` |
+| `search: { adapter }` in the manifest | An entry in the slot `core.search`, below |
 | `row.slug` of `SearchRow` | `row.package` |
 | No date in a row | `at`, the date that orders the rows, in ms, or null. The rows of all packages go from new to old |
 | `@tinycld/core/lib/use-api-search` | `@tinycld/core/client/lib/use-api-search`, with the same options and the same result |
@@ -2085,6 +2086,39 @@ defineSearch({ rpc, log, reject }, 'widgets', async (request, { db }) => {
 - **A text that finds too much** (the error `too_many_rows` of `run`) gives the caller `rejected` with the reason `too_many_matches`, and no line in the log.
 - **Each other error of `run`, or a malformed row,** gives the caller `rejected` with the reason `search_failed`. The log has the package and the kind of the error. It does not have the text of the error, because that can have the words of the user.
 - **The answer has only the keys of `SourceRow`.** The app adds the name of the package. Put a value that only your package needs in `fields`.
+
+**The part of a package in the client.** The search shows a package only when it gives an entry in the slot `core.search`. An entry with no function `<package>.search` on the server shows as a failure in each search, so add both in one change. The entry is a small module, and it loads the actions when the search opens:
+
+```ts
+// manifest.ts
+client: { slots: { 'core.search': 'client/search' } },
+```
+
+```ts
+// client/search.ts
+import type { SearchContribution } from '@tinycld/core/shared/lib/search/types'
+
+const search: SearchContribution = { load: () => import('./search-actions') }
+export default search
+```
+
+```ts
+// client/search-actions.ts
+import { openPage } from '@tinycld/core/client/lib/open-page'
+import { packageHref } from '@tinycld/core/client/lib/org-routes'
+import type { SearchRow } from '@tinycld/core/shared/lib/search/types'
+import type { Href } from 'one'
+
+const onSelect = (row: SearchRow) => openPage(`${packageHref('widgets')}/${row.id}` as Href)
+
+export const useSearchActions = () => ({ onSelect })
+```
+
+- The search has the label, the icon and the place of `nav` in the manifest. `label` in the entry replaces the label.
+- The search calls `useSearchActions` of each package while it is open, also of one with no rows. So the hook only takes a navigation function or a store: it never reads, subscribes or writes.
+- A user types the `name` of the package and a colon to search only that package.
+- The search leaves out a hidden app, and one whose terms are not accepted: no name and no call.
+- `tests/fixtures/packages/searchalphastub` and `searchbetastub` are two full examples.
 
 ## Share links
 
@@ -2130,15 +2164,21 @@ import {
     countDownload,
     downloadLimitReached,
     SHARE_LIMITS,
-    startsDownload,
 } from '@tinycld/core/server/sharing/downloads'
+import {
+    checkShareFile,
+    type FindSharedFile,
+    MOST_SHARE_FILES,
+    signShareFiles,
+} from '@tinycld/core/server/sharing/file-ticket'
 import {
     canEdit,
     type FindShareLink,
     newShareToken,
     resolveShareLink,
+    type ShareLinkKey,
 } from '@tinycld/core/server/sharing/link'
-import { answerShareRequest } from '@tinycld/core/server/sharing/request'
+import { answerShareRequest, answerTicketRequest } from '@tinycld/core/server/sharing/request'
 import {
     checkShareSession,
     openShareSession,
@@ -2179,18 +2219,19 @@ export const sharePhoto = rpc.define(
 )
 
 // A visitor has no user, so each read and write below has full authority. The token of the link protects the data
-async function rowOf(db: ReadDb, token: string) {
-    const where = eq(links.token, token)
+async function rowOf(db: ReadDb, key: ShareLinkKey) {
+    const where = 'token' in key ? eq(links.token, key.token) : eq(links.id, key.id)
     const [row] = await db.find('widgets/share_links', { where, limit: 1 })
     return row ?? null
 }
 
 const findIn =
     (db: ReadDb): FindShareLink =>
-    async token => {
-        const row = await rowOf(db, token)
+    async key => {
+        const row = await rowOf(db, key)
         if (row === null) return null
         return {
+            id: row.id,
             token: row.token,
             role: row.role,
             isActive: row.is_active,
@@ -2199,10 +2240,22 @@ const findIn =
         }
     }
 
+/**
+ * The file that a record of the link has now. Here the one record is the target. A link to a folder proves here that the
+ * record is below `link.target`, and is not in the trash.
+ */
+const findFileIn =
+    (db: ReadDb): FindSharedFile =>
+    async (link, record) => {
+        if (record !== link.target) return null
+        const photo = await db.get('widgets/photos', record)
+        return photo === null ? null : { id: photo.image }
+    }
+
 /** Counts one download of the link. False when it has none left. The read and the write are in one transaction. */
-const countOne = (db: Db, token: string) =>
+const countOne = (db: Db, id: string) =>
     db.transaction(async tx => {
-        const row = await rowOf(tx, token)
+        const row = await rowOf(tx, { id })
         // The link went away after its check. This one request gets 429, and the next one gets 404
         if (row === null) return false
         const counters = {
@@ -2267,22 +2320,93 @@ routes.post(
     { public: true }
 )
 
+// What the page shows. It reads this again, so it also gets a new address of the file before the old one ends
 routes.get(
-    '/share/file',
+    '/share/photo',
     (request, ctx) => {
         const { db } = ctx.admin
         const session = shareTokenOf(request) ?? ''
         const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
         const server = { db, kv, client: ctx.client }
-        // The order: the limits and the session, the count, the bytes
-        return answerShareRequest(server, SHARE_LIMITS.attachment, check, async ({ link }) => {
+        return answerShareRequest(server, SHARE_LIMITS.link, check, async ({ link }) => {
             const photo = await db.get('widgets/photos', link.target)
-            if (photo === null) return notFound()
-            if (startsDownload(request) && !(await countOne(db, link.token))) {
-                return downloadLimitReached()
-            }
-            return sharedFileResponse({ files }, photo.image, { inline: true, request })
+            const what = { records: [link.target], use: 'view' as const }
+            const [signed] = await signShareFiles({ tokens }, SCOPE, link, what, findFileIn(db))
+            if (photo === null || !signed) return notFound()
+            const { file, body } = await files.get(photo.image)
+            await body.cancel()
+            return Response.json({
+                name: photo.title,
+                mimeType: file.type,
+                size: file.size,
+                fileUrl: fileUrlOf(signed.fileToken),
+                fileUrlEndsAt: signed.endsAt,
+                expiresAt: link.expiresAt,
+            })
         })
+    },
+    { public: true }
+)
+
+// `signShareFiles` throws for a longer list, and that is a 500
+const addressArgs = z.object({ records: z.array(z.string()).max(MOST_SHARE_FILES) })
+
+// New addresses for a page with many files: `batchShareAddresses` of the client asks for them. Null for each record that
+// the link does not open
+routes.post(
+    '/share/addresses',
+    (request, ctx) => {
+        const { db } = ctx.admin
+        const session = shareTokenOf(request) ?? ''
+        const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
+        const server = { db, kv, client: ctx.client }
+        return answerShareRequest(server, SHARE_LIMITS.link, check, async ({ link }) => {
+            const { data } = addressArgs.safeParse(await bodyOf(request))
+            if (!data) return new Response('Bad request', { status: 400 })
+            const what = { records: data.records, use: 'view' as const }
+            const signed = await signShareFiles({ tokens }, SCOPE, link, what, findFileIn(db))
+            return Response.json(signed.map(file => file && fileUrlOf(file.fileToken)))
+        })
+    },
+    { public: true }
+)
+
+// The visitor asked for the download, so it counts here, and not at the GET of the address
+routes.post(
+    '/share/download',
+    (request, ctx) => {
+        const { db } = ctx.admin
+        const session = shareTokenOf(request) ?? ''
+        const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
+        const server = { db, kv, client: ctx.client }
+        return answerShareRequest(server, SHARE_LIMITS.link, check, async ({ link }) => {
+            const what = { records: [link.target], use: 'download' as const }
+            const [signed] = await signShareFiles({ tokens }, SCOPE, link, what, findFileIn(db))
+            if (!signed) return notFound()
+            if (!(await countOne(db, link.id))) return downloadLimitReached()
+            return Response.json({ fileUrl: fileUrlOf(signed.fileToken) })
+        })
+    },
+    { public: true }
+)
+
+const fileUrlOf = (fileToken: string) => `/api/${SCOPE}/share/file?fileToken=${fileToken}`
+
+// The address of `<img>` and of a download, which send no session
+routes.get(
+    '/share/file',
+    (request, ctx) => {
+        const { db } = ctx.admin
+        const check = () =>
+            checkShareFile({ tokens }, SCOPE, request, findIn(db), findFileIn(db))
+        const server = { db, kv, client: ctx.client }
+        return answerTicketRequest(server, SHARE_LIMITS.ticket, check, async ({ file, use }) =>
+            sharedFileResponse({ files }, file.id, {
+                inline: use === 'view',
+                name: file.name,
+                request,
+            })
+        )
     },
     // Without `stream`, a download that takes more than 10 s is cut
     { public: true, stream: true }
@@ -2297,7 +2421,8 @@ routes.get(
 | `sharelink.HTTPStatus` | `answerShareRequest` gives the answer: 401 `invalid_token`, 404 `link_not_found`, 410 `link_gone`. A route that does not use it calls `shareRefusal` |
 | The limits for one address | `SHARE_LIMITS` in `answerShareRequest`, for each network: see below |
 | `X-Share-Token` with the token of the link | `X-Share-Token` with the `sessionToken` of the session |
-| `sharequota.RegisterMetered` and its `Meter` | `countDownload` in a transaction of the package, before the bytes. At the limit: 429 `download_limit` of `downloadLimitReached()` |
+| `sharequota.RegisterMetered` and its `Meter` | `countDownload` in a transaction of the package, before the ticket of a download goes out. At the limit: 429 `download_limit` of `downloadLimitReached()` |
+| `?token=` with the token of the link in the address of a file | `?fileToken=` with a ticket of `signShareFiles`: see "The address of a file" below |
 
 - **Who can read the row has the role of the link,** because the row has the token. So only a person who may share the record reads it. In the example this is the `owner` of the link: first the person who made it. In `drive` and `boards` it is the owner of the record.
 - **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"): with no code it stays open to its visitors. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
@@ -2321,34 +2446,93 @@ hooks.offboard(async ({ user, to, db }) => {
   - `find` with no `limit` gives every row. It never gives a part: above 10,000 open links it throws `too_many_rows`, and then the delete fails with `offboard_failed`. The transfer has no such limit.
 
 - **Check the session in each request,** before each read and each write. The check reads the link again, so a session ends when the link is revoked, ends, gets another target or permits less.
-- **The order in a route:** the limit of the network, the link or the session, the limit of the network on this link, the count of downloads, the bytes. `answerShareRequest` does the first three. The check of a link is a check of its shape and one indexed read. `files` does not work in a transaction.
+- **The order in a route:** the limit of the network, the link or the session, the limit of the network on this link, the work of the route. `answerShareRequest` does the first three. The check of a link is a check of its shape and one indexed read. A route that takes a ticket uses `answerTicketRequest`: the ticket, the link and the file, the limit of the good tickets, the bytes. `files` does not work in a transaction.
 - **The limits of one minute,** from `SHARE_LIMITS`. The network is one IPv4 address, or a /64 of IPv6 (`ctx.client.network`):
 
-| Limit | Openings and changes together (`link`) | Files (`attachment`) |
+| Limit | Openings, reads and changes together (`link`) | Files (`ticket`) |
 |---|---|---|
-| One network, over all links of the package, before the check of the link | 120 | 1,200 |
-| One network on one link | 60 | 600 |
+| One network, over all links of the package | 120, before the check of the link | The same 120, but only a wrong ticket counts |
+| One network on one link | 60 | 3,000 |
 
+- An ended ticket, and one of a link or a file that went away, has a limit of 3,000 too, for one network. The server signed it, so it is no guess and takes nothing of the 120: a page that wakes with hundreds of ended addresses can still ask for new ones. An ended ticket and a wrong one have the same answer, until the limit of the guesses.
 - The first limit stops a flood of wrong tokens from one network, also of tokens that find nothing. The second one stops a flood on one link. No network takes anything of the limits of another one, so one visitor cannot lock out the others.
 - **What the limits do not stop:** many networks together can load the server. A link has no limit over all networks, because a few networks could then close it for each other visitor. One customer of a provider can have a /56, which is 256 networks.
 - **People behind one address share both limits,** such as an office. The 61st opening or change of one link in a minute gets 429, no matter who sends it.
-- **With no known network** (`ctx.client` is null), only the second limit applies, and all visitors of the link share it. The server does not know the network when the request has no address. Behind a proxy that is not in `--trusted-proxy`, all visitors have the network of the proxy, and one of them can then lock out the others.
+- **With no known network** (`ctx.client` is null), only the second limit applies, and all visitors of the link share it. A wrong token, and a wrong or ended ticket, then has no limit at all: only the length of the token (64 random letters and digits) and the signature protect the link. The server does not know the network when the request has no address. Behind a proxy that is not in `--trusted-proxy`, all visitors have the network of the proxy, and one of them can then lock out the others.
 - **Keep no address.** Write the network of a visitor to no log and no row. It is only in the keys of `kv.limit`, and it stays there longer than the window: about an hour, and longer on a server with no writes. The server deletes ended windows at most one time an hour, and only before a write.
-- **The key has the token of the checked link, never the session.** A visitor can open many sessions, and each one would have its own count.
+- **The key has the id of the checked link, never the session.** A visitor can open many sessions, and each one would have its own count.
 - **A code by email** has the limit `SHARE_LIMITS.code`, with the email as the key of `allowRequest`. Call it in a route that `answerShareRequest` runs with `SHARE_LIMITS.link`, so that the two limits of the network apply too.
-- **Each GET of the file counts as a download,** also one with a `Range`, because the answer is always the full file until G63. HEAD does not count. A download that is cut has counted too.
+- **A download counts when the visitor asks for it,** in the route that signs a ticket with the use `download`. A GET of an address never counts, so a copied address cannot use up the limit of a link. A file that the page shows (`view`) does not count, and the visitor can save it: the limit is for the button "Download", and it does not keep a file secret.
 - **Interim until G63: the app on Android refuses a shared file over 8 MB.** The answer has no ranges, and a large one ends the app there. The user sees "This file is too large to download on this device. Open it on a computer."
 - **Use `session.role`, not `session.link.role`.** The first is the role that the visitor got. The second is the role of the link now, which can be higher.
 - **The package that opens a session checks it.** Ferrobase signs a token for one package, so another package cannot check it.
-- **No token of a link in a URL of the API or in a log.** The address of the share page has it, and nothing else. The session token contains the token of the link, so the same rule applies to it.
+- **No token of a link in a URL of the API or in a log.** The address of the share page has it, and nothing else.
+- **A session token is a secret too,** for 12 hours: no URL and no log has it. Its holder can read it, so it does not have the token of the link: it has the id of the row and a SHA-256 digest of the token. A session that gets out ends with the link, or after 12 hours, and it does not give the link itself.
+- **One function finds a link,** by its token or by the id of its row. Do not write two: a rule of the package, such as the one for a trash, could then be absent in one of them.
 - **Make the token with `newShareToken()` in a function or a route.** A seed gets the same random values at each run, so each person knows the token that a seed makes. Never use such a link on a real server.
-- **A new token replaces the old one in the same row.** The old token must then find nothing: test it.
+- **A new token replaces the old one in the same row.** The old token must then find nothing, and an open session of the old token gets 404 `link_not_found`: test it.
 - When a package keeps a deleted record (a trash), `findIn` gives null for it. In the example, the link goes with the photo.
-- For a link to a folder, the request can name a file in it. Prove that this record is below `link.target` before you use it.
-- `sharedFileResponse` takes the `name` of the record. Give it when a user can rename the record, with the extension.
+- For a link to a folder, the request can name a file in it. `findFileIn` proves that this record is below `link.target`, for each signature and for each GET.
+- **Each package with share links runs the contract of core in a test:** `proveShareContract` of `@tinycld/core/server/sharing/share-contract`. When `findFileIn` forgets its first line, all types are correct, and a visitor of one link reads each file of the package. The contract asks the routes for a record outside the link, and for one that was moved out, is in the trash or got another file. It also asks after the link is closed, ended or removed. The package gives the changes, or a sentence that says why one cannot happen. Example: `makeShare` in `packages/core/server/sharing/recipe.test.ts`. For a link to a folder, `record` is a record in a subfolder, and a second run moves and deletes its parent folder. `moveOut` moves the record and does not change the link. A reviewer must read `makeShare`, because a wrong one can pass.
+- `findFileIn` can also give the `name` of the record. Give it when a user can rename the record, with the extension.
 - An editor (`ShareMountSession`) also needs `mimeType` in the answer of `/share/open`.
-- `<img src>` and `<video src>` send no header, so they cannot use `/share/file`. How the share page shows such a file is open.
-- The share page has the address of its picture from the session. It does not call `useThumbnailUrl` or `useFileUrl`: they work only below `DataProvider`, and throw for a visitor.
+- The share page has the address of its file from its own route. It does not call `useThumbnailUrl` or `useFileUrl`: they work only below `DataProvider`, and throw for a visitor.
+
+### The public page
+
+`packages/widgets/lib/SharedPhoto.tsx`, which the public page of the package draws with the token of its address:
+
+```tsx
+import { PublicShareLayout } from '@tinycld/core/client/components/public-share/PublicShareLayout'
+import { useShareSession } from '@tinycld/core/client/lib/share-session'
+
+const SHARE = '/api/widgets/share'
+
+export function SharedPhoto({ token }: { token: string }) {
+    const { request } = useShareSession({ address: `${SHARE}/open`, token })
+    const read = async (path: string, init?: RequestInit) =>
+        (await request(`${SHARE}/${path}`, init)).json()
+    return (
+        <PublicShareLayout
+            queryKey={['widgets.share', token]}
+            fetchMetadata={() => read('photo')}
+            fetchDownloadUrl={async () => (await read('download', { method: 'POST' })).fileUrl}
+        />
+    )
+}
+```
+
+| Old | New |
+|---|---|
+| `useShareSession(token)` | `useShareSession({ address, token, enabled? })`, with the path of the route of the package. It gives `session`, `error` and `request` |
+| `anonId`, `itemId` | `visitorId`, `target` |
+| `category` and `thumbnail_url` of the metadata, `DefaultPublicPreviewFrame` | They are gone. `mimeType` chooses the viewer, and the viewers of the packages show here too. Exception: a viewer with `useRenderedHtml`, see below |
+| `file_url` with `?inline=0` for the download | `fetchDownloadUrl`, which asks the route that counts the download |
+| `mime_type`, `file_url`, `org_name` | `mimeType`, `fileUrl`, `orgName`. `publicShareMetadataSchema` has all fields |
+| `setShareToken` with the token of the link | `useShareSession` sets it, with the token of the session, for as long as the page is mounted, also for a signed-in user. Only a request that no hook makes reads `shareTokenHeaders()` |
+
+- **Until a package can have a public page (G33),** its page is behind the sign-in. `tests/fixtures/packages/sharestub` is the example that runs.
+- **The page needs no user, and uses none.** A person who is signed in gets the same page, with the access of the link only.
+- **A type that shows with `useRenderedHtml` needs `renderPreview` here.** That hook needs a signed-in user, so its viewer shows only "Could not show this file." on this page. In `renderPreview`, call `fetchRenderedHtml` with a `serverFetch` that uses `request`, and with your own `source`: the one of the page has no `record`.
+- **The page reads the link again** when the person comes back to it, at the end of the link and a minute before the end of the address of the file. When the server refuses the link, the file goes from the screen and from the memory. When the server does not answer, the file stays, with a line that says so.
+- **Throw `PublicShareError` only for a link that is gone.** `request` does it for 404 and 410. Each other error shows "Could not open this link" with "Try again". Let the error of `request` through, and do not make a new one: with one of your own, the session, which has the name of the file, stays in the memory for a minute after the page, and the log gets a warning.
+- **Give `updated`** when the content of the record can change under an open page: a new value loads the file again.
+- **A page with many files** gives each `FilePreviewSource` its `url` and a `renewUrl` of `batchShareAddresses` (`client/lib/share-addresses`). One request then runs at a time, for at most 100 files that failed.
+
+### The address of a file
+
+`<img src>`, `<video src>` and a download send no header, so the address itself opens the file. It has a ticket in the parameter `fileToken`, which `signShareFiles` makes and `checkShareFile` checks.
+
+- **What a person with a copied address can do:** read that one file for at most 10 minutes, and only while the link is good. A request can start for 10 minutes. An answer that runs then can go on for up to 10 minutes more, also after the link is closed. A copy that a person made stays with that person.
+- **Each request reads the link and the record again.** The address ends when the link is revoked, ends or gets a new token, and when the record leaves the link or gets another file.
+- **The holder can read the ticket.** It has the ids of the link, the record and the file, and a digest of the token of the link. So a person can see that two addresses are of one link. No access comes from that.
+- **A ticket is no session, and a session is no ticket.** A ticket works only for GET and HEAD, and only in the URL.
+- **The answers:** 401 `invalid_token` for each wrong, changed or ended ticket. 404 or 410 for a link that is gone, as in each other route. 404 for a file that is not in the link any more.
+- **Never use `files.url` for a shared file.** Nobody can revoke that address before its end.
+- **The name of the parameter is always `fileToken`.** The scrubber of the error reports removes it. Write the address to no log.
+- **A page with many files** gets the tickets with its list. Give it also a route that signs new ones, as `/share/addresses` in the example, for at most 100 files in one call (`MOST_SHARE_FILES`).
+- **Thumbnails:** a route can read only the original file, so a list shows an icon, and not the full file.
+- **Video and sound, until G63:** the answer has no ranges. Safari and iOS usually refuse such a video, and the page then shows "Download". In the other browsers a seek can read the file from its start. All `stream` routes of the server share a quarter of the route places, which is 16 with one shared thread, and one slow answer can hold a place for up to 10 minutes. So a few visitors with slow connections can stop the files of all links for that time.
 
 ## Seed
 
@@ -3005,8 +3189,8 @@ import { PreviewModal } from '@tinycld/core/client/file-viewer/PreviewModal'
 - The buttons of `actions` show only in this place. An action that belongs to each file of a type goes in the slot, below.
 - The toolbar has 2 places for actions on a phone, 3 on a tablet and 4 on a wide screen. With more actions, the last place is the menu "More actions" with the rest, which is a sheet on a phone. The actions of the place come first.
 - With no `onPrevious` at the first file, the button stays and is disabled. The left and right arrow keys do the same as the buttons. They do not while a video has the focus, a text of the file is selected, or a menu or a popover is open.
-- A file that does not load asks one time for a new address. Then the viewer says it, with "Try again" and the download. An open file keeps its address, so a video does not start again when a new one comes. When the address of a video or an audio ends, it goes on at the same place with the new one.
-- With no network, the viewer says that it could not show the file, and "Try again" works when the network is back. A browser knows its network, so there the sentence comes at once, and the file comes back by itself.
+- A file that does not load gets one more address. Then the viewer says it, with "Try again" and the download, and it loads nothing until the user presses "Try again". Only a video or an audio that played for a minute, or to its end, can get more addresses. An open file keeps its address, so a video does not start again when a new one comes. When the address of a video or an audio ends, it goes on at the same place with the new one.
+- With no network, the viewer says that it could not show the file, and "Try again" works when the network is back. A browser knows its network, so there the sentence comes at once, and the file comes back by itself while it still waits for an address. After two failed loads with no network, it waits for "Try again".
 - A PDF with a password asks for it in the viewer. After "Cancel", the viewer says that the PDF needs a password, with "Try again" and the download. `PdfCanvasViewer` alone shows only the sentence, or calls `onPasswordCancel`.
 - With `files.s3.redirect`, the browser loads each file from the address of the bucket. The page policy refuses that until the operator adds the bucket to `http.csp`: `img-src`, `media-src` and `connect-src`. This does not help the images in a document that the server makes (below).
 
@@ -3047,7 +3231,7 @@ export default contribution
 ```ts
 renderedHtml: {
     'application/x-order': ({ record }, options) =>
-        `/api/pkg/widgets/render/${record?.id}?${new URLSearchParams(options)}`,
+        `/api/widgets/render/${record?.id}?${new URLSearchParams(options)}`,
 },
 ```
 
@@ -3079,10 +3263,14 @@ const print = useMutation({
 | `renderPrintEnvelope(fragment, css)` | `renderPrintEnvelope(fragment, css, title)`. The title is a plain text. A browser offers it as the name of a PDF |
 | `handlePrint(page)` of the package | `printHtml(page)`. Show the button only when `canPrintHtml` is true |
 
-- **No such document shows on Android yet.** Core holds them back, so your code needs no check of the platform. In place of your viewer of a type that has `renderedHtml`, the file has the viewer of core for that type, or a card with the reason and the download. `HtmlSurface` is one sentence there, also in a share editor and in a page of yours: it says that the user can download the document or open it in a browser. So give the download (`downloadFile`) beside your own `HtmlSurface`. A print still gets the document, and `previewFor(type).htmlCss` still gives your CSS. The row **BLOCKS** in [Open items](#open-items) says why.
+- **On Android, the document is in a sandboxed frame inside the web view,** so it cannot load an address. Your code needs no check of the platform. When the document says nothing in the 3 s after the end of its load, "This document cannot be shown here. Download it, or open it in a browser." is in its place, with **Try again**: the web view is too old, or `html-surface.js` did not come. The toolbar of the viewer has the download. **A share editor or a page of yours with an `HtmlSurface` must give a download too (`downloadFile`),** or the sentence tells the user to do what they cannot do.
+- **On web and on iOS, there is no such sentence yet.** When `html-surface.js` does not come, the document is 120 points high, its rest scrolls in the frame, and its links do nothing.
+- **In `ferrobase dev`, no document works** (G117 in `FERROBASE-GAPS.md`): the server refuses `html-surface.js` and the images of `/api/files/…` to the frame. On web, the document is as with no script, and a link with a `target="_self"` of its own loads its page in the frame, because the page of `dev` has no policy. On Android, the sentence shows. Look at a document with `ferrobase serve` or `ferrobase test-server`.
 - **The fragment has the text of other users.** The route must still escape it. As a second protection, no script and no event handler of the fragment runs, a form sends nothing, and a `<meta>`, a `<link>`, an `<iframe>` or a `<template>` has no effect.
-- Images come from our server, or as `data:` or `blob:`. An image of another server is blocked, also in the print, because that server would see who reads the document. Above the document, the user reads "Some images are not shown." The frame sends no token and no cookie that you can rely on, so an image of a file needs a signed address, or comes as `data:`.
-- **An image that can come from a bucket.** With `files.s3.redirect`, the signed address of a file sends the browser to the bucket, and the document and the print block that image. No setting changes this: `http.csp` is for the page of the app, and the policy of a document is fixed. So the route gives such an image as `data:` (`images: 'embed'` is the option of the caller for it, and your route must read it), or the package answers it from its own route with no redirect.
+- Images come from our server, or as `data:` or `blob:`. An image of another server is blocked, also in the print, because that server would see who reads the document. Above the document, the user reads "Some images are not shown." The frame sends no token and no cookie that you can rely on, so the route gives an image of a file in one of the two ways below.
+- **Give an image as `data:`.** This works with each server, with a bucket, on each platform and in the print. `images: 'embed'` is the option of the caller for it, and your route must read it. **Core has no limit for these images today, so your route must have one:** a largest size for one image, and for all images of the document. Base64 makes an image a third larger, and the bytes, the base64 and the HTML are together in the memory of the call: 16 MiB, or `routeMemoryMb` of your manifest. For an image over the limit, use its signed address or its text. A route cannot read a thumbnail yet, so it reads the full file (G119).
+- A signed address of `/api/files/…` is permitted for a large image. It does not show with a bucket that has `files.s3.redirect` (next point). Until the pin that has G117, it does not show in `ferrobase dev` either.
+- **An image that can come from a bucket.** With `files.s3.redirect`, the signed address of a file sends the browser to the bucket, and the document and the print block that image. No setting changes this: `http.csp` is for the page of the app, and the policy of a document is fixed. So the route gives such an image as `data:`, or the package answers it from its own route with no redirect.
 - A pressed link opens in a new tab, or in the browser of the device. Only `http`, `https` and `mailto` open, and at most one link in a second.
 - `HtmlSurface` is as high as its document, so put it in a `ScrollView`. Do not use `vh` in its CSS: the height of the frame follows the document. When the height goes on changing by itself, or is over 100,000 points, the frame keeps a height, and the rest scrolls in the frame. A change that no event tells, as one of `:hover`, comes after a second.
 - With no `color-scheme` in your CSS, the document is light, also when the app is dark. The old CSS of the previews has `color-scheme: light dark` and rules for `prefers-color-scheme: dark`. With these, the document can be dark, and it does not follow the theme that the user chose in the app. Remove both to keep it light.
@@ -3735,8 +3923,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Item | When, and by whom |
 |---|---|
 | **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it can put them in another text input (G22 in `FERROBASE-GAPS.md`). With a hardware keyboard, a button can get the focus too, and Space or Enter then presses it: this is from the source of Android, and nobody saw it. The block ends when G22 is merged, or when core has a correction with a trial on a device (lane 1e, Task 4h). **For the owner:** on Android, a fast typist with a hardware keyboard can also lose keys in the first edit after a start of the app, for 0.8 to 2.1 s after the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
-| **BLOCKS: a document that the server makes, on Android.** No document shows on Android until both are true. (a) On Android, the document is in a sandboxed `srcdoc` frame inside the web view. Today it is the page of the web view itself, and `react-native-webview` permits a load there when the JavaScript of the app does not answer in 250 ms. Two protections in the script stop a pressed link before that, but no native code blocks each load. (b) The checks in the row "`HtmlSurface` on an Android device" pass on a device. **Until then:** one switch holds each document back, `isDocumentHeldBack` in `packages/core/client/internal/file-viewer/document-hold.ts`. It has two readers. When a package gives a viewer for a type that has `renderedHtml`, `previews-store.ts` gives the file the viewer of core for that type, or a card with the reason and the download. `HtmlSurface.native.tsx` draws one sentence in place of the document, also in a share editor and in a page of a package. A package needs no check of the platform, and a print still gets the document and its CSS. Web and iOS do not wait for this row. **What removes the switch:** when (a) and (b) are true, the PR that closes this row deletes `document-hold.ts`, `previews/held-back-previews.tsx`, and the lines that read them | Lane 1f, before the first package shows a document on Android |
-| **For the sign-off of the owner.** The app on Android shows no document that the server makes. The user sees one of these: a card with the reason and the download, for a type that core does not show; the viewer of core for the type, such as the raw text of a `text/csv` file; only the sentence with the reason, in a page or a share editor of a package. iOS and web show the document. So one platform has a feature less. This ends when the frame is built **and** the checks on a device pass (the row **BLOCKS** above) | Open: the owner decides |
 | The form of a group (`GroupFormDialog.tsx`) uses the shared pattern for a form that edits a live record. Today it has its own code: it sends only the fields that the user changed, and it does not show a change of another manager while it is open | Lane 1a, after lane 1b has the shared pattern |
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | Move the focus at a change of page. After a press on a settings row, or after `Agree` in the terms of an app, the focus is on `body`, so a user of the keyboard or of a screen reader starts at the top of the page again | The lane of the shell |
@@ -3746,12 +3932,16 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on Android, and on both platforms what changed after its native run. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
-| `HtmlSurface` on an Android device. (1) With the JavaScript of the app busy for more than 250 ms, a pressed link must not load in the web view: `react-native-webview` permits the load then. (2) A cut document scrolls to its end in a `ScrollView`, and then the page scrolls. (3) A pressed link opens the browser, and the document stays. (4) The height is right: the script gives its messages with the address `null` there | Lane 1f, with the row **BLOCKS** |
+| `HtmlSurface` on a device, what the two runs of 2026-12-24 did not prove: "The document could not be shown." after the third end of the process, with the present code (step 10), the words that TalkBack says, the end of a document of 4 MB, and the name of the document in VoiceOver on iOS. See "A rendered document on Android" in `docs/v1/native-trial.md` | Lane 1f, in the next native run |
+| `HtmlSurface` on web and on iOS when `html-surface.js` does not come: the sentence and **Try again** of Android (`use-silence.ts`), in place of a cut document with dead links | Lane 1f: the sentence passed on an Android device (2026-12-24), so this can start |
+| A helper of core for the server that puts the images of a document in it as `data:`, with a limit for one image and for all of them. Today each route needs its own limit | Lane 1f, before the first package with `renderedHtml` |
 | `HtmlSurface` in Safari and Firefox: the policy of a `srcdoc` frame, and a link in MathML. Only Chromium ran | Before the switch |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
 | **Open question for the owner: one person can cause the refusal of a large import.** A write with more than 2,000 records that rules wait for is refused (see "A large write"). An owner or an admin can make a rule of the organization on each trigger. Each member can also make a personal rule, on each trigger that has an owner for its records (`owners`, or an owner field: `ownerField`, else `user`, `owner` or `author`). The server does not ask if the member may read the records, or if one of them is theirs. A guest can make no rule. So a rule of one member stops the import of another person, whose error does not say whose rule it is. It also stops a large delete of another person, for example of a parent whose cascade has more than 2,000 records. A package that writes at most 1,000 records in one transaction does not have the problem, if its collection has rules on at most two triggers of the same event | The owner decides. The bound goes away at the pin with the durable `after` hooks (G88) |
+| A loop of mails between a rule and the automatic reply of another server. The check belongs in `mailproto.filters`, where `reject` or `junk` stops a mail before it is stored. It reads `input.headers['auto-submitted']` and `input.headers['x-tinycld-loop']`. **At `6fcd7676` no filter runs:** the type has `headers`, but nothing in Ferrobase calls the registry. The lane decides which mails are a loop: `Auto-Submitted` alone is not sufficient, because a receipt has it too. The input after the delivery has no headers. Fields after the first 64 KiB are left out, so the header can be missed, and the limit of mails for each rule in an hour stays the last guard. A mail that a person sends gives `autoSubmitted: 'no'` | `mail` lane, at a pin that has G14 and calls `mailproto.filters`. See G14 in `FERROBASE-GAPS.md` |
+| A new try of an email of a rule. Today each failure of a send is final, and the history of the rule shows it. With G14, a new try is safe after the error `mail_deferred`, and after `rate_limited`. After `mail_failed` it is not: the mail was possibly sent. Such a try can need some minutes, and the next actions and rules of an event wait for a step. So the new try is a job of its own, with a later time | Automation, at the pin that has G14 |
 | The delete of a calendar. `calendar` has a trigger on the delete of an event, so with a rule on it, a cascade with more than 2,000 events is refused (see "A large write"). Delete the events in parts of at most 1,000 in a job, and then the calendar | `calendar` lane. Not necessary after the pin with the durable `after` hooks (G88) |
 | **Two admins can lose a change in three forms.** The numbers of the classifier (`use-classifier-form.ts`): a number that a user typed and did not save stays when another admin saves that number. The form does not say so, and the next save writes over it. The label dialog (`LabelFormDialog.tsx`) and the rule builder (`use-rule-mutations.ts`) take their values one time, when they open, and save all of them. So a save puts back the old value of each field that another person changed since then, also of a field that this user did not touch | Lane 1d, after the shared pattern of lane 1b |
 | Clean-up of the push registration at a sign-out | Lane 1e |
