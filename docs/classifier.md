@@ -151,6 +151,7 @@ The steps of core:
 - **No classification is lost with no word.** A step that stops five times gives
   `interrupted`. When the server cannot write this end too, a job at 3:57 (UTC) each
   day gives `interrupted` to each request of more than a day. `onResult` runs for it.
+  After the server was off for a day, this can also end a request that still had a job.
 - **The users.** A guest, and a user who is off or deleted, gets nothing.
 - **The time.** `options` has 2 s, for all users of the step at one time. `options`
   and `evidence` have 5 s together, and `onResult` has 5 s. A slow `evidence` leaves

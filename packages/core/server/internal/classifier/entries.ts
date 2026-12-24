@@ -49,6 +49,8 @@ export interface ClassificationSource {
     /**
      * The choices of one user. Core calls it for each user at each step, for all users of a step at one time. An error
      * for one user does not stop the others.
+     *
+     * It must not open a `db.transaction`: until its end, the `db` of the calls for the other users throws.
      */
     options?(
         user: Actor

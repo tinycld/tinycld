@@ -21,6 +21,9 @@ export interface ClassificationRequest {
  * `before` or a `beforeCommit` hook, or that of `db.transaction` in an `after` hook, a job, or a route with `ctx.admin.db`.
  * When the transaction is undone, nothing starts.
  *
+ * Do not give the `db` of a job, an `after` hook or a route itself: its type fits, but it is no transaction. A stop of the
+ * server between the writes then leaves a request with no job, and the user gets `interrupted` one or two days later.
+ *
  * All the `beforeCommit` hooks of one collection have 100 ms together, also for a write of many records. So for many old
  * records, use a job with a transaction for each record.
  *

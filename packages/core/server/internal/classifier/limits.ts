@@ -14,7 +14,10 @@ export const OF_PERSON = { hour: 200, day: 1_000 }
 /** The users of one call for one record. They are in one job, and in one filter, which takes 100 ids at most. */
 export const MOST_USERS = 50
 
-/** After it, no job works for the request any more. A new request takes its place, and the daily job gives it an end. */
+/**
+ * After it, a new request takes the place of the request, and the daily job gives it an end. A job then works for it only
+ * when the server was off for so long. That job saves nothing, so the user has one result.
+ */
 export const LONGEST_WAIT_MS = DAY_MS
 
 type Kv = Pick<typeof kv, 'get' | 'set'>

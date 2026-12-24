@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { settleJobs, startWithJobs } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 
 // The full example of "The classifier" in CONVERSION.md runs here, as it is written there.
@@ -127,13 +128,15 @@ async function request(path: string, body?: unknown) {
 
 test('the example of the docs has correct types', () => {
     app.run(['types'])
-    const { status, stdout } = spawnSync(
+    const { stdout } = spawnSync(
         join(root, 'node_modules/.bin/tsc'),
-        ['--noEmit', '-p', 'packages/widgets/server'],
+        ['--noEmit', '--listFiles', '-p', 'packages/widgets/server'],
         { cwd: app.dir, encoding: 'utf8' }
     )
-    expect(stdout.split('\n').filter(line => line.includes('classify.ts'))).toEqual([])
-    expect(status).not.toBeNull()
+    // The list of the files has it one time, so `tsc` looked at it. An error in it is one more line
+    expect(stdout.split('\n').filter(line => line.includes('classify.ts'))).toEqual([
+        expect.stringMatching(/\/packages\/widgets\/server\/classify\.ts$/),
+    ])
 })
 
 test('the example of the docs classifies an order for each of its members', async () => {
@@ -143,7 +146,9 @@ test('the example of the docs classifies an order for each of its members', asyn
         path,
         readExample().replace(IMPORT, (_all, names) => `const {${names}} = globalThis.classifier\n`)
     )
-    server = await startServer({ app: app.dir, env: 'test', binary: app.binary })
+    server = await startWithJobs(() =>
+        startServer({ app: app.dir, env: 'test', binary: app.binary })
+    )
     const labels = [
         await request('core/probe/label', { name: 'Work', position: 0 }),
         await request('core/probe/label', { name: 'Junk', position: 1 }),
@@ -157,10 +162,7 @@ test('the example of the docs classifies an order for each of its members', asyn
     const order = { id: newId(), title: 'An offer', notes: 'The full text' }
     const members = [archiver, other]
     await request('widgets/order', { order, members, archiver })
-    for (let round = 0; round < 3; round++) {
-        await server.jobs.idle()
-        await server.clock.advance(1_000)
-    }
+    await settleJobs(server)
 
     const byUser = (all: Row[]) => new Map(all.map(row => [row.user, row]))
     const rows = byUser(await request('widgets/members'))
