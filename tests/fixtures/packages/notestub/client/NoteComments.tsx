@@ -9,7 +9,7 @@ import { useCommentsDrawerStore } from '@tinycld/core/client/lib/stores/comments
 import { useBaseCommentMutations } from '@tinycld/core/client/lib/use-comment-mutations'
 import { useUrl } from '@tinycld/core/client/lib/use-url'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { CommentComposer, CommentDrawer } from '@tinycld/core/client/ui/comments'
+import { CommentComposer, CommentDrawer, CommentMarkdown } from '@tinycld/core/client/ui/comments'
 import {
     type BaseCommentRow,
     buildThreads,
@@ -52,6 +52,7 @@ const showComments = (note: string, threadId?: string) =>
 /** A note, with the field for a new comment and the way to its comments. */
 export function NoteRow({ id, title }: { id: string; title: string }) {
     const [isWriting, setIsWriting] = useState(false)
+    const [isMarkdown, setIsMarkdown] = useState(false)
     return (
         <View className="gap-2">
             <View className="flex-row flex-wrap items-center gap-2">
@@ -74,10 +75,35 @@ export function NoteRow({ id, title }: { id: string; title: string }) {
                 >
                     <ButtonText>Show comments</ButtonText>
                 </Button>
+                <Button
+                    size="sm"
+                    variant="ghost"
+                    accessibilityLabel={`Show comments of ${title} as Markdown`}
+                    onPress={() => setIsMarkdown(!isMarkdown)}
+                >
+                    <ButtonText>Markdown</ButtonText>
+                </Button>
             </View>
+            <MarkdownComments isVisible={isMarkdown} note={id} />
             <NewComment isVisible={isWriting} note={id} onDone={() => setIsWriting(false)} />
         </View>
     )
+}
+
+/** A list of its own, as a package makes it whose comments are Markdown. */
+function MarkdownComments({ isVisible, note }: { isVisible: boolean; note: string }) {
+    if (!isVisible) return null
+    return <MarkdownList note={note} />
+}
+
+function MarkdownList({ note }: { note: string }) {
+    const comments = useComments()
+    const { data } = useLiveQuery({
+        queryKey: ['notestub-markdown-comments', note],
+        query: q => q.from({ comment: comments }).where(({ comment }) => eq(comment.note, note)),
+    })
+    const rows = data?.map(({ id, body }) => <CommentMarkdown key={id} body={body} />)
+    return <View testID="markdown-comments">{rows}</View>
 }
 
 interface NewCommentProps {
