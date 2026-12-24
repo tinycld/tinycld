@@ -99,16 +99,18 @@ const MARKS_OF_READ = 1000
 const MAX_BYTES = 200 * 1024
 const MAX_DELETED_TEXT = 8 * 1024
 
-/** An event as JSON, and the bytes that it has in the payload, where the JSON is a text. */
-interface EventText {
-    json: string
-    bytes: number
-}
+const bytesOf = (text: string) => new TextEncoder().encode(text).length
 
-function textOf(event: EventChange): EventText {
-    const json = JSON.stringify(event)
-    return { json, bytes: new TextEncoder().encode(JSON.stringify(json)).length }
-}
+/** The bytes that a JSON has in the payload, where it is a text. The hook has no time to count them for each event. */
+const bytesInPayload = (json: string) => bytesOf(JSON.stringify(json))
+
+/**
+ * Whether the JSON surely has at most `MAX_BYTES` in the payload. A unit of a text has at most three bytes. A JSON has no
+ * control character, so only a quote mark and a backslash become longer there: they are one byte, and become two.
+ */
+const surelyFits = (json: string) => json.length * 3 + 2 <= MAX_BYTES
+
+const fits = (json: string) => surelyFits(json) || bytesInPayload(json) <= MAX_BYTES
 
 const marksStart = (collection: string) => `chain:${collection}:`
 
@@ -141,13 +143,24 @@ const isFirstStart = (kv: EngineServer['kv'], ref: string, id: string, seq: numb
 function isConcerned({ trigger }: BoundTrigger, { operation, old, record }: Change) {
     if (trigger.on !== operation) return false
     if (operation !== 'update' || !trigger.watch?.length) return true
-    return trigger.watch.some(field => !isSame(old?.[field] ?? null, record?.[field] ?? null))
+    return trigger.watch.some(field => isChanged(old, record, field))
+}
+
+function isChanged(old: Values | null, record: Values | null, field: string) {
+    const before = old?.[field]
+    const after = record?.[field]
+    // Most fields are the same value, and a write of many records has no time for a call for each one
+    return before !== after && !isSame(before ?? null, after ?? null)
 }
 
 /** The start that all the ids have. For one id it is the full id. */
-function commonStart(ids: readonly string[]) {
-    const sorted = ids.toSorted()
-    const [first = '', last = ''] = [sorted[0], sorted.at(-1)]
+function commonStart(changes: readonly Change[]) {
+    let first = changes[0]?.id ?? ''
+    let last = first
+    for (const { id } of changes) {
+        if (id < first) first = id
+        else if (id > last) last = id
+    }
     let length = 0
     while (length < first.length && first[length] === last[length]) length += 1
     return first.slice(0, length)
@@ -162,7 +175,7 @@ const versionOf = (values: Values | null, none: number) => Number(values?._versi
  */
 async function marksOf(collection: string, changes: readonly Change[], kv: EngineServer['kv']) {
     const start = marksStart(collection)
-    const prefix = start + commonStart(changes.map(({ id }) => id))
+    const prefix = start + commonStart(changes)
     const stored = new Map<string, { version: number; mark: Mark }[]>()
     let after: string | null = null
     do {
@@ -182,6 +195,7 @@ async function marksOf(collection: string, changes: readonly Change[], kv: Engin
     } while (after !== null)
 
     const marks = new Map<string, Mark>()
+    if (stored.size === 0) return marks
     for (const { operation, id, old, record } of changes) {
         // An action writes as a user, who can neither make nor delete a user. The marks of `users` stay for days, so
         // the open range of a create or a delete would find one of another write.
@@ -205,47 +219,59 @@ function withCutTexts(event: EventChange, maxBytes: number): EventChange {
 }
 
 /** The event of a deleted record. No read can give its values later, so a long text loses its end. */
-function fittedText(event: EventChange): EventText {
+function fittedText(event: EventChange): string {
     let limit = MAX_DELETED_TEXT
-    let text = textOf(withCutTexts(event, limit))
-    while (text.bytes > MAX_BYTES && limit > 1) {
+    let json = JSON.stringify(withCutTexts(event, limit))
+    while (!fits(json) && limit > 1) {
         limit = Math.floor(limit / 2)
-        text = textOf(withCutTexts(event, limit))
+        json = JSON.stringify(withCutTexts(event, limit))
     }
-    return text
+    return json
 }
 
-/** What makes the events of a trigger. The facts of the schema are read one time, and not for each record. */
+/**
+ * What makes the events of a trigger, each as the JSON of an `EventChange`. It puts the text together itself: with an
+ * object and `JSON.stringify` for each event, the hook takes three times as long for them. The facts of the schema are
+ * read one time, and not for each record.
+ */
 function eventMaker({ entry, trigger }: BoundTrigger) {
     const { schema } = entry.parts
     const { collection } = trigger
     // The event belongs to the owner at this time. A later owner must not get its values, and a deleted record has none.
     const keys = eventFields(schema, trigger, entry.triggerParts.get(trigger.id))
     const fields = Object.keys(schema[collection]?.fields ?? {})
+    const names = keys.map((key, index) => `${index === 0 ? '' : ','}${JSON.stringify(key)}:`)
+    // The operation is the one of the trigger for each change that it is for
+    const facts = `,"collection":${JSON.stringify(collection)},"operation":"${trigger.on}","snapshot":`
 
-    return ({ operation, id, record, old }: Change): EventText => {
+    return ({ operation, id, record, old }: Change): string => {
         const values = record ?? old ?? {}
-        const snapshot: Record<string, unknown> = {}
-        for (const key of keys) snapshot[key] = values[key] ?? null
         const changed =
-            operation === 'update'
-                ? fields.filter(key => !isSame(old?.[key] ?? null, values[key] ?? null))
-                : []
-        const event: EventChange = { id, collection, operation, snapshot, changed }
-        if (operation === 'delete') return fittedText(event)
-        const text = textOf(event)
-        return text.bytes <= MAX_BYTES ? text : textOf({ ...event, snapshot: null })
+            operation === 'update' ? fields.filter(key => isChanged(old, values, key)) : []
+        const start = `{"id":${JSON.stringify(id)}${facts}`
+        const end = `,"changed":${changed.length === 0 ? '[]' : JSON.stringify(changed)}}`
+        let snapshot = ''
+        for (let index = 0; index < keys.length; index += 1) {
+            snapshot += names[index] + JSON.stringify(values[keys[index]] ?? null)
+        }
+        const json = `${start}{${snapshot}}${end}`
+        if (operation === 'delete') {
+            // So short that no text in it is too long
+            return json.length * 3 <= MAX_DELETED_TEXT ? json : fittedText(JSON.parse(json))
+        }
+        return fits(json) ? json : `${start}null${end}`
     }
 }
 
 const listOf = (texts: readonly string[]) => `[${texts.join(',')}]`
 
-/** The lists of changes, one for each job. They are few and long. The dispatch, which has more time, splits them. */
-function packed(events: readonly EventText[]): string[] {
+/** The lists with as many events as `MAX_BYTES` permits. */
+function packedExactly(events: readonly string[]): string[] {
     const packs: string[] = []
     let pack: string[] = []
     let size = 0
-    for (const { json, bytes } of events) {
+    for (const json of events) {
+        const bytes = bytesInPayload(json)
         if (pack.length > 0 && size + bytes > MAX_BYTES) {
             packs.push(listOf(pack))
             pack = []
@@ -258,8 +284,36 @@ function packed(events: readonly EventText[]): string[] {
     return packs
 }
 
+/**
+ * The lists of changes, one for each job. They are few and long. The dispatch, which has more time, splits them.
+ *
+ * The count of the bytes in the payload takes as long as the events themselves. So a list first gets as many characters
+ * as half of `MAX_BYTES`: in the payload a byte becomes two at most, so the bytes of the list are sufficient to know that
+ * it fits. Only a list that possibly does not fit is counted event by event.
+ */
+function packed(events: readonly string[]): string[] {
+    const packs: string[] = []
+    let pack: string[] = []
+    let length = 0
+    const close = () => {
+        const list = listOf(pack)
+        if (bytesOf(list) * 2 + 2 <= MAX_BYTES) packs.push(list)
+        else packs.push(...packedExactly(pack))
+        pack = []
+        length = 0
+    }
+    for (const json of events) {
+        if (pack.length > 0 && (length + json.length + 2) * 2 > MAX_BYTES) close()
+        pack.push(json)
+        length += json.length + 1
+    }
+    if (pack.length > 0) close()
+    return packs
+}
+
 /** The changes by the rule that made them. */
 function chainsOf(changes: readonly Change[], marks: ReadonlyMap<string, Mark>) {
+    if (marks.size === 0) return [{ mark: undefined, changes }]
     const chains = new Map<string, { mark: Mark | undefined; changes: Change[] }>()
     for (const change of changes) {
         const mark = marks.get(change.id)
@@ -281,13 +335,13 @@ export async function onChanges(
     for (const bound of triggers) {
         const { ref, entry, trigger } = bound
         if (entry.waiting.has(trigger.id) && !entry.triggerParts.has(trigger.id)) continue
-        const concerned = changes.filter(change => isConcerned(bound, change))
-        if (concerned.length === 0) continue
+        if (!changes.some(change => isConcerned(bound, change))) continue
         const [rule] = await db.find('core/rules', {
             where: { _and: [{ trigger_ref: { _eq: ref } }, { enabled: { _eq: true } }] },
             limit: 1,
         })
-        if (rule !== undefined) waiting.push({ bound, changes: concerned })
+        if (rule === undefined) continue
+        waiting.push({ bound, changes: changes.filter(change => isConcerned(bound, change)) })
     }
     const [first] = waiting
     if (first === undefined) return

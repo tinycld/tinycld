@@ -341,6 +341,102 @@ describe('the jobs', () => {
         expect(Object.keys(job?.changes[0]?.snapshot ?? {})).toHaveLength(40)
     })
 
+    /** The text of each payload, as the hook gives it to the server. */
+    async function textsOf(changes: Change[], triggers = [bound()]) {
+        const fake = fakeServer()
+        const texts: string[] = []
+        vi.spyOn(fake.server.jobs, 'enqueue').mockImplementation(async (_name, payload) => {
+            texts.push((payload as DispatchPayload).changes)
+            return 'job'
+        })
+        await run(changes, { triggers, fake })
+        return texts
+    }
+    const bytesInPayload = (text: string) => Buffer.byteLength(JSON.stringify(text))
+
+    // The hook puts the text together itself
+    test('have the same text as `JSON.stringify` gives', async () => {
+        const hard = '"\\ \n\t\u0000\u001f\u007f\u2028 é € 😀 \ud800 {},[]:'
+        for (const values of [
+            { title: hard, points: -1.5e-7, owner: 'u' },
+            { title: '', points: 0, owner: null },
+            { title: 'a' },
+        ]) {
+            const snapshot = { points: null, owner: null, ...values }
+            const changes = [
+                { ...created(hard, values), changed: [] },
+                { ...deleted(hard, values), changed: [] },
+                {
+                    ...updated(hard, { ...values, title: 'b', tags: [1] }, values),
+                    changed: ['title', 'tags'],
+                },
+            ]
+            for (const { changed, ...change } of changes) {
+                const { id, operation } = change
+                const [text = ''] = await textsOf([change], [bound({ id: 'x', on: operation })])
+                const event = { id, collection: 'stub/cards', operation, snapshot, changed }
+                expect(JSON.parse(text)).toEqual([event])
+                expect(text).toBe(JSON.stringify(JSON.parse(text)))
+            }
+        }
+    })
+
+    test.each([
+        ['three bytes', '€'.repeat(60)],
+        ['four bytes', '😀'.repeat(60)],
+        ['quote marks', '"'.repeat(60)],
+        ['control characters', '\u0001'.repeat(60)],
+        ['a letter', 'x'.repeat(60)],
+    ])('have at most 200 KiB each, and each change one time in the order, for texts of %s', async (_name, title) => {
+        const many = Array.from({ length: 3000 }, (_, index) => created(`c${index}`, { title }))
+        const texts = await textsOf(many)
+        expect(Math.max(...texts.map(bytesInPayload))).toBeLessThanOrEqual(200 * 1024 + 100)
+        const events = texts.flatMap(text => JSON.parse(text) as EventChange[])
+        expect(events.map(({ id }) => id)).toEqual(many.map(({ id }) => id))
+        expect(events.every(({ snapshot }) => snapshot?.title === title)).toBe(true)
+    })
+
+    // The cheap bound of the bytes does not decide these: three bytes for each unit is far above the true number, or near
+    test.each([
+        ['of one byte that fits', 'x'.repeat(199 * 1024), true],
+        ['of one byte that does not fit', 'x'.repeat(200 * 1024), false],
+        ['of three bytes that fits', '€'.repeat(66 * 1024), true],
+        ['of three bytes that does not fit', '€'.repeat(67 * 1024), false],
+        ['of quote marks that fits', '"'.repeat(49 * 1024), true],
+        ['of quote marks that does not fit', '"'.repeat(50 * 1024), false],
+        ['of control characters that fits', '\u0001'.repeat(28 * 1024), true],
+        ['of control characters that does not fit', '\u0001'.repeat(29 * 1024), false],
+    ])('a text %s', async (_name, title, isThere) => {
+        const texts = await textsOf([created('b'), created('c', { title }), created('d')])
+        const events = texts.flatMap(text => JSON.parse(text) as EventChange[])
+        expect(events.map(({ id }) => id)).toEqual(['b', 'c', 'd'])
+        expect(events[1]?.snapshot?.title).toBe(isThere ? title : undefined)
+    })
+
+    test('a text of a deleted record that has 8 KiB in fewer characters', async () => {
+        const triggers = [bound({ id: 'x', on: 'delete', fields: ['title'] })]
+        const titleOf = async (title: string) => {
+            const [text = '[]'] = await textsOf([deleted('c', { title })], triggers)
+            return (JSON.parse(text) as EventChange[])[0]?.snapshot?.title
+        }
+        expect(await titleOf('€'.repeat(2730))).toBe('€'.repeat(2730))
+        expect(await titleOf('€'.repeat(2731))).toBe('€'.repeat(2730))
+    })
+
+    test('a mark is found for each id, in any order of the ids', async () => {
+        const fake = fakeServer()
+        for (const id of ['ab', 'b', 'aa']) {
+            await markWrite(fake.server.kv, target(id, 1), { ruleId: id, depth: 0 })
+        }
+        await run([created('ab'), created('b'), created('aa')], { fake })
+        const seen = fake.payloads.map(({ sourceRule, changes }) => [sourceRule, changes[0]?.id])
+        expect(seen).toEqual([
+            ['ab', 'ab'],
+            ['b', 'b'],
+            ['aa', 'aa'],
+        ])
+    })
+
     test('none for a trigger that waits for its parts', async () => {
         const trigger = bound()
         trigger.entry.waiting = new Set(['card-added'])
