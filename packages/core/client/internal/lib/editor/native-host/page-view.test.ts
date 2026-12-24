@@ -42,47 +42,45 @@ test('a message goes to the web view', () => {
 })
 
 test('the input opens the keyboard before the page takes the focus', () => {
-    for (const position of ['end', 'keep'] as const) {
+    for (const isFirst of [true, false]) {
         const { page, calls } = setup()
-        page.requestFocus(position)
+        page.requestFocus(isFirst)
         expect(calls).toEqual(['opener', 'page'])
     }
 })
 
 // The value can be old, and the page then takes the focus with no keyboard
 test('a new edit uses the input also when the app thinks that the keyboard is open', () => {
-    for (const position of ['start', 'end', { x: 1, y: 2 }] as const) {
-        const { page, calls } = setup({ isKeyboardVisible: true })
-        page.requestFocus(position)
-        expect(calls).toEqual(['opener', 'page'])
-    }
+    const { page, calls } = setup({ isKeyboardVisible: true })
+    page.requestFocus(true)
+    expect(calls).toEqual(['opener', 'page'])
 })
 
 test('a new edit uses the input also when the app thinks that the input has the focus', () => {
     for (const isKeyboardVisible of [true, false]) {
         const { page, calls } = setup({ focused: 'opener', isKeyboardVisible })
-        page.requestFocus('end')
+        page.requestFocus(true)
         expect(calls).toEqual(['opener', 'page'])
     }
 })
 
-test('a page that gets its focus back leaves an open keyboard alone', () => {
+test('a later focus of the same edit leaves an open keyboard alone', () => {
     for (const focused of [null, 'opener'] as const) {
         const { page, calls } = setup({ focused, isKeyboardVisible: true })
-        page.requestFocus('keep')
+        page.requestFocus(false)
         expect(calls).toEqual(['page'])
     }
 })
 
 test('the input holds the keyboard that another input opened', () => {
     const { page, calls } = setup({ focused: 'field', isKeyboardVisible: true })
-    page.requestFocus('keep')
+    page.requestFocus(false)
     expect(calls).toEqual(['opener', 'page'])
 })
 
 test('with no such input, as on iOS, only the page takes the focus', () => {
     const { page, calls } = setup({ hasOpener: false })
-    page.requestFocus('end')
+    page.requestFocus(true)
     expect(calls).toEqual(['page'])
 })
 

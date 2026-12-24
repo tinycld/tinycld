@@ -1,4 +1,3 @@
-import type { FocusPosition } from '@tinycld/core/client/lib/editor/rich/webview/host-commands'
 import type { PageView } from './page-pool'
 
 interface Size {
@@ -31,11 +30,11 @@ interface WebViewOfPage {
 
 /** The web view as the pool uses it. */
 export function pageViewOf(view: WebViewOfPage, keyboard: KeyboardOfDevice): PageView {
-    function openKeyboard(position: FocusPosition) {
+    function openKeyboard(isFirst: boolean) {
         const opener = keyboard.opener()
-        if (position !== 'keep') {
-            // A new edit. With an old value of the keyboard, the page would take the focus and no keyboard would open.
-            // React Native ignores the focus of an input that it thinks has it.
+        if (isFirst) {
+            // With an old value of the keyboard, the page would take the focus and no keyboard would open. React Native
+            // ignores the focus of an input that it thinks has it.
             if (opener?.isFocused()) opener.blur()
             opener?.focus()
             return
@@ -47,8 +46,8 @@ export function pageViewOf(view: WebViewOfPage, keyboard: KeyboardOfDevice): Pag
 
     return {
         postMessage: data => view.postMessage(data),
-        requestFocus(position) {
-            openKeyboard(position)
+        requestFocus(isFirst) {
+            openKeyboard(isFirst)
             view.requestFocus()
         },
     }

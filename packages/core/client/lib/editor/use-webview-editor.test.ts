@@ -158,9 +158,22 @@ test('the focus goes to the page again when the web view gets its place late', (
     expect(view.requestFocus).toHaveBeenCalledOnce()
     editorPages.noteLayout(key)
     vi.advanceTimersByTime(1000)
-    // The keyboard of the device needs the difference between a new edit and a focus that comes back
-    expect(view.requestFocus.mock.calls).toEqual([['end'], ['keep']])
+    expect(view.requestFocus).toHaveBeenCalledTimes(2)
     expect(posted().at(-1)).toEqual({ namespace: 'app', type: 'focus', payload: 'keep' })
+})
+
+test('a second focus of an open edit is no new edit for the keyboard, and the next record is one', () => {
+    const { hook, start, show, says } = mount()
+    start()
+    show()
+    vi.advanceTimersByTime(1000)
+    const focus = () => act(() => hook.result.current.editor.focus())
+    focus()
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: true } })
+    focus()
+    hook.rerender({ generation: 2 })
+    focus()
+    expect(view.requestFocus.mock.calls).toEqual([[true], [false], [true]])
 })
 
 test('a value from a dialog gives the focus back to the text', () => {
