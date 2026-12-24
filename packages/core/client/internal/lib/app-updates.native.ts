@@ -43,7 +43,7 @@ function logFailure(error: unknown): void {
     log.error(CONTEXT, new Error('the updates of the app failed'), { code })
 }
 
-/** Starts the update that is ready. The app begins again, so a text that is not saved is lost. */
+/** Starts the update that is ready. The app begins again, so what a form has and did not save is lost. */
 export const restartIntoUpdate = applyUpdate
 
 let recovery: ReturnType<typeof startStaleRecovery> | null = null

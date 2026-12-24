@@ -58,11 +58,15 @@ const startTimer = globalThis.setTimeout
 const limits = []
 globalThis.setTimeout = (run, ms, ...args) => {
     if (ms < 1000) return startTimer(run, ms, ...args)
-    limits.push(run)
+    limits.push({ run, ms })
     return startTimer(run, ${60 * MINUTE}, ...args)
 }
+// Ferrobase ends a job after this time by default, so a limit of core that is not shorter never comes
+const JOB_LIMIT_MS = 10_000
 // The packages of an app share the globals
-globalThis.endLimits = () => { for (const run of limits.splice(0)) run() }
+globalThis.endLimits = () => {
+    for (const { run, ms } of limits.splice(0)) if (ms < JOB_LIMIT_MS) run()
+}
 
 routes.post('/administrators', async request => {
     const { title } = await request.json()
@@ -206,6 +210,7 @@ post('/create', ({ address, record }, db) => db.create(address, record))
 post('/update', ({ address, id, set }, db) => db.update(address, id, set))
 post('/delete', ({ address, id }, db) => db.delete(address, id))
 post('/rows', ({ where }, db) => db.find('core/notifications', { where }))
+post('/find', ({ address, where }, db) => db.find(address, { where }))
 post('/muted', async ({ user, type }, db) => ({ isMuted: await isMuted(db, user, type) }))
 post('/mode', async ({ mode }) => void (mode === null ? await kv.delete('mode') : await kv.set('mode', mode)))
 post('/sends', async ({ id }) => (await kv.list({ prefix: 'sends:' + id + ':' })).length)
@@ -408,6 +413,8 @@ const waitingPushes = (rows: Notification[]) =>
         ({ name, payload }) => name === PUSH && rows.some(({ id }) => payload.includes(id))
     )
 
+const rowsOf = (user: User) =>
+    post<Notification[]>('widgets/rows', { where: { user: { _eq: user.id } } })
 const titled = (title: string, user: User) =>
     post<Notification[]>('widgets/rows', {
         where: { title: { _eq: title }, user: { _eq: user.id } },
@@ -626,6 +633,82 @@ describe('the access', () => {
         await jobsDone()
         expect(await titled('For nobody', disabledAdmin)).toEqual([])
         expect(await titled('For nobody', unknown)).toEqual([])
+    })
+
+    test('a deleted user gets nothing more, and a mention keeps the person', async () => {
+        const manager = await ask(() => server.signIn({ role: 'owner' }))
+        const leaver = await ask(() => server.signIn({ role: 'member' }))
+        const change = async (request: { method: string; body?: string }) => {
+            const answer = await ask(() =>
+                manager.fetch(`/api/auth/admin/users/${leaver.id}`, {
+                    ...request,
+                    headers: { 'Content-Type': 'application/json' },
+                })
+            )
+            expect(answer.ok, await answer.text()).toBe(true)
+        }
+        const find = (address: string, where: object) =>
+            post<object[]>('widgets/find', { address, where })
+        const pushesToLeaver = () => pushes().filter(({ user }) => user === leaver.id)
+        await change({ method: 'PATCH', body: JSON.stringify({ name: 'Ann Leaver' }) })
+        copyDevices([leaver], 1)
+        await send([leaver.id], ready('Not read'))
+        await send([leaver.id], ready('Read'))
+        await jobsDone()
+        const [read] = await titled('Read', leaver)
+        await post('widgets/update', {
+            address: 'core/notifications',
+            id: read.id,
+            set: { is_read: true },
+        })
+        await post('widgets/create', {
+            address: 'core/comment_mentions',
+            record: {
+                comment_collection: 'widgets/comments',
+                comment_id: 'c1',
+                target_collection: 'widgets/notes',
+                target_id: 'n1',
+                mentioned_user: leaver.id,
+                created_at: Date.now(),
+            },
+        })
+        expect(pushesToLeaver()).toHaveLength(2)
+
+        await change({ method: 'DELETE' })
+        await send([leaver.id], ready('Too late'))
+        await jobsDone()
+        const before = await rowsOf(leaver)
+        expect(before.map(({ title }) => title)).toEqual(['Read'])
+        expect(pushesToLeaver()).toHaveLength(2)
+        expect(await find('core/comment_mentions', { mentioned_user: { _eq: leaver.id } })).toEqual(
+            [expect.objectContaining({ comment_id: 'c1' })]
+        )
+        expect(await find('users', { id: { _eq: leaver.id } })).toEqual([
+            expect.objectContaining({ name: 'Ann Leaver', deleted: true }),
+        ])
+
+        // The hook runs again for the same row. The late row shows that it did
+        await post('widgets/create', {
+            address: 'core/notifications',
+            record: {
+                user: leaver.id,
+                package: 'widgets',
+                type: 'widgets_ready',
+                title: 'Late',
+                is_read: false,
+                is_dismissed: false,
+                created_at: Date.now(),
+            },
+        })
+        for (const avatar_emoji of ['a', 'b']) {
+            await post('widgets/update', { address: 'users', id: leaver.id, set: { avatar_emoji } })
+        }
+        await jobsDone()
+        expect(await rowsOf(leaver)).toEqual(before)
+        expect(pushesToLeaver()).toHaveLength(2)
+        expect(
+            await find('core/comment_mentions', { mentioned_user: { _eq: leaver.id } })
+        ).toHaveLength(1)
     })
 
     test('the push asks for the access again', async () => {
