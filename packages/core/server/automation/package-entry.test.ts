@@ -6,6 +6,11 @@ import type { AddressInfo } from 'node:net'
 import { join, resolve } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
+import {
+    DISPATCH_JOB,
+    type DispatchPayload,
+    rowsText,
+} from '@tinycld/core/server/internal/automation/on-changes'
 import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
 import {
     denied,
@@ -32,12 +37,11 @@ const FIXTURE = join(root, 'tests/fixtures/packages/automationstub')
 const GIZMOS = 'automationstub/gizmos'
 const PROBE_SECRET = 'the secret of the webhook source'
 
-// The rows of the classifier that no client of this test may write or read, and an event whose job comes late
+// The rows of the classifier that no client of this test may write or read, and an event whose job comes late. The test
+// makes the payload of that job, because no type check reads this text
 const CORE_PROBE = `
 import { jobs, rpc } from 'ferrobase:server'
-rpc.define('core.probeLateEvent', ({ triggerRef, change }) =>
-    jobs.enqueue('automation-dispatch', { triggerRef, changes: JSON.stringify([change]), depth: 0, sourceRule: null })
-)
+rpc.define('core.probeDispatch', payload => jobs.enqueue('${DISPATCH_JOB}', payload))
 rpc.define('core.probeLabel', async ({ name, position }, { admin: { db } }) => {
     const { id: label } = await db.create('core/labels', { name, color: 'red', scope: 'shared' })
     await db.create('core/classifier_labels', { app: 'automationstub', name, label, assign_when: name, position })
@@ -386,17 +390,19 @@ describe('a rule sees what its owner sees', () => {
         await settleJobs(server)
         const guessing = await makeRule(member, 'gizmo-added', noteContains('private'))
         const rule = await makeRule(member, 'gizmo-added', { actions })
-        const lateEvent = (private_note: string) =>
-            call(member, 'core.probeLateEvent', {
+        const lateEvent = (private_note: string) => {
+            const snapshot = { title: 'given', private_note, owner: other.id, watcher: member.id }
+            const of = { collection: GIZMOS, operation: 'create' } as const
+            const facts = { ...of, keys: Object.keys(snapshot) }
+            const payload: DispatchPayload = {
                 triggerRef: 'automationstub:gizmo-added',
-                change: {
-                    id,
-                    collection: GIZMOS,
-                    operation: 'create',
-                    snapshot: { title: 'given', private_note, owner: other.id, watcher: member.id },
-                    changed: [],
-                },
-            })
+                changes: rowsText([{ ...of, id, snapshot, changed: [] }], facts),
+                facts,
+                depth: 0,
+                sourceRule: null,
+            }
+            return call(member, 'core.probeDispatch', payload)
+        }
         const ofGizmo = async (ruleId: string) =>
             (await runsOf(member, ruleId)).filter(run => run.record_id === id)
         const titles = async () => (await gizmosOf(member)).map(({ title }) => title)

@@ -1,10 +1,13 @@
 import type { BoundTrigger } from '@tinycld/core/server/internal/automation/entries'
+import { MAX_EVENTS_OF_WRITE } from '@tinycld/core/server/internal/automation/limits'
 import {
     type ChangeContext,
     type DispatchPayload,
     type EventChange,
+    eventsOf,
     markWrite,
     onChanges,
+    rowsText,
 } from '@tinycld/core/server/internal/automation/on-changes'
 import type { AutomationParts, SchemaShape } from '@tinycld/core/server/internal/automation/parts'
 import type { RecordTriggerDefBase } from '@tinycld/core/shared/lib/automation/types'
@@ -55,6 +58,8 @@ const created = (id: string, values: Values = {}): Change => ({
     old: null,
     record: { id, title: 'a', ...values },
 })
+const manyCreated = (length: number, values?: Values) =>
+    Array.from({ length }, (_, index) => created(`c${index}`, values))
 const updated = (id: string, old: Values, record: Values): Change => ({
     operation: 'update',
     id,
@@ -77,7 +82,9 @@ const person: ChangeContext['user'] = {
 /** The objects of the server, with a store for `kv` and a list of the jobs. */
 function fakeServer({ hasRule = true } = {}) {
     const store = new Map<string, unknown>()
-    const payloads: (Omit<DispatchPayload, 'changes'> & { changes: EventChange[] })[] = []
+    const payloads: (Omit<DispatchPayload, 'changes' | 'facts'> & { changes: EventChange[] })[] = []
+    /** The bytes of each payload. */
+    const sizes: number[] = []
     const find = vi.fn(async () => (hasRule ? [{ id: 'rule' }] : []))
     const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }
     const kv = {
@@ -100,14 +107,22 @@ function fakeServer({ hasRule = true } = {}) {
     const jobs = {
         enqueue: vi.fn(async (_name: string, payload: DispatchPayload) => {
             // The limit of the server for one payload
-            expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThan(256 * 1024)
-            payloads.push({ ...payload, changes: JSON.parse(payload.changes) })
+            const size = Buffer.byteLength(JSON.stringify(payload))
+            expect(size).toBeLessThan(256 * 1024)
+            sizes.push(size)
+            const { facts, ...others } = payload
+            const changes = eventsOf(payload)
+            // The dispatch writes the events again for its next jobs, and they must not become longer
+            expect(rowsText(changes, facts)).toBe(payload.changes)
+            payloads.push({ ...others, changes })
             return 'job'
         }),
     }
-    const server = { kv, jobs, log } as unknown as Parameters<typeof onChanges>[2]
+    const reject = (reason: string, message: string) =>
+        Object.assign(new Error(message), { reason })
+    const server = { kv, jobs, log, reject } as unknown as Parameters<typeof onChanges>[2]
     const db = { find } as unknown as ChangeContext['db']
-    return { server, db, find, kv, log, store, payloads }
+    return { server, db, find, kv, log, store, payloads, sizes }
 }
 
 async function run(
@@ -191,7 +206,8 @@ describe('the chain of rules', () => {
 
     test('a write of many records makes few reads of the marks', async () => {
         const fake = fakeServer()
-        const ids = Array.from({ length: 3000 }, (_, index) => `c${index}`)
+        const ids = Array.from({ length: MAX_EVENTS_OF_WRITE }, (_, index) => `c${index}`)
+        // `kv.list` gives 1,000 marks for each read
         for (const id of ids.slice(0, 1500)) {
             await markWrite(fake.server.kv, target(id, 1), { ruleId: 'a', depth: 0 })
         }
@@ -203,7 +219,7 @@ describe('the chain of rules', () => {
         expect([get, list, remove].map(({ mock }) => mock.calls.length)).toEqual([0, 2, 0])
         const count = (depth: number) =>
             fake.payloads.filter(job => job.depth === depth).flatMap(job => job.changes).length
-        expect([count(0), count(1)]).toEqual([1500, 1500])
+        expect([count(0), count(1)]).toEqual([MAX_EVENTS_OF_WRITE - 1500, 1500])
     })
 
     test('the chain ends at depth 3, with a warning', async () => {
@@ -257,6 +273,57 @@ describe('the reads of the hook', () => {
     })
 })
 
+describe('a write of too many records', () => {
+    const tooMany = MAX_EVENTS_OF_WRITE + 1
+    const refusal = { reason: 'too_many_records' }
+
+    const most = `The most is ${MAX_EVENTS_OF_WRITE} at one time.`
+    const ofOthers = 'They can be rules of other people.'
+    const manyDeleted = Array.from({ length: tooMany }, (_, index) => deleted(`c${index}`, {}))
+    const manyUpdated = manyDeleted.map(({ id }) => updated(id, { title: 'a' }, { title: 'b' }))
+
+    test.each([
+        ['create', manyCreated(tooMany), 'This write has', 'write'],
+        ['update', manyUpdated, 'This write has', 'write'],
+        ['delete', manyDeleted, 'This delete removes', 'delete'],
+    ] as const)('is refused before the work, for a trigger on %s', async (on, changes, start, verb) => {
+        const fake = fakeServer()
+        const triggers = [bound({ id: 'x', on })]
+        await expect(run([...changes], { triggers, fake })).rejects.toMatchObject({
+            ...refusal,
+            message: `${start} ${tooMany} records of stub/cards, and automation rules wait for them. ${most} Turn off these rules, or ${verb} the records in parts. ${ofOthers}`,
+        })
+        expect(fake.kv.list).not.toHaveBeenCalled()
+        expect(fake.payloads).toEqual([])
+    })
+
+    test('counts only the records that a rule waits for', async () => {
+        await run(manyCreated(tooMany), { fake: fakeServer({ hasRule: false }) })
+        const others = Array.from({ length: 10 }, (_, index) => deleted(`d${index}`, {}))
+        const jobs = await run([...manyCreated(MAX_EVENTS_OF_WRITE), ...others])
+        expect(jobs.flatMap(({ changes }) => changes)).toHaveLength(MAX_EVENTS_OF_WRITE)
+    })
+
+    test('counts a record one time for each trigger', async () => {
+        const half = MAX_EVENTS_OF_WRITE / 2
+        const message = (events: number) =>
+            `This write makes ${events} events for the rules of stub/cards. ${most} Turn off these rules, or change fewer records at one time. ${ofOthers}`
+        const same = { triggers: [bound(), bound({ id: 'x' })] }
+        await run(manyCreated(half), same)
+        await expect(run(manyCreated(half + 1), same)).rejects.toMatchObject({
+            ...refusal,
+            message: message(tooMany + 1),
+        })
+        // One event for each record
+        const mixed = { triggers: [bound(), bound({ id: 'x', on: 'delete' })] }
+        const changes = [...manyCreated(half), ...manyDeleted.slice(0, half + 1)]
+        await expect(run(changes, mixed)).rejects.toMatchObject({
+            ...refusal,
+            message: message(tooMany),
+        })
+    })
+})
+
 describe('the jobs', () => {
     test('have the changes that `watch` names, and the names of the changed fields', async () => {
         const triggers = [bound({ id: 'x', on: 'update', watch: ['title'] })]
@@ -299,13 +366,14 @@ describe('the jobs', () => {
     })
 
     test('are few for a write of many records, and each has at most 200 KiB', async () => {
-        const many = Array.from({ length: 5000 }, (_, index) => created(`c${index}`))
-        const jobs = await run(many)
+        const many = manyCreated(MAX_EVENTS_OF_WRITE)
+        const fake = fakeServer()
+        const jobs = await run(many, { fake })
         expect(jobs.length).toBeLessThan(20)
         expect(jobs.flatMap(({ changes }) => changes.map(({ id }) => id))).toEqual(
             many.map(({ id }) => id)
         )
-        for (const job of jobs) expect(JSON.stringify(job).length).toBeLessThan(200 * 1024)
+        for (const size of fake.sizes) expect(size).toBeLessThan(200 * 1024)
         const large = ['a', 'b', 'c'].map(id => created(id, { title: 'é'.repeat(45 * 1024) }))
         expect((await run(large)).map(({ changes }) => changes.length)).toEqual([2, 1])
         // A quote mark takes four bytes in the payload
@@ -339,6 +407,102 @@ describe('the jobs', () => {
         const [job] = await run([deleted('c', values)], { triggers: [trigger] })
         expect(JSON.stringify(job).length).toBeLessThan(200 * 1024)
         expect(Object.keys(job?.changes[0]?.snapshot ?? {})).toHaveLength(40)
+    })
+
+    test('have each value as the record has it', async () => {
+        const hard = '"\\ \n\t\u0000\u001f\u007f\u2028 é € 😀 \ud800 {},[]:'
+        for (const values of [
+            { title: hard, points: -1.5e-7, owner: 'u' },
+            { title: '', points: 0, owner: null },
+            { title: 'a' },
+        ]) {
+            const snapshot = { points: null, owner: null, ...values }
+            const changes = [
+                { ...created(hard, values), changed: [] },
+                { ...deleted(hard, values), changed: [] },
+                {
+                    ...updated(hard, { ...values, title: 'b', tags: [1] }, values),
+                    changed: ['title', 'tags'],
+                },
+            ]
+            for (const { changed, ...change } of changes) {
+                const { id, operation } = change
+                const triggers = [bound({ id: 'x', on: operation })]
+                const [payload] = await run([change], { triggers })
+                const event = { id, collection: 'stub/cards', operation, snapshot, changed }
+                expect(payload?.changes).toEqual([event])
+            }
+        }
+    })
+
+    test.each([
+        ['three bytes', '€'.repeat(60)],
+        ['four bytes', '😀'.repeat(60)],
+        ['quote marks', '"'.repeat(60)],
+        ['quote marks and three bytes', '"€€'.repeat(20)],
+        ['control characters', '\u0001'.repeat(60)],
+        ['a letter', 'x'.repeat(60)],
+    ])('have at most 200 KiB each, and each change one time in the order, for texts of %s', async (_name, title) => {
+        const many = manyCreated(MAX_EVENTS_OF_WRITE, { title })
+        const fake = fakeServer()
+        const payloads = await run(many, { fake })
+        // The facts of the trigger come on top of the 200 KiB
+        expect(Math.max(...fake.sizes)).toBeLessThanOrEqual(201 * 1024)
+        const events = payloads.flatMap(({ changes }) => changes)
+        expect(events.map(({ id }) => id)).toEqual(many.map(({ id }) => id))
+        expect(events.every(({ snapshot }) => snapshot?.title === title)).toBe(true)
+    })
+
+    // The cheap bound of the bytes does not decide these: three bytes for each unit is far above the true number, or near
+    test.each([
+        ['of one byte that fits', 'x'.repeat(199 * 1024), true],
+        ['of one byte that does not fit', 'x'.repeat(200 * 1024), false],
+        ['of three bytes that fits', '€'.repeat(66 * 1024), true],
+        ['of three bytes that does not fit', '€'.repeat(67 * 1024), false],
+        ['of quote marks that fits', '"'.repeat(49 * 1024), true],
+        ['of quote marks that does not fit', '"'.repeat(50 * 1024), false],
+        ['of control characters that fits', '\u0001'.repeat(28 * 1024), true],
+        ['of control characters that does not fit', '\u0001'.repeat(29 * 1024), false],
+    ])('a text %s', async (_name, title, isThere) => {
+        const payloads = await run([created('b'), created('c', { title }), created('d')])
+        const events = payloads.flatMap(({ changes }) => changes)
+        expect(events.map(({ id }) => id)).toEqual(['b', 'c', 'd'])
+        expect(events[1]?.snapshot?.title).toBe(isThere ? title : undefined)
+    })
+
+    test('a text of a deleted record that has 8 KiB in fewer characters', async () => {
+        const triggers = [bound({ id: 'x', on: 'delete', fields: ['title'] })]
+        const titleOf = async (title: string) => {
+            const [payload] = await run([deleted('c', { title })], { triggers })
+            return payload?.changes[0]?.snapshot?.title
+        }
+        expect(await titleOf('€'.repeat(2730))).toBe('€'.repeat(2730))
+        expect(await titleOf('€'.repeat(2731))).toBe('€'.repeat(2730))
+    })
+
+    test('a mark is found for each id, in any order of the ids', async () => {
+        const fake = fakeServer()
+        // The first two have the same start, and the last one is before them
+        const ids = ['b1', 'b2', 'a1']
+        for (const id of ids) {
+            await markWrite(fake.server.kv, target(id, 1), { ruleId: id, depth: 0 })
+        }
+        await run(
+            ids.map(id => created(id)),
+            { fake }
+        )
+        const seen = fake.payloads.map(({ sourceRule, changes }) => [sourceRule, changes[0]?.id])
+        expect(seen).toEqual(ids.map(id => [id, id]))
+    })
+
+    test('an object with the same content is no change', async () => {
+        const values = (title: string) => ({ title, tags: [{ a: 1 }] })
+        const change = updated('c', values('a'), values('b'))
+        const triggers = [bound({ id: 'x', on: 'update' })]
+        const [payload] = await run([change], { triggers })
+        expect(payload?.changes).toMatchObject([{ id: 'c', changed: ['title'] }])
+        const watched = [bound({ id: 'x', on: 'update', watch: ['tags'] })]
+        expect(await run([change], { triggers: watched })).toEqual([])
     })
 
     test('none for a trigger that waits for its parts', async () => {
