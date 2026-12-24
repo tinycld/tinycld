@@ -1,6 +1,9 @@
 // The job that sends notifications to the devices of their users.
+//
+// The row says what became of its push (`push_state`). A run sends only what has no end, so a job that runs again, for
+// each cause, sends nothing that a device has. The states are in "The state of the push" in CONVERSION.md.
 
-import type { Db } from 'ferrobase:server'
+import type { Db, Rec } from 'ferrobase:server'
 import type { NotifyServer } from '@tinycld/core/server/internal/notify/bind'
 import { pushMessage } from '@tinycld/core/server/internal/notify/push-message'
 import { decideFor } from '@tinycld/core/server/internal/notify/recipient'
@@ -10,151 +13,186 @@ export interface PushPayload {
     ids: string[]
     /** After this time a push does not wait any more. It is not in the row, because the user can change the row. */
     until: number
+    /** By id: the tries in earlier jobs. */
+    tries?: Record<string, number>
 }
 
 export const pushJob = (pkg: string) => `${pkg}.notify.push`
 
+/** All sends of a job start at once, so no push waits for one that gets no answer. A call can have few sends open. */
+export const MAX_PUSHES = 8
+
 /** How long a push can wait while the server sends too many. A later one is no news. */
 export const PUSH_WAIT_MS = 60 * 60 * 1000
 
-/** A call can have 8 sends open, and all sends of a job run at one time. */
-const MAX_PUSHES = 8
+/** The tries of a push that fails, and the runs of its job. Ferrobase waits 10, 20, 40 and 80 s between them. */
+export const PUSH_TRIES = 5
+
+type PushState = NonNullable<Rec<'core/notifications'>['push_state']>
+
+/** Without an end: these go out at the next try. */
+const OPEN_STATES: PushState[] = ['waiting', 'refused', 'no_answer']
 
 /** A device can take 10 s, and so can the job. The job must still write what it did not send. */
 const SEND_LIMIT_MS = 8_000
 
-/** As the first wait of a job that failed. */
-const RETRY_MS = 10_000
+const MARK_AGAIN_MS = 250
 
 /** The server counts its sends in windows of one minute. The random part keeps a crowd from coming back at one time. */
 const nextTurnMs = () => 30_000 + Math.random() * 90_000
 
-/** Makes the jobs for these notifications. In a transaction, they exist only after the commit. */
-export async function enqueuePushes(
-    ids: readonly string[],
-    until: number,
-    pkg: string,
-    { jobs }: NotifyServer,
-    { delay = 0, size = MAX_PUSHES } = {}
-): Promise<void> {
-    for (let start = 0; start < ids.length; start += size) {
-        const payload: PushPayload = { ids: ids.slice(start, start + size), until }
-        // The key has at most 255 bytes, and 8 ids have 215
-        await jobs.enqueue(pushJob(pkg), payload, { delay, key: payload.ids.join(',') })
-    }
-}
-
 const codeOf = (error: unknown) =>
     error instanceof Error && 'code' in error ? error.code : undefined
 
-/** `later` when the server sends too many now. An error is worth another attempt. */
-type Result = 'done' | 'later'
-
-interface Turn {
-    isSending: boolean
+interface Run {
+    until: number
+    /** The time for the sends ended. What has no result then is tried again. */
     isOver: boolean
+    db: Db
+    server: NotifyServer
 }
 
-/** Sends one notification, in the time that the job has for it. */
-async function sendInTime(
-    id: string,
-    until: number,
-    db: Db,
-    pkg: string,
-    server: NotifyServer
-): Promise<Result> {
-    const turn: Turn = { isSending: false, isOver: false }
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const limit = new Promise<Result>((resolve, reject) => {
-        timer = setTimeout(() => {
-            turn.isOver = true
-            if (!turn.isSending) return reject(new Error('the push did not start in time'))
-            // The first send can still reach the device, and with a second one it would sound two times. The row is there.
-            const text = 'the answer of the push took too long, and it is not sent again'
-            server.log.warn('notify.push', text, { notification: id })
-            resolve('done')
-        }, SEND_LIMIT_MS)
-    })
-    try {
-        return await Promise.race([sendOne(id, until, turn, db, pkg, server), limit])
-    } finally {
-        clearTimeout(timer)
+/**
+ * Writes the state of a notification. A device can have the push by now, and without the state it gets it again, so this
+ * does not give up at the first error. It is no transaction: while a call has one open, its other sends and timers throw.
+ */
+async function mark(id: string, push_state: PushState | null, run: Run): Promise<void> {
+    for (;;) {
+        // With no key of its own, a later run of the job would write nothing: Ferrobase gives it the first answer again
+        const key = crypto.randomUUID()
+        try {
+            await run.db.update('core/notifications', id, { push_state }, { key })
+            return
+        } catch (error) {
+            // The user or the package deleted the row during the send
+            if (codeOf(error) === 'not_found') return
+            if (run.isOver) throw error
+            await new Promise(resolve => setTimeout(resolve, MARK_AGAIN_MS))
+        }
     }
 }
 
-async function sendOne(
-    id: string,
-    until: number,
-    turn: Turn,
-    db: Db,
-    pkg: string,
-    { log, push }: NotifyServer
-): Promise<Result> {
+/** `limited` when the server sends too many now. An error is worth another try. */
+type Result = 'done' | 'limited'
+
+async function sendOne(id: string, isLastTry: boolean, run: Run): Promise<Result> {
+    const { until, db, server } = run
+    const { log } = server
+    const end = async (state: PushState | null): Promise<Result> => {
+        await mark(id, state, run)
+        return 'done'
+    }
+
     const row = await db.get('core/notifications', id)
-    // The user saw it, or the package withdrew it
-    if (row === null || row.is_read || row.is_dismissed) return 'done'
-    const { type, user, record_collection: collection, record_id: recordId } = row
+    // The package withdrew it
+    if (row === null) return 'done'
+    const { type, package: owner, user, record_collection: collection, record_id: recordId } = row
     const extra = { type, user, notification: id }
+    if (row.is_read || row.is_dismissed) return end(null)
     // It waited too long: the server sent too many, or it was off
     if (Date.now() >= until) {
         log.warn('notify.push', 'this push is too old, and does not go out', extra)
-        return 'done'
+        return end('expired')
     }
+    // First of all, so the row says that nothing is known also when the last try has no answer about the access, or when its
+    // run ends in the middle. A result writes over it
+    if (isLastTry) await mark(id, 'no_answer', run)
     const record = collection && recordId ? { collection, id: recordId } : null
-    const decisions = await decideFor(db, pkg, { type, userIds: [user], record })
-    if (decisions.get(user) !== 'deliver' || turn.isOver) return 'done'
+    const decisions = await decideFor(db, owner, { type, userIds: [user], record })
+    const decision = decisions.get(user)
+    if (decision === 'unknown_kind') {
+        const text = 'no package gives this type now, and the push does not go out'
+        log.warn('notify.push', text, { ...extra, package: owner })
+        return end('invalid')
+    }
+    if (decision !== 'deliver') return end(null)
+    // The job tries this one again, so it must not go out now
+    if (run.isOver) return 'done'
 
-    turn.isSending = true
+    let state: PushState
     try {
-        const { sent, failed } = await push.send(pushMessage(row))
-        // When one device has it, another attempt would sound again on that one. The others stay without, and the row is
-        // there. When all failed, no device has it: a device whose service gives no answer fails only after 10 s, and
-        // this wait ends before that.
-        if (sent === 0 && failed > 0) throw new Error('no device of the user got the push')
+        state = stateAfter(await server.push.send(pushMessage(row)))
     } catch (error) {
         const code = codeOf(error)
-        if (code === 'invalid_request') {
-            // It is the same at each attempt
-            log.error('notify.push', 'the push is refused', { ...extra, error: String(error) })
-            return 'done'
-        }
-        if (code === 'rate_limited') return 'later'
-        throw error
+        if (code === 'rate_limited') return 'limited'
+        if (code !== 'invalid_request') throw error
+        // It is the same at each try
+        log.error('notify.push', 'the push is wrong', { ...extra, error: String(error) })
+        state = 'invalid'
     }
+    await mark(id, state, run)
+    if (state === 'refused') throw new Error('no device of the user got the push')
     return 'done'
+}
+
+function stateAfter({ sent, failed }: { sent: number; failed: number }): PushState {
+    // With one device that has it, another try would show it again there. The others stay without, and the row is there
+    if (sent > 0) return 'sent'
+    return failed === 0 ? 'no_device' : 'refused'
 }
 
 /** `attempt` is 1 for the first time that the job runs. */
 export async function sendPushes(
-    { ids, until }: PushPayload,
+    { ids, until, tries = {} }: PushPayload,
     attempt: number,
     db: Db,
     pkg: string,
     server: NotifyServer
 ): Promise<void> {
-    if (attempt > 1 && ids.length > 1) {
-        // The server stopped in the first attempt
-        await enqueuePushes(ids, until, pkg, server, { size: 1 })
-        return
+    const { jobs, log } = server
+    const rows = await db.find('core/notifications', {
+        where: { id: { _in: ids }, push_state: { _in: OPEN_STATES } },
+    })
+    /** The try of this run, from 1. */
+    const tryOf = (id: string) => (tries[id] ?? 0) + attempt
+    const known = rows.map(({ id }) => id)
+    const open = known.filter(id => tryOf(id) <= PUSH_TRIES)
+    const logLost = (notifications: string[], error: string) => {
+        if (notifications.length === 0) return
+        const text = 'these notifications got no push, and core does not try again'
+        log.error('notify.push', text, { notifications, error })
     }
-    const results = await Promise.allSettled(ids.map(id => sendInTime(id, until, db, pkg, server)))
-    const idsWhere = (isOne: (result: (typeof results)[number]) => boolean) =>
-        ids.filter((_, index) => {
-            const result = results[index]
-            return result !== undefined && isOne(result)
-        })
+    // Their last try was in the run before this one. That run ended early, or it made this run for the others
+    const ended = known.filter(id => tryOf(id) === PUSH_TRIES + 1)
+    logLost(ended, 'the last try was in an earlier run')
 
-    // Not an error of the job: its few attempts would end before a crowd has its turn
-    const later = idsWhere(result => result.status === 'fulfilled' && result.value === 'later')
-    await enqueuePushes(later, until, pkg, server, { delay: nextTurnMs() })
+    const run: Run = { until, isOver: false, db, server }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const limit = new Promise<Result>((_, reject) => {
+        timer = setTimeout(() => {
+            run.isOver = true
+            reject(new Error('the push got no answer in time'))
+        }, SEND_LIMIT_MS)
+    })
+    const results = await Promise.allSettled(
+        open.map(id => Promise.race([sendOne(id, tryOf(id) === PUSH_TRIES, run), limit]))
+    )
+    clearTimeout(timer)
 
-    const failed = idsWhere(result => result.status === 'rejected')
-    if (failed.length === 0) return
-    if (ids.length > 1) {
-        // A job that fails runs again for all of its ids, also for a push that a device has
-        await enqueuePushes(failed, until, pkg, server, { size: 1, delay: RETRY_MS })
-        return
+    const failed = open.filter((_, index) => results[index].status === 'rejected')
+    const failure = results.find(result => result.status === 'rejected')?.reason
+    const again = failed.filter(id => tryOf(id) < PUSH_TRIES)
+    const limited = open.filter((_, index) => {
+        const result = results[index]
+        return result.status === 'fulfilled' && result.value === 'limited'
+    })
+    if (limited.length > 0) {
+        // The limit of the server is no error: the few tries of a job would end before a crowd has its turn. The new job
+        // takes also the ones that failed. This job must then end well, because its next run would do the same work
+        const counts = [
+            ...limited.map(id => [id, tryOf(id) - 1] as const),
+            ...again.map(id => [id, tryOf(id)] as const),
+        ]
+        const next: PushPayload = {
+            ids: counts.map(([id]) => id),
+            until,
+            tries: Object.fromEntries(counts),
+        }
+        await jobs.enqueue(pushJob(pkg), next, { delay: nextTurnMs() })
+    } else if (again.length > 0) {
+        throw failure
     }
-    const [result] = results
-    if (result?.status === 'rejected') throw result.reason
+    // Only here, where no other run of this job comes: the next run would write the same line
+    const lost = failed.filter(id => tryOf(id) === PUSH_TRIES)
+    logLost(lost, String(failure))
 }

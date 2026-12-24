@@ -67,21 +67,44 @@ const worklets = {
     transform(code: string, id: string) {
         const isOfApp = /\.tsx?$/.test(id) && !id.includes('/node_modules/')
         if (!isOfApp || !/react-native-reanimated|['"]worklet['"]/.test(code)) return
-        return transformSync(code, {
-            filename: id,
-            babelrc: false,
-            configFile: false,
-            sourceMaps: true,
-            parserOpts: { plugins: ['typescript', 'jsx'] },
-            plugins: [WORKLETS_PLUGIN],
-        })
+        return withBabel(code, id, WORKLETS_PLUGIN)
+    },
+}
+
+function withBabel(code: string, id: string, plugin: unknown) {
+    return transformSync(code, {
+        filename: id,
+        babelrc: false,
+        configFile: false,
+        sourceMaps: true,
+        parserOpts: { plugins: ['typescript', 'jsx'] },
+        plugins: [plugin],
+    })
+}
+
+// One has the plugin. The build of the app has its own form of the same version.
+const COMPILER_PLUGIN = createRequire(inApp('node_modules/@vxrn/compiler/package.json')).resolve(
+    'babel-plugin-react-compiler'
+)
+
+// The build of the app runs the React Compiler on each file, and the tests do not. A fault that only compiled code has
+// needs it: a component of such a test is in a file `<name>.compiled.tsx`, and the module that corrects the fault is in
+// this list.
+const COMPILED = [/\.compiled\.tsx?$/, /\/ui\/form\/use-form-errors\.ts$/]
+
+const compiledFiles = {
+    name: 'compiled-files',
+    enforce: 'pre' as const,
+    transform(code: string, id: string) {
+        if (id.includes('/node_modules/') || !COMPILED.some(files => files.test(id))) return
+        return withBabel(code, id, [COMPILER_PLUGIN, { target: '19' }])
     },
 }
 
 /** The tests of one platform. The files of the platform come first, as in its build. */
 function project(name: 'web' | 'native', files: TestFiles) {
     return {
-        plugins: [emptyPackageModules, withoutSourceMaps, worklets],
+        plugins: [emptyPackageModules, withoutSourceMaps, worklets, compiledFiles],
         resolve: {
             extensions: [
                 ...['tsx', 'ts', 'js'].map(extension => `.${name}.${extension}`),

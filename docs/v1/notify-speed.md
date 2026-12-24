@@ -1,63 +1,117 @@
 # Speed of notifications
 
-The time to deliver a notification, in the Go code and in the TypeScript code. The runs were on 2026-12-23, with the code of commit `32ddf34e`.
+The time to deliver a notification, in the Go code and in the TypeScript code. The runs were on 2026-12-23. "Before" is the commit `f215a8ea`. "After" is `363c2d05`. The later changes of the code are only for the case of a failure.
 
 ## Result
 
 | Target | Result |
 |---|---|
-| 1,000 users in at most 10 s | **Met for the notification in the app:** 0.46 s (median of 6). **Not met for the push:** the pushes of the last group start 24 s after the call. See "The push of a crowd" |
-| At most 2 times the Go time of `DeliverToUser` for each user | **Missed.** 4 times in a group of 40 users, and 45 times for one user |
+| 1,000 users in at most 10 s | **Met for the notification in the app.** With the pushes it is 2.4 s, but no user of the benchmark has a device. **Not met for the push to real devices:** with the default setting, the server sends to at most 600 devices in a minute |
+| At most 2 times the Go time of `DeliverToUser` for each user | **Met in a group of 40:** 0.13 ms. **Missed for one user:** 0.82 ms is 3.4 times the 0.24 ms of Go |
 
-| Case | Count | Median | Lowest | Highest |
+| Case | Runs of each | Before: median (lowest to highest) | After: median (lowest to highest) | Load |
 |---|---|---|---|---|
-| Go: `DeliverToUser`, one user | 9 runs of 1,000 | 0.244 ms | 0.235 ms | 0.257 ms |
-| TypeScript: the work of the job for a group of 40, for each user | 6 runs of 200 users | 0.97 ms | 0.71 ms | 2.05 ms |
-| TypeScript: the work of the job for one user | 6 runs of 50 users | 10.9 ms | 8.8 ms | 26.0 ms |
-| TypeScript: one user, from the HTTP call to the last job | 6 runs of 20 calls | 82 ms | 72 ms | 204 ms |
-| TypeScript: 1,000 users, from the HTTP call to the last row | 6 | 0.46 s | 0.42 s | 1.63 s |
-| TypeScript: `notifyUsers` for 1,000 users in a transaction | 6 | 5 ms | 3 ms | 9 ms |
-| TypeScript: the withdraw of 1,000 rows, from the HTTP call to the end of the job | 6 | 102 ms | 84 ms | 198 ms |
+| The delivery to one user | 30 of 50 users | 0.84 ms (0.74 to 0.9) | 0.82 ms (0.74 to 0.9) | 30 to 34 |
+| The delivery to a group of 40, for each user | 30 | 0.13 ms (0.1 to 0.1) | 0.13 ms (0.1 to 0.2) | 25 to 27 |
+| One user, from the HTTP call to the last job | 30 | 90 ms (88 to 92) | 91 ms (90 to 93) | 31 to 33 |
+| 1,000 users, from the HTTP call to the last job | 5 | 0.8 s (0.6 to 0.9), without the pushes | 2.4 s (2.3 to 3.8), with the pushes | 25 to 53 |
+| A route that does nothing | 30 of 10 calls | 28.7 ms (28 to 30) | 29.0 ms (28 to 30) | 33 to 46 |
 
-**What the miss means.** The write of the caller does not wait for this work: `notifyUsers` only puts jobs in the transaction. So one user gets the notification about 80 ms after the write, and no user of the app waits for it.
+- **Go, one user:** 0.24 ms (median of 12 runs of 1,000, 0.22 to 0.33), directly before and after the runs for one user. The load was 28 to 53. At a higher load, 12 other runs gave 0.42 ms.
+- The change costs no time that we can see. Before it, the pushes of the last group of 1,000 users started 24 s after the call.
+- The write of the caller does not wait for this work: `notifyUsers` only puts a job in the transaction.
 
-**Where the time goes.** In a separate run (load 10 to 16), an empty transaction took 0.2 ms and one with three reads 0.4 ms. A transaction with one `jobs.enqueue` took 8 to 9 ms. A delivery makes one such transaction, because the push is a job of its own. We did not look for the cause in Ferrobase.
+## One user
 
-**The two sides are not the same work.** The Go time has no job. The TypeScript code also checks that the user is active, looks for a row that is there, and makes the push job. The Go code reads the devices in the same call.
+Earlier versions of this page gave 10.9 ms, and then 3.5 and 5.6 ms, for one user. **The first number was not the time of a delivery:** the benchmark made 50 deliveries in one job, and each one waited for the start of the push job of the one before. A real job makes one delivery and ends. The other two came from runs one after the other on a very busy machine.
+
+**A transaction with one `jobs.enqueue`.** With a job that starts later it takes 0.4 ms, and an empty one 0.2 ms. With a job that starts at once it takes 11 ms in the same run. So `enqueue` is fast, and the start of the job is slow.
+
+**The steps of a delivery to one user.** This is one run of the code before, at a load of 41. Each number is the step without its transaction:
+
+| Step | Time |
+|---|---|
+| The transaction | 0.20 ms |
+| Look for a row that is there | 0.06 ms |
+| Read the user and the preferences, and decide | 0.26 ms |
+| Write the row | 0.18 ms |
+| Put the push job in the transaction | 0.18 ms |
+| **Sum** | **0.88 ms** |
+
+The target is 0.48 ms. The transaction, the row and the job alone take 0.56 ms. Our own reads are 0.32 ms, and a delivery without them would still be near the target, not clearly below it. We did not try it.
+
+## The start of a call
+
+Each job, route and `after` hook gets a new runtime of QuickJS, which loads the server code again. Ferrobase keeps no runtime (`idle_runtimes: 0`), and an app cannot set this. The calls share a quarter of the cores: 3 threads here. While one call loads, the other calls of its thread wait.
+
+A sample of 3 s of a server that answers an empty route shows where these threads work (2,418 samples with work):
+
+| Part | Samples | Share |
+|---|---|---|
+| The load of the server code | 2,024 | 84% |
+| In it: the parse of the source | 1,467 | 61% |
+| In it: the run of the modules | 553 | 23% |
+
+So the time of a small job is mostly the time of this load. Only Ferrobase can avoid it. A smaller bundle makes it shorter.
+
+**Without `zod`.** In a copy, an empty stand-in took the place of `zod`. No schema was made then, so the run of the modules is shorter too. The runs were in turn with those of the table above:
+
+| Case | With `zod` | Without `zod` |
+|---|---|---|
+| The server code of core | 578 KB | 388 KB |
+| A route that does nothing | 29.0 ms | 17.0 ms |
+| One user, from the HTTP call to the last job | 91 ms | 54 ms |
+| The CPU time of the server for it | 97 ms | 58 ms |
+| 1,000 users, from the HTTP call to the last job | 2.4 s | 1.8 s |
+| The delivery to one user, without the start of the job | 0.82 ms | 0.82 ms |
+
+So `zod` costs about 12 ms in each call of server code: 41%.
 
 ## The push of a crowd
 
-The server sends to 16 devices at one time, and with the default setting to at most 600 devices in a minute. When the pushes of a crowd start together, the last ones wait for the others and pass the limit of 8 s of core. Core does not send such a push again, because the first one can still reach the device. One that still waits for its turn is probably lost: this is from the code, not from a test. So the pushes of each group of 40 users start one second after those of the group before.
+One job sends the pushes of up to 8 users, all at one time. 8 is the most sends that a call can have open. The server sends to 16 devices at one time. A push that finds the server busy comes later, for up to one hour.
 
-With the default setting, pushes to 1,000 devices need more than one minute, also without this delay.
+Before, the pushes of each group started one second after those of the group before, because a push with no answer in 8 s was lost. Now core sends it again, so this delay is gone.
+
+**When a push service gives no answer, other jobs wait.** Each push job then holds its place for 8 s. A server with 14 cores has 12 places for jobs, for all packages. 1,000 users make 125 push jobs. By calculation, that is about 80 s for each of the 5 tries, and in this time any other job waits for a place too. This was not run.
+
+Core has no limit for it, because each one that we found is worse:
+
+- Ferrobase has no limit for one kind of job. `jobs.define` takes only `attempts`. A `key` allows one job that waits, and does not count one that runs.
+- With a lock in the database, a job must start to see that it is not its turn. Each start costs about 30 ms of CPU.
+- With one job after the other, the users with an answer wait for those with none.
+- With a delay between the jobs, each crowd waits, also on a good day.
+
+An operator can give more places with `--job-concurrency`.
 
 ## A delivery that fails
 
-A delivery whose first run fails comes later: Ferrobase runs the job again after 10 s, then 20, 40 and 80 s after each failure, and at most 5 times. The causes are a limit of time on a busy server, or an error in the access function of a package. At its second run, a group makes a new job for each of its users, with 5 runs of its own. So one user with an error does not stop the others.
+A delivery whose first run fails comes later: Ferrobase runs the job again after 10 s, then 20, 40 and 80 s after each failure. The causes are a limit of time on a busy server, or an error in the access function of a package.
 
-So a user can get a notification 10 s late, and its push also. That is right for this case: the server is busy, and a run at once would make it worse. After the fifth failure of the job of a user, the notification is lost, and the log has `job_failed`. A package can set only the number of runs, not the waits.
+At its second run, a group does not deliver. It makes two jobs, one for each half. So a busy server gets two smaller jobs and not 40. When one user has an error, the half without that user gets its notifications after 10 s. The other half fails and goes on as two halves. The last users beside that one wait about one minute. A job with one user has 5 tries.
 
-## Three choices from these times
+So a user can get a notification 10 s late, and its push also. That is right for this case: the server is busy, and a run at once would make it worse. After the fifth try the notification is lost. The user gets an empty row, and the administrators get a notification. See "Notification of the server" in `CONVERSION.md`.
 
-- **One job for a group of 40 users.** With one job for each user, 1,000 users took 18 to 28 s (3 runs, load 28 to 41). Each run of a job starts the server code again. When a group fails, each of its users gets a job.
+## Four choices from these times
+
+- **One job for a group of 40 users.** With one job for each user, 1,000 users took 18 to 28 s (3 runs, load 28 to 41).
+- **One job for a call.** `notifyUsers` puts one job for up to 5,000 users in the transaction, and this job makes the groups. Before, it put one for each group, which was 26 for 1,001 users.
 - **One read for the values of a group.** For each user of a group, the work took 1.2 and 1.8 ms (2 runs). With a read for each user it took 4.2, 4.5, 5.2 and 34 ms (4 runs). The runs were in turn, with a load of 59 to 73.
-- **The withdraw is a job.** Directly in a transaction, 1,000 rows took 25 to 104 ms (14 runs, load 13 to 152), and all `beforeCommit` hooks of a collection have 100 ms together. In a hook, the delete of a record with 5,000 rows failed.
-
-## The machine was busy
-
-Other programs used the machine. The load (1 minute, 14 cores) was 17 to 24. The highest time of each TypeScript case is of the same run, at a load of 23. A run just before, with a load of 13 to 31, gave 0.75 ms for a user in a group and 8.6 ms for one user. That code differs only in the changes of `32ddf34e`. The spread is larger than the difference, so we do not know if these changes cost time.
+- **The withdraw is a job.** Directly in a transaction, 1,000 rows took 25 to 104 ms (14 runs, load 13 to 152), and all `beforeCommit` hooks of a collection have 100 ms together. In a hook, the delete of a record with 5,000 rows failed. As a job, 1,000 rows took 102 ms from the HTTP call to its end (median of 6, load 17 to 24).
 
 ## Machine
 
-Apple M4 Pro, 14 cores, 48 GB, macOS 27.2.1. Go 1.27.1. The Go code is `main` of `tinycld/tinycld` at `f70f5a8d1251ab4c54b8cfb64666ad1244cb9003`. Ferrobase is the pin `b2088dee`.
+Apple M4 Pro, 14 cores, 48 GB, macOS 27.2.1. Go 1.27.1. The Go code is `main` of `tinycld/tinycld` at `f70f5a8d1251ab4c54b8cfb64666ad1244cb9003`. Ferrobase is the pin `b2088dee`. Other programs used the machine in all runs. The load is that of 1 minute.
 
 ## The cases
 
-The benchmark files are not in a repository. Three rounds ran one after the other. Each round had 3 Go runs and then 2 TypeScript runs.
+The benchmark files are not in a repository. Three test servers ran at one time: the code before, the code after, and the code after without `zod`. They got each call in turn, and the order changed each time. So the load is the same for all three.
 
-- **Go.** `go test ./notify -run xxx -bench DeliverToUser -benchtime=1000x -count=3` in `core/server`. A test app of PocketBase on disk, with the collections and indexes that the delivery reads. 50 users in turn. No user has a device or stored preferences.
-- **TypeScript.** `ferrobase test-server` with a copy of the app and 1,000 guests. A test server does not wait for the disk. The type is `automation`, which has no question about a record. No user has a device or stored preferences. "The work of the job" is the time in the function `deliver`, without the start of the job.
+- **Go.** `go test ./notify -run xxx -bench DeliverToUser -benchtime=1000x -count=6` in `core/server`. A test app of PocketBase on disk, with the collections and indexes that the delivery reads. 50 users in turn. No user has a device or stored preferences.
+- **TypeScript.** `ferrobase test-server` with a copy of the app and 1,000 guests (50 for the delivery to one user). A test server does not wait for the disk. The type is `automation`, which has no question about a record. No user has a device or stored preferences. "The delivery" is the time in the function `deliver`, without the start of the job. The push job of these runs starts later.
 
-**Not measured:** a kind with `canRead`, users with devices, and a server on Linux.
+**The two sides are not the same work.** The Go time has no job. The TypeScript code also checks that the user is active, looks for a row that is there, and makes the push job. The Go code reads the devices in the same call.
+
+**Not measured:** a kind with `canRead`, users with devices, a push service with no answer, and a server on Linux.
 
 **Only here, and in no test:** the time in a hook, which has 100 ms. `deliver.test.ts` runs with no such limit and only counts the jobs that a hook makes.
