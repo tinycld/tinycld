@@ -27,8 +27,8 @@ import { nextRun, parseCron } from '@tinycld/core/shared/internal/lib/automation
 import { MAX_PATH } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
-// No client reads a secret, a package cannot import core before G25 closes, and only raw SQL makes a rule of a
-// package that is not installed. So the server code of core in the copy of the app does these, and registers a
+// No client reads a secret, no package can import what reads it, and only raw SQL makes a rule of a package that is not
+// installed. So the server code of core in the copy of the app does these, and registers a
 // fictional package and a check of a rule.
 const PROBE = `
 import { db, hooks, jobs, kv, reject, rpc } from 'ferrobase:server'
@@ -289,11 +289,10 @@ describe('the author of an organization rule', () => {
         expect((await read(id)).owner).toBe(adminB.id)
     })
 
-    // At the pin, the hook cannot tell it from a write of a client
-    test('server code of a user with full authority gives no rule away', async () => {
+    test('server code of a user with full authority gives no rule away, but sets the fields of the server', async () => {
         const id = await make(adminA)
         await probe({ op: 'admin', id, set: { owner: adminB.id, failed_runs: 3 } })
-        expect(await read(id)).toMatchObject({ owner: adminA.id, failed_runs: 0 })
+        expect(await read(id)).toMatchObject({ owner: adminA.id, failed_runs: 3 })
         await serverChange(id, { owner: adminB.id })
     })
 })

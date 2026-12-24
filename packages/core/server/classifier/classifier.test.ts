@@ -31,17 +31,12 @@ import {
 } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
-// `widgets` gets the module through a global, because a package cannot import core before G25 closes, and the packages of
-// an app share the globals.
 const PROBE = `
 import { hooks, jobs, kv, routes } from 'ferrobase:server'
-import * as classifier from '@tinycld/core/server/classifier'
-
-globalThis.classifier = classifier
 
 const open = { public: true }
 
-// Each test starts with no spend, no pause, no count of a limit, no setting and no request
+// Each test starts with no spend, no pause, no setting and no request. The count of a limit stays
 routes.post('/probe/reset', async (_request, { admin: { db } }) => {
     for (const { key } of await kv.list({ limit: 1000 })) await kv.delete(key)
     for (const name of ['core/classifier_usage', 'core/settings', 'core/classifier_requests']) {
@@ -115,8 +110,7 @@ export default defineSchema({
 const PRIVATE = 'private-evidence'
 const WIDGETS_SERVER = `
 import { db, hooks, jobs, kv, routes } from 'ferrobase:server'
-
-const { autoActionThreshold, classifierAvailable, provideClassification, requestClassification } = globalThis.classifier
+import { autoActionThreshold, classifierAvailable, provideClassification, requestClassification } from '@tinycld/core/server/classifier'
 
 const open = { public: true }
 const PRIVATE = ['private', 'evidence'].join('-')
@@ -1538,9 +1532,8 @@ describe('the check of the connection', () => {
     })
 
     test('runs 10 times in an hour for the organization', async () => {
-        // The window is fixed, so it must not end in the middle of the test
-        const now = await server.clock.advance(0)
-        await server.clock.advance(HOUR - (now % HOUR))
+        // The window starts with the first check, so after an hour no check of another test counts
+        await server.clock.advance(HOUR)
         const admin = await clients.signIn('admin')
         for (let count = 0; count < 5; count++) {
             for (const user of [boss, admin]) expect(await verify(user)).toMatchObject({ ok: true })

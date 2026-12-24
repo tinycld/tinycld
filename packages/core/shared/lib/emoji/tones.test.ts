@@ -1,5 +1,5 @@
+import upstream from '@tinycld/core/shared/internal/lib/emoji-fixtures/upstream-tones.json'
 import { describe, expect, it } from 'vitest'
-import upstream from './__fixtures__/upstream-tones.json'
 import { applyTone, hasTone, NEUTRAL_TONE, SKIN_TONES, stripTone } from './tones'
 
 // The fixture is every skin-tone variation emoji-picker-react ships, captured

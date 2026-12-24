@@ -10,7 +10,9 @@
 
 Each folder has a folder `internal/`. A file there is only for core and for the shell (`app/`, the root `lib/` and `tests/`). A feature never imports it. All other files are public: a feature may import them.
 
-Until Ferrobase has G25 and G50, its build refuses an import of `@tinycld/core/...` in a feature, on both sides.
+The `exports` map in `packages/core/package.json` gives a feature the public files. A feature may import each of them by name, on its side: see "Imports between packages" in `CONVERSION.md`. For the internal folders the map has only a target for types, so the build refuses them (`package_export_missing`). The target for types is there because the public files of core import internal files by name, and `tsc` reads these too in the project of a feature.
+
+The root `lib/` had one thing, a copy of the emoji modules, and is gone since `2e5c2431`. The rules below hold for it when a lane makes it again.
 
 ## The place of a file
 
@@ -55,6 +57,7 @@ When a feature used the file before, remove the line of its old text from `scrip
 | No way to client code, to `react`, `react-native` or `one`, or to a package with `react` in its name | Server code: `server/`, `seed.ts`, `migrations/`. Also `shared/`, `schema.ts`, `schema/`, `manifest.ts` and the root `lib/` |
 | No module of Node, with or without `node:` | `shared/`, `schema.ts`, `schema/`, `manifest.ts` and the root `lib/` |
 | Only the packages of the list `PACKAGES`, also through the root `lib/` | `shared/`, `server/`, `seed.ts` and `migrations/` of `packages/core/`. Not `load-env` and the helpers of the server tests, which only Node loads |
+| An import of `shared/` in server code has the text `@tinycld/core/shared/…`, not a relative path | `packages/core/` |
 | No path through `node_modules/` to a package of the workspace | All |
 | A public server module does not reach `ferrobase:server` | `packages/core/server/` |
 | A file of core is in one of the three folders or at a path of the root above. A public file is in one list, and each line names a public file | `packages/core/` |
@@ -64,7 +67,7 @@ When a feature used the file before, remove the line of its old text from `scrip
 - **Exceptions:** a unit test, a spec, an e2e helper and a config run in Node and are in no build, so they can import both sides. Only the first rule holds for a test of a feature. The generated `ferrobase-rpc.ts` imports the types of server functions for the client, and the generated `ferrobase-slots.ts` imports the types and the entries of the client slots.
 - An `import type` in the file itself counts, except in the rule for public server modules. `import { type X }` is a value import in every rule, also in another file. The types that another file imports do not count, because no build has them.
 - `scripts/prove-imports.mjs` builds each text on its side: `client/` in a route, `server/` in the server code of core in a copy of the app, and `shared/` in both. The type check has all of them.
-- `scripts/prove-imports.mjs` also refuses an internal text. It builds a route of the shell, where an internal import is permitted, so without this a wrong line in a list would look proven. The rule for the code of the features is only in `core-layout.mjs`, because the proof reads lists and not code.
+- `scripts/prove-imports.mjs` also refuses an internal text. It builds a route of the shell, where an internal import is permitted, so without this a wrong line in a list would look proven. For the code of the features, the build refuses an internal import, and `core-layout.mjs` also refuses an `import type` and an import of a test, which no build has.
 - The check reads each `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs` file.
 - Biome refuses the globals of a browser and of Node, and `fetch`, in `packages/core/shared/` (`noRestrictedGlobals` in `biome.json`).
 - **Not covered:** server code of a feature that imports a package for the client with no `react` in its name (`uniwind`, `zustand`, `@expo/ui`, `moti`). The list of packages holds only for core, because a feature decides which packages its server code has. G77 covers a part: such a package that imports `react-native` is then refused.
@@ -191,11 +194,11 @@ The paths are below `packages/core/`. The tests are not in the table: each is be
 | `lib/dates.ts` | `shared/lib/dates.ts` | shared | public | A feature imports it |
 | `lib/detail-surface.ts` | `client/lib/detail-surface.ts` | client | public | A feature imports it |
 | `lib/drawer-release.ts` | `client/internal/lib/drawer-release.ts` | client | internal | Only core and the shell use it |
-| `lib/emoji/canonical-forms.ts` | `shared/lib/emoji/canonical-forms.ts` | shared | public | Beside its copy in the root `lib/emoji/` |
+| `lib/emoji/canonical-forms.ts` | `shared/lib/emoji/canonical-forms.ts` | shared | public | `normalize` uses it. `scripts/build-emoji-data.ts` writes it |
 | `lib/emoji/normalize.ts` | `shared/lib/emoji/normalize.ts` | shared | public | A feature imports it |
 | `lib/emoji/parse.ts` | `shared/lib/emoji/parse.ts` | shared | public | A feature imports it |
 | `lib/emoji/search.ts` | `client/internal/lib/emoji/search.ts` | client | internal | Only core and the shell use it |
-| `lib/emoji/tones.ts` | `shared/lib/emoji/tones.ts` | shared | public | Beside its copy in the root `lib/emoji/` |
+| `lib/emoji/tones.ts` | `shared/lib/emoji/tones.ts` | shared | public | `normalize` and `parse` use it |
 | `lib/error-notice.ts` | `client/internal/lib/error-notice.ts` | client | internal | Only core and the shell use it |
 | `lib/error-reports.ts` | `client/internal/lib/error-reports.ts` | client | internal | Only core and the shell use it |
 | `lib/errors.ts` | `client/lib/errors.ts` | client | public | A feature imports it |

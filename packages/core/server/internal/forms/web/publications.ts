@@ -75,14 +75,14 @@ async function prepare(record: Publication, db: Tx) {
     }
 }
 
-// A user never chooses a token. A write with no user is of a seed, a job or an `after` hook, which may set one: a seed
-// gives its own, so that a test knows the link, also at a second run after a user took a new one.
-hooks.before('core/form_publications', 'create', async ({ record, user, db }) => {
-    if (user !== null || record.token === '') record.token = newToken()
+// A user never chooses a token. Server code with full authority may set one: a seed gives its own, so that a test knows
+// the link, also at a second run after a user took a new one.
+hooks.before('core/form_publications', 'create', async ({ record, authority, db }) => {
+    if (authority === 'user' || record.token === '') record.token = newToken()
     await prepare(record, db)
 })
 
-hooks.before('core/form_publications', 'update', async ({ record, old, user, db }) => {
+hooks.before('core/form_publications', 'update', async ({ record, old, authority, db }) => {
     // The answers of a link stay with its form, and the delete of another form could not take them with it
     if (record.form !== old.form) {
         throw reject(
@@ -94,7 +94,7 @@ hooks.before('core/form_publications', 'update', async ({ record, old, user, db 
     // Empty asks for a new one
     if (record.token === '') {
         record.token = newToken()
-    } else if (user !== null && record.token !== old.token) {
+    } else if (authority === 'user' && record.token !== old.token) {
         throw reject(
             'token_server_owned',
             'The server sets the token of a link. Send an empty token to make a new one.',

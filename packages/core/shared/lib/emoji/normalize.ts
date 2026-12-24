@@ -4,12 +4,8 @@
 // BYTES, and its emoji column is text. This module is what keeps a second form
 // of one emoji, and text that is no emoji, out of it.
 //
-// This module, `tones` and `canonical-forms` are in two places with the same
-// text: `lib/emoji/` for a server file, which cannot import core, and
-// `packages/core/shared/lib/emoji/` for the client, which cannot import a file
-// outside the packages. Change both: `client-copy.test.ts` compares them. They
-// import only each other, with no `Intl` and no DOM, because a hook on the
-// server uses them too.
+// This module, `tones` and `canonical-forms` import only each other, with no
+// `Intl` and no DOM, because a hook on the server uses them too.
 //
 // Two distinct jobs, and the second is easy to forget:
 //

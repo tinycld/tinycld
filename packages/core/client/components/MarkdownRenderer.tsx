@@ -77,8 +77,6 @@ const PLAIN_TEXT = { paddingBottom: MARKDOWN_TRAILING_SPACE }
 /**
  * Shows a Markdown text. It does not scroll: put it in a scroll view. A text that costs too much to parse shows as it is,
  * with its marks.
- *
- * For native only until G79 of `FERROBASE-GAPS.md` closes: on web `react-native-marked` throws when it shows.
  */
 export function MarkdownRenderer({
     body,

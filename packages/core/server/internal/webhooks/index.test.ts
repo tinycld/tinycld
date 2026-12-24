@@ -10,15 +10,12 @@ import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/serv
 import { settleJobs, startWithJobs, untilPasses } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
-// `widgets` gives its source through a global, because a package cannot import core before G25 closes, and the packages
-// of an app share the globals.
+// The sources of the server code of core. `widgets` gives one of its own
 const PROBE = `
 import { kv, routes } from 'ferrobase:server'
 import { DELIVERY_LIMIT } from '@tinycld/core/server/internal/webhooks/receive'
 import { allowRequest } from '@tinycld/core/server/rate-limit'
 import { provideWebhookSource } from '@tinycld/core/server/webhooks/registry'
-
-globalThis.provideWebhookSource = provideWebhookSource
 
 const handledBy = source => kv.list({ prefix: 'handled:' + source + ':', limit: 1000 })
 
@@ -59,8 +56,19 @@ routes.get('/probe/handled/:source', async (_request, ctx) =>
     Response.json((await handledBy(ctx.params.source)).map(row => row.value)), { public: true })
 routes.get('/probe/rows/:source', async (_request, ctx) =>
     Response.json(await ctx.admin.db.find('core/webhook_deliveries', { where: { source: { _eq: ctx.params.source } } })), { public: true })
-routes.post('/probe/use/:count', async (_request, ctx) =>
-    Response.json(await allowRequest({ db: ctx.admin.db, kv }, { ...DELIVERY_LIMIT, cost: Number(ctx.params.count) }, 'probe')), { public: true })
+// Many in one transaction: with a commit for each, a busy machine can pass the 10 s of the call
+routes.post('/probe/use/:count', async (_request, ctx) => {
+    const { db } = ctx.admin
+    let passed = 0
+    for (let left = Number(ctx.params.count); left > 0; left -= 50) {
+        await db.transaction(async () => {
+            for (let i = 0; i < Math.min(50, left); i++) {
+                if (await allowRequest({ db, kv }, DELIVERY_LIMIT, 'probe')) passed++
+            }
+        })
+    }
+    return Response.json(passed)
+}, { public: true })
 `
 
 const WIDGETS_MANIFEST = `
@@ -75,7 +83,9 @@ export default defineManifest({
 `
 const WIDGETS_SERVER = `
 import { kv, routes, secrets } from 'ferrobase:server'
-globalThis.provideWebhookSource('widgets', {
+import { provideWebhookSource } from '@tinycld/core/server/webhooks/registry'
+
+provideWebhookSource('widgets', {
     secret: () => secrets.get('hook'),
     handle: ({ body }) => kv.set('got', body),
 })
@@ -115,11 +125,8 @@ afterAll(async () => {
     app?.remove()
 })
 
-// The windows of the limit are fixed: a test that starts near the end of one would get a new count in its middle
-beforeEach(async () => {
-    const now = await server.clock.advance(0)
-    await server.clock.advance(MINUTE - (now % MINUTE))
-})
+// The window of the limit starts with the first delivery, so after a full window no test has the count of the one before
+beforeEach(() => server.clock.advance(MINUTE))
 // Many tests send a delivery and look only at the answer. Its job must not end in a later test
 afterEach(() => settleJobs(server))
 
@@ -476,7 +483,7 @@ describe('a refusal', () => {
 
     test('comes after 300 signed deliveries of one source in a minute', async () => {
         const used = await fetch(`${server.url}/api/core/probe/use/298`, { method: 'POST' })
-        expect(await used.json()).toBe(true)
+        expect(await used.json()).toBe(298)
         const id = newId()
         expect(await post('probe', 'x', { id })).toEqual(OK)
         for (let count = 0; count < 3; count++) {
