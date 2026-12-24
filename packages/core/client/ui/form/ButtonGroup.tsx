@@ -1,3 +1,4 @@
+import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
 import { describedBy, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useId } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
@@ -122,6 +123,12 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
                             key={option.value}
                             accessibilityLabel={option.label}
                             onPress={() => choose(option.value)}
+                            onKeyDown={event => {
+                                if (disabled) return
+                                pressOnSpace(event, () => {
+                                    if (!isSelected) choose(option.value)
+                                })
+                            }}
                             onFocus={onFocus}
                             onBlur={onBlur}
                             disabled={disabled}
