@@ -3166,7 +3166,7 @@ The pin `6fcd7676` has these. No code of core uses them yet, but for the SQL rea
 
 **In each clone, one time after the merge that brings this pin:**
 
-1. Do the steps for a new pin in "The version pin" of `docs/v1/workspace.md`. Delete `../data` when it comes from `b2088dee`: the new server refuses it.
+1. Do the steps for a new pin in "The version pin" of `docs/v1/workspace.md`. Delete `../tinycld-data` (before 2026-12-24: `../data`) when it comes from `b2088dee`: the new server refuses it.
 2. Run `../ferrobase/ferrobase types --app .`. Without it, the build stops, because the generated types are older than the schema.
 3. Build new native debug binaries with `node scripts/native-debug.mjs`: the pin and the patch of Reanimated (G96) changed the fingerprint of both platforms. The debug fingerprints are now `4768871a3dd1abaf30d6` (iOS) and `197e67fb4a73ba25ab7e` (Android).
 4. For the migration 0010 there is no other step: a migration is not in the fingerprint, and the next start of a test server makes a new seed snapshot.

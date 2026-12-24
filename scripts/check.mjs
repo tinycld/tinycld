@@ -18,7 +18,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
-import { buildApp, MAPS_DIR } from './build-warnings.mjs'
+import { buildApp } from './build-warnings.mjs'
 import { runSteps, typesWithLinks } from './check-run.mjs'
 import { holdOf } from './clone-lock.mjs'
 import { copyPdfAssets } from './copy-pdf-assets.mjs'
@@ -27,6 +27,7 @@ import { fixtureNames, withFixtures } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 import { checkLockfile } from './lockfile.mjs'
 import { coreOutcome, sourcesOf } from './one-core.mjs'
+import { outDirsOf } from './out-dirs.mjs'
 import { strayTests } from './stray-tests.mjs'
 import { startProjects, writtenAgain } from './type-files.mjs'
 
@@ -209,7 +210,7 @@ function withFeatures(step) {
 }
 
 function guards(features) {
-    // After a failed build, `../build` can hold an older one
+    // After a failed build, the build directory can hold an older one
     if (!isBuilt) return { status: 'failed', output: 'It reads the build, and the build failed.' }
     return run(process.execPath, ['scripts/package-guards.mjs', ...features])
 }
@@ -258,7 +259,7 @@ const steps = [
     ['ferrobase build', build],
     ['guards of the package access', () => withFeatures(guards)],
     ['terms of the packages', () => withFeatures(terms)],
-    ['one copy of core', () => coreOutcome(sourcesOf(resolve(APP_DIR, MAPS_DIR)))],
+    ['one copy of core', () => coreOutcome(sourcesOf(resolve(APP_DIR, outDirsOf(APP_DIR).maps)))],
     ['imports of the features', () => proveImports('--web', 'packages/core/exports')],
     [
         'imports of configs and specs',
