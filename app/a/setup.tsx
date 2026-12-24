@@ -8,6 +8,7 @@ import {
     TokenLinkPage,
     type TokenLinkProps,
 } from '@tinycld/core/client/internal/components/connect/TokenLinkPage'
+import { WithSession } from '@tinycld/core/client/internal/components/WithSession'
 import { StartingScreen } from '@tinycld/core/client/internal/components/workspace/sign-in/StartScreens'
 import { finishLink, isLastLink } from '@tinycld/core/client/internal/lib/link-token'
 import {
@@ -31,10 +32,10 @@ type FirstOwner = z.infer<typeof firstOwnerSchema>
 /** The first start of a server: nobody can sign in until the owner that this page makes is there. */
 export default function Setup() {
     return (
-        <>
+        <WithSession>
             <DocumentTitle title="Set up" includeOrg={false} />
             <TokenLinkPage page="/a/setup" Content={SetupBody} />
-        </>
+        </WithSession>
     )
 }
 

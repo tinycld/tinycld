@@ -42,12 +42,13 @@ export function expressionToPick(expr: unknown): DefaultPick {
     return { mode: 'none' }
 }
 
-export function picksFor(kind: string): PickMode[] {
+/** `isList`: the field holds several values. The current user is one, and the save refuses that for a list. */
+export function picksFor(kind: string, isList = false): PickMode[] {
     switch (kind) {
         case 'date':
             return ['none', 'literal', 'today', 'today_plus']
         case 'user':
-            return ['none', 'me']
+            return isList ? ['none'] : ['none', 'me']
         case 'text':
         case 'textarea':
         case 'number':

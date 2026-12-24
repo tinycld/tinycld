@@ -417,6 +417,25 @@ test('the host gets the place of the caret only with the focus, and after the he
     expect(ofType('caret')).toHaveLength(before + 1)
 })
 
+test('each focus of the host gets one answer, also when the page has the focus already', () => {
+    start(1, markdown('a'))
+    vi.runOnlyPendingTimers()
+    const answers = () => {
+        const before = ofType('stateUpdate').length
+        send(makeMessage('app', 'focus', 'keep'))
+        vi.runOnlyPendingTimers()
+        return ofType('stateUpdate')
+            .slice(before)
+            .map(({ payload }) => payload)
+    }
+    const hasFocus = expect.objectContaining({ isFocused: true, generation: 1 })
+    expect(answers()).toEqual([hasFocus])
+    expect(answers()).toEqual([hasFocus])
+    // A move of the web view: the text loses the focus and gets it back in one step
+    window.dispatchEvent(new Event('blur'))
+    expect(answers()).toEqual([hasFocus])
+})
+
 test('a focus blurs the text only after the web view lost the focus: it would stop the word that a keyboard writes', () => {
     start(1, markdown('a'))
     const blurs = vi.fn()
