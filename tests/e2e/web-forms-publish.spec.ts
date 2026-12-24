@@ -1,6 +1,6 @@
 /** The Publish tab of the builder: what it keeps, what it says, and who sees it. */
 import { expect, test } from './harness/test'
-import { login, loginAs, openSettings } from './helpers'
+import { login, loginAs, openSettings, settingsLink } from './helpers'
 import { savePublication } from './public-form-helpers'
 import { createForm, openFormsSettings } from './web-forms-helpers'
 
@@ -106,17 +106,13 @@ test('an error says no name of the code, and the tab says what is not there yet'
 
 test('a member sees no control of a form', async ({ page, newMember }) => {
     const member = await newMember('member')
-    await loginAs(page, member.email, member.password)
-    await openSettings(page)
-    const index = page.getByTestId('settings-index')
-    await expect(page.getByTestId('settings-role-loading')).toHaveCount(0)
-    await expect(index.getByRole('link', { name: 'Forms', exact: true })).toHaveCount(0)
-
     // An address of the builder that somebody sent them
-    await page.evaluate(() => {
-        history.pushState({}, '', '/a/settings/forms')
-        dispatchEvent(new PopStateEvent('popstate'))
-    })
-    await expect(index).toBeHidden()
+    await loginAs(page, member.email, member.password, { startAt: '/a/settings/forms' })
+    await expect(page.getByText('Only an owner or admin can change this.')).toBeVisible()
     await expect(page.getByTestId('forms-new')).toHaveCount(0)
+
+    await openSettings(page)
+    await expect(settingsLink(page, 'Labels')).toBeVisible()
+    await expect(page.getByTestId('settings-role-loading')).toHaveCount(0)
+    await expect(settingsLink(page, 'Forms')).toHaveCount(0)
 })
