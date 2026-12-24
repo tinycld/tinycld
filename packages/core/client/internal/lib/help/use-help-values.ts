@@ -26,6 +26,15 @@ function isJson(text: string): boolean {
     }
 }
 
+/** `db.fetch` gives its errors only until the headers are there. The connection can also go away in the body. */
+async function readText(response: Response): Promise<string> {
+    try {
+        return await response.text()
+    } catch (error) {
+        throw new FerrobaseError('offline', `The answer stopped: ${error}`)
+    }
+}
+
 /**
  * The request of the loader. After each failure the loader gives empty values and no error, so this writes the log: also
  * for an answer with no JSON, such as the page of a proxy.
@@ -37,7 +46,7 @@ async function requestValues(db: Db, path: string): Promise<Response> {
         if (isUnreachedStatus(status)) {
             throw new FerrobaseError('offline', 'A proxy did not reach the server')
         }
-        const text = ok ? await response.text() : ''
+        const text = ok ? await readText(response) : ''
         // A new answer, because the body of one can be read one time only
         if (isJson(text)) return new Response(text)
         log.warn('core.help.values', 'the server gave no help values', { status })

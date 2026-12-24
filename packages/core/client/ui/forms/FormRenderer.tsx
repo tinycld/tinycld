@@ -1,3 +1,4 @@
+import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
 import type { CollabDoc, FieldMode, FormHostUi } from '@tinycld/core/client/lib/forms/host-ui'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
@@ -14,7 +15,7 @@ import {
     useState,
 } from 'react'
 import type { UseFormReturn } from 'react-hook-form'
-import { type LayoutChangeEvent, ScrollView, Text, View } from 'react-native'
+import { type LayoutChangeEvent, Text, View } from 'react-native'
 import { FieldCell } from './FieldCell'
 import { FieldInput, hasPinnedRow, PinnedHostRow, rendersBare, rendersOwnLabel } from './FieldInput'
 import { FormLayout } from './FormLayout'
@@ -85,7 +86,7 @@ export interface FormRendererProps {
     onSubmit?: () => unknown
     submitLabel?: string
     design?: DesignOptions
-    /** Sections only: the renderer owns a ScrollView whose direct children are the rows, so pinned rows can stick. */
+    /** Sections only: the renderer owns a KeyboardScrollView whose direct children are the rows, so pinned rows can stick. */
     scroll?: SectionsScroll
     /** Kept current with the effective schema; see useSchemaRefResolver. */
     schemaRef?: MutableRefObject<FormSchema>
@@ -438,9 +439,9 @@ function Sections(props: BodyProps) {
     const { rows, pinnedIndexes } = sectionRows(props)
     if (!props.scroll) return <>{rows}</>
     return (
-        <ScrollView className="flex-1" stickyHeaderIndices={pinnedIndexes}>
+        <KeyboardScrollView className="flex-1" stickyHeaderIndices={pinnedIndexes}>
             {rows}
-        </ScrollView>
+        </KeyboardScrollView>
     )
 }
 

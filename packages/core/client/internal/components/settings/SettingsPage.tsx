@@ -1,54 +1,25 @@
-import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
-import { ScreenHeader } from '@tinycld/core/client/components/ScreenHeader'
+import { HelpIcon } from '@tinycld/core/client/components/help/HelpIcon'
+import { AreaPage } from '@tinycld/core/client/internal/components/AreaPage'
+import type { HelpTopicId } from '@tinycld/core/client/lib/help/types'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
-import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
-import { useNavigateBack } from '@tinycld/core/client/lib/use-navigate-back'
-import { ChevronLeft } from 'lucide-react-native'
 import type { ReactNode } from 'react'
-import { Pressable, Text, View } from 'react-native'
+
+const BACK = { testID: 'settings-back', label: 'Back to the settings', href: appHref('settings') }
 
 interface SettingsPageProps {
     /** The name of the screen. The settings page itself has none. */
     title?: string
+    /** The topic that explains the screen. An icon beside the title opens it. */
+    help?: HelpTopicId
     children: ReactNode
 }
 
 /** The header of a settings page. A screen below the settings page has a way back to it. */
-export function SettingsPage({ title, children }: SettingsPageProps) {
+export function SettingsPage({ title, help, children }: SettingsPageProps) {
+    const helpIcon = help === undefined ? null : <HelpIcon topic={help} />
     return (
-        <View className="flex-1 bg-background">
-            <DocumentTitle pkg="Settings" title={title} />
-            <ScreenHeader>
-                <View className="h-14 flex-row items-center gap-1 px-4">
-                    <BackButton isVisible={title !== undefined} />
-                    <Text
-                        accessibilityRole="header"
-                        numberOfLines={1}
-                        className="shrink text-lg font-semibold text-foreground"
-                    >
-                        {title ?? 'Settings'}
-                    </Text>
-                </View>
-            </ScreenHeader>
+        <AreaPage area="Settings" title={title} back={BACK} action={helpIcon}>
             {children}
-        </View>
-    )
-}
-
-function BackButton({ isVisible }: { isVisible: boolean }) {
-    const color = useThemeColor('foreground')
-    const goBack = useNavigateBack(() => appHref('settings'))
-    if (!isVisible) return null
-    return (
-        <Pressable
-            testID="settings-back"
-            accessibilityRole="button"
-            accessibilityLabel="Back to the settings"
-            onPress={goBack}
-            hitSlop={8}
-            className="-ml-2 p-2"
-        >
-            <ChevronLeft size={22} color={color} />
-        </Pressable>
+        </AreaPage>
     )
 }

@@ -65,7 +65,7 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 
 **The next raise of the pin** does the work in "Next pin raise" of `FERROBASE-GAPS.md`.
 
-**Open for lane 1g:** the e2e spec of `MarkdownRenderer` on web, where it works since `2e5c2431`. The hand checks on Android are open too: see "Markdown" in `native-trial.md`.
+**Open for lane 1g:** the e2e spec of `MarkdownRenderer` on web, where it works since `2e5c2431`. No screen shows it there yet: the body of a help topic is plain text on web, with its Markdown marks (`HelpBody.web.tsx`). It works on iOS. The hand checks on Android are open too: see "Markdown" in `native-trial.md`.
 
 **Open until G9 merges:** the sign-in form accepts an email only. The PR that raises the pin to the commit with G9 closes this item:
 

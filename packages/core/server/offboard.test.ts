@@ -36,12 +36,25 @@ hooks.beforeCommit('widgets/notes', async ({ changes, db }) => {
 hooks.after('users', 'update', async ({ record, db }) => {
     if (record.deleted) await saw(db, 'after of users', 'update', record)
 })
+hooks.before('users', 'update', async ({ record, db }) => {
+    await saw(db, 'before of users', 'update', record.deleted ? {} : { title: 'a new name' })
+})
+hooks.beforeCommit('users', async ({ changes, db }) => {
+    for (const { operation, record } of changes) {
+        await saw(db, 'beforeCommit of users', operation, record.deleted ? {} : { title: 'a new name' })
+    }
+})
 hooks.offboard(async ({ to, db }) => {
     if (to !== null) await db.create('widgets/notes', { title: 'made by offboard', owner: to.id })
 })
 
 routes.post('/note', async (request, { admin: { db } }) => {
     await db.create('widgets/notes', await request.json())
+    return Response.json(null)
+}, open)
+routes.post('/name', async (request, { admin: { db } }) => {
+    const { id, name } = await request.json()
+    await db.update('users', id, { name })
     return Response.json(null)
 }, open)
 routes.get('/all/:name', async (_request, { params, admin: { db } }) =>
@@ -75,13 +88,17 @@ async function all(name: string): Promise<Row[]> {
     return answer.json()
 }
 
+async function send(path: string, value: object) {
+    const body = JSON.stringify(value)
+    const answer = await fetch(`${server.url}/api/widgets/${path}`, { method: 'POST', body })
+    expect(await answer.text()).toBe('null')
+}
+
 test('a delete of a user runs each after hook, and no beforeCommit hook', async () => {
     const leaver = await server.signIn({ role: 'member' })
     const heir = await server.signIn({ role: 'member' })
-    const note = { id: newId(), title: 'of the leaver', owner: leaver.id }
-    const body = JSON.stringify(note)
-    const made = await fetch(`${server.url}/api/widgets/note`, { method: 'POST', body })
-    expect(await made.text()).toBe('null')
+    await send('note', { id: newId(), title: 'of the leaver', owner: leaver.id })
+    await send('name', { id: leaver.id, name: 'New Name' })
     const told = (rows: Row[]) =>
         rows.map(({ hook, operation, title }) => `${hook} ${operation}: ${title}`).sort()
     // Each hook runs at a usual write
@@ -89,7 +106,9 @@ test('a delete of a user runs each after hook, and no beforeCommit hook', async 
     expect(told(before)).toEqual([
         'after create: of the leaver',
         'before create: of the leaver',
+        'before of users update: a new name',
         'beforeCommit create: of the leaver',
+        'beforeCommit of users update: a new name',
     ])
 
     const answer = await owner.fetch(`/api/auth/admin/users/${leaver.id}?transferTo=${heir.id}`, {

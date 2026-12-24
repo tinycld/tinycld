@@ -189,7 +189,7 @@ Three repairs were necessary, two for native and one for web:
 
 ## The updates of the app
 
-- **Date:** 2026-12-23. **Ferrobase commit:** `b2088dee`. **iOS:** simulator iPhone 17 Pro, iOS 26.5, with a release binary. The bundles came from `build-native`, and the updates from `ferrobase ota publish`. The app itself asks for its updates (`app-updates.native.ts`). **Android: nothing ran.**
+- **Date:** 2026-12-23. **Ferrobase commit:** `b2088dee`. **iOS:** simulator iPhone 17 Pro, iOS 26.5, with a release binary. The bundles came from `build-native`, and the updates from `ferrobase ota publish`. The app itself asks for its updates (`app-updates.native.ts`). **Android: nothing ran.** It needs a release binary, and the run on the emulator of that day had only the debug binary, where the updates are off.
 - Three temporary packages gave the tab bar something to show. A small proxy made one server slow, or took it away. None of this is in the repo.
 
 | Step | iOS |
@@ -256,31 +256,192 @@ You need a server that you can stop. `<data>` is its data directory, and `<platf
 8. **Withdraw it:** `ferrobase ota rollback --data <data> --platform <platform> --fingerprint <fingerprint>`. Wait 60 s. Put the app into the background and open it again. The notice goes, and the records show. Do not restart the app.
 9. To do step 7 again, change the text of the error. The device does not try the same bundle again for 24 h.
 
+## A field for numbers on Android
+
+G96: a field with a numeric keyboard got no digits, and the delete key did nothing. **`patches/react-native-reanimated@4.8.1.patch` corrects it.** A binary from before the patch still has the fault: build a new one. The report to Reanimated is owed: see "The text of the report" below.
+
+- **Date:** 2026-12-23. **Android:** emulator with API 37, debug binary, the bundle of `ferrobase dev`. The keyboard is Gboard, the only one of the image.
+- **The cause is `react-native-reanimated` 4.8.1, in the stack of One. It is not `adb`, the keyboard, `TextInput` or our fields.** One puts each page of a `Stack` into a `REASharedTransitionBoundaryView` of Reanimated (`src/layouts/stack-navigator.tsx`). In the bad case, this view does not have the flag `PFLAG_HAS_BOUNDS` of Android. A parent view gives a key event only to a child with that flag, so the key stops there.
+- **Why numbers and delete:** Gboard sends a digit of a numeric field, and each delete, as a key event. It sends a letter, and a digit of a text field, as text (`commitText`), which does not use that way. So a text field gets its text, and only its delete key does nothing.
+- **It can occur on a phone too:** a touch on the keys of the screen fails in the same way as `adb`.
+- **When:** on the first page of the stack after a start of the app, in five of five starts. In one of them the settings showed first, and a link then opened the page. A page that opened later was good in three of three tries: Branding from a touch in the settings, the stack that opened again after a page outside it, and then a link from the settings.
+- **Why the flag is missing** (measured, see below): `coverParent()` sets the four edges of the view one by one, and that does not set the flag. The layout then finds the same edges, and does not set it either. The file is the same on the `main` branch of Reanimated on that day.
+
+**The measured order, without the patch.** A log in the view wrote its bounds and the flag before and after each call. Two of two starts gave the same order. The parent had no size when the view came into the window, so the first text of this document about the order was wrong in that point.
+
+| Step, first page after a start | Bounds of the view | Parent | Flag |
+|---|---|---|---|
+| `onAttachedToWindow`, `coverParent()` | 0 x 0 | 0 x 0 | no |
+| The first layout, with an empty frame: "not changed" | 0 x 0 | 0 x 0 | no |
+| The parent gets its size. Its layout listener calls `coverParent()`: `setRight`, then `setBottom` | 1080 x 2055 | 1080 x 2055 | **no** |
+| The layout with the full frame: "not changed", because the edges are the same | 1080 x 2055 | 1080 x 2055 | **no** |
+| 3 s later | 1080 x 2055 | 1080 x 2055 | **no** |
+
+On a page that opens later, the first layout has the full frame and comes before the view is in the window. It changes the edges from 0 x 0, so it sets the flag. Three of three such views had the flag, and their fields got each digit and delete.
+
+**The patch.** From API 29, `coverParent()` calls `setLeftTopRightBottom(…)`, which sets the flag. The minimum API of the app is 24 (`minSdkVersion` of the built project), and that method is not public before 29. There, the view does one layout of 1 x 1 when it is made: this sets the flag, and Android never removes it. Gradle compiles the Kotlin files of Reanimated for each build, so the patch gets into the binary: the class in the APK calls the new method.
+
+**With the patch**, on the same emulator, by touches on the keys, ten digits and three deletes in each field:
+
+| Test | Result |
+|---|---|
+| 5 starts, `numeric`, `decimal-pad` and `NumberInput` on the first page of the stack | 5 of 5 for each field, and the log shows the flag |
+| 5 starts of the same kind with the binary of `scripts/native-debug.mjs`, with no log in it | 5 of 5 for each field. Two more starts did not get to a page, with a very high load of the computer, so they say nothing about the patch: the test stopped one after 4 min on the launch image, and in the other the network of the emulator broke the download of the bundle |
+| 2 starts with the way for the older versions, forced on API 37 | 2 of 2 for `numeric` and `decimal-pad`, and the flag is there before the view has a parent. **No device before API 29 was run** |
+| A page that opens later, and a page in a second stack | each digit and delete |
+| Push, back with a button, system back, and a page with `presentation: 'modal'`, in a film of each | looks the same as without the patch. After each, a touch works, and the page scrolls to its end and back |
+| A shared transition (`sharedTransitionTag`) between two pages of one stack, push and back | the view moves and changes its size to its new place |
+
+- **iOS:** the patch has only Kotlin code, so no iOS binary was built for it. A debug binary of another lane, with the same native libraries, ran the bundle of the patched install on a simulator: the app started, a user signed in, and one push and one back worked. This proves that the JavaScript of the patched install is good. It does not prove a new iOS build.
+- **The patch changes the fingerprint of the Android app only.** An Android debug binary from before it shows "the debug binary was built for another native set". The value of Reanimated in the iOS fingerprint is the same with and without the patch.
+- The app has no shared transition of its own. Between two pages of a stack inside another stack, the shared transition did not run, also without the patch: from its source, Reanimated takes the outer view as the active one.
+
+Each try of the next table is without the patch: ten digits and then three deletes. "Received" is `onChangeText`.
+
+| Field, plain `TextInput` but for the last three | Way | First page of the stack: digits, deletes | Outside the stack: digits, deletes |
+|---|---|---|---|
+| `keyboardType` default | key events | 5 of 5, **0 of 5** | 5 of 5, 5 of 5 |
+| default | `input text` | 5 of 5, **0 of 5** | not run |
+| `numeric` | touch | **0 of 5, 0 of 5** | 5 of 5, 5 of 5 |
+| `numeric` | key events, `input text` | **0 of 5, 0 of 5** for each | not run |
+| `decimal-pad` | touch | **0 of 5, 0 of 5** | 3 of 5, 4 of 5 (see below) |
+| `decimal-pad` | key events | **0 of 5, 0 of 5** | 5 of 5, 5 of 5 |
+| `number-pad` | touch | **0 of 6, 0 of 6** | not run |
+| `inputMode` numeric, decimal | touch | **0 of 5, 0 of 5** for each | not run |
+| `decimal-pad` with `value` | touch | **0 of 5, 0 of 5** | 2 of 5, 4 of 5 (see below) |
+| the same with a render of 150 ms; with `defaultValue` | touch | **0 of 5, 0 of 5** for each | not run |
+| `decimal-pad` with `onKeyPress` | touch | **0 of 5, 0 of 5** | 5 of 5, 5 of 5 |
+| `TextInput` of core | touch | **0 of 5, 0 of 5** | not run |
+| `NumberInput` | touch | **0 of 5, 0 of 5** | 5 of 5, 5 of 5 |
+| `PlainInput` | touch | **0 of 5, 0 of 5** | 5 of 5, 5 of 5 |
+
+- **The lower numbers outside the stack** come from the test: the script pressed before the keyboard was there, with a high load of the computer. Mostly the first digits were missing. `NumberInput` gave 3 of 5 with a short wait, and the 5 of 5 of the table with a wait of 3 s after the keyboard. The rows of `decimal-pad` were not run again with that wait.
+- **The proof:** a debugger followed one delete key from the window through each view. It stopped at the boundary view, whose flags were `0x10098a0`, without `0x10`. The debugger then set that one bit, and nothing else changed. Each of four tries (touch and key events, `decimal-pad` and `numeric`) then got all digits and deletes.
+- **Outside of the app:** a small native app with six `EditText` fields (text, number, decimal, phone, and two with a copy of the key listener of React Native) got each digit and delete, by touch, key events and `input text`, one try each. Its log shows `sendKeyEvent` for the digits of a numeric field.
+- **Not run:** another keyboard, the keyboard of the emulator, `show_ime_with_hard_keyboard`, and React Native without One. The proof does not need them.
+
+**A test on Android** that types numbers must wait until the keyboard shows.
+
+### The text of the report
+
+The owner files it in the Reanimated project. Then write its address here. Remove the patch when a version with the correction is in `package.json`.
+
+> **Title:** [Android] Text fields get no key events on the first screen: `REASharedTransitionBoundaryView` never gets `PFLAG_HAS_BOUNDS`
+>
+> **Versions:** react-native-reanimated 4.8.1 (the file is the same on `main` on 2026-12-23), react-native-worklets 0.14.1, react-native 0.88.0 (New Architecture), Android emulator with API 37, Gboard.
+>
+> **What happens.** A `TextInput` inside a `SharedTransitionBoundary` that mounts with the first screen of the app gets no key events. With Gboard, a field with `keyboardType="numeric"` or `"decimal-pad"` gets no digits, and the delete key does nothing in any field. Letters work, because the keyboard sends them with `commitText`. A boundary that mounts later works.
+>
+> **Reproduction.** Close the app fully, start it, touch the field, and press digits and delete on the keyboard of the screen. It fails at each start (5 of 5). We saw it with a boundary around each screen of a native stack (`react-native-screens`). This smaller form was not run alone:
+>
+> ```tsx
+> import { TextInput, View } from 'react-native'
+> import { SharedTransitionBoundary } from 'react-native-reanimated'
+>
+> export default function App() {
+>     return (
+>         <View style={{ flex: 1, paddingTop: 100 }}>
+>             <SharedTransitionBoundary isActive>
+>                 <TextInput keyboardType="numeric" placeholder="numbers" />
+>             </SharedTransitionBoundary>
+>         </View>
+>     )
+> }
+> ```
+>
+> **Measured order**, with a log of the bounds and of `mPrivateFlags & 0x10` in the boundary view:
+>
+> 1. `onAttachedToWindow`: the parent is 0x0 and the view is 0x0. No flag.
+> 2. `layout(0, 0, 0, 0)`: no change, so `View.setFrame` does not set the flag.
+> 3. The parent gets its size, and its layout listener calls `coverParent()`. `setRight` and `setBottom` make the view 1080x2055. No flag.
+> 4. `layout(0, 0, 1080, 2055)`: the edges are the same already, so `setFrame` does nothing. No flag, and it does not come later.
+>
+> For a boundary that mounts later, the first `layout()` has the full frame and comes before the attach. It changes the edges, so it sets the flag.
+>
+> **Cause.** `ViewGroup.dispatchKeyEvent` gives a key event only to a focused child with `PFLAG_HAS_BOUNDS`. Only `View.setFrame` sets that flag, and only when an edge changes. `setLeft`, `setTop`, `setRight` and `setBottom` change the edges and do not set it.
+>
+> **Proposed change.** In `coverParent()`, use `setLeftTopRightBottom(left, top, right, bottom)` from API 29: it calls `setFrame`. It is not public before API 29. There, one `layout(0, 0, 1, 1)` in `init`, and then `layoutFrame.setEmpty()`, sets the flag before the first `coverParent()`, and Android never removes it. With each of the two ways, all digits and deletes arrive on API 37. Push, back, a modal screen, touches, scrolling and a shared transition work with the first way. We did not run a device before API 29.
+
+### A link that does nothing on Android
+
+**A link that comes during the start of the app is lost. It is G49, and it stays so by an owner decision of 2026-12-23:** the user gets the start page, and a second tap works. See "Links to the app" in "Sign-in" for iOS and the two causes.
+
+**Rule for each test and each hand step:** send a link only to a stopped app, or to an app whose first page shows. Never send it during the start.
+
+In three tries of an earlier run, a link to an app that was already open did nothing for 5 s or 6 s. In one of them, the next link then opened the page of the first. This was not seen again.
+
+| | |
+|---|---|
+| Steps | `adb shell am start -W -a android.intent.action.VIEW -d 'tinycld://a/<page>'`, with a debug binary and the bundle of `ferrobase dev`. A log wrote the time of the intent, of the `url` event in JavaScript and of the render of the page |
+| An app that is open | **Not seen again:** 32 of 32 links came. The event came at most 65 ms after the intent. The page rendered at most 1 s after it, in each of the 27 tries that logged a render. The tries: with and without `-W`, from the home screen, with the keyboard open, and between pages of two stacks |
+| A stopped app that the link starts, as a link in a mail does | **Works, 10 of 10,** with two pages and a signed-in user. No process of the app was there before. A link with a token was not run in this way |
+| An app that is in its start | **The link is lost.** A link came 8 s after the start, and 21 s before the first line of JavaScript. No event came, and the app opened its first page. In a second try, a link 4 s after the start was lost too, and the same link after the start opened its page |
+| Why it is lost (from the source, not measured) | React Native gives a new intent to JavaScript only as an event. Before JavaScript runs, nobody gets the event. `getInitialURL()` then reads the first intent of the activity, because `MainActivity` does not call `setIntent` in `onNewIntent` |
+| Ruled out for an open app, in the 32 tries | `am start`, the activity, and the way from the event to the page |
+| Not known | if the three late links came during a start or a reload of the app. A reload also ends the JavaScript, and a save in the app directory makes one. A link with a token during the start was not run |
+
 ## The settings and the organization
 
-- **Date:** 2026-12-23. The binary, the simulator and the temporary packages of "The updates of the app". Seeds: `test-branding` on one server and `test` on the other. **Android: nothing ran.**
+- **Date:** 2026-12-23. The binary, the simulator and the temporary packages of "The updates of the app". Seeds: `test-branding` on one server and `test` on the other. **Android:** emulator with API 37, debug binary, the bundle of `ferrobase dev`, one server with the seed `test-branding`, a phone only.
 
-| Step | iOS |
-|---|---|
-| The connect page with no server | works |
-| The sign-in page and the More drawer show the logo and the name of the organization, and the initials when there is no logo | works |
-| A second server with another name: each sign-in page shows its own name | works |
-| The start with the server away, then the app to the back and to the front with the server there: the name shows | works |
-| Branding: the saved values; the return key saves the name, and the drawer shows it | works |
-| Branding with the keyboard open: one press on a color or on "Save" | works, after a repair |
-| A member has no row "Branding" | works |
-| About: `Bundle`, `App build`, the packages, and the two links open in the browser | works |
-| Servers: add, switch, remove (with a question) the other and the current one, disconnect. The other server stays signed in | works |
-| Appearance: theme, accent color | works |
-| Appearance: the drag of an app in a page that scrolls. The page stays, and the tab bar follows | works |
-| The saved order of the apps arrives after 2 s | The first app of the default order is open. Then only the tab bar changes |
-| The labels: "Drag to move Shop", the name of the organization one time | read from the list of the accessibility elements, not with VoiceOver |
+| Step | iOS | Android |
+|---|---|---|
+| The connect page with no server | works | not run |
+| The sign-in page and the More drawer show the logo and the name of the organization, and the initials when there is no logo | works | works with the logo. The initials did not run |
+| A second server with another name: each sign-in page shows its own name | works | not run |
+| The start with the server away, then the app to the back and to the front with the server there: the name shows | works | not run |
+| Branding: the saved values; the return key saves the name, and the drawer shows it | works | the saved values show, and a text and the delete key work in the name. The save did not run |
+| Branding with the keyboard open: one press on a color or on "Save" | works, after a repair | works, after a repair: see below. The page scrolls to its last row of colors |
+| A member has no row "Branding" | works | not run |
+| About: `Bundle`, `App build`, the packages, and the two links open in the browser | works | `App build` and the packages show. A debug app has no `Bundle`. The first link opens Chrome. The second did not run |
+| Servers: add, switch, remove (with a question) the other and the current one, disconnect. The other server stays signed in | works | the list and the question of remove show. The rest did not run |
+| Appearance: theme, accent color | works | works: dark, and another accent |
+| Appearance: the drag of an app in a page that scrolls. The page stays, and the tab bar follows | works | works. After the drag, an arrow of the same row moves it from its new place |
+| Appearance: the arrow of a row | not in this run | works: the list, the disabled arrows and the tab bar agree |
+| The saved order of the apps arrives after 2 s | The first app of the default order is open. Then only the tab bar changes | not run |
+| The labels: "Drag to move Shop", the name of the organization one time | read from the list of the accessibility elements, not with VoiceOver | the same, not with TalkBack |
 
-One repair was necessary: **the keyboard covered the colors of Branding, and the page could not scroll them above it.** The scroll view now has `automaticallyAdjustKeyboardInsets`, which is for iOS only.
+**The keyboard covered the end of a page with fields, on both platforms (repaired).** The window does not get smaller for the keyboard. On iOS, `automaticallyAdjustKeyboardInsets` repairs it. On Android that prop does nothing, and the last five rows of colors of Branding stayed below the keyboard. `KeyboardScrollView` now does it for both: see "A page with a field" in `CONVERSION.md`.
+
+The run on Android is of 2026-12-23: API 37, a phone in portrait, Gboard, debug binary, the bundle of `ferrobase dev`. The top of the keyboard was at 1517 px. "End" is the lower edge of the last thing on the page, after a scroll with the keyboard open. A temporary page, not in the repo, gave the long page, the long form, the long sheet and the editor.
+
+| Place | What brings the inset | Result on Android |
+|---|---|---|
+| Branding, in light and in dark | `CoreSettingsScreen` | The field comes above the keyboard. The last row of colors shows. One press on a color, and one on "Save", works. Then Android scrolls back to the field, because its text changed |
+| A field at the end of a long page | `KeyboardScrollView` | The field moves from 2032 to 1517. One press on the button below it works |
+| `FormRenderer` with `scroll`, nine fields | The same | The last field, of more than one line, shows in full. The change from a text to a number field keeps the inset |
+| The form builder, eight pages | The same | The title of the last page and "Add page" show. One press on "Add page" works |
+| The drawer of a group | The same, in place of `DrawerBody` | The last person that the search finds shows. One press on "Add" works |
+| The first page of the help | The same | It scrolls to the last topic |
+| A sheet with twelve fields, "New group", the field panel of the form builder | The sheet itself | The sheet ends at 1517. There is no second inset |
+| The search of the help | Nothing: the dialog hangs from the top, and ends at 1442 | The last topic shows. One press opens it |
+| The connect page | `KeyboardAvoidingView` of `PreAuthScreen` | "Connect" shows. This frame stays as it is, because on iOS too it must show the button |
+| An editor at the end of a long page | `EditorScrollView` | The caret stays above the keyboard after five new lines |
+
+After the keyboard closed, the pages had their height from before, with no empty space above the tab bar. This was looked at on Branding, the long page, the long form, the long sheet, the form builder and the connect page.
+
+**iOS**, the same day, simulator iPhone 17, iOS 26.5: Branding works as before. The last row of colors shows, one press on a color and one on "Save" works, and no empty space stays. The page does not scroll back to the field after a press on a color. In `EditorScrollView`, the caret stays above the keyboard. The debug binary was the one of another lane, and the app warned that it was built for another native set. The other places of the table did not run on iOS.
+
+Not run: landscape, a tablet, another keyboard than Gboard, and a keyboard that changes its height while it is open. By its source, React Native 0.88 sends `keyboardDidShow` again for a new height.
+
+**On Android, the keyboard stays open after a sheet or a dialog with a field closes (open, lane 1a).** Steps: **Settings**, **Groups**, **New group**, then **Cancel**. After 4 s the keyboard still shows, with no field on the screen. `dumpsys input_method` names the input of the closed sheet as `mServedView`. The same occurs after "Save", and after a press on a topic in the search of the help: the keyboard then covers the end of the help drawer. The back button closes it. `Keyboard.dismiss()` before the close of the search did not repair it. The cause is not known.
 
 Not run: a tablet, VoiceOver, and a logo whose file is gone.
 
-**By hand on Android:** each row of this table. On the Branding page, open the keyboard in the field of the color: can you scroll each color and "Save" above the keyboard? The repair of iOS does nothing there.
+**By hand on Android:** each part of the table that did not run.
+
+**On native, only a small part of the logo ran.** On Android, in dark: **Upload logo** offers the photo library and the documents and no camera, and **Reposition** opens "Frame your logo" with round corners. No picture was chosen or saved. The e2e spec `tests/e2e/org-branding.spec.ts` covers the web at both sizes. The dialog is the one of "The avatar", so its gestures ran there on iOS. By hand on iOS and Android, as an owner or an admin, in light and dark:
+
+1. Open **Settings**, **Branding**, and touch **Upload logo**. Does the sheet offer the photo library and the documents, and no camera? Cancel each of the two. Nothing changes.
+2. Choose a PNG with transparent parts from the documents. The dialog "Frame your logo" opens, and its frame has round corners and is no circle. Zoom and drag, then **Save**. Does the same part show in the section and in the More drawer, with the neutral surface of the frame behind it and not the color of the initials? On a tablet, also in the bar at the left.
+3. Sign out. The sign-in page shows the logo with the same part.
+4. **Reposition** opens the full picture with its frame. Turn the phone with the dialog open: the frame stays. Save.
+5. **Upload logo** with a JPEG from the photo library. The new logo takes the place of the old one in the section and in the drawer, with no new start of the app.
+6. Choose a file from the documents that is no picture but has the name `logo.png`. A message shows, and the logo stays.
+7. Stop the server, and save a new logo. A message shows, the old logo stays, and the section shows "Your new logo is not saved." and **Try again**. Start the server and touch **Try again**: the new logo shows.
+8. Save a new logo and open **About** at once. Go back to **Branding**: the new logo shows.
+9. **Remove**: the initials show in the section, in the drawer and on the sign-in page.
+10. Choose a photo of a wide-color camera that is a PNG (16 bits for a color). Does the logo go to the server? If it has more than 2 MB, the message "This logo is larger than 2 MB." shows before the dialog.
 
 ## The shell
 
@@ -337,32 +498,60 @@ Three repairs were necessary:
 
 ## Markdown
 
-- **Date:** 2026-12-23. **Ferrobase commit:** `b2088dee`. **iOS:** simulator iPhone 17 Pro, iOS 26.5, with a release binary. **Android: nothing ran.**
+- **Date:** 2026-12-23. **Ferrobase commit:** `b2088dee`. **iOS:** simulator iPhone 17 Pro, iOS 26.5, with a release binary. **Android:** emulator with API 37, debug binary, the bundle of `ferrobase dev`, the same two pages.
 - A temporary page showed a temporary help topic with `MarkdownRenderer` of core, and below it two short texts with the sizes of a comment and of a description. A second page showed the lists, the tasks, the italic links and the text with open marks. None of them is in the repo.
 - The first page ran in light before the repair of the lists, and in dark after it. The second page ran in light and in dark with the code after all repairs.
 
-| Point | iOS, light and dark |
-|---|---|
-| Six levels of headings, bold, italic, deleted text, a code span, a quote, a line | works |
-| A table with shortcuts: the first column has a fifth of the width. A table with three columns and their alignment. No table scrolls sideways | works |
-| Lists in lists, three levels, and a list with empty lines between its items, also with a heading first in an item | works, after a repair: the number was above its line |
-| A list of twelve items | works: each number is on the line of its text, and the texts start at the same place |
-| A list of tasks, also in another list and with empty lines | works: the box shows, and its text for a screen reader is "Done" or "Not done". The box of an open task is a little smaller |
-| A link in italic text, and an italic text in a link | italic |
-| A text of 15 KB with 5000 open `*` | shows at once, as plain text |
-| A new text with the same image first, and a new function for `onLinkPress` | the image does not load again, and a new function does not parse the text again |
-| A link to a path below `/api/`, and one with `#token=` | Safari opens the address of the server |
-| A code block with a long line | shows, and its end is out of sight. The scroll sideways was not run |
-| An image of the topic, with its dark version in dark. An image in a comment with a largest height | works |
-| The app is dark and the device is light | works: each color is from the theme of the app |
-| A link to a topic, to a page of the app and to a web address. An image that is a link | works: the topic is in the store of the help, the page opens, and Safari opens |
-| A link with `javascript:`, and one to `#section` | nothing opens |
-| A long press on a text | "Copy" shows |
-| The elements for a screen reader: headings, links with their text, an image with its text, and no element for an image without one | read from the list of the elements, not with VoiceOver |
+| Point | iOS, light and dark | Android, light and dark |
+|---|---|---|
+| Six levels of headings, bold, italic, deleted text, a code span, a quote, a line | works | works |
+| A table with shortcuts: the first column has a fifth of the width. A table with three columns and their alignment. No table scrolls sideways | works | works. The narrow first column breaks a long word: "Double-cli", "ck" |
+| Lists in lists, three levels, and a list with empty lines between its items, also with a heading first in an item | works, after a repair: the number was above its line | works |
+| A list of twelve items | works: each number is on the line of its text, and the texts start at the same place | works, the same |
+| A list of tasks, also in another list and with empty lines | works: the box shows, and its text for a screen reader is "Done" or "Not done". The box of an open task is a little smaller | the box shows. Its text for a screen reader was not read |
+| A link in italic text, and an italic text in a link | italic | italic |
+| A text of 15 KB with 5000 open `*` | shows at once, as plain text | shows as plain text, in light. The time was not looked at |
+| A new text with the same image first, and a new function for `onLinkPress` | the image does not load again, and a new function does not parse the text again | not run |
+| A link to a path below `/api/`, and one with `#token=` | Safari opens the address of the server | not run |
+| A code block with a long line | shows, and its end is out of sight. The scroll sideways was not run | the same |
+| An image of the topic, with its dark version in dark. An image in a comment with a largest height | works | the images show, and the largest height works (in light). Both versions were the same picture, so the choice of the dark one is not tested |
+| The app is dark and the device is light | works: each color is from the theme of the app | works |
+| A link to a topic, to a page of the app and to a web address. An image that is a link | works: the topic is in the store of the help, the page opens, and Safari opens | the three links work, with Chrome. The image did not run |
+| A link with `javascript:`, and one to `#section` | nothing opens | nothing opens for `javascript:`. The other did not run |
+| A long press on a text | "Copy" shows | not run |
+| The elements for a screen reader: headings, links with their text, an image with its text, and no element for an image without one | read from the list of the elements, not with VoiceOver | "topic link" is an element of its own, a button. The rest was not read |
 
 - The image of `react-native-marked` asks for the size of the picture again after each answer, with no end. Core draws its own. An SVG picture with no largest height still uses the component of the library, and did not run.
-- **By hand on Android:** each row of this table. Also check with TalkBack that it reads each link in a paragraph.
-- **On web it works since `2e5c2431` (G79).** On 2026-12-23, a temporary page of a production build showed headings with their level, a numbered list, a table with no sideways scroll, a shortcut, links and the text of a picture, in Chromium at 1280 and at 390 px. A press on a link and the dark theme were not tried. The policy of the page (`img-src 'self' data: blob:`) refuses a picture of another address. The e2e spec is open: see "Open work for what the pin has" in `FERROBASE-GAPS.md`.
+- **By hand on Android:** each part of the table that did not run. Also check with TalkBack that it reads each link in a paragraph.
+- **On web it works since `2e5c2431` (G79).** On 2026-12-23, a temporary page of a production build showed headings with their level, a numbered list, a table with no sideways scroll, a shortcut, links and the text of a picture, in Chromium at 1280 and at 390 px. A press on a link and the dark theme were not tried. The policy of the page (`img-src 'self' data: blob:`) refuses a picture of another address. The body of a help topic is still plain text on web. That and the e2e spec are open: see "Open work for what the pin has" in `FERROBASE-GAPS.md`.
+
+## The help
+
+The screens of the help did not run on iOS. The e2e spec `tests/e2e/help.spec.ts` covers the web at both sizes.
+
+**Android**, 2026-12-23, emulator with API 37, a phone in dark, debug binary:
+
+| Step below | Result |
+|---|---|
+| 1. The hub from "Read all help", the search for `QR`, and the topic | works: one topic found, its text shows and scrolls to its end |
+| 2. The system back from the topic | works: the word and the found topic are still there. The control of the page was not pressed |
+| 3. The drawer from Servers | works: full width, below the status bar. The text scrolls, the title and "Read all help" stay |
+| 4. Close the drawer | works with the X, the system back and a swipe to the right |
+| 5 to 7 | not run |
+| 8. The search, from a temporary page with `HelpSearchButton` | works: the last row shows above the keyboard, and one touch opens the topic. The keyboard then stays open: see "The settings and the organization" |
+| 9. The screen reader | **not correct (open):** with the drawer open, the list of the accessibility elements also has the page below it, such as "Add server" and the tab bar. The question of "Remove server" does the same. So TalkBack can probably leave them. TalkBack itself did not run |
+
+**By hand on iOS and Android,** on a phone and on a tablet, in light and dark:
+
+1. Open **More**, then **Help**. On a tablet, select the question mark in the bar at the left. Search for a word that is only in the text of a topic, such as `QR`. Open the topic. Is its text drawn, and does it scroll to its end?
+2. Go back with the control and with the back of the system. Does the list of the found topics show again?
+3. Open **Settings**, **Servers**, and touch the question mark beside the title. Does the drawer open over the full width of the phone, below the status bar and above the home indicator? Does its text scroll while its title and **Read all help** stay?
+4. Close the drawer with the X, with a swipe to the right, with the back of the system on Android, and with a touch beside it on a tablet.
+5. Touch a link to another topic in the text. The drawer shows that topic. Touch a link to a page of the app. The page opens, and the drawer closes.
+6. Turn the airplane mode on, and open a topic that you did not open before. It must show, because the app has each text.
+7. On an iPad with a keyboard, press ⌘/. The search opens with the cursor in its field. Type a word at once: is the first letter there? Use the arrow keys, Enter, Escape, and ⌘/ to close. **The arrow keys are the largest risk:** the field must send `ArrowUp` and `ArrowDown` in `onKeyPress`. If it does not, write it in this file. A touch on a row works without them.
+8. Open the search on a phone. No screen of core has `HelpSearchButton` yet, so use a package that has it. Can you scroll to the last row above the keyboard? Does one touch on a row open the topic while the keyboard shows?
+9. With VoiceOver and with TalkBack: the reader stays in the drawer and in the search, reads the title of the drawer, reads each row as a button, and finds **Close**.
 
 ## Drag and drop on the web
 
@@ -647,7 +836,7 @@ The memory of the app on Android, before the download and at its highest (`dumps
 
 The date of this run is 2026-12-23, on the same simulator, with the region Germany. `new Intl.NumberFormat().format(1.5)` gives `1,5`, with the device in English and in German. In Settings, Storage, the text `1,5` in the limit gives 1.5. The app has only English, so `Intl` has the locale `en-DE` in both cases.
 
-**On Android the same step failed (G96).** The emulator had API 37, and the app had the language `en-DE`. `Intl` gives `1,5`, and the comma of the keyboard becomes a point in the field. But the digits and the delete key did nothing, also with `en-US`. A plain `TextInput` with `decimal-pad` or `numeric` does the same. So `1,5` in the limit was not tested there.
+**On Android the same step failed, before the patch of G96.** The emulator had API 37, and the app had the language `en-DE`. `Intl` gives `1,5`, and the comma of the keyboard becomes a point in the field. But the digits and the delete key did nothing, also with `en-US`. The patch corrects this: see "A field for numbers on Android". `1,5` in the limit was not run again with the patch.
 
 ## The form builder
 

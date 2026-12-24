@@ -5,7 +5,7 @@ import { useReadCommittedUrl } from '@tinycld/core/client/lib/use-url'
 import { useRef, useState } from 'react'
 
 /** `pickAvatarImage` of `usePickAvatarImage`. */
-type PickPhoto = (onPicked: () => void) => Promise<PreparedAvatarImage | null>
+export type PickPhoto = (onPicked: () => void) => Promise<PreparedAvatarImage | null>
 
 interface Pick {
     turn: number
@@ -14,17 +14,18 @@ interface Pick {
     picking: ReturnType<PickPhoto>
 }
 
-const PICK = 'settings.avatar.pick'
-
-/** The choice of a photo. `onPhoto` must release what it gets. A photo that no `onPhoto` gets is released here. */
-export function usePhotoPick(onPhoto: (photo: PreparedAvatarImage) => void) {
+/**
+ * The choice of a photo or a logo. `operation` is its name in the log. `onPhoto` must release what it gets. A photo that
+ * no `onPhoto` gets is released here.
+ */
+export function usePhotoPick(operation: string, onPhoto: (photo: PreparedAvatarImage) => void) {
     const started = useRef(0)
     const shown = useRef(0)
     const [reading, setReading] = useState<number | null>(null)
     const readUrl = useReadCommittedUrl()
 
     const pick = useMutation({
-        mutationKey: [PICK],
+        mutationKey: [operation],
         mutationFn: ({ picking }: Pick) => picking,
         onSuccess: (photo, { turn, from }) => {
             if (photo === null) return
@@ -39,7 +40,7 @@ export function usePhotoPick(onPhoto: (photo: PreparedAvatarImage) => void) {
             onPhoto(photo)
         },
         // Not the message of `useMutation`: with no connection, it says that a change was not saved
-        onError: showRefusal(PICK, {}),
+        onError: showRefusal(operation, {}),
         onSettled: (_photo, error, { turn, picking }) => {
             setReading(current => (current === turn ? null : current))
             // After a change of the user, the mutation fails and its photo is there
