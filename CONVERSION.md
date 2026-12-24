@@ -206,6 +206,8 @@ const { data, isLoadingError, isCrashed } = useLiveQuery(q =>
 - Do not filter on a `json` field. Put the value that you filter by in a field of its own.
 - `useUserPreference(app, name, defaultValue)` gives `[value, setValue, { isReady, isError, retry }]`. `setValue` does nothing before `isReady`.
 - A value that a member saves goes in `user_preferences`. Only an owner or an admin writes `settings`.
+- One preference has at most 16 KiB of JSON, and one setting 64 KiB. `app` and `name` have at most 100 characters each, and a user has at most 200 preferences. The server refuses more, with the name of the field. So a list that grows with the use of the app goes in a collection of the package, and not in a preference with the id of a record in its name.
+- A field of text or JSON has no maximum of its own. For each one that a client can write, a `before` hook of the package refuses a value that is too large (`packages/core/server/internal/shell/stored-size.ts`). A server read of the rows of many users needs that limit.
 
 **A crashed collection.** `reload()` rejects while the collection is crashed. Clean up only what crashed. The query can crash alone:
 
