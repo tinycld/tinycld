@@ -10,6 +10,8 @@ export const PRUNE_JOB = 'automation-prune'
 const KEPT_RUNS = 200
 /** The most rows that one transaction deletes: a transaction can take 1 s. */
 const BATCH = 100
+/** For rows with a body of 1 MiB at most: the server holds each deleted row in its memory until the commit (G118). */
+const BODY_BATCH = 10
 const DAY = 24 * 60 * 60 * 1000
 const DELIVERY_AGE = 7 * DAY
 /**
@@ -104,14 +106,15 @@ async function longRules(db: Db, ids: string[]) {
     return new Set(long.map(({ group }) => String(group[0])))
 }
 
-/** True when the time of the job ended before the last old delivery. */
-function pruneDeliveries(db: Db, size: number, isLate: () => boolean) {
+/** The old deliveries in two parts, so that an error of one does not stop the other. */
+function oldDeliveries(size: number) {
     const now = Date.now()
-    const where = {
-        received_at: { _lt: now - DELIVERY_AGE },
-        _or: [{ body: { _is_null: true } }, { received_at: { _lt: now - LOST_DELIVERY_AGE } }],
-    }
-    return deleteAll(db, 'core/webhook_deliveries', where, size, isLate)
+    const ended = { received_at: { _lt: now - DELIVERY_AGE }, body: { _is_null: true } }
+    const lost = { received_at: { _lt: now - LOST_DELIVERY_AGE }, body: { _is_null: false } }
+    return [
+        { where: ended, size },
+        { where: lost, size: Math.min(size, BODY_BATCH) },
+    ]
 }
 
 /** True when the time of the job ended before the last old run of the rule. */
@@ -168,16 +171,18 @@ export async function prune(
         })
     }
 
-    let hasMoreDeliveries = false
-    try {
-        hasMoreDeliveries = await pruneDeliveries(db, size, isLate)
-    } catch (error) {
-        noteError(error)
-        log.error('automation.prune', 'old deliveries could not be deleted', {
-            error: String(error),
-        })
+    for (const old of oldDeliveries(size)) {
+        let hasMore = false
+        try {
+            hasMore = await deleteAll(db, 'core/webhook_deliveries', old.where, old.size, isLate)
+        } catch (error) {
+            noteError(error)
+            log.error('automation.prune', 'old deliveries could not be deleted', {
+                error: String(error),
+            })
+        }
+        if (hasMore) return void (await goOn())
     }
-    if (hasMoreDeliveries) return void (await goOn())
     // In pages of rules: `_in` takes at most 100 values
     for await (const ids of idPagesOf(db, 'core/rules', { after: done, size: BATCH })) {
         const long = await longRules(db, ids)

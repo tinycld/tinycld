@@ -30,6 +30,11 @@ rpc.define('core.probeSize', async ({ op, name, payload, rule, count, size, at, 
     if (op === 'runs') return db.sql\`
         SELECT id, error, finished_at IS NOT NULL AS ended, run_plan IS NULL AS done, json_array_length(results) AS results
         FROM core_rule_runs WHERE rule = \${rule} ORDER BY id\`
+    if (op === 'bodies') return db.sql\`
+        INSERT INTO core_webhook_deliveries (id, source, delivery_id, received_at, body)
+        WITH RECURSIVE one(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM one WHERE n < \${count})
+        SELECT printf('%026d', n), 'widgets', '' || n, \${at}, hex(zeroblob(\${size} / 2)) FROM one\`
+    if (op === 'deliveries') return db.sql\`SELECT count(*) AS count FROM core_webhook_deliveries\`
     await db.sql\`
         INSERT INTO core_rule_runs (id, rule, fired_at, matched, results, trigger_summary, run_plan, finished_at)
         WITH RECURSIVE run(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM run WHERE n < \${count})
@@ -147,6 +152,15 @@ test('the prune reads no values, so the rules after a large one are pruned too',
     const kept = await runsOf(large)
     expect([kept.length, (await runsOf(many)).length, errors.join()]).toEqual([200, 200, ''])
     expect(kept[0]?.id).toMatch(/000031$/)
+})
+
+test('the prune reads no body of a delivery, so the runs are pruned too', async () => {
+    const rule = await addRule('H')
+    await addRuns(rule, 210, 2, 1000, 2000)
+    await probe({ op: 'bodies', count: 40, size: 1_048_576, at: 1000 })
+    const errors = await job('automation-prune', {})
+    const left = await probe({ op: 'deliveries' })
+    expect([left, (await runsOf(rule)).length, errors.join()]).toEqual([[{ count: 0 }], 200, ''])
 })
 
 test('the job of the lost runs reads no values, so it ends all of them', async () => {
