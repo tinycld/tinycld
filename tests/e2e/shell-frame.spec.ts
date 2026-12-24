@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { appShell, login, openUserMenu, PHONE } from './helpers'
 
@@ -66,22 +66,46 @@ test('a page keeps its state when the window crosses a breakpoint', async ({ pag
 test('the rail takes the height of the window, and scrolls when the window is too low', async ({
     page,
 }) => {
-    await page.setViewportSize({ width: PHONE.height, height: PHONE.width })
+    const low = 160
+    await page.setViewportSize({ width: PHONE.height, height: low })
     await login(page)
     const userMenu = page.getByRole('button', { name: 'User menu', exact: true })
-    // 12 px below it, at the end of the window
-    await expect
-        .poll(async () => {
-            const box = await userMenu.boundingBox()
-            return box === null ? undefined : box.y + box.height
-        })
-        .toBe(PHONE.width - 12)
-
-    await page.setViewportSize({ width: PHONE.height, height: 160 })
+    // The button waits for the same facts as the packages, so the rail has each entry when it shows
+    await expect(page.getByTestId('nav-search')).toBeVisible()
+    await expect.poll(async () => (await railBox(userMenu)).height).toBe(low)
+    // Each package adds an entry, so the spec measures the entries and does not assume a height
+    const { content } = await railBox(userMenu)
+    expect(content).toBeGreaterThan(low)
     await expect(userMenu).not.toBeInViewport()
     await userMenu.scrollIntoViewIfNeeded()
     await expect(userMenu).toBeInViewport({ ratio: 1 })
+    await expect(page.getByTestId('nav-home')).not.toBeInViewport()
+
+    const high = content + 200
+    await page.setViewportSize({ width: PHONE.height, height: high })
+    // Nothing to scroll, and the last entry is at the end of the window, with 12 px below it
+    await expect
+        .poll(() => railBox(userMenu))
+        .toEqual({ top: 0, height: high, content: high, end: high - 12 })
+    await expect(page.getByTestId('nav-home')).toBeInViewport({ ratio: 1 })
 })
+
+/** The part of the rail that scrolls, the height of its content, and the lower edge of its last entry. */
+const railBox = (lastEntry: Locator) =>
+    lastEntry.evaluate(entry => {
+        let rail = entry.parentElement
+        while (rail !== null && getComputedStyle(rail).overflowY !== 'auto')
+            rail = rail.parentElement
+        if (rail === null || rail.querySelector('[data-testid="settings-index"]') !== null)
+            throw new Error('the rail does not scroll by itself')
+        const { top, height } = rail.getBoundingClientRect()
+        return {
+            top,
+            height,
+            content: rail.scrollHeight,
+            end: entry.getBoundingClientRect().bottom,
+        }
+    })
 
 test('the More drawer of a phone closes with Escape and with a press beside it', async ({
     page,

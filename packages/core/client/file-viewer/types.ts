@@ -45,7 +45,7 @@ export interface ShareEditorEntry {
 }
 
 /**
- * The path of the route of a package that makes HTML of a file, with its query, such as `/api/pkg/widgets/render/7`. The
+ * The path of the route of a package that makes HTML of a file, with its query, such as `/api/widgets/render/7`. The
  * options are those of the caller of `useRenderedHtml`. Never put a token in it.
  */
 export type RenderedHtmlAddress = (
