@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { isLandingStep, landingPathOf } from '@tinycld/core/client/internal/lib/landing-step'
+import { goBack } from '@tinycld/core/client/internal/lib/page-moves'
 import { useLandingRedirect } from '@tinycld/core/client/lib/landing-redirect'
+import { openPage } from '@tinycld/core/client/lib/open-page'
 import type { Href } from 'one'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -16,17 +18,7 @@ const h = vi.hoisted(() => ({
     /** The addresses whose file is there. */
     loaded: {} as Record<string, null>,
     listeners: new Set<OnState>(),
-    onLoading: new Set<(state: 'loading' | 'loaded') => void>(),
-    onPath: new Set<() => void>(),
-}))
-
-const { subscribeTo } = vi.hoisted(() => ({
-    subscribeTo:
-        <T>(listeners: Set<T>) =>
-        (listener: T) => {
-            listeners.add(listener)
-            return () => listeners.delete(listener)
-        },
+    push: vi.fn(),
 }))
 
 vi.mock('one', () => ({
@@ -35,15 +27,18 @@ vi.mock('one', () => ({
             typeof href === 'string' ? href : href.pathname.replace('[id]', href.params.id),
     },
     router: {
+        back: () => {},
+        push: h.push,
         replace: h.replace,
-        subscribe: subscribeTo(h.listeners),
+        subscribe: (listener: OnState) => {
+            h.listeners.add(listener)
+            return () => h.listeners.delete(listener)
+        },
     },
     routerStore: {
         get routeInfo() {
-            return { pathname: h.pathname }
+            return { unstable_globalHref: h.pathname }
         },
-        subscribeToLoadingState: subscribeTo(h.onLoading),
-        subscribeToRootState: subscribeTo(h.onPath),
         preloadRoute: h.load,
         preloadedLoaderData: h.loaded,
         normalizeLoaderPath: (href: string) => href,
@@ -79,11 +74,13 @@ beforeEach(() => {
     server.mockImplementation(ANSWERS)
     h.pathname = '/gizmos'
     for (const address of Object.keys(h.loaded)) delete h.loaded[address]
-    for (const mock of [h.replace, openDocument]) mock.mockClear()
+    for (const mock of [h.push, h.replace, openDocument]) mock.mockClear()
     h.load.mockReset()
 })
 afterEach(() => {
     cleanup()
+    // No press of this test is on its way in the next one
+    goBack()
     // Nothing goes on after the landing page went away
     expect(vi.getTimerCount()).toBe(0)
     // A user on another page ends the note of each move
@@ -333,26 +330,43 @@ it('opens the page as a document when the server answers again and the file is g
     expect(openDocument).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
 })
 
-const tellLoading = (state: 'loading' | 'loaded') => {
-    for (const listener of h.onLoading) listener(state)
+/** The user presses a link whose file is not there. The path of One stays until it comes. */
+function pressSlowLink() {
+    const file = holdFile()
+    openPage('/widgets' as Href)
+    return file
 }
 
 it('opens no document while the page that the user chose is on its way', async () => {
     h.load.mockImplementation(async () => null)
     const { rerender } = land(null)
-    // The path of One stays until the file of that page is there
-    tellLoading('loading')
+    pressSlowLink()
     rerender({ target: HOME })
     await pass(LONG)
     expect(openDocument).not.toHaveBeenCalled()
 })
 
+it('does not move the user while the page that they chose is on its way', async () => {
+    const { rerender } = land(null)
+    const chosen = pressSlowLink()
+    rerender({ target: HOME })
+    await pass(LONG)
+    expect(h.replace).not.toHaveBeenCalled()
+    h.push.mockImplementationOnce((href: string) => tell(href))
+    await chosen.arrive()
+    await pass(LONG)
+    expect(h.push).toHaveBeenCalledExactlyOnceWith('/widgets')
+    expect(h.replace).not.toHaveBeenCalled()
+})
+
 it('opens the page as a document when the load of the chosen page ended with no page', async () => {
     h.load.mockImplementation(async () => null)
     land(HOME)
-    tellLoading('loading')
+    const chosen = pressSlowLink()
     await pass(LONG)
-    tellLoading('loaded')
+    // A guard of unsaved work can hold the move
+    await chosen.arrive()
+    expect(h.push).toHaveBeenCalledOnce()
     await pass(LONG)
     expect(openDocument).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
 })
@@ -360,9 +374,9 @@ it('opens the page as a document when the load of the chosen page ended with no 
 it('opens the page as a document when the user pressed Back after the chosen page came', async () => {
     h.load.mockImplementation(async () => null)
     land(HOME)
-    tellLoading('loading')
-    h.pathname = '/widgets'
-    for (const listener of h.onPath) listener()
+    const chosen = pressSlowLink()
+    h.push.mockImplementationOnce((href: string) => tell(href))
+    await chosen.arrive()
     await pass(LONG)
     expect(openDocument).not.toHaveBeenCalled()
     h.pathname = '/gizmos'
