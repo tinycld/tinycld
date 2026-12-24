@@ -1,9 +1,17 @@
 import type { FocusPosition } from '@tinycld/core/client/lib/editor/rich/webview/host-commands'
+import type { FocusInput } from './focus-input'
 
 /** A web view that moved takes the focus only after this time (G22 in FERROBASE-GAPS.md). */
 export const SETTLE_MS = 50
 
+/**
+ * The hidden input stays for this time after the page lost the focus, and after the page was given it. The next place of
+ * a page that moves can come in this time.
+ */
+export const HOLD_MS = 500
+
 interface PageFocusOptions {
+    input: Pick<FocusInput, 'want' | 'isReady' | 'subscribe'>
     /** The place of the editor in the window, or null when it cannot be measured. */
     place: () => Promise<{ x: number; y: number } | null>
     /**
@@ -18,7 +26,7 @@ interface PageFocusOptions {
  * goes nowhere. So a request waits until the page has a place for some time, and a page that had the focus before a move
  * gets it back.
  */
-export function createPageFocus({ place, give }: PageFocusOptions) {
+export function createPageFocus({ input, place, give }: PageFocusOptions) {
     let wanted: FocusPosition | null = null
     let requests = 0
     // The page got the focus, and it did not say yet that it has it
@@ -32,6 +40,29 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
     let isMoving = false
     let isSettled = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    let isWritable = false
+    let endInput: (() => void) | null = null
+    let holdTimer: ReturnType<typeof setTimeout> | undefined
+
+    function dropInput() {
+        clearTimeout(holdTimer)
+        holdTimer = undefined
+        const end = endInput
+        endInput = null
+        end?.()
+    }
+
+    function updateInput() {
+        if (!isWritable) {
+            dropInput()
+        } else if (places > 0 && (wanted !== null || isFocused)) {
+            clearTimeout(holdTimer)
+            holdTimer = undefined
+            endInput ??= input.want()
+        } else if (endInput) {
+            holdTimer ??= setTimeout(dropInput, HOLD_MS)
+        }
+    }
 
     function giveNow(position: FocusPosition) {
         // A page that has the focus already says nothing about it, so nothing would end the wait
@@ -42,9 +73,11 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
     }
 
     async function run() {
-        if (wanted === null || !isSettled) return
+        // The hidden input opens the keyboard, so the device must let it take the focus first
+        if (wanted === null || !isSettled || !input.isReady()) return
         const position = wanted
         wanted = null
+        updateInput()
         if (typeof position === 'string') {
             giveNow(position)
             return
@@ -53,9 +86,13 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
         const request = requests
         const origin = await place()
         if (request !== requests) return
+        if (isSettled && input.isReady()) {
+            giveNow(origin ? { x: position.x - origin.x, y: position.y - origin.y } : 'end')
+            return
+        }
         // The editor moved again in the meantime
-        if (!isSettled) wanted = position
-        else giveNow(origin ? { x: position.x - origin.x, y: position.y - origin.y } : 'end')
+        wanted = position
+        updateInput()
     }
 
     function settle() {
@@ -65,6 +102,7 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
             isSettled = true
             if (hadFocus) wanted ??= 'keep'
             hadFocus = false
+            updateInput()
             void run()
         }, SETTLE_MS)
     }
@@ -73,17 +111,20 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
         focus(position: FocusPosition) {
             wanted = position
             requests += 1
+            updateInput()
             void run()
         },
         /** The page has a place on the screen. Returns the end of that. */
         show() {
             places += 1
             isMoving = true
+            updateInput()
             settle()
             return () => {
                 places -= 1
                 // The next place can come before the last one goes
                 hadFocus ||= isFocused || isGiven
+                updateInput()
                 if (places > 0) return
                 isSettled = false
                 clearTimeout(timer)
@@ -102,6 +143,7 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
         /** What the page says. */
         note(next: boolean) {
             isFocused = next
+            updateInput()
             if (!next) return
             isGiven = false
             if (wasGiven) isFirst = false
@@ -115,6 +157,14 @@ export function createPageFocus({ place, give }: PageFocusOptions) {
             hadFocus = false
             isFirst = true
             wasGiven = false
+            updateInput()
         },
+        /** False at the end of an edit: the hidden input then goes at once, and the keyboard closes. */
+        setWritable(next: boolean) {
+            isWritable = next
+            updateInput()
+        },
+        /** Follows the hidden input. Returns the end of that. */
+        watchInput: () => input.subscribe(() => void run()),
     }
 }

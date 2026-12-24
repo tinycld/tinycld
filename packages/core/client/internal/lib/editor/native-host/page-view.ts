@@ -20,9 +20,9 @@ export const isPlaced = ({ width, height }: Size) =>
  * `editable` and not `focusable`, which an input of React Native ignores on Android. Android takes the focus away from an
  * input that is not editable any more, and closes its keyboard.
  */
-export const hiddenInputProps = (isEditing: boolean) =>
+export const hiddenInputProps = (isWanted: boolean) =>
     ({
-        editable: isEditing,
+        editable: isWanted,
         // Each key goes away
         value: '',
         caretHidden: true,

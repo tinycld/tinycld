@@ -1,5 +1,5 @@
 import { One } from 'one'
-import { createRef, useCallback, useSyncExternalStore } from 'react'
+import { createRef, useCallback, useEffect, useSyncExternalStore } from 'react'
 import {
     Keyboard,
     type LayoutChangeEvent,
@@ -10,6 +10,7 @@ import {
     View,
 } from 'react-native'
 import { WebView } from 'react-native-webview'
+import { focusInput, onDrawn } from './focus-input'
 import { followLink } from './open-link'
 import { editorPages, type PooledPage } from './page-pool'
 import { hiddenInputProps, isPlaced, PARKED, pageViewOf } from './page-view'
@@ -19,19 +20,27 @@ const hiddenInput = createRef<TextInputInstance>()
 
 /** It must be the first view of the app that can take the focus. */
 export function EditorFocusInput() {
-    const isEditing = useSyncExternalStore(
-        editorPages.subscribe,
-        editorPages.isEditing,
-        editorPages.isEditing
+    return Platform.OS === 'android' ? <HiddenInput /> : null
+}
+
+function HiddenInput() {
+    const isWanted = useSyncExternalStore(
+        focusInput.subscribe,
+        focusInput.isWanted,
+        focusInput.isWanted
     )
-    if (Platform.OS !== 'android') return null
+    useEffect(() => {
+        focusInput.note({ isWanted, isReady: false })
+        return onDrawn(() => focusInput.note({ isWanted, isReady: true }))
+    }, [isWanted])
+    useEffect(() => () => focusInput.note(null), [])
     return (
         <View
             style={styles.parked}
             pointerEvents="none"
             importantForAccessibility="no-hide-descendants"
         >
-            <TextInput ref={hiddenInput} {...hiddenInputProps(isEditing)} />
+            <TextInput ref={hiddenInput} {...hiddenInputProps(isWanted)} />
         </View>
     )
 }

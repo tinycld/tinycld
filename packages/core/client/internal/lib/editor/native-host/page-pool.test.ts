@@ -19,23 +19,6 @@ test('a message goes to the web view, and nowhere while there is none', () => {
     expect(view.postMessage.mock.calls).toEqual([['x']])
 })
 
-test('an edit runs until the last page ends its own', () => {
-    const { pool } = setup()
-    const heard = vi.fn()
-    pool.subscribe(heard)
-    expect(pool.isEditing()).toBe(false)
-    const endFirst = pool.startEdit()
-    const endSecond = pool.startEdit()
-    expect(pool.isEditing()).toBe(true)
-    endFirst()
-    endFirst()
-    expect(pool.isEditing()).toBe(true)
-    heard.mockReset()
-    endSecond()
-    expect(pool.isEditing()).toBe(false)
-    expect(heard).toHaveBeenCalledOnce()
-})
-
 test('a message counts only from the page of the editor', () => {
     const { pool, onMessage } = setup()
     // iOS, and the two forms of Android

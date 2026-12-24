@@ -7,6 +7,7 @@ import {
     type HeightStore,
 } from '@tinycld/core/client/internal/lib/editor/height-store'
 import { CaretScrollContext } from '@tinycld/core/client/internal/lib/editor/native-host/caret-scroll'
+import { focusInput } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
 import { createPageFocus } from '@tinycld/core/client/internal/lib/editor/native-host/page-focus'
 import { editorPages } from '@tinycld/core/client/internal/lib/editor/native-host/page-pool'
 import { useKeyboardInset } from '@tinycld/core/client/internal/lib/editor/native-host/use-keyboard-inset'
@@ -166,6 +167,7 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
     )
     const pageFocus = useOnce(() =>
         createPageFocus({
+            input: focusInput,
             place: () => placeOf(measureRef),
             give: (position, isFirst) => {
                 editorPages.focus(key, isFirst)
@@ -264,8 +266,12 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
     useEffect(() => {
         post(makeMessage('format', FORMAT_SET_EDITABLE, editable))
     }, [post, editable])
-    // It ends after the page left its place on the screen, because that is in the render before this effect
-    useEffect(() => (editable ? editorPages.startEdit() : undefined), [editable])
+    // The end comes after the page left its place on the screen, because that is in the render before this effect
+    useEffect(() => {
+        pageFocus.setWritable(editable)
+        return () => pageFocus.setWritable(false)
+    }, [pageFocus, editable])
+    useEffect(() => pageFocus.watchInput(), [pageFocus])
 
     const lastInit = useRef<PostedInit | null>(null)
     useEffect(() => {

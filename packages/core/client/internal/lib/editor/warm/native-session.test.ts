@@ -8,6 +8,7 @@ import {
     ReplyBox,
     surface,
 } from '@tinycld/core/client/internal/lib/editor/editor-test-surface'
+import { focusInput } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
 import { editorPages } from '@tinycld/core/client/internal/lib/editor/native-host/page-pool'
 import { startEditorPage } from '@tinycld/core/client/internal/lib/editor/rich/webview/page'
 import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
@@ -314,6 +315,17 @@ describe('a page that stops', () => {
         expect(a.onCommit).not.toHaveBeenCalled()
         expect(b.onCommit).not.toHaveBeenCalled()
         expect(logged).not.toHaveBeenCalled()
+    })
+
+    test('an open box with no focus does not want the hidden input of Android', async () => {
+        render(page(h(ReplyBox, { surfaceId: 'reply:a', probe: newProbe() })))
+        await pass(300)
+        act(() => liveEditor()?.commands.focus())
+        await pass(300)
+        expect(focusInput.isWanted()).toBe(true)
+        act(() => liveEditor()?.commands.blur())
+        await pass(1000)
+        expect(focusInput.isWanted()).toBe(false)
     })
 
     test('after a message was sent: the message does not come back into the box', async () => {

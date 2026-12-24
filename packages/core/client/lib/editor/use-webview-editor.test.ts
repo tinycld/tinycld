@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render, renderHook } from '@testing-library/react'
 import { CaretScrollContext } from '@tinycld/core/client/internal/lib/editor/native-host/caret-scroll'
+import { focusInput } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
 import { editorPages } from '@tinycld/core/client/internal/lib/editor/native-host/page-pool'
 import {
     isEditorFocused,
@@ -242,22 +243,26 @@ test('the page ends with the hook, and not with its place on the screen', () => 
     expect(editorPages.get()).toEqual([])
 })
 
-test('an edit runs while the page can be written, also from one record to the next', () => {
-    const { hook } = mount()
-    const ends = vi.fn()
-    expect(editorPages.isEditing()).toBe(true)
-    const stop = editorPages.subscribe(() => {
-        if (!editorPages.isEditing()) ends()
-    })
-    hook.rerender({ generation: 2 })
-    expect(ends).not.toHaveBeenCalled()
-    hook.rerender({ generation: 3, editable: false })
-    expect(editorPages.isEditing()).toBe(false)
-    hook.rerender({ generation: 4, editable: true })
-    expect(editorPages.isEditing()).toBe(true)
-    stop()
+test('the hidden input is wanted for the focus of an edit, and not for an open edit with no focus', () => {
+    const { hook, start, show, says } = mount()
+    start()
+    show()
+    vi.advanceTimersByTime(1000)
+    expect(focusInput.isWanted()).toBe(false)
+    act(() => hook.result.current.editor.focus())
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: true } })
+    expect(focusInput.isWanted()).toBe(true)
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: false } })
+    vi.advanceTimersByTime(1000)
+    expect(focusInput.isWanted()).toBe(false)
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: true } })
+    hook.rerender({ generation: 2, editable: false })
+    expect(focusInput.isWanted()).toBe(false)
+    hook.rerender({ generation: 3 })
+    says({ type: 'stateUpdate', payload: { generation: 3, isFocused: true } })
+    expect(focusInput.isWanted()).toBe(true)
     hook.unmount()
-    expect(editorPages.isEditing()).toBe(false)
+    expect(focusInput.isWanted()).toBe(false)
 })
 
 test('the right to write goes to the page', () => {

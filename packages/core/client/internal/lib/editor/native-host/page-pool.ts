@@ -38,19 +38,14 @@ export function createPagePool() {
     let pages: readonly PooledPage[] = []
     let boots = 0
     const views = new Map<string, PageView>()
-    const edits = new Set<object>()
     const listeners = new Set<() => void>()
 
     const find = (key: string) => pages.find(page => page.source.key === key)
     const isCurrent = (key: string, boot: number) => find(key)?.boot === boot
 
-    function tell() {
-        for (const listener of [...listeners]) listener()
-    }
-
     function change(next: readonly PooledPage[]) {
         pages = next
-        tell()
+        for (const listener of [...listeners]) listener()
     }
 
     return {
@@ -68,16 +63,6 @@ export function createPagePool() {
                 change(pages.filter(page => page.source.key !== source.key))
             }
         },
-        /** The user can write in a page. Returns the end of that. */
-        startEdit(): () => void {
-            const edit = {}
-            edits.add(edit)
-            tell()
-            return () => {
-                if (edits.delete(edit)) tell()
-            }
-        },
-        isEditing: () => edits.size > 0,
         /** Another look of the web view. The page stays. */
         restyle(key: string, backgroundColor: string | undefined) {
             const page = find(key)

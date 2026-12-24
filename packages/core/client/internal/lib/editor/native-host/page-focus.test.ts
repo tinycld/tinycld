@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { createPageFocus, SETTLE_MS } from './page-focus'
+import { createFocusInput } from './focus-input'
+import { createPageFocus, HOLD_MS, SETTLE_MS } from './page-focus'
 
 beforeEach(() => {
     vi.useFakeTimers()
@@ -12,16 +13,84 @@ function setup(origin: { x: number; y: number } | null = { x: 10, y: 100 }) {
     const give = vi.fn()
     /** For each focus that the page got, if it was the first one of its edit. */
     const firsts: boolean[] = []
+    const input = createFocusInput()
     const focus = createPageFocus({
+        input,
         place: async () => origin,
         give: (position, isFirst) => {
             give(position)
             firsts.push(isFirst)
         },
     })
-    return { give, firsts, focus }
+    focus.setWritable(true)
+    focus.watchInput()
+    return { give, firsts, focus, input }
 }
 const settle = () => vi.advanceTimersByTimeAsync(SETTLE_MS)
+
+test('the hidden input is wanted only while the page has the focus or will get it', async () => {
+    const { focus, input } = setup()
+    focus.show()
+    await settle()
+    expect(input.isWanted()).toBe(false)
+    focus.focus('end')
+    focus.note(true)
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    expect(input.isWanted()).toBe(true)
+    focus.note(false)
+    // The page can say it more than one time, and that is no new wait
+    await vi.advanceTimersByTimeAsync(HOLD_MS - 1)
+    focus.note(false)
+    expect(input.isWanted()).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(input.isWanted()).toBe(false)
+})
+
+test('the hidden input is wanted during the whole move of a page', async () => {
+    const { focus, input } = setup()
+    const leave = focus.show()
+    await settle()
+    focus.note(true)
+    leave()
+    focus.note(false)
+    await vi.advanceTimersByTimeAsync(HOLD_MS - 1)
+    focus.show()
+    await settle()
+    await vi.advanceTimersByTimeAsync(HOLD_MS - 1)
+    expect(input.isWanted()).toBe(true)
+})
+
+test('a page that never says that it got the focus does not hold the input', async () => {
+    const { focus, input } = setup()
+    focus.show()
+    focus.focus('end')
+    await settle()
+    expect(input.isWanted()).toBe(true)
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    expect(input.isWanted()).toBe(false)
+})
+
+test('the end of an edit ends the need for the input at once, and a late word of the page changes nothing', () => {
+    const { focus, input } = setup()
+    focus.show()
+    focus.note(true)
+    focus.setWritable(false)
+    expect(input.isWanted()).toBe(false)
+    focus.note(true)
+    expect(input.isWanted()).toBe(false)
+})
+
+test('the page gets the focus only when the device lets the hidden input take it', async () => {
+    const { focus, input, give } = setup()
+    input.note({ isWanted: false, isReady: false })
+    focus.show()
+    await settle()
+    focus.focus('end')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(give).not.toHaveBeenCalled()
+    input.note({ isWanted: true, isReady: true })
+    expect(give.mock.calls).toEqual([['end']])
+})
 
 test('a request waits until the page has a place for some time', async () => {
     const { focus, give } = setup()
