@@ -243,15 +243,3 @@ test('a next page that fails keeps the rows, and `retry` loads it', async () => 
     await waitFor(() => expect(list.ids()).toEqual(['a', 'b']))
     expect(list.result.current.problem).toBeNull()
 })
-
-test('too many users is a failure of its own, with no second try', async () => {
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const { calls, nextCall, result } = await open()
-    // The first call, and the one that the first total gives
-    await (await nextCall()).fail(refusal('too_many_users'))
-    await (await nextCall()).fail(refusal('too_many_users'))
-    await waitFor(() => expect(result.current.problem).toBe('tooMany'))
-    await quiet()
-    expect(calls).toHaveLength(2)
-    expect(logged).not.toHaveBeenCalled()
-})

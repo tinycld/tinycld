@@ -109,6 +109,33 @@ test('the download gives the name and the bytes', async ({ page }) => {
     }
 })
 
+test('the card of a file with a long name scrolls on a phone on its side', async ({ page }) => {
+    await page.setViewportSize({ width: PHONE.height, height: PHONE.width })
+    const name = `${'WWWW '.repeat(32)}.bin`
+    await openFiles(page, [textFile(name, 'application/octet-stream', 'some bytes')])
+    const title = viewer(page).getByText(name).last()
+    const download = button(page, 'Download').last()
+    await expect(title).toBeInViewport()
+    // The icon does not give its place to the text
+    const icon = title.locator('xpath=preceding-sibling::*[1]')
+    expect((await layoutSizeOf(icon)).height).toBe(80)
+    await title.hover()
+    // With the wheel: a script can also scroll what a user cannot
+    await page.mouse.wheel(0, 1000)
+    await expect(download).toBeInViewport({ ratio: 1 })
+    await page.mouse.wheel(0, -1000)
+    await expect(title).toBeInViewport({ ratio: 1 })
+
+    // With room for all, the card is in the center
+    await page.setViewportSize({ width: 1400, height: 1000 })
+    const centerOf = async (part: Locator) => {
+        const { y, height } = (await part.boundingBox()) ?? { y: Number.NaN, height: 0 }
+        return y + height / 2
+    }
+    await expect.poll(() => centerOf(title)).toBeGreaterThan(400)
+    await expect(download).toBeInViewport({ ratio: 1 })
+})
+
 test('a text of a user never runs, and a long one is cut', async ({ page }) => {
     const html = '<h1>Title</h1><script>document.title = "ran"</script>'
     await openFiles(page, [
@@ -322,7 +349,7 @@ test.describe('on a phone', () => {
         await expect(viewer(page).getByText(long)).toBeInViewport()
         await expect(viewer(page).getByText('The first line')).toBeVisible()
 
-        // Now there are three actions, and the places are for two
+        // Now there are four actions, and the places are for two
         await button(page, 'Star').tap()
         const more = button(page, 'More actions')
         await expect(more).toBeInViewport({ ratio: 1 })
@@ -332,7 +359,11 @@ test.describe('on a phone', () => {
             await expect(button(page, name)).toBeInViewport({ ratio: 1 })
         }
         await more.tap()
-        await expect(page.getByRole('menuitem')).toHaveText(['Move to folder', 'Remove star'])
+        await expect(page.getByRole('menuitem')).toHaveText([
+            'Move to folder',
+            'Remove star',
+            'Make a copy',
+        ])
         // The arrow is for the menu now
         await page.keyboard.press('ArrowRight')
         await expect(viewer(page).getByText('The first line')).toBeVisible()
@@ -354,5 +385,73 @@ test.describe('on a phone', () => {
         await page.getByRole('menuitem', { name: 'Move to folder' }).tap()
         await expect(page.getByRole('menuitem')).toHaveCount(0)
         await expect(viewer(page)).toBeHidden()
+    })
+
+    test('the actions that do not fit are in a sheet above the viewer, which closes alone', async ({
+        page,
+    }) => {
+        await openFiles(page, [
+            textFile('one.txt', 'text/plain', 'The first file'),
+            textFile('two.txt', 'text/plain', 'The second file'),
+        ])
+        await button(page, 'Star').tap()
+        const more = button(page, 'More actions')
+        const row = page.getByRole('menuitem', { name: 'Make a copy' })
+        const sheet = page.getByRole('dialog', { name: 'More actions' })
+        const hasFocus = () => sheet.evaluate(node => node.contains(document.activeElement))
+        const openSheet = async () => {
+            await more.tap()
+            await expect(sheet).toBeInViewport({ ratio: 1 })
+            await expect.poll(hasFocus).toBe(true)
+        }
+        const expectOnlyViewer = async () => {
+            await expect(sheet).toHaveCount(0)
+            await expect(viewer(page).getByText('The first file')).toBeVisible()
+            await expect(more).toBeFocused()
+        }
+
+        await openSheet()
+        await row.tap()
+        await expectOnlyViewer()
+        await expect(page.getByTestId('copies')).toHaveText('1')
+
+        await openSheet()
+        // The next file is there, but the arrow is not for the viewer now
+        await page.keyboard.press('ArrowRight')
+        await expect(sheet).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expectOnlyViewer()
+
+        await openSheet()
+        // The sheet hangs from the top, so this is outside of it
+        await page.touchscreen.tap(PHONE.width / 2, PHONE.height - 40)
+        await expectOnlyViewer()
+        await expect(page.getByTestId('copies')).toHaveText('1')
+
+        // The arrow is for the viewer again
+        await page.keyboard.press('ArrowRight')
+        await expect(viewer(page).getByText('The second file')).toBeVisible()
+    })
+
+    test('the focus stays in the viewer when a wider screen takes the actions out of the sheet', async ({
+        page,
+    }) => {
+        await openFiles(page, [textFile('one.txt', 'text/plain', 'The first file')])
+        await button(page, 'Star').tap()
+        const sheet = page.getByRole('dialog', { name: 'More actions' })
+        const row = (name: string) => page.getByRole('menuitem', { name })
+        await button(page, 'More actions').tap()
+        await row('Move to folder').focus()
+        await page.setViewportSize({ width: 844, height: PHONE.width })
+        await expect(row('Move to folder')).toHaveCount(0)
+        await expect(row('Remove star')).toBeVisible()
+        expect(await sheet.evaluate(node => node.contains(document.activeElement))).toBe(true)
+
+        // A press on the handle gives the focus to the sheet itself
+        await sheet.getByTestId('sheet-handle').click()
+        await expect(sheet).toBeFocused()
+        await page.setViewportSize({ width: 1400, height: PHONE.height })
+        await expect(sheet).toHaveCount(0)
+        await expect(button(page, 'Star')).toBeFocused()
     })
 })
