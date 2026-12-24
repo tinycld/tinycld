@@ -15,6 +15,11 @@ export interface FilePreviewSource {
     thumbnailSize?: string
     /** An address that needs no sign-in, for a shared file. It replaces `fileId`. On native it must be a full one. */
     url?: string
+    /**
+     * Gives a new address when `url` failed, or null. For a `url` that ends after some time. With it, `fileId` is any text
+     * that names the file, and another `url` with the same `fileId` is the same file.
+     */
+    renewUrl?: () => Promise<string | null>
     /** The record that holds the file, for an action such as "Open". */
     record?: { collection: string; id: string }
 }

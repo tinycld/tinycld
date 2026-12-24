@@ -18,7 +18,7 @@ import type {
 } from '@tinycld/core/shared/internal/lib/search/build-sections'
 import type { SearchRow } from '@tinycld/core/shared/lib/search/types'
 import { X } from 'lucide-react-native'
-import { type ComponentProps, useLayoutEffect, useState } from 'react'
+import { type ComponentProps, type ReactNode, useLayoutEffect, useState } from 'react'
 import { Platform, Pressable, ScrollView, Text, type TextInputProps, View } from 'react-native'
 
 type Palette = ReturnType<typeof useSearchPalette>
@@ -42,10 +42,7 @@ export function PaletteContent({ packages, isFull }: PaletteContentProps) {
             <Field palette={palette} />
             <CountAnnouncement text={palette.countText} />
             <SearchFailure failure={palette.openFailure} />
-            {/* On a phone, the keyboard covers what is below the list */}
-            <Notes isVisible={isFull} notes={palette.notes} border="border-b" />
             <Results palette={palette} isFull={isFull} />
-            <Notes isVisible={!isFull} notes={palette.notes} border="border-t" />
             <KeyHints hints={palette.keyHints} />
         </>
     )
@@ -142,17 +139,28 @@ function Results({ palette, isFull }: { palette: Palette; isFull: boolean }) {
             <View aria-live={LIVE} className="px-4">
                 <EmptyText text={palette.emptyText} />
             </View>
-            <List {...LIST_ROLE} id={palette.listId} aria-label="Results">
+            <List
+                {...LIST_ROLE}
+                id={palette.listId}
+                aria-label="Results"
+                footer={<Notes notes={palette.notes} />}
+            >
                 {sections}
             </List>
         </>
     )
 }
 
-type ListProps = ComponentProps<typeof ScrollView>
+interface ListProps extends ComponentProps<typeof ScrollView> {
+    /** Below the rows, so that it moves none of them when it comes. It does not scroll. */
+    footer: ReactNode
+}
 
-const PaletteList = (props: ListProps) => (
-    <ScrollView keyboardShouldPersistTaps="handled" className="shrink grow-0" {...props} />
+const PaletteList = ({ footer, ...props }: ListProps) => (
+    <>
+        <ScrollView keyboardShouldPersistTaps="handled" className="shrink grow-0" {...props} />
+        {footer}
+    </>
 )
 
 function FullList(props: ListProps) {
@@ -246,22 +254,15 @@ function Detail({ text, className }: { text: string | undefined; className: stri
     )
 }
 
-interface NotesProps {
-    isVisible: boolean
-    notes: string[]
-    /** The edge that touches the list. */
-    border: 'border-t' | 'border-b'
-}
-
-function Notes({ isVisible, notes, border }: NotesProps) {
-    if (!isVisible) return null
+/** The view is there with no note too: a screen reader can miss a live region that comes with its text in it. */
+function Notes({ notes }: { notes: string[] }) {
     const lines = notes.map(note => (
         <Text key={note} className="px-4 py-2 text-xs text-muted-foreground">
             {note}
         </Text>
     ))
     return (
-        <View aria-live={LIVE} className={notes.length > 0 ? `${border} border-border` : ''}>
+        <View aria-live={LIVE} className={notes.length > 0 ? 'border-t border-border' : ''}>
             {lines}
         </View>
     )
