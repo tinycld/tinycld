@@ -1,0 +1,5 @@
+{
+    "extends": ["../../tsconfig.json", "./tsconfig.ferrobase.json"],
+    "include": [".", "../../*.d.ts", "../core/ferrobase-slots.ts"],
+    "exclude": ["node_modules", "**/dist"]
+}

@@ -436,7 +436,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.setupSteps` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -2046,7 +2046,8 @@ The total was not measured above 1,000,000 rows. When a run fails, the job runs 
 
 | Old | New |
 |---|---|
-| `@tinycld/core/lib/search/types` | `@tinycld/core/shared/lib/search/types`: `SearchRow`, `SourceRow`, `SearchRequest`, `SearchAnswer`, `SearchAdapterModule` |
+| `@tinycld/core/lib/search/types` | `@tinycld/core/shared/lib/search/types`: `SearchRow`, `SourceRow`, `SearchRequest`, `SearchAnswer`, `SearchAdapterModule`, `SearchContribution` |
+| `search: { adapter }` in the manifest | An entry in the slot `core.search`, below |
 | `row.slug` of `SearchRow` | `row.package` |
 | No date in a row | `at`, the date that orders the rows, in ms, or null. The rows of all packages go from new to old |
 | `@tinycld/core/lib/use-api-search` | `@tinycld/core/client/lib/use-api-search`, with the same options and the same result |
@@ -2082,6 +2083,39 @@ defineSearch({ rpc, log, reject }, 'widgets', async (request, { db }) => {
 - **A text that finds too much** (the error `too_many_rows` of `run`) gives the caller `rejected` with the reason `too_many_matches`, and no line in the log.
 - **Each other error of `run`, or a malformed row,** gives the caller `rejected` with the reason `search_failed`. The log has the package and the kind of the error. It does not have the text of the error, because that can have the words of the user.
 - **The answer has only the keys of `SourceRow`.** The app adds the name of the package. Put a value that only your package needs in `fields`.
+
+**The part of a package in the client.** The search shows a package only when it gives an entry in the slot `core.search`. An entry with no function `<package>.search` on the server shows as a failure in each search, so add both in one change. The entry is a small module, and it loads the actions when the search opens:
+
+```ts
+// manifest.ts
+client: { slots: { 'core.search': 'client/search' } },
+```
+
+```ts
+// client/search.ts
+import type { SearchContribution } from '@tinycld/core/shared/lib/search/types'
+
+const search: SearchContribution = { load: () => import('./search-actions') }
+export default search
+```
+
+```ts
+// client/search-actions.ts
+import { openPage } from '@tinycld/core/client/lib/open-page'
+import { packageHref } from '@tinycld/core/client/lib/org-routes'
+import type { SearchRow } from '@tinycld/core/shared/lib/search/types'
+import type { Href } from 'one'
+
+const onSelect = (row: SearchRow) => openPage(`${packageHref('widgets')}/${row.id}` as Href)
+
+export const useSearchActions = () => ({ onSelect })
+```
+
+- The search has the label, the icon and the place of `nav` in the manifest. `label` in the entry replaces the label.
+- The search calls `useSearchActions` of each package while it is open, also of one with no rows. So the hook only takes a navigation function or a store: it never reads, subscribes or writes.
+- A user types the `name` of the package and a colon to search only that package.
+- The search leaves out a hidden app, and one whose terms are not accepted: no name and no call.
+- `tests/fixtures/packages/searchalphastub` and `searchbetastub` are two full examples.
 
 ## Share links
 
@@ -3044,7 +3078,7 @@ export default contribution
 ```ts
 renderedHtml: {
     'application/x-order': ({ record }, options) =>
-        `/api/pkg/widgets/render/${record?.id}?${new URLSearchParams(options)}`,
+        `/api/widgets/render/${record?.id}?${new URLSearchParams(options)}`,
 },
 ```
 
@@ -3742,8 +3776,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 |---|---|
 | **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it could put them in another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the other input. On the emulator, no key went into the other input in 8 runs of three moves, and with the old code it got the focus in 3 of 3. The keys are still lost. With a press on another text while keys come, the other input got keys in 2 of 2 runs with the old code, and in 0 of 3 now. **Not good:** "New group" with an open reply box leaves the keyboard open, because the blur of the kit comes after its field is gone (lane 1a). TalkBack does not go past "Link" in an open edit, also with the old code (Task 4j). Not run yet: a press in an open edit, a kept draft that shows, and iOS (`docs/v1/native-trial.md`). The block ends when G22 is merged, or when these runs are good (lane 1e, Task 4h). **For the owner:** on Android, a fast typist with a hardware keyboard can also lose keys in the first edit after a start of the app, for 0.8 to 2.1 s after the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
 | The kit, on Android with a hardware keyboard: a button can get the focus after a field goes away, and Space or Enter presses it. Seen on the emulator with a plain input in a dialog that closes by Enter, 2 of 2 (`docs/v1/native-trial.md`). **For the owner:** with a hardware keyboard on Android, Space or Enter after a field goes away can press a button | Lane 1a |
-| **BLOCKS: a document that the server makes, on Android.** No document shows on Android until both are true. (a) On Android, the document is in a sandboxed `srcdoc` frame inside the web view. Today it is the page of the web view itself, and `react-native-webview` permits a load there when the JavaScript of the app does not answer in 250 ms. Two protections in the script stop a pressed link before that, but no native code blocks each load. (b) The checks in the row "`HtmlSurface` on an Android device" pass on a device. **Until then:** one switch holds each document back, `isDocumentHeldBack` in `packages/core/client/internal/file-viewer/document-hold.ts`. It has two readers. When a package gives a viewer for a type that has `renderedHtml`, `previews-store.ts` gives the file the viewer of core for that type, or a card with the reason and the download. `HtmlSurface.native.tsx` draws one sentence in place of the document, also in a share editor and in a page of a package. A package needs no check of the platform, and a print still gets the document and its CSS. Web and iOS do not wait for this row. **What removes the switch:** when (a) and (b) are true, the PR that closes this row deletes `document-hold.ts`, `previews/held-back-previews.tsx`, and the lines that read them | Lane 1f, before the first package shows a document on Android |
-| **For the sign-off of the owner.** The app on Android shows no document that the server makes. The user sees one of these: a card with the reason and the download, for a type that core does not show; the viewer of core for the type, such as the raw text of a `text/csv` file; only the sentence with the reason, in a page or a share editor of a package. iOS and web show the document. So one platform has a feature less. This ends when the frame is built **and** the checks on a device pass (the row **BLOCKS** above) | Open: the owner decides |
+| **BLOCKS: a document that the server makes, on Android.** **Built:** on Android, the document is in a sandboxed `srcdoc` frame inside the web view (`surface-shell.ts`). The policy of the page around it permits no address in a frame, so the web view itself stops each load of the document. Before, the document was the page of the web view, and `react-native-webview` permits a load there when the JavaScript of the app does not answer in 250 ms. In Chromium, no form, refresh, script or inner frame of the document loads an address, and no touch on a link, also when `html-surface.js` did not come. A press on a link with the middle button or with Ctrl is not a part of this: with no `html-surface.js`, it opens a tab in Chromium on a computer. The source of the web view opens none, and step 7 of the run looks at it. **Left: only the run on a device,** with the steps of "A rendered document on Android" in `docs/v1/native-trial.md`. No document shows on Android until it passes. **Until then:** one switch holds each document back, `isDocumentHeldBack` in `packages/core/client/internal/file-viewer/document-hold.ts`. It has two readers. When a package gives a viewer for a type that has `renderedHtml`, `previews-store.ts` gives the file the viewer of core for that type, or a card with the reason and the download. `HtmlSurface.native.tsx` draws one sentence in place of the document, also in a share editor and in a page of a package. A package needs no check of the platform, and a print still gets the document and its CSS. Web and iOS do not wait for this row. **What removes the switch:** when the run on a device passes, a commit of its own closes this row. It deletes `document-hold.ts`, `previews/held-back-previews.tsx`, the lines that read them, and the `export` of `DocumentView` | Lane 1f, before the first package shows a document on Android |
+| **For the sign-off of the owner.** The app on Android shows no document that the server makes. The user sees one of these: a card with the reason and the download, for a type that core does not show; the viewer of core for the type, such as the raw text of a `text/csv` file; only the sentence with the reason, in a page or a share editor of a package. iOS and web show the document. So one platform has a feature less. The frame that protects the user is built, and only the run on a device is left. This ends when that run passes (the row **BLOCKS** above) | Open: the owner decides |
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | Move the focus at a change of page. After a press on a settings row, or after `Agree` in the terms of an app, the focus is on `body`, so a user of the keyboard or of a screen reader starts at the top of the page again | The lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
@@ -3752,7 +3786,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on Android, and on both platforms what changed after its native run. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
-| `HtmlSurface` on an Android device. (1) With the JavaScript of the app busy for more than 250 ms, a pressed link must not load in the web view: `react-native-webview` permits the load then. (2) A cut document scrolls to its end in a `ScrollView`, and then the page scrolls. (3) A pressed link opens the browser, and the document stays. (4) The height is right: the script gives its messages with the address `null` there | Lane 1f, with the row **BLOCKS** |
+| `HtmlSurface` on an Android device: the steps of "A rendered document on Android" in `docs/v1/native-trial.md`. They cover a press on each kind of link with the app busy for more than 250 ms, a cut document in a `ScrollView`, the height, and an ended process of the web view | Lane 1f, with the row **BLOCKS** |
 | `HtmlSurface` in Safari and Firefox: the policy of a `srcdoc` frame, and a link in MathML. Only Chromium ran | Before the switch |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
