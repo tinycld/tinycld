@@ -205,6 +205,22 @@ const classifications = collection({
     },
 })
 
+// No rule: only server code asks for a classification. A row is there until its result is saved, so a second request for
+// the same record and user finds it. No evidence goes in it
+const classifier_requests = collection({
+    fields: {
+        app: text({ required: true }),
+        collection: text({ required: true }),
+        record_id: text({ required: true }),
+        user: relation('users', { required: true, onDelete: 'cascade' }),
+        preview: bool({ default: false }),
+        // The step whose job is waiting. A job of an older step does nothing
+        step: int({ default: 0 }),
+        created: date({ required: true }),
+    },
+    indexes: [{ fields: ['user', 'collection', 'record_id'], unique: true }],
+})
+
 // The spend of one month. Only server code writes it
 const classifier_usage = collection({
     fields: {
@@ -235,6 +251,7 @@ export const automation = {
     rule_secrets,
     classifier_labels,
     classifications,
+    classifier_requests,
     classifier_usage,
     webhook_deliveries,
 }

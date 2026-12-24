@@ -10,6 +10,8 @@ const PROBLEMS = {
     classifierEndpoint:
         'the setting classifierEndpoint has no effect: it must be an https address with no user name',
     classifierApiKey: 'the secret classifierApiKey cannot be read',
+    classifierApiKeyText:
+        'the secret classifierApiKey has no effect: it has a character that no key has, such as a line end',
 }
 
 /** One line in an hour: each member who opens a screen asks for the state. */
@@ -27,10 +29,17 @@ export async function readEndpoint(): Promise<string | null> {
     return null
 }
 
+/** With another character, `fetch` fails before it sends, and the request would look lost and have a cost. */
+const KEY_TEXT = /^[\x21-\x7e]+$/
+
 export async function readKey(): Promise<string | null> {
     try {
-        // A key from a file can have a line end, which no header takes
-        return (await secrets.get('classifierApiKey'))?.trim() || null
+        // A key from a file can have a line end
+        const key = (await secrets.get('classifierApiKey'))?.trim()
+        if (!key) return null
+        if (KEY_TEXT.test(key)) return key
+        await logProblem('classifierApiKeyText')
+        return null
     } catch (error) {
         const problem = kindOfError(error)
         // The caller is a hook or the load of the code, where no secret can be read

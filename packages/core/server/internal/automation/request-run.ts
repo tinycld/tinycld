@@ -2,8 +2,9 @@
 
 import type { Address, Db, Tx } from 'ferrobase:server'
 import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
+import { isPassing } from '@tinycld/core/server/internal/automation/error-kind'
 import {
-    countSlowRun,
+    countFailedEvaluation,
     type Evaluated,
     ended,
     evaluate,
@@ -15,6 +16,7 @@ import {
     storedRow,
     tellRunEnded,
 } from '@tinycld/core/server/internal/automation/evaluate-rule'
+import { storeAnswer, storedAnswer } from '@tinycld/core/server/internal/automation/job-answers'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import {
@@ -23,6 +25,7 @@ import {
     type Run,
     STEP_JOB,
     type StepPayload,
+    TOO_SLOW,
 } from '@tinycld/core/server/internal/automation/runs'
 
 // One text for each cause: another one would tell the owner of a personal rule that a record of another person exists
@@ -33,6 +36,10 @@ const NOT_STARTED = 'The run could not start.'
 
 export const START_JOB = 'automation-start'
 export const START_ATTEMPTS = 5
+/** With its answer, the functions of the package that say if the record is an event did their work. */
+const EVENT_KEY = 'the-event-is-known'
+/** With its answer, only a slow server ended the last try, and not the evaluation of the rule. */
+const SLOW_KEY = 'the-server-was-slow'
 
 export interface StartPayload {
     runId: string
@@ -113,6 +120,7 @@ async function evaluateRequest(
     { collection, record_id }: Run,
     rule: Rule,
     { depth, evenIfOff }: StartPayload,
+    attempt: number,
     db: Db,
     server: StartServer
 ): Promise<Requested> {
@@ -143,8 +151,20 @@ async function evaluateRequest(
         return refusedRun(NOT_FOR_RECORD)
     }
     const owners = await ownersOf(trigger, record, ofPackage)
+    if (attempt > 1) await storeAnswer(db, EVENT_KEY, true)
     const run = await evaluate(rule, { ...subject, record, owners }, db, server)
     return run ?? refusedRun(NOT_FOR_RECORD)
+}
+
+/**
+ * The end of a run that no attempt could start. When the evaluation of the rule failed, it counts as a failure of the
+ * rule, or a rule with a schedule would try for ever. An error of the functions of the package about the record is no
+ * fault of the rule, and a read or a write that takes too long is none too.
+ */
+async function notStarted({ record_id }: Run, db: Db): Promise<Requested> {
+    if ((await storedAnswer(db, SLOW_KEY)) !== null) return ended({ error: TOO_SLOW })
+    const isOfRule = !record_id || (await storedAnswer(db, EVENT_KEY)) !== null
+    return ended({ error: NOT_STARTED, ...(isOfRule && { isFailure: true }) })
 }
 
 /**
@@ -164,9 +184,24 @@ export async function startRequested(
     const rule = run && (await db.get('core/rules', run.rule))
     if (!run || !rule) return
     const isLast = attempt >= START_ATTEMPTS
-    const evaluated: Requested = isLast
-        ? ended({ error: NOT_STARTED })
-        : await evaluateRequest(run, rule, payload, db, server)
+    // Before the write: when it fails too, this line is all that says it, until `endLostRuns` ends the run
+    if (isLast && run.finished_at === null && run.run_plan === null) {
+        server.log.error('automation.start', 'a run could not start', { ruleId: rule.id, runId })
+    }
+    const noteSlow = async () => {
+        if (attempt === START_ATTEMPTS - 1) await storeAnswer(db, SLOW_KEY, true)
+    }
+    let evaluated: Requested
+    try {
+        evaluated = isLast
+            ? await notStarted(run, db)
+            : await evaluateRequest(run, rule, payload, attempt, db, server)
+    } catch (error) {
+        if (isPassing(error)) await noteSlow()
+        throw error
+    }
+    // What can fail now is only the write
+    await noteSlow()
     let isWritten = false
     await db.transaction(
         async tx => {
@@ -174,16 +209,13 @@ export async function startRequested(
             const now = await tx.get('core/rule_runs', runId)
             if (!now || now.finished_at !== null || now.run_plan !== null) return
             await tx.update('core/rule_runs', runId, evaluatedValues(evaluated))
-            await countSlowRun(tx, rule.id, evaluated, server)
+            await countFailedEvaluation(tx, rule.id, evaluated, server)
             const step: StepPayload = { runIds: [runId], action: 0 }
             if (evaluated.plan !== null) await server.jobs.enqueue(STEP_JOB, step)
             isWritten = true
         },
         { key: `start-run-${runId}` }
     )
-    if (isLast && isWritten) {
-        server.log.error('automation.start', 'a run could not start', { ruleId: rule.id, runId })
-    }
     const trigger = findTrigger(rule.trigger_ref)
     if (isLast || !isWritten || evaluated.plan !== null || trigger === undefined) return
     if (evaluated.isRefused) return
