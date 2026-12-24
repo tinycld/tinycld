@@ -728,19 +728,39 @@ The correction: an edit always uses the hidden input until its page had the focu
 
 In that last plain edit, the page got its focus a second time 2 ms after it said that it had the first one. From the code, the web view got the size of its place in the 0.3 s between the two, and Android can take the focus away at that layout. The message of the page does not tell if its focus came before the layout or after it, so the second focus stays. The new rule does not change it: the keyboard was not open yet, so the hidden input still takes part.
 
-**A correction for the keys that go into another input, or press a button. Unit tests only, no run on a device yet.** The key is still lost. `EditorFocusInput` (`EditorPages.native.tsx`) is the hidden input of Android, now before all other views of the app. When the web view leaves its place, Android looks for the first view that can take the focus, and finds this input. The facts below are from the source of Android 36 and React Native, not from a run:
+**A correction for the keys that go into another input.** The key is still lost. `EditorFocusInput` (`EditorPages.native.tsx`) is the hidden input of Android, now before all other views of the app. When the web view leaves its place, Android looks for the first view that can take the focus, and finds this input.
 
-- **Only during an edit.** `editable` of the input is true while an editor can be written. An input that is not `editable` is not enabled, and Android then gives it no focus: not at a start of the app, not with Tab, and not when another input goes away. `focusable` has no effect on an input of React Native on Android.
-- **The end of an edit.** The surface goes away first, and the input then gets the focus. `editable` becomes false after that. Android closes the keyboard and takes the focus away. When the user pressed another input, that one has the focus, and nothing changes for it.
-- **Its text is always empty**, Enter does not take the focus away, and a screen reader does not see it.
-- **The web views stay after the routes.** A web view with no place can take the focus too. Before the routes, it would be the first view for each input that goes away, also on a screen with no editor.
+- **When it can take the focus** (`focus-input.ts`, `page-focus.ts`). From the request for the focus until 0.5 s after the page lost it, or 0.5 s after the page was given it and did not say that it has it. An open edit with no focus is not in this time: a page pushed over the edit, a dialog over it, or a reply box that waits. At the end of an edit, the time ends at once.
+- **`editable` does it.** An input that is not `editable` is not enabled, and Android gives it no focus. When it has the focus at the change, Android takes the focus away and closes the keyboard. `focusable` has no effect on an input of React Native on Android.
+- **The page gets the focus only when the input is enabled on the device.** React Native runs a command such as `focus()` before the changes of the same frame. So the app waits for the second frame after the change.
+- **Its text is always empty**, Enter does not take the focus away, and a screen reader must not see it.
+- **An editor that waits outside the screen is not drawn** (`display: none`, `BootedEditor.tsx`), from the time that its page is ready. Its web view could take the focus: on 2026-12-24, "New group" in the settings was saved after an edit, the web view got the focus, and the keyboard stayed open. The code before this correction did it too.
 
-Not corrected:
+The runs on the emulator, 2026-12-24, at a machine load of 80 to 145. "Old" is `e9358969`, "new" is `97158a5a` or its code during the work. The first dialog rows ran before the waiting editor was hidden:
 
-- **A native `Modal`** is another window with its own focus. An editor in it has no hidden input.
-- **The end of an edit with a hardware keyboard.** When Android is not in touch mode, it gives the focus to another view when the hidden input loses it. That view can be a button, and Space or Enter then presses it. A press on a save button puts Android in touch mode, so this is for an edit that ends with a key.
+| Test | Old | New |
+|---|---|---|
+| Three moves with keys, a field above the editor: runs in which the field got the focus | 3 of 3. In 2 of them it also got keys | 0 of 5 |
+| The same, with the field in the `ScrollView` | not run | 0 of 3 |
+| The same, with a button first, and Space and Enter: runs in which the button was pressed | not run | 0 of 1. A second run was stopped, and showed no press until then |
+| Settings, "New group", by touch, after an edit in the same start: the keyboard is closed after "Save" | 0 of 2 | 4 of 4, and 1 of 1 before an edit |
+| A dialog with a field closes: before any editor, after an edit, with an editor that waits, on a page pushed over an edit, with an open reply box, and the link dialog cancelled. The keyboard is closed, and the hidden input does not have the focus | not run | yes, 1 time each. The page over an edit 2 times |
+| "Apply" of the link dialog: the next keys go into the text | not run | 1 of 1 |
+| Save, cancel, the system back, and another page over an edit: the keyboard is closed | not run | yes, 1 time each |
+| The first edit after a start: the keyboard opens, and all five keys arrive | see above | 3 of 3 |
+| Plain edits, one after the other | see above | 5 of 5 |
+| A start of the app with hardware keys: the hidden input does not get the focus | not run | yes, 1 time |
 
-Owed on a device: three moves with keys, with a field above the editor, a field in a `ScrollView` and a button first; the three ways out of an edit; a screen with no editor; a start with a hardware keyboard; TalkBack and Tab; the link dialog and a native modal.
+In the two runs with a correct count, 2 and 3 of 52 keys were lost. The page got the focus back 0.12 to 0.87 s after a move. After the press of a plain edit it was 0.28 to 0.54 s, and 0.75 to 1.9 s in the first edit.
+
+**Known limit: a hardware keyboard can press a button after an input goes away.** It is not a fault of the editor. When Android is not in touch mode, it gives the focus to another view, and that can be a button.
+
+- **A plain input in a dialog: seen, 2 of 2.** The steps: open the dialog, type, press an arrow key, press Enter. The dialog closed, `mInTouchMode` was false, and the first button of the screen had the focus. Space and Enter then pressed it two times.
+- **The editor: not seen in 4 runs, and they prove nothing.** After an arrow key and Escape the edit ended, but Android was still in touch mode, so no button could get the focus.
+
+Not corrected: **a native `Modal`** is another window with its own focus. An editor in it has no hidden input.
+
+Owed on a device: a native modal, Tab, TalkBack and the list of a screen reader, and iOS. A screen with no editor ran with an input that goes away or loses the focus. The input was gone before the first look, so only the good end was seen.
 
 No screen of core uses `LazyEditor` now. The time before the first focus is a known limit, with no correction planned. The hidden input could take these keys and give them to the page, but it would cut a word in work of the keyboard, and Backspace and Enter are no text.
 
