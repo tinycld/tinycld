@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import type { FilePreviewSource } from '@tinycld/core/client/file-viewer/types'
 import { AudioPreview } from '@tinycld/core/client/internal/file-viewer/previews/AudioPreview'
 import { VideoPreview } from '@tinycld/core/client/internal/file-viewer/previews/VideoPreview'
@@ -23,6 +23,7 @@ interface Playback {
     volume?: number
     muted?: boolean
     playbackRate?: number
+    played?: TimeRanges
 }
 
 /** happy-dom plays nothing, so the test gives the state of the element. */
@@ -82,6 +83,47 @@ describe.each([
         fail({ currentTime: 12, paused: true, readyState: 2, ...chosen })
         tryAgain()
         expect(load()).toMatchObject(chosen)
+    })
+
+    it('plays on when the page gets a new address, and goes on with one after a failure', async () => {
+        const renewUrl = vi.fn(async () => 'https://files.test/share/third')
+        const sourceAt = (name: string) => ({ ...shared(name), fileId: 'the file', renewUrl })
+        const { rerender, container } = show()
+        const showAt = (name: string) =>
+            rerender(h(Preview, { source: sourceAt(name), onClose: () => {} }))
+        const media = () => container.querySelector<HTMLMediaElement>(tag)
+        showAt('first')
+        const first = media()
+        showAt('second')
+        expect(media()).toBe(first)
+        expect(first?.src).toContain('/share/first')
+
+        // The newer address that is there comes before a request
+        const failed = async (...times: [number, number][]) => {
+            const element = media()
+            if (element === null) throw new Error(`no ${tag}`)
+            const played = {
+                length: times.length,
+                start: (index: number) => times[index][0],
+                end: (index: number) => times[index][1],
+            }
+            setPlayback(element, { currentTime: 12, paused: false, readyState: 2, played })
+            await act(async () => void fireEvent.error(element))
+        }
+        await failed([0, 59])
+        expect(media()?.src).toContain('/share/second')
+        expect(renewUrl).not.toHaveBeenCalled()
+        // The two parts are together 60 s: the file works, so two more addresses can load
+        await failed([0, 20], [100, 140])
+        expect(media()?.src).toContain('/share/third')
+        showAt('fourth')
+        await failed([0, 20], [100, 139])
+        expect(media()?.src).toContain('/share/fourth')
+        showAt('fifth')
+        await failed()
+        expect(media()).toBeNull()
+        expect(renewUrl).toHaveBeenCalledTimes(1)
+        expect(container.textContent).toContain('Download')
     })
 
     it('starts another file at 0', () => {
