@@ -121,6 +121,11 @@ describe('each role on each role', () => {
         const { canEnable } = memberActions(actor, { ...target, state: 'disabled' }, 9)
         const enable = await change(actor.fetch, id, { disabled: false })
         expect(enable, 'enable').toBe(expected(canEnable))
+
+        const tryDelete = await send(actor.fetch, 'DELETE', `/${id}?dryRun=true`)
+        expect(tryDelete, 'the dry run of a delete').toBe(expected(actions.canRemove))
+        const remove = await send(actor.fetch, 'DELETE', `/${id}`)
+        expect(remove, 'the delete').toBe(expected(actions.canRemove))
     })
 
     test.each(
@@ -151,6 +156,9 @@ describe('each role on each role', () => {
             await send(actor.fetch, 'POST', `/${actor.id}/mfa-reset`),
         ]
         expect(answers).toEqual(answers.map(() => 'forbidden'))
+        // A superuser can delete the own account here too, but this server has only one
+        const remove = await send(actor.fetch, 'DELETE', `/${actor.id}`)
+        expect(remove).toBe(kind === 'superuser' ? 'last_superuser' : 'forbidden')
         expect(await rowOf(root, actor.id)).toEqual(before)
     })
 })
@@ -174,10 +182,15 @@ test('the organization keeps its last owner, also when a superuser asks', async 
     expect(await send(fetch, 'POST', '', { id: invited, email, role: 'owner' })).toBe('ok')
 
     const last: TargetUser = { id: root.id, role: 'owner', isSuperuser: true, state: 'active' }
-    expect(memberActions(boss, last, 1)).toMatchObject({ roles: [], canDisable: false })
+    expect(memberActions(boss, last, 1)).toMatchObject({
+        roles: [],
+        canDisable: false,
+        canRemove: false,
+    })
     const before = await rowOf(root, root.id)
     expect(await change(fetch, root.id, { role: 'admin' })).toBe('last_owner')
     expect(await change(fetch, root.id, { disabled: true })).toBe('last_owner')
+    expect(await send(fetch, 'DELETE', `/${root.id}`)).toBe('last_owner')
     expect(await rowOf(root, root.id)).toEqual(before)
     expect(await change(fetch, invited, { role: 'guest' })).toBe('ok')
 })

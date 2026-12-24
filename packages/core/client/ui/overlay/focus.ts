@@ -1,6 +1,7 @@
 import { log } from '@tinycld/core/client/lib/logger'
 import { type RefObject, useEffect, useInsertionEffect, useRef } from 'react'
 import { Platform } from 'react-native'
+import { useBlurOnOpen } from './hold-native-focus'
 
 const FOCUSABLE =
     'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), ' +
@@ -50,6 +51,11 @@ interface UseFocusTrapOptions {
      * (`core.overlay.focus`) and goes no further.
      */
     onRestoreFocus?: () => void
+    /**
+     * Native: the field that has the focus keeps it when the layer opens. For a layer that only shows something while the
+     * user types on, such as a tooltip.
+     */
+    leavesFocus?: boolean
 }
 
 const nextFrame = (cb: () => void) => {
@@ -124,8 +130,10 @@ function whenVisible(container: HTMLElement, run: () => void): () => void {
 
 /**
  * Focus for a layer on web: move it in on open, keep it in while open, hand
- * it back on close. Native has no focus ring to manage. An input in the layer
- * that has `autoFocus` gets the focus, so no layer needs a timer for it.
+ * it back on close. Native has no focus ring to manage: there an open only
+ * takes the focus from the field that has it (`useBlurOnOpen`), and a close
+ * gives it to nothing. An input in the layer that has `autoFocus` gets the
+ * focus, so no layer needs a timer for it.
  */
 export function useLayerFocus({
     isActive,
@@ -134,7 +142,9 @@ export function useLayerFocus({
     trap = true,
     restore = true,
     onRestoreFocus,
+    leavesFocus = false,
 }: UseFocusTrapOptions) {
+    useBlurOnOpen(isActive && !leavesFocus)
     // The latest options, read at close. The restore belongs to the close
     // alone: an effect keyed on them would run its cleanup, and so restore
     // the focus, whenever one changed while the layer stayed open (an inline
@@ -146,13 +156,19 @@ export function useLayerFocus({
     const containerRef = useRef(container)
     containerRef.current = container
 
+    // On web, `restoreOnClose` does it. In development, StrictMode runs the
+    // cleanup of a layer that opens, and the effect again at once: the layer is
+    // still open in the next frame.
+    const isOpenRef = useRef(false)
     useEffect(() => {
         if (Platform.OS === 'web' || !isActive) return
+        isOpenRef.current = true
         return () => {
+            isOpenRef.current = false
             if (!restoreRef.current) return
             nextFrame(() => {
                 const latest = onRestoreFocusRef.current
-                if (latest) callRestoreFocus(latest)
+                if (latest && !isOpenRef.current) callRestoreFocus(latest)
             })
         }
     }, [isActive])
@@ -169,12 +185,21 @@ export function useLayerFocus({
     // another, the cleanup of the first runs before this.
     useEffect(() => {
         if (Platform.OS !== 'web' || !isActive || typeof document === 'undefined') return
-        const previous = originOf(surfaceOfBackdrop(activeAtOpenRef.current)).opener
-        open = [...open, containerRef]
+        const active = surfaceOfBackdrop(activeAtOpenRef.current)
+        const { opener, below } = originOf(active, layerAround(active))
+        const layer: Layer = {
+            containerRef,
+            opener,
+            below,
+            onRestoreFocusRef,
+            isClosed: false,
+            isAnswered: false,
+        }
+        open = [...open, layer]
         return () => {
-            open = open.filter(other => other !== containerRef)
-            if (!restoreRef.current) return
-            restoreOnClose(previous, containerRef.current, onRestoreFocusRef)
+            open = open.filter(other => other !== layer)
+            layer.isClosed = true
+            if (restoreRef.current) restoreOnClose(layer, containerRef.current)
         }
     }, [isActive])
 
@@ -215,8 +240,24 @@ export function useLayerFocus({
     }, [isActive, container, initialFocusRef, trap])
 }
 
-/** The surfaces of the open layers, the last one on top. */
-let open: readonly RefObject<HTMLElement | null>[] = []
+/** One open of a surface. */
+interface Layer {
+    containerRef: RefObject<HTMLElement | null>
+    /** The element that gets the focus back. */
+    opener: HTMLElement | null
+    /**
+     * The layer that `opener` is in, noted at the open. At the close the document cannot tell it any more: the content of
+     * a lower layer that closed first can be gone, or in the copy that plays its exit.
+     */
+    below: Layer | undefined
+    onRestoreFocusRef: RefObject<(() => void) | undefined>
+    isClosed: boolean
+    /** Its owner moved the focus, for this layer or for a question above it. */
+    isAnswered: boolean
+}
+
+/** The open layers, the last one on top. */
+let open: readonly Layer[] = []
 
 /**
  * A press on a backdrop can open a question above its layer. The layer then has the focus, and not its backdrop. When
@@ -226,78 +267,92 @@ function surfaceOfBackdrop(active: HTMLElement | null) {
     if (!isBackdrop(active)) return active
     const closed = closing.at(-1)
     if (closed) return closed.container
-    const surface = open.at(-1)?.current
+    const surface = open.at(-1)?.containerRef.current
     // An element with no `tabindex` takes no focus
     return surface?.hasAttribute('tabindex') ? surface : active
 }
 
 interface ClosingLayer {
+    layer: Layer
+    /** The ref of the layer can be empty by now. */
     container: HTMLElement
-    opener: HTMLElement | null
-    onRestoreFocusRef: RefObject<(() => void) | undefined>
-    /** Its owner moved the focus, for this layer or for a question above it. */
-    isAnswered: boolean
 }
 
-/** The layers that closed in this frame, each with the element that opened it. */
+/** The layers that closed in this frame. */
 let closing: readonly ClosingLayer[] = []
 
-/**
- * The element that gets the focus back from a layer that opens now. A layer
- * that opens from a row of a closing one (the help search, whose row opens the
- * drawer) takes the opener of the closing one: the row is gone by then. That
- * opener can be in a closing layer too (a menu in a dialog, whose row closes
- * both), and then the opener of the outer layer counts. `outermost` is that
- * layer, if there is one.
- */
-function originOf(
-    active: HTMLElement | null,
-    layers: readonly ClosingLayer[] = closing,
-    outermost?: ClosingLayer
-): { opener: HTMLElement | null; outermost?: ClosingLayer } {
-    const isGone = active === null || active === document.body || !active.isConnected
-    const layer =
-        layers.find(({ container }) => container.contains(active)) ??
-        (isGone ? layers.at(-1) : undefined)
-    if (layer === undefined) return { opener: active, outermost }
-    return originOf(
-        layer.opener,
-        layers.filter(other => other !== layer),
-        layer
-    )
+/** The open or closing layer that `element` is in. */
+function layerAround(element: HTMLElement | null): Layer | undefined {
+    const closed = closing.find(({ container }) => container.contains(element))
+    return closed?.layer ?? openLayerAround(element)
+}
+
+const openLayerAround = (element: HTMLElement | null) =>
+    open.findLast(({ containerRef }) => containerRef.current?.contains(element))
+
+/** On web, Reanimated plays an exit on a copy that has the real children, and they go away with it. */
+function isInExitCopy(element: HTMLElement): boolean {
+    if ('isDummy' in element) return true
+    return element.parentElement !== null && isInExitCopy(element.parentElement)
+}
+
+const isGone = (element: HTMLElement | null) =>
+    element === null || element === document.body || !element.isConnected || isInExitCopy(element)
+
+interface Origin {
+    opener: HTMLElement | null
+    below: Layer | undefined
+    /** The outermost closed layer on the way to `opener`, if there is one. */
+    outermost?: Layer
 }
 
 /**
- * Web: at the layer's close, hand the focus back to `previous` (or call the
+ * The element that gets the focus back in place of `opener`, which is in the
+ * layer `below`. A layer that opens from a row of a closing one (the help
+ * search, whose row opens the drawer) takes the opener of the closing one: the
+ * row is gone by then. That opener can be in a closed layer too (a menu in a
+ * dialog, whose row closes both), and then the opener of the outer layer counts.
+ */
+function originOf(
+    opener: HTMLElement | null,
+    below: Layer | undefined,
+    layers: readonly Layer[] = closing.map(({ layer }) => layer),
+    outermost?: Layer
+): Origin {
+    // A lower layer can close and open again while the one above it stays
+    const isBelowClosed = below?.isClosed === true && !openLayerAround(opener)
+    const closed = isBelowClosed ? below : isGone(opener) ? layers.at(-1) : undefined
+    if (closed === undefined) return { opener, below, outermost }
+    const others = layers.filter(layer => layer !== closed)
+    return originOf(closed.opener, closed.below, others, closed)
+}
+
+/**
+ * Web: at the layer's close, hand the focus back to its opener (or call the
  * owner's `onRestoreFocus`), if nothing else has claimed it.
  */
-function restoreOnClose(
-    previous: HTMLElement | null,
-    container: HTMLElement | null,
-    onRestoreFocusRef: RefObject<(() => void) | undefined>
-) {
+function restoreOnClose(layer: Layer, container: HTMLElement | null) {
     // A layer whose surface never mounted never took the focus.
     if (!container) return
-    const closed: ClosingLayer = {
-        container,
-        opener: previous,
-        onRestoreFocusRef,
-        isAnswered: false,
-    }
+    const closed: ClosingLayer = { layer, container }
     const closedBefore = closing
     closing = [...closing, closed]
     nextFrame(() => {
-        closing = closing.filter(layer => layer !== closed)
+        closing = closing.filter(other => other !== closed)
     })
     // An answer can close the question and the layer below it. A Sheet below is
     // still there while it slides out, but the focus in it would go with it. So
     // the question restores for the lower layer, whose own restore finds the
-    // focus in the question. Either of the two can close first.
-    const origin = () =>
-        originOf(
-            previous,
-            [...closedBefore, ...closing].filter(layer => layer !== closed)
+    // focus in the question. Either of the two can close first, also some
+    // frames before the other.
+    const origin = () => {
+        const others = [...closedBefore, ...closing].map(other => other.layer)
+        return originOf(
+            layer.opener,
+            layer.below,
+            others.filter(other => other !== layer)
         )
+    }
     // Hand focus back ONLY if nothing else has claimed it. A menu row
     // may act by moving focus somewhere new — a "Rename" row mounts an
     // autoFocus input — and that focus lands
@@ -318,15 +373,15 @@ function restoreOnClose(
     // inside it, so the re-check counts that as unclaimed too.
     nextFrame(() => {
         if (!isUnclaimed(container)) return
-        if (askOwner(closed)) return
+        if (askOwner(layer)) return
         const { opener, outermost } = origin()
         if (outermost && askOwner(outermost)) return
-        if (opener?.isConnected) opener.focus()
+        if (!isGone(opener)) opener?.focus()
     })
 }
 
 /** Calls the `onRestoreFocus` of the layer one time. False when it has none. */
-function askOwner(layer: ClosingLayer): boolean {
+function askOwner(layer: Layer): boolean {
     const onRestoreFocus = layer.onRestoreFocusRef.current
     if (!onRestoreFocus) return false
     if (!layer.isAnswered) {

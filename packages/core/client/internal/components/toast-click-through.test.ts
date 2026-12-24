@@ -3,6 +3,7 @@
 import { cleanup, render } from '@testing-library/react'
 import { ToastRenderer } from '@tinycld/core/client/internal/components/Toast'
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
+import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
 import { afterEach, describe, expect, it } from 'vitest'
 import { h } from '../../../../../tests/element'
 
@@ -26,7 +27,7 @@ describe('ToastRenderer', () => {
             duration: 4000,
             action: { label: 'Undo', onPress: () => {} },
         })
-        const { container, getByText } = render(h(ToastRenderer))
+        const { container, getByText } = render(h(OverlayProvider, null, h(ToastRenderer)))
 
         const takesPress = (node: Element | null) => {
             if (!node) throw new Error('a part of the toast is missing')

@@ -27,9 +27,11 @@ function shouldTryAgain(failures: number, error: Error): boolean {
  * `persons` is then empty or old. An organization with more than about 8,000 persons gets an error, because the answer
  * is too large. The hook works only below `DataProvider`.
  *
+ * With `isEnabled: false` it reads nothing, for a picker that does not show yet.
+ *
  *     const { persons, isReady, isError, retry } = usePersons()
  */
-export function usePersons() {
+export function usePersons({ isEnabled = true }: { isEnabled?: boolean } = {}) {
     // The app has one type of connection, which knows no function
     const connection = useFerrobase().connection as Connection<Rpc>
     const queryClient = useQueryClient()
@@ -37,12 +39,15 @@ export function usePersons() {
         queryKey: PERSONS_KEY,
         queryFn: () => connection.call('core.persons', null),
         retry: shouldTryAgain,
+        enabled: isEnabled,
     })
     const { data, refetch } = query
     // With no data, each new call sets `isError` back to false, so a list that always fails would look like loading
     const isError = query.isError || (data === undefined && query.errorUpdateCount > 0)
     // The answer of a function is not live
-    useEffect(() => watchPersons(connection, queryClient), [connection, queryClient])
+    useEffect(() => {
+        if (isEnabled) return watchPersons(connection, queryClient)
+    }, [connection, queryClient, isEnabled])
 
     const retry = useCallback(() => void refetch(), [refetch])
     return { persons: data ?? NOBODY, isReady: data !== undefined, isError, retry }

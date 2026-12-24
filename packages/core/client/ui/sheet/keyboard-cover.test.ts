@@ -1,4 +1,5 @@
 import {
+    centeredLiftFor,
     keyboardCap,
     keyboardLiftFor,
     keyboardOverlap,
@@ -38,6 +39,18 @@ describe('keyboardLiftFor', () => {
 
     it('does not lower a sheet when the overlap is smaller than the padding', () => {
         expect(keyboardLiftFor('bottom', 10, 34)).toBe(0)
+    })
+})
+
+describe('centeredLiftFor', () => {
+    it('puts the middle of a dialog in the middle of the room between the status bar and the keyboard', () => {
+        expect(centeredLiftFor(200, 0)).toBe(100)
+        expect(centeredLiftFor(336, 59)).toBe(138.5)
+    })
+
+    it('does not lower a dialog', () => {
+        expect(centeredLiftFor(0, 59)).toBe(0)
+        expect(centeredLiftFor(20, 59)).toBe(0)
     })
 })
 

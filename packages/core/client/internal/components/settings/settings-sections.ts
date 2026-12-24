@@ -37,13 +37,15 @@ const TEST_ID_PART: Record<SettingsAudience, string> = {
 export function settingsSections(
     role: string | null,
     links: readonly CoreSettingsLink[],
-    packages: readonly PackageWithSettings[]
+    packages: readonly PackageWithSettings[],
+    isSuperuser = false
 ): SettingsSection[] {
     const isMember = role !== null && role !== 'guest'
     const visible = links.filter(
         link =>
             mayOpen(audienceOf(link.id), role) &&
             (link.isForGuests !== false || isMember) &&
+            (link.isForSuperusers !== true || isSuperuser) &&
             (link.isVisible?.() ?? true)
     )
     const coreSection = (title: CoreSettingsLink['group']): SettingsSection => ({
