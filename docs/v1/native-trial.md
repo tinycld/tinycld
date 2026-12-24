@@ -1188,10 +1188,20 @@ The device and the binary of the first run, with a plain bundle of `026c6b79` an
 | Fault | Weight | Cause | Proposal |
 |---|---|---|---|
 | A row of a menu opens a dialog with a field: the field has the focus, and the keyboard does not open. A press on the field opens it. Seen with **Rename…**, each time in 7 runs. `v1` at `617def2b` has the same fault, 3 of 3 | medium | A menu is a window of its own. The field asks for the keyboard one time, while that window still has the focus. Logcat: `Ignoring showSoftInput() as view=… is not served`. The window of the app gets the focus 0.2 to 0.6 s after the press | Open the dialog when the window of the menu is gone, or ask for the keyboard again when the window of the app gets the focus |
-| A layer closes after a touch (**Cancel**), and then a key of a hardware keyboard comes: the soft keyboard opens with no field, and stays until the back button. `v1` at `617def2b` has it too (one run) | low | After a touch, `FocusPark` cannot take the focus, so no view has it. The keyboard app still serves the last input, which is gone, and shows itself at the key | Make a view with no text take the focus after a touch too. This needs native code |
-| **Drawer** is open and no field is in use: a key opens the soft keyboard. The first run did not show it, and each later run did. It also occurs with `show_ime_with_hard_keyboard` 0 | low | `LayerFocusHolder` is a text input. `showSoftInputOnFocus={false}` stops only the request of the app, not the one of the keyboard app (`SHOW_SOFT_INPUT_FROM_IME`) | A holder with the input type "none". React Native has no property for it |
+| A layer closes after a touch (**Cancel**), and then a key of a hardware keyboard comes: the soft keyboard opens with no field, and stays until the back button. `v1` at `617def2b` has it too (one run) | low | After a touch, `FocusPark` cannot take the focus, so no view has it. The keyboard app still serves the last input, which is gone, and shows itself at the key | None: accepted, see below |
+| **Drawer** is open and no field is in use: a key opens the soft keyboard. The first run did not show it, and each later run did. It also occurs with `show_ime_with_hard_keyboard` 0 | low | `LayerFocusHolder` is a text input. `showSoftInputOnFocus={false}` stops only the request of the app, not the one of the keyboard app (`SHOW_SOFT_INPUT_FROM_IME`) | None: accepted, see below |
 
-The two faults with a key are seen with the keys of `adb`. No real hardware keyboard ran.
+**The two faults with a key stay as they are.** A comparison with plain `v1` on the same day, with the keys of `adb`:
+
+| Step | Plain `v1` | With the kit |
+|---|---|---|
+| A field of the page, then the drawer of the help, then `xyz` | the letters go into the hidden name of the profile, 2 of 2, and the text was saved | the name does not change |
+| The drawer of a group, then Space and Enter | the page below gets the keys: "New group" opened (1 run) | the page gets no key. Space opens the soft keyboard, 3 of 3 |
+| **New group**, **Cancel** with a touch, then Space | the soft keyboard opens with no field, 1 of 2 | the same, 1 of 1 |
+
+With a USB keyboard that `uinput` simulates, both faults also occur, with `show_ime_with_hard_keyboard` 1 and 0, but only the small button of Gboard shows. So the cost is a soft keyboard with no field for a key of a tool. No real hardware keyboard ran.
+
+The first form of the correction of step 38 opened the keyboard in 2 of 3 runs. In the other run no second request came. The back button and the notifications (step 40) kept the keyboard closed.
 
 ### The second run on iOS of 2026-12-24
 
