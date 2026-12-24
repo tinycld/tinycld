@@ -1,6 +1,13 @@
 import type { EditorHandle, EditorResult } from '@tinycld/core/client/lib/editor/types'
 import type { EditorContentFormat } from './options'
 
+/** The editor is not there any more. On native its page stopped, and it can come back. */
+export class EditorGoneError extends Error {
+    constructor() {
+        super('the editor is gone')
+    }
+}
+
 export interface Replaced {
     text: string | null
     hasTyped: boolean

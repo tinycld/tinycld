@@ -34,7 +34,7 @@ import {
     shareFiles,
     withoutLocalPictures,
 } from './extract-image-files'
-import type { RichEditorHandle, RichEditorResult } from './handle'
+import { EditorGoneError, type RichEditorHandle, type RichEditorResult } from './handle'
 import { useLinkShortcutListeners } from './link-shortcut-listeners'
 import { mentionsAsText, resetMentionLabels, setMentionLabels } from './mention-node'
 import type { UseRichEditorOptions } from './options'
@@ -317,7 +317,7 @@ function handleOf(tiptapEditor: Editor, isCollab: boolean): RichEditorHandle {
     const steps = createDocumentSteps(tiptapEditor, memory)
     // An empty text for an editor that is gone would be saved over the text of a record
     const readable = () => {
-        if (tiptapEditor.isDestroyed) throw new Error('the editor is gone')
+        if (tiptapEditor.isDestroyed) throw new EditorGoneError()
         return tiptapEditor
     }
     const writable = (method: string) => {

@@ -435,32 +435,103 @@ describe('a page that stops', () => {
         expect(focusInput.isGuarded()).toBe(true)
     })
 
-    test('a page that does not answer ends the need of a press, and the user hears of it', async () => {
+    /** A press on a text whose page starts only with `load`, and then says nothing more. */
+    function pressWithSilentPage() {
         const heard = vi.fn()
         onTestFinished(onErrorNotice(heard))
         stopBoots()
         const note = newProbe()
         render(page(surface({ surfaceId: 'note:a', probe: note, value: 'one' })))
         act(() => note.handle?.edit())
-        await pass(1000)
+        const load = () => {
+            const pooled = editorPages.get().at(-1)
+            if (!pooled) throw new Error('no page')
+            const { source, boot } = pooled
+            editorPages.attach(source.key, boot, { postMessage: () => {}, requestFocus: () => {} })
+            const data = JSON.stringify({ type: 'editor-ready' })
+            act(() => editorPages.receive(source.key, boot, 'about:blank', data))
+        }
+        return { note, heard, load }
+    }
+
+    test('a page that does not load in 10 s ends the need of a press, and the user hears of it', async () => {
+        const { heard } = pressWithSilentPage()
+        await pass(9500)
         expect(focusInput.isWanted()).toBe(true)
         expect(heard).not.toHaveBeenCalled()
-        await pass(3000)
+        await pass(1000)
         expect(focusInput.isWanted()).toBe(false)
         expect(heard).toHaveBeenCalledOnce()
     })
 
-    test('a cancel before that says nothing', async () => {
-        const heard = vi.fn()
-        onTestFinished(onErrorNotice(heard))
-        stopBoots()
+    test('a page that loads late has 3 s from then', async () => {
+        const { heard, load } = pressWithSilentPage()
+        await pass(8000)
+        load()
+        await pass(2800)
+        expect(focusInput.isWanted()).toBe(true)
+        expect(heard).not.toHaveBeenCalled()
+        await pass(400)
+        expect(focusInput.isWanted()).toBe(false)
+        expect(heard).toHaveBeenCalledOnce()
+    })
+
+    test('a page that stops during the wait gives a message only the second time', async () => {
+        const { heard, load } = pressWithSilentPage()
+        await pass(100)
+        load()
+        await pass(100)
+        crash()
+        await pass(5000)
+        expect(focusInput.isWanted()).toBe(true)
+        expect(heard).not.toHaveBeenCalled()
+        load()
+        await pass(100)
+        crash()
+        await pass(10)
+        expect(focusInput.isWanted()).toBe(false)
+        expect(heard).toHaveBeenCalledOnce()
+    })
+
+    test('a press that ended before gives no message: with a cancel, or in the background', async () => {
+        const first = pressWithSilentPage()
+        await pass(1000)
+        act(() => first.note.handle?.cancel())
+        await pass(11000)
+        expect(first.heard).not.toHaveBeenCalled()
+        cleanup()
+        const second = pressWithSilentPage()
+        await pass(1000)
+        focusInput.endPresses()
+        await pass(11000)
+        expect(second.heard).not.toHaveBeenCalled()
+    })
+
+    test.each([
+        ['takes no focus from another input', true, 0],
+        ['takes the focus when no input has it', false, 1],
+    ])('a page that comes after the press ended %s', async (_, isOther, count) => {
         const note = newProbe()
         render(page(surface({ surfaceId: 'note:a', probe: note, value: 'one' })))
+        onTestFinished(focusInput.lookAtOthers(() => isOther))
         act(() => note.handle?.edit())
-        await pass(1000)
-        act(() => note.handle?.cancel())
-        await pass(3000)
-        expect(heard).not.toHaveBeenCalled()
+        focusInput.endPresses()
+        const focus = vi.spyOn(editorPages, 'focus')
+        onTestFinished(() => focus.mockRestore())
+        await pass(300)
+        expect(note.handle?.isEditing()).toBe(true)
+        expect(focus.mock.calls.length > 0).toBe(count > 0)
+    })
+
+    test('a page that comes during the press takes the focus also from another input', async () => {
+        const note = newProbe()
+        render(page(surface({ surfaceId: 'note:a', probe: note, value: 'one' })))
+        onTestFinished(focusInput.lookAtOthers(() => true))
+        const focus = vi.spyOn(editorPages, 'focus')
+        onTestFinished(() => focus.mockRestore())
+        act(() => note.handle?.edit())
+        await pass(300)
+        expect(focus).toHaveBeenCalled()
     })
 
     test('a cancel before the page is ready ends the need for the hidden input', async () => {

@@ -12,7 +12,7 @@ import { log } from '@tinycld/core/client/lib/logger'
 import { fileIdOf, fileSrc } from '@tinycld/core/shared/lib/editor/rich/authed-image'
 import type * as z from 'zod/mini'
 import type { RichEditorCollabOptions } from './extensions'
-import type { RichEditorHandle } from './handle'
+import { EditorGoneError, type RichEditorHandle } from './handle'
 import type { EditorContentFormat } from './options'
 import {
     APP_CONFIGURE,
@@ -50,6 +50,12 @@ import {
 
 /** The page answers in some milliseconds. After this time it hangs, and the caller must be able to tell the user. */
 const ANSWER_LIMIT_MS = 3000
+
+/**
+ * Before the page is loaded, the start of the web view is in the time too. On the emulator the first start took up to 2.1 s,
+ * and a slow phone needs more. After this time the page does not come, and the user must hear of it.
+ */
+const START_LIMIT_MS = 10_000
 
 export type PageKey = z.infer<typeof keySchema>['key']
 
@@ -89,7 +95,7 @@ interface Relay {
     awareness: AwarenessWebViewHost | null
 }
 
-const gone = () => new Error('the editor is gone')
+const gone = () => new EditorGoneError()
 
 export type RichPageHost = ReturnType<typeof createRichPageHost>
 
@@ -281,19 +287,30 @@ export function createRichPageHost(options: RichPageHostOptions) {
         return true
     }
 
+    const limitOf = (end: (error: Error) => void, time: number) =>
+        setTimeout(() => end(new Error('the editor did not answer')), time)
+
+    /** The page is loaded and builds the editor, so the longer time for its start ends here. */
+    function limitAnswers(generation: number) {
+        for (const request of waiting.values()) {
+            if (request.generation !== generation) continue
+            clearTimeout(request.limit)
+            request.limit = limitOf(request.reject, ANSWER_LIMIT_MS)
+        }
+    }
+
     function ask(generation: number, type: string, payload: object): Promise<unknown> {
         return new Promise((resolve, reject) => {
             const id = `${generation}-${++requests}`
             const end = (error: Error) => {
-                clearTimeout(limit)
+                clearTimeout(request.limit)
                 waiting.delete(id)
                 reject(error)
             }
-            const limit = setTimeout(
-                () => end(new Error('the editor did not answer')),
-                ANSWER_LIMIT_MS
-            )
-            waiting.set(id, { generation, resolve, reject: end, limit })
+            const isLoaded = isInPage(generation)
+            const limit = limitOf(end, isLoaded ? ANSWER_LIMIT_MS : START_LIMIT_MS)
+            const request: Waiting = { generation, resolve, reject: end, limit }
+            waiting.set(id, request)
             const send = () => {
                 // It ended while the editor was built
                 if (!waiting.has(id)) return
@@ -399,6 +416,7 @@ export function createRichPageHost(options: RichPageHostOptions) {
             const { generation, config } = surface
             const content = contentFor(surface)
             asked = generation
+            limitAnswers(generation)
             sentConfig = JSON.stringify(config)
             return { generation, config, content }
         },

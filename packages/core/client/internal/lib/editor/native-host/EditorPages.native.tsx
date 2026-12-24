@@ -19,8 +19,21 @@ import { hiddenInputProps, isPlaced, PARKED, pageViewOf } from './page-view'
 /** See `hiddenInputProps`. The app has one, and the pages of all editors use it. */
 const hiddenInput = createRef<TextInputInstance>()
 
+/** The input with the focus, when it is not the hidden one. */
+function otherInput() {
+    const focused = TextInput.State.currentlyFocusedInput()
+    return focused === hiddenInput.current ? null : (focused ?? null)
+}
+
 /** They must be the first views of the app that can take the focus. */
 export function EditorFocusInput() {
+    useEffect(() => focusInput.lookAtOthers(() => otherInput() !== null), [])
+    useEffect(() => {
+        const subscription = AppState.addEventListener('change', state => {
+            if (state === 'background') focusInput.endPresses()
+        })
+        return () => subscription.remove()
+    }, [])
     if (Platform.OS !== 'android') return <BlurForPress />
     return (
         <>
@@ -67,16 +80,24 @@ function FocusGuard() {
     )
 }
 
-/** iOS has no hidden input, and a press on a text does not take the focus from another input. */
+/**
+ * iOS has no hidden input, and a press on a text does not take the focus from another input. The keyboard closes with the
+ * blur, so a page that is ready takes the focus itself: only the keys of a short time go into the other input then.
+ */
 function BlurForPress() {
-    useEffect(() => focusInput.onPress(() => TextInput.State.currentlyFocusedInput()?.blur()), [])
+    useEffect(
+        () =>
+            focusInput.onPress(isPageReady => {
+                if (!isPageReady) otherInput()?.blur()
+            }),
+        []
+    )
     return null
 }
 
 /** The user can press on a text while another input has the focus. The keys must not go on to that input. */
 function takeFocusForPress() {
-    const focused = TextInput.State.currentlyFocusedInput()
-    if (focused != null && focused !== hiddenInput.current) hiddenInput.current?.focus()
+    if (otherInput()) hiddenInput.current?.focus()
 }
 
 function HiddenInput() {
@@ -91,12 +112,6 @@ function HiddenInput() {
     }, [isWanted])
     useEffect(() => () => focusInput.note(null), [])
     useEffect(() => focusInput.onPress(takeFocusForPress), [])
-    useEffect(() => {
-        const subscription = AppState.addEventListener('change', state => {
-            if (state === 'background') focusInput.endPresses()
-        })
-        return () => subscription.remove()
-    }, [])
     return (
         <View
             style={styles.parked}

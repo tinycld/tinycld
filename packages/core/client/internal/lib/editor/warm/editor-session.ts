@@ -1,8 +1,9 @@
 import { isNoOpEdit } from '@tinycld/core/client/internal/lib/editor/commit-policy'
 import { focusInput } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
-import type {
-    Replaced,
-    RichEditorHandle,
+import {
+    EditorGoneError,
+    type Replaced,
+    type RichEditorHandle,
 } from '@tinycld/core/client/internal/lib/editor/rich/handle'
 import type { UseRichEditorOptions } from '@tinycld/core/client/internal/lib/editor/rich/options'
 import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
@@ -167,6 +168,10 @@ export function createEditorSession(
     let endPress = noPress
     /** The editor that a press waits for. It was asked for its text, so that a page that says nothing has an end. */
     let awaited: RichEditorHandle | null = null
+    /** The page can stop and start again during the wait. */
+    let isStoppedOnce = false
+    /** The press ended with no editor: a message came, or the user went to another input or left the app. */
+    let isPressOver = false
     /** For which editor and record a surface with `startOpen` began its edit. */
     let startedWith: WarmEditorLease['acquire'] | null = null
 
@@ -184,9 +189,17 @@ export function createEditorSession(
     function press(at?: Point) {
         if (!editor) {
             const endLast = endPress
-            endPress = focusInput.wantForPress()
+            endPress = focusInput.wantForPress({
+                isPageReady: lease.ready,
+                onEnd: () => {
+                    stopPress()
+                    isPressOver = true
+                },
+            })
             endLast()
             awaited = null
+            isStoppedOnce = false
+            isPressOver = false
         }
         open(at)
         watchPress()
@@ -196,6 +209,7 @@ export function createEditorSession(
         const end = endPress
         endPress = noPress
         awaited = null
+        isPressOver = false
         end()
     }
 
@@ -206,7 +220,14 @@ export function createEditorSession(
         awaited = from
         from.getHTML().catch(error => {
             if (awaited !== from || editor) return
+            if (error instanceof EditorGoneError && !isStoppedOnce) {
+                isStoppedOnce = true
+                awaited = null
+                watchPress()
+                return
+            }
             stopPress()
+            isPressOver = true
             log.warn('core.editor.lazy', 'a press got no editor', {
                 error,
                 surfaceId: rules.surfaceId,
@@ -276,11 +297,17 @@ export function createEditorSession(
         tellContinued(session)
     }
 
+    /** Not when the editor comes late, and the user types in another input now. */
+    function takeFocus(own: Session, from: RichEditorHandle) {
+        if (isPressOver && focusInput.isOtherFocused()) return
+        from.focus(own.at ?? 'end')
+    }
+
     /** The editor is there for the first time in this edit. */
     async function begin(own: Session, from: RichEditorHandle) {
         // Not the text of now: on native the user can type before the answer comes
         own.saved = from.readStart(rules.contentFormat).catch(() => own.value)
-        from.focus(own.at ?? 'end')
+        takeFocus(own, from)
         try {
             await from.getHTML()
         } catch {
@@ -294,7 +321,7 @@ export function createEditorSession(
         if (session !== own || !editor) return
         const shown = await showKept(own, editor, own.waiting)
         // The caret is behind what the user typed in the meantime
-        if (shown?.hasTyped === false && session === own) editor?.focus(own.at ?? 'end')
+        if (shown?.hasTyped === false && session === own && editor) takeFocus(own, editor)
         void startDraft(own, shown)
     }
 

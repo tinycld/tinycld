@@ -96,14 +96,36 @@ test('a press is told one time, when the device has the input enabled', () => {
     end()
 })
 
-test('with no hidden input, as on iOS, a press is told at once', () => {
+test('with no hidden input, as on iOS, a press is told at once, and if its page is ready', () => {
     const input = createFocusInput()
     const heard = vi.fn()
     input.onPress(heard)
     input.want()
     expect(heard).not.toHaveBeenCalled()
-    input.wantForPress()
+    input.wantForPress({ isPageReady: false })
+    input.wantForPress({ isPageReady: true })
+    expect(heard.mock.calls).toEqual([[false], [true]])
+})
+
+test('the owner of a press hears of an end that it did not ask for', () => {
+    const input = createFocusInput()
+    const heard = vi.fn()
+    input.wantForPress({ onEnd: heard })()
+    input.endPresses()
+    expect(heard).not.toHaveBeenCalled()
+    input.wantForPress({ onEnd: heard })
+    input.endPresses()
+    input.endPresses()
     expect(heard).toHaveBeenCalledOnce()
+})
+
+test('it knows of the focus of another input only while the app can look', () => {
+    const input = createFocusInput()
+    expect(input.isOtherFocused()).toBe(false)
+    const end = input.lookAtOthers(() => true)
+    expect(input.isOtherFocused()).toBe(true)
+    end()
+    expect(input.isOtherFocused()).toBe(false)
 })
 
 test('a press that ended before the input is enabled is not told', () => {

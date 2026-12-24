@@ -241,6 +241,26 @@ describe('the text', () => {
         expect(await goes).toBe('one')
     })
 
+    test('a page has 10 s to load, and 3 s from then to answer', async () => {
+        const failed = vi.fn()
+        const read = () => host.handleOf(1, false).getHTML().catch(failed)
+        void read()
+        await pass(9900)
+        expect(failed).not.toHaveBeenCalled()
+        await pass(200)
+        expect(failed).toHaveBeenCalledOnce()
+        void read()
+        await pass(8000)
+        host.update(surface(1, 'one'))
+        // The page is told to build its editor, and it says nothing
+        host.init()
+        await pass(2900)
+        expect(failed).toHaveBeenCalledOnce()
+        await pass(200)
+        expect(failed).toHaveBeenCalledTimes(2)
+        expect(failed.mock.calls[1]?.[0]).toHaveProperty('message', 'the editor did not answer')
+    })
+
     test('a box that was emptied while the page is gone comes back empty', async () => {
         show(surface(1, 'sent'))
         await pass()
