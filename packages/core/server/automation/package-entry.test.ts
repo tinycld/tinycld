@@ -516,7 +516,7 @@ describe('a rule sees what its owner sees', () => {
         await insert(boss, 'core/org_pkg_access', { id: newId(), ...access })
         const gift = { gizmo: id, user: member.id, title: 'given' }
         await expect(call(reader, 'automationstub.giveGizmo', gift)).rejects.toMatchObject({
-            code: 'package_read_only',
+            reason: 'package_read_only',
         })
         expect(await gizmosOf(reader)).toMatchObject([{ id, title: 'kept' }])
     })
