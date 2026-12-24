@@ -208,7 +208,7 @@ describe('refuses', () => {
             expect(await titled(script, 'Before the token')).toEqual([row])
             await expect(ask(script, ready)).rejects.toMatchObject(refused)
             await expect(
-                update(script, 'core/notifications', row.id, { is_read: true })
+                update(script, 'core/notifications', String(row.id), { is_read: true })
             ).rejects.toMatchObject(refused)
         } finally {
             connection.close()

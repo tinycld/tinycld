@@ -1090,7 +1090,9 @@ describe('the switches', () => {
             ready(title)
         )
         await jobsDone()
-        const rows = await post<Notification[]>('widgets/rows', { where: { title: { _eq: title } } })
+        const rows = await post<Notification[]>('widgets/rows', {
+            where: { title: { _eq: title } },
+        })
         expect(rows.map(({ user }) => user).sort()).toEqual(users.map(({ id }) => id).sort())
     })
 })
@@ -1647,9 +1649,9 @@ describe('a delivery that fails at each try', () => {
         const client = { id: user.id, connection: await connectAs(server, user) }
         try {
             await update(client, 'core/notifications', row.id, { is_dismissed: true })
-            for (const set of [{ push_state: 'sent' }, { title: 'Sent' }]) {
+            for (const [field, value] of Object.entries({ push_state: 'sent', title: 'Sent' })) {
                 await expect(
-                    update(client, 'core/notifications', row.id, set)
+                    update(client, 'core/notifications', row.id, { [field]: value })
                 ).rejects.toMatchObject(denied)
             }
         } finally {
