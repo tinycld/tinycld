@@ -9,7 +9,11 @@ export type EventConfig =
     | {
           channels: ChannelName[]
           variant: ToastVariant
-          /** The kind of the row. The server code of the package gives it with `provideNotificationKinds`. */
+          /**
+           * The kind of the row. The server code of the package gives it with `provideNotificationKinds`, with the access
+           * `self` or `administrators`. An event has no record, so the server refuses a kind with the access `record`: no row
+           * comes, and the log has the error.
+           */
           type: string
       }
 

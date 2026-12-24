@@ -1,9 +1,11 @@
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
 import { LoadingOrFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
+import { UnavailableReason } from '@tinycld/core/client/internal/components/settings/members/MemberSection'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
 import { useNotificationGroups } from '@tinycld/core/client/internal/lib/notify/use-notification-groups'
 import { useNotificationPreferences } from '@tinycld/core/client/internal/lib/notify/use-notification-preferences'
 import type { NotificationTypeInfo } from '@tinycld/core/client/lib/notify/notification-types'
+import { useServerActionState } from '@tinycld/core/client/lib/use-writes-available'
 import { Switch } from '@tinycld/core/client/ui/switch'
 import { Text, View } from 'react-native'
 
@@ -37,7 +39,7 @@ function NotificationSwitches() {
             />
         )
     }
-    return groups.map(group => (
+    const sections = groups.map(group => (
         <SettingsGroup key={group.package} title={group.label}>
             {group.types.map(info => (
                 <TypeSwitch
@@ -49,6 +51,17 @@ function NotificationSwitches() {
             ))}
         </SettingsGroup>
     ))
+    return (
+        <>
+            <SwitchesUnavailable />
+            {sections}
+        </>
+    )
+}
+
+function SwitchesUnavailable() {
+    const { accessibilityHint } = useServerActionState()
+    return <UnavailableReason text={accessibilityHint} testID="notification-types-unavailable" />
 }
 
 interface TypeSwitchProps {
@@ -58,6 +71,9 @@ interface TypeSwitchProps {
 }
 
 function TypeSwitch({ info: { type, label, description }, isOn, onChange }: TypeSwitchProps) {
+    const { isDisabled, accessibilityHint } = useServerActionState({
+        accessibilityHint: description,
+    })
     return (
         <View className="min-h-11 flex-row items-center gap-4 px-4 py-3">
             <View className="min-w-0 flex-1 gap-0.5">
@@ -67,8 +83,9 @@ function TypeSwitch({ info: { type, label, description }, isOn, onChange }: Type
             <Switch
                 testID={`notification-type-${type}`}
                 accessibilityLabel={label}
-                accessibilityHint={description}
+                accessibilityHint={accessibilityHint}
                 value={isOn}
+                isDisabled={isDisabled}
                 onValueChange={onChange}
             />
         </View>

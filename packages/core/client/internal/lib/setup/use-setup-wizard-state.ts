@@ -21,6 +21,8 @@ type Change = (state: WizardState) => WizardState
 /** Another tab, or another manager, made the row first. */
 const isTaken = hasCode('conflict')
 
+const NOT_LOADED = 'The setup is not loaded yet. Try again.'
+
 const startedNow = () => newWizardState(new Date().toISOString())
 
 /**
@@ -80,14 +82,17 @@ export function useSetupWizardState() {
         }
     }
 
+    const insertRow = (value: WizardState): Promise<void> =>
+        performMutations(function* () {
+            yield settings.insert({ id: newId(), ...SETUP_WIZARD, value })
+        })
+
     const save = async (change: Change): Promise<void> => {
         // Before that, no row in the store does not mean that there is none
-        if (!isReady) throw new UserError('The setup is not loaded yet. Try again.')
+        if (!isReady) throw new UserError(NOT_LOADED)
         if (await changeRow(change)) return
         try {
-            await performMutations(function* () {
-                yield settings.insert({ id: newId(), ...SETUP_WIZARD, value: change(startedNow()) })
-            })
+            await insertRow(change(startedNow()))
         } catch (error) {
             if (!isTaken(error)) throw error
             if (storedRow() === undefined) await loadRow()
@@ -108,6 +113,20 @@ export function useSetupWizardState() {
      */
     const update = (change: Change): Promise<void> => mutateAsync(change)
 
+    /**
+     * Makes the row if there is none, for a save that must come after it. Use it inside the function of a mutation, which
+     * tells the user about a failure.
+     */
+    const start = async (): Promise<void> => {
+        if (!isReady) throw new UserError(NOT_LOADED)
+        if (storedRow() !== undefined) return
+        try {
+            await insertRow(startedNow())
+        } catch (error) {
+            if (!isTaken(error)) throw error
+        }
+    }
+
     /** Reads again after a failure. */
     const retry = async (): Promise<void> => {
         try {
@@ -123,6 +142,7 @@ export function useSetupWizardState() {
         isReady,
         isError,
         retry,
+        start,
         update,
     }
 }

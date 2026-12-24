@@ -30,6 +30,7 @@ const NO_ANSWER: Refusal = {
 export async function holdWrites(page: Page) {
     const held: Held[] = []
     let isHolding = false
+    let count = 0
     await page.routeWebSocket('**/ws', socket => {
         const server = socket.connectToServer()
         /** The writes whose answer the page must not get. */
@@ -53,6 +54,7 @@ export async function holdWrites(page: Page) {
                 server.send(message)
                 return
             }
+            count += 1
             held.push({
                 accept: () => server.send(message),
                 refuse: refusal => refuseWrite(id, refusal),
@@ -74,6 +76,8 @@ export async function holdWrites(page: Page) {
         },
         /** Waits until the page sent a write. */
         arrived,
+        /** How many writes the page sent since `start`, also those with an answer. */
+        count: () => count,
         async refuse(refusal: string | Refusal) {
             await arrived()
             held.pop()?.refuse(typeof refusal === 'string' ? { code: refusal } : refusal)
@@ -116,4 +120,16 @@ export function watchSaves(page: Page): string[] {
         })
     })
     return saves
+}
+
+/** The answers of the server to the calls of its functions, as JSON, in their order. Call it before the page loads the app. */
+export function watchCallAnswers(page: Page): string[] {
+    const answers: string[] = []
+    page.on('websocket', socket => {
+        socket.on('framereceived', ({ payload }) => {
+            const text = String(payload)
+            if (JSON.parse(text).t === 'callResult') answers.push(text)
+        })
+    })
+    return answers
 }

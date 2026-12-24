@@ -47,16 +47,22 @@ async function openAs(email: string) {
     const db: Db = openDb({ url: server.url, auth }, id)
     onTestFinished(() => db.close())
     const write = vi.spyOn(db.connection, 'write')
+    /** The text of the bell in each render. */
+    const bellTexts: string[] = []
     const view = renderLiveHook(
-        () => ({
-            unread: useUnreadCount(),
-            list: useNewestNotifications(),
-            ...useNotificationMutations(),
-        }),
+        () => {
+            const unread = useUnreadCount()
+            bellTexts.push(unreadText(unread))
+            return {
+                unread,
+                list: useNewestNotifications(),
+                ...useNotificationMutations(),
+            }
+        },
         { db }
     )
     await view.until(({ list }) => expect(list.isReady).toBe(true))
-    return { ...view, write }
+    return { ...view, write, bellTexts }
 }
 
 test.each([
@@ -64,25 +70,30 @@ test.each([
     [1, '1'],
     [99, '99'],
     [100, '99+'],
+    [101, '99+'],
 ])('the text of %i unread rows is "%s"', (count, text) => {
     expect(unreadText(count)).toBe(text)
 })
 
 // One test, because the seed has the rows for one user, and the order counts
 test('the reads have a limit, and "Mark all read" reaches the rows after it', async () => {
-    const { until, result, write } = await openAs('collaborator@tinycld.org')
-    await until(({ unread }) => expect(unread).toBe(100))
+    const { until, result, write, bellTexts } = await openAs('collaborator@tinycld.org')
+    await until(({ unread }) => expect(unreadText(unread)).toBe('99+'))
     const { rows } = result.current.list
     expect(rows).toHaveLength(50)
     const times = rows.map(({ created_at }) => created_at)
     expect(times).toEqual(times.toSorted((a, b) => b - a))
 
     const [newest, second] = rows
+    bellTexts.length = 0
     act(() => result.current.dismiss.mutate(newest.id))
-    await until(({ list }) => {
+    await until(({ list, dismiss }) => {
+        expect(dismiss.isSuccess).toBe(true)
         expect(list.rows[0].id).toBe(second.id)
         expect(list.rows).toHaveLength(50)
     })
+    // The next row comes from the server only later, and the bell must not count one less until then
+    expect(new Set(bellTexts)).toEqual(new Set(['99+']))
 
     write.mockClear()
     act(() => result.current.markAllRead.mutate(second.created_at))

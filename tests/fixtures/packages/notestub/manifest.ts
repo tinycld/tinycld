@@ -11,6 +11,7 @@ export default defineManifest({
         slots: {
             'core.notificationTypes': 'client/notification-types',
             'core.notifyEvents': 'client/notify-events',
+            'core.sidebarAfterNavigation': 'sidebar/note',
         },
     },
 })

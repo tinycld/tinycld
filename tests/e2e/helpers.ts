@@ -48,6 +48,8 @@ export const SETTINGS_PATH = '/a/settings'
 interface SignInOptions {
     /** The page to open. The sign-in form shows in its place. The default is the settings page. */
     startAt?: string
+    /** What must be on the screen after the sign-in. The default is the shell, which a page of the setup does not have. */
+    landed?: Locator
 }
 
 /** Fills the sign-in form that is on the screen and sends it. It does not wait for the answer. */
@@ -61,21 +63,16 @@ export async function loginAs(
     page: Page,
     email: string,
     password: string,
-    { startAt = SETTINGS_PATH }: SignInOptions = {}
+    { startAt = SETTINGS_PATH, landed = appShell(page) }: SignInOptions = {}
 ): Promise<void> {
     await page.goto(startAt)
     await signInWith(page, email, password)
-    await expect(appShell(page)).toBeVisible()
+    await expect(landed).toBeVisible()
 }
 
-/** Signs in as the owner of the seed. `landed` is what must be on the screen then; the default is the shell. */
-export async function login(
-    page: Page,
-    { landed, ...options }: SignInOptions & { landed?: Locator } = {}
-): Promise<void> {
-    await loginAs(page, TEST_USER_EMAIL, TEST_USER_PASSWORD, options)
-    if (landed) await expect(landed).toBeVisible()
-}
+/** Signs in as the owner of the seed. */
+export const login = (page: Page, options?: SignInOptions): Promise<void> =>
+    loginAs(page, TEST_USER_EMAIL, TEST_USER_PASSWORD, options)
 
 /**
  * A second person at the same time: the seeded member, in a browser of their own. `page` keeps its user. The specs of a
