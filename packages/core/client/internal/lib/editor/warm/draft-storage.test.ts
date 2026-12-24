@@ -325,6 +325,17 @@ test('all drafts of a user have a limit, and the oldest goes first', () => {
     expect(length).toBeLessThanOrEqual(MAX_TOTAL_LENGTH + ada.userId.length)
 })
 
+test('a new write of a long draft does not count its own copy of before', () => {
+    const tab = openTab()
+    tab.setUser(ada.url, ada.userId)
+    // One copy and the other draft are below the limit, and two copies are above it
+    const text = 'x'.repeat(MAX_TOTAL_LENGTH * 0.6)
+    expect(tab.write(ada, draft('other'))).toBe(true)
+    expect(tab.write(ada, draft('long', { text }))).toBe(true)
+    expect(tab.write(ada, draft('long', { text }))).toBe(true)
+    expect(tab.list(ada).map(({ surfaceId }) => surfaceId)).toEqual(['other', 'long'])
+})
+
 test('a full storage is one failure, until a write works again', () => {
     const tab = openTab()
     tab.setUser(ada.url, ada.userId)

@@ -4,11 +4,12 @@ import {
     mkdtempSync,
     readdirSync,
     readFileSync,
+    renameSync,
     rmSync,
     writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { log } from '@tinycld/core/client/lib/logger'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -22,6 +23,7 @@ const device = vi.hoisted(() => ({
     /** What a write leaves on the disk before it fails. Null: a write works. */
     halfWrite: null as string | null,
     failIndex: false,
+    failRemoval: false,
     failDelete: false,
 }))
 
@@ -46,12 +48,20 @@ vi.mock('one', () => {
         }
     }
     class File extends Entry {
+        /** As the device does it: another file gets the text, and then takes the place of this one. */
         writeSync(text: string) {
-            writeFileSync(this.path, device.halfWrite ?? text)
-            if (device.halfWrite !== null) throw new Error(`No space for ${this.path}`)
+            const staging = join(dirname(this.path), '.staging')
+            try {
+                writeFileSync(staging, device.halfWrite ?? text)
+                if (device.halfWrite !== null) throw new Error(`No space for ${this.path}`)
+                renameSync(staging, this.path)
+            } finally {
+                rmSync(staging, { force: true })
+            }
         }
+        /** The device throws for bytes that are no text. */
         textSync() {
-            return readFileSync(this.path, 'utf8')
+            return new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(this.path))
         }
     }
     class Directory extends Entry {
@@ -71,10 +81,20 @@ vi.mock('one', () => {
             if (device.failIndex) throw new Error('No space')
             device.index.set(key, value)
         },
-        removeItem: (key: string) => void device.index.delete(key),
+        removeItem: (key: string) => {
+            if (device.failRemoval) throw new Error(`No space for ${key}`)
+            device.index.delete(key)
+        },
     }
     return { One: { Storage, FileSystem: { File, Directory, getDirectories } } }
 })
+
+// Only for `device-drafts`, which loads the session of the app
+vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
+vi.mock('react-native-keychain', () => ({ getAllGenericPasswordServices: async () => [] }))
+vi.mock('@ferrobase/client/auth/native', () => ({
+    secureStorage: () => ({ get: async () => null, set: async () => {} }),
+}))
 
 const ada = { url: 'https://one.example', userId: 'ada' }
 const bob = { url: 'https://one.example', userId: 'bob' }
@@ -112,6 +132,7 @@ beforeEach(() => {
     device.index.clear()
     device.halfWrite = null
     device.failIndex = false
+    device.failRemoval = false
     device.failDelete = false
     onFailure = vi.fn()
 })
@@ -171,16 +192,81 @@ test('a write that stops halfway keeps the last good text, and leaves no part of
     expect(onFailure).toHaveBeenCalledTimes(1)
 })
 
-test('an index that takes no entry keeps the last good text, and leaves no file', () => {
+test('an index that takes nothing refuses a new draft, and still has the last text of the others', () => {
     const drafts = start()
     drafts.setUser(ada.url, ada.userId)
     drafts.write(ada, draft('a'))
     const before = files()
     device.failIndex = true
-    expect(drafts.write(ada, draft('a', { text: 'newer' }))).toBe(false)
+    // The name of the file stays the same, so the index has nothing to write
+    expect(drafts.write(ada, draft('a', { text: 'newer' }))).toBe(true)
     expect(drafts.write(ada, draft('b'))).toBe(false)
     expect(files()).toEqual(before)
-    expect(textsOf(drafts)).toEqual([['a', 'secret', false]])
+    expect(textsOf(start())).toEqual([['a', 'newer', false]])
+    // And the mark of an older version comes and goes with the text
+    drafts.write(ada, draft('a', { html: 'x'.repeat(MAX_DRAFT_LENGTH + 1) }))
+    expect(textsOf(start())).toEqual([['a', 'newer', true]])
+    drafts.write(ada, draft('a', { text: 'last' }))
+    expect(textsOf(start())).toEqual([['a', 'last', false]])
+})
+
+test('a loss of power that takes the last writes of the index takes no draft', () => {
+    const drafts = start()
+    drafts.setUser(ada.url, ada.userId)
+    drafts.write(ada, draft('a'))
+    const before = new Map(device.index)
+    drafts.write(ada, draft('a', { text: 'newer' }))
+    device.index.clear()
+    for (const [key, name] of before) device.index.set(key, name)
+    expect(textsOf(start())).toEqual([['a', 'newer', false]])
+})
+
+test('an index that removes no entry keeps no text after a sign-out, and the next start corrects it', () => {
+    const warned = vi.spyOn(log, 'warn').mockImplementation(() => {})
+    const drafts = start()
+    drafts.setUser(ada.url, ada.userId)
+    for (const name of ['a', 'b', 'c']) drafts.write(ada, draft(name))
+    device.failRemoval = true
+    drafts.setUser(ada.url, null)
+    expect(files()).toEqual([])
+    expect(drafts.write(ada, draft('a'))).toBe(false)
+    expect(drafts.list(ada)).toEqual([])
+    // The message of the device can have the name of the entry, which has the ids
+    expect(JSON.stringify(warned.mock.calls)).not.toMatch(/ada|No space/)
+
+    device.failRemoval = false
+    start().setUser(ada.url, null)
+    expect([...device.index.keys()]).toEqual([])
+})
+
+test('a file that cannot be read stops no other draft, and the start removes it', () => {
+    const warned = vi.spyOn(log, 'warn').mockImplementation(() => {})
+    const drafts = start()
+    drafts.setUser(ada.url, ada.userId)
+    drafts.write(ada, draft('a'))
+    drafts.write(ada, draft('b'))
+    const isOfA = (name: string) => readFileSync(join(folder(), name), 'utf8').includes('of a"')
+    const broken = files().filter(isOfA)
+    expect(broken).toHaveLength(1)
+    writeFileSync(join(folder(), broken[0]), Buffer.from([0x7b, 0xff, 0xfe]))
+
+    expect(drafts.write(ada, draft('c'))).toBe(true)
+    expect(textsOf(drafts).map(([name]) => name)).toEqual(['b', 'c'])
+    expect(onFailure).not.toHaveBeenCalled()
+    // Each write reads each file, and one line of the log is sufficient
+    expect(warned).toHaveBeenCalledTimes(1)
+
+    const again = start()
+    expect(files()).not.toContain(broken[0])
+    expect(textsOf(again).map(([name]) => name)).toEqual(['b', 'c'])
+    expect(again.write(ada, draft('a'))).toBe(true)
+})
+
+test('the start of the app removes the lost files', async () => {
+    mkdirSync(folder())
+    writeFileSync(join(folder(), 'lost.json'), 'secret')
+    await import('./device-drafts')
+    expect(files()).toEqual([])
 })
 
 test('a text that is too long marks the copy of before', () => {

@@ -22,15 +22,21 @@ function fileOf(key: string): DiskFile | null {
     return name !== null && FILE_NAME.test(name) ? new One.FileSystem.File(folder(), name) : null
 }
 
+/** Only the code: the message of the device can have the path of the file or the name of the entry. */
+const warn = (message: string, error: unknown) =>
+    log.warn('core.editor.draft', message, { code: codeOf(error) })
+
 /** A file that stays is no failure of the caller: nothing names it any more, and the next start tries again. */
 function deleteFile(file: DiskFile): void {
     try {
         if (file.exists) file.delete()
     } catch (error) {
-        const code = codeOf(error)
-        log.warn('core.editor.draft', 'the file of a removed text stays on the disk', { code })
+        warn('the file of a removed text stays on the disk', error)
     }
 }
+
+/** The names of the files that cannot be read. Each write reads all files, and the log needs one line for each. */
+const unreadable = new Set<string>()
 
 /**
  * Each value is in a file of its own, and `One.Storage` has only the name of the file. `One.Storage` appends to one file,
@@ -41,15 +47,32 @@ function deleteFile(file: DiskFile): void {
  */
 export const openDraftDevice = (): KeyValues => ({
     keys: () => One.Storage.getAllKeys(),
+    /** A file that cannot be read is no value, so that it does not stop the other drafts. The next start removes it. */
     getItem(key) {
         const file = fileOf(key)
-        return file?.exists ? file.textSync() : null
+        try {
+            return file?.exists ? file.textSync() : null
+        } catch (error) {
+            if (file && !unreadable.has(file.name)) {
+                unreadable.add(file.name)
+                warn('the file of a text that is not saved cannot be read', error)
+            }
+            return null
+        }
     },
-    /** First the new file, then the index, then the old file: a stop at each point leaves one good text. */
+    /**
+     * A key keeps its file, so the index has nothing to write for a newer text. `writeSync` replaces the file in one step:
+     * a write that stops leaves the text of before. In One 2.24.0, iOS writes with `.atomic` (`write(data:to:append:)` of
+     * `HybridOneFileSystem.swift`), and Android renames a temporary file (`OneAtomicWrite.kt`).
+     */
     setItem(key, value) {
         const directory = folder()
         directory.create({ intermediates: true, idempotent: true })
         const before = fileOf(key)
+        if (before) {
+            before.writeSync(value)
+            return
+        }
         const file = new One.FileSystem.File(directory, `${newId()}.json`)
         try {
             file.writeSync(value)
@@ -58,13 +81,19 @@ export const openDraftDevice = (): KeyValues => ({
             deleteFile(file)
             throw error
         }
-        if (before) deleteFile(before)
     },
-    /** First the index: a text that the user dropped must not come back when the delete fails. */
+    /**
+     * The text goes away also when the index cannot remove its entry, which needs space on the disk. An entry with no file
+     * is no draft, and the next start removes it.
+     */
     removeItem(key) {
         const file = fileOf(key)
-        One.Storage.removeItem(key)
         if (file) deleteFile(file)
+        try {
+            One.Storage.removeItem(key)
+        } catch (error) {
+            warn('the name of a removed text stays in the index', error)
+        }
     },
 })
 
@@ -79,7 +108,6 @@ export function removeLostTexts(): void {
             if (entry instanceof One.FileSystem.File && !named.has(entry.name)) deleteFile(entry)
         }
     } catch (error) {
-        const code = codeOf(error)
-        log.warn('core.editor.draft', 'the files of removed texts were not looked at', { code })
+        warn('the files of removed texts were not looked at', error)
     }
 }

@@ -648,6 +648,8 @@ G104: the text of a draft is in a file of its own, in the folder `tinycld-drafts
 | Sign out with three drafts, one of them typed some seconds before | the folder is empty, and none of nine words is in a file |
 | The time of a write with ten other drafts of 190,000 characters each | 28 to 31 ms. With one short text, 7 ms |
 
+**Not run on iOS:** the steps after a change of the order of the files on the same day. Before it, each write made a new file and then deleted the old one. Now a draft keeps its file, and a removal deletes the file before the entry of the index. Unit tests with real files cover the new order.
+
 The files are not encrypted by the app, and the test does not look at the free space of the disk.
 
 **For the code of the editor on Android:**
