@@ -23,6 +23,7 @@ import { WEB_FORM_HOST_KEY } from '@tinycld/core/shared/internal/lib/forms/core-
 import { filesTooLargeText, MB } from '@tinycld/core/shared/internal/lib/web-forms/file-limits'
 import { POW_LIFE_MS, TICKET_LIFE_MS } from '@tinycld/core/shared/internal/lib/web-forms/proof'
 import {
+    ANSWERS_TOO_LONG_TEXT,
     isTooLargeToRead,
     MAX_ANSWERS_BYTES,
     MAX_FILES,
@@ -195,7 +196,7 @@ async function submit(request: Request, ctx: RouteContext<true>, live: LivePubli
     const body = await submissionOf(request)
     if (body === null) return unreadable()
     if (new Blob([JSON.stringify(body.answers)]).size > MAX_ANSWERS_BYTES) {
-        const text = 'The answers are too long'
+        const text = ANSWERS_TOO_LONG_TEXT
         return refusal(400, 'answers_too_large', text, { answers: text })
     }
     // The trap: a program that fills each field learns nothing from the answer
