@@ -30,7 +30,7 @@ export function gateOf(name: string, facts: GateFacts): PackageGate {
 }
 
 /** A function that gives the gate of each package. It is a new one only when an answer can change. */
-function useGateOf(): (name: string) => PackageGate {
+export function useGateOf(): (name: string) => PackageGate {
     const { hidden, isReady, isError } = useHiddenNames()
     const hiddenReady = useIsWaitOver({ isReady, isError })
     const terms = useTermsFacts()

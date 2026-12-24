@@ -103,7 +103,8 @@ interface AddActionMenuProps {
 
 function AddActionMenu({ buttonRef, actions, isDisabled, onSelect }: AddActionMenuProps) {
     const groups = usePackageGroups(actions)
-    const shared = sharedLabels(actions)
+    // Only of the choices that the menu shows: an app that is turned off is not in the groups
+    const shared = sharedLabels(groups.flatMap(({ items }) => items))
     const labelOf = ({ label, pkg, available }: CatalogAction, name: string) => {
         if (!available) return `${label} (needs ${pkg})`
         return shared.has(label) ? `${label} (${name})` : label
