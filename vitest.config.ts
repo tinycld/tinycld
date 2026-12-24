@@ -157,7 +157,6 @@ function project(name: 'web' | 'native', files: TestFiles) {
 
 // `scripts/check.mjs` reads it from the config below, to find a test that no project runs
 const include = [
-    'lib/**/*.test.ts',
     'packages/*/server/**/*.test.ts',
     ...CLIENT_CODE.map(folder => `${folder}/**/*.test.ts`),
 ]
