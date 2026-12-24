@@ -241,7 +241,11 @@ export function OverlayHost({ name }: { name: OverlayHostName }) {
         [name, registerHost]
     )
     useLayoutEffect(() => () => unregisterHost(name), [name, unregisterHost])
-    const hostItems = items[name] ?? []
+    // A change of the user or the server replaces the tree with the `sheet` host in one commit, and the layers of the old
+    // tree leave the list only after it. Drawn here, their content would mount again and read as the user who is gone.
+    // A layer that stays publishes a new item. Weak, so that nothing of that user stays in memory.
+    const [itemsOfOldHost] = useState(() => new WeakSet(items[name]))
+    const hostItems = (items[name] ?? []).filter(item => !itemsOfOldHost.has(item))
 
     return (
         <View
