@@ -23,6 +23,8 @@ type Input = ReturnType<typeof TextInput.State.currentlyFocusedInput>
 export function keyboardAfterWindow() {
     /** Set from the loss of the window until the request, or until nothing is left to wait for. */
     let wait: { before: Input; isBack: boolean } | null = null
+    /** The last field of the user that took the focus, until the event of its blur. */
+    let userField: Input
 
     const askForNewField = () => {
         const input = TextInput.State.currentlyFocusedInput()
@@ -47,7 +49,25 @@ export function keyboardAfterWindow() {
                 focus.remove()
             }
         },
-        onFocus: askForNewField,
+        onFocus: () => {
+            const input = TextInput.State.currentlyFocusedInput()
+            if (input != null && isUserField(input)) userField = input
+            askForNewField()
+        },
+        // The events of a new layer can come in the wrong order: its field takes the focus from the hidden input, and the
+        // events of the field come first. After the blur of the hidden input, React Native then knows no focused input, and
+        // the keyboard stays closed after a menu. The logs of a device show this.
+        //
+        // The events of a new view wait until it is mounted, for each view on its own. Why the field sometimes comes first
+        // is not known. The field has the focus as long as its own blur did not come.
+        onBlur: ({ target }: { target?: object | number }) => {
+            if (target === userField) userField = undefined
+            const isOfHiddenInput = typeof target === 'object' && !isUserField(target)
+            if (!isOfHiddenInput || !userField?.isConnected) return
+            // Does nothing when the state is right. If not, it asks for the keyboard too, as `autoFocus` did.
+            if (TextInput.State.currentlyFocusedInput() == null)
+                TextInput.State.focusTextInput(userField)
+        },
         onTouchStartCapture: () => {
             // The press in the menu comes before the window is back
             if (wait?.isBack) wait = null
