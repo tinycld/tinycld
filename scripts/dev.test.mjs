@@ -14,14 +14,16 @@ const LIMIT = { timeout: 60_000 }
 const PAGE = 'packages/widgets/client/editor-page'
 
 /**
- * In place of the server, a process that ends with 3 when the file `go` is there. It writes each signal to the file
- * `signals`, stops some time after the first one, and does not stop at SIGHUP, as `ferrobase dev`.
+ * In place of the server, a process that ends with 3 when the file `go` is there. It makes the file `signals` when it
+ * listens for signals, and writes each one there. It stops some time after the first one, and does not stop at SIGHUP,
+ * as `ferrobase dev`.
  */
 const SERVER = `const { appendFileSync, existsSync } = require('node:fs')
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {
     appendFileSync('signals', signal + ' ')
     if (signal !== 'SIGHUP') setTimeout(() => process.exit(130), 200)
 })
+appendFileSync('signals', '')
 setInterval(() => existsSync('go') && process.exit(3), 20)`
 
 /** `pnpm run dev` with one editor page. */
@@ -51,13 +53,15 @@ main(${JSON.stringify(app)}, {
     const started = [dev.pid]
     t.after(() => started.filter(runs).map(pid => process.kill(pid, 'SIGKILL')))
     const output = join(app, PAGE, 'page.generated.ts')
-    await until(() => existsSync(output) || dev.exitCode !== null)
+    const received = join(app, 'signals')
+    // A signal before the server listens for it ends the server, and no file says so
+    await until(() => (existsSync(output) && existsSync(received)) || dev.exitCode !== null)
     assert.equal(dev.exitCode, null, '`dev` ended before it built the page')
     // The server, and esbuild for the watch of the page
     const children = childrenOf(dev.pid)
     assert.ok(children.length >= 2)
     started.push(...children)
-    const signals = () => readFileSync(join(app, 'signals'), 'utf8')
+    const signals = () => readFileSync(received, 'utf8')
     return { app, dev, ended, children, signals }
 }
 
