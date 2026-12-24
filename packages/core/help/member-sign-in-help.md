@@ -40,6 +40,15 @@ signs in with the password and turns on two-step verification again.
 The app passwords still work after this. If a stranger can have one, send a reset
 link also: a new password stops them.
 
+## The member lost the password and the phone
+
+1. Choose **Reset two-step verification** first. It stops each reset link that you
+   sent before.
+2. Then make a reset link and send it.
+
+These changes also stop a reset link that was sent: **Sign out everywhere**, a new
+role, and **Disable the account**. Make a new link after them.
+
 ## The member lost a device
 
 Choose **Sign out everywhere**. Each session ends at once. The password stays the
@@ -52,5 +61,8 @@ and cannot sign in. The app passwords stop. The data stays.
 
 To give the access back, choose **Enable the account**. The person signs in with
 the same password, and makes new app passwords.
+
+For a person who did not accept the invite yet, a disable stops the invite link.
+After the enable, make a new link and send it.
 
 For the roles and the invites, see [Members and roles](help://core:organizations).
