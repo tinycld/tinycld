@@ -1,5 +1,6 @@
 import { useFileUrl } from '@tinycld/core/client/lib/use-file-url'
 import { avatarThumbOf, type CropRect, parseCrop } from '@tinycld/core/shared/lib/avatar'
+import { thumbnailAddress } from '@tinycld/core/shared/lib/thumbnail-address'
 
 export interface AvatarFile {
     /** The id of the stored picture. */
@@ -36,11 +37,6 @@ export function useAvatarUrl(user: AvatarFile | null | undefined): ResolvedAvata
     }
 }
 
-/**
- * The address of the small picture of a stored file, from the address of the file and its crop. The signature of a file
- * is also good for its thumbnails. A public file has none.
- */
-export function thumbOf(url: string, crop: CropRect): string {
-    // Not `URL`: the one of React Native cannot change a path
-    return url.replace(/(?=\?|$)/, `/thumb/${avatarThumbOf(crop)}`)
-}
+/** The address of the small picture of an avatar or of the logo, from the address of the file and its crop. */
+export const thumbOf = (url: string, crop: CropRect): string =>
+    thumbnailAddress(url, avatarThumbOf(crop))

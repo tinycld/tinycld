@@ -335,6 +335,18 @@ function handleOf(tiptapEditor: Editor, isCollab: boolean): RichEditorHandle {
             if (!writable('replaceStart')) return { text: null, hasTyped: false }
             return steps.replaceStart(html, format)
         },
+        readNow: format => {
+            if (tiptapEditor.isDestroyed || isCollab) return null
+            const { doc } = tiptapEditor.state
+            const html = steps.writeOrNull('html', doc)
+            return html === null ? null : { html, text: steps.writeOrNull(format, doc) }
+        },
+        onChange: listener => {
+            tiptapEditor.on('update', listener)
+            return () => {
+                tiptapEditor.off('update', listener)
+            }
+        },
     }
 }
 

@@ -17,6 +17,7 @@ import {
     openSession,
     type Session,
     subscribeSession,
+    subscribeUsers,
 } from '@tinycld/core/client/lib/session'
 import {
     startCoreServer,
@@ -378,6 +379,30 @@ test('a removed server loses its session, and no other one becomes the active on
     setActiveServer(first.url)
     await currentSession()?.auth.start()
     expect(currentSession()?.auth.state).toBe('signedOut')
+})
+
+test('a listener hears the user of each server, and each end of a session', async () => {
+    await forgetAll()
+    const users = new Map<string, string | null>()
+    setActiveServer(first.url)
+    await currentSession()?.signIn(EMAIL, PASSWORD)
+    const id = currentSession()?.auth.user?.id
+    // Also a user who was there before the listener
+    onTestFinished(subscribeUsers((url, userId) => users.set(url, userId)))
+    expect(users.get(first.url)).toBe(id)
+
+    await currentSession()?.signIn('collaborator@tinycld.org', PASSWORD)
+    expect(users.get(first.url)).toBe(currentSession()?.auth.user?.id)
+    expect(users.get(first.url)).not.toBe(id)
+
+    // Another server on the screen is no end of the session
+    setActiveServer(second.url)
+    await currentSession()?.auth.start()
+    expect(users.get(first.url)).toEqual(expect.any(String))
+    expect(users.get(second.url)).toBeNull()
+
+    await forgetServer(first.url)
+    expect(users.get(first.url)).toBeNull()
 })
 
 test('a removed server that is not the active one loses its session too', async () => {
