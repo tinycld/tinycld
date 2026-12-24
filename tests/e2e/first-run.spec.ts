@@ -3,7 +3,10 @@ import { createInterface } from 'node:readline'
 import type { Page } from '@playwright/test'
 import { NEW_PASSWORD } from './harness/accounts'
 import { test as base, expect } from './harness/test'
-import { appShell, clearSession, loginAs, signInWith } from './helpers'
+import { clearSession, loginAs, signInWith } from './helpers'
+import { CORE_STEP_IDS, expectSetupStep, setupStep } from './setup-helpers'
+
+const WORKSPACE = CORE_STEP_IDS.workspace
 
 interface FirstRun {
     url: string
@@ -67,7 +70,9 @@ test('the first owner is made with the setup token', async ({ page, firstRun }) 
     await expect(page.getByTestId('setup-token')).toHaveCount(0)
     await page.unroute('**/api/auth/setup')
     await page.getByTestId('setup-submit').click()
-    await expect(appShell(page)).toBeVisible()
+    await expectSetupStep(page, WORKSPACE)
+    // Only the start page opens the steps, so a link still opens its page
+    await page.goto(`${url}/a/settings`)
     await expect(page.getByTestId('shell-user')).toHaveText(OWNER)
 
     // The server has an owner now, so nobody can take it. No screen can send this, so it goes directly to the route.
@@ -83,9 +88,9 @@ test('the first owner is made with the setup token', async ({ page, firstRun }) 
     })
     expect(again.status()).toBe(404)
     await page.goto(`${url}/a/setup`)
-    await expect(appShell(page)).toBeVisible()
+    await expectSetupStep(page, WORKSPACE)
     await clearSession(page)
-    await loginAs(page, OWNER, NEW_PASSWORD, { startAt: url })
+    await loginAs(page, OWNER, NEW_PASSWORD, { startAt: url, landed: setupStep(page, WORKSPACE) })
 })
 
 test('a setup form that is too late leads to the sign-in', async ({ page, firstRun, browser }) => {
@@ -95,12 +100,12 @@ test('a setup form that is too late leads to the sign-in', async ({ page, firstR
     await expect(late.getByTestId('first-owner')).toBeVisible()
     await page.goto(`${url}/a/setup#token=${token}`)
     await fillOwner(page)
-    await expect(appShell(page)).toBeVisible()
+    await expectSetupStep(page, WORKSPACE)
 
     await fillOwner(late)
     await expect(late.getByTestId('sign-in-notice')).toContainText('has an owner already')
     await signInWith(late, OWNER, NEW_PASSWORD)
-    await expect(appShell(late)).toBeVisible()
+    await expectSetupStep(late, WORKSPACE)
     await late.close()
 })
 
@@ -113,5 +118,5 @@ test('a server with no owner asks for the setup token', async ({ page, firstRun 
 
     await page.getByTestId('setup-token').fill(token)
     await page.getByTestId('setup-submit').click()
-    await expect(appShell(page)).toBeVisible()
+    await expectSetupStep(page, WORKSPACE)
 })

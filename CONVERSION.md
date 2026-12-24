@@ -522,7 +522,7 @@ const address = (await addresses[0]?.load())?.default // IssueAddress | undefine
 
 ## Setup step
 
-The owner of a new server goes through the setup steps. A package adds a step of its own with the slot `core.setupSteps`. The screens of the setup are not built yet (Task 18 of lane 1g): until then, core loads no step.
+The owner of a new server goes through the setup steps at `/a/setup/<step>`. The start of the app opens them for an owner or an admin until the setup has its end. A link to another page opens that page. A package adds a step of its own with the slot `core.setupSteps`.
 
 The entry is a small module that says what the step is. The step is a module of its own:
 
@@ -546,6 +546,8 @@ export default {
 
 ```tsx
 // setup/AddressStep.tsx
+import { SetupContinueButton } from '@tinycld/core/client/components/setup/wizard/SetupContinueButton'
+import { StepHeading } from '@tinycld/core/client/components/setup/wizard/StepHeading'
 import type { SetupStepProps } from '@tinycld/core/client/lib/setup/types'
 
 export function useIsStepDone(): boolean | undefined {
@@ -554,9 +556,18 @@ export function useIsStepDone(): boolean | undefined {
 }
 
 export default function AddressStep({ next }: SetupStepProps) {
-    return <AddressForm onSaved={next} />
+    const { fields, submit, isSaving } = useAddressForm({ onSaved: next })
+    return (
+        <View>
+            <StepHeading title="Your address" lead="Invoices show it." helpTopic="widgets:address" />
+            {fields}
+            <SetupContinueButton onPress={submit} isDisabled={isSaving} />
+        </View>
+    )
 }
 ```
+
+The frame gives the list of the steps, the Skip button and the place of the buttons. It scrolls, so a step has no scroll view of its own.
 
 | Old | New |
 |---|---|
@@ -566,10 +577,16 @@ export default function AddressStep({ next }: SetupStepProps) {
 | `SetupStepProps` of `@tinycld/core/lib/setup/types` | `@tinycld/core/client/lib/setup/types`. `rewrite-core-imports.mjs` changes it |
 | `WizardSummary` of `@tinycld/core/lib/setup/wizard-logic` | `@tinycld/core/client/lib/setup/types`. Change it by hand |
 | `useIsStepDone`, `useIsStepVisible` and the default export of the step | The same |
+| `SetupContinueButton`, `SetupBackButton` and `StepHeading` of `@tinycld/core/components/setup/wizard/` | The same names in `@tinycld/core/client/components/setup/wizard/`. `rewrite-core-imports.mjs` changes them |
+| `SetupWizardShell`, for a setup that a package has for itself | The same, without `phase`: remove it |
+| `core/e2e-setup-helpers.ts` | `@tinycld/core/e2e-helpers` |
 
+- **The buttons** draw nothing where they stand: they show in the footer. Continue is disabled with no server; a step that saves nothing gives `requiresServer={false}`.
+- **The heading** is the one heading of the page. It takes the focus when the step opens, so a step gives no field an `autoFocus`.
 - **`id`** has lower-case letters, digits and `-`. Core puts the name of the package before it: `widgets:address`.
 - **`order`** is a key of `fractional-indexing`. The steps of core have `a0` (`core:workspace`), `a1` (`core:apps`), `a2` (`core:email`) and `a3` (`core:team`), so `a0V` is between the first two. A step with no key comes last. The `order` of the manifest entry has no effect here.
-- **Undefined means "not known yet"** in both hooks. The setup then waits, so give an answer also when a read fails.
+- **Undefined means "not known yet"** in both hooks. The setup then waits up to 10 seconds, and goes on without the step after that. So give an answer also when a read fails. The open step keeps the last answer that it had.
+- **An error in a step** stops nothing else. When a hook throws, the step does not show. When the screen throws, a message with "Try again" takes its place, and Skip stays.
 - **A wrong step is left out,** with one line in the log (`core.setup`): a wrong value, two steps with one id, no component, or an error in the module. A file that does not come within 10 seconds, with all tries, is left out too. The setup goes on with the other steps, also with those of the same package.
 - **A closed package gives no step:** one that the owner hides, or whose terms are not accepted. Its files do not load, so the setup does not wait for them, and an error in them has no effect. When the package opens, its step comes, and the open step stays.
 
@@ -3695,7 +3712,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | The report of G96 to the Reanimated project. The text is in "The text of the report" in `docs/v1/native-trial.md` | The owner files it |
 | **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Only a text of the text editor comes back (see "Text editor"). Also a change of only the connection does this: `reopenStaleDb` closes the `Db` of the same user, so each screen starts again, and a name in Settings, then Profile, that is typed or waits for its save is lost with no message. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once. Decided by the owner: an update must never delete the local draft of the text editor, in each of the two ways | Open: the owner decides |
 | A change that the user makes just before a load of the page can be lost with no message: the server drops a write whose connection closes before its answer. Measured in Chromium with an old form of `tests/e2e/avatar.spec.ts` (2026-12-23): the page sent five colors, one after the other, and loaded again 11 ms after the last one, before any answer. The row then had the second color, so the last three writes were not done. The spec now waits for the answer to the last write. The app has no such wait: it does not hold the page while a write has no answer | Open: the owner decides if the app or Ferrobase corrects it |
-| Help: the steps after the owner is made (Organization, Apps and Team), in `first-run-setup.md` | Lane 1g, Task 18 |
+| Help: the Team step of the setup, in `first-run-setup.md` | Lane 1g, Task 19 |
+| The Apps step of the setup asked whether apps update by themselves, where the server can do that. The new step does not ask. The old step is in `git show origin/main:core/components/setup/wizard/steps/AppsStep.tsx` | The lane that makes the screen for updates |
 | Help: how the server sends mail, in `first-run-setup.md`, and whether an invite mail has the logo, in `organization-branding.md` | The lane that makes the mail settings |
 | Help: a screen that installs, upgrades or removes a package, in `installing-packages.md`. Today there is only the command | The lane that makes that screen |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |

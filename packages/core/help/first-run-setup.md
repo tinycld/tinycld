@@ -1,6 +1,6 @@
 ---
 title: Setting up a new server
-summary: Open the setup link of a new server and create its owner
+summary: Open the setup link of a new server, create its owner and do the setup steps
 tags: [setup, "first run", owner, token, install]
 order: 1
 ---
@@ -14,9 +14,24 @@ A new server has no user. The first person to set it up becomes the owner.
 3. Type your name, your email and a password with 12 characters or more, then type the password again. The server refuses a password that many people use. You sign in with this email later.
 4. Select **Create the owner**.
 
-You are then signed in as the owner.
+You are then signed in as the owner, and the setup steps open.
 
 Keep the link secret until you have an owner: each person who has it can become the owner.
+
+## To do the setup steps
+
+Each step saves its own choices. You can change all of them later in the settings.
+
+1. **Organization**: type the name of your organization. You can also upload a logo and select a brand color. The logo saves at once, and the name and the color save when you press **Continue**.
+2. **Apps**: clear each app that you do not need. An app with terms opens when you press it and agree to its terms. This step shows only when the server has an app, and only an owner sees it.
+
+An app can add a step of its own.
+
+To go on without a step, press **Skip this step**. To open a step again, press its name in the list at the top.
+
+On the last page, press **Open the app**. The setup is then complete, and it does not open again.
+
+If you close the app before the last page, the setup opens again at the next start, at the first step that is still open. An admin sees the steps too. A link to a page of the app opens that page, and not the setup.
 
 ## If the page has no link for the browser
 
@@ -36,6 +51,6 @@ If the page says that the server has an owner already, another person was faster
 
 ## What to do next
 
-- Set the name and the logo: see [Organization branding](help://core:organization-branding).
 - Invite the other people: see [Members and roles](help://core:organizations).
-- Hide the apps that you do not need: see [Hiding apps](help://core:hiding-apps).
+- Change the name, the logo or the color: see [Organization branding](help://core:organization-branding).
+- Change which apps show: see [Hiding apps](help://core:hiding-apps).

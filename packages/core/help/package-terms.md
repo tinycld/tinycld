@@ -23,6 +23,8 @@ You can also open a link to a page of the app. An owner sees the terms there, wi
 
 When you start the app and an app waits for your decision, **App terms** opens first. This occurs one time for each start. A link to a page opens that page, and nothing asks you.
 
+During the setup of a new server, the **Apps** step asks you in its place: see [Setting up a new server](help://core:first-run-setup). Press an app with terms, read them, then press **Agree**.
+
 To decide later, go to another page. In the terms, press **Not now**. This saves nothing, and the app asks you again at the next start.
 
 ## To decline

@@ -1,5 +1,6 @@
 import { LoadingState } from '@tinycld/core/client/components/LoadingState'
 import { useAreAppsKnown, useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
+import { useShouldOpenSetup } from '@tinycld/core/client/internal/lib/setup/use-should-open-setup'
 import { useIsWaitOver } from '@tinycld/core/client/internal/lib/start-wait'
 import { useTermsPrompt } from '@tinycld/core/client/internal/lib/terms/use-terms-prompt'
 import { useSavedPackageOrder } from '@tinycld/core/client/internal/lib/use-saved-package-order'
@@ -17,18 +18,26 @@ function useIsSettled(appCount: number): boolean {
     return useAreAppsKnown() && (appCount < 2 || isOrderOver)
 }
 
-/**
- * The start of the app at `from`: it opens the first app that shows, or the settings when there is none. An owner who must
- * decide on the terms of an app goes to them first.
- */
-export function Landing({ from }: { from: string }) {
+/** Where the start page sends the user, and null until that is known. */
+function useStartTarget(): Href | null {
     const apps = useOpenApps()
     const isSettled = useIsSettled(apps.length)
     const prompt = useTermsPrompt()
+    const shouldSetUp = useShouldOpenSetup()
+    // Before the terms: a step of the setup asks for them
+    if (shouldSetUp) return appHref('setup/next')
+    if (shouldSetUp === undefined || !isSettled || !prompt.isReady) return null
     const [first] = apps
-    const target = prompt.href ?? (first ? (first.href as Href) : appHref('settings'))
+    return prompt.href ?? (first ? (first.href as Href) : appHref('settings'))
+}
+
+/**
+ * The start of the app at `from`: it opens the first app that shows, or the settings when there is none. An owner or an
+ * admin whose setup has no end goes to its next step, and an owner who must decide on the terms of an app goes to them.
+ */
+export function Landing({ from }: { from: string }) {
     // It sends the user on one time. An order that arrives later changes the rail, and the user stays on that page.
-    useLandingRedirect(from, isSettled && prompt.isReady ? target : null)
+    useLandingRedirect(from, useStartTarget())
     // Also after that: without a connection, the page can take long to come
     return <LoadingState />
 }

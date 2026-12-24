@@ -2,11 +2,16 @@
 // The page of the test has another origin than the test server:
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
 import { FerrobaseError } from '@ferrobase/client'
-import { act, cleanup } from '@testing-library/react'
+import { act, cleanup, renderHook } from '@testing-library/react'
 import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
 import { useSetupWizardState } from '@tinycld/core/client/internal/lib/setup/use-setup-wizard-state'
-import { useShouldOpenSetup } from '@tinycld/core/client/internal/lib/setup/use-should-open-setup'
+import {
+    SETUP_WAIT_MS,
+    useIsSetupWaitOver,
+    useShouldOpenSetup,
+} from '@tinycld/core/client/internal/lib/setup/use-should-open-setup'
 import { completeWizard, skipStep } from '@tinycld/core/client/internal/lib/setup/wizard-logic'
+import { START_WAIT_MS, useStartWaitClock } from '@tinycld/core/client/internal/lib/start-wait'
 import { useConnectionStateStore } from '@tinycld/core/client/internal/lib/stores/connection-state-store'
 import { useOrgBranding } from '@tinycld/core/client/internal/lib/use-org-branding'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
@@ -49,11 +54,11 @@ async function openApp(
         return replacement ? replacement(() => real(...args), ...args) : real(...args)
     })
     // A redirect goes out in the first render that says so, also when the next one takes it back
-    let hasOpened = false
+    const answers = new Set<boolean | undefined>()
     const view = renderLiveHook(
         () => {
             const shouldOpen = useShouldOpenSetup()
-            hasOpened ||= shouldOpen
+            answers.add(shouldOpen)
             return {
                 shouldOpen,
                 known: {
@@ -66,7 +71,8 @@ async function openApp(
         },
         { db }
     )
-    return { ...view, hasOpened: () => hasOpened }
+    /** The answers of all renders, in their order, each one time. */
+    return { ...view, answers: () => [...answers] }
 }
 
 const ALL_KNOWN = { role: true, row: true, branding: true }
@@ -96,21 +102,31 @@ const fails: Read = (_start, _address, _query, handlers) => {
     return () => {}
 }
 
-test.each(['owner', 'admin'] as const)('a new server opens the steps for an %s', async role => {
-    const { until } = await openApp(fresh, role)
+test.each([
+    'owner',
+    'admin',
+] as const)('a new server opens the steps for an %s, and never the app before them', async role => {
+    const { until, answers } = await openApp(fresh, role)
     await until(({ shouldOpen }) => expect(shouldOpen).toBe(true))
+    expect(answers()).toEqual([undefined, true])
 })
 
 test('a member never gets the steps, in no render', async () => {
-    const { until, hasOpened } = await openApp(fresh, 'member')
+    const { until, answers } = await openApp(fresh, 'member')
     await until(({ known }) => expect(known).toEqual(ALL_KNOWN))
-    expect(hasOpened()).toBe(false)
+    expect(answers()).toEqual([undefined, false])
+})
+
+test('a member does not wait for the row and the branding', async () => {
+    const held = { 'core/settings': hold().read, 'core/org_branding': hold().read }
+    const { until } = await openApp(fresh, 'member', held)
+    await until(({ shouldOpen }) => expect(shouldOpen).toBe(false))
 })
 
 test('a server with a name never opens the steps, in no render', async () => {
-    const { until, hasOpened } = await openApp(seeded, 'owner')
+    const { until, answers } = await openApp(seeded, 'owner')
     await until(({ known }) => expect(known).toEqual(ALL_KNOWN))
-    expect(hasOpened()).toBe(false)
+    expect(answers()).toEqual([undefined, false])
 })
 
 describe.each([
@@ -122,27 +138,57 @@ describe.each([
 
     test('when its read takes long', async () => {
         const { read, release } = hold()
-        const { until, hasOpened } = await openApp(fresh, 'owner', { [address]: read })
+        const { until, answers } = await openApp(fresh, 'owner', { [address]: read })
         await until(({ known }) => expect(known).toEqual(others))
-        expect(hasOpened()).toBe(false)
+        expect(answers()).toEqual([undefined])
         await until(
             ({ shouldOpen }) => expect(shouldOpen).toBe(true),
             async () => release()
         )
+        expect(answers()).toEqual([undefined, true])
     })
 
-    test('when its read fails', async () => {
-        const { until, hasOpened } = await openApp(fresh, 'owner', { [address]: fails })
-        await until(({ known }) => expect(known).toEqual(others))
-        expect(hasOpened()).toBe(false)
+    test('when its read fails, and the app opens', async () => {
+        const { until, answers } = await openApp(fresh, 'owner', { [address]: fails })
+        await until(({ known, shouldOpen }) => {
+            expect(known).toEqual(others)
+            expect(shouldOpen).toBe(false)
+        })
+        expect(answers()).toEqual([undefined, false])
+    })
+})
+
+describe('the wait for a read with no answer', () => {
+    const renderWait = (isRoleKnown: boolean) => {
+        vi.useFakeTimers()
+        onTestFinished(() => void vi.useRealTimers())
+        renderHook(useStartWaitClock)
+        const facts = { isRoleKnown, isError: false }
+        const { result } = renderHook(() => useIsSetupWaitOver(facts))
+        return (ms: number) => {
+            act(() => vi.advanceTimersByTime(ms))
+            return result.current
+        }
+    }
+
+    test('is short until the role came: the connection can stay shut', () => {
+        const isOverAfter = renderWait(false)
+        expect(isOverAfter(START_WAIT_MS - 1)).toBe(false)
+        expect(isOverAfter(1)).toBe(true)
+    })
+
+    test('is longer after that, and has an end', () => {
+        const isOverAfter = renderWait(true)
+        expect(isOverAfter(SETUP_WAIT_MS - 1)).toBe(false)
+        expect(isOverAfter(1)).toBe(true)
     })
 })
 
 test('while the connection has a problem, the app opens normally', async () => {
     useConnectionStateStore.setState({ state: 'reconnecting' })
-    const { until, hasOpened } = await openApp(fresh, 'owner')
+    const { until, answers } = await openApp(fresh, 'owner')
     await until(({ known }) => expect(known).toEqual(ALL_KNOWN))
-    expect(hasOpened()).toBe(false)
+    expect(answers()).toEqual([false])
 })
 
 // The last one: it changes the server for good

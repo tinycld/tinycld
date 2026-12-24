@@ -3,7 +3,7 @@
 // of its own. The rules of the fields are in packages/core/server/schema.test.ts.
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
-import { holdWrites } from './held-writes'
+import { holdWrites, watchSaves } from './held-writes'
 import {
     layoutSizeOf,
     login,
@@ -241,24 +241,6 @@ function watchWrites(page: Page): string[] {
         })
     )
     return writes
-}
-
-/** Each write that the server accepted, in the order of its answers. Call it before the page loads the app. */
-function watchSaves(page: Page): string[] {
-    const sent = new Map<string, string>()
-    const saves: string[] = []
-    page.on('websocket', socket => {
-        socket.on('framesent', ({ payload }) => {
-            const { t, id, ops } = JSON.parse(String(payload))
-            if (t === 'write') sent.set(id, JSON.stringify(ops))
-        })
-        socket.on('framereceived', ({ payload }) => {
-            const { t, id, ok } = JSON.parse(String(payload))
-            const write = sent.get(id)
-            if (t === 'writeResult' && ok && write) saves.push(write)
-        })
-    })
-    return saves
 }
 
 test('an emoji and a color show at once, and after a load of the page', async ({
