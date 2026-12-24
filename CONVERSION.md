@@ -1203,12 +1203,13 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 **5. From a client.** A client asks for a notification of its own user with the function `core.notifySelf`. Test: `packages/core/server/internal/notify/functions.test.ts`.
 
 - Your package gives the kind (point 1) and calls `bindNotifications`. There is nothing else to do on the server.
-- The function takes `{ package, type, title, body?, path?, record?, details? }`. The limits are those of point 2. A field `user` is refused: the row is for the user who calls.
+- The function takes `{ package, type, title, body?, path?, record?, details? }`. The limits are those of point 2. A field `user` is refused: the row is for the user who calls. `record.id` must be the id of a row, and `record.collection` an address such as `widgets/orders`.
 - The typed call is `notifySelf(connection, notification)` in `packages/core/client/internal/lib/notify/notify-self.ts`. It is internal: a feature waits for `notify()` of core.
 - The answer `{ queued: true }` does not say that a row comes. The job asks for the access as for each other notification: `canRead` for a kind of `record`, and the role for `administrators`. A type that the user switched off gives no row.
 - No push goes out, because the user is in the app. The old app also made only the row.
 - Each user has 60 calls in an hour.
 - When the delivery fails at each try, the user gets the empty row, and the administrators get no notice.
+- An API token needs the scopes `read` and `write`. With `read` only, the call is `insufficient_scope`.
 - The refusals are `bad_arguments`, `unknown_notification` (no such type in this package, or no `bindNotifications`), `bad_notification` (over a limit, no record, a wrong path) and `too_many_requests`.
 
 **The push.** It is not certain, and the row is what counts.
@@ -1248,9 +1249,15 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 
 **A row that is too large.** Core makes none, and no client can. Server code of a package that writes `core/notifications` itself, or an old database, can have one.
 
-- The withdraw, the delete of a user and the delivery read only ids. So such a row goes away as each other one.
+- The withdraw, the delete of a user and the delivery read only ids of `core/notifications`. The test of the withdraw deletes a large row together with the row of another user.
 - The push reads the texts, and not `details`. With texts of more than 1 MiB, or a name of a type or a record of more than 200 characters, the state is `invalid`.
-- With large `details`, the write of the state ends the run of the push, because Ferrobase gives the whole row back (G121). No code can catch that. The next run sees that the one before it was cut, and gives each open row a job of its own. So the others get their push 10 s later, and a device can get it two times. The count of tries goes on, and the waits start again at 10 s. The large row has its last run after some minutes. Its state can stay `waiting`.
+- With large `details`, the write of the state ends the run of the push, because Ferrobase gives the whole row back (G121). No code can catch that. The next run sees that the one before it was cut, and gives each open row a job of its own. So the others get their push later, and a device can get it two times. The state of the large row can stay `waiting`.
+
+**A user with large values.** A user can write up to 1 MiB in the own preferences and in the texts of the own avatar. The delivery and the push read none of them:
+
+- **The switches.** A type is off while the user has the row `{ app: 'notifications', name: 'off:<type>' }` in `core/user_preferences`, and on without it. Core asks only which rows are there. `offName` and `SWITCHES_APP` of `shared/internal/lib/notify/switches.ts` give the names. To switch a type on again, delete the row: a `value` of `true` changes nothing.
+- **The people.** Core reads the id and the role of each user, and no other field.
+- **Your `canRead` is not in this.** `db.get` in it gives the whole record. When a user can make a record very large, no notification about it goes out.
 
 **What can still go wrong:**
 
