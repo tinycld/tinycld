@@ -17,6 +17,8 @@ const JOB = 'forms.retention.link'
 // Half of the time that one run of a job has
 const RUN_BUDGET_MS = 5_000
 const TRIES = 5
+// The publications that one run of the night job starts: so few that it ends long before its time does
+const NIGHT_PAGE = 20
 // The write did not happen, and it can pass later: the codes that the client of Ferrobase sends again
 const PASSING_CODES = new Set(['storage', 'hook_timeout', 'server_busy'])
 // A busy server is often busy for more than one try, so the rows that it left get rounds with a growing wait
@@ -94,8 +96,9 @@ async function remove(db: Db, id: string): Promise<'gone' | 'passing' | 'refused
 }
 
 /**
- * The server ended each earlier try of this run, perhaps always at the same row: a try deletes the rows before that one,
- * so it is the first now. The next run starts after it, and a later round tries it again.
+ * The server ended each earlier try of this run, perhaps always at the same row. This leaves the first row, and the next
+ * run starts after it. A try deletes the rows before the bad one, so it is the first then, unless a row before it is
+ * refused: then each run like this one leaves one row more, until the bad one is the first.
  */
 async function skipFirst(db: Db, { publication, after }: Round) {
     for await (const row of oldAfter(db, publication, after, Date.now())) {
@@ -110,8 +113,6 @@ jobs.define<Round>(
     JOB,
     async ({ payload, job, db }) => {
         const { publication, after, round } = payload
-        // Before the work: a run that the server ends can tell nobody
-        if (round === 0 && after === null) await planRetentionCheck(db, publication)
         const started = Date.now()
         const isLate = () => Date.now() >= started + RUN_BUDGET_MS
         const run =
@@ -136,12 +137,27 @@ jobs.define<Round>(
     { attempts: TRIES }
 )
 
-jobs.define(NIGHT_JOB, async ({ db }) => {
-    for await (const ids of idPagesOf(db, 'core/form_publications', { size: 1_000 })) {
+/** The publications that the night has not come to yet are after `after`. The first run of a night has no payload. */
+interface Night {
+    after: string
+}
+
+// One page for each run: a run that the server ends starts at its page again, and not at the first publication
+jobs.define<Night | null>(NIGHT_JOB, async ({ payload, db }) => {
+    const pages = idPagesOf(db, 'core/form_publications', {
+        after: payload?.after,
+        size: NIGHT_PAGE,
+    })
+    for await (const ids of pages) {
         for (const publication of ids) {
+            // Here and not in the job of the publication: the look at the rows must not need a job that may never run
+            await planRetentionCheck(db, publication)
             const first: Round = { publication, after: null, round: 0, left: 0 }
             await jobs.enqueue(JOB, first, { key: publication })
         }
+        const next: Night = { after: ids[ids.length - 1] }
+        await jobs.enqueue(NIGHT_JOB, next, { key: next.after })
+        return
     }
 })
 

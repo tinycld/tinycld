@@ -22,6 +22,7 @@ const PROBE = `
 import { files, hooks, kv, reject, routes, tokens } from 'ferrobase:server'
 import { SUBMITS, UPLOAD_BYTES, UPLOADS } from './internal/forms/web/limits'
 import { prune } from './internal/forms/web/retention'
+import { lookAtRows } from './internal/forms/web/retention-check'
 import { makeTicket } from './internal/forms/web/ticket'
 import { allowRequest } from './rate-limit'
 
@@ -75,6 +76,25 @@ routes.post('/probe/failing', async (request, ctx) => {
     })
     const run = await prune(db, publication, null, now, () => false)
     return Response.json({ run, tries })
+}, { public: true })
+
+// One try of the look at the rows that stay, where the count of the rows fails
+routes.post('/probe/uncounted', async (request, ctx) => {
+    const { now, publication, isLastTry } = await request.json()
+    const real = ctx.admin.db
+    const db = {
+        get: (collection, id) => real.get(collection, id),
+        aggregate: async () => {
+            throw new Error('the probe fails this read')
+        },
+        transaction: run => real.transaction(run),
+    }
+    try {
+        await lookAtRows(db, { publication, at: now, days: 1 }, isLastTry)
+    } catch (error) {
+        return Response.json(error.message)
+    }
+    return Response.json(null)
 }, { public: true })
 
 // One run, in which an admin makes the days longer right after the first delete
@@ -212,6 +232,8 @@ export interface FormsServer {
     longer: (form: Form, now: number, days: number) => Promise<Run>
     /** One run over the form at `now`, where each delete fails with the code that its client id starts with. */
     failing: (form: Form, now: number) => Promise<{ run: Run; tries: Record<string, number> }>
+    /** One try of the look at the rows where their count fails, at `now`. It gives the error that the try ends with. */
+    uncounted: (form: Form, now: number, isLastTry: boolean) => Promise<string | null>
     /** Makes the deletes of the rows with a `slow` client id slow, for `forMs` from the first of them. */
     slow: (forMs: number) => Promise<unknown>
     /** While `on`, the delete of a row with a `heavy` client id gets `hook_timeout`. */
@@ -297,6 +319,8 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
     const longer = ({ publication }: Form, now: number, days: number) =>
         probe('longer', { publication, now, days })
     const failing = ({ publication }: Form, now: number) => probe('failing', { publication, now })
+    const uncounted = ({ publication }: Form, now: number, isLastTry: boolean) =>
+        probe('uncounted', { publication, now, isLastTry })
     const slow = (forMs: number) => probe('set', { key: 'probe:slow', value: { forMs } })
     const heavy = (on: boolean) => probe('set', { key: 'probe:heavy', value: on })
 
@@ -330,6 +354,7 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
         lateRun,
         longer,
         failing,
+        uncounted,
         slow,
         heavy,
         linesOf: (...texts: string[]) => linesOf(directory, ...texts),

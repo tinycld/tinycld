@@ -390,7 +390,7 @@ describe('the notice for the administrators', () => {
         await check()
         expect(notices(form)).toEqual([
             {
-                title: 'Old submissions of "Order" were not deleted',
+                title: 'Old submissions of "Order" are not deleted yet',
                 body: expect.stringContaining('tries again each night'),
                 path: `/a/settings/forms/${form.id}`,
             },
@@ -420,6 +420,21 @@ describe('the notice for the administrators', () => {
         await forms.heavy(false)
         await night()
         await check()
+    })
+
+    test('comes when the rows cannot be counted, after the last try', async () => {
+        const { forms, publish, now } = app
+        const form = await publish()
+        const time = await now()
+
+        expect(await forms.uncounted(form, time, false)).toBe('the probe fails this read')
+        expect(notices(form)).toEqual([])
+
+        expect(await forms.uncounted(form, time, true)).toBeNull()
+        await settleJobs(forms.server)
+        expect(notices(form)).toMatchObject([
+            { title: 'Old submissions of "Order" could not be checked' },
+        ])
     })
 
     test('comes for a row that is refused, and not for rows that only shorter days made old', async () => {
