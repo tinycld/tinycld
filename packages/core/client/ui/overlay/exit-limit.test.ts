@@ -65,6 +65,13 @@ test('the copy goes when only the end event is missing, and a late event does no
     expect(onEnd).toHaveBeenCalledOnce()
 })
 
+test('the copy takes no press from its start, and the layer itself can', () => {
+    const { element, copy, close } = openLayer()
+    close()
+    expect(copy.hasAttribute('inert')).toBe(true)
+    expect(element.hasAttribute('inert')).toBe(false)
+})
+
 test('an exit that starts late on a slow machine is not cut, up to five times its length', () => {
     const { copy, close } = openLayer()
     close()

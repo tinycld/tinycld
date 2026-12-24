@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The page of the test has another origin than the test server:
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
-import { act, cleanup, render, waitFor } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
 import {
     lookupLabel,
     setMentionLabels,
@@ -13,7 +13,14 @@ import { currentSession } from '@tinycld/core/client/lib/session'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../../../../tests/element'
-import { editorOf, liveEditor, loadEditor, newProbe, TestSurface } from '../editor-test-surface'
+import {
+    editorOf,
+    eventually,
+    liveEditor,
+    loadEditor,
+    newProbe,
+    TestSurface,
+} from '../editor-test-surface'
 import { createDraftStore } from './draft-store'
 import { EditorSingletonProvider } from './editor-singleton'
 import { holdText, markUnsaved, textsToShow } from './kept-texts'
@@ -102,7 +109,7 @@ test.each([
     await act(async () => {
         await changeUser()
     })
-    await waitFor(() => expect(editor.isDestroyed).toBe(true))
+    await eventually(() => expect(editor.isDestroyed).toBe(true))
     await act(async () => {})
     stopNotices()
     expect(calls).not.toHaveBeenCalled()
@@ -161,7 +168,7 @@ test('the editor keeps nothing of the user before', async () => {
         await changeUser()
         rerender(page(false))
     })
-    const parked = await waitFor(() => {
+    const parked = await eventually(() => {
         const editor = liveEditor()
         if (editor === null || editor === first) throw new Error('no new editor')
         return editor

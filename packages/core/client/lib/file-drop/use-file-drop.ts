@@ -1,9 +1,10 @@
+import { tellNotAdded } from '@tinycld/core/client/internal/lib/file-drop/drop-messages'
 import {
-    addDropTarget,
     type DroppedFiles,
-} from '@tinycld/core/client/internal/lib/file-drop/file-drop-controller'
+    notAddedOf,
+} from '@tinycld/core/client/internal/lib/file-drop/dropped-files'
+import { addDropTarget } from '@tinycld/core/client/internal/lib/file-drop/file-drop-controller'
 import type { FileDrop, FileDropOptions } from '@tinycld/core/client/internal/lib/file-drop/types'
-import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useCallback, useRef, useState } from 'react'
 import type { ViewInstance } from 'react-native'
 
@@ -13,7 +14,8 @@ import type { ViewInstance } from 'react-native'
  * `pickFiles`.
  *
  * - The innermost target below the pointer gets the drag. A part that takes the drag itself keeps it, and so does an input
- *   for files. The editor of core keeps only text, and images when it has `onImageDrop`.
+ *   for files. The editor of core keeps only text, and images when it has `onImageDrop`. The target around it gets the
+ *   other files of the same drop.
  * - A disabled target gives no files. While a target is on the page, enabled or not, a file that nobody takes does not
  *   open in the browser in the place of the app.
  * - A folder gives no file, and the user gets a message. The files beside it come.
@@ -41,15 +43,7 @@ export function useFileDrop({ onFiles, isEnabled }: FileDropOptions): FileDrop {
     return { isDragging: isDragging && isEnabled, dropRef }
 }
 
-function handOver({ files, hasFolder }: DroppedFiles, onFiles: (files: File[]) => void): void {
-    if (hasFolder) {
-        useToastStore.getState().addToast({
-            title: 'Folders cannot be added',
-            // An `.app` or an `.rtfd` of macOS looks like a file, and the browser gives a folder
-            body: 'Some Mac files are folders too. Drop the files in the folder, or a ZIP file of it.',
-            variant: 'warning',
-            duration: 6000,
-        })
-    }
-    if (files.length > 0) onFiles(files)
+function handOver(dropped: DroppedFiles, onFiles: (files: File[]) => void): void {
+    tellNotAdded(notAddedOf({ ...dropped, files: [] }))
+    if (dropped.files.length > 0) onFiles(dropped.files)
 }
