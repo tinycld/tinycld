@@ -39,10 +39,16 @@ interface OverlayProps {
     isOpen?: boolean
     onClose?: () => void
     closesOnNavigate?: boolean
+    keepsDraft?: boolean
 }
 
-function Overlay({ isOpen = true, onClose, closesOnNavigate }: OverlayProps) {
-    return useCloseOnNavigate(isOpen, onClose, closesOnNavigate).watcher
+/** Of the last render. */
+let isAbandoned = false
+
+function Overlay({ isOpen = true, onClose, closesOnNavigate, keepsDraft }: OverlayProps) {
+    const overlay = useCloseOnNavigate(isOpen, onClose, closesOnNavigate, keepsDraft)
+    isAbandoned = overlay.isAbandoned
+    return overlay.watcher
 }
 
 function renderOverlay(props: OverlayProps) {
@@ -209,6 +215,30 @@ test('closes when the user makes the same move on a later visit of the landing p
     pathname = '/gizmos'
     rerender()
     expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+test('a draft shows again when the way back ends after a landing page', () => {
+    const onClose = vi.fn()
+    const rerender = renderOverlay({ onClose, keepsDraft: true })
+    pathname = '/doodads'
+    rerender()
+    expect(isAbandoned).toBe(true)
+
+    // The landing page of the overlay sends the user on before a render gets its own path
+    noteLandingStep('/cogs', '/gizmos')
+    pathname = '/gizmos'
+    rerender()
+    expect(isAbandoned).toBe(false)
+    expect(onClose).not.toHaveBeenCalled()
+})
+
+test('a hidden draft shows when `closesOnNavigate` becomes false', () => {
+    const rerender = renderOverlay({ keepsDraft: true })
+    pathname = '/doodads'
+    rerender()
+    expect(isAbandoned).toBe(true)
+    rerender({ keepsDraft: true, closesOnNavigate: false })
+    expect(isAbandoned).toBe(false)
 })
 
 test('tolerates a missing onClose', () => {

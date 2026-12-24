@@ -15,8 +15,7 @@ import {
 import type { ShareMountSession } from '@tinycld/core/shared/lib/editor/share-mount'
 import { afterAll, beforeAll, describe, expect, expectTypeOf, test } from 'vitest'
 
-// `tokens` works only in a server. Only core can import the modules before G25, so the routes are in the server code of
-// core of a copy of the app. The scope is an argument, so one package can stand for two.
+// `tokens` works only in a server. The routes are in the server code of core of a copy of the app. The scope is an argument, so one package can stand for two.
 
 const ROUTES = `
 import { routes, tokens } from 'ferrobase:server'

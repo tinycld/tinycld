@@ -143,8 +143,12 @@ function handleMenuKeyDown(event: KeyboardEvent) {
     const surface = event.currentTarget as HTMLElement
     const active = document.activeElement as HTMLElement | null
     // A search field inside the menu owns its own keys: typing must not
-    // become typeahead, and the arrows must not leave the caret.
-    if (isEditable(event.target)) return
+    // become typeahead, and the arrows must not leave the caret. ArrowDown has
+    // no use in a field of one line, and it is the only way to the rows: they
+    // are no Tab stops. While an IME is open, the arrow picks a word in it.
+    const leavesField =
+        event.key === 'ArrowDown' && event.target instanceof HTMLInputElement && !event.isComposing
+    if (isEditable(event.target) && !leavesField) return
     const scope = (active?.closest('[role="menu"]') as HTMLElement | null) ?? surface
     const rows = Array.from(scope.querySelectorAll<HTMLElement>(ROW_SELECTOR)).filter(
         row =>
@@ -164,8 +168,14 @@ function handleMenuKeyDown(event: KeyboardEvent) {
     switch (event.key) {
         case 'ArrowDown':
             return focusAt(index + 1)
-        case 'ArrowUp':
-            return focusAt(index === -1 ? rows.length - 1 : index - 1)
+        case 'ArrowUp': {
+            const field = index === 0 ? fieldAbove(scope, rows[0]) : undefined
+            if (field === undefined) return focusAt(index === -1 ? rows.length - 1 : index - 1)
+            event.preventDefault()
+            event.stopPropagation()
+            field.focus()
+            return
+        }
         case 'Home':
             return focusAt(0)
         case 'End':
@@ -182,6 +192,15 @@ function handleMenuKeyDown(event: KeyboardEvent) {
             }
         }
     }
+}
+
+/** The search field above the first row. ArrowDown left it, so ArrowUp goes back. */
+function fieldAbove(scope: HTMLElement, first: HTMLElement): HTMLInputElement | undefined {
+    return Array.from(scope.querySelectorAll('input')).find(
+        field =>
+            field.closest('[role="menu"]') === scope &&
+            (field.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    )
 }
 
 function isEditable(target: EventTarget | null): boolean {

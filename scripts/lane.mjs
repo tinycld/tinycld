@@ -16,6 +16,7 @@ import {
 } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { startProjects } from './type-files.mjs'
 
 const REMOTE_BASE = 'git@github.com:tinycld/'
 const BRANCH = 'v1'
@@ -234,6 +235,7 @@ function assemble(run, appDir) {
     run('node', ['scripts/get-ferrobase.mjs'], { cwd: appDir })
     seedLockfile(appDir)
     run('pnpm', ['install'], { cwd: appDir })
+    startProjects(appDir)
     ferrobase(run, appDir, ['types', '--app', '.'])
     ferrobase(run, appDir, ['package', 'check', '--app', '.'])
 }

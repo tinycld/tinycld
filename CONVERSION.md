@@ -223,8 +223,6 @@ A screen is a file in `routes/` of the package. `packages/widgets/routes/index.t
 
 The root layout of the app gives each page the sign-in gate, the data provider and the frame. Do not put them in the feature.
 
-**What does not work yet:** until G25 is in the pin, the build refuses an import of `@tinycld/core/...` in the client code of a feature.
-
 ```tsx
 import { usePackage } from '@ferrobase/client/react'
 import { eq } from '@tanstack/db'
@@ -280,7 +278,7 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 }
 ```
 
-- This example compiles, but it did not run, because of G25.
+- This example compiles. It did not run in a feature yet: the fixture packages (Task 21 of the base lane) are the first ones.
 - The update rule lets only the author close an order. A real screen shows a button only to a user whom the rule permits.
 ## Route and link
 
@@ -365,9 +363,9 @@ export default function WidgetsLayout() {
 - The frame remembers the last page of each package, and the rail goes back to it. When a record is gone, call `clearLastPackageHref('<name>')` of `useWorkspaceStore`.
 - A page has a safe area only at the edges that the frame touches. Do not add the inset of the status bar again.
 - The names of icons in `nav` are in `packages/core/client/internal/components/workspace/package-icon-map.ts`. For a name that is not there, the rail shows a question mark: add the icon to the map.
-- This example compiles. It did not run in a feature, because of G25. The same parts ran in a temporary page of the app, on web, iOS and Android.
+- This example compiles. It did not run in a feature yet. The same parts ran in a temporary page of the app, on web, iOS and Android.
 
-**A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`. The frame `CoreSettingsScreen` is internal to core: a feature gives its screens in `client.settings` of its manifest. A public way for a feature to use the parts of the frame comes with the fixture packages (G25, G33).
+**A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`. The frame `CoreSettingsScreen` is internal to core: a feature gives its screens in `client.settings` of its manifest. A public way for a feature to use the parts of the frame comes with the fixture packages (G33).
 
 1. The component, below `packages/core/client/internal/components/`. `CoreSettingsScreen` gives the title, the way back, the check of the role, and the scroll view with its column. The children bring no scroll view: with a second one, the padding is there two times. A screen with a long virtual list has `isVirtualList` on the frame, and the list then scrolls itself and has its own padding and column, as `MembersScreen`: in the scroll view of the frame, each row would be in the page. `help` takes the id of a help topic, and shows an icon beside the title that opens it. Leave it out until the topic exists. Hooks of the component that renders `CoreSettingsScreen` run before the check of the role, so put the content in its own component below the frame, with its queries and its `useForm` there.
 
@@ -447,7 +445,6 @@ client: { slots: { 'core.sidebarAfterTree': 'components/TreePart' } },
 - The owner of the slot must be in `peerVersions`, also when it is core.
 - The path has no extension. `{ module: 'components/TreePart', order: 5 }` gives a place in the list. A list of 1 to 16 entries is also permitted.
 - When there is a file with no platform in its name, `ferrobase types` checks only that one. It checks a `.web` or `.native` file only when there is no such file. So give both files the same type.
-- An entry can import components of core only after G25. Until then, a part with `SidebarItem` does not build in a feature.
 - A Rust package gives no entry.
 - An entry that does not load, or that throws, draws nothing. `SlotEntries` reports it as `core.slot` with the name of the package, and the page of the owner stays.
 - After a failed load, the entry stays empty until the slot mounts again. To close and open the sidebar or the drawer does not mount it again, because both keep their content. A new load of the page does. A new mount loads the file again: measured in Chromium with a production build: the request of the file was stopped one time, and the next mount asked again and showed the entry. Safari, Firefox and the native apps are not measured.
@@ -528,7 +525,7 @@ import { HelpSearchButton } from '@tinycld/core/client/components/help/HelpSearc
 
 `HelpIcon` stands beside the title or the control that the topic explains, also in a dialog. `HelpSearchButton` is for the toolbar of a package.
 
-**On web, the body of a topic is plain text with its Markdown marks until G79 closes.** A link in the body does not work there, and an image does not show. So write no e2e spec that needs one. On native, `MarkdownRenderer` shows the body.
+**On web, the body of a topic is plain text with its Markdown marks** until lane 1g deletes `HelpBody.web.tsx` (G79 is in the pin). A link in the body does not work there, and an image does not show. So write no e2e spec that needs one. On native, `MarkdownRenderer` shows the body.
 
 The files stay in `help/` of the package, one `<id>.md` for each topic. The manifest needs no key for them. An example, `packages/widgets/help/orders.md`:
 
@@ -588,7 +585,7 @@ export default { url: 'https://github.com/tinycld/widgets', template: 'bug.yml' 
 
 | Old | New |
 |---|---|
-| `@tinycld/core/lib/help/…`: `open-help`, `search-store`, `types`, `use-report-issue` | `@tinycld/core/client/lib/help/…`, with the same names. A feature can import them after G25 |
+| `@tinycld/core/lib/help/…`: `open-help`, `search-store`, `types`, `use-report-issue` | `@tinycld/core/client/lib/help/…`, with the same names |
 | `HelpIcon`, `HelpSearchButton` of `@tinycld/core/components/help/…` | `@tinycld/core/client/components/help/…`, with the same props. The space around the icon is part of the button now: 44 px for a finger |
 | `HelpDrawer`, `HelpSearchPalette` | Nothing: the frame of the app has them |
 | `openHelp('widgets:orders')`, `closeHelp()` | The same |
@@ -599,7 +596,7 @@ export default { url: 'https://github.com/tinycld/widgets', template: 'bug.yml' 
 | `lib/help/tokens.ts` of core, with `{{mail-host}}` | `client.helpTokens` of the package that has the value. With no value, `{{mail-host}}` gave the host of the server. It now gives `your-mail-host` |
 | `useHelpGroupForPackage(pkgSlug)` | Core only: `useHelpGroup(name)` |
 | `parseHelpTopicId(id)` | `helpLinkTarget(href)` of `@ferrobase/client/packages` gives the id of a `help://` link, or null. The two parts of an id are `name` of the group and `topic` of the topic |
-| `MarkdownRenderer` of `@tinycld/core/components/help/MarkdownRenderer` | `@tinycld/core/client/components/MarkdownRenderer`, with the same props, on native only until G79. With no `onLinkPress`, a link to a topic or to a page of the server opens in the app, and a file below `/api/` or a link with `#token=` opens outside. A text that costs too much to parse shows as plain text. Only `https:`, `http:` and `mailto:` open outside, and no longer `tel:` or another scheme |
+| `MarkdownRenderer` of `@tinycld/core/components/help/MarkdownRenderer` | `@tinycld/core/client/components/MarkdownRenderer`, with the same props. With no `onLinkPress`, a link to a topic or to a page of the server opens in the app, and a file below `/api/` or a link with `#token=` opens outside. A text that costs too much to parse shows as plain text. Only `https:`, `http:` and `mailto:` open outside, and no longer `tel:` or another scheme |
 | `openHelpLink` of the same file | `@tinycld/core/client/lib/help/open-help` |
 | `repository: { url, issueTemplate }` of the manifest | The slot `core.issueAddress`, `{ url, template }` |
 | `help: { directory: 'help' }` of the manifest | Nothing: `help/` is the default |
@@ -724,9 +721,9 @@ resetOnUserChange(useDraftStore)
     - The author of an old record shows by the kept name. Do not add `deleted` to that query.
     - A rule permits roles by name (`owner`, `admin`, `member`). Never write "not `guest`": `''` is not `guest` either.
     - Server code cannot delete a row of `users` (`user_delete_refused`). Use the admin API.
-    - The rows of your package that have a relation to the user stay, also with `onDelete: 'cascade'`. No hook runs in the transaction of the delete (G78).
+    - The rows of your package that have a relation to the user stay, also with `onDelete: 'cascade'`. Only `hooks.offboard` runs in the delete: see "Offboard" in "Available at this pin".
     - Core sends the user no more notifications, and deletes the unread ones.
-- **What offboard may delete.** The owner decided this (2026-12-23): the row of a deleted user stays, so that all work keeps the name of its person.
+- **What offboard may delete.** The owner decided this (2026-12-23): the row of a deleted user stays, so that all work keeps the name and the avatar of its person. The `metadata` of that row goes: lane 1a does this in core.
     - Never delete or change a row that says who did something: an author, a creator, an actor of the audit log, a mention, the creator of a label, a past membership in a history. It keeps the id, and the UI reads the name from `users`. So never give such a field to a new owner.
     - What the user owns (a mailbox, a project, a calendar) goes to a new owner, or stays as it is. Offboard does not delete it. When a row has an owner and an author, give them two fields.
     - Remove access: sessions, tokens, app passwords, invites, access to a package, and a membership that gives access.
@@ -736,8 +733,7 @@ resetOnUserChange(useDraftStore)
 - On web, a page saves the server that the user came from with no question. The owner decided this (2026-12-22) and accepts the risk: see `acceptServerHandoff` in `packages/core/client/internal/lib/server-handoff.ts`. Do not add a question.
 - A web page cannot send a request to another server: the page policy refuses it. So `probeServer` is only for native.
 - The app refuses plain `http` to another machine. An Android emulator reaches a local server at `http://127.0.0.1:<port>`, after `adb reverse tcp:<port> tcp:<port>`.
-- On Android, a reload from `dev` during the start of the app gives a red screen (`Failed to install Nitro`): close the app and start it again (G81).
-- **Each lane builds a new Android binary when it takes `v1` with `patches/react-native-reanimated@4.8.1.patch` (G96).** In a binary from before the patch, a numeric field on the first page after a start gets no digits, and the delete key does nothing in any field. Run `pnpm install`, stop `dev`, and run `node scripts/native-debug.mjs android --device <serial>`. The patch has only Android code, so the iOS binary stays.
+- **Each lane builds a new Android binary when it takes `v1` with `patches/react-native-reanimated@4.8.1.patch` (G96).** In a binary from before the patch, a numeric field on the first page after a start gets no digits, and the delete key does nothing in any field. Run `pnpm install`, stop `dev`, and run `node scripts/native-debug.mjs android --device <serial>`. The patch has only Android code, but the fingerprint of iOS has the text of each patch too. So an old iOS binary still works, and `dev` warns that it "was built for another native set": build it again too, and a true warning is then not lost.
 - **Links with a token.** The pages are `/a/accept-invite`, `/a/reset-password`, `/a/setup`, `/a/verify-email` and `/a/confirm-email`. The token is after the `#`. The native app also opens `tinycld://a/<page>?server=<origin>#token=<token>`. When the link names another server, the app asks the user before it sends anything. Never put a token in the log or in a store of the device.
 - **Links in a mail.** With `auth.app` in `package.json`, each mail link and the setup line go to the page `/api/auth/open/<name>` of the server. This page offers "Open in the app". It offers "Continue in the browser" only when the operator set the template of that link: `FERROBASE_AUTH_URLS_INVITE`, `FERROBASE_AUTH_URLS_RESET`, `FERROBASE_AUTH_URLS_SETUP`, `FERROBASE_AUTH_URLS_VERIFY` and `FERROBASE_AUTH_URLS_EMAIL_CHANGE`, for example `https://<server>/a/accept-invite#token={token}`. `<name>` is a fixed name of Ferrobase and not the path of a page: `linkInUrl` in `packages/core/client/internal/lib/link-token.ts` has the list. A new page for a link needs a row there.
 
@@ -826,7 +822,7 @@ return author ? <Avatar user={author} size={24} /> : null
 - A large photo needs some seconds. `pickAvatarImage(onPicked)` calls `onPicked` when the user chose the file: show a text from then on, and disable the button.
 - For a new crop of a stored file, keep the id of the file from the opening of the dialog. When the row has another id at the save, write nothing and tell the user.
 - `prepareAvatarImage(picked)` deletes the file of the picker on a device: it is a copy of the full photo in the cache. Do not use `picked` after it.
-- Keep the crop above the `Dialog`, with `onCropChange`, and give it back as `initialCrop`. When a turn of the phone changes the sheet to a centered dialog, the content of the dialog starts again.
+- Keep the crop above the `Dialog`, with `onCropChange`, and give it back as `initialCrop`. The frame then stays if the content of the dialog mounts again. A turn of the phone does not do that: an open dialog keeps its form, so a sheet stays a sheet until it closes.
 - A crop has `aspect`, the width of the picture for a height of 1. `AvatarCropper` takes it from the picture, so the frame reaches each part of a tall or a wide photo with no zoom. The limit is 1:10 and 10:1. A text with no `aspect`, such as one of the old app, is no crop: the center shows. Do not write the text by hand, use `serializeCrop`.
 - `thumbOf(url, crop)` gives the thumbnail for the crop: the center square of 256 px for a square, else the whole picture with a short side of 256 px at most. A field for such a picture needs the three sizes of `AVATAR_THUMBS`. A photo of 4:1 gave 388 KB, and a square one 103 KB: the server writes a WebP with no loss.
 - Do not set the height of the content of the dialog: `AvatarCropper` measures the room, and puts the controls beside the frame on a low screen.
@@ -839,16 +835,26 @@ return author ? <Avatar user={author} size={24} /> : null
 
 Server code is TypeScript. When a measured hot path is too slow, the fix is first a generic feature of Ferrobase. Rust beside core (a second package, `core-native`) is the last choice: only for a measured hot path, only for code that is not generic, and only with the owner's approval for each use. Reason: a Rust package is compiled into the server binary, so a change needs a new binary and a restart. While core has no Rust, app updates stay fast.
 
+## Kept runtimes
+
+In production, the server keeps a runtime of the server code and uses it again (rule of Ferrobase, 2026-12-23; the full contract comes). So later calls, also those of other users, share the state at module level. At the pin `6fcd7676`, this is true for guards and for `before` and `beforeCommit` hooks. Write all server code as if it is true for each call.
+
+- **Keep no value of one user, one request or one transaction at module level:** no `let currentUser`, and no `Map` that a call fills for itself. Another user can get it. Hold such a value in the function, and pass it as an argument.
+- **What you register at the load can be there,** such as the list of a registry. Each runtime makes the same list.
+- **Call each `provide…` function at the load** (the top level of a module), never in a route or a hook. In a kept runtime the entry of the first call is still there, so the second call throws "is registered".
+- **A cache of data that a write can change needs an invalidation that works across runtimes.** There are several runtimes, and a write in one does not clear the cache of another. Compare a version that each write changes, in `kv` or in a row, or read the data again. A transaction that is taken back must not leave its values in a cache.
+- Code must also give the correct result with empty state: a new runtime starts with none.
+
 ## Go hook to TS hook
 
 Examples: `packages/core/server/internal/org/labels.ts` (a check of the old and the new record) and `packages/core/server/audit/index.ts` (the audit log), with their test `packages/core/server/org-audit.test.ts`. `packages/core/server/internal/branding/index.ts` corrects and checks the values of a record: the work is in a pure function in `shared/`, with a unit test of its own, and the hook only calls `reject` with the code, the message and the field of its error. `packages/core/server/internal/forms/definition-hooks.ts` has a check over many rows in `beforeCommit` (one default form for each host), and gives the first of many errors in one `reject`. `packages/core/server/internal/automation/on-changes.ts` starts work that must not be lost: a `beforeCommit` hook puts a job in the transaction, and a short mark in `kv` tells it which rule made the write.
 
 - A rule about several rows goes in `beforeCommit`. A `before` hook that refuses "no default" also refuses the write that moves the flag to another row.
-- A write has no context value (`context.WithValue` in Go), so a hook cannot tell the write of another hook from a write of a client. An exception for such a write must be safe for both: see `isOnlyDefaultCleared` there.
+- A write has no context value (`context.WithValue` in Go). A `before` hook knows only that another hook made the write (`origin` is `hook`), and not which one. An exception for such a write must be safe for each: see `isOnlyDefaultCleared` there.
 
 **Do you need one?** A rule in the schema comes first. A hook is for what a rule cannot do: compare the old record with the new one, change a value, write another record, start work.
 
-`packages/widgets/server/index.ts`. The import of core works after G25:
+`packages/widgets/server/index.ts`:
 
 ```ts
 import { hooks, jobs, log, reject } from 'ferrobase:server'
@@ -861,9 +867,9 @@ hooks.before('widgets/orders', 'create', ({ record }) => {
     }
 })
 
-// A job and an `after` hook have no user, and they may change a closed order
-hooks.before('widgets/orders', 'update', ({ old, user }) => {
-    if (user !== null && old.status === 'closed') {
+// Server code with full authority may change a closed order
+hooks.before('widgets/orders', 'update', ({ old, authority }) => {
+    if (authority === 'user' && old.status === 'closed') {
         throw reject('order_closed', 'A closed order cannot change.', { field: 'status' })
     }
 })
@@ -897,7 +903,7 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 | Old | New |
 |---|---|
 | `OnRecordCreate`, `OnRecordUpdate`, `OnRecordDelete` | `hooks.before(address, 'create' \| 'update' \| 'delete', …)` |
-| `OnRecordCreateRequest` and the other `…Request` hooks | `hooks.before` that tests `user !== null`. `hooks.guard` only for a check of the values that the client sent |
+| `OnRecordCreateRequest` and the other `…Request` hooks | `hooks.before` that tests `authority === 'user'`. `hooks.guard` only for a check of the values that the client sent |
 | `OnRecordAfterCreateSuccess` and the other `…Success` hooks, when the work can be lost | `hooks.after` |
 | The same, when the work must not be lost | `hooks.beforeCommit` with `jobs.enqueue`. The job exists only when the write commits |
 | `e.Record`, `e.Record.Original()` | `record`, `old`. A `before` hook of a delete has only `record`, the row that goes. In `beforeCommit`, `record` is null for a delete and `old` is null for a create |
@@ -913,21 +919,24 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 
 **Check stored data in `before`, not in `guard`.** A `guard` runs before the transaction, so another write can change the row after the check. Its `old` is null when the user cannot read the row. It does not run for a write with full authority.
 
-**Who is `user`?** It is the person who caused the write, not the authority of the write:
+**Who is `user`?** It is the person who caused the write. `authority` says if the rules of a user ran for it, and `origin` says which code made it:
 
-| Write | `user` in a `before` and a `beforeCommit` hook |
-|---|---|
-| Of a client | The user |
-| Of a function or a route that a user calls, through `ctx.db` | The user |
-| The same, through `ctx.admin.db` | The user. The comment in `server.d.ts` of the pin `b2088dee` says `null`: it is wrong. After that pin, the context also gets `authority: 'user' \| 'full'` (G82) and `origin: 'client' \| 'server' \| 'hook'` (G86) |
-| Of a `before` or `beforeCommit` hook, in the write of a user | The user |
-| That a job or an `after` hook makes itself, also through `db.as(user)` | `null` |
-| Of the command line or a seed | `null` |
-| Of a migration | No hook runs: a migration writes by SQL |
-| Of `/api/auth`, such as an admin who changes the role of a user | Neither hook runs, only `after` on `users` |
+| Write | `user` | `authority` | `origin` |
+|---|---|---|---|
+| Of a client | The user | `user` | `client` |
+| Of a function or a route that a user calls, through `ctx.db` | The user | `user` | `server` |
+| The same, through `ctx.admin.db` | The user | `full` | `server` |
+| Of a `before` or `beforeCommit` hook, in the write of a user | The user | `full` | `hook` |
+| That a job or an `after` hook makes itself | `null` | `full` | `server` |
+| The same, through `db.as(user)` | `null` | `user` | `server` |
+| Of a seed | `null` | `full` | `server` |
+| Of a migration | No hook runs: a migration writes by SQL | | |
+| Of `/api/auth`, such as an admin who changes the role of a user | Only `after` on `users` runs. For a delete of a user, see "Offboard" | | |
 
-- **In an `after` hook**, `user` is the user whose write started it, also for a write through `ctx.admin.db` in a function or a route. But for a write of `/api/auth`, it is `null` at `b2088dee`, also when a manager made the call (G82).
-- So `user !== null` also stops a write of your own function through `ctx.admin.db`. Only a `guard` does not run for such a write. For a column that no client writes, use a field write rule, not a hook: see "Computed field".
+- **For "a user may not do this, and server code may", test `authority === 'user'`,** and not `user !== null`: that also stops your own function that writes through `ctx.admin.db`. Use `user` for who answers for the change, such as the actor of a log. `user` can be null when `authority` is `user`.
+- For a column that no client writes, use a field write rule, not a hook: see "Computed field".
+- **In a `beforeCommit` and an `after` hook**, `authority` and `origin` are those of the write that started the transaction, so `origin` is never `hook` there.
+- **In an `after` hook**, `user` is the user whose write started it. But for a write of `/api/auth`, it is `null`, also when a manager made the call (G82).
 - **One change for each record.** In `beforeCommit`, several changes of one record in a transaction are one change, from the first `old` to the last `record`. A create and a delete of the same record give none.
 - **A cascade.** A row that goes with its parent (`onDelete: 'cascade'`) is in `beforeCommit` and `after`, but no `before` hook runs for it. The same is true for a row that loses its relation (`onDelete: 'setNull'`): it is an update. Put a cascade that you write yourself in `beforeCommit` too.
 - **Raw SQL** runs no hook. The rows that go with a user whom a seed removes run none either. When a hook keeps a number that comes from other records, such as a sum, also define a job that computes it again. Do the read and the write in one `db.transaction`, so that no write comes between. Example: `packages/core/server/internal/quota/recount.ts`.
@@ -942,11 +951,13 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 | The `before` hooks of one record | 100 ms |
 | All `beforeCommit` hooks of one collection, together | 100 ms |
 | All hooks of one transaction | 5 s |
+| The same, as time of the clock | 5 s |
+| One `db.transaction`, as time of the clock | 1 s |
 | One run of an `after` hook or of a job | 10 s |
 | A write of a hook that starts hooks again | 8 levels |
 | `fetch`, timers, `mail`, `push`, `convert` in the first three kinds | Refused: `unavailable_here` |
 
-The time is wall time, so a busy machine reaches a limit with less work. Above a hook limit, the write gets `hook_timeout`: nothing is saved, and the client sends the write again at most 5 times, after 1, 2, 4, 8 and 16 s. Then the write fails in the app with `hook_timeout`. So the user of a write that is always too slow waits about 31 s for the error, and the later writes wait too.
+The first four are CPU time: the time in which the hook and its calls of the database use the processor. So other work on the machine does not use them up. The two limits of the clock end a hook or a transaction that waits, and a busy machine reaches them with less work. The field `limit` of the line in the server log names the limit: `record`, `commit`, `guard`, `guard_batch`, `transaction`, `hook_wall` or `db_transaction`. Above a hook limit, the write gets `hook_timeout`: nothing is saved, and the client sends the write again at most 5 times, after 1, 2, 4, 8 and 16 s. Then the write fails in the app with `hook_timeout`. So the user of a write that is always too slow waits about 31 s for the error, and the later writes wait too.
 
 **Jobs.** A job can run more than one time, so it must be safe to repeat. A run again does not repeat a write that committed, but only while it makes the same writes in the same order. From the first write that differs, it makes that write and each later one again. Put the writes that belong together in one `db.transaction` with a key of its own, ``db.transaction(async tx => { … }, { key: `close-order-${order.id}` })``: a run again always skips it when it committed. A key has 16 to 64 characters of `[A-Za-z0-9_-]`, and each write of one job needs a different one. So put the id of the record in the key: with a constant key, a job that closes several orders skips each one after the first. Keys of two jobs do not meet. Only a job can give a key.
 
@@ -992,7 +1003,7 @@ The time is wall time, so a busy machine reaches a limit with less work. Above a
   ```
 
 - When the `actor` of an `auditEvent` does not exist, the entry has no actor.
-- **A write of many records.** Write at most 200 records of a collection with a log in one write. All `beforeCommit` hooks of the collection share the 100 ms, also those of your package. On a development machine (Apple Silicon, 14 cores, under load) the log alone took about 40 ms for 500 inserts and 55 ms for 500 updates. It is not measured on a slow server. See "Limits" for what happens above the limit.
+- **A write of many records.** Write at most 200 records of a collection with a log in one write. All `beforeCommit` hooks of the collection share the 100 ms, also those of your package. On a development machine (Apple Silicon, 14 cores, under load) the log alone took about 40 ms of the clock for 500 inserts and 55 ms for 500 updates. The limit is CPU time now, and this is not measured again, and not on a slow server. See "Limits" for what happens above the limit.
 - Rows that a cascade deletes count too. For a parent that can have more than 200, delete the children first, in parts.
 - `audit.RegisterCollections` with many names is one call for each collection.
 
@@ -1024,10 +1035,11 @@ hooks.beforeCommit('widgets/orders', async ({ changes }) => {
 - `beforeCommit` is the correct place. It runs one time, with the last values of the record.
 - `before` is safe too, but it runs for each write of the record, and a later hook can still change the values.
 - `after` is wrong for it: a server that stops after the commit loses the call. If you must use `after`, give a `key`. See the next part.
+- At the delete of a user, no `beforeCommit` hook runs for a row that goes to the new owner, so this hook sends nothing. To tell the new owner, call `notifyUsers` in `hooks.offboard`: see "Offboard".
 
 ## Notification of the server
 
-Core writes the row of the notification and sends the push to the devices. It does both in jobs of your package. The import of core works after G25. Test: `packages/core/server/internal/notify/deliver.test.ts`.
+Core writes the row of the notification and sends the push to the devices. It does both in jobs of your package. Test: `packages/core/server/internal/notify/deliver.test.ts`.
 
 ```ts
 import { can, hooks, jobs, log, newId, push } from 'ferrobase:server'
@@ -1098,10 +1110,47 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 
 **The push.** It is not certain, and the row is what counts.
 
+- One job sends the pushes of up to 8 users, all at one time, so a user with no answer does not stop the others. It writes the result of each one in its row, in `push_state`. A run sends only the rows with no end, so a run that stops in the middle does not send the others again.
+- When no device of a user got the push, or when there is no answer in 8 s, it is sent again after 10, 20, 40 and 80 s: 5 tries for each user. Before each try, core asks for the access again. A row that the user read or dismissed in the meantime gets no push.
+- When another push of the job waits for its turn (the next point), the next try is 30 to 120 s later. The count of tries goes on.
+- When one device has it, it is not sent again.
 - It waits up to one hour when the server sends more than `push.sendsPerMinute` allows. After one hour, also after a stop of the server, it does not go out.
-- A push that failed on all devices of a user is sent again a few times, as a job that fails. When one device has it, it is not sent again.
-- When a push has no answer in 8 s, it is not sent again: the first one can still reach the device. It can also be lost, because the server sends to only 16 devices at one time.
-- The pushes of a call to many users start in groups of 40, one second apart.
+
+**A second push with the same key.** After no answer, a device can get the push two times. Both have the id of the row as `collapseKey`.
+
+- iOS: the second one replaces the first, because Ferrobase sends the key as `apns-collapse-id`. Core sets no sound. The documents of Apple do not say if the device alerts again.
+- Android: when the first one is still on its way, the second can replace it. When the first one shows, the user sees two. To replace it, FCM needs `notification.tag`, and Ferrobase does not send that. The channel of the app decides about the sound.
+
+**The state of the push.** Only the server writes `push_state`.
+
+| `push_state` | Meaning | Is it a failure? |
+|---|---|---|
+| `null` | No push is owed: the user read or dismissed the row, lost the access, or switched the type off | No |
+| `waiting` | No send has a result yet | No |
+| `sent` | At least one device has it | No |
+| `no_device` | The user has no device that takes a push | No |
+| `refused` | The service refused it for all devices. After the fifth try this is the end | Yes |
+| `invalid` | Ferrobase refuses the message, or no package gives the type at the time of the push. Core does not try again. The log says which | Yes |
+| `no_answer` | The last try has no result. A device can have the push. It can also be that `canRead` threw, and core sent nothing | Yes |
+| `expired` | It waited more than one hour | Yes |
+| `not_delivered` | The notification itself is lost. The row has no title, no text and no record | Yes |
+
+- After the fifth try, the log has one line with the ids. When the fifth run itself stops in the middle, the state is `no_answer` and core writes no line. After an error or the limit of 10 s, Ferrobase writes `job_failed`. After a stop of the server it writes nothing.
+- **Who sees it:** the user has the field in the own row, and an administrator of the server sees it in the database. No screen shows it now. A screen that lists notifications must show a fixed text for `not_delivered`, because its title is empty.
+
+**A delivery that is lost.** The delivery has 5 tries too. They fail when `canRead` throws each time, or when the server is too busy. A group of users that fails goes on as two halves, so one user with an error does not stop the others. After the fifth try, the next run does this. When the database refuses it, up to 4 more runs try it, for more than an hour:
+
+- Each user who has no row gets one with `not_delivered`. Core could not ask for the access, so the row says nothing of the record. A disabled user and a user who switched the type off get none.
+- The owner and the admins get one notification for all losses of an hour: `core.notification.delivery_failed`. It has the type, the package and the record id of the first loss, and no text. The log has one line for each loss, with the ids of the users.
+
+**What can still go wrong:**
+
+- The database refuses all writes until the last run ends. Then the row, the mark or the notice is not there. The log has `job_failed`, but not when a stop of the server ended the last run.
+- A push service gives no answer. Then the push jobs of a crowd hold the places for jobs, and other jobs wait. See "The push of a crowd" in `docs/v1/notify-speed.md`.
+- A burst of losses over the end of an hour gives two notices, because the hour is that of the clock.
+- The run stops after a device has the push and before the state is in the row. The next try sends it again. Core tries that write again until 8 s are over.
+- One device of a user is slow and the others are not. Ferrobase gives no result for each device, so all get the second push.
+- A call outside a transaction, to more than 5,000 users, stops between two jobs. The later users get nothing. Call it in a transaction, or call it again with the same `key`.
 
 | Old | New |
 |---|---|
@@ -1188,7 +1237,7 @@ hooks.beforeCommit('widgets/order_lines', async ({ changes, db }) => {
 - The column is in each row that the user reads. Leave it out of an insert: a field with a default, or one that can be null, can be left out.
 - The rule refuses a change of the value only. A write that sends the present value passes, and so does a create that sends the default. But a client that sends back an old value after the server changed it gets `rule_denied`. So send only the fields that the user changed, never the computed column.
 
-**A form host MUST have this rule** for each computed built-in column over rows, and for each computed column that reads one (a balance from the total): `formHostHooks` does not protect or compute such a column. With no rule, each client can set the total, and nothing tells you. Core cannot see the rule until G84 closes, so write a test for each such column: a client write with a value that is not the default gets `rule_denied`. `formHostHooks` does keep a computed key of the JSON column, which a field rule cannot name, so in the work of a user a job or an `after` hook writes that key, or a `before` hook that is registered after `formHostHooks`: it changes `record`, and nothing checks the value (G86).
+**A form host MUST have this rule** for each computed built-in column over rows, and for each computed column that reads one (a balance from the total): `formHostHooks` does not protect or compute such a column. With no rule, each client can set the total, and nothing tells you. Core cannot see the rule until G84 closes, so write a test for each such column: a client write with a value that is not the default gets `rule_denied`. `formHostHooks` does keep a computed key of the JSON column, which a field rule cannot name. Such a key has the same table as above: a write with the rights of a user does not change it, and one with full authority does. The refusal has no error: the write passes and the key keeps its value.
 
 ## Edit form of a form host
 
@@ -1246,7 +1295,7 @@ const onSave = async () => {
 
 An owner or an admin sets the level of a user in a package: `full`, `readonly` or `none`. An owner and an admin always have `full`. A member has `full`, and a row of `core/org_pkg_access` can lower it. A guest has `none`, and a row can raise it. Test: `packages/core/server/org-pkgaccess.test.ts`.
 
-**Which package needs it:** each one with collections that a user writes. The old server found the collections by the prefix of their names. Now the package names them. The import of core works after G25:
+**Which package needs it:** each one with collections that a user writes. The old server found the collections by the prefix of their names. Now the package names them:
 
 ```ts
 import { hooks, reject } from 'ferrobase:server'
@@ -1387,7 +1436,7 @@ export function useCloseOrder() {
 - **The address of the server.** The public routes of web forms take a request only from a page of this server. Its `Origin` is that of the public URL, or its host is the `Host` of the request. So a second public address works when the proxy keeps `Host`. Behind a proxy that rewrites `Host`, only the public URL works, and the second address is refused with 403. The operator sets the public URL with `http.publicUrl`: `--public-url`, or `FERROBASE_HTTP_PUBLIC_URL`. No header such as `X-Forwarded-Host` is read.
 - The server part of this example ran on a test server, and all of it compiles.
 
-**Limit the requests of a public route.** Call `allowRequest` before the work that the limit protects. When it gives false, answer with `tooManyRequests`. A refused request does not count. This is the public route of the example, with a limit. It reads the order before the limit, so the limit counts only requests for an order that exists. Without that read, each unknown id that a client guesses starts a new count. The import of core works after G25 and G50. Until then, the build of a feature refuses it (`server_cross_package_import`):
+**Limit the requests of a public route.** Call `allowRequest` before the work that the limit protects. When it gives false, answer with `tooManyRequests`. A refused request does not count. This is the public route of the example, with a limit. It reads the order before the limit, so the limit counts only requests for an order that exists. Without that read, each unknown id that a client guesses starts a new count:
 
 ```ts
 import { kv, routes } from 'ferrobase:server'
@@ -1411,9 +1460,12 @@ routes.get(
 )
 ```
 
-- A route cannot read the address of the client (G19). Thus the key is a value of the request, and all clients that send it share the count. Thus one client can use up the count, and then the route is closed to all clients until the window ends.
+- All clients that send the same value of the request share this count. So one client can use it up, and then the route is closed to all clients until the window ends. A second limit, for each client, comes before it: its key is `ctx.client.network`, the network of the client (one IPv4 address, or a /64 of IPv6). `ctx.client` is null when the server does not know the address: then use one fixed key. Not `ctx.client.address`: one client has many IPv6 addresses.
 - Do not use a key that a client can change at will. Each new key starts a new count.
-- Ferrobase builds `kv.limit({ key, max, windowMs })`, atomic. When it is in the pin (planned for the third pin raise), the body of `allowRequest` becomes a call of it, outside `db.transaction`. A limit for each network has `ctx.client.network` in its key.
+- The window starts with the first request that counts. `limit` is a whole number from 1 to 1,000,000, and a window has at most 30 days.
+- A request can take more than 1 of the limit, such as its bytes: `{ ...UPLOAD_BYTES, cost: bytes }`. Give a `cost` with each request of a rule or with none. The windows of a rule with a cost start at fixed times and not with the first request.
+- Call it outside `db.transaction`: a transaction that fails takes the count back.
+- To test a limit for each client, start the server with `startServer({ …, trustProxy: true })` and send with `server.fetchFrom('203.0.113.7', path, init)`.
 
 ## Cron to job
 
@@ -1456,9 +1508,9 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 
 A Go package called a `Register…` function of core. Now it calls a function of core at the top of its `server/index.ts`, and gives it its own objects of `ferrobase:server`. Core cannot address the collection of a feature, so core acts on it only through these objects. An error in an entry stops the load of the server code, so the author sees it at the first start.
 
-**What works today.** At the pin `b2088dee`, only core gives entries, from its own server code. A feature cannot import core (G25). Write the entries of a feature at the end of its lane, after G25. Proven at this pin with a scratch app: when a package gives its own objects to a function in a file outside `packages/`, the hooks, the jobs and the cron of the package work, with no `collection_not_a_peer`. The build refuses the same function in a file of core (`server_cross_package_import`), so a test puts a copy of it in `lib/` (`packages/core/server/quota/storage-source.test.ts`).
+**The import.** `import { provideWebhookSource } from '@tinycld/core/server/webhooks/registry'` in the server code of the feature. The module is pure, so the build permits it. When a package gives its own objects to a function of core, its hooks, its jobs and its cron work, with no `collection_not_a_peer`. Tests with the package `widgets` prove it: `packages/core/server/quota/storage-source.test.ts`, `org-audit.test.ts` and `internal/notify/deliver.test.ts`.
 
-**One list for all packages.** A pure module that two packages import is one instance in a runtime, in one shared chunk. Only `ferrobase:server` has one instance for each package. So a registry that a package reaches by a pure import works. This comes from the code of Ferrobase. A test on a server with a feature package proves it at the third pin raise (lane 1d, Task 15).
+**One list for all packages.** A pure module that two packages import is one instance in a runtime. Only `ferrobase:server` has one instance for each package. So core reads the entry that a package gives: in `packages/core/server/internal/webhooks/index.test.ts`, `widgets` provides a source, and the route of core finds it.
 
 **Two rules for each registry of form (b):**
 
@@ -1594,7 +1646,7 @@ provideAutomation('widgets', definitions, {
 - **A param with a secret** has `secret: true`. An action has one at most. The catalog tells the client, which does not show the value again. It takes no placeholders, because a key can contain `{{`. The rule holds `SAVED_SECRET` in place of the value, and the value is in `core/rule_secrets`, which no client reads. The action gets the secret of now in its `params`. When the action of the rule changed since the event, it does not run. The engine takes the secret out of the text of an error and of the log, but it cannot find a part of it. So put no secret in an error.
 - **A check of each rule that a user saves** is `provideRuleCheck((rule, db) => …)` of the same module. An example is a rule that needs proof of work. It runs in the transaction of the write, on the row as it is stored, and it refuses with `reject`. It runs for each write of a user that leaves the rule on, also the one that turns it on. It does not run for a write that leaves the rule off (`enabled` false). It also runs when a user starts a rule that is off with "Run now": one time in the call and one time in the job. Then it gets the rule with `enabled` true. It does not run for a write of a job or of an `after` hook. `db` is the one of core, with full authority. All the checks share the 100 ms of the `beforeCommit` hooks of `core/rules`.
 - **The test of conditions in the rule builder** is the function `<package>.automationDryRun`. `provideAutomation` defines it for each package with a trigger, so do not define it. It reads the newest 50 records with the rules of the caller, then asks `accepts`, `owners`, `wantsRule` and `fields`. There, `db` of the context has the rules of the caller, and the record has no key for a field that the caller may not read. The `db` of `ferrobase:server` throws `unavailable_here` in it, so these four functions read only through the `db` that they get. `dryRunWhere` gives the filter for the config of the rule, as filter JSON: `({ form }) => (form ? { form: { _eq: form } } : null)`. Null reads no record. Without `owners`, the test reads only the records whose owner field is the caller. With `owners`, the newest 50 can all be of other users, and then the test finds none.
-- **What a save refuses** is in `server/internal/automation/rule-checks.ts`. A save checks only the parts that changed, so a rule of a package that is not installed any more can still be renamed or turned off. The conditions have a limit: 20 groups, 100 conditions in all the groups together, and 200 characters in a value. More gives the reason `too_large`, with a text for the user. The conditions of a rule also have 500 ms for one record. All the personal rules of one user have 1 s together for one event. A rule that uses its 500 ms ends with an error, which counts as a failure of the rule. When the 1 s of the user is used, no other personal rule of this user starts for the event. Each of these rules gets a run with the error "Your other rules used the time for this event.", which counts as no failure. The rules of the organization and of other users go on.
+- **What a save refuses** is in `server/internal/automation/rule-checks.ts`. A save checks only the parts that changed, so a rule of a package that is not installed any more can still be renamed or turned off. A personal rule with a trigger whose records nobody owns is refused (`trigger_org_only`), also in a seed. The conditions have a limit: 20 groups, 100 conditions in all the groups together, and 200 characters in a value. More gives the reason `too_large`, with a text for the user. The conditions of a rule also have 500 ms for one record. All the personal rules of one user have 1 s together for one event. A rule that uses its 500 ms ends with an error, which counts as a failure of the rule. When the 1 s of the user is used, no other personal rule of this user starts for the event. Each of these rules gets a run with the error "Your other rules used the time for this event.", which counts as no failure. The rules of the organization and of other users go on.
 - **The order of the rules of one event:** the rules of the organization by `position`, then the rules of each user, one user after the other. When the rules need more than one job (5 s, or 100 runs), a next job goes on after the last rule of the organization or the last user. The rules of one user are always in one job, so a save refuses too many of them that are on for one trigger (`too_many_rules`, with the number in `server/internal/automation/limits.ts`). That job does not wait for the actions of the part before it. It asks `accepts` and `owners` of the trigger again, so these two give the same answer for the same event.
 - **Each action of a rule has a `uid`.** It names the secret of the action, so a new action never takes the `uid` of another one.
 - **An area of core** that has the collection of a trigger in the definitions of core gives its parts with `provideTriggerParts('core:<id>', parts)`, imported from `@tinycld/core/server/internal/automation`. Until then, a trigger in `waiting` is not in the catalog.
@@ -1774,6 +1826,19 @@ The screens of a package that classifies:
 - **Show `scope="org"` only to an owner or an admin.** The server refuses each other user, and the editor then shows the refusal only after the save.
 - **A label with the same name is used again,** in the same scope and with any case. A new name of a row does not change the name of its label.
 
+The screens of a package with rules of its own:
+
+| Old | New |
+|---|---|
+| `<RulesPanel>` of `@tinycld/core/components/rules/RulesPanel` | The same component and props (`scope`, `pkgFilter`, `canEdit`), from `@tinycld/core/client/components/rules/RulesPanel`. It holds its dialogs itself |
+| `useRulesUiStore`, `openCreate(scope, nextOrder, presetPkg, preset)` | Gone. Render `<RuleBuilder isOpen onClose scope presetPkg preset />` of `@tinycld/core/client/components/rules/RuleBuilder`. With `ruleId`, it opens a rule. The save gives the position, so there is no `nextOrder` |
+| `FORM_SUBMITTED_TRIGGER` | `@tinycld/core/client/lib/automation/form-trigger` |
+| `use-labelled-records` | Gone. A live query cannot search in a text. `record-choices.ts` of core loads the records that the picker shows, and the picker searches in them |
+
+- **Give `canEdit` for `scope="org"` only to an owner or an admin.** The server refuses each other user.
+- **Mount `RulesPanel` in a screen that scrolls.** The list does not scroll by itself.
+- **A row of a `SortableList` has no hook for data.** Its copy during a drag is above the providers, so `usePackage`, a live query or a mutation hook in the row ends the app at the first drag. Call the hooks in the list, and give the row props.
+
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
 1. `entries.ts` has the list, and `checks.ts` finds what is wrong with an entry. They do not reach `ferrobase:server`, because the public file imports them. Each start of the server code fills the list again, so it is not state that a call leaves for the next one.
@@ -1782,12 +1847,9 @@ The screens of a package that classifies:
 4. The first read closes the list. Ferrobase itself refuses `hooks` and `rpc.define` after the load (`unavailable_here`), but an entry with no hook needs this second check.
 
 **Open: the rights (G35).** A function of a package that core calls runs with the `ferrobase:server` of that package, so it has the access of that package and not the access of core.
-
-**The third pin raise** also gives the `exports` map of `packages/core/package.json` and the import text in the feature (G25).
-
 ## Storage limit
 
-The organization and each user can have a limit of the bytes that they store. The operator sets the limit of the organization (`FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES`), and a manager sets the limit of each user in **Settings → Storage**, which also shows the use of each user. Two owner decisions: the limit of the organization is a setting of the server and not a row of `settings` (the old `core` / `org_storage_limit_bytes`), and a row of `settings` has no delete, so the value 0 removes the limit of each user. A package that stores files, or other data that counts, names its collections in its server entry. After G25:
+The organization and each user can have a limit of the bytes that they store. The operator sets the limit of the organization (`FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES`), and a manager sets the limit of each user in **Settings → Storage**, which also shows the use of each user. Two owner decisions: the limit of the organization is a setting of the server and not a row of `settings` (the old `core` / `org_storage_limit_bytes`), and a row of `settings` has no delete, so the value 0 removes the limit of each user. A package that stores files, or other data that counts, names its collections in its server entry:
 
 ```ts
 import { cron, hooks, jobs, log, reject } from 'ferrobase:server'
@@ -1848,7 +1910,7 @@ files: collection({
 The total was not measured above 1,000,000 rows. When a run fails, the job runs again, five runs in all:
 
 - **The limits.** One part has 1 s, from the time when its transaction has the writer. The server checks this limit between the requests of the transaction and before each write of a batch. It does not stop a sum that runs, so a slow sum can hold the writer for longer than 1 s, and the part fails after it. The full run has 10 s, and this time includes each wait for the writer and for a runtime.
-- **A part that fails** logs the error `quota.recount` with the part, the attempt and the cause. The `reason` of the cause names the limit: `db_transaction` is the 1 s, and `record` is the 100 ms of the hook of core on `core/storage_usage`. At `b2088dee` this hook limit is wall time, and it can include the rest of a new load of the server code after the time-out of another write. So a busy server can fail a quick recount.
+- **A part that fails** logs the error `quota.recount` with the part, the attempt and the cause. The `reason` of the cause names the limit: `db_transaction` is the 1 s, and `record` is the 100 ms of the hook of core on `core/storage_usage`. The 1 s is time of the clock, so a busy server can fail a quick recount. The 100 ms is CPU time.
 - **A run that the server cuts** (the 10 s, the memory limit, the end of a runtime) cannot log its cause. The cause is in `job_attempt_failed`, a warning. The next run starts with the error `quota.recount`, which says that the run before it did not end well.
 - **After the fifth failure** the job is `failed`, and the log has the error `job_failed`. When the server stops during the fifth run, the job is also `failed`, but the log has only an `info` line. The counters that no part corrected stay as the writes made them, until the recount of the next day.
 - **To see each failure**, use the level `warn`: `ferrobase logs --data <dir> --level warn --grep recount`. It finds the lines of the job and those of the server.
@@ -1885,7 +1947,7 @@ defineSearch({ rpc, log, reject }, 'widgets', async (request, { db }) => {
 })
 ```
 
-- **Write it after G59.** At the pin `b2088dee`, `find` in server code has no `search`, so this example does not run. The import of core works after G25. Until then, a feature has no search function: put it in the list of open work of its lane. Do not read many rows and filter them in code. Only the tests of core do this, with a few rows.
+- **Write it after G59.** At the pin `6fcd7676`, `find` in server code has no `search`, so this example does not run. Until then, a feature has no search function: put it in the list of open work of its lane. Do not read many rows and filter them in code. Only the tests of core do this, with a few rows.
 - **`db` has the rules of the caller,** also for an owner of the organization. `run` gets no `admin`. Never read for a search with full authority: the title of a hidden record is content.
 - **Ask for `request.limit + 1` rows, the newest first.** The helper cuts the last one and sets `more`. The answer has no number of matches.
 - **`request` is checked.** It has 1 to 16 terms in all, at most 256 bytes in the text of `searchText`, and a limit from 1 to 100 (20 when the client gives none). Another request gets `rejected` with the reason `bad_search`. The terms have no quotes, no hyphen at the start, and none is empty. With no included term the answer is empty, and `run` is not called. The limits and their check, `isInSearchLimits`, are in `@tinycld/core/shared/lib/search/request-limits`, so the client can refuse a text before it asks each package.
@@ -1898,7 +1960,7 @@ defineSearch({ rpc, log, reject }, 'widgets', async (request, { db }) => {
 
 ## Share links
 
-A person with no account opens a record with a link. Each package has its own collection of links and its own public routes. Core has the checks. The tests are in `packages/core/server/sharing/`. The import of core works after G25.
+A person with no account opens a record with a link. Each package has its own collection of links and its own public routes. Core has the checks. The tests are in `packages/core/server/sharing/`.
 
 Add the collection to the schema of the example:
 
@@ -1910,8 +1972,10 @@ const share_links = collection({
         is_active: bool({ required: true }),
         expires_at: date(),
         photo: relation('photos', { required: true, onDelete: 'cascade' }),
-        // The link goes with the person: with no reader of its row, nobody could close it
-        created_by: relation('users', { required: true, onDelete: 'cascade' }),
+        // Who made the link. It never changes
+        created_by: relation('users', { required: true, onDelete: 'restrict' }),
+        // Who holds the access and can close the link. It goes to the new owner when this person leaves
+        owner: relation('users', { onDelete: 'setNull', offboard: 'reassign' }),
         // The counters of `countDownload`. The day is empty before the first download
         downloads: int({ required: true, default: 0 }),
         day_downloads: int({ required: true, default: 0 }),
@@ -1921,10 +1985,11 @@ const share_links = collection({
         { fields: ['token'], unique: true },
         { fields: ['photo'] },
         { fields: ['created_by'] },
+        { fields: ['owner'] },
     ],
     // A person who reads the row has the token, and so the role of the link. No client writes a row: it could choose a
     // token that others know
-    rules: { read: row => and(notGuest(), eq(row.created_by, user.id)) },
+    rules: { read: row => and(notGuest(), eq(row.owner, user.id)) },
 })
 ```
 
@@ -1981,6 +2046,7 @@ export const sharePhoto = rpc.define(
             is_active: true,
             photo: photo.id,
             created_by: ctx.user.id,
+            owner: ctx.user.id,
         })
         return { token }
     }
@@ -2122,12 +2188,25 @@ routes.get(
 | `X-Share-Token` with the token of the link | `X-Share-Token` with the `sessionToken` of the session |
 | `sharequota.RegisterMetered` and its `Meter` | `countDownload` in a transaction of the package, before the bytes. At the limit: 429 `download_limit` of `downloadLimitReached()` |
 
-- **Who can read the row has the role of the link,** because the row has the token. So only a person who may share the record reads it. In the example this is the person who made the link. In `drive` and `boards` it is the owner of the record.
-- **When the person who made the link leaves,** the access that the person gave must not stay with nobody to close it. Today nothing runs at the delete of a user, because the row in `users` stays (G78), and the link stays open to its visitors. With G78, in `hooks.offboard`: at a transfer, set `created_by` to the heir. At a delete with no transfer, delete the link.
+- **Who can read the row has the role of the link,** because the row has the token. So only a person who may share the record reads it. In the example this is the `owner` of the link: first the person who made it. In `drive` and `boards` it is the owner of the record.
+- **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"): with no code it stays open to its visitors. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
+
+```ts
+hooks.offboard(async ({ user, to, db }) => {
+    if (to !== null) return
+    const where = { owner: { _eq: user.id }, is_active: { _eq: true } }
+    const open = await db.find('widgets/share_links', { where })
+    for (const { id } of open) await db.update('widgets/share_links', id, { is_active: false })
+    return { linksClosed: open.length }
+})
+```
+
+  `find` with no `limit` gives every row. It never gives a part: above 10,000 rows it throws `too_many_rows`, and then the delete is refused.
+
 - **Check the session in each request,** before each read and each write. The check reads the link again, so a session ends when the link is revoked, ends, gets another target or permits less.
 - **The order in a route:** the link or the session, the limit of requests, the count of downloads, the bytes. The check of a link is a check of its shape and one indexed read. The count is not in the transaction of `allowRequest`, and `files` does not work in a transaction.
 - **The key of the limit is the token of the checked link, never the session.** A visitor can open many sessions, and each one would have its own count. A wrong token gets the refusal of the link and never writes to `kv`. No limit applies to wrong tokens, but a token of 64 random characters cannot be guessed, so the data is safe.
-- **All visitors of a link share its limits,** until G19 gives the address of the client: 60 requests for each minute for the openings and the changes together, and 600 for the files. In the old app, the limits are for one address.
+- **All visitors of a link share its limits:** 60 requests for each minute for the openings and the changes together, and 600 for the files. In the old app, the limits are for one address. The pin has the network of a visitor, `ctx.client.network` (G19), and lane 1f adds the limit for each network. `ctx.client` can be null.
 - **Each GET of the file counts as a download,** also one with a `Range`, because the answer is always the full file until G63. HEAD does not count. A download that is cut has counted too.
 - **Interim until G63: the app on Android refuses a shared file over 8 MB.** The answer has no ranges, and a large one ends the app there. The user sees "This file is too large to download on this device. Open it on a computer."
 - **Use `session.role`, not `session.link.role`.** The first is the role that the visitor got. The second is the role of the link now, which can be higher.
@@ -2376,7 +2455,7 @@ Each sign-in helper waits for the frame of the shell, but `signInWith` does not 
 - **The user stays in the database of the worker.** So a spec must not count the users of a shared server. Look for the row of your user by its email, or count on a server of your own.
 - **The helpers keep one session of the owner of the seed on each server.** So a spec must not count the sessions of that owner. Look for the session of this browser, or sign in as a `newMember` and count its sessions.
 - **One server takes 30 requests that can send a mail in 15 minutes from one client address, and 3 in an hour for one email address** (G26). These count: an invite, a new invite link, a reset link of an admin, a reset request on the sign-in form, an email verification, an email change and a sign-in code. The specs of a worker share the number.
-  - `newMember`, `inviteAsOwner` and `resetLinkAsOwner` send a new client address at each request, so the 30 do not stop them. This is an interim of the test run only.
+  - `newMember`, `inviteAsOwner` and `resetLinkAsOwner` send each request from a new client address (`server.fetchFrom`), so the 30 do not stop them. A page keeps its own address.
   - The requests of a page all have one address, so they count together. Past a limit, the sign-in form shows the usual answer and the server sends no mail.
   - Ways out: an account of the seed, users in a seed environment, or a server of your own.
 
@@ -2427,7 +2506,7 @@ test('a setting of the server', async ({ page, startSecondServer }) => {
 - Give `startAt: second.url` at the sign-in. A path without it goes to the server of the worker.
 - A cookie does not separate two ports of one host. When one browser is signed in to both servers, open the second one as `second.url.replace('127.0.0.1', 'localhost')`. `server-switcher.spec.ts` is an example.
 
-**The clock.** `await second.clock.advance(ms)` moves the clock of a server for its jobs and timers. It never goes back, so use it only on a second server. After it, wait with `await second.jobs.idle()` or `await second.hooks.settled()`, or for what the screen shows. It does not move the time of sessions, tokens and invites (G75), nor the clock of the browser. `page.clock` sets the clock of the browser.
+**The clock.** `await second.clock.advance(ms)` moves the clock of a server for its jobs and timers. It never goes back, so use it only on a second server. After it, wait with `await second.jobs.idle()` or `await second.hooks.settled()`, or for what the screen shows. `idle` does not wait for a job that is due later, such as the next run of a job that failed. A server test of core that starts jobs uses `settleJobs`, which passes that wait: see "Tests with jobs". `clock.advance` does not move the time of sessions, tokens and invites (G75), nor the clock of the browser. `page.clock` sets the clock of the browser.
 
 **Links of a mail.** A test cannot read a captured mail at this pin (G27). `inviteAsOwner(server, role)` and `resetLinkAsOwner(server)` give the same links from the admin API: open `path` with `page.goto(path)`. A spec whose subject is the mail itself (that it goes out, its text) stays in `legacy/`, with a row in `docs/v1/test-harness.md`.
 
@@ -2456,7 +2535,7 @@ export { default } from '@tinycld/core/playwright-config'
 
 `@tinycld/core/vitest-config` is the same for Vitest. Do not merge it with options of your own: its projects have their own `include`, so an `include` of yours has no effect and no error. Start the e2e run in the root of the app: the test server takes its paths from there.
 
-**Delete the `tsconfig.json` in the root of the feature.** The old one extends `tsconfig.package-base.json` of core, which is only in `legacy/`. Playwright, Vitest and the editor take the nearest `tsconfig.json`, so with the old one no import of `@tinycld/core/*` works. When a tool wants the file, it has only `{ "extends": "../../tsconfig.json" }`, with no `paths`.
+**Delete the `tsconfig.json` in the root of the feature.** The old one extends `tsconfig.package-base.json` of core, which is only in `legacy/`. Playwright, Vitest and the editor take the nearest `tsconfig.json`, so with the old one no import of `@tinycld/core/*` works. Write the new one of "Types of a feature".
 
 **Move an old spec.** `git mv legacy/tests/e2e/<name>.spec.ts tests/e2e/`, change the imports, and change what is different on `v1`. Then remove its row from "Specs that are still in `legacy/`" in `docs/v1/test-harness.md`. Run it before you write the screen, and see it fail for the right reason.
 
@@ -2765,6 +2844,301 @@ await downloadFile(source)
 
 For the crop of a photo or a logo, see "Avatar".
 
+## Available at this pin
+
+The pin `6fcd7676` has these, and no code of core uses them yet. The lane that needs one uses it, and moves the text to a recipe. The full text is in the `README.md` of Ferrobase, in the section that each part names.
+
+**In each clone, one time after the merge that brings this pin:**
+
+1. Do the steps for a new pin in "The version pin" of `docs/v1/workspace.md`. Delete `../data` when it comes from `b2088dee`: the new server refuses it.
+2. Run `../ferrobase/ferrobase types --app .`. Without it, the build stops, because the generated types are older than the schema.
+3. Build new native debug binaries with `node scripts/native-debug.mjs`: the pin and the patch of Reanimated (G96) changed the fingerprint of both platforms. The debug fingerprints are now `4768871a3dd1abaf30d6` (iOS) and `197e67fb4a73ba25ab7e` (Android).
+4. For the migration 0010 there is no other step: a migration is not in the fingerprint, and the next start of a test server makes a new seed snapshot.
+
+### Seats
+
+For lane 1a. "The seat rule" in the README. The app decides if a user may take a seat, in one hook. The numbers and the write are in one transaction, so two invites at the same time cannot take the last seat together:
+
+```ts
+import { config, hooks, reject } from 'ferrobase:server'
+
+hooks.beforeSeat(({ kind, user, seats }) => {
+    if (user.role === 'guest') return
+    const cap = config.get('cap')
+    if (typeof cap !== 'number') throw new Error('the setting cap is not a number')
+    const taken = seats.live - (seats.byRole.guest ?? 0)
+    if (taken >= cap) throw reject('seat_cap', `There is no free seat for this ${kind}.`)
+})
+```
+
+- `kind` is `invite`, `create`, `setup`, `seed`, `enable`, `role` or `superuser`. `seats` is `{ live, superusers, byRole }`, without the row of this user. The context has no `db`: the hook can read only `config`, and write to `log`.
+- The accept of an invite, a new name, a disable and a delete do not call it.
+- The client gets `seat_refused` (402) with your message. Test it with `isSeatRefused(error)` of `@ferrobase/client/auth`. Each other `throw` gives `seat_check_failed` (503).
+- Raw SQL, a migration and a command on a server that is off are not checked.
+
+### The native audit of records
+
+For lane 1a, which decides if it replaces `auditCollection` of core. "The audit log" in the README. A package names its collections, and Ferrobase writes one row of the core collection `audit` for each changed record, in the transaction of the change and with the actor. It uses no time of a hook:
+
+```ts
+import { registries } from 'ferrobase:server'
+
+registries.provide('ferrobase.audit', { collection: 'orders', fields: ['title', 'status'] })
+```
+
+- `collection` is the short name of a collection of your own package. A collection of core, such as `users`, cannot be there. A field with a read rule cannot be in `fields`.
+- A row has `at`, `op`, `collection`, `record`, `parent`, `actor_kind`, `actor` and `changes`: `{ "<field>": [old, new] }`. In place of a value of more than 1 KiB, the row has `{"_truncated": <bytes>}`: no part of the value stays.
+- Raw SQL and the rows that go with a parent give rows too, and `auditCollection` does not see the raw SQL.
+- `db.withActor(userId)` gives a write of a job or of an `after` hook the name of a user.
+- **It does not fit our audit screen yet.** A query names one `collection`. A user reads the rows of a record only while the user can read the record. After a delete, only a superuser reads them, or the readers of the record that `parent` names. There are no events of our own (`auditEvent`), and no redacted value.
+- The server deletes a row after 180 days (`audit.keepDays`), and keeps 1,000 rows for each record (`audit.maxPerRecord`).
+
+### Sign-in events
+
+For lane 1a. "Auth" in the README. The log of the sign-ins, the resets and the changes of an account, in a function or in a route with a user:
+
+```ts
+import { rpc } from 'ferrobase:server'
+
+export const signIns = rpc.define('widgets.signIns', async (args: { user: string }, ctx) => {
+    const { events, next } = await ctx.auth.events({ user: args.user, event: 'sign_in', limit: 20 })
+    return { events, next }
+})
+```
+
+- The filter is `{ user?, event?, since?, until?, before?, limit? }`. For the next page, give `next` as `before`.
+- The server decides what the caller sees: a superuser reads each event, a manager reads the view of a manager, and each other user gets `forbidden`. `ctx.admin` has no such read. A job, a hook and a seed cannot read the log.
+- The app can also read it with no server code: `auth.admin.events`. The types are in `@ferrobase/client/auth/events`.
+- One user can read it 600 times in 5 minutes.
+
+### A SQL read as a user
+
+For lane 1c. "Read SQL as a user" in the README. A SQL read of server code that sees only the rows and the fields that the user may read:
+
+```ts
+import { routes } from 'ferrobase:server'
+
+routes.get('/orders/report', async (request, ctx) => {
+    const rows = await ctx.db.read(async read => {
+        const [o, a] = [read.alias('o'), read.alias('a')]
+        const title = read.field('widgets/orders', 'title')
+        const query = read.sql`SELECT ${o}.${title} AS title, ${a}.name AS author
+            FROM ${read.table('widgets/orders')} AS ${o}
+            LEFT JOIN ${read.table('users')} AS ${a} ON ${a}.id = ${o}.author
+            WHERE ${o}.status = ${'open'}
+            ORDER BY natural(${o}.${title})`
+        return read.all<{ title: string; author: string | null }>(query, {
+            timeoutMs: 5_000,
+            signal: request.signal,
+        })
+    })
+    return Response.json(rows)
+})
+```
+
+- Each `${value}` that is no part of `read` is a bound value. A name of a table or a field in the text comes only from `read.table`, `read.field` and `read.alias`. Join parts with `read.join(parts, separator)`.
+- In a job or an `after` hook: `db.as(user).read(…)`. There is no `read` with full authority (use `db.sql`), in a `guard`, a `before` or a `beforeCommit` hook, and in a `db.transaction`.
+- One `read` is one view of the data: each statement in it sees the same state.
+- `read.all` holds all rows in memory: too many give `too_many_rows`. For a long result, `read.stream(query, { batch })` gives at most 1,000 rows at a time. One stream can be open at a time.
+- A statement has at most 30 s (`timeoutMs`). A call can have 4 open reads.
+- For a long list of ids, write `IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`.
+- `read.explain(query)` gives the plan of the query.
+- A field that the user may not read is null. The columns are `id` and the fields: there is no `_version`.
+
+### Offboard
+
+For lane 1a, and each package with rows that a user owns. "User delete and offboard" and "The offboard hooks" in the README. A delete of a user keeps the row in `users`. In the same transaction, each package gives the work of the leaver to a new owner, or cleans up. First read "What offboard may delete" in "The user and the server": it is the rule of the owner.
+
+**A field that goes to the new owner.** Mark it in the schema. It needs no migration. Only a single relation to `users` can have the mark:
+
+```ts
+// Add it to the schema of the example
+const notes = collection({
+    fields: {
+        title: text({ required: true }),
+        owner: relation('users', { onDelete: 'setNull', offboard: 'reassign' }),
+    },
+    rules: { read: row => and(notGuest(), eq(row.owner, user.id)) },
+})
+```
+
+Mark only the owner of a thing, never an author, a creator or an actor. For a table of memberships, use the hook.
+
+**The hook.** At most one `hooks.offboard.before` and one `hooks.offboard` for each package. The first runs before the marked fields change, the second after:
+
+```ts
+import { hooks, reject } from 'ferrobase:server'
+
+hooks.offboard(async ({ user, to, db }) => {
+    if (to?.role === 'guest') throw reject('guest_heir', 'A guest cannot take the orders.')
+    if (to === null) return
+    await db.create('widgets/notes', { title: `The orders of ${user.name}`, owner: to.id })
+    return { notesMade: 1 }
+})
+```
+
+- The context is `{ user, to, actor, options, dryRun, self, db }`. `to` is null when there is no new owner. `db` has full authority. The hook gives nothing, or a record of counts.
+- **All or nothing.** A `throw`, a time-out or a refusal stops the whole delete. `fetch` and `mail` are not there, and `jobs.enqueue` waits for the commit.
+- **Which hooks of a collection run in the delete** (`packages/core/server/offboard.test.ts` proves it). The README at the pin says that no `after` hook runs. That is wrong: Ferrobase confirms the behavior of the server, and corrects the text after the pin:
+
+| Write | `before` | `beforeCommit` | `after` |
+|---|---|---|---|
+| The row in `users` gets `deleted` | No | No | Yes |
+| A marked field goes to the new owner | No | No | Yes |
+| A write of your `hooks.offboard` | Yes | No | Yes |
+
+- **The `after` hooks run after the commit, and their `user` is null** for all three rows of the table, also when a manager made the call (G82, the same test). The `before` hook of a write of `hooks.offboard` gets null too. Ferrobase says that from its #152, which is not in the pin, `user` of the `after` hooks is the signed-in caller of the delete route. No test of ours proves that yet. Until then, only `actor` of `hooks.offboard` says who deletes.
+- **So an `after` hook that sends a mail or a notification also does it here,** for each row that goes to the new owner. Look at each `after` hook of a marked collection. The hook cannot know that the write is a part of an offboard. A mark for that is planned in Ferrobase.
+- **What a `beforeCommit` hook keeps does not follow,** because no such hook sees these rows. Do that work in `hooks.offboard`, which is in the transaction. It runs after the marked fields change: a query there for the rows of the leaver finds none, and a query by the new owner also gets the rows that the new owner had before. So work for each record must read the rows in `hooks.offboard.before`. An `after` hook can lose its work when the server stops, and a `notifyUsers` in it needs a `key`: see "`after` is wrong for it" in the recipe of `notifyUsers`. This is so for a row that goes to the new owner and for a write of `hooks.offboard`. **No `notifyUsers` in a `beforeCommit` hook runs, so no such notification goes out, and no automation rule starts.** The audit log gets no entry for these rows. The storage counter of `registerStorageSources` stays with the leaver until the recount of the night: when a marked field is its `ownerField`, enqueue `storage-recount` in `hooks.offboard`.
+
+**The calls**
+
+| Who | Client | HTTP |
+|---|---|---|
+| A manager deletes a user | `auth.admin.remove(id, { transferTo?, options?, dryRun? })` | `DELETE /api/auth/admin/users/{id}?transferTo=<id>&dryRun=true` |
+| A user deletes the own account | `auth.deleteAccount({ options?, dryRun? })` | `DELETE /api/auth/me?dryRun=true` |
+
+- Both need a new proof of the user: see "A route that needs a proof". The delete of the own account has no `transferTo`.
+- The answer is `{ reassigned, packages, dryRun }`, with the counts. `dryRun` does all the work and then takes it back, so a dialog can show the counts before the delete.
+- `options` is an object of at most 4,096 bytes, only for the hooks and the log.
+- Server code has `auth.admin.remove` and `auth.removeSelf`, in a route, a function or a listener with a signed-in user. `auth.admin.remove` asks for no proof there: your route must ask.
+- `ferrobase auth delete-user` needs a running server. `ctx.users.delete` of a seed runs the hooks with no new owner, and then removes the row.
+
+| Code | Cause |
+|---|---|
+| `transfer_target_invalid` (400) | The new owner is not there, is deleted or disabled, or is the leaver |
+| `invalid_request` (400) | Wrong `options` or a wrong key, or `transferTo` for the own account |
+| `not_allowed`, `reauth_required` (403) | No right over the user or an API token; no new proof |
+| `conflict` (409) | A marked field clashes with a unique index. `detail` is `{ field, index, package }` |
+| `offboard_refused` (409) | A package refused. `detail` is `{ package, reason, message }` |
+| `last_owner`, `last_superuser` (409) | The last owner or the last superuser |
+| `offboard_failed` (500) | A hook failed. The cause is only in the log of the server |
+| `server_busy`, `offboard_unavailable` (503) | No place for the hooks: send it again; the command line with no server |
+
+### A page in a frame of another website
+
+For lane 1b and `boards`. "A page in a frame of another site" in the README, and `docs/v1/gaps/g11.md`. No other website can show a page of the app in a frame, but a package can permit it for some pages. Add the collection to the schema of the example:
+
+```ts
+// `origins` is 'any' or a list, such as ['https://www.example.com']. No client reads or writes a row
+const embeds = collection({
+    fields: { token: text({ required: true }), origins: json() },
+    indexes: [{ fields: ['token'], unique: true }],
+})
+```
+
+```ts
+import { pages } from 'ferrobase:server'
+import { z } from 'zod'
+
+const originsSchema = z.union([z.literal('any'), z.array(z.string())])
+
+pages.frameAncestors('/p/widgets/:token', async ({ params }, { admin }) => {
+    const where = { token: { _eq: params.token } }
+    const [embed] = await admin.db.find('widgets/embeds', { where, limit: 1 })
+    return originsSchema.safeParse(embed?.origins).data ?? 'none'
+})
+```
+
+- The answer is `'any'`, `'none'` or a list of at most 32 origins. A `throw`, a time-out or one wrong origin gives `'none'`. The function runs at each load of the page, with no user, and at most 4 run at one time: do one short read.
+- The pattern has fixed parts and `:name`. Not permitted: `*name`, `/`, and a first part `api`, `ws`, `ota`, `assets` or `_test`.
+- Test it with `test-server`. `dev` refuses each frame of another website.
+
+**The rules for such a page:**
+
+1. It has no link into the app. The policy holds only for the document that the server sent, and the server does not see where the page goes after that.
+2. It offers no sign-in. In the frame of another website there is no session, so its data comes from a public route.
+3. Each path that the pattern matches shows only this screen, also for a wrong token.
+4. The list has only origins of other websites. A page on another subdomain of our own domain gets the session cookie.
+5. In production, the list has only `https` origins.
+6. A message goes to the origin of the host page (`location.ancestorOrigins[0]`, else the origin of `document.referrer`), never to `'*'`.
+
+### Another origin for the requests of the page
+
+For each package whose client code calls another server. "Packages" in the README, `csp`. The policy of the page permits requests only to our server. The manifest adds at most 16 origins:
+
+```ts
+csp: { connectSrc: ['https://api.example.com', 'wss://push.example.com:8443'] }
+```
+
+- An origin has a scheme (`https` or `wss` in production), a host and an optional port. It has no path and no `*`. A wrong one is the error `manifest_csp`.
+- The list is fixed in the manifest. An origin that the operator gives in a setting, such as the DSN of the error reports, still needs `FERROBASE_HTTP_CSP`.
+- It changes only `connect-src`, not the pictures or the scripts.
+
+## Imports between packages
+
+"Imports between packages" is also a part of the README of Ferrobase. A package imports a module of another package only by its npm name, and only an entry of the `exports` in the `package.json` of that package. The build refuses each other way, such as `../../core/…` and `~/packages/core/…`.
+
+**A required peer.** Core is one: it is in `peerVersions`. Write a normal import.
+
+```ts
+import { toDateString } from '@tinycld/core/shared/lib/dates'
+```
+
+**An optional peer.** The import has `?optional`, and gives `undefined` when the package is not present. The peer is in `peerVersions`, in `optionalPeers`, and with its npm name in `peerSources: { calendar: '@tinycld/calendar' }`.
+
+```tsx
+import calendar from '@tinycld/calendar/client/agenda?optional'
+
+const useEvents = calendar ? calendar.useEvents : () => []
+
+export function Agenda() {
+    const events = useEvents()
+    return calendar ? <calendar.EventList events={events} /> : null
+}
+```
+
+- Permitted: `calendar.x`, `calendar?.x`, `<calendar.X />`, and a test of its presence (`? :`, `if`, `!calendar`, `calendar && …`).
+- Refused: a named import, `import * as`, `import()` and a re-export (`package_import_optional_form`). Also `calendar ?? y`, `calendar || y`, `const { x } = calendar`, `calendar[name]`, and `calendar` as an argument (`package_import_optional_use`).
+- Choose a hook at the top of the module, as here, and never in a component.
+
+**Only a type.** `import type { EventRow } from '@tinycld/calendar/client/types'`. The build removes it, so it judges nothing: `tsc` finds a wrong path, and it needs the package to be present.
+
+**Server code** imports only a pure module of another package: one that does not reach `ferrobase:server`, also through other files (`package_import_not_pure`). The module gets `db`, `hooks` and the like as arguments.
+
+```ts
+import { hooks } from 'ferrobase:server'
+import { auditCollection } from '@tinycld/core/server/audit'
+
+auditCollection({ hooks }, 'widgets/orders', { label: 'title' })
+```
+
+**Your own files.** Use a relative import, or your own npm name. Your own name reaches each file of the package, also one that `exports` does not have: `import { total } from '@tinycld/widgets/lib/total'`.
+
+**To give modules to other packages,** write `exports` with one line for each public folder, with no extension. A target with an extension hides the `.web` and `.native` files from other tools.
+
+```json
+"exports": { "./client/*": "./client/*", "./shared/*": "./shared/*" }
+```
+
+A folder below a public one can be closed: `"./client/internal/*": { "types": "./client/internal/*" }`. The build refuses it, and only its types stay. Do not use `null` when your public files import that folder by the name of the package: `tsc` then does not find it in the project of the other package, and the types are `any`.
+
+| Error | Cause |
+|---|---|
+| `package_not_a_peer` | The package is not in `peerVersions` |
+| `package_import_optional` | An optional peer with no `?optional` |
+| `package_import_unknown` | A `?optional` import of a package that `peerSources` does not name as an optional peer |
+| `package_export_missing` | `exports` does not have the path, or it is internal |
+| `client_cross_package_import`, `server_cross_package_import` | A path to a file of another package, not its name |
+
+### Types of a feature
+
+Each feature has its own TypeScript project, because `ferrobase types` writes there which files its peers export. The project of the app has only the shell and core. Write `packages/<name>/tsconfig.json`, and commit it:
+
+```json
+{
+    "extends": ["../../tsconfig.json", "./tsconfig.ferrobase.json"],
+    "include": [".", "../../*.d.ts", "../core/ferrobase-slots.ts"],
+    "exclude": ["node_modules", "**/dist"]
+}
+```
+
+- `include` has the types of the app that core needs: `className` of the components, and the slots of core. Set no `paths` here: they replace all others.
+- Put `tsconfig.ferrobase.json` and `ferrobase-optional.d.ts` in the `.gitignore` of the feature. They depend on the packages that are present.
+- **In a new clone, `ferrobase types` stops when `tsconfig.ferrobase.json` is not there** (G99). `node scripts/lane.mjs add <repo>` and `pnpm run check` first write an empty one. When you clone by hand: write `{}` in it, then run `ferrobase types`.
+- `pnpm run check` runs `tsc` for each feature, and for its `server/`. By hand: `pnpm exec tsc --noEmit -p packages/<name>`.
+- In a Vitest test, a `?optional` import has the same value as in the build. Run `ferrobase types` after you add or remove a package.
+
 ## Imports of core
 
 The import text of a file of core names its side. The rest of the path is the same as before:
@@ -2786,12 +3160,13 @@ node scripts/rewrite-core-imports.mjs packages/<name>
 It changes each `import`, `export … from`, `import()`, `require()`, type import and mock of a test. It exits with 1 when a text has no new one, and prints the file, the line, and the lane that brings the module back or what replaces it. The other texts are then rewritten. Correct the printed ones by hand, or wait for the lane. A file with a syntax error stays unchanged, and code that builds a text is only named. A second run changes nothing more.
 
 - **Public** is each file of core with no `internal/` in its path. The lists in `packages/core/exports/` name the public modules, and all of `client/ui/` is public. A lane can move or change an internal file at any time.
-- **When the file that you need is internal, or is not there:** ask the lane that owns it to publish it. Never import a path with `internal/`, and never copy the file. `pnpm run check` refuses the import.
+- **When the file that you need is internal, or is not there:** ask the lane that owns it to publish it. Never import a path with `internal/`, and never copy the file. The build refuses the import, and `pnpm run check` also refuses an `import type`.
+- **In core, server code imports `shared/` only as `@tinycld/core/shared/…`,** never with `../shared/…`. `pnpm run check` refuses the other forms.
 - **Client code and server code meet only in `shared/`.** `pnpm run check` follows the imports through other files and shows the way. This also holds inside your feature: a file outside its `server/`, `migrations/`, `seed.ts`, `schema.ts`, `schema/`, `shared/` and `manifest.ts` is client code. For code that both sides need, make a folder `shared/`.
 - To put a file in core, read "Add a file" in `docs/v1/core-layout.md`. Server code of core has two places:
     - **Hooks, routes and jobs** are in `server/internal/<area>/`, and `server/index.ts` imports them. Example: the route in `packages/core/server/internal/shell/public-config.ts`, with the line `import './internal/shell/public-config'` in `packages/core/server/index.ts`.
     - **A public pure function** is in `server/<area>/`, with a line in `packages/core/exports/<area>.txt`. Example: `packages/core/server/quota/storage-source.ts`, which lane 1f adds and a feature imports as `@tinycld/core/server/quota/storage-source`. It does not reach `ferrobase:server`: the hook of the feature gives it `ctx`. Only the type of `ctx` comes from there, with `import type { RouteContext } from 'ferrobase:server'`. `import { type RouteContext }` is refused.
-- To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell and, for the texts of `server/` and `shared/`, the server code of core. So it does not show what a feature may import before G25.
+- To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell and, for the texts of `server/` and `shared/`, the server code of core. The shell may import more than a feature: `packages/core/server/internal/package-imports.test.ts` shows what the build refuses to a feature.
 - `pnpm run check` proves the texts of `packages/core/exports/` with the type check, the web build and the server build. The CI job `import-proof` also makes the iOS and Android bundles. The texts that only Node loads are in `scripts/import-texts-testing.txt`.
 - **The proof checks the paths, not the names.** A path can be there without a name that your code imports. `tsc` shows it when the feature is in `packages/`.
 
@@ -2806,7 +3181,8 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `useThemePreference()` | It gives `{ preference, resolved, setPreference }`, and works only below `DataProvider`. Before the sign-in, use `useResolvedTheme('system')` |
 | `NavigationThemeProvider` | It needs the prop `resolved` |
 | `SidebarSlot` | The same component with the prop `name`: see "Client slot" |
-| `FileField`, `RelationRecordPicker`, `use-labelled-records` | Not moved. Lane 1b moves them. The names of collections that they need are there: see `useCollectionByName` |
+| `FileField` | Not moved. Lane 1b moves it. The names of collections that it needs are there: see `useCollectionByName` |
+| `RelationRecordPicker` | Internal to core. It shows labels and members. For the records of a package it shows an input for the id, until core has a slot in which a package names its records (G32) |
 
 **Pictures**
 
@@ -2852,7 +3228,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 - On a phone in the browser, the names of the persons who reacted are in a popover, not in a tooltip.
 - On Android, an underline can go away when a screen renders again. Do not make it the only sign of a link.
 
-**Emoji.** Call `normalizeEmoji(text)` before you write an emoji to a table. It gives null for a text that is no emoji. Client code imports `@tinycld/core/shared/lib/emoji/normalize`. A file in `packages/<name>/server/` imports `../../../lib/emoji/normalize`. A file in `server/<area>/` needs one more `../`.
+**Emoji.** Call `normalizeEmoji(text)` before you write an emoji to a table. It gives null for a text that is no emoji. Client code and server code import it from `@tinycld/core/shared/lib/emoji/normalize`.
 
 **Behavior with no test now.** The owner ports or writes the test:
 
@@ -2861,10 +3237,10 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `Image` with `fallback` on the web | Base lane, Task 20. Done: `tests/e2e/avatar.spec.ts` |
 | `AvatarStack`: the `+N` badge, the overlap and the empty list | The first lane that shows it |
 | `ResponsiveToolbar`, emoji picker, reaction chip and names of the reactors | Lane 1e |
-| `PickMenu` | Lane 1d |
+| `PickMenu` | Lane 1d. Done: `tests/e2e/rules.spec.ts`, but not for a menu that is open when its button goes off |
 | `PromptDialog` | Lane 1a |
 | The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
-| `SortableList` in a browser: the drag, and the steps by keyboard | Lane 1g, with the fixture packages (G25). `sortable-list.test.ts` has the steps, the focus and the text for a screen reader, without the browser and with a stub of Drax |
+| `SortableList` in a browser: the steps by keyboard | Lane 1g, with the fixture packages. The drag is in `tests/e2e/rules.spec.ts`. `sortable-list.test.ts` has the steps, the focus and the text for a screen reader, without the browser and with a stub of Drax |
 | The form inputs of `@tinycld/core/client/ui/form` | Lane 1b. Done for the inputs that a public form draws: `tests/e2e/web-forms*.spec.ts`. The record modes, the row kinds and the host cells of `client/ui/forms` wait for a record form |
 
 ## Text editor
@@ -3024,9 +3400,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 |---|---|
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
-| One emoji normalizer in place of two copies with the same text: `lib/emoji/` and `packages/core/shared/lib/emoji/` | After G50 |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
-| `MarkdownRenderer` on web, with its e2e spec. Today it throws there, so no screen shows it on web. A help topic (`HelpBody.web.tsx`) and the confirmation of a public form (`components/web-forms/Confirmation.tsx`) are plain text there | The PR that raises the pin to a commit with G79. See "Next pin raise" in `FERROBASE-GAPS.md` |
+| `MarkdownRenderer` on web, with its e2e spec. It works there since `2e5c2431`, but no screen shows it yet: a help topic (`HelpBody.web.tsx`) and the confirmation of a public form (`components/web-forms/Confirmation.tsx`) are plain text there. The files and the cases are in "Open work for what the pin has" of `FERROBASE-GAPS.md` | Lane 1g, with the help screens; lane 1b for the confirmation |
 | `MarkdownRenderer` on Android. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |

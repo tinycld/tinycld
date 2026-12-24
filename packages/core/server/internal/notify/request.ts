@@ -1,7 +1,7 @@
 import { kindOf } from '@tinycld/core/server/internal/notify/entries'
 import { fitText } from '@tinycld/core/server/internal/notify/fit-text'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
-import { safePath } from '@tinycld/core/server/internal/notify/safe-path'
+import { MAX_PATH, safePath } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 
 /** The first character of an id from a key, and the highest one of a ULID. `core/schema/notify.ts` has it too. */
 const SERVER_ID_MARK = '7'
@@ -22,8 +22,6 @@ export interface NotificationRequest {
 // Four bytes is the most for one character
 const TITLE = { characters: 200, bytes: 800 }
 const BODY = { characters: 1000, bytes: 4000 }
-/** The message of a push has a limit, and the path cannot be cut. */
-export const MAX_PATH = 1000
 
 /** The title as the delivery stores it. A title that is empty after this is refused. */
 export const fitTitle = (title: string) => fitText(title, TITLE)

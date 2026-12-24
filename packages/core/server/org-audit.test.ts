@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import {
@@ -234,13 +232,13 @@ export default defineSchema({
         fields: { name: text(), title: text(), address: text(), label_name: text(), restock: text(), actor: relation('users') },
         rules: { read: () => and(), create: () => and(), update: () => and() },
     }),
-    visits: collection({ fields: { note: text() }, rules: { create: () => and() } }),
+    visits: collection({ fields: { note: text() }, rules: { read: () => and(), create: () => and() } }),
 })
 `
 
 const SERVER = `
 import { hooks, jobs, reject, routes, rpc } from 'ferrobase:server'
-import { auditCollection, auditEvent } from './audit'
+import { auditCollection, auditEvent } from '@tinycld/core/server/audit'
 
 hooks.beforeCommit('widgets/tools', async ({ changes, db }) => {
     for (const { record } of changes) {
@@ -248,7 +246,11 @@ hooks.beforeCommit('widgets/tools', async ({ changes, db }) => {
         if (record?.label_name === 'label') {
             await db.create('core/labels', { name: 'x', color: 'red', scope: 'shared' })
         }
+        if (record?.label_name === 'visit') await db.create('widgets/visits', { id: record.title })
     }
+})
+hooks.before('widgets/visits', 'create', ({ record, user, authority, origin }) => {
+    record.note = [origin, authority, user?.id].join(' ')
 })
 auditCollection({ hooks }, 'widgets/parts', { label: 'title', redact: ['token'] })
 auditCollection({ hooks }, 'widgets/tools', { redact: ['name'] })
@@ -329,18 +331,6 @@ routes.post('/visits/:id', async (_request, ctx) => {
 })
 `
 
-// A feature cannot import a file of core before G25 closes. Until then `widgets` gets a copy of the modules.
-function auditModules(): Record<string, string> {
-    const read = (path: string) => readFileSync(resolve(import.meta.dirname, path), 'utf8')
-    return {
-        'server/audit/index.ts': read('audit/index.ts').replace(
-            '@tinycld/core/server/internal/audit/diff',
-            './diff'
-        ),
-        'server/audit/diff.ts': read('internal/audit/diff.ts'),
-    }
-}
-
 describe('the collections of a feature package', () => {
     let app: ScratchApp
     let server: TestServer
@@ -349,7 +339,7 @@ describe('the collections of a feature package', () => {
     let member: SignedInClient
 
     beforeAll(async () => {
-        app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER, ...auditModules() })
+        app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
         addPage(app)
         app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
         server = await startWithJobs(() =>
@@ -581,6 +571,18 @@ describe('the collections of a feature package', () => {
         expect(await callersOf(byRoute)).toEqual([{ caller: member.id }])
     })
 
+    test('a before hook tells a write of a client, of server code and of a hook apart', async () => {
+        const [byClient, byServer, byHook] = [newId(), newId(), newId()]
+        await insert(member, 'widgets/visits', { id: byClient })
+        await member.connection.call('widgets.visit', { id: byServer })
+        await insert(member, 'widgets/tools', tool({ label_name: 'visit', title: byHook }))
+        const visits = await rows(member, 'widgets/visits')
+        const noteOf = (id: string) => visits.find(row => row.id === id)?.note
+        expect(noteOf(byClient)).toBe(`client user ${member.id}`)
+        expect(noteOf(byServer)).toBe(`server full ${member.id}`)
+        expect(noteOf(byHook)).toBe(`hook full ${member.id}`)
+    })
+
     // G82: the hook cannot tell which manager made the change
     test('an after hook gets no user when a manager changes or deletes a user', async () => {
         const user = await server.signIn({ role: 'member' })
@@ -592,7 +594,7 @@ describe('the collections of a feature package', () => {
             })
         expect((await request('PATCH', { role: 'guest' })).status).toBe(200)
         expect(await callersOf(user.id)).toEqual([{ caller: null }])
-        expect((await request('DELETE', {})).status).toBe(204)
+        expect((await request('DELETE', {})).status).toBe(200)
         expect(await callersOf(user.id)).toEqual([{ caller: null }, { caller: null }])
     })
 

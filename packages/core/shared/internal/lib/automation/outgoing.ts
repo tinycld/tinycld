@@ -1,5 +1,7 @@
 // Where a message of a rule may go. The server and the rule builder have the same checks.
 
+import { renderTemplate } from '@tinycld/core/shared/internal/lib/automation/template'
+import { MAX_PATH, safePath } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 
 const MAX_ADDRESS = 254
@@ -30,7 +32,7 @@ function isWebAddress(value: string) {
 
 // A value after such a `%` could complete the escape, and so write a dot that no check of the value sees
 const OPEN_ESCAPE = /%(?![0-9a-f]{2})/i
-export const hasOpenEscape = (address: string) => OPEN_ESCAPE.test(address)
+const hasOpenEscape = (address: string) => OPEN_ESCAPE.test(address)
 
 /** The address of a webhook as the rule has it, with its placeholders. */
 export const webhookAddress = z
@@ -42,4 +44,22 @@ export const webhookAddress = z
     })
     .refine(value => !hasOpenEscape(value), {
         error: 'In a web address, write the sign % as %25.',
+    })
+
+/**
+ * The link of a notification as the rule has it, with its placeholders. `safePath` needs `/a` with its end, or `/p/` with
+ * a character, so a placeholder cannot come before the page is sure. The values of a run can still make it unsafe, so the
+ * action asks again.
+ */
+export const pageLink = z
+    .string()
+    .trim()
+    .refine(link => link === '' || safePath(link) !== null, {
+        abort: true,
+        error: 'Enter a page of this app, such as /a/settings. A placeholder can only be after /a/ or /p/.',
+    })
+    .refine(link => !hasOpenEscape(link), { error: 'In a link, write the sign % as %25.' })
+    // Without its placeholders it has the length that no run can go below
+    .refine(link => renderTemplate(link, () => '').length <= MAX_PATH, {
+        error: `A link has at most ${MAX_PATH} characters.`,
     })
