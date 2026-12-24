@@ -34,6 +34,14 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   `Modal` in place of a host (full-screen, status bar translucent, so
   `measureInWindow` and the layer share a coordinate space). Layers stack in
   mount order, so a menu inside a dialog inside a dialog needs no z-index.
+  A sheet that opens while a layer above the tab bar is open (a centered Dialog,
+  a Drawer, on web also a Popover) goes to the root host, so the last surface to
+  open is on top, also when it is not declared in the other one. It keeps that
+  host until its next open. Two limits:
+  - On native, a Sheet or a Dialog that opens from a Popover or a Menu with
+    `presentation="popover"` is below it. Close the Popover first.
+  - A surface that opens in the same render as the one around it can be below it.
+    Open the outer one first.
 - **The screen reader.** While a Dialog, a Sheet or a Drawer is open on native, a
   screen reader reaches only the front one, and the messages and notices of the
   app. A package adds nothing for this. A panel that a package draws over its
@@ -67,7 +75,7 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
     time shows as a message, not in the hidden form.
   - A refusal must change nothing. `if (isPending) return` is correct. When the
     question itself renders the owner and the surface stays open, the questions
-    do not end: one each 1.6 s. After 20 questions (about 27 s) the surface logs
+    do not end: one each 1.6 s. After 20 questions (about 25 s) the surface logs
     one warning (`core.overlay.navigate`). A save with progress that is as long
     gives the same warning, and is no defect.
   - `onClose` must be safe to call again before `isOpen` is false: an owner that
@@ -272,8 +280,8 @@ hand-roll a third one.
 
 On native it can be swiped toward its own edge to dismiss, via
 `useSwipeToDismiss` (`core/client/ui/swipe-dismiss`), which a panel of a feature can
-use too. The hook is anchor-aware, so a drawer on any edge gets the gesture
-from the anchor it already declares. Its thresholds and spring match `Sheet`'s
+use too. When the owner refuses the close, the panel comes back. The hook is
+anchor-aware, so a drawer on any edge gets the gesture from the anchor it already declares. Its thresholds and spring match `Sheet`'s
 so every edge surface settles identically. The gesture's `onEnd` is a worklet: it
 runs on the UI thread, and there it can call only other worklets.
 `shouldDismissSwipe` (`should-dismiss.ts`) has the `'worklet'` mark for this
@@ -304,6 +312,8 @@ its own Escape handling and its own hard unmount on close.
 - `packages/core/client/ui/overlay/overlay-dismiss.test.ts` pins the dismissal
   predicate: inside the surface, inside a nested surface, on the trigger,
   outside.
+- `packages/core/client/ui/overlay/layer-order.test.ts` pins that the last surface to
+  open is on top and closes first, for each pair on a phone.
 - `packages/core/client/ui/overlay/front-layer.test.ts` pins what a screen reader
   reaches on native, in the frame of the app.
 - `packages/core/client/ui/overlay/blur-on-close.test.ts` pins which input loses the

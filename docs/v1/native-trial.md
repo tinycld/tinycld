@@ -672,6 +672,18 @@ Also look for two faults that a test cannot show:
 - An editor in the page keeps its text and its caret when a dialog opens and closes above it.
 - After an overlay closes, the focus of the screen reader is not lost at the top of the screen.
 
+## Order of overlays on a phone
+
+**Not done on a device since the correction.** A sheet that opened from a centered dialog was below it. The unit test `layer-order.test.ts` proves the host of each surface on native, not what the screen shows.
+
+| Step | Correct result | iOS | Android |
+|---|---|---|---|
+| A centered dialog, then a menu with `auto` in it (a sheet) | the sheet is above the dialog, and its rows take a press | not done | not done |
+| The same, with a field in the sheet and the soft keyboard open | the sheet is above the keyboard and clears the home indicator | not done | not done |
+| The back button two times | the first one closes the sheet, the second one the dialog | no button | not done |
+| A drawer, then a sheet that the page opens beside it | the sheet is above the drawer | not done | not done |
+| A swipe on a drawer whose owner refuses the close, as in a save | the drawer comes back | not done | not done |
+
 ## Keyboard and overlays
 
 **Not done on a device since the correction.** On the Android emulator, the keyboard stayed open after "New group", then "Cancel". An overlay now takes the focus from its own field when it starts to close. The unit test `blur-on-close.test.ts` proves which field gets the blur, not that the keyboard closes. Do each step with the soft keyboard open.

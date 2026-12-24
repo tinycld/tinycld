@@ -83,7 +83,7 @@ function PathWatcher({ onLeave }: { onLeave: () => void }) {
 
 const FIRST_PAUSE_MS = 100
 const LONGEST_PAUSE_MS = 1600
-/** About 27 s of an owner that renders after each question. Most saves are shorter. */
+/** About 25 s of an owner that renders after each question. Most saves are shorter. */
 const TOO_MANY_QUESTIONS = 20
 
 /**
