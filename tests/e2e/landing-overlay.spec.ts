@@ -7,6 +7,7 @@ import { serverSwitch } from './server-switch'
 const WIDE = { width: 1280, height: 720 }
 // The page of the package that is first in the rail: the fixture `shortcutstub`, and not one of its further pages
 const LANDING_FILE = /\/assets\/route-shortcutstub-(?!guard)[^/]+\.js$/
+const LANDING_PAGE = /\/shortcutstub$/
 
 /** Holds the file of the landing page. The first `failures` requests for it fail at once. */
 async function holdLanding(page: Page, failures: number) {
@@ -129,10 +130,10 @@ test.describe('on a phone', () => {
         await expect(landing(page)).toBeVisible()
     })
 
-    test('the slow page that the user chose comes, also when the file of the settings is gone', async ({
+    test('the slow page that the user chose comes, also when the file of the landing page is gone', async ({
         page,
     }) => {
-        const gone = await loseSettings(page)
+        const gone = await loseLanding(page)
         const { promise: isReleased, resolve: release } = Promise.withResolvers<void>()
         const { promise: isAsked, resolve: ask } = Promise.withResolvers<void>()
         await page.route(CONNECT_FILE, async route => {
@@ -140,7 +141,7 @@ test.describe('on a phone', () => {
             await isReleased
             await route.continue()
         })
-        await login(page)
+        await login(page, { startAt: '/' })
         await openUserMenu(page)
         await page.getByTestId('drawer-add-server').click()
         await isAsked
@@ -158,20 +159,20 @@ const CONNECT_FILE = /\/assets\/route-a-connect[^/]*\.js$/
 const LONGER_THAN_DOCUMENT_MS = 7_000
 
 /**
- * The file of the settings page is not on the server, as after a new version. The app gets this answer only from
+ * The file of the landing page is not on the server, as after a new version. The app gets this answer only from
  * `answer()` on, so its time to the document starts after the steps of the test. `restore` gives the file back.
  */
-async function loseSettings(page: Page) {
+async function loseLanding(page: Page) {
     const { promise: isAnswering, resolve: answer } = Promise.withResolvers<void>()
     let isLost = true
     const requests: number[] = []
     let documents = 0
-    await page.route(SETTINGS_FILE, async route => {
+    await page.route(LANDING_FILE, async route => {
         await isAnswering
         requests.push(Date.now())
         return isLost ? route.fulfill({ status: 404 }) : route.fallback()
     })
-    await page.route(/\/a\/settings$/, route => {
+    await page.route(LANDING_PAGE, route => {
         if (route.request().isNavigationRequest()) documents += 1
         return route.fallback()
     })
@@ -195,15 +196,15 @@ async function loseSettings(page: Page) {
 test('the page opens as a document when the server answers and its file is gone', async ({
     page,
 }) => {
-    const gone = await loseSettings(page)
+    const gone = await loseLanding(page)
     // The new document has the files of the new version
-    await page.route(/\/a\/settings$/, route => {
+    await page.route(LANDING_PAGE, route => {
         if (route.request().isNavigationRequest()) gone.restore()
         return route.fallback()
     })
-    await login(page)
+    await login(page, { startAt: '/' })
     gone.answer()
-    await expect(settings(page)).toBeVisible({ timeout: 25_000 })
+    await expect(landing(page)).toBeVisible({ timeout: 25_000 })
     expect(gone.documents()).toBe(1)
 })
 
@@ -211,8 +212,8 @@ test('the app stays and says that it has no connection while the server does not
     page,
 }) => {
     const down = await serverSwitch(page)
-    const gone = await loseSettings(page)
-    await login(page)
+    const gone = await loseLanding(page)
+    await login(page, { startAt: '/' })
     await down.start()
     gone.answer()
     await gone.expectMoreTries()
@@ -222,6 +223,6 @@ test('the app stays and says that it has no connection while the server does not
 
     gone.restore()
     await down.stop()
-    await expect(settings(page)).toBeVisible({ timeout: 10_000 })
+    await expect(landing(page)).toBeVisible({ timeout: 10_000 })
     expect(gone.documents()).toBe(0)
 })
