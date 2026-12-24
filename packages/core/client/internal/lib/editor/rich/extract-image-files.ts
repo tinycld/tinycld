@@ -21,6 +21,32 @@ export interface DataTransferItemLike {
     getAsFile: () => File | null
 }
 
+export interface DragOverEventLike {
+    dataTransfer: {
+        types: readonly string[]
+        items?: ArrayLike<DataTransferItemLike> | null
+    } | null
+}
+
+/** An empty type, or the one that Firefox gives for each file during a drag. */
+const UNKNOWN_TYPES = ['', 'application/x-moz-file']
+
+/**
+ * A drag of files that the editor will not take, so a zone around it can. During a drag, a browser gives no files, only
+ * their types. When it does not give a type, the file can be an image, and the editor keeps the drag.
+ */
+export function isDragOfOtherFiles(event: DragOverEventLike, takesImages: boolean): boolean {
+    const { types = [], items } = event.dataTransfer ?? {}
+    // The editor takes the text of a drag that has files too
+    if (!types.includes('Files') || types.some(type => type.startsWith('text/'))) return false
+    if (!takesImages) return true
+    const files = Array.from(items ?? []).filter(({ kind }) => kind === 'file')
+    const canBeImage = files.some(
+        ({ type }) => type.startsWith('image/') || UNKNOWN_TYPES.includes(type)
+    )
+    return files.length > 0 && !canBeImage
+}
+
 export function extractImageFilesFromDrop(event: DragEventLike): File[] {
     const files = event.dataTransfer?.files
     if (files == null) return []

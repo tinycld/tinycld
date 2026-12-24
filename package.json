@@ -8,7 +8,7 @@
         "node": ">=26"
     },
     "scripts": {
-        "postinstall": "node scripts/build-editor-page.mjs",
+        "postinstall": "node scripts/build-editor-page.mjs && node scripts/copy-pdf-assets.mjs",
         "check": "node scripts/check.mjs",
         "e2e": "node scripts/e2e.mjs"
     },

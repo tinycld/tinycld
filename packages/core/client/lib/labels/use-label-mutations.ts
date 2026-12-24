@@ -11,6 +11,7 @@ import {
     showRefusal,
     textOfUse,
 } from '@tinycld/core/client/internal/lib/refusals'
+import { inTime } from '@tinycld/core/client/internal/lib/time-limit'
 import {
     type FormErrorHandler,
     handleMutationErrorsWithForm,
@@ -61,23 +62,15 @@ interface FoundRows {
  */
 async function deleteFound(found: FoundRows, remove: (ids: string[]) => Transaction) {
     try {
-        const rows = await inTime(found.toArrayWhenReady())
+        const tooLate = () => new FerrobaseError('offline', 'The rows did not come in time')
+        // The time limit of a write. Without it, the load waits for the server with no end.
+        const rows = await inTime(found.toArrayWhenReady(), MAX_WRITE_WAIT_MS, tooLate)
         // A row that is not saved yet is of a later call, which waits for its turn
         const ids = rows.filter(row => !row.$hasPendingWrites).map(({ id }) => id)
         if (ids.length > 0) await saved(remove(ids), isGone)
     } finally {
         await found.cleanup()
     }
-}
-
-/** Gives a load the time limit of a write. Without it, a load waits for the server with no end. */
-function inTime<T>(load: Promise<T>): Promise<T> {
-    let timer: ReturnType<typeof setTimeout>
-    const limit = new Promise<never>((_, reject) => {
-        const end = () => reject(new FerrobaseError('offline', 'The rows did not come in time'))
-        timer = setTimeout(end, MAX_WRITE_WAIT_MS)
-    })
-    return Promise.race([load, limit]).finally(() => clearTimeout(timer))
 }
 
 /**
