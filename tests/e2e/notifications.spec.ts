@@ -216,6 +216,33 @@ test('types that the user switches off stay off after a reload', async ({ page, 
     await expect(ready).toBeChecked()
 })
 
+test('with no network the switches are disabled, and the screen says why', async ({
+    page,
+    context,
+    newMember,
+}) => {
+    const saves = watchSaves(page)
+    await signIn(page, await newMember())
+    await openSettingsItem(page, 'Notifications')
+    const switches = ['notestub_ready', 'comment_mention'].map(type => typeSwitch(page, type))
+    const reason = page.getByTestId('notification-types-unavailable')
+    for (const each of switches) await expect(each).toBeEnabled()
+    await expect(reason).toHaveCount(0)
+
+    await context.setOffline(true)
+    for (const each of switches) {
+        await expect(each).toBeDisabled()
+        await expect(each).toBeChecked()
+    }
+    await expect(reason).toContainText("You're offline")
+
+    await context.setOffline(false)
+    await expect(reason).toHaveCount(0)
+    await switches[0].click()
+    await expect(switches[0]).not.toBeChecked()
+    await expect.poll(() => saves.length).toBe(1)
+})
+
 test('a type that is off gives a message and no row, until it is on again', async ({
     page,
     server,
