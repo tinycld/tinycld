@@ -925,8 +925,8 @@ function useBinForm({ id, onClose }: Pick<BinDialogProps, 'id' | 'onClose'>) {
                 Object.assign(draft, changes)
             }),
         onSuccess: (_saved, changes) => {
-            live.markSaved(changes)
-            onClose()
+            // The user can have typed more during the save: then the dialog stays open, with `Save` active
+            if (live.markSaved(changes).isClean) onClose()
         },
         onError: live.onError,
     })
@@ -996,8 +996,11 @@ function ColorField({ control }: { control: Control<BinValues> }) {
 - **`changes()`** checks the form. `null` means that the save cannot go on, and the user sees why. `{}` means that there is nothing to write.
 - **Give the result of `changes()` to `mutate` as it is.** `markSaved` and `onError` find the save by that object. `markSaved` throws for a copy. When the write needs more, such as an id, read it in `mutationFn`.
 - **Each save must end with `markSaved` or `onError`.** Put both in the options of `useMutation`.
-- **The schema gives the type that it takes** (`trim()` is right, `z.coerce` and a `transform` to another type are not): the form shows the checked values. Change the names or types of the columns in `valuesOf` and in `mutationFn`, and write there only the keys that `changes` has.
-- **The note** is in `TextInput`, `TextAreaInput`, `NumberInput`, `SelectInput`, `Toggle`, `RadioInput`, `ButtonGroup` and `MultiSelectInput`. For another control use `FieldNote`, as `ColorField`. An input with `hideError` shows no note: then draw it with `FieldNote` too.
+- **A dialog closes only when `markSaved(changes).isClean` is true.** The inputs stay open during a save, so the user can type more before the answer. With a plain `onClose()` that text is gone with no word. Do not read `isDirty` in `onSuccess`: it is of the last render. A settings form does not need `isClean`.
+- **Keep Save off while `save.isPending` is true**, also for the Enter key and the shortcut. With two saves open at the same time, the second one can write over a value that another person saved between them, with no note.
+- **The schema gives the type that it takes** (`trim()` is right): the form shows the checked values. Do not use `z.coerce`, `z.preprocess` or a `transform` to another type. tsc finds the `transform`. It finds `z.coerce` only when you name the type, as in `useLiveForm<BinValues>({ … })`, and it never finds `z.preprocess`: with no name, the type of the field becomes `unknown`. Change the names or types of the columns in `valuesOf` and in `mutationFn`, and write there only the keys that `changes` has.
+- **Give each key of the schema an input that shows its error.** For a field with no input on the screen, a stored value that the schema refuses stops the save with a message, such as "Note: Too long", and the user cannot correct it.
+- **The note** is in `TextInput`, `TextAreaInput`, `NumberInput`, `SelectInput`, `Toggle`, `RadioInput`, `ButtonGroup` and `MultiSelectInput`. It cuts a long value, and "Show all" shows the rest. For another control use `FieldNote`, as `ColorField`. An input with `hideError` shows no note: then draw it with `FieldNote` too.
 - For the question before the user leaves, give `isDirty` to `useLeaveGuard` of `@tinycld/core/client/lib/use-leave-guard`.
 - Tests: `packages/core/client/ui/forms/use-live-form.test.ts`, and with two people in the browser `tests/e2e/web-forms-publish.spec.ts`.
 
@@ -4100,7 +4103,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | Move the focus at a change of page. After a press on a settings row, or after `Agree` in the terms of an app, the focus is on `body`, so a user of the keyboard or of a screen reader starts at the top of the page again | The lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
-| Two admins can lose a change in Settings: the name of the organization, the brand color and the storage limit. The field keeps a typed text when the server gets a new value, and nothing tells the user. (1) A types and does not save, and B saves: `Save` of A writes over the value of B. (2) A types a text, B saves the same text, and C then saves another one: the field of A still shows the old text, and `Save` of A writes it over the value of C. A field that A did not change, or that A saved, follows the server | Lane 1g, after the shared pattern of lane 1b |
+| Two admins can lose a change in the settings forms that do not use `useLiveForm` yet (see "Form over a stored row"). The name of the organization and the brand color (`use-branding-form.ts`), the storage limit (`LimitForm.tsx`) and the settings of the classifier (`use-classifier-form.ts`) keep a typed text with no note when another admin saves, and `Save` writes over the value of the other. The dialogs of a group (`GroupFormDialog.tsx`) and of a label (`LabelFormDialog.tsx`) take the row one time at the opening, and write all fields. `useLiveForm` is for a flat form: the list of labels of the classifier (`use-taxonomy-form.ts`) has its own rule | The lane of each screen |
 | The keys `t <letter>` that open a package. The old manifest gave the letter in `nav.shortcut`, and a manifest of Ferrobase has no such field. So v1 has no key to open a package, and the case is not in `tests/e2e/keyboard-shortcuts.spec.ts`. A client slot of data of core can give the letter | Open: the owner decides |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
