@@ -1,10 +1,18 @@
 // Settings → Rules: the list, the builder and the history of the runs. No test makes a request to an outside address:
 // the rule with a webhook is off. The rules with a long history come from the seed, because no client can write a run.
 import type { Locator, Page } from '@playwright/test'
-import { newMemberOf } from './harness/accounts'
+import { deleteUser, disableUser, newMemberOf } from './harness/accounts'
 import { expect, type TestServer, test } from './harness/test'
 import { holdWrites } from './held-writes'
-import { helpTopicLink, layoutSizeOf, login, loginAs, openSettingsItem, PHONE } from './helpers'
+import {
+    helpTopicLink,
+    layoutSizeOf,
+    login,
+    loginAs,
+    openMembers,
+    openSettingsItem,
+    PHONE,
+} from './helpers'
 
 test.use({ seedEnv: 'test-rules' })
 
@@ -85,11 +93,11 @@ async function deleteRule(page: Page, name: string) {
 async function signInAsSecondAdmin(page: Page, server: TestServer) {
     const browser = page.context().browser()
     if (browser === null) throw new Error('the page has no browser that can open a second context')
-    const { email, password } = await newMemberOf(server, 'admin')
+    const { id, email, password } = await newMemberOf(server, 'admin')
     const context = await browser.newContext()
     const adminPage = await context.newPage()
     await loginAs(adminPage, email, password, { startAt: server.url })
-    return { page: adminPage, close: () => context.close() }
+    return { id, email, page: adminPage, close: () => context.close() }
 }
 
 test.describe('Rules', () => {
@@ -281,6 +289,45 @@ test.describe('Rules', () => {
         await save(page).click()
         await expect(builder(page)).toContainText('This rule does not exist any more.')
         await other.close()
+    })
+
+    test('the open list of an admin shows whose rights an organization rule uses, and follows', async ({
+        page,
+        startSecondServer,
+    }) => {
+        const server = await startSecondServer()
+        const author = await signInAsSecondAdmin(page, server)
+        await openRules(author.page)
+        await author.page.getByTestId('rules-tab-org').click()
+        const name = 'Rule of another admin'
+        await createManualRule(author.page, name)
+        await author.close()
+
+        const reader = await signInAsSecondAdmin(page, server)
+        await openRules(reader.page)
+        await reader.page.getByTestId('rules-tab-org').click()
+        const runsAs = row(reader.page, name).getByTestId('rule-runs-as')
+        await expect(runsAs).toHaveText('Runs as New User')
+
+        await login(page, { startAt: server.url })
+        await openMembers(page)
+        await page.getByRole('textbox', { name: 'Search members', exact: true }).fill(author.email)
+        await page.getByTestId(`member-row-${author.email}`).click()
+        const drawer = page.getByRole('dialog', { name: 'New User', exact: true })
+        await expect(drawer).toContainText(author.email)
+        await page.getByTestId('role-option-member').click()
+        await expect(page.getByTestId('role-option-member')).toBeChecked()
+        await expect(runsAs).toHaveText('Runs as New User (no longer an admin)')
+
+        await disableUser(server, author.id)
+        await expect(runsAs).toHaveText('Runs as New User (disabled)')
+        await deleteUser(server, author.email)
+        await expect(runsAs).toHaveText('Runs as New User (deleted)')
+
+        // Who turns it off or on takes the place of this person
+        await reader.page.getByRole('switch', { name: `Disable ${name}` }).click()
+        await expect(runsAs).toHaveText('Runs as New User')
+        await reader.close()
     })
 
     // The link chose the list below the builder, and the rule of the link goes away
@@ -577,6 +624,7 @@ test.describe('Rules', () => {
         await page.getByTestId('rules-tab-org').click()
         const shared = row(page, 'Seeded organization rule')
         await expect(shared).toBeVisible()
+        await expect(shared.getByTestId('rule-runs-as')).toHaveText('Runs as Test User')
         await expect(page.getByTestId('rule-new')).toHaveCount(0)
         await expect(shared.getByRole('switch')).toHaveCount(0)
         await expect(shared.getByRole('button')).toHaveCount(0)
@@ -731,5 +779,13 @@ test.describe('Rules', () => {
         await expect(history(page).getByTestId('rule-run')).toContainText('Matched')
         await button(history(page), 'Close').click()
         await expect(history(page)).toHaveCount(0)
+
+        // Only a rule of the organization can use the rights of another person
+        await expect(row(page, name).getByTestId('rule-runs-as')).toHaveCount(0)
+        await page.getByTestId('rules-tab-org').click()
+        const runsAs = row(page, 'Seeded organization rule').getByTestId('rule-runs-as')
+        await expect(runsAs).toHaveText('Runs as Test User')
+        await runsAs.scrollIntoViewIfNeeded()
+        await expect(runsAs).toBeInViewport({ ratio: 1 })
     })
 })
