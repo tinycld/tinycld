@@ -2,7 +2,7 @@
 // shared users could not sign in with their password alone. The setup that a sign-in requires is in `sign-in.spec.ts`.
 import type { Page } from '@playwright/test'
 import { askForProof } from './ask-for-proof'
-import { addTotp, type NewMember } from './harness/accounts'
+import { addTotp, type NewMember, newMemberOf, requireMfa } from './harness/accounts'
 import { reactStatesWith, readableStores, recordPage } from './harness/readable'
 import { expect, test } from './harness/test'
 import { totpCode } from './harness/totp'
@@ -27,6 +27,13 @@ const secretText = async (page: Page) =>
 async function openSecurity(page: Page, { email, password }: NewMember) {
     await loginAs(page, email, password)
     await openAccountSecurity(page)
+}
+
+/** After `addTotp`: the code of the present time is used, and the session of the page has no second factor. */
+async function giveProof(page: Page, { password }: NewMember, secret: string) {
+    await page.getByTestId('reauth-password').fill(password)
+    await page.getByTestId('mfa-code').fill(totpCode(secret, 1))
+    await page.getByTestId('reauth-submit').click()
 }
 
 async function shownCodes(page: Page): Promise<string[]> {
@@ -120,7 +127,8 @@ for (const { layout, use } of [
 
             const value = page.getByTestId('app-password-value')
             await expect(value).toHaveText(APP_PASSWORD)
-            const secret = await value.innerText()
+            // Not `innerText`, which is empty while the dialog fades in
+            const secret = (await value.textContent()) ?? ''
             expect(await reactStatesWith(page, secret)).toBeGreaterThan(0)
             await page.getByTestId('app-password-done').click()
             await expect(value).toHaveCount(0)
@@ -198,6 +206,109 @@ test('too many wrong codes end the setup, and the page tells how to go on', asyn
     await expect(page.getByTestId('totp-message')).toHaveCount(0)
 })
 
+/** The server does the work, and the page gets no answer. */
+const loseAnswerOf = (page: Page, path: string) =>
+    page.route(`**${path}`, async route => {
+        await route.fetch()
+        await route.abort()
+    })
+
+test('a setup whose answer is lost says that it is on, and how to get the codes', async ({
+    page,
+    newMember,
+}) => {
+    await openSecurity(page, await newMember())
+    await loseAnswerOf(page, '/api/auth/mfa/enrol/confirm')
+    await page.getByTestId('totp-start').click()
+    await page.getByTestId('totp-confirm-code').fill(totpCode(await secretText(page)))
+    await page.getByTestId('totp-confirm').click()
+    const message = page.getByTestId('totp-message')
+    await expect(message).toContainText('Two-step verification is on')
+    await expect(message).toContainText('recovery codes did not arrive')
+    await expect(page.getByTestId('totp-setup')).toHaveCount(0)
+    await expect(page.getByTestId('totp-on')).toBeVisible()
+
+    await page.getByTestId('totp-regenerate').click()
+    await page.getByTestId('totp-regenerate-confirm').click()
+    await shownCodes(page)
+    await expect(message).toHaveCount(0)
+})
+
+for (const { step, press } of [
+    { step: 'the code again', press: 'totp-confirm' },
+    { step: 'Cancel', press: 'totp-cancel' },
+]) {
+    test(`after a time with no connection, ${step} finds that the setup is on`, async ({
+        page,
+        newMember,
+    }) => {
+        await openSecurity(page, await newMember())
+        await loseAnswerOf(page, '/api/auth/mfa/enrol/confirm')
+        await page.route('**/api/auth/me', route => route.abort())
+        await page.getByTestId('totp-start').click()
+        const code = totpCode(await secretText(page))
+        await page.getByTestId('totp-confirm-code').fill(code)
+        await page.getByTestId('totp-confirm').click()
+        // Nobody knows yet, so the setup stays
+        await expect(page.getByTestId('totp-error')).toBeVisible()
+        await expect(page.getByTestId('totp-setup')).toBeVisible()
+
+        await page.unroute('**/api/auth/me')
+        await page.unroute('**/api/auth/mfa/enrol/confirm')
+        await page.getByTestId(press).click()
+        await expect(page.getByTestId('totp-message')).toContainText(
+            'recovery codes did not arrive'
+        )
+        await expect(page.getByTestId('totp-on')).toBeVisible()
+        await expect(page.getByTestId('totp-setup')).toHaveCount(0)
+    })
+}
+
+test('a setup that another device finished meanwhile shows as on', async ({
+    page,
+    server,
+    newMember,
+}) => {
+    const member = await newMember()
+    await openSecurity(page, member)
+    await expect(page.getByTestId('totp-start')).toBeVisible()
+    const { secret } = await addTotp(server, member)
+    await page.getByTestId('totp-start').click()
+    await giveProof(page, member, secret)
+    await expect(page.getByTestId('totp-message')).toContainText(
+        'Two-step verification is on already'
+    )
+    await expect(page.getByTestId('totp-on')).toBeVisible()
+    await expect(page.getByTestId('totp-start')).toHaveCount(0)
+})
+
+test('a required second factor cannot go off, and the page says so before it asks for a proof', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const member = await newMemberOf(server)
+    await loginAs(page, member.email, member.password, { startAt: server.url })
+    await openAccountSecurity(page)
+    const { secret } = await addTotp(server, member)
+    await page.reload()
+    await expect(page.getByTestId('totp-disable')).toBeVisible()
+    // The page does not know the new rule yet, so the server refuses, and only after the proof
+    await requireMfa(server)
+    await page.getByTestId('totp-disable').click()
+    await page.getByTestId('totp-disable-confirm').click()
+    await giveProof(page, member, secret)
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText(
+        'you cannot turn it off'
+    )
+
+    await page.reload()
+    await expect(page.getByTestId('totp-on')).toBeVisible()
+    await expect(page.getByTestId('totp-required')).toContainText('you cannot turn it off')
+    await expect(page.getByTestId('totp-disable')).toHaveCount(0)
+    await expect(page.getByTestId('totp-regenerate')).toBeVisible()
+})
+
 test('new recovery codes and the removal of the app ask for the second factor', async ({
     page,
     server,
@@ -212,9 +323,7 @@ test('new recovery codes and the removal of the app ask for the second factor', 
 
     await page.getByTestId('totp-regenerate').click()
     await page.getByTestId('totp-regenerate-confirm').click()
-    await page.getByTestId('reauth-password').fill(member.password)
-    await page.getByTestId('mfa-code').fill(totpCode(secret, 1))
-    await page.getByTestId('reauth-submit').click()
+    await giveProof(page, member, secret)
     const codes = await shownCodes(page)
     expect(codes).not.toContain(recoveryCodes[0])
     await page.getByTestId('recovery-codes-done').click()

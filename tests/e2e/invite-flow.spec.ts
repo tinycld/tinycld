@@ -299,7 +299,7 @@ test('the link goes to the clipboard, and a browser that refuses it gives a mess
     await page.getByTestId('invite-send').click()
     await button(page, 'Copy link').click()
     await expect(button(page, 'Copied')).toBeVisible()
-    const link = await page.getByTestId('invite-link-url').innerText()
+    const link = (await page.getByTestId('invite-link-url').textContent()) ?? ''
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link)
 
     // A new link is not copied yet

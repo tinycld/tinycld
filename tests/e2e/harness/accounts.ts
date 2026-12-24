@@ -208,6 +208,22 @@ export async function addTotp(
     return enrolTotp(auth)
 }
 
+/** A second session of the user, which no page has. */
+export async function signInElsewhere(
+    server: TestServer,
+    { email, password }: { email: string; password: string }
+): Promise<void> {
+    await authOf(server).signIn(email, password)
+}
+
+/** The person who manages the server works as the user, which gives the user a session that they did not start. */
+export async function impersonate(server: TestServer, userId: string): Promise<void> {
+    const auth = authOf(server)
+    await auth.signIn('admin@tinycld.org', 'AdminPass1234!')
+    await auth.reauth({ password: 'AdminPass1234!' })
+    await auth.impersonate(userId)
+}
+
 /** Changes the name of a user from a session of its own, as another device does. */
 export async function renameElsewhere(
     server: TestServer,
