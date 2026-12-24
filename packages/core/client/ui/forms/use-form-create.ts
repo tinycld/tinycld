@@ -2,6 +2,7 @@ import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host
 import { fillMissing, withoutFilled } from '@tinycld/core/client/internal/lib/forms/missing-values'
 import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { useForm } from '@tinycld/core/client/ui/form'
+import { recordSizeProblem } from '@tinycld/core/shared/internal/lib/forms/record-size'
 import { settleRecord } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import {
@@ -28,6 +29,7 @@ import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
 import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
+import { hiddenKeysOf, useSizeError } from './use-size-error'
 import { useTableErrors } from './use-table-errors'
 import { withRecordSizeLimit } from './with-record-size-limit'
 
@@ -135,21 +137,35 @@ export function useCreateFromChoices(
         setFormId(nextId)
     }
 
+    /** What a submit writes. */
+    const writeNow = (def: FormDefinition) => {
+        const none = emptyTablesOf(def, host)
+        const typed = read(form.getValues())
+        const { state, sentOf } = settleRecord({ def, host, ctx: context }, typed, none)
+        // A table that is not sent has no rows, and a total over it is 0
+        const splitOf = (values: FormValues) =>
+            splitValues(host, def, prepareValues(def, host, { ...none, ...sentOf(values) }))
+        const { fields } = splitOf(typed)
+        const hidden = hiddenKeysOf(def, state)
+        const sizeProblem = recordSizeProblem({ definition: def, fields, stored: null, hidden })
+        return { state, splitOf, sizeProblem }
+    }
+    const noteSize = useSizeError(form, () =>
+        definition ? writeNow(definition).sizeProblem : null
+    )
+
     const submit = async (): Promise<SplitValues | null> => {
         if (!definition) return null
-        const none = emptyTablesOf(definition, host)
-        const ruled = { def: definition, host, ctx: context }
-        const { state, sentOf } = settleRecord(ruled, read(form.getValues()), none)
-        // A table that is not sent has no rows, and a total over it is 0
-        const completeSent = (values: FormValues) =>
-            prepareValues(definition, host, { ...none, ...sentOf(values) })
+        const { state, splitOf, sizeProblem } = writeNow(definition)
         const schema = buildSchema(definition, host, state, schemas, recordSchema)
-        schemaRef.current = withRecordSizeLimit(schema, definition, host, completeSent)
+        schemaRef.current = withRecordSizeLimit(schema, sizeProblem)
         let out: SplitValues | null = null
         await form.handleSubmit(values => {
-            const split = splitValues(host, definition, completeSent(values))
-            out = withoutComputedColumns(host, split)
+            out = withoutComputedColumns(host, splitOf(values))
         })()
+        // The problem is of the values of this submit, and the check of one field comes later
+        schemaRef.current = schema
+        noteSize(sizeProblem)
         return out
     }
 

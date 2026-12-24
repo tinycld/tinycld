@@ -38,8 +38,9 @@ import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
 import { copyValues, useLiveDraft } from './use-live-draft'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
+import { hiddenKeysOf, useSizeError } from './use-size-error'
 import { useTableErrors } from './use-table-errors'
-import { withRecordSizeLimit } from './with-record-size-limit'
+import { pathOfSize, withRecordSizeLimit } from './with-record-size-limit'
 
 /**
  * Edit mode: values come from the record; each `patch()` returns the keys
@@ -196,7 +197,8 @@ export function useEditFromChoices(
               host,
               evaluate(definition, values, context),
               schemas,
-              recordSchema
+              recordSchema,
+              values
           )
         : buildSchema(EMPTY_DEFINITION, host, EMPTY_STATE, schemas)
     // The schema of a host must not find null for a value that the record lacks
@@ -225,6 +227,46 @@ export function useEditFromChoices(
     const showError = formErrorHandler(host, form, 'update record')
     const showErrorOfLeft = formErrorHandler(host, NO_FORM, 'update record')
 
+    /** What a save of `typed` writes. */
+    const writeOf = (def: FormDefinition, typed: FormValues) => {
+        const draft = completeTables(def, host, typed)
+        const known = live.expected()
+        const { state, sentOf } = settleRecord({ def, host, ctx: context }, draft, known)
+        const sent = sentOf(draft)
+        // For a field that is not sent, a total reads the value that the server has. The live value can lack an answered save
+        const current = prepareValues(def, host, { ...known, ...sent })
+        const computedKeys = computedKeysOf(def, host)
+        // Compared here and not read from react-hook-form, which knows nothing of a save on its way. A field that is
+        // not sent stays dirty: when the rule shows it again, the user gets its error
+        const isToSend = (key: string) =>
+            key in sent && !computedKeys.includes(key) && !sameValue(draft[key], known[key])
+        const dirtyKeys = def.fields.map(f => f.key).filter(isToSend)
+        const changed: FormValues = {}
+        for (const key of dirtyKeys) changed[key] = current[key]
+        // A total moves when the rows under it do; it is never dirty itself. One that
+        // reads rows not passed in kept its stored value, so it is not written.
+        for (const key of computedKeys)
+            if (!sameValue(current[key], known[key])) changed[key] = current[key]
+        const split = withoutComputedColumns(host, splitValues(host, def, changed))
+        // The JSON column is written whole, so a saved key that the live record lacks must be in it
+        const late = Object.fromEntries(
+            Object.entries(known).filter(([key, value]) => !sameValue(value, values[key]))
+        )
+        const column = (record[host.fieldsColumn] ?? {}) as Record<string, unknown>
+        const stored = { ...column, ...splitValues(host, def, late).fields }
+        const isWritingFields = Object.keys(split.fields).length > 0
+        const fields = isWritingFields ? { ...stored, ...split.fields } : {}
+        const hidden = hiddenKeysOf(def, state)
+        // The whole column, as the server counts it
+        const sizeProblem = isWritingFields
+            ? recordSizeProblem({ definition: def, fields, stored, hidden })
+            : null
+        return { known, state, dirtyKeys, split: { ...split, fields }, sizeProblem }
+    }
+    const noteSize = useSizeError(form, () =>
+        definition ? writeOf(definition, copyValues(live.typed())).sizeProblem : null
+    )
+
     /** Checks the keys to send. A record that the form left has no inputs for an error. */
     const isValid = async (typed: FormValues, keys: string[]) => {
         if (live.hasLeft()) {
@@ -241,48 +283,18 @@ export function useEditFromChoices(
         if (!definition) return null
         // Taken before the check, which waits: the user can type during it
         const typed = copyValues(live.typed())
-        const draft = completeTables(definition, host, typed)
-        const known = live.expected()
-        const ruled = { def: definition, host, ctx: context }
-        const { state, sentOf } = settleRecord(ruled, draft, known)
-        const sent = sentOf(draft)
-        // For a field that is not sent, a total reads the value that the server has. The live value can lack an answered save
-        const current = prepareValues(definition, host, { ...known, ...sent })
-        const schema = buildSchema(definition, host, state, schemas, recordSchema)
-        schemaRef.current = withRecordSizeLimit(schema, definition, host, () => current)
-        const computedKeys = computedKeysOf(definition, host)
-        // Compared here and not read from react-hook-form, which knows nothing of a save on its way. A field that is
-        // not sent stays dirty: when the rule shows it again, the user gets its error
-        const isToSend = (key: string) =>
-            key in sent && !computedKeys.includes(key) && !sameValue(draft[key], known[key])
-        const dirtyKeys = definition.fields.map(f => f.key).filter(isToSend)
+        const { known, state, dirtyKeys, split, sizeProblem } = writeOf(definition, typed)
+        const schema = buildSchema(definition, host, state, schemas, recordSchema, known)
+        schemaRef.current = withRecordSizeLimit(schema, sizeProblem)
         // Only the dirty keys are validated: a field an admin tightened later must not
-        // block an unrelated edit.
-        // The custom fields are written as a whole, so their size is of each save that changes one of them
-        const { fields: whole } = splitValues(host, definition, current)
-        const tooLarge = recordSizeProblem(definition, whole)
-        const isWritingFields = dirtyKeys.some(key => key in whole)
-        const checkedKeys =
-            tooLarge && isWritingFields ? [...new Set([...dirtyKeys, tooLarge.key])] : dirtyKeys
-        if (!(await isValid(typed, checkedKeys))) return null
-        const changed: FormValues = {}
-        const written: FormValues = {}
-        for (const key of dirtyKeys) {
-            changed[key] = current[key]
-            written[key] = typed[key]
-        }
-        // A total moves when the rows under it do; it is never dirty itself. One that
-        // reads rows not passed in kept its stored value, so it is not written.
-        for (const key of computedKeys)
-            if (!sameValue(current[key], known[key])) changed[key] = current[key]
-        const split = withoutComputedColumns(host, splitValues(host, definition, changed))
-        const stored = (record[host.fieldsColumn] ?? {}) as Record<string, unknown>
-        const hasCustom = Object.keys(split.fields).length > 0
-        // The JSON column is written whole, so a saved key that the live record lacks must be in it
-        const late = Object.fromEntries(
-            Object.entries(known).filter(([key, value]) => !sameValue(value, values[key]))
-        )
-        const lateFields = splitValues(host, definition, late).fields
+        // block an unrelated edit. With `root`, a new save takes away the refusal of the one before.
+        const sizePath = sizeProblem ? [pathOfSize(sizeProblem)] : []
+        const isRight = await isValid(typed, [...new Set([...dirtyKeys, 'root', ...sizePath])])
+        // The problem is of the values of this save, and the check of one field comes later
+        schemaRef.current = schema
+        if (!live.hasLeft()) noteSize(sizeProblem)
+        if (!isRight) return null
+        const written: FormValues = Object.fromEntries(dirtyKeys.map(key => [key, typed[key]]))
         const tableWrites = tableWritesOf(definition, host, known, split, key =>
             live.possiblePositions(key, (tables[key] ?? checklists[key])?.positions ?? {})
         )
@@ -292,12 +304,7 @@ export function useEditFromChoices(
                 values: complete(written),
                 positions: positionsIn(tableWrites),
             })
-        return {
-            ...split,
-            fields: hasCustom ? { ...stored, ...lateFields, ...split.fields } : {},
-            written,
-            tableWrites,
-        }
+        return { ...split, written, tableWrites }
     }
 
     return {

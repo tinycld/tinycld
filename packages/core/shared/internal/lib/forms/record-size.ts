@@ -1,5 +1,6 @@
 // How large the custom fields of one record can be. The hooks of a form host and the form of a record use these.
 import type { FormDefinition } from '@tinycld/core/shared/internal/lib/forms/definition-schema'
+import { grouped, shortName } from '@tinycld/core/shared/internal/lib/forms/messages'
 import { utf8Size } from '@tinycld/core/shared/internal/lib/utf8-size'
 
 /**
@@ -19,7 +20,8 @@ export const RECORD_FIELDS_MAX_VALUES = 7_000
  */
 export const RECORD_FIELDS_MAX_BYTES = 128 * 1024
 
-const LABEL_SHOWN = 60
+type Fields = Readonly<Record<string, unknown>>
+
 const inKilobytes = (bytes: number) => `${Math.ceil(bytes / 1024)} KB`
 
 function countValues(value: unknown): number {
@@ -34,46 +36,65 @@ const sizeOf = (value: unknown) => utf8Size(JSON.stringify(value) ?? '')
 export interface RecordSizeProblem {
     /** The key of the field that takes the most. */
     key: string
+    /** The person can see that field. If not, the message is about the whole form. */
+    isShown: boolean
     message: string
 }
 
-/** The key with the largest `measure`, and its label as a person reads it. */
+/** The whole column, because the server stores and checks it as a whole. */
+export interface RecordSize {
+    definition: FormDefinition
+    /** The column after the write, also with the values that the form does not have. */
+    fields: Fields
+    /** The column before the write. */
+    stored: Fields | null
+    /** The fields that a rule hides, which only the form of a record knows. */
+    hidden?: ReadonlySet<string>
+}
+
+/** The field with the largest `measure`, and what the person can do about it. */
 function largestField(
-    definition: FormDefinition,
-    fields: Record<string, unknown>,
-    measure: (value: unknown) => number
+    { definition, fields, hidden }: RecordSize,
+    measure: (value: unknown) => number,
+    advice: string
 ) {
     let largest = { key: '', size: 0 }
     for (const [key, value] of Object.entries(fields)) {
         const size = measure(value)
         if (size > largest.size) largest = { key, size }
     }
-    const found = definition.fields.find(f => f.key === largest.key)
-    const label = [...(found && found.kind !== 'builtin' ? found.label : largest.key)]
-    const shown =
-        label.length > LABEL_SHOWN ? `${label.slice(0, LABEL_SHOWN).join('')}…` : label.join('')
-    return { key: largest.key, label: shown }
+    const { key } = largest
+    const field = definition.fields.find(f => f.key === key)
+    const name = shortName(field?.label ?? key)
+    if (field === undefined) {
+        const text = `The most is in "${name}", a field that an earlier form of this record had. Open the record with a form that has this field, and make it smaller there.`
+        return { key, isShown: false, text }
+    }
+    if (hidden?.has(key)) {
+        const text = `The most is in "${name}", which a rule of the form hides now. Change what hides it, or make another field smaller.`
+        return { key, isShown: false, text }
+    }
+    return { key, isShown: true, text: `The most is in "${name}". ${advice}` }
 }
 
-/** What to tell the user, or null when the custom values are within the limits. */
-export function recordSizeProblem(
-    definition: FormDefinition,
-    fields: Record<string, unknown>
-): RecordSizeProblem | null {
+/**
+ * What to tell the user, or null when the custom values are within the limits. A column that was above a limit before the
+ * write can stay so, and get smaller in steps, but it cannot grow.
+ */
+export function recordSizeProblem(size: RecordSize): RecordSizeProblem | null {
+    const { fields, stored } = size
+    const isAbove = (measure: (value: unknown) => number, now: number, max: number) =>
+        now > max && (stored === null || now > measure(stored))
     // The count first: it is cheap, and too many values make the text of the column slow too
     const count = countValues(fields)
-    if (count > RECORD_FIELDS_MAX_VALUES) {
-        const { key, label } = largestField(definition, fields, countValues)
-        return {
-            key,
-            message: `The custom fields hold too much: ${count} values of at most ${RECORD_FIELDS_MAX_VALUES}, where each row and each cell of a table counts. "${label}" has the most. Remove some of it.`,
-        }
+    if (isAbove(countValues, count, RECORD_FIELDS_MAX_VALUES)) {
+        const { text, ...place } = largestField(size, countValues, 'Remove some of it.')
+        const message = `The custom fields hold too much: ${grouped(count)} values of at most ${grouped(RECORD_FIELDS_MAX_VALUES)}, where each row and each cell of a table counts. ${text}`
+        return { ...place, message }
     }
-    const size = sizeOf(fields)
-    if (size <= RECORD_FIELDS_MAX_BYTES) return null
-    const { key, label } = largestField(definition, fields, sizeOf)
-    return {
-        key,
-        message: `The custom fields are too large: ${inKilobytes(size)} of at most ${inKilobytes(RECORD_FIELDS_MAX_BYTES)}. "${label}" takes the most. Make it shorter.`,
-    }
+    const bytes = sizeOf(fields)
+    if (!isAbove(sizeOf, bytes, RECORD_FIELDS_MAX_BYTES)) return null
+    const { text, ...place } = largestField(size, sizeOf, 'Make it shorter.')
+    const message = `The custom fields are too large: ${inKilobytes(bytes)} of at most ${inKilobytes(RECORD_FIELDS_MAX_BYTES)}. ${text}`
+    return { ...place, message }
 }

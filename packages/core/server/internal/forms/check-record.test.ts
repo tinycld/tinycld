@@ -660,12 +660,57 @@ describe('what a client cannot set', () => {
         expect(checked.record.fields).toEqual({ twice: 8, body: 'room', size: 2 })
     })
 
-    test('a stored key that the form does not have keeps its value', async () => {
+    const formChanged = (name: string) => ({
+        form: expect.stringContaining(`This form changed: "${name}" is not in it any more.`),
+    })
+
+    test('a stored key that the form does not have: a change is refused, no value keeps it', async () => {
+        const changed = await write({ definition: without, fields: { twice: 8, body: 'stale' } })
+        expect(changed.errors).toEqual(formChanged('body'))
+        expect(changed.missing).toEqual([])
+        const left = await write({ definition: without, fields: { twice: 8, size: 2 } })
+        expect(left.errors).toEqual({})
+        expect(left.record.fields).toEqual({ twice: 8, body: 'room', size: 2 })
+        // For the log
+        expect(left.missing).toEqual(['body'])
+    })
+
+    test('a change of a field that only the old form has is refused by its label', async () => {
+        const wide = formOf({ fields: [field('height', 'Height of it', 'number')] })
         const checked = await write({
             definition: without,
-            fields: { twice: 999, body: 'stale', size: 2 },
+            oldForm: wide,
+            stored: { fields: { height: 1 } },
+            fields: { height: 2 },
         })
-        expect(checked.record.fields).toEqual({ twice: 8, body: 'room', size: 2 })
+        expect(checked.errors).toEqual(formChanged('Height of it'))
+    })
+
+    test('the size counts what the write stores, with the computed cells', async () => {
+        const table = formOf({
+            fields: [
+                field('items', 'Items', 'table', {
+                    columns: [
+                        column('qty', 'Qty', 'number'),
+                        column('twice', 'Twice', 'computed', {
+                            expression: { mul: [{ var: 'qty' }, 2] },
+                        }),
+                    ],
+                }),
+            ],
+        })
+        const run = (count: number, hasSizeLimit: boolean) => {
+            const items = Array.from({ length: count }, (_, i) => ({ id: `${i}`, qty: 1 }))
+            const input = { host, definition: table, siblings: async () => [], old: null }
+            const record = { fields: { items } }
+            return checkHostRecord({ ...input, record, client: { oldForm: null }, hasSizeLimit })
+        }
+        // A row has 3 values as the client sends it, and 4 with its computed cell
+        expect((await run(1_749, true)).errors).toEqual({})
+        expect((await run(1_750, true)).errors).toEqual({
+            'fields.items': expect.stringContaining('7,002 values of at most 7,000'),
+        })
+        expect((await run(1_750, false)).errors).toEqual({})
     })
 
     test('a new key that the form does not have is refused, with no read of another form', async () => {
@@ -680,7 +725,7 @@ describe('what a client cannot set', () => {
                 old: stored,
                 client: { oldForm: without },
             })
-            expect(checked.errors).toEqual({ 'fields.body': 'Unknown field body' })
+            expect(checked.errors).toEqual(formChanged('body'))
         }
     })
 

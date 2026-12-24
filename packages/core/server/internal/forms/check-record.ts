@@ -2,7 +2,8 @@
 // and the public routes call these functions with what they have.
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { computeValues } from '@tinycld/core/shared/internal/lib/forms/compute'
-import { shown } from '@tinycld/core/shared/internal/lib/forms/messages'
+import { shortName, shown } from '@tinycld/core/shared/internal/lib/forms/messages'
+import { recordSizeProblem } from '@tinycld/core/shared/internal/lib/forms/record-size'
 import { PROBLEM_BY_KIND, textProblem } from '@tinycld/core/shared/internal/lib/forms/value-problem'
 import type {
     CustomField,
@@ -42,6 +43,8 @@ export interface CheckInput {
      * full authority must not copy such a column from the input of a visitor.
      */
     client: { oldForm: FormDefinition | null } | null
+    /** The column of the custom fields has the limits of `record-size.ts`. The answers of a visitor have their own. */
+    hasSizeLimit?: boolean
 }
 
 /** Ids of users that the write adds to a person field. The caller checks that they are users. */
@@ -59,6 +62,8 @@ export interface Checked {
     /** A form that cannot be read can have a key of the write, so `errors` has no better message for it. */
     isUnreadable: boolean
     people: People[]
+    /** The custom keys that keep their stored value, because the form does not have them and the write left them out. */
+    missing: string[]
 }
 
 const UNREADABLE = 'The form of this record cannot be read.'
@@ -188,25 +193,59 @@ interface Custom {
     changed: ChangeTest
 }
 
+interface ClientWrite {
+    fields: Row
+    /** The stored keys that the form does not have and that the write leaves out. */
+    missing: string[]
+    /** A key that the write changes, and that the form of the record does not have. */
+    refused?: string
+}
+
 /**
- * The custom values that a write of a client stores. A client writes only the keys of the form of the record: a stored
- * key that the form does not have keeps its value, and a new one is refused. So no other form is read, however many and
- * large they are. A client also cannot write a value of the server, of the form of the record or of its form before the
- * write: its copy of a text can be older than the room. A new record has the text of the client for a room of its own
- * form.
+ * The custom values that a write of a client stores. A client writes only the keys of the form of the record. A stored
+ * key that the form does not have keeps its value when the write leaves it out. A write that changes one, or has a new
+ * one, is refused: an admin can have removed the field, or another person can have changed the form of the record, and
+ * the person must not believe that the value was saved. So no other form is read, however many and large they are.
+ *
+ * A client also cannot write a value of the server, of the form of the record or of its form before the write: its copy
+ * of a text can be older than the room, so it is no change of the person. A new record has the text of the client for a
+ * room of its own form.
  */
-function clientFields(input: CheckInput, custom: Custom): Row {
+function clientFields(input: CheckInput, custom: Custom): ClientWrite {
     const { definition, client } = input
     const { stored, fields, changed } = custom
-    if (client === null) return fields
+    if (client === null) return { fields, missing: [] }
     const inForm = new Set(definition.fields.map(f => f.key))
-    const kept = new Set(Object.keys(stored).filter(key => !inForm.has(key)))
+    const ofServer = new Set<string>()
     if (input.old !== null) {
         for (const form of [client.oldForm, definition]) {
-            for (const f of form?.fields ?? []) if (isOfServer(f)) kept.add(f.key)
+            for (const f of form?.fields ?? []) if (isOfServer(f)) ofServer.add(f.key)
         }
     }
-    return keepStored(fields, stored, kept, changed)
+    const refused = Object.keys(fields).find(
+        key => !inForm.has(key) && !ofServer.has(key) && changed.isNew(fields, key)
+    )
+    const missing = Object.keys(stored).filter(
+        key => !inForm.has(key) && !Object.hasOwn(fields, key)
+    )
+    const kept = keepStored(fields, stored, [...ofServer, ...missing], changed)
+    return { fields: kept, missing, refused }
+}
+
+/** The person can see no field for this, so it is a message about the form. */
+function formChangedText({ client }: CheckInput, key: string) {
+    const label = client?.oldForm?.fields.find(f => f.key === key)?.label ?? key
+    return `Nothing was saved. This form changed: "${shortName(label)}" is not in it any more. Save again to keep your other changes.`
+}
+
+/** The size of what the write stores. Before the other checks, which have no time for a larger record. */
+function sizeErrors(input: CheckInput, fields: Row, stored: Row): Record<string, string> | null {
+    const { host, definition, old } = input
+    if (!input.hasSizeLimit) return null
+    const problem = recordSizeProblem({ definition, fields, stored: old === null ? null : stored })
+    if (problem === null) return null
+    const { isShown, key, message } = problem
+    return { [isShown ? `${host.fieldsColumn}.${key}` : host.formColumn]: message }
 }
 
 /** `fields` with the stored value of each key of `keys`; `fields` itself when that changes nothing. */
@@ -484,10 +523,14 @@ const NO_CONTEXT = { today: '', userId: '' }
 export async function checkHostRecord(input: CheckInput): Promise<Checked> {
     const { host, definition, record, old } = input
     const fields = fieldsOf(host, record)
-    if (fields === null) {
-        const errors = { [host.fieldsColumn]: 'Custom fields must be an object' }
-        return { record: { ...record }, errors, isUnreadable: false, people: [] }
-    }
+    const refusal = (errors: Record<string, string>): Checked => ({
+        record: { ...record },
+        errors,
+        isUnreadable: false,
+        people: [],
+        missing: [],
+    })
+    if (fields === null) return refusal({ [host.fieldsColumn]: 'Custom fields must be an object' })
     const stored = old === null ? {} : (fieldsOf(host, old) ?? {})
     const custom = {
         stored,
@@ -495,9 +538,18 @@ export async function checkHostRecord(input: CheckInput): Promise<Checked> {
         lookup: otherForms(input.siblings, new Set(Object.keys({ ...stored, ...fields }))),
         changed: changeTest(stored),
     }
-    const written = withFields(host, record, fields, clientFields(input, custom))
+    const { fields: sent, missing, refused } = clientFields(input, custom)
+    if (refused !== undefined)
+        return refusal({ [host.formColumn]: formChangedText(input, refused) })
+    const written = withFields(host, record, fields, sent)
+    const tooLarge = sizeErrors(input, sent, stored)
+    if (tooLarge !== null) return refusal(tooLarge)
     const { record: checked, values } = computeRecord(input, written, custom)
     const next = fieldsOf(host, checked) ?? {}
+    // The computed cells of a table are in the column too. A write that leaves the column alone is not refused for them
+    const isAsStored = next === sent || isSame(stored, sent)
+    const grown = isAsStored ? null : sizeErrors(input, next, stored)
+    if (grown !== null) return refusal(grown)
     const changes = await changesOf(input, { ...custom, fields: next })
     const state = evaluate(definition, values, NO_CONTEXT)
     const persons = peopleOf(host, changes)
@@ -516,7 +568,7 @@ export async function checkHostRecord(input: CheckInput): Promise<Checked> {
     // The first problem of a key is the most exact one
     for (const [key, problem] of found) errors[key] ??= problem
     const isUnreadable = changes.some(change => change.isUnreadable)
-    return { record: checked, errors, isUnreadable, people: persons.people }
+    return { record: checked, errors, isUnreadable, people: persons.people, missing }
 }
 
 /**

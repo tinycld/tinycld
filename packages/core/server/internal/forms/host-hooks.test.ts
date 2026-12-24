@@ -139,6 +139,10 @@ rpc.define('core.probeStore', async ({ id, definition }, ctx) => {
 rpc.define('core.probeFields', async ({ id, fields }, ctx) => {
     await ctx.admin.db.sql\`UPDATE core_formsstub_widgets SET fields = \${fields} WHERE id = \${id}\`
 })
+rpc.define('core.probeRow', async ({ id }, ctx) => {
+    const [row] = await ctx.admin.db.sql\`SELECT form, fields FROM core_formsstub_widgets WHERE id = \${id}\`
+    return row
+})
 rpc.define('core.probeRead',async ({ form, record }, ctx) => ({
     form: await publicFormDefinition(ctx.admin.db, form),
     files: await hostRecordFiles(ctx.admin.db, host, record),
@@ -365,12 +369,12 @@ describe('the text of an editor room', () => {
         await change(id, { name: 'x' })
         // A client writes only keys of the form of the record, so no other form is read
         await expect(change(id, { fields: { ghost: 1 } })).rejects.toMatchObject(
-            refused('invalid_record', 'fields.ghost')
+            refused('invalid_record', 'form')
         )
         await change(id, { fields: { size: 4 } })
         await store(broken, definition)
         await expect(change(id, { fields: { ghost: 1 } })).rejects.toMatchObject(
-            refused('invalid_record', 'fields.ghost')
+            refused('invalid_record', 'form')
         )
     })
 })
@@ -385,14 +389,17 @@ describe('a value of the server and another form', () => {
         await change(id, { form: other, fields: { body: 'stale', twice: 999, size: 1 } })
         const kept = { body: 'room', twice: 1600, size: 1 }
         expect((await widgetOf(id))?.fields).toEqual(kept)
-        await change(id, { fields: { body: 'stale', twice: 999, size: 1 } })
+        // Now the record has a form without them, so this is no old copy of a text of a room
+        await expect(
+            change(id, { fields: { body: 'stale', twice: 999, size: 1 } })
+        ).rejects.toMatchObject(refused('invalid_record', 'form'))
         expect((await widgetOf(id))?.fields).toEqual(kept)
         // The form does not have these keys, so the write can leave them out
         await change(id, { fields: null })
         expect((await widgetOf(id))?.fields).toEqual({ body: 'room', twice: 1600 })
         await expect(
             create({ form: other, fields: { body: 'late', twice: 9 } })
-        ).rejects.toMatchObject(refused('invalid_record', 'fields.body'))
+        ).rejects.toMatchObject(refused('invalid_record', 'form'))
     })
 })
 
@@ -464,7 +471,7 @@ describe('a form from before an update of the package', () => {
         const id = await create({ form })
         // `margin` went with `price`, so no form has it
         await expect(change(id, { fields: { margin: 1 } })).rejects.toMatchObject(
-            refused('invalid_record', 'fields.margin')
+            refused('invalid_record', 'form')
         )
     })
 })
@@ -523,12 +530,100 @@ describe('a key of another form', () => {
             definition: { ...definition, fields: [...builtins, field('far', 'number')] },
         })
         await expect(change(id, { fields: { far: 3 } })).rejects.toMatchObject(
-            refused('invalid_record', 'fields.far')
+            refused('invalid_record', 'form')
         )
         await serverChange(id, { fields: { far: 3 } })
-        // A stored value of such a key stays, whatever a client sends
-        await change(id, { fields: { far: 9 } })
         expect((await widgetOf(id))?.fields).toEqual({ far: 3 })
+    })
+
+    describe('in the record of a person', () => {
+        const plain = { ...definition, fields: [...builtins, field('size', 'number')] }
+        // No form has these keys. The text of the column must stay as it is
+        const lost: Row = {
+            note: 'x é 😀 "q" \\',
+            nest: { b: 1.5, a: [1, 'z', null] },
+            nil: null,
+            zero: 0,
+            no: false,
+            big: 1e21,
+        }
+        const all = (value: Row[string]) =>
+            Object.fromEntries(Object.keys(lost).map(k => [k, value]))
+        const formChanged = refused('invalid_record', 'form')
+        const noObject = refused('invalid_record', 'fields')
+        const forms: Record<string, string> = {}
+
+        beforeAll(async () => {
+            const sizeless = { ...definition, fields: [...builtins, field('cost', 'number')] }
+            forms.same = await createForm({ definition: plain })
+            forms['another with the same fields'] = await createForm({ definition: plain })
+            forms['one without the field'] = await createForm({ definition: sizeless })
+        })
+
+        const rowOf = async (id: string) => {
+            const row = (await call('core.probeRow', { id })) as { form: string; fields: string }
+            return { form: row.form, fields: String(row.fields) }
+        }
+        const places = ['same', 'another with the same fields', 'one without the field']
+
+        // What the write sends, what `size` is after it, or the refusal
+        const writes: [string, Row[string], unknown, unknown][] = [
+            ['other values', { ...all('changed'), size: 5 }, formChanged, formChanged],
+            ['nulls', { ...all(null), size: 5 }, formChanged, formChanged],
+            ['empty objects', { ...all({}), size: 5 }, formChanged, formChanged],
+            ['empty lists', { ...all([]), size: 5 }, formChanged, formChanged],
+            ['the stored values', { size: 5, ...lost }, 5, formChanged],
+            ['no such key', { size: 5 }, 5, formChanged],
+            ['an empty column', {}, undefined, 1],
+            ['a null column', null, undefined, 1],
+            ['a list', [], noObject, noObject],
+            ['a text', 'x', noObject, noObject],
+        ]
+        const cases = writes.flatMap(([name, sent, inForm, notInForm]) =>
+            places.map(
+                place => [name, place, sent, place === places[2] ? notInForm : inForm] as const
+            )
+        )
+
+        test.each(cases)('a write of %s, to the form %s', async (_, place, sent, expected) => {
+            const id = await create({ form: forms.same, fields: { size: 1 } })
+            const stored = JSON.stringify({ size: 1, ...lost })
+            await call('core.probeFields', { id, fields: stored })
+            const write = change(id, { fields: sent, form: forms[place] })
+            if (typeof expected === 'object') {
+                await expect(write).rejects.toMatchObject(expected as Row)
+                expect(await rowOf(id)).toEqual({ form: forms.same, fields: stored })
+                return
+            }
+            await write
+            const after = await rowOf(id)
+            expect(after.form).toBe(forms[place])
+            const { size, ...others } = JSON.parse(after.fields)
+            expect(size).toBe(expected)
+            for (const key of Object.keys(lost))
+                expect(JSON.stringify(others[key])).toBe(JSON.stringify(lost[key]))
+        })
+
+        test('an admin removes a field while a person edits it', async () => {
+            const edited = await createForm({ definition: plain })
+            const id = await create({ form: edited, fields: { size: 1 } })
+            await update(owner, 'core/forms', edited, {
+                definition: { ...definition, fields: builtins },
+            })
+            await expect(change(id, { fields: { size: 42 } })).rejects.toMatchObject({
+                ...formChanged,
+                message: expect.stringContaining(
+                    'This form changed: "size" is not in it any more.'
+                ),
+            })
+        })
+
+        test('another person moves the record to another form', async () => {
+            const id = await create({ form: forms.same, fields: { size: 1 } })
+            await change(id, { form: forms[places[2]] })
+            await expect(change(id, { fields: { size: 42 } })).rejects.toMatchObject(formChanged)
+            expect((await widgetOf(id))?.fields).toEqual({ size: 1 })
+        })
     })
 })
 
@@ -541,16 +636,37 @@ describe('the size of the custom fields', () => {
 
     test('is refused at a write, and a stored value that stays is not', async () => {
         const wide = await createForm({ definition: roomy })
-        await expect(create({ form: wide, fields: long(140_000) })).rejects.toMatchObject(
-            refused('invalid_record', 'fields')
-        )
+        const tooLarge = refused('invalid_record', 'fields.memo')
+        await expect(create({ form: wide, fields: long(140_000) })).rejects.toMatchObject(tooLarge)
         const id = await create({ form: wide, fields: long(100_000) })
-        await expect(change(id, { fields: long(140_000) })).rejects.toMatchObject(
-            refused('invalid_record', 'fields')
-        )
+        await expect(change(id, { fields: long(140_000) })).rejects.toMatchObject(tooLarge)
         await call('core.probeFields', { id, fields: JSON.stringify(long(150_000)) })
         await change(id, { name: 'renamed' })
         expect((await widgetOf(id))?.fields).toEqual(long(150_000))
+        // Smaller, but still above the limit
+        await change(id, { fields: long(145_000) })
+        await expect(change(id, { fields: long(145_001) })).rejects.toMatchObject(tooLarge)
+        await serverChange(id, { fields: long(140_000) })
+        expect((await widgetOf(id))?.fields).toEqual(long(140_000))
+    })
+
+    test('counts the values of an earlier form, also when the write leaves them out', async () => {
+        const wide = await createForm({ definition: roomy })
+        const extra = { ...definition, fields: [...builtins, field('extra', 'markdown')] }
+        const other = await createForm({ definition: extra })
+        const id = await create({ form: wide, fields: { memo: 'a'.repeat(100_000) } })
+        await change(id, { form: other })
+        const copies: Row[] = [{}, { memo: 'a'.repeat(100_000) }]
+        for (const sent of copies) {
+            const write = change(id, { fields: { ...sent, extra: 'b'.repeat(40_000) } })
+            await expect(write).rejects.toMatchObject({
+                ...refused('invalid_record', 'form'),
+                message: expect.stringContaining('"memo", a field that an earlier form'),
+            })
+        }
+        await change(id, { fields: { extra: 'b'.repeat(20_000) } })
+        const { memo, extra: stored } = (await widgetOf(id))?.fields as Record<string, string>
+        expect([memo.length, stored.length]).toEqual([100_000, 20_000])
     })
 })
 
