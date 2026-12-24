@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render, waitFor } from '@testing-library/react'
+import { isUserField } from '@tinycld/core/client/ui/overlay/user-field'
 import { Platform, TextInput } from 'react-native'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../../../../tests/element'
@@ -55,6 +56,17 @@ test.each([
     await act(() => new Promise(resolve => setTimeout(resolve, 100)))
     expect(document.activeElement === field).toBe(!isBefore)
     expect(focusInput.isWanted()).toBe(isBefore)
+})
+
+test('the kit knows that the hidden input is no field of the user', () => {
+    Platform.OS = 'android'
+    const { container, getByLabelText } = render(
+        h('div', null, h(EditorFocusInput), h(TextInput, { 'aria-label': 'Above' }))
+    )
+    const [hidden, field] = container.querySelectorAll('input')
+    expect(field).toBe(getByLabelText('Above'))
+    expect(isUserField(hidden)).toBe(false)
+    expect(isUserField(field)).toBe(true)
 })
 
 test('on iOS, a press on a text whose page is not ready takes the focus from another input', () => {

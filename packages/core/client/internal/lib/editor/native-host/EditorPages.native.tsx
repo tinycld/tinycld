@@ -1,3 +1,4 @@
+import { markAsNoUserField } from '@tinycld/core/client/ui/overlay/user-field'
 import { One } from 'one'
 import { createRef, useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import {
@@ -18,6 +19,12 @@ import { hiddenInputProps, isPlaced, PARKED, pageViewOf } from './page-view'
 
 /** See `hiddenInputProps`. The app has one, and the pages of all editors use it. */
 const hiddenInput = createRef<TextInputInstance>()
+
+function setHiddenInput(input: TextInputInstance | null) {
+    hiddenInput.current = input
+    // The kit asks for the keyboard when a field takes the focus as a menu closes
+    markAsNoUserField(input)
+}
 
 /** The input with the focus, when it is not the hidden one. */
 function otherInput() {
@@ -119,7 +126,7 @@ function HiddenInput() {
             importantForAccessibility="no-hide-descendants"
         >
             <TextInput
-                ref={hiddenInput}
+                ref={setHiddenInput}
                 onFocus={() => focusInput.noteFocus(true)}
                 onBlur={() => focusInput.noteFocus(false)}
                 {...hiddenInputProps(isWanted)}
