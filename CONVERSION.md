@@ -1946,7 +1946,7 @@ provideTerms('widgets', terms)
 - **The version is compared for equality only.** A version that comes back after the owner accepted another one asks again.
 - **Terms that are not valid** stop the load of the server code. In the client they keep the package closed, with one line in the log (`core.terms`).
 - **A decision:** the owner makes it, and nobody changes or deletes it. A hook of core gives `decided_at` and refuses with a reason: `unknown_package`, `not_current` (the client and the server have different versions, so the user must load the app again) or `already_accepted`.
-- **The seed of the package** can write a decision with `ctx.put('core/terms_decisions', { id, package, terms_version, decision, user })`. The hook checks it too. Give no `decided_at`.
+- **The seed of the package** can write a decision with `ctx.put('core/terms_decisions', { id, package, terms_version, decision, user })`. The hook checks it too. Give no `decided_at`. The seed is server code too, so it imports `terms.ts` by the npm name of the package. `tests/fixtures/packages/termsstub` is an example.
 - **The owner decides in Settings → App terms,** or at the address of the package. The start page opens that list one time for each load of the app while a package has no decision. A package has no code for it.
 - **An app that is open stays open.** When this app knew an acceptance one time, a new version of the terms, or a loss of the decisions, does not close the package: the user keeps the page and the text that is not saved. Settings → App terms still shows the terms as accepted. Only a native app with an old build gets to this state, because a web page loads again with a new build.
 - **It closes** when the app loads again with terms that nobody accepted, or with decisions that it cannot read. The same is true after a change of the user or the server, and after the app opens its connection again for the same user. It closes at once when the owner hides the package. When a native app with an old build starts again after the acceptance of a newer version, it shows its old terms, and `Agree` gives `not_current` until the app gets its update.
@@ -2614,7 +2614,7 @@ test('two users', async ({ page, newMember, browser }) => {
 })
 ```
 
-**Move in the app.** `navigateToPackage(page, name)`, `clickSidebarItem(page, label)`, `openSettings(page)`, `openSettingsItem(page, label, package)` and `openUserMenu(page)`. `openSettingsItem` with no `package` opens a screen of core. For a screen of a package, give the name of the package, because two screens can have the same label. They work at both widths, but on a phone the sidebar is a closed drawer: open it before `clickSidebarItem`. The specs of core use `navigateToPackage`, `packageScreen` and `openSettingsItem` with the fixture packages. `clickSidebarItem` ran only with a temporary package, because no fixture has a sidebar.
+**Move in the app.** `navigateToPackage(page, name)`, `clickSidebarItem(page, label)`, `openSettings(page)`, `openSettingsItem(page, label, package)` and `openUserMenu(page)`. `openSettingsItem` with no `package` opens a screen of core. For a screen of a package, give the name of the package, because two screens can have the same label. They work at both widths, but on a phone the sidebar is a closed drawer: open it before `clickSidebarItem`. The specs of core use `navigateToPackage`, `packageScreen` and `openSettingsItem` with the fixture packages. `package-terms-blocked.spec.ts` uses `clickSidebarItem` at both widths, with the sidebar of `automationstub`.
 
 **A phone.** Run a flow at 390 × 844 when the phone draws other components (tabs, drawers, cards, sheets) or uses other logic. A phone run of the same code is a duplicate.
 
@@ -3576,7 +3576,6 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `PickMenu` | Lane 1d. Done: `tests/e2e/rules.spec.ts`, but not for a menu that is open when its button goes off |
 | `PromptDialog` | Lane 1a |
 | The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
-| `SortableList` in a browser: the steps by keyboard | Lane 1g, with the fixture packages. The drag is in `tests/e2e/rules.spec.ts`. `sortable-list.test.ts` has the steps, the focus and the text for a screen reader, without the browser and with a stub of Drax |
 | The form inputs of `@tinycld/core/client/ui/form` | Lane 1b, with the e2e of the public form page, which is the first screen with all inputs. The form kit (`client/ui/forms`) has unit tests of its hooks only |
 
 ## Text editor
