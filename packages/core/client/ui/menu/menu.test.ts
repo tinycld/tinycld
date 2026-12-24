@@ -401,6 +401,22 @@ describe('Menu (web) pointer focus', () => {
         expect(focusedName()).toBe('Search')
     })
 
+    // The event has the movement of the finger, and the list scrolls below it
+    it('leaves the focus in the search field when a finger scrolls the rows', () => {
+        const { getByPlaceholderText, getByTestId } = render(
+            h(
+                Menu,
+                { isOpen: true, onOpenChange: noop, anchor: { x: 10, y: 10 } },
+                h(Menu.Custom, null, h('input', { placeholder: 'Search' })),
+                h(Menu.Item, { label: 'One', onSelect: noop, testID: 'one' })
+            )
+        )
+        getByPlaceholderText('Search').focus()
+        const init = { pointerType: 'touch', movementX: 0, movementY: -2 }
+        fireEvent.pointerMove(getByTestId('one'), init)
+        expect(focusedName()).toBe('Search')
+    })
+
     it('focuses a row the pointer moves over', () => {
         const { getByPlaceholderText, getByTestId } = render(
             h(
@@ -676,6 +692,36 @@ describe('Menu (phone)', () => {
         expect(onSelect).toHaveBeenCalledTimes(1)
         expect(press('on')).toBe(false)
         expect(onToggle).toHaveBeenCalledTimes(1)
+    })
+
+    it.each(['Enter', ' '])('does nothing with the key "%s" on a disabled row', key => {
+        const onSelect = vi.fn()
+        const onToggle = vi.fn()
+        const onOpenChange = vi.fn()
+        const isDisabled = true
+        const { getByTestId } = render(
+            h(
+                Menu,
+                { isOpen: true, onOpenChange, anchor: { x: 10, y: 10 } },
+                h(Menu.Item, { label: 'Rename', onSelect, isDisabled, testID: 'rename' }),
+                h(Menu.CheckboxItem, {
+                    label: 'On',
+                    isChecked: true,
+                    onToggle,
+                    isDisabled,
+                    testID: 'on',
+                })
+            )
+        )
+        for (const testID of ['rename', 'on']) {
+            const row = getByTestId(testID)
+            act(() => row.focus())
+            fireEvent.keyDown(row, { key })
+            fireEvent.keyUp(row, { key })
+        }
+        expect(onSelect).not.toHaveBeenCalled()
+        expect(onToggle).not.toHaveBeenCalled()
+        expect(onOpenChange).not.toHaveBeenCalled()
     })
 
     it('has the role and the state of a checkbox row', () => {
