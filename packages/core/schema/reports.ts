@@ -1,0 +1,128 @@
+// The saved reports and their shares. A share gives one user, or each member of a group, the definition of a report as
+// viewer or editor. Each reader still runs it with their own rights.
+import {
+    and,
+    bool,
+    type CollectionDefinition,
+    collection,
+    date,
+    enumOf,
+    eq,
+    exists,
+    ferrobaseTables,
+    int,
+    json,
+    ne,
+    or,
+    type RowProxy,
+    type RuleExpr,
+    relation,
+    text,
+    user,
+} from '@ferrobase/client/schema'
+import { isOwnerOrAdmin, notGuest } from './roles'
+
+const { group_members } = ferrobaseTables
+
+const reportFields = {
+    // Not `cascade`: the delete of a user keeps its row, and only the offboard code removes a report. `restrict` also
+    // stops a purge of the row from removing one with no word.
+    owner: relation('users', { required: true, onDelete: 'restrict', offboard: 'reassign' }),
+    title: text({ required: true }),
+    description: text(),
+    spec: json({ required: true }),
+    source: text(),
+    published: bool({ default: false }),
+    published_by: relation('users', { onDelete: 'setNull' }),
+    broken: json(),
+    // Null for a report of a user: a unique index takes each null
+    shipped_key: text({ unique: true }),
+    shipped_revision: int(),
+    updated: date({ required: true }),
+}
+
+const shareFields = {
+    report: relation('reports', { required: true, onDelete: 'cascade' }),
+    user: relation('users', { onDelete: 'cascade' }),
+    group_id: relation('user_groups', { onDelete: 'cascade' }),
+    role: enumOf(['viewer', 'editor'], { required: true }),
+}
+
+// `required` refuses only null, not an empty text
+const hasTitle = (row: Pick<RowProxy<typeof reportFields>, 'title'>) => ne(row.title, '')
+
+type ReportId = RowProxy<typeof reportFields>['id'] | RowProxy<typeof shareFields>['report']
+
+/** The user has an editor share of the report, or is in a group with one. */
+const hasEditorShare = (reportId: ReportId): RuleExpr =>
+    or(
+        exists(report_shares, share =>
+            and(eq(share.report, reportId), eq(share.user, user.id), eq(share.role, 'editor'))
+        ),
+        exists(report_shares, share => and(eq(share.report, reportId), eq(share.role, 'editor')), {
+            through: [
+                group_members,
+                (member, share) =>
+                    and(eq(member.group_id, share.group_id), eq(member.user, user.id)),
+            ],
+        })
+    )
+
+// The rules of the two collections name each other, so TypeScript needs one type
+const reports: CollectionDefinition<typeof reportFields> = collection({
+    fields: reportFields,
+    indexes: [{ fields: ['owner'] }, { fields: ['source'] }, { fields: ['published'] }],
+    rules: {
+        read: row =>
+            or(
+                eq(row.owner, user.id),
+                exists(report_shares, share =>
+                    and(eq(share.report, row.id), eq(share.user, user.id))
+                ),
+                exists(report_shares, share => eq(share.report, row.id), {
+                    through: [
+                        group_members,
+                        (member, share) =>
+                            and(eq(member.group_id, share.group_id), eq(member.user, user.id)),
+                    ],
+                }),
+                and(eq(row.published, true), notGuest())
+            ),
+        create: row => and(eq(row.owner, user.id), hasTitle(row)),
+        update: row => and(or(eq(row.owner, user.id), hasEditorShare(row.id)), hasTitle(row)),
+        delete: row => or(eq(row.owner, user.id), and(eq(row.published, true), isOwnerOrAdmin())),
+    },
+})
+
+// The owner of the report, or an editor share. On an update of a share, `exists` leaves out that share itself: an editor
+// cannot change the one share that makes them an editor, and can delete it.
+const managesShares = (row: Pick<RowProxy<typeof shareFields>, 'report'>): RuleExpr =>
+    or(
+        exists(reports, report => and(eq(report.id, row.report), eq(report.owner, user.id))),
+        hasEditorShare(row.report)
+    )
+
+const report_shares: CollectionDefinition<typeof shareFields> = collection({
+    fields: shareFields,
+    indexes: [
+        { fields: ['report', 'user'], unique: true },
+        { fields: ['report', 'group_id'], unique: true },
+        { fields: ['user'] },
+        { fields: ['group_id'] },
+    ],
+    rules: {
+        read: row =>
+            or(
+                eq(row.user, user.id),
+                exists(group_members, member =>
+                    and(eq(member.group_id, row.group_id), eq(member.user, user.id))
+                ),
+                managesShares(row)
+            ),
+        create: managesShares,
+        update: managesShares,
+        delete: managesShares,
+    },
+})
+
+export const savedReports = { reports, report_shares }
