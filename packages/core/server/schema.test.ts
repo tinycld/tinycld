@@ -172,6 +172,136 @@ describe('settings', () => {
     })
 })
 
+/** A value whose JSON has this number of bytes. An `é` has two, so a count of characters is not enough. */
+const jsonOf = (bytes: number) => `é${'x'.repeat(bytes - 4)}`
+const KIB = 1024
+// An emoji is one character, and its `length` is 2
+const LONGEST_NAME = '🙂'.repeat(100)
+const LONG_NAME = `${LONGEST_NAME}n`
+const refusal = (reason: string, field: string) => ({ code: 'rejected', reason, field })
+
+describe('the size of what a client stores', () => {
+    const cases = [
+        { address: 'core/user_preferences', limit: 16 * KIB, writer: () => member },
+        { address: 'core/settings', limit: 64 * KIB, writer: () => admin },
+    ]
+    const rowFor = (address: string, client: Client, name: string) =>
+        address === 'core/settings' ? setting(name) : preference(client.id, name)
+
+    test.each(cases)('$address takes a value up to its limit', async ({
+        address,
+        limit,
+        writer,
+    }) => {
+        const tooLarge = refusal('value_too_large', 'value')
+        const client = writer()
+        const row = { ...rowFor(address, client, 'large'), value: jsonOf(limit) }
+        await insert(client, address, row)
+        const larger = { value: jsonOf(limit + 1) }
+        await expect(update(client, address, row.id, larger)).rejects.toMatchObject(tooLarge)
+        await expect(
+            insert(client, address, { ...rowFor(address, client, 'larger'), ...larger })
+        ).rejects.toMatchObject(tooLarge)
+        await update(client, address, row.id, { value: null })
+    })
+
+    test.each(cases)('$address takes an app and a name of 100 characters', async ({
+        address,
+        writer,
+    }) => {
+        const client = writer()
+        const row = rowFor(address, client, 'short')
+        await insert(client, address, row)
+        for (const field of ['app', 'name']) {
+            const longest = { [field]: LONGEST_NAME }
+            await insert(client, address, { ...rowFor(address, client, 'inserted'), ...longest })
+            await update(client, address, row.id, longest)
+            const long = { [field]: LONG_NAME }
+            const tooLong = refusal('name_too_long', field)
+            await expect(
+                insert(client, address, { ...rowFor(address, client, 'other'), ...long })
+            ).rejects.toMatchObject(tooLong)
+            await expect(update(client, address, row.id, long)).rejects.toMatchObject(tooLong)
+        }
+    })
+
+    // A hook joins the stored steps and the new ones, and the check must see the result
+    test('the state of the setup stays below the limit when two saves are joined', async () => {
+        const stateOf = (letter: string) => ({
+            startedAt: 'now',
+            acknowledged: [letter.repeat(40 * KIB)],
+            skipped: [],
+        })
+        const row = { ...setting('setup.wizard'), value: stateOf('a') }
+        await insert(owner, 'core/settings', row)
+        await expect(
+            update(owner, 'core/settings', row.id, { value: stateOf('b') })
+        ).rejects.toMatchObject(refusal('value_too_large', 'value'))
+    })
+
+    test('hidden_apps takes a name of 100 characters, and not one more', async () => {
+        const row = { id: newId(), package: LONGEST_NAME }
+        await insert(owner, 'core/hidden_apps', row)
+        await remove(owner, 'core/hidden_apps', row.id)
+        await expect(
+            insert(owner, 'core/hidden_apps', { id: newId(), package: LONG_NAME })
+        ).rejects.toMatchObject(refusal('name_too_long', 'package'))
+    })
+
+    test('a user keeps 200 preferences, also with many in one write', async () => {
+        const [client, other] = [await clients.signIn('member'), await clients.signIn('member')]
+        const address = 'core/user_preferences'
+        const insertMany = (from: number, count: number) =>
+            client.connection.write(
+                Array.from({ length: count }, (_, index) => ({
+                    op: 'insert' as const,
+                    collection: address,
+                    row: preference(client.id, `many-${from + index}`),
+                })),
+                { jsonFields: new Set(['value']) }
+            )
+        const tooMany = refusal('too_many_preferences', 'name')
+        await insertMany(0, 100)
+        await expect(insertMany(100, 101)).rejects.toMatchObject(tooMany)
+        await insertMany(100, 100)
+        await expect(insertMany(200, 1)).rejects.toMatchObject(tooMany)
+
+        // At the limit, a change goes on, and a delete makes room, also in the same write
+        const [first, second] = await rows(client, address)
+        const id = String(first?.id)
+        await update(client, address, id, { value: 'changed' })
+        await remove(client, address, id)
+        await insertMany(200, 1)
+        await client.connection.write(
+            [
+                { op: 'delete', collection: address, id: String(second?.id) },
+                { op: 'insert', collection: address, row: preference(client.id, 'many-201') },
+            ],
+            { jsonFields: new Set(['value']) }
+        )
+        await expect(insertMany(202, 1)).rejects.toMatchObject(tooMany)
+        await insert(other, address, preference(other.id, 'many'))
+    })
+
+    test('two writes at the same time do not pass the 200 preferences together', async () => {
+        const client = await clients.signIn('member')
+        const address = 'core/user_preferences'
+        const insertMany = (letter: string) =>
+            client.connection.write(
+                Array.from({ length: 101 }, (_, index) => ({
+                    op: 'insert' as const,
+                    collection: address,
+                    row: preference(client.id, `${letter}-${index}`),
+                })),
+                { jsonFields: new Set(['value']) }
+            )
+        const ends = await Promise.allSettled([insertMany('a'), insertMany('b')])
+        const refused = ends.filter(end => end.status === 'rejected')
+        expect(refused).toMatchObject([{ reason: refusal('too_many_preferences', 'name') }])
+        expect(await rows(client, address)).toHaveLength(101)
+    })
+})
+
 describe('user_preferences', () => {
     test('each role creates, reads, updates and deletes its own row', async () => {
         for (const role of ['owner', 'admin', 'member', 'guest'] as const) {

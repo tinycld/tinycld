@@ -361,12 +361,21 @@ The output has one line for each text with no new one: its lane and its note fro
 
 ## The page of the native editor
 
-On iOS and Android, the rich text editor is a page in a web view. The page is one HTML text with its script inside: `packages/core/client/internal/lib/editor/rich/webview/page.generated.ts`. The bundler of the app cannot make it, so `scripts/build-editor-page.mjs` does. Git ignores the file.
+On iOS and Android, the rich text editor is a page in a web view. The page is one HTML text with its script inside. The bundler of the app cannot make it, so `scripts/build-editor-page.mjs` does.
 
-- `pnpm install` writes it (`postinstall` in the root `package.json`), so a new clone and each CI job have it. `check`, `e2e` and `prove-imports.mjs` write it again before they build. After a pull, run `pnpm install`.
-- **`ferrobase dev` does not build the page.** After a change of the code of the page, or of code that it imports, run `node scripts/build-editor-page.mjs`. A running `dev` then builds the bundle again.
-- The script writes the file only when its text changes.
-- A feature with a page of its own calls `buildEditorPage({ entryHtml, entryScript, outFile })` of `scripts/build-editor-page.mjs` from a script, and shows the page with `useWebViewEditor`. Give the file a name that ends with `.generated.ts`: then Biome does not read it.
+A package has a page when it has these two files in `packages/<name>/client/editor-page/`. Core has the same files in `packages/core/client/internal/editor-page/`.
+
+| File | Content |
+|---|---|
+| `index.html` | The page, with a `<head>` and one `<script src="entry.ts"></script>` |
+| `entry.ts` | The script. It imports core and its own package by name |
+
+The script writes `page.generated.ts` beside them, with the page as `editorHtml`. With only one of the two files, it fails and names the other one.
+
+- **You do not run the script by hand.** `pnpm install` (the `postinstall`), `check`, `e2e` and `prove-imports.mjs` build all pages. After a pull, run `pnpm install`. The one exception is a release bundle: its steps in `native-trial.md` ("The bundle of the binary") are commands of Ferrobase, and they start with the script.
+- **`pnpm run dev` builds a page again** after a change of its HTML, its script or a file that the script imports. The app then gets the new bundle. A build error shows in the terminal with its file and line, and the last good page stays. `ferrobase dev` with no `pnpm run` does not do this. After a change of `package.json` or `tsconfig.json`, start `dev` again.
+- The script writes a file only when its text changes.
+- Git ignores the page of core. A feature is a repo of its own, so its `.gitignore` needs the line `/client/editor-page/page.generated.ts*`. The script fails without it, and the error has the line. Biome reads no `*.generated.ts`.
 
 ## The files of the PDF viewer
 

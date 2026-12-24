@@ -8,6 +8,7 @@ import {
     deliverJob,
 } from '@tinycld/core/server/internal/notify/deliver'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
+import { addOwnSender } from '@tinycld/core/server/internal/notify/own-senders'
 import { activeUsers } from '@tinycld/core/server/internal/notify/people'
 import {
     PUSH_TRIES,
@@ -133,6 +134,10 @@ export function bindNotifications(server: NotifyServer, pkg: string): Notificati
         { attempts: PUSH_TRIES }
     )
     jobs.define<WithdrawPayload>(withdrawJob(pkg), ({ payload, db }) => withdraw(payload, db))
+
+    addOwnSender(pkg, (userId, request) =>
+        enqueueDeliveries([userId], { key: newId(), package: pkg, request, isOwnRequest: true })
+    )
 
     const checkedCall = (request: NotificationRequest, options: NotifyOptions = {}): Call => ({
         key: options.key ?? newId(),
