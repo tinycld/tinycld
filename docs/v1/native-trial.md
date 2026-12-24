@@ -861,33 +861,33 @@ Also look for two faults that a test cannot show:
 
 ### The corrections of 2026-12-24, on a device
 
-**Not done.** No device ran these corrections. Do each step on iOS and on Android, but for the steps that name one. The phone is upright, unless a step says "on its side". On its side, a phone gets the layout of a tablet, and a dialog is in the center.
+**Done in part on iOS, not done on Android.** For the iOS column, see "The second run on iOS of 2026-12-24". Do each open step on iOS and on Android, but for the steps that name one. The phone is upright, unless a step says "on its side". On its side, a phone gets the layout of a tablet, and a dialog is in the center.
 
 "Trial page" is the temporary page below. Put it in `app/a/(app)/overlay-trial.tsx`, use the bundle of `ferrobase dev`, sign in, and open `tinycld://a/overlay-trial`. Delete it after the run. For step 11, the organization must have 12 groups or more.
 
 | Step | Correct result | iOS | Android |
 |---|---|---|---|
-| 1. **Settings**, **Profile**. Touch **Name**, then **Choose emoji**. Press keys of a hardware keyboard, then **Close** | the keyboard closes with the open. The name has no new letter, and the keyboard stays closed | not done | not done |
+| 1. **Settings**, **Profile**. Touch **Name**, then **Choose emoji**. Press keys of a hardware keyboard, then **Close** | the keyboard closes with the open. The name has no new letter, and the keyboard stays closed | passed. No field had the focus, so the script could not press keys | not done |
 | 2. Trial page: touch "Page field", then **Sheet**. Type a letter | the keyboard stays open, and the letter is in "Sheet field". **Most important on Android:** a late blur would close the keyboard | not done | not done |
 | 3. Trial page: touch "Page field", then **Sidebar** | the keyboard closes | not done | not done |
 | 4. Trial page: touch "Edit", write `@` and `A` | the list with "Ann" shows, the keyboard stays, and the next letter goes to the editor | not done | not done |
 | 5. Trial page: touch "Edit", type a word, then touch **Sheet**. Type a letter, close the sheet, and type again | write down where each letter goes, and if the keyboard stays. The kit takes no focus from an editor, because the editor is a web view (`docs/overlays.md`) | not done | not done |
 | 6. The same with **Drawer**, which has no field. Type a letter while it is open | write down if the letter goes to the hidden editor. This is the known limit | not done | not done |
-| 7. On its side, one time turned left and one time turned right: open the user menu of the rail. Then **Settings**, **Rules**, **New rule**, and touch the trigger | the app does not turn, the menu is beside its trigger, and a row takes the press | not done | not done |
-| 8. On its side: **Settings**, **Labels**, **New label**, type a name. Stop the server and wait for the notice of the connection. Touch the notice, then close the options | the notice is above the dialog, the options open, and "New label" is still there with its name | not done | not done |
-| 9. Trial page: open **Dialog**, touch **Message** in it. Touch the text "Trial", then **Dismiss notification**. Do the same with **Drawer** and with **Sheet** | the message is above each surface. The first touch closes nothing, the second one only the message. **On Android,** the shadow of the drawer (elevation) must not cover the message | not done | not done |
+| 7. On its side, one time turned left and one time turned right: open the user menu of the rail. Then **Settings**, **Rules**, **New rule**, and touch the trigger | the app does not turn, the menu is beside its trigger, and a row takes the press | the user menu passed on both sides, with a press on **Settings**. The menu of the trigger: not done | not done |
+| 8. On its side: **Settings**, **Labels**, **New label**, type a name. Stop the server and wait for the notice of the connection. Touch the notice, then close the options | the notice is above the dialog, the options open, and "New label" is still there with its name | passed. When the server was back, **Save** worked | not done |
+| 9. Trial page: open **Dialog**, touch **Message** in it. Touch the text "Trial", then **Dismiss notification**. Do the same with **Drawer** and with **Sheet** | the message is above each surface. The first touch closes nothing, the second one only the message. **On Android,** the shadow of the drawer (elevation) must not cover the message | passed with all three | not done |
 | 10. Trial page: touch **Message** on the page. While it shows, touch a button of the page below its text | the button takes the press | not done | not done |
 | 11. On its side, trial page: **Groups**. The keyboard is open. Scroll, and touch **Add** in the last row | the search stays, the roles scroll away, two rows or more show above the keyboard, and one press on **Add** works | not done | not done |
-| 12. On its side: **Settings**, **Groups**, **New group**, touch **Description**. Then **Save** with a name, and again with the keyboard closed first | **Cancel** and **Save** are above the keyboard, the title is below the status bar, and **Save** takes one press. With the keyboard closed, the dialog is in the middle | not done | not done |
-| 13. On its side, trial page: **Dialog**, which is higher than the room. Touch "Dialog field 1", scroll, touch "Dialog field 12" | the title and **Cancel** stay on the screen with and without the keyboard, and only the fields scroll. Write down if field 12 comes above the keyboard by itself: the kit does not do it | not done | not done |
-| 14. On its side: press ⌘/ on a hardware keyboard, or open the search from a page with `HelpSearchButton`. Open the soft keyboard | the dialog stays at the top, and its list ends above the keyboard | not done | not done |
+| 12. On its side: **Settings**, **Groups**, **New group**, touch **Description**. Then **Save** with a name, and again with the keyboard closed first | **Cancel** and **Save** are above the keyboard, the title is below the status bar, and **Save** takes one press. With the keyboard closed, the dialog is in the middle | passed on both sides, but **Description** shows only after a scroll. **Save** with the keyboard closed: not done | not done |
+| 13. On its side, trial page: **Dialog**, which is higher than the room. Touch "Dialog field 1", scroll, touch "Dialog field 12" | the title and **Cancel** stay on the screen with and without the keyboard, and only the fields scroll. Write down if field 12 comes above the keyboard by itself: the kit does not do it | the title, **Cancel** and **Save** stay above the keyboard, with a similar dialog of 10 fields. The last field: not done | not done |
+| 14. On its side: press ⌘/ on a hardware keyboard, or open the search from a page with `HelpSearchButton`. Open the soft keyboard | the dialog stays at the top, and its list ends above the keyboard | passed with a dialog of a temporary page with `placement="top"`. The search of the help: not done | not done |
 | 15. `ferrobase dev`: sign in and wait 11 minutes. **Settings**, **Security**, **Change password**. Type a new password two times, with the focus in the second field, then touch **Change password** | the question for the proof opens, its field has the focus, and the keys go there | not done | not done |
-| 16. On its side, with the camera at the left and then at the right, trial page: **Dialog**, then **Sheet** in it | nothing in the sheet is below the camera | not done | not done |
-| 17. Trial page, upright: **Sheet**. Turn the phone to its side | the sheet has no empty strip between the rail and its content | not done | not done |
-| 18. Touch **More** in the tab bar, turn the phone to its side and back. Then the same on the trial page with **Sidebar** | the drawer is closed after the turn back | not done | not done |
+| 16. On its side, with the camera at the left and then at the right, trial page: **Dialog**, then **Sheet** in it | nothing in the sheet is below the camera | passed on both sides, with a similar page | not done |
+| 17. Trial page, upright: **Sheet**. Turn the phone to its side | the sheet has no empty strip between the rail and its content | passed with "New group", on both sides | not done |
+| 18. Touch **More** in the tab bar, turn the phone to its side and back. Then the same on the trial page with **Sidebar** | the drawer is closed after the turn back | passed with **More**. **Sidebar**: not done | not done |
 | 19. VoiceOver and TalkBack: a row of **Settings**, **Members**, and a row of a member in a group | the reader says the name one time | not done | not done |
 | 20. **Settings**, **Members**, touch a member | on iOS the content goes to about 34 pt above the lower edge, with no empty strip | not done | not done |
-| 21. Trial page: touch **Error**. Then go to **Settings** with the tab bar | the page shows its error in the place of the content. The tab bar and the rest of the app work | not done | not done |
+| 21. Trial page: touch **Error**. Then go to **Settings** with the tab bar | the page shows its error in the place of the content. The tab bar and the rest of the app work | the page shows its error, the tab bar stays, and a link to another page works. The debug binary first shows its own error screen, which **Dismiss** closes. The press on the tab bar: not done | not done |
 
 ```tsx
 import { LazyEditor } from '@tinycld/core/client/components/editor/LazyEditor'
@@ -985,7 +985,7 @@ export default function OverlayTrial() {
 - "In the list" is the list of the accessibility elements. Nobody listened to VoiceOver.
 - Two temporary packages and two temporary pages gave the tabs, the sidebar and the overlays that no screen of the app has. They are not in the repo.
 
-Faults. The code has a correction for each one, but for two that are open: the strip of the status bar, and the letters in another order. **No device ran the corrections yet.** Unit tests in `packages/core/client/ui/` prove what a document of a test can show. The strip of the status bar stays as it is: the `sheet` host ends below it, and the tab bar does not get dark either.
+Faults. The code has a correction for each one, but for two that are open: the strip of the status bar, and the letters in another order. For the corrections on a device, see "The second run on iOS of 2026-12-24". Unit tests in `packages/core/client/ui/` prove what a document of a test can show. The strip of the status bar stays as it is: the `sheet` host ends below it, and the tab bar does not get dark either.
 
 | Fault | Weight | Cause | Proposal |
 |---|---|---|---|
@@ -1004,6 +1004,29 @@ Faults. The code has a correction for each one, but for two that are open: the s
 The phone turned from portrait to landscape and back with an open sheet above a centered dialog: the typed text, the focus and the keyboard stayed, and also the text of the dialog below. A `full` dialog in portrait has its title and its X below the status bar.
 
 The start: the start page goes to **Settings** with no package, and to the first package with one. With the server away, "The server does not answer" shows, **Change server** works, and the app goes on by itself when the server is back. A More drawer that opened during the move stays open, and its links work.
+
+### The second run on iOS of 2026-12-24
+
+The device and the binary of the first run, with a plain bundle of `d34dfee3`. Two temporary pages gave the surfaces that no screen has. "Right" and "left" are the two sides to which the phone turned.
+
+| Step | Right | Left |
+|---|---|---|
+| "New group" opened upright, a name, a turn, then **Save** | the group is saved with one press | the same |
+| The same, then the X | the sheet and the keyboard close | the same |
+| A sheet that opens on its side, above a centered dialog, with the keyboard: the X, by its position | closes the sheet only | the same |
+| The same with no keyboard, the X | closes the sheet only | not done |
+| "New group" on its side (a centered dialog) with the keyboard, then **Save** | the group is saved with one press | the same |
+| "New rule" on its side with the keyboard: a turn to the other side and upright | **Cancel** and **Save** stay above the keyboard | the same |
+| "New rule" with a name, then the X | not done | the keyboard closes, and both buttons of "Discard changes?" show |
+| A drawer of a group after a turn | the X and the buttons are clear of the camera, and **Edit group** opens above it | not done |
+| A `full` dialog with fields and the keyboard | **failed**: the keyboard covers **Cancel** and **Save** | not done |
+
+After **Save** on its side, the keyboard stays for "Add a person" in the drawer of the group. This is correct: that field has `autoFocus` in the layout of a tablet. The rail was not in the list beside the open sheet.
+
+| Fault | Weight | Cause | Proposal |
+|---|---|---|---|
+| On its side, the keyboard covers **Cancel** and **Save** of a `full` dialog. The X works | low: the only `full` dialogs in core are two previews | `useDialogKeyboard` in `ui/dialog/index.tsx` leaves out `full` | Use the cover of the keyboard for `full` too, before a package gets a `full` dialog with a form |
+| The backdrop of a sheet is an element with the name "Close" and the full size, in the list of the Xcode test. The list of `idb` does not have it | low | The backdrop has a label | Hide it from the screen reader when the sheet has an X |
 
 ## Gestures
 
