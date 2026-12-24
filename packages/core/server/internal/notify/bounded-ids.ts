@@ -48,6 +48,9 @@ function sharedStart(first: string, last: string): string {
 /**
  * The ids of any number of rows, in parts of at most `most`. An aggregate has no limit and no order, so a part is the ids
  * with the same first characters.
+ *
+ * The collection needs an index with the fields that `ask` compares with `_eq`, and then `id`. Without the `id` in it,
+ * SQLite can take the index of the ids for the range, and then it reads all rows of the table (`read-cost.test.ts`).
  */
 export async function* idParts(ask: AskIds, most = MOST_IDS, start = ''): AsyncGenerator<string[]> {
     const range = rangeOf(start, start)
