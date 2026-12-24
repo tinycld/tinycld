@@ -3550,7 +3550,8 @@ onCommit={text => {
 
 - **A screen with an editor** has `EditorScrollView` in place of `ScrollView`, also when the screen has other fields. Without it, the keyboard covers the line in which the user types.
 - **What ends an edit:** a save or a cancel button of the screen, a press on another surface, or a change to another page. A phone has no Escape key, so each surface shows its own buttons to save and to cancel. A press outside and the back button of Android only close the keyboard, or do nothing.
-- **Keys during a move** to another surface are lost for about 200 ms (G22 in `FERROBASE-GAPS.md`).
+- **Keep the surface of an open edit in one parent, and change only its styles**, for example for a wide window. In another parent, the web view moves.
+- **Keys during a move** to another surface are lost, and on Android they can go into another text input of the screen (G22 in `FERROBASE-GAPS.md`). Until core corrects this, a native screen with `LazyEditor` has no other text input. See "Open items".
 - **A page of a feature**, for an editor with a schema of its own: `buildEditorPage` of `scripts/build-editor-page.mjs` builds it, and `useWebViewEditor` shows it. The ask for the signed address of an image and the bridge for the list of a trigger are internal files of core, so the feature writes its own. Give the page only a signed address of a file that its text names, and never a session token. The page must stop each press on a link itself (`preventDefault` in a `click` listener for `a[href]`): on Android, a web view that gets no answer from the app in 250 ms loads the address, and the text is gone.
 
 **An image node of a feature.** The image of core is a block: an image in a line of Markdown moves to its own line. A feature that needs an image in the line, or more fields on it, builds an editor of its own with the extension list of core and its own node. The web editor and the native page use the same list, so a text is the same on both. `LazyEditor` and `useRichEditor` do not take a node: the native page of core is built before the app runs, and it does not have the node.
@@ -3613,6 +3614,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 
 | Item | When, and by whom |
 |---|---|
+| **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it can put them in another text input (G22 in `FERROBASE-GAPS.md`). **For the owner:** on Android, a fast typist with a hardware keyboard can also lose keys in the first edit after a start of the app, for 0.8 to 2.1 s after the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | The keys `t <letter>` that open a package. The old manifest gave the letter in `nav.shortcut`, and a manifest of Ferrobase has no such field. So v1 has no key to open a package, and the case is not in `tests/e2e/keyboard-shortcuts.spec.ts`. A client slot of data of core can give the letter | Open: the owner decides |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |

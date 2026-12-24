@@ -601,13 +601,14 @@ G22 stays open. The interim of the app: 50 ms after the move, call `requestFocus
 
 - **Date:** 2026-12-23. An iPhone 17 simulator with iOS 26.5, and an emulator with API 37. The debug binary of each, with `ferrobase dev`.
 - **The screen:** a trial screen, now removed, with two notes and one reply in `EditorScrollView`. A script typed the text: Maestro on iOS, `adb shell input` on Android.
+- **The commit:** no output of the iOS run records it.
 
 | Test | iOS | Android |
 |---|---|---|
 | The first press starts the edit, the keyboard opens, and the caret is near the press | yes | yes |
 | Type in note 1, move to note 2, type, and move back: all texts are there, with the bold text, the list and the table | yes | yes |
 | Each text is saved to its own record | yes | yes |
-| Keys during a move | the keys of about 200 ms are lost, none goes to the wrong note | the same, but more than 500 ms at a machine load of 460 |
+| Keys during a move | the keys of about 200 ms are lost. None went to the wrong note | the same, but more than 500 ms at a machine load of 460. **On 2026-12-24, two keys went into another input of the screen**, see the open defect below |
 | The toolbar: bold, bullet list, link | yes | yes |
 | Text after "Apply" of the link dialog goes into the link, and the keyboard is open | yes | yes |
 | The list of a trigger is at the caret, and a press picks a name | yes | yes |
@@ -708,7 +709,7 @@ The files are not encrypted by the app, and the test does not look at the free s
 - **The four lost keys: a well supported cause.** The log of that edit shows that the keys came too early. The press was at 10:43:07.5, the page got its text at 09.2 and again at 09.7, the script typed at 11.1, and Android connected the keyboard to the page only at 11.8. One key arrived.
 - **The closed keyboard in that edit: not proved.** The log has no request to show the keyboard, and the keyboard never got a normal text input. This agrees with a hidden input that was not used.
 
-The correction: a new edit always uses the hidden input. When React Native thinks that this input already has the focus, it ignores `focus()`, so the input first gives the focus away. A page that only gets its focus back, after a move or its first layout, keeps the old rule: the user can be typing then, and the hidden input would cut the word off. On iOS there is no hidden input, so nothing changes. The runs with the new code, on the emulator:
+The correction: an edit always uses the hidden input until its page had the focus for the first time. When React Native thinks that this input already has the focus, it ignores `focus()`, so the input first gives the focus away. Each later focus of the same edit keeps the old rule: the user can be typing then, and the hidden input would cut the word off. On iOS there is no hidden input, so nothing changes. The runs below, on the emulator, are of `bcda503e`. There, a second press in an open edit still counted as a new edit. The rule of "until the first focus" came after it, and has only unit tests:
 
 | Order, new code | The keyboard opened, and all five keys arrived |
 |---|---|
@@ -718,10 +719,16 @@ The correction: a new edit always uses the hidden input. When React Native think
 | None: the first edit after a start | 3 of 3 |
 | None: 10 edits one after the other | 10 of 10 |
 
-**Open defect: keys that come while the page has no focus are lost.** There are two such times, on Android:
+**Owed on Android after this correction:** an edit with a kept draft while keys come; a press in an open edit while keys come; and a first layout that comes after the focus was given and before the page says that it has it. The hidden input now gives the focus away and takes it again in that last case.
 
-- **From the press to the focus of the page:** 0.18 to 0.47 s in the 10 plain edits, and 0.8 to 2.1 s in the first edit after a start. On a slow machine it is longer. The keyboard on the screen came after that time in each of these runs, so its user could type nothing in it. A user with a hardware keyboard loses keys, and so can a user whose keyboard is still open from another input.
-- **While an open editor moves to another place:** 0.13 to 0.48 s for each move. With a key about each 0.15 s and three moves, 1 to 3 of 52 keys were lost in each of 3 runs. The old code lost 2 to 3. The keyboard closes and opens again in that time. Android gives the focus to another input of the screen: one time, the two lost keys were in that input.
+**Open defect: keys that come while the page has no focus are lost, or go into another input.** The most usual case is a press on another text while an edit is open: the keyboard is open then, so a user of a phone can lose keys too. There are two such times:
+
+- **From the press to the focus of the page.** On Android, 0.18 to 0.47 s in the 10 plain edits, and 0.8 to 2.1 s in the first edit after a start. This time begins with the `touch` event in JS, so the time before JS gets the press is not in it. On a slow machine it is longer. It was not measured on iOS. In 9 of the 10 plain edits, and in the six first edits, the keyboard came after the focus of the page and the page kept its focus, so a user who waits for the keyboard loses nothing. In the last plain edit the page lost the focus again, through the hidden input, 0.06 s after the keyboard came. It got it back 0.16 s later, 0.71 s after the press.
+- **While an open editor moves to another place.** The web view moves when its `PortalHost` mounts at another place: another surface takes the editor, or the screen draws the surface in another parent. On iOS, the keys of about 200 ms are lost. On Android, 0.13 to 0.48 s for each move: with a key about each 0.15 s and three moves, 1 to 3 of 52 keys were lost in each of 3 runs, and 2 to 3 with the old code. The keyboard closes and opens again in that time. One time, two of the lost keys were in another text input of the screen. G22 in `FERROBASE-GAPS.md` has the cause, and what a screen must do.
+
+In that last plain edit, the page got its focus a second time 2 ms after it said that it had the first one. From the code, the web view got the size of its place in the 0.3 s between the two, and Android can take the focus away at that layout. The message of the page does not tell if its focus came before the layout or after it, so the second focus stays. The new rule does not change it: the keyboard was not open yet, so the hidden input still takes part.
+
+No screen of core uses `LazyEditor` now. The time before the first focus is a known limit, with no correction planned. The hidden input could take these keys and give them to the page, but it would cut a word in work of the keyboard, and Backspace and Enter are no text.
 
 **Open defect: a start of the app can come up signed out.** It was seen one time on Android, at a very high load. No log of that start is there, so nobody knows which of these ways it was. Each one was forced on 2026-12-24:
 
