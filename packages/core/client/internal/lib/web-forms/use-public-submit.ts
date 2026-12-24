@@ -1,5 +1,5 @@
 import { newId } from '@ferrobase/client'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { onlineManager, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
 import { withTimeLimit } from '@tinycld/core/client/internal/lib/time-limit'
 import { MAX_PARALLEL_UPLOADS } from '@tinycld/core/client/internal/lib/upload-source'
@@ -79,8 +79,12 @@ function usePowSolution(token: string, enabled: boolean) {
         queryKey: ['public-form-pow', token],
         enabled,
         staleTime: Number.POSITIVE_INFINITY,
-        // A refusal is an answer, and a second request gets the same one
-        retry: (count, error) => !(error instanceof FormRefusal) && count < 2,
+        // With no network the request must fail, so that the Send ends with a text. The default waits for the network,
+        // and the page stays locked
+        networkMode: 'always',
+        // A refusal is an answer, and a second request gets the same one. With no network a second one fails too
+        retry: (count, error) =>
+            !(error instanceof FormRefusal) && onlineManager.isOnline() && count < 2,
         queryFn: () =>
             withTimeLimit(publicRequestLimit(), async signal => {
                 const route = publicFormRoute(token, '/challenge')
@@ -231,6 +235,7 @@ export function usePublicSubmit(o: {
             queryKey: publicFormKey(o.token),
             queryFn: () => fetchPublicForm(o.token),
             staleTime: 0,
+            networkMode: 'always',
         })
         return { stamp: next.form.stamp, receivedAt: next.receivedAt }
     }

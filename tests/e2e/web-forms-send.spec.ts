@@ -99,6 +99,33 @@ test('a change after a lost answer is stored as a new submission, with its file'
     expect(posts.filter(path => path.includes('/files/'))).toHaveLength(2)
 })
 
+test('a second Send with no network ends with a text, as the first does', async ({
+    page,
+    browser,
+}) => {
+    const url = await buildAndPublish(page, 'Offline', { pow: true })
+    const visitor = await visitAnonymously(browser, url)
+    await nameOf(visitor).fill('No network')
+    // The page asks for its first proof when it loads. The browser lists a request when its answer is there
+    const hasChallenge = () =>
+        visitor.evaluate(() =>
+            performance.getEntriesByType('resource').some(e => e.name.endsWith('/challenge'))
+        )
+    await expect.poll(hasChallenge).toBe(true)
+    await visitor.context().setOffline(true)
+    const unreached = visitor.getByText('The server could not be reached.')
+    await sendOf(visitor).click()
+    await expect(unreached).toBeVisible()
+    await expect(sendOf(visitor)).toBeEnabled()
+
+    // The first Send used its proof, so this one asks for another. A Send takes the text away while it runs
+    await sendOf(visitor).click()
+    await expect(unreached).toHaveCount(0)
+    await expect(unreached).toBeVisible()
+    await expect(sendOf(visitor)).toBeEnabled()
+    await expect(nameOf(visitor)).toHaveValue('No network')
+})
+
 for (const [when, pow] of [
     ['after its load', false],
     ['with proof of work', true],
