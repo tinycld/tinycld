@@ -316,8 +316,12 @@ test.describe('Rules', () => {
         await deleteUser(server, author.email)
         await expect(runsAs).toHaveText('Runs as New User (deleted)')
 
-        // Who turns it off or on takes the place of this person
-        await reader.page.getByRole('switch', { name: `Disable ${name}` }).click()
+        // The delete turned the rule off. Who turns it on takes the place of this person
+        const enabled = row(reader.page, name).getByRole('switch')
+        await expect(enabled).toHaveAccessibleName(`Enable ${name}`)
+        await expect(enabled).not.toBeChecked()
+        await enabled.click()
+        await expect(enabled).toBeChecked()
         await expect(runsAs).toHaveText('Runs as New User')
         await reader.close()
     })
