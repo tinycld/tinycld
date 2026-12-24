@@ -4,7 +4,9 @@
 // delete with `offboard_failed`, which gives the person no reason. So core stops itself earlier, with a text.
 //
 // THE START is the start of the `hooks.offboard` of core, and not of the delete. The rest of the 5 s is for the packages.
-// Those with a name before `core`, such as `alpha`, run before it, and core cannot see their time. When they use more than
+// Before our start, the `hooks.offboard.before` of every package run, and the `hooks.offboard` of those with a name before
+// `core`, such as `alpha`. They use the same 5 s, and core cannot see their time. The packages with a name after `core` get
+// what is left: 1.5 s when core uses all its time and no other hook used any. When the hooks of the packages use more than
 // the rest, the delete can still end with `offboard_failed`. A start in the `hooks.offboard.before` of core would be wrong:
 // between the two, Ferrobase writes the new owner in the marked fields. That time is no part of the 5 s and has no limit,
 // so nobody could delete a person with very many records.
@@ -14,10 +16,11 @@ import { type OffboardContext, reject } from 'ferrobase:server'
 /** In ms. */
 const TIME = 3_500
 
-// Each part can use the time, so the texts name no cause
+// Each part can use the time, so the texts name no cause. They name what a person can delete. Lane 1c adds its reports to
+// both texts, with its part of the delete
 const TEXTS = {
-    own: 'The server needed too much time to hand over all that you own. Try again. If it fails again, first delete some of your rules of the organization in Settings → Rules → Organization or some of your reports, or ask an admin to do it.',
-    other: 'The server needed too much time to hand over all that this person owns. Try again. If it fails again, first delete some of the rules of the organization that run as this person in Settings → Rules → Organization, or some of the reports of this person.',
+    own: 'The server needed too much time to hand over all that you own. Try again. If it fails again, first delete some of your rules of the organization in Settings → Rules → Organization, or ask an admin to do it.',
+    other: 'The server needed too much time to hand over all that this person owns. Try again. If it fails again, first delete some of the rules of the organization that run as this person in Settings → Rules → Organization.',
 }
 
 export interface OffboardDeadline {

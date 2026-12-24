@@ -28,6 +28,7 @@ import type {
 import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core-defs'
 import { nextRun, parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
 import { qualifyRef } from '@tinycld/core/shared/internal/lib/automation/helpers'
+import { problemOfSize, sizeOfRule } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import {
     conditionsAstSchema,
     ruleActionsSchema,
@@ -42,6 +43,7 @@ const WHAT_IT_DOES = ['trigger_ref', 'trigger_config', 'conditions', 'stop_proce
 
 interface Rule {
     readonly id: string
+    name: string
     scope: string
     owner: string
     trigger_ref: string
@@ -52,6 +54,7 @@ interface Rule {
     stop_processing?: boolean | null
     failed_runs?: number | null
     next_run_at?: number | null
+    size?: number | null
 }
 
 // One form for "none", so that a write of the other form is no change
@@ -63,37 +66,50 @@ function actionsByUid(rule: Rule | null) {
     return new Map(actions.map(action => [action.uid, action]))
 }
 
+function checkSize(rule: Rule) {
+    const problem = problemOfSize(rule)
+    if (problem !== null) throw reject('too_large', problem, { field: 'actions' })
+}
+
 /**
  * Checks the parts that changed, and puts each in its stored form. A part that did not change is not checked, so that
  * a rule of a package that is not installed any more can still be renamed or turned off.
  *
  * It gives whether the actions changed. A comparison of many actions takes time, so the other steps of the save use this
  * answer. It is about the stored form: a client can send an action with no `params`, or with a key that no schema has,
- * and that is no change.
+ * and that is no change. `hasNewSize` is true when the size of the rule can be another one.
  */
-function checkParts(record: Rule, old: Rule | null): boolean {
+function checkParts(record: Rule, old: Rule | null) {
+    const isNewTrigger = !old || record.trigger_ref !== old.trigger_ref
     let config = configOf(record)
-    if (!old || record.trigger_ref !== old.trigger_ref || !isSame(config, configOf(old))) {
+    let conditions = conditionsOf(record)
+    // Another trigger has another config and other fields
+    const hasNewConfig = isNewTrigger || !isSame(config, configOf(old))
+    const hasNewConditions = isNewTrigger || !isSame(conditions, conditionsOf(old))
+    const areActionsSame = old !== null && isSame(record.actions, old.actions)
+    const hasNewSize =
+        hasNewConfig || hasNewConditions || !areActionsSame || record.name !== old?.name
+    // First, because the time of all that follows goes with the size
+    if (hasNewSize) checkSize(record)
+
+    if (hasNewConfig) {
         const triggerConfig = parsed(triggerConfigSchema, config, 'trigger_config')
         checkTrigger(record.trigger_ref, triggerConfig)
         config = triggerConfig
     }
     record.trigger_config = config
 
-    const isNewTrigger = !old || record.trigger_ref !== old.trigger_ref
     const goesOn = record.enabled && !old?.enabled
     if (record.scope === 'personal' && (isNewTrigger || goesOn)) checkOwners(record.trigger_ref)
 
-    let conditions = conditionsOf(record)
-    // Another trigger has other fields
-    if (isNewTrigger || !isSame(conditions, conditionsOf(old))) {
+    if (hasNewConditions) {
         const ast = parsed(conditionsAstSchema, conditions, 'conditions')
         checkConditions(record.trigger_ref, ast)
         conditions = ast.groups.length === 0 ? NO_CONDITIONS : ast
     }
     record.conditions = conditions
 
-    if (old && isSame(record.actions, old.actions)) return false
+    if (areActionsSame) return { hasNewActions: false, hasNewSize }
     const actions = parsed(ruleActionsSchema, record.actions, 'actions')
     const before = actionsByUid(old)
     const uids = new Set<string>()
@@ -108,7 +124,9 @@ function checkParts(record: Rule, old: Rule | null): boolean {
         if (!isSame(action, stored)) checkAction(action, stored, `actions.${index}`)
     }
     record.actions = actions
-    return !old || !isSame(actions, old.actions)
+    // Again: the stored form has the `params` that a client left out
+    checkSize(record)
+    return { hasNewActions: !old || !isSame(actions, old.actions), hasNewSize }
 }
 
 /**
@@ -194,7 +212,7 @@ async function checkNewOwner({ record, authority, origin, db }: Save) {
 
 async function save(given: Save) {
     const { record, old, user, authority, db } = given
-    const hasNewActions = checkParts(record, old)
+    const { hasNewActions, hasNewSize } = checkParts(record, old)
     // Before the secrets are taken out: a new secret is a change of what the rule does. The owner answers for the rule,
     // so the person counts here and not the authority
     if (user !== null && old !== null) {
@@ -205,10 +223,13 @@ async function save(given: Save) {
         await checkNewOwner(given)
     }
     setState(record, old, authority === 'user')
-    if (!hasNewActions) return
-    // `checkParts` gave the actions their stored form
-    const actions = record.actions as RuleActionItem[]
-    await takeSecrets(db, record.id, actions, actionsWithKeptSecret(old))
+    if (hasNewActions) {
+        // `checkParts` gave the actions their stored form
+        const actions = record.actions as RuleActionItem[]
+        await takeSecrets(db, record.id, actions, actionsWithKeptSecret(old))
+    }
+    // After the secrets are out, because each reader of the rule sees the size. Always set, so a client cannot give one
+    record.size = (hasNewSize ? null : old?.size) ?? sizeOfRule(record)
 }
 
 hooks.before('core/rules', 'create', async ({ record, user, authority, origin, db }) => {

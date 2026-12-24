@@ -37,6 +37,9 @@ const ruleFields = {
     failed_runs: int({ default: 0 }),
     // Only for a schedule. The server sets it
     next_run_at: date(),
+    // About the bytes that the full rule takes in the memory of server code, so that a job can ask before it reads the
+    // rule. The server sets it at each write. Empty only after raw SQL
+    size: int(),
 }
 
 const isMine = (row: RowProxy<typeof ruleFields>) => eq(row.owner, user.id)

@@ -11,6 +11,7 @@ import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
 import { idPartsOf, idsOf } from '@tinycld/core/server/internal/ids'
 import { fitText } from '@tinycld/core/server/internal/notify/fit-text'
 import type { OffboardDeadline } from '@tinycld/core/server/internal/offboard/deadline'
+import { LARGEST_SIZE } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 
 export const DELETED_OWNER_JOB = 'automation-deleted-owner'
 const HOUR = 60 * 60 * 1000
@@ -153,6 +154,15 @@ async function tellNotDone(
     )
 }
 
+/** Without a read of the rule, which can be too large for the memory of the job. */
+async function sizeOfStored(db: AggregateDb, id: string) {
+    const [found] = await db.aggregate('core/rules', {
+        where: { id: { _eq: id } },
+        measures: [{ fn: 'max', field: 'size', as: 'size' }],
+    })
+    return Number(found?.values.size)
+}
+
 /**
  * The job of `startCleanUp`. It is safe to run again: it looks for what is left. With more to do than fits in its time,
  * it starts the next one. The secrets go first, because they are what must not stay.
@@ -194,8 +204,20 @@ export async function cleanUp(
     if (!secrets.isDone) return void (await goOn({ user, done: secrets.done }))
 
     let failure: { error: unknown } | undefined
-    const rulesOn = await idsOf(db, 'core/rules', personalRulesOf(user, true))
+    const ofUser = personalRulesOf(user, true)
+    const rulesOn = await idsOf(db, 'core/rules', ofUser)
+    const where = { ...ofUser, size: { _gt: LARGEST_SIZE } }
+    const tooLarge = new Set(await idsOf(db, 'core/rules', where))
     for (const [index, id] of rulesOn.entries()) {
+        // No save makes such a rule, only raw SQL. Its write can need more than the time of a hook, in each try. So it
+        // stays on, and counts as done: it never runs, and its secrets are gone
+        if (tooLarge.has(id)) {
+            log.error('automation.deleted_owner', 'a rule is too large to turn off, so it stays', {
+                ruleId: id,
+                size: await sizeOfStored(db, id),
+            })
+            continue
+        }
         // Not before the first one, so each job does a part
         if (index > 0 && isLate()) {
             // A new job has new attempts. After an error, that would go on for ever
@@ -203,9 +225,9 @@ export async function cleanUp(
             return void (await goOn({ user, done: secrets.done }))
         }
         try {
-            // One rule at a time: the commit holds each changed rule in memory (G118). The hooks of the write have 100 ms,
-            // which is enough for each rule that a client can save: its first save passed the same hooks. Measured: a
-            // client can save 6,000 small actions and not 9,000, and the job turns off 9,000 and not 13,000
+            // One rule at a time: the commit holds each changed rule in memory (G118). The hooks of the write have 100 ms.
+            // The largest rule of `RULE_LIMITS` needs less than a third of that: `largest-rule.test.ts` proves it on
+            // each machine that runs it
             await db.transaction(
                 async tx => void (await tx.update('core/rules', id, { enabled: false })),
                 { key: `turn-off-${id}` }

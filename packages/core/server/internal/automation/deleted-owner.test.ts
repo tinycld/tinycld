@@ -12,7 +12,12 @@ afterEach(() => {
 interface Aggregate {
     where: {
         _and: readonly [
-            { id?: { _gt?: string }; enabled?: { _eq: boolean }; rule?: { _in: string[] } },
+            {
+                id?: { _gt?: string }
+                enabled?: { _eq: boolean }
+                rule?: { _in: string[] }
+                size?: { _gt: number }
+            },
             { id: { _gte: string; _lte: string } },
         ]
     }
@@ -36,8 +41,12 @@ function fake(count: number, read: number) {
         now += read
         const [given, part] = where._and
         if (collection === 'core/rules') wheres.push(given)
+        // No rule here is above the limits of a save
         const isFound = (id: string) =>
-            id >= part.id._gte && id <= part.id._lte && id > (given.id?._gt ?? '')
+            given.size === undefined &&
+            id >= part.id._gte &&
+            id <= part.id._lte &&
+            id > (given.id?._gt ?? '')
         const ids =
             collection === 'core/rules'
                 ? [...rules].filter(([, isOn]) => isOn === given.enabled?._eq).map(([id]) => id)

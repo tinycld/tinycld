@@ -16,8 +16,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 const TIME = 1_000
 
 const TEXTS = {
-    own: 'The server needed too much time to hand over all that you own. Try again. If it fails again, first delete some of your rules of the organization in Settings → Rules → Organization or some of your reports, or ask an admin to do it.',
-    other: 'The server needed too much time to hand over all that this person owns. Try again. If it fails again, first delete some of the rules of the organization that run as this person in Settings → Rules → Organization, or some of the reports of this person.',
+    own: 'The server needed too much time to hand over all that you own. Try again. If it fails again, first delete some of your rules of the organization in Settings → Rules → Organization, or ask an admin to do it.',
+    other: 'The server needed too much time to hand over all that this person owns. Try again. If it fails again, first delete some of the rules of the organization that run as this person in Settings → Rules → Organization.',
 }
 
 let app: ScratchApp
