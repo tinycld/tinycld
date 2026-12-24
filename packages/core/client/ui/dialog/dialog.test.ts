@@ -9,6 +9,7 @@ import { Platform, Text } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
+import { setOS } from '../../../../../tests/native-os'
 
 // Every surface renders through the overlay host, which the app mounts once, below the root of the gestures.
 const render = (ui: ReactElement) =>
@@ -171,7 +172,7 @@ describe('Dialog.Footer in a sheet on native', () => {
     })
 
     it('draws the sheet footer, which clears the home indicator', () => {
-        Platform.OS = 'ios'
+        setOS('ios')
         const { getByText } = render(
             h(
                 Dialog,

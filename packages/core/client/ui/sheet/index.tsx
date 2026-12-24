@@ -12,7 +12,10 @@ import {
 import { AbandonedScope, HIDDEN } from '@tinycld/core/client/ui/overlay/abandoned-scope'
 import { useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
-import { useHoldNativeFocusOut } from '@tinycld/core/client/ui/overlay/hold-native-focus'
+import {
+    useBlurOnClose,
+    useHoldNativeFocusOut,
+} from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { shouldDismissSwipe } from '@tinycld/core/client/ui/swipe-dismiss/should-dismiss'
 import { X } from 'lucide-react-native'
@@ -233,6 +236,7 @@ function SheetRoot({
         initialFocusRef,
         onRestoreFocus,
     })
+    useBlurOnClose(isOpen, surfaceNode)
     useHoldNativeFocusOut(isAbandoned, surfaceNode)
     const frontLayer = useFrontLayer(isOpen, rendersInSheetHost ? 'sheet' : 'root')
 

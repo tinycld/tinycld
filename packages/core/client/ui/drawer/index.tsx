@@ -13,7 +13,10 @@ import {
 } from '@tinycld/core/client/ui/overlay/carried-contexts'
 import { useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
-import { useHoldNativeFocusOut } from '@tinycld/core/client/ui/overlay/hold-native-focus'
+import {
+    useBlurOnClose,
+    useHoldNativeFocusOut,
+} from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import {
     useOverlayLayer,
     wasConsumedByLayerDismissal,
@@ -382,7 +385,9 @@ const Drawer = React.forwardRef<React.ComponentRef<typeof UIDrawer>, IDrawerProp
     useLayerFocus({ isActive: isLayer, container: contentNode, onRestoreFocus })
     const { isTopLayer } = useDrawerLayer(isLayer, props.onClose)
     const onBackdropPress = backdropPress(isTopLayer, closeOnOverlayClick, props.onClose)
-    useHoldNativeFocusOut(isAbandoned, contentNode as unknown as ViewInstance | null)
+    const content = contentNode as unknown as ViewInstance | null
+    useBlurOnClose(isLayer, content)
+    useHoldNativeFocusOut(isAbandoned, content)
     const frontLayer = useFrontLayer(isLayer, 'drawer')
     const style = isAbandoned ? HIDDEN : props.style
     // Gluestack never closes an overlay Drawer by key. On web its Overlay puts

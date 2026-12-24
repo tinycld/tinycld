@@ -13,7 +13,10 @@ import {
 import { AbandonedScope, HIDDEN } from '@tinycld/core/client/ui/overlay/abandoned-scope'
 import { AbandonedProvider, useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
-import { useHoldNativeFocusOut } from '@tinycld/core/client/ui/overlay/hold-native-focus'
+import {
+    useBlurOnClose,
+    useHoldNativeFocusOut,
+} from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { type ButtonShortcut, ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
@@ -225,6 +228,7 @@ function DialogLayer({
         initialFocusRef,
         onRestoreFocus,
     })
+    useBlurOnClose(!isAbandoned, surfaceNode)
     useHoldNativeFocusOut(isAbandoned, surfaceNode)
     const frontLayer = useFrontLayer(!isAbandoned, 'root')
 

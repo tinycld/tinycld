@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import { Keyboard, Platform, TextInput, type ViewInstance } from 'react-native'
 
 /** What `holdFocusOut` reads and does, so the rule runs without a device. */
@@ -19,13 +19,21 @@ export interface FocusPort<N> {
  * loses the focus then. Returns the release.
  */
 export function holdFocusOut<N>(port: FocusPort<N>): () => void {
-    const blurInside = () => {
-        const focused = port.focused()
-        if (focused != null && port.contains(focused)) port.blur(focused)
-    }
-    blurInside()
-    return port.onKeyboardShow(blurInside)
+    blurInside(port)
+    return port.onKeyboardShow(() => blurInside(port))
 }
+
+/** Takes the focus from an input inside the content. An input outside keeps it. */
+export function blurInside<N>(port: Omit<FocusPort<N>, 'onKeyboardShow'>): void {
+    const focused = port.focused()
+    if (focused != null && port.contains(focused)) port.blur(focused)
+}
+
+const inputsIn = (container: ViewInstance) => ({
+    focused: () => TextInput.State.currentlyFocusedInput(),
+    contains: (input: ViewInstance) => container.contains(input),
+    blur: (input: ViewInstance) => TextInput.State.blurTextInput(input),
+})
 
 /**
  * Native: `holdFocusOut` for a covered View. pointerEvents and the
@@ -37,9 +45,7 @@ export function holdFocusOut<N>(port: FocusPort<N>): () => void {
  */
 export function holdNativeFocusOut(container: ViewInstance): () => void {
     return holdFocusOut({
-        focused: () => TextInput.State.currentlyFocusedInput(),
-        contains: input => container.contains(input),
-        blur: input => TextInput.State.blurTextInput(input),
+        ...inputsIn(container),
         onKeyboardShow: listener => {
             const subscription = Keyboard.addListener('keyboardDidShow', listener)
             return () => subscription.remove()
@@ -53,4 +59,16 @@ export function useHoldNativeFocusOut(isHeld: boolean, container: ViewInstance |
         if (Platform.OS === 'web' || !isHeld || !container) return
         return holdNativeFocusOut(container)
     }, [isHeld, container])
+}
+
+/**
+ * Native: takes the focus from an input inside an overlay when the overlay starts to close, also when its owner goes
+ * away. A press on a button leaves the focus in the field, and React Native takes it only when the field unmounts: on
+ * Android the keyboard stayed open. The cleanup of a layout effect runs before the field goes.
+ */
+export function useBlurOnClose(isOpen: boolean, container: ViewInstance | null): void {
+    useLayoutEffect(() => {
+        if (Platform.OS === 'web' || !isOpen || !container) return
+        return () => blurInside(inputsIn(container))
+    }, [isOpen, container])
 }
