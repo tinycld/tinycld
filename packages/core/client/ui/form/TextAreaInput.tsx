@@ -91,6 +91,7 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
                 // Spread before the owned props for the same reason as TextInput.
                 {...inputProps}
                 {...focusProps}
+                disableFullscreenUI
                 dataSet={autoFocusDataSet({ ...inputProps, ...focusProps })}
                 multiline
                 numberOfLines={numberOfLines}

@@ -4,6 +4,7 @@ import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useIsInOverlayDrawer } from '@tinycld/core/client/ui/drawer/overlay-context'
 import {
     BACKDROP_PROPS,
+    backdropName,
     LayerScope,
     PlacedPortal,
     useLayerFocus,
@@ -13,6 +14,7 @@ import {
 } from '@tinycld/core/client/ui/overlay'
 import { AbandonedScope, HIDDEN } from '@tinycld/core/client/ui/overlay/abandoned-scope'
 import { useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
+import { LayerFocusHolder } from '@tinycld/core/client/ui/overlay/focus-holder'
 import { useFrontLayer, useSheetHost } from '@tinycld/core/client/ui/overlay/front-layer'
 import {
     useBlurOnClose,
@@ -35,6 +37,7 @@ import Animated, {
     withTiming,
 } from 'react-native-reanimated'
 import { keyboardCap, keyboardLiftFor, useKeyboardCover } from './keyboard-cover'
+import { SurfaceRoomProvider, surfaceRoom, useSurfaceRoom } from './surface-room'
 
 const SPRING_CONFIG = { damping: 28, stiffness: 220, mass: 0.8 }
 // Off-screen fallback before the sheet has measured itself (first open frame).
@@ -91,6 +94,8 @@ interface SheetProps {
     children: ReactNode
     /** Renders a title row with a close button. */
     title?: string
+    /** The content has a close button of its own, so a screen reader does not find the backdrop as a second one. */
+    hasOwnClose?: boolean
     /**
      * The sheet's accessible name, for a sheet that shows no title row (a
      * Dialog with its own header). Default: `title`.
@@ -128,6 +133,7 @@ function SheetRoot({
     closesOnNavigate = true,
     children,
     title,
+    hasOwnClose = false,
     label = title,
     description,
     side = 'bottom',
@@ -292,18 +298,21 @@ function SheetRoot({
     // While the keyboard covers part of the host, the cap is the room left
     // above it, so the sheet's top edge stays on screen.
     const cover = keyboard.cover
-    const cap = cover
-        ? keyboardCap({
-              side,
-              hostHeight: cover.hostHeight,
-              overlap: cover.overlap,
-              paddingBottom,
-              topReserve: rendersInSheetHost ? 0 : insets.top,
-              maxHeightPercent,
-          })
-        : hostShare
-    const heightStyle = fillsHost ? { height: cap } : { maxHeight: cap }
-
+    const cap =
+        cover &&
+        keyboardCap({
+            side,
+            hostHeight: cover.hostHeight,
+            overlap: cover.overlap,
+            paddingBottom,
+            topReserve: rendersInSheetHost ? 0 : insets.top,
+            maxHeightPercent,
+        })
+    const maxHeight = cap ?? hostShare
+    const heightStyle = fillsHost ? { height: maxHeight } : { maxHeight }
+    const room = surfaceRoom(cap)
+    const showsHandle = !hideHandle && room === 'full'
+    const hasTitleClose = Boolean(title) && room !== 'tiny'
     const keyboardOverlap = keyboard.overlap
     const sheetStyle = useAnimatedStyle(() => ({
         transform: [
@@ -353,8 +362,7 @@ function SheetRoot({
                                     if (wasConsumedByLayerDismissal(native)) return
                                     close()
                                 }}
-                                accessibilityRole="button"
-                                accessibilityLabel="Close"
+                                {...backdropName(hasOwnClose || hasTitleClose)}
                             />
                         </Animated.View>
 
@@ -388,22 +396,25 @@ function SheetRoot({
                             >
                                 <SheetSideContext.Provider value={side}>
                                     <SheetPadsBottomInsetContext.Provider value={padsBottomInset}>
-                                        <Handle
-                                            isVisible={!hideHandle && side === 'bottom'}
-                                            color={handleColor}
-                                        />
-                                        <SheetHeader
-                                            title={title}
-                                            description={description}
-                                            onClose={close}
-                                        />
-                                        <AbandonedScope isAbandoned={isAbandoned}>
-                                            {children}
-                                        </AbandonedScope>
-                                        <Handle
-                                            isVisible={!hideHandle && side === 'top'}
-                                            color={handleColor}
-                                        />
+                                        <SurfaceRoomProvider value={room}>
+                                            <LayerFocusHolder isActive={isOpen} />
+                                            <Handle
+                                                isVisible={showsHandle && side === 'bottom'}
+                                                color={handleColor}
+                                            />
+                                            <SheetHeader
+                                                title={title}
+                                                description={description}
+                                                onClose={close}
+                                            />
+                                            <AbandonedScope isAbandoned={isAbandoned}>
+                                                {children}
+                                            </AbandonedScope>
+                                            <Handle
+                                                isVisible={showsHandle && side === 'top'}
+                                                color={handleColor}
+                                            />
+                                        </SurfaceRoomProvider>
                                     </SheetPadsBottomInsetContext.Provider>
                                 </SheetSideContext.Provider>
                             </Animated.View>
@@ -436,15 +447,18 @@ function SheetHeader({
 }) {
     const mutedColor = useThemeColor('muted')
     const side = useContext(SheetSideContext)
-    if (!title) return null
+    const room = useSurfaceRoom()
+    if (!title || room === 'tiny') return null
+    const isSmall = room === 'small'
     // A bottom sheet's drag handle sits above the title; a top sheet's handle is
     // at the far end, so the title needs its own room below the screen edge.
     const paddingTop = side === 'top' ? 'pt-4' : 'pt-1'
+    const padding = isSmall ? 'pt-2 pb-1' : `${paddingTop} pb-3`
     return (
-        <View className={`flex-row items-start gap-3 px-5 ${paddingTop} pb-3`}>
+        <View className={`flex-row items-start gap-3 px-5 ${padding}`}>
             <View className="flex-1 gap-1">
                 <Text className="text-[16px] font-semibold text-foreground">{title}</Text>
-                <SheetDescription text={description} />
+                <SheetDescription text={isSmall ? undefined : description} />
             </View>
             <Pressable
                 accessibilityRole="button"
@@ -514,10 +528,12 @@ function SheetFooter({ children, className }: { children: ReactNode; className?:
     const side = useContext(SheetSideContext)
     const surfacePadsBottomInset = useContext(SheetPadsBottomInsetContext)
     const clearsHomeIndicator = side === 'bottom' && !surfacePadsBottomInset
-    const paddingBottom = clearsHomeIndicator ? Math.max(12, insets.bottom) : 12
+    const isFull = useSurfaceRoom() === 'full'
+    const base = isFull ? 12 : 4
+    const paddingBottom = clearsHomeIndicator ? Math.max(base, insets.bottom) : base
     return (
         <View
-            className={`flex-row justify-end items-center gap-2 px-5 pt-3 border-t border-border ${className ?? ''}`}
+            className={`flex-row justify-end items-center gap-2 px-5 ${isFull ? 'pt-3' : 'pt-1'} border-t border-border ${className ?? ''}`}
             style={{ paddingBottom }}
         >
             {children}

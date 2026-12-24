@@ -14,6 +14,7 @@ import {
 import { useErrorRelay } from '@tinycld/core/client/ui/overlay/error-relay'
 import { useExitLimit } from '@tinycld/core/client/ui/overlay/exit-limit'
 import { BACKDROP_PROPS, useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
+import { LayerFocusHolder } from '@tinycld/core/client/ui/overlay/focus-holder'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import {
     blurNativeInside,
@@ -286,7 +287,7 @@ type IDrawerBackdropProps = React.ComponentProps<typeof UIDrawer.Backdrop> &
     VariantProps<typeof drawerBackdropStyle> & { className?: string }
 
 type IDrawerContentProps = React.ComponentProps<typeof UIDrawer.Content> &
-    VariantProps<typeof drawerContentStyle> & { className?: string }
+    VariantProps<typeof drawerContentStyle> & { className?: string; children?: React.ReactNode }
 
 type IDrawerHeaderProps = React.ComponentProps<typeof UIDrawer.Header> &
     VariantProps<typeof drawerHeaderStyle> & { className?: string }
@@ -638,7 +639,10 @@ const DrawerContent = React.forwardRef<
                 })}
                 style={[paddingStyle, style, animatedStyle]}
                 pointerEvents="auto"
-            />
+            >
+                <LayerFocusHolder />
+                {props.children}
+            </UIDrawer.Content>
         </GestureDetector>
     )
 })

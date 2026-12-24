@@ -159,9 +159,30 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   A surface that starts to close takes the focus from a text input in it, so that
   the keyboard closes. An input of the page below, or of a surface above, keeps
   the focus. A drawer does this when it accepts a swipe, before it slides away. An
-  inline Drawer does none of this. The iOS simulator (iOS 26.5) shows that the
-  keyboard closes with the surface. The run on Android, and the run of the open on
-  the two, are not done: `docs/v1/native-trial.md`.
+  inline Drawer does none of this. The iOS simulator (iOS 26.5) and the Android
+  emulator (API 37) show that the keyboard closes with the surface, but for one
+  case on Android: a dialog that goes away as a drawer opens. The state of each
+  case is in `docs/v1/native-trial.md`.
+- **A hardware keyboard on Android.** After a blur, Android still gives the keys to
+  the last input. And when the view with the focus goes away, or no view has it at
+  the first key, Android gives the focus to the first view that takes it, which can
+  be a button: Space or Enter would press it. So each surface but a Popover, which
+  is a window of its own, has a hidden input that holds the focus when no field of
+  the surface takes it. And the app starts with a hidden view that takes the focus
+  and does nothing (`overlay/focus-holder.tsx`). No device ran this yet. Before
+  API 30 there is no hidden input, because a `ScrollView` there would use the first
+  press only to take the focus from it. The focus does not go back to the button
+  that opened the surface: React Native 0.88 can focus only a text input there.
+- **A removed layer on Android.** The content of a Dialog or a Sheet whose owner
+  goes away stays one frame more, so that the blur of its field arrives before the
+  field goes. A form that opens another surface at its save must close (`isOpen`)
+  and not get a new `key`.
+- **A small room.** On a phone on its side, the keyboard can leave about 120 of the
+  height. The title row and the footer of a Dialog and a Sheet then get small, and
+  below 160 the title row goes away. The backdrop is then the "Close" of a screen
+  reader. A header of your own does not change by itself.
+- **One "Close".** The backdrop of a Sheet with no title is a button "Close" for a
+  screen reader. When the content has a close button of its own, pass `hasOwnClose`.
 - **Animation.** Only predefined Reanimated animations. A custom keyframe
   makes Reanimated pin the element's width and height on web after it runs,
   which is why dialogs could not grow with their content. An animated style of
@@ -198,7 +219,8 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   Header and footer never move. Anything that must not scroll — a segmented
   control, a search field — goes between them as an ordinary child.
 - On native, a centered dialog stays between the status bar and the soft
-  keyboard: it rises, and its body scrolls. A `full` dialog does not do this.
+  keyboard: it rises, and its body scrolls. A `full` dialog does not rise: it ends
+  above the keyboard.
 - `Dialog.Footer` is the button row. `Dialog.CancelButton` and
   `Dialog.ActionButton` (`isDestructive`, `isDisabled`, `testID`) are the
   buttons; other content is allowed (a left-aligned "Add people"). While a

@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom'
 import { Platform, StyleSheet, View, type ViewInstance } from 'react-native'
 import { useCarriedValues, withCarriedValues } from './carried-contexts'
 import { useErrorRelay } from './error-relay'
+import { FocusPark } from './focus-holder'
 import {
     applyInertSiblings,
     clearInertSiblings,
@@ -97,9 +98,25 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     // passive effects of its commit, so a portal that mounts together with the
     // host is not in it yet, and goes to the host.
     const inRoot = useRef(new Set<string>())
+    // Android: the items whose portal is gone, until the next frame
+    const leaving = useRef(new Map<string, { host: OverlayHostName; frame: number }>())
 
-    const actions = useMemo<HostActions>(
-        () => ({
+    const actions = useMemo<HostActions>(() => {
+        const removeItem = (host: OverlayHostName, id: string) =>
+            setItems(prev => {
+                const list = prev[host]
+                if (!list?.some(item => item.id === id)) return prev
+                return { ...prev, [host]: list.filter(item => item.id !== id) }
+            })
+        // StrictMode mounts a portal two times, and a portal can go to another host. Its content must not be there twice.
+        const comeBack = (host: OverlayHostName, id: string) => {
+            const left = leaving.current.get(id)
+            if (!left) return
+            cancelAnimationFrame(left.frame)
+            leaving.current.delete(id)
+            if (left.host !== host) removeItem(left.host, id)
+        }
+        return {
             registerHost: (host, node) => {
                 setHosts(prev => (prev[host] ? prev : { ...prev, [host]: true }))
                 if (host === 'sheet' && inRoot.current.size > 0) {
@@ -123,6 +140,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
                 })
             },
             mount: (host, id, node) => {
+                comeBack(host, id)
                 setItems(prev => {
                     const list = prev[host] ?? []
                     const existing = list.find(item => item.id === id)
@@ -136,11 +154,13 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
                 })
             },
             unmount: (host, id) => {
-                setItems(prev => {
-                    const list = prev[host]
-                    if (!list?.some(item => item.id === id)) return prev
-                    return { ...prev, [host]: list.filter(item => item.id !== id) }
+                if (Platform.OS !== 'android') return removeItem(host, id)
+                // After the blur of its field: see `useBlurOnClose`
+                const frame = requestAnimationFrame(() => {
+                    leaving.current.delete(id)
+                    removeItem(host, id)
                 })
+                leaving.current.set(id, { host, frame })
             },
             settle: (host, id) => {
                 if (host === 'sheet') {
@@ -153,9 +173,8 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
                     setKeptInRoot(prev => without(prev, id))
                 }
             },
-        }),
-        []
-    )
+        }
+    }, [])
     const state = useMemo<HostState>(
         () => ({ hosts, domNodes, inSheet, keptInRoot }),
         [hosts, domNodes, inSheet, keptInRoot]
@@ -166,6 +185,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
             <StateContext.Provider value={state}>
                 <ItemsContext.Provider value={items}>
                     <ModalInertGate domNodes={domNodes} />
+                    <FocusPark />
                     {children}
                     <OverlayHost name="root" />
                     {/* The last one: native draws in the order of the tree */}

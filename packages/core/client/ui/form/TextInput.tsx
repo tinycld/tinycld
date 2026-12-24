@@ -108,6 +108,7 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
                         // look belong to this component.
                         {...inputProps}
                         {...focusProps}
+                        disableFullscreenUI
                         ref={inputRef}
                         dataSet={autoFocusDataSet({ ...inputProps, ...focusProps })}
                         secureTextEntry={reveal.secureTextEntry}

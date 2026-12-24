@@ -73,6 +73,8 @@ export function blurNativeInside(container: ViewInstance): void {
  * In an insertion effect, which runs before React Native gets the content of the layer. A field in it with `autoFocus`
  * takes the focus after this. The other order is a fault on Android: a blur closes the keyboard, also when another field
  * has the focus by then.
+ *
+ * On Android a blur does not stop the keys of a hardware keyboard: `LayerFocusHolder` takes the focus after it.
  */
 export function useBlurOnOpen(isOpen: boolean): void {
     useInsertionEffect(() => {
@@ -87,8 +89,14 @@ export function useBlurOnOpen(isOpen: boolean): void {
  * away. A press on a button leaves the focus in the field, and React Native takes it only when the field unmounts: on
  * Android the keyboard stayed open. The cleanup of a layout effect runs before the field goes.
  *
- * The iOS simulator (iOS 26.5) shows that this closes the keyboard. The run on Android is not done: the steps are in
- * `docs/v1/native-trial.md`.
+ * It must arrive before the field goes: when a view with the focus goes away, Android gives the focus to the first view of
+ * the window that takes it. An input would then keep the keyboard open. The order of the calls is not sufficient: React
+ * Native sends the blur at the end of the JS task, and a mount from the UI thread can send the removal earlier, for
+ * example a layout animation of Reanimated or a state update of a scroll view. So on Android a removed view must stay one
+ * frame more: the overlay hosts do this (`host.tsx`), and the exit animation of the Drawer does it.
+ *
+ * With reduced motion the Drawer has no exit, and its views can go too early. The host does not help the help drawer: the
+ * content that it keeps still has the open Drawer, so the blur comes only in the commit of the removal.
  *
  * An inline Drawer does not have this: it is not a layer, and it gives no container.
  */

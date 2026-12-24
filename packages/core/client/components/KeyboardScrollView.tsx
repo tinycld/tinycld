@@ -1,9 +1,10 @@
+import { useRevealBelowField } from '@tinycld/core/client/internal/components/reveal-below-field'
 import { ScrollAboveKeyboard } from '@tinycld/core/client/internal/components/ScrollAboveKeyboard'
 import { useKeyboardCover } from '@tinycld/core/client/ui/sheet/keyboard-cover'
 import type { ComponentProps } from 'react'
 import { Platform, ScrollView } from 'react-native'
 
-type KeyboardScrollViewProps = ComponentProps<typeof ScrollView>
+type KeyboardScrollViewProps = Omit<ComponentProps<typeof ScrollView>, 'ref'>
 
 /**
  * The `ScrollView` of a page with a field. The user can scroll to the end of the page while the keyboard is open, and one
@@ -23,7 +24,12 @@ export function KeyboardScrollView(props: KeyboardScrollViewProps) {
 }
 
 /** The window of Android does not become smaller for the keyboard, and the system gives the scroll view no inset. */
-function AndroidScrollView(props: KeyboardScrollViewProps) {
+function AndroidScrollView({ onScroll, ...props }: KeyboardScrollViewProps) {
     const keyboard = useKeyboardCover(true)
-    return <ScrollAboveKeyboard {...props} keyboard={keyboard} />
+    // A scroll would put the field below a pinned row, whose height nobody knows here
+    const hasPinnedRows = Boolean(props.stickyHeaderIndices?.length)
+    const reveal = useRevealBelowField(keyboard, onScroll, hasPinnedRows)
+    return (
+        <ScrollAboveKeyboard scrollEventThrottle={16} {...props} {...reveal} keyboard={keyboard} />
+    )
 }

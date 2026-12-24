@@ -1,4 +1,5 @@
 import { useWindowSizeStore } from '@tinycld/core/client/lib/stores/window-size-store'
+import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import {
     moveFocusIn,
     OverlayPortal,
@@ -536,6 +537,8 @@ function OpenPopoverLayer({
         return () => observer.disconnect()
     }, [contentNode, updateSize])
 
+    // The hook can give a new object in each render, and a new place in each render would not end
+    const { top, right, bottom, left } = useDeviceInsets()
     const placed = useMemo(
         () =>
             measured
@@ -544,9 +547,10 @@ function OpenPopoverLayer({
                       size,
                       viewport: measured.viewport,
                       placement,
+                      insets: { top, right, bottom, left },
                   })
                 : null,
-        [measured, size, placement]
+        [measured, size, placement, top, right, bottom, left]
     )
 
     // Publish where the surface landed, for submenus. After the position is
