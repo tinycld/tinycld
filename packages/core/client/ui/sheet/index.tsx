@@ -13,6 +13,7 @@ import {
 } from '@tinycld/core/client/ui/overlay'
 import { AbandonedScope, HIDDEN } from '@tinycld/core/client/ui/overlay/abandoned-scope'
 import { useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
+import { LayerFocusHolder } from '@tinycld/core/client/ui/overlay/focus-holder'
 import { useFrontLayer, useSheetHost } from '@tinycld/core/client/ui/overlay/front-layer'
 import {
     useBlurOnClose,
@@ -396,6 +397,7 @@ function SheetRoot({
                                 <SheetSideContext.Provider value={side}>
                                     <SheetPadsBottomInsetContext.Provider value={padsBottomInset}>
                                         <SurfaceRoomProvider value={room}>
+                                            <LayerFocusHolder isActive={isOpen} />
                                             <Handle
                                                 isVisible={showsHandle && side === 'bottom'}
                                                 color={handleColor}

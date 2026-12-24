@@ -3,6 +3,7 @@ import { useHasPageBehind } from '@tinycld/core/client/internal/lib/use-has-page
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useOverlayLayer, wasConsumedByLayerDismissal } from '@tinycld/core/client/ui/overlay'
+import { LayerFocusHolder } from '@tinycld/core/client/ui/overlay/focus-holder'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import { useBlurOnOpen } from '@tinycld/core/client/ui/overlay/hold-native-focus'
 import { type ReactNode, useEffect, useState } from 'react'
@@ -120,6 +121,7 @@ function DrawerPanel({ children }: { children: ReactNode }) {
                         className="absolute bottom-0 left-0 top-0 bg-sidebar-background"
                         style={[{ width: PANEL_WIDTH, paddingLeft: left }, panelStyle]}
                     >
+                        <LayerFocusHolder isActive={isOpen} />
                         <DrawerContent isMounted={wasOpened} isOpen={isOpen}>
                             {children}
                         </DrawerContent>

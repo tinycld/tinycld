@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom'
 import { Platform, StyleSheet, View, type ViewInstance } from 'react-native'
 import { useCarriedValues, withCarriedValues } from './carried-contexts'
 import { useErrorRelay } from './error-relay'
+import { FocusPark } from './focus-holder'
 import {
     applyInertSiblings,
     clearInertSiblings,
@@ -166,6 +167,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
             <StateContext.Provider value={state}>
                 <ItemsContext.Provider value={items}>
                     <ModalInertGate domNodes={domNodes} />
+                    <FocusPark />
                     {children}
                     <OverlayHost name="root" />
                     {/* The last one: native draws in the order of the tree */}

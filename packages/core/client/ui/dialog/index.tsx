@@ -15,6 +15,7 @@ import {
 import { AbandonedScope, HIDDEN } from '@tinycld/core/client/ui/overlay/abandoned-scope'
 import { AbandonedProvider, useOpenUnlessCovered } from '@tinycld/core/client/ui/overlay/covered'
 import { useExitLimit } from '@tinycld/core/client/ui/overlay/exit-limit'
+import { LayerFocusHolder } from '@tinycld/core/client/ui/overlay/focus-holder'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import {
     useBlurOnClose,
@@ -436,6 +437,7 @@ function DialogLayer({
                     >
                         <AbandonedScope isAbandoned={isAbandoned}>
                             <SurfaceRoomProvider value={surfaceRoom(keyboard.cap)}>
+                                <LayerFocusHolder />
                                 {header}
                                 {children}
                             </SurfaceRoomProvider>

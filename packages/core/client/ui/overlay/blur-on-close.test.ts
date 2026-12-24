@@ -82,6 +82,8 @@ beforeEach(() => {
         const element = input as unknown as HTMLElement | null
         // The modal of the Drawer closes the keyboard when it opens, also with no focused field
         if (!element) return
+        // It takes the focus from the holder too, which holds no key of the user
+        if (element.dataset.testid === 'layer-focus-holder') return element.blur()
         blurred.push(element.isConnected ? (element.dataset.testid ?? '') : 'gone')
         element.blur()
     })
@@ -98,13 +100,14 @@ afterEach(() => {
 const field = (testID: string) => h(TextInput, { testID, key: testID })
 const focus = (testID: string) => act(() => screen.getByTestId(testID).focus())
 
+const root = (children: ReactNode) =>
+    h(
+        GestureHandlerRootView,
+        null,
+        h(OverlayProvider, null, h(DrawerHost, null, field('page'), children))
+    )
+
 function renderOwner(owner: ReactElement) {
-    const root = (children: ReactNode) =>
-        h(
-            GestureHandlerRootView,
-            null,
-            h(OverlayProvider, null, h(DrawerHost, null, field('page'), children))
-        )
     const { rerender } = render(root(owner))
     return { leave: () => rerender(root(null)) }
 }
@@ -139,6 +142,27 @@ describe.each(['ios', 'android'] as const)('on %s', os => {
         focus('inner')
         leave()
         expect(blurred).toEqual(['inner'])
+    })
+
+    // "New group", then Save. Android gives the focus of a removed view to another input, and the keyboard then stays: the
+    // blur must come while the field is there. That the keyboard closes is a step in `docs/v1/native-trial.md`.
+    test.each(ALL)('a %s that goes away as a drawer opens first takes the focus', name => {
+        const layers = (isSaved: boolean) => [
+            isSaved
+                ? null
+                : h(
+                      'div',
+                      { key: 'form' },
+                      PANELS[name]({ isOpen: true, onClose: () => {}, children: field('inner') })
+                  ),
+            h('div', { key: 'next' }, PANELS.drawer({ isOpen: isSaved, onClose: () => {} })),
+        ]
+        const { rerender } = render(root(layers(false)))
+        focus('inner')
+        rerender(root(layers(true)))
+        expect(blurred[0]).toBe('inner')
+        expect(blurred).not.toContain('gone')
+        expect(document.activeElement).not.toBe(screen.getByTestId('page'))
     })
 
     test.each(BESIDE_THE_PAGE)('a %s leaves the focus of a field of the page', name => {
