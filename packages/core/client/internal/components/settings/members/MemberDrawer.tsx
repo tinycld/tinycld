@@ -43,14 +43,14 @@ interface MemberDrawerProps {
     focusList: () => void
 }
 
-export function MemberDrawer({ onClose, isMemberGone, ...props }: MemberDrawerProps) {
+export function MemberDrawer({ onClose, isMemberGone, focusList, ...props }: MemberDrawerProps) {
     const { member } = props
     const isMobile = useBreakpoint() === 'mobile'
     return (
         <Drawer
             isOpen={member !== undefined}
             onClose={onClose}
-            onRestoreFocus={isMemberGone ? props.focusList : undefined}
+            onRestoreFocus={isMemberGone ? focusList : undefined}
             anchor="right"
             size={isMobile ? 'full' : 'md'}
         >
@@ -60,10 +60,10 @@ export function MemberDrawer({ onClose, isMemberGone, ...props }: MemberDrawerPr
     )
 }
 
-type OpenedMemberProps = Omit<MemberDrawerProps, 'onClose' | 'isMemberGone'>
+type OpenedMemberProps = Omit<MemberDrawerProps, 'onClose' | 'isMemberGone' | 'focusList'>
 
 function OpenedMember(props: OpenedMemberProps) {
-    const { member, actions, hasFailed, onRetry, onRemoved, focusList } = props
+    const { member, actions, hasFailed, onRetry, onRemoved } = props
     if (member === undefined) return null
     return (
         <DrawerContent aria-label={memberName(member)}>
@@ -84,7 +84,6 @@ function OpenedMember(props: OpenedMemberProps) {
                         actions={actions}
                         onRetry={onRetry}
                         onRemoved={onRemoved}
-                        focusList={focusList}
                     />
                 </View>
             </DrawerBody>
@@ -109,11 +108,10 @@ interface MemberActionSectionsProps {
     actions: MemberActions | null
     onRetry: () => void
     onRemoved: (userId: string) => void
-    focusList: () => void
 }
 
 function MemberActionSections(props: MemberActionSectionsProps) {
-    const { member, actions, onRetry, onRemoved, focusList } = props
+    const { member, actions, onRetry, onRemoved } = props
     if (actions === null) return null
     return (
         <>
@@ -123,7 +121,6 @@ function MemberActionSections(props: MemberActionSectionsProps) {
                 member={member}
                 canRemove={actions.canRemove}
                 onRemoved={() => onRemoved(member.id)}
-                focusList={focusList}
             />
         </>
     )
