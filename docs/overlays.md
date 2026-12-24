@@ -141,8 +141,9 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   On web, Reanimated plays an `exiting` animation on a copy of the element, and
   only the end event of the browser takes the copy away. So each element of the
   kit with an `exiting` (the Drawer, and the backdrops of the Drawer and the
-  Dialog) has the ref of `useExitLimit` (`overlay/exit-limit.ts`), which takes
-  the copy away 100 ms after the end of the exit when the event does not come.
+  Dialog) has the ref of `useExitLimit` (`overlay/exit-limit.ts`). When the event
+  does not come, it takes the copy away about 100 ms after the exit. On a slow
+  machine it waits for an exit that still moves, up to five times its length.
   A Sheet has a timer of its own, and a Popover and a Menu have no exit.
 
 ## Dialog

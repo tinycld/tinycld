@@ -1,24 +1,33 @@
 import { useCallback, useRef } from 'react'
 import { Platform, type ViewInstance } from 'react-native'
 
-/** For the frames between the unmount and the start of the exit. */
-const MARGIN_MS = 100
+/** The first look at the exit is this long after its length, and the next looks have this pause between them. */
+const PAUSE_MS = 100
 
-/** The names of Reanimated (`handleExitingAnimation` in `layoutReanimation/web`). */
-interface ExitCopy extends HTMLElement {
-    removedAfterAnimation?: boolean
-}
+/** On a slow machine the exit starts late. It gets this many times its length, and not more. */
+const MOST_LENGTHS = 5
 
-function endExit(element: HTMLElement & { dummyClone?: ExitCopy }) {
-    const copy = element.dummyClone
-    // Reanimated ended it
-    if (!copy) return
-    // Else the observer of Reanimated puts the copy back in the page
-    copy.removedAfterAnimation = true
+/** `dummyClone` is a name of Reanimated (`handleExitingAnimation` in `layoutReanimation/web`). */
+type Layer = HTMLElement & { dummyClone?: HTMLElement }
+
+const isMoving = (copy: HTMLElement) =>
+    copy.getAnimations().some(({ playState }) => playState === 'running')
+
+function endExit(copy: HTMLElement) {
+    // The clean-up of Reanimated: it also gives the children back to the layer, which React can show again
+    copy.onanimationend?.(new AnimationEvent('animationend'))
     // A late event has nothing to do
     copy.onanimationend = null
-    copy.remove()
-    delete element.dummyClone
+}
+
+function watchExit(layer: Layer, duration: number, waited: number) {
+    const copy = layer.dummyClone
+    // Reanimated ended it
+    if (!copy) return
+    const left = MOST_LENGTHS * duration - waited
+    if (left <= 0 || !isMoving(copy)) return endExit(copy)
+    const pause = Math.min(PAUSE_MS, left)
+    setTimeout(() => watchExit(layer, duration, waited + pause), pause)
 }
 
 /**
@@ -30,13 +39,22 @@ function endExit(element: HTMLElement & { dummyClone?: ExitCopy }) {
  */
 export function useExitLimit(duration: number) {
     const last = useRef<ViewInstance | null>(null)
+    const gone = useRef<{ layer: ViewInstance; timer: ReturnType<typeof setTimeout> } | null>(null)
     return useCallback(
         (next: ViewInstance | null) => {
-            const gone = last.current
+            const layer = last.current
             last.current = next
-            if (Platform.OS !== 'web' || next !== null || gone === null) return
+            if (Platform.OS !== 'web') return
+            // The same element came back, as StrictMode does at each mount: it did not go
+            if (next !== null && next === gone.current?.layer) {
+                clearTimeout(gone.current.timer)
+                gone.current = null
+            }
+            if (next !== null || layer === null) return
+            const wait = duration + PAUSE_MS
             // On web the instance is the element
-            setTimeout(() => endExit(gone as unknown as HTMLElement), duration + MARGIN_MS)
+            const watch = () => watchExit(layer as unknown as Layer, duration, wait)
+            gone.current = { layer, timer: setTimeout(watch, wait) }
         },
         [duration]
     )
