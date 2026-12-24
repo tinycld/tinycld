@@ -1,0 +1,251 @@
+// The second factor and the app passwords of the own account. Each test has a user of its own: with a second factor, the
+// shared users could not sign in with their password alone. The setup that a sign-in requires is in `sign-in.spec.ts`.
+import type { Page } from '@playwright/test'
+import { askForProof } from './ask-for-proof'
+import { addTotp, type NewMember } from './harness/accounts'
+import { reactStatesWith, readableStores, recordPage } from './harness/readable'
+import { expect, test } from './harness/test'
+import { totpCode } from './harness/totp'
+import {
+    appShell,
+    layoutSizeOf,
+    loginAs,
+    openAccountSecurity,
+    openSettings,
+    PHONE,
+    signInWith,
+    signOut,
+} from './helpers'
+
+const RECOVERY_CODE = /\d-[A-Z0-9]{5}-[A-Z0-9]{5}/gi
+const APP_PASSWORD = /^[a-z2-9]{4}(-[a-z2-9]{4}){4}$/
+
+const appPasswords = (page: Page) => page.getByTestId('app-password-row')
+const secretText = async (page: Page) =>
+    (await page.getByTestId('totp-secret').innerText()).replace(/\s+/g, '')
+
+async function openSecurity(page: Page, { email, password }: NewMember) {
+    await loginAs(page, email, password)
+    await openAccountSecurity(page)
+}
+
+async function shownCodes(page: Page): Promise<string[]> {
+    await expect(page.getByTestId('recovery-codes')).toBeVisible()
+    const codes = (await page.getByTestId('recovery-codes').innerText()).match(RECOVERY_CODE) ?? []
+    expect(codes).toHaveLength(10)
+    return codes
+}
+
+/** Sets up the app, and gives the secret and the codes, which are still on the screen. */
+async function enrol(page: Page) {
+    await page.getByTestId('totp-start').click()
+    const secret = await secretText(page)
+    expect(secret).toMatch(/^[A-Z2-7]{16,}$/)
+    await page.getByTestId('totp-confirm-code').fill(totpCode(secret))
+    await page.getByTestId('totp-confirm').click()
+    return { secret, codes: await shownCodes(page) }
+}
+
+for (const { layout, use } of [
+    { layout: 'wide', use: { viewport: { width: 1280, height: 720 } } },
+    { layout: 'phone', use: { viewport: PHONE, hasTouch: true } },
+]) {
+    test.describe(layout, () => {
+        test.use(use)
+
+        test('an authenticator app, then a sign-in with a code and with a recovery code', async ({
+            page,
+            newMember,
+        }) => {
+            const member = await newMember()
+            const lines = recordPage(page)
+            await openSecurity(page, member)
+            const { secret, codes } = await enrol(page)
+            // The secret has no use on the screen now
+            await expect.poll(() => reactStatesWith(page, secret)).toBe(0)
+            expect(await reactStatesWith(page, codes[0])).toBeGreaterThan(0)
+            if (layout === 'phone') {
+                for (const testID of ['recovery-codes-copy', 'recovery-codes-done']) {
+                    const { height } = await layoutSizeOf(page.getByTestId(testID))
+                    expect.soft(height, testID).toBeGreaterThanOrEqual(44)
+                }
+            }
+            await page.getByTestId('recovery-codes-done').click()
+            await expect(page.getByTestId('recovery-codes')).toHaveCount(0)
+            await expect.poll(() => reactStatesWith(page, codes[0])).toBe(0)
+            await expect(page.getByTestId('totp-on')).toContainText('10 recovery codes left')
+            const readable = JSON.stringify([await readableStores(page), lines])
+            for (const text of [secret, codes[0]]) expect(readable).not.toContain(text)
+
+            await signOut(page)
+            await signInWith(page, member.email, member.password)
+            await expect(page.getByTestId('mfa-step')).toBeVisible()
+            // The code of the present time is used. The form sends itself after the last digit.
+            await page.getByTestId('mfa-code').fill(totpCode(secret, 1))
+            await expect(appShell(page)).toBeVisible()
+
+            await signOut(page)
+            await signInWith(page, member.email, member.password)
+            await page.getByTestId('mfa-switch').click()
+            await page.getByTestId('mfa-recovery-code').fill(codes[0])
+            await page.getByTestId('mfa-recovery-submit').click()
+            await expect(appShell(page)).toBeVisible()
+            await openAccountSecurity(page)
+            await expect(page.getByTestId('totp-on')).toContainText('9 recovery codes left')
+
+            // A recovery code works one time
+            await signOut(page)
+            await signInWith(page, member.email, member.password)
+            await page.getByTestId('mfa-switch').click()
+            await page.getByTestId('mfa-recovery-code').fill(codes[0])
+            await page.getByTestId('mfa-recovery-submit').click()
+            await expect(page.getByTestId('mfa-error')).toBeVisible()
+        })
+
+        test('an app password shows one time, and goes away', async ({ page, newMember }) => {
+            const member = await newMember()
+            const lines = recordPage(page)
+            await openSecurity(page, member)
+            await askForProof(page, '/api/auth/app-passwords')
+            await page.getByTestId('app-password-create').click()
+            const name = page.getByPlaceholder('Thunderbird on my laptop')
+            await expect(name).toBeFocused()
+            await name.fill('   ')
+            await page.getByTestId('app-password-send').click()
+            await expect(page.getByText('Enter a name')).toBeVisible()
+            await name.fill('Thunderbird')
+            await page.getByTestId('app-password-send').click()
+            await page.getByTestId('reauth-password').fill(member.password)
+            await page.getByTestId('reauth-submit').click()
+
+            const value = page.getByTestId('app-password-value')
+            await expect(value).toHaveText(APP_PASSWORD)
+            const secret = await value.innerText()
+            expect(await reactStatesWith(page, secret)).toBeGreaterThan(0)
+            await page.getByTestId('app-password-done').click()
+            await expect(value).toHaveCount(0)
+            await expect.poll(() => reactStatesWith(page, secret)).toBe(0)
+            const readable = JSON.stringify([await readableStores(page), lines])
+            expect(readable).not.toContain(secret)
+
+            await expect(appPasswords(page)).toHaveCount(1)
+            await expect(appPasswords(page)).toContainText('Thunderbird')
+            await expect(appPasswords(page)).toContainText('Mail')
+            await expect(appPasswords(page)).toContainText('Calendar, contacts and files')
+            await appPasswords(page).getByLabel('Revoke Thunderbird').click()
+            await page.getByTestId('app-password-revoke').click()
+            await expect(appPasswords(page)).toHaveCount(0)
+        })
+    })
+}
+
+test('the setup goes away with the page', async ({ page, newMember }) => {
+    await openSecurity(page, await newMember())
+    await page.getByTestId('totp-start').click()
+    const secret = await secretText(page)
+    expect(await reactStatesWith(page, secret)).toBeGreaterThan(0)
+    await openSettings(page)
+    await expect.poll(() => reactStatesWith(page, secret)).toBe(0)
+    await openAccountSecurity(page)
+    await expect(page.getByTestId('totp-start')).toBeVisible()
+    await expect(page.getByTestId('totp-setup')).toHaveCount(0)
+})
+
+test('a wrong code shows its reason, and a cancelled proof keeps the setup', async ({
+    page,
+    newMember,
+}) => {
+    await openSecurity(page, await newMember())
+    await page.getByTestId('totp-start').click()
+    const secret = await secretText(page)
+    const code = page.getByTestId('totp-confirm-code')
+    const wrong = String((Number(totpCode(secret)) + 1) % 1_000_000).padStart(6, '0')
+    await code.fill(wrong)
+    await page.getByTestId('totp-confirm').click()
+    await expect(page.getByTestId('totp-error')).toContainText('That code is not correct')
+
+    await askForProof(page, '/api/auth/mfa/enrol/confirm')
+    await code.fill(totpCode(secret))
+    await page.getByTestId('totp-confirm').click()
+    await expect(page.getByTestId('reauth-password')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('reauth-password')).toHaveCount(0)
+    await expect(page.getByTestId('totp-error')).toHaveCount(0)
+    await code.fill(totpCode(secret))
+    await page.getByTestId('totp-confirm').click()
+    await shownCodes(page)
+})
+
+test('too many wrong codes end the setup, and the page tells how to go on', async ({
+    page,
+    newMember,
+}) => {
+    await openSecurity(page, await newMember())
+    await page.getByTestId('totp-start').click()
+    await expect(page.getByTestId('totp-setup')).toBeVisible()
+    await page.route('**/api/auth/mfa/enrol/confirm', route =>
+        route.fulfill({
+            status: 401,
+            json: { error: { code: 'pending_expired', message: 'text of the server' } },
+        })
+    )
+    await page.getByTestId('totp-confirm-code').fill('123456')
+    await page.getByTestId('totp-confirm').click()
+    await expect(page.getByTestId('totp-message')).toContainText('Start again')
+    await expect(page.getByTestId('totp-setup')).toHaveCount(0)
+    await page.getByTestId('totp-start').click()
+    await expect(page.getByTestId('totp-setup')).toBeVisible()
+    await expect(page.getByTestId('totp-message')).toHaveCount(0)
+})
+
+test('new recovery codes and the removal of the app ask for the second factor', async ({
+    page,
+    server,
+    newMember,
+}) => {
+    const member = await newMember()
+    await openSecurity(page, member)
+    // The session of the page has no second factor, so the server itself asks for a proof
+    const { secret, recoveryCodes } = await addTotp(server, member)
+    await page.reload()
+    await expect(page.getByTestId('totp-on')).toContainText('10 recovery codes left')
+
+    await page.getByTestId('totp-regenerate').click()
+    await page.getByTestId('totp-regenerate-confirm').click()
+    await page.getByTestId('reauth-password').fill(member.password)
+    await page.getByTestId('mfa-code').fill(totpCode(secret, 1))
+    await page.getByTestId('reauth-submit').click()
+    const codes = await shownCodes(page)
+    expect(codes).not.toContain(recoveryCodes[0])
+    await page.getByTestId('recovery-codes-done').click()
+
+    await askForProof(page, '/api/auth/mfa/disable')
+    await page.getByTestId('totp-disable').click()
+    await page.getByTestId('totp-disable-confirm').click()
+    await page.getByTestId('reauth-password').fill(member.password)
+    await page.keyboard.press('Escape')
+    // The question stays after a cancelled proof
+    await expect(page.getByTestId('reauth-password')).toHaveCount(0)
+    await expect(page.getByTestId('totp-disable-confirm')).toBeVisible()
+    await page.getByTestId('totp-disable-confirm').click()
+    await expect(page.getByTestId('totp-start')).toBeVisible()
+    await expect(page.getByTestId('totp-on')).toHaveCount(0)
+
+    await signOut(page)
+    await signInWith(page, member.email, member.password)
+    await expect(appShell(page)).toBeVisible()
+})
+
+test('the limit of app passwords has a text', async ({ page, newMember }) => {
+    await openSecurity(page, await newMember())
+    await page.route('**/api/auth/app-passwords', route =>
+        route.fulfill({
+            status: 409,
+            json: { error: { code: 'app_password_limit', message: 'text of the server' } },
+        })
+    )
+    await page.getByTestId('app-password-create').click()
+    await page.getByPlaceholder('Thunderbird on my laptop').fill('One more')
+    await page.getByTestId('app-password-send').click()
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText('50 app passwords')
+})

@@ -6,6 +6,7 @@ import {
     layoutSizeOf,
     login,
     newInvitedUser,
+    openAccountSecurity,
     openMembers,
     openSettingsItem,
     PHONE,
@@ -28,6 +29,24 @@ async function visitButtons(page: Page, check: (target: Locator) => Promise<void
     await page.getByTestId('profile-change-email').click()
     await check(dialog(page, 'Change email').getByRole('button', { name: 'Cancel', exact: true }))
     await page.keyboard.press('Escape')
+
+    // The panels of the second factor are in `security-mfa.spec.ts`: this user must keep a sign-in with a password only
+    await openAccountSecurity(page)
+    for (const testID of ['change-password', 'totp-start', 'app-password-create']) {
+        await check(page.getByTestId(testID))
+    }
+    await page.getByTestId('app-password-create').click()
+    await page.getByPlaceholder('Thunderbird on my laptop').fill('Sizes')
+    await check(page.getByTestId('app-password-send'))
+    await page.getByTestId('app-password-send').click()
+    await check(page.getByTestId('app-password-copy'))
+    await check(page.getByTestId('app-password-done'))
+    await page.getByTestId('app-password-done').click()
+    await check(button(page, 'Revoke Sizes'))
+    await button(page, 'Revoke Sizes').click()
+    await check(page.getByTestId('app-password-revoke'))
+    await page.getByTestId('app-password-revoke').click()
+    await expect(button(page, 'Revoke Sizes')).toHaveCount(0)
 
     await openSettingsItem(page, 'Labels')
     await check(button(page, 'New label'))

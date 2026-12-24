@@ -119,7 +119,9 @@ export async function openUserMenu(page: Page): Promise<void> {
 /** Signs out as a user does, and waits for the sign-in form. */
 export async function signOut(page: Page): Promise<void> {
     await openUserMenu(page)
-    await page.getByText('Sign out', { exact: true }).click()
+    // In the menu only: a page can have a "Sign out" of its own, for another device
+    const menu = page.getByRole('menu').or(page.getByTestId('more-drawer'))
+    await menu.getByText('Sign out', { exact: true }).click()
     await expect(page.getByTestId('identifier')).toBeVisible()
 }
 
@@ -162,6 +164,12 @@ export async function openSettingsItem(page: Page, label: string): Promise<void>
     await openSettings(page)
     // By role: a group can have the same text as a link
     await page.getByTestId('settings-index').getByRole('link', { name: label, exact: true }).click()
+}
+
+/** Opens the screen with the password, the second factor, the signed-in devices and the app passwords of the own account. */
+export async function openAccountSecurity(page: Page): Promise<void> {
+    await openSettingsItem(page, 'Security')
+    await expect(page.getByTestId('change-password')).toBeVisible()
 }
 
 /** Opens the list of members. Only an owner or an admin gets it. */
