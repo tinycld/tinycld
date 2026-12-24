@@ -1657,14 +1657,15 @@ bindComments({ hooks, reject, notifications }, {
     collection: 'widgets/comments',
     target: { collection: 'widgets/orders', field: 'order' },
     type: 'comment_mention',
-    pathOf: ({ id, order, parent_id }: Rec<'widgets/comments'>) =>
-        `/a/widgets/${order}?thread=${parent_id ?? id}`,
+    pathOf: ({ id, order, parent_id }) => `/a/widgets/${order}?thread=${parent_id ?? id}`,
 })
 ```
 
+`tsc` refuses a collection without the fields of a comment, a wrong field, and a `pathOf` that reads a field that is not there.
+
 | Rule | Code of the refusal |
 |---|---|
-| The server writes `author` and `author_name` of a new comment. Else a user could write in the name of another person, and that name is in the notification | None: it corrects them |
+| The server writes `author`, `author_name` and `created_at` of a new comment of a user. Else a user could write in the name of another person, and that name is in the notification | None: it corrects them |
 | After that, a user can change only `body` and `resolved_at` | `not_changeable` |
 | Only the author can change `body`. Each person whom the rules let update can resolve and reopen | `not_yours` |
 | The text has the limits of `commentProblem`: 4,000 characters and 40 people. The field of the kit shows the same text before the save | `bad_comment` |
@@ -1674,12 +1675,62 @@ bindComments({ hooks, reject, notifications }, {
 - Server code with full authority can change each field, for example the place of a comment. It must check the access itself.
 - For a visitor, the server code that takes the comment writes it with `author: null` and the `author_name` that the visitor gave.
 - Give the kind `comment_mention` with the access `record`. Its `canRead` answers for the target, and not for the comment. The user has one switch for the mentions of all packages.
-- `bindComments` calls `notifyMentions`, which stores each mention in `core/comment_mentions`. No client can read or write it. A person gets one notification for a comment. An edit tells only the persons whom it adds.
+- `bindComments` calls `notifyMentions`, which stores each mention in `core/comment_mentions`. No client can read or write it. A person gets one notification for a comment. An edit tells only the persons whom it adds. An edit that removes a mention keeps the notification of that person, with the old text.
 - **The delete of a comment takes its mentions and their notifications away,** also for the replies of a deleted thread and for the comments of a deleted record. A job does it a short time after the commit. A push that a device shows already stays there, with the start of the text: nobody can take it back.
+- **A record that itself goes by a cascade,** such as an order with its customer, runs no `before` hook. So delete the orders yourself in the `before` hook of the customer, or call `withdrawMentions({ collection, type, target })` there for each order. Server code that moves a comment to another record leaves its mentions with the first record: the notification stays until that record is deleted.
+- **No `beforeCommit` hook on a comment collection.** Ferrobase gives such a hook the whole row of each comment that goes with the record. With 5,000 long comments the memory is not enough (`out of memory` in the log, `server_error` for the user), and nobody can delete the record. The same is true for a `beforeCommit` hook that reads nothing.
 - **Known limit:** nothing limits how many mentions one author sends. All of them are members of one organization, who can also write in each other way.
 - Nobody gets a notification for a mention of oneself, of a deleted or disabled person, or of a person who cannot read the target. A comment of a guest or of a visitor mentions nobody.
 - An id that is no user shows as plain text with no `@`, in the drawer and in the notification: anybody can write such a token.
 - When the record is deleted, call `withdrawNotifications` for it, when it has other notifications too.
+- **The record can be of another package,** such as a file for `text` and `calc`. Then `target.collection` is the collection of that peer, and `canRead` of the kind asks there: `can(reader, 'read', 'files/items', item)`. Do not ask the access to the comment. The rules of the comments read the same access through the relation.
+
+**A field of your own that the server writes,** such as `edited_at` of `boards`. Register your hook after `bindComments`:
+
+```ts
+bindComments({ hooks, reject, notifications }, { … })
+
+hooks.before('widgets/comments', 'create', ({ record }) => {
+    record.edited_at = null
+})
+hooks.before('widgets/comments', 'update', ({ record, old }) => {
+    if (record.body !== old.body) record.edited_at = Date.now()
+})
+```
+
+Hooks run in the order of their registration. `bindComments` refuses each changed field that is not `body` or `resolved_at`. Before it, your hook would make each edit fail with `not_changeable`. After it, a client that sends `edited_at` is still refused, so the client does not send it: it reads the value of the server.
+
+**Mentions in another text,** such as the description of a card. There is no comment, so the record is both the comment and the target:
+
+```ts
+const aboutText = (id: string) => ({ collection: 'widgets/orders', id })
+
+async function tellMentioned(db: Tx, { id, ...order }: Rec<'widgets/orders'>, author: string) {
+    const description = order.description ?? ''
+    if (parseMentions(description).length > MAX_MENTIONS) {
+        throw reject('too_many_people', tooManyMentions, { field: 'description' })
+    }
+    await notifications.notifyMentions(db, {
+        type: 'comment_mention',
+        comment: { ...aboutText(id), body: description, author, authorName: null },
+        target: aboutText(id),
+        path: `/a/widgets/${id}`,
+    })
+}
+
+hooks.before('widgets/orders', 'update', async ({ record, old, user, db }) => {
+    if (user !== null && record.description !== old.description) await tellMentioned(db, record, user.id)
+})
+hooks.before('widgets/orders', 'delete', ({ record: { id } }) =>
+    notifications.withdrawMentions({
+        collection: 'widgets/orders',
+        type: 'comment_mention',
+        target: aboutText(id),
+    })
+)
+```
+
+Do the same in the `before` hook of `create`. A person gets one notification for each text, so a second edit does not tell them again. `parseMentions`, `MAX_MENTIONS` and `tooManyMentions` are in `shared/lib/comments`. The text itself has no limit there: set one of your own.
 
 **3. The client.**
 
@@ -1687,7 +1738,7 @@ bindComments({ hooks, reject, notifications }, {
 |---|---|
 | `buildThreads`, `groupCommentsByKey`, `hasUnresolvedThreads`, `parseMentions`, `commentProblem`, `BaseCommentRow` | `@tinycld/core/shared/lib/comments` |
 | `useBaseCommentMutations` | `@tinycld/core/client/lib/use-comment-mutations` |
-| `CommentComposer`, `CommentDrawer`, `CommentText` | `@tinycld/core/client/ui/comments` |
+| `CommentComposer`, `CommentDrawer`, `CommentText`, `CommentMarkdown` | `@tinycld/core/client/ui/comments` |
 | `queryFailure`, for the failure of the read | `@tinycld/core/client/lib/query-failure` |
 | `useCommentsDrawerStore` | `@tinycld/core/client/lib/stores/comments-drawer-store` |
 | `useMentionCandidates`, for a field of your own | `@tinycld/core/client/lib/use-mention-candidates` |
@@ -1697,6 +1748,7 @@ bindComments({ hooks, reject, notifications }, {
 - `draftKey` names the text of a new comment, such as `new:<order>`. The text stays until it is sent or canceled, also when the field goes away. It is not on the device: a reload of the page drops it.
 - The page of `path` reads the thread from the address, calls `open` of the drawer store, and takes it out of the address with `openPage(…, { action: 'replace' })`. Else the same notification does nothing the second time.
 - A body is plain text with a token for each mention. Outside of the drawer, show it with `<CommentText body={…} />`, also on a public page. Never show the token.
+- **Comments in Markdown,** as in `boards`. The drawer and the composer are for plain text only. Make a list of your own from `buildThreads` and `useBaseCommentMutations`, as the old activity list of `boards` was. Show a body with `<CommentMarkdown body={…} />`: it has the props of `MarkdownRenderer`, writes the name of now for each mention, and works on a public page too. Edit it with `LazyEditor` and a trigger with `insertsMentionNode: true`, whose `allItems` are the people of your record: see "Text editor". The editor writes the same token. `bindComments` counts the Markdown marks in the 4,000 characters. The old limit of `boards` was 10,000.
 - Give the drawer `isError` and `onRetry` from `queryFailure`. Without them, a read that failed looks like a document with no comments.
 - Give the drawer a `key` with the id of the document. It keeps an unsent reply whose thread somebody deleted, and must know that the thread was here.
 - **The query of the comments has no limit.** The marks in the document need all of its comments. The drawer draws only the rows on the screen, and the spec shows it with 500 comments.
