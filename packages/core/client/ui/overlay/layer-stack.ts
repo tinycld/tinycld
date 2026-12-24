@@ -1,6 +1,7 @@
 import { isComposingKey } from '@tinycld/core/client/internal/lib/is-composing-key'
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { BackHandler, Platform } from 'react-native'
+import { isInertExempt } from './inert-siblings'
 
 /**
  * The stack of open layers, and how a layer leaves it.
@@ -116,8 +117,10 @@ function onPointerDown(event: Event) {
     currentPointerConsumed = false
     currentPointerAt = now()
 
-    const layer = layerToDismiss(stack, event.target as Node | null)
-    if (!layer) return
+    const target = event.target as Node | null
+    const layer = layerToDismiss(stack, target)
+    // A notice is above each layer and outside all of them. A press on it answers the notice.
+    if (!layer || isInertExempt(target)) return
     currentPointerConsumed = true
     layer.onDismiss()
 }
