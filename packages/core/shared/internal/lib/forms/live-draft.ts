@@ -415,6 +415,8 @@ function isUntouched(change: SentChange, base: FormValues, draft: FormValues): b
     const row = change.kind === 'cell' ? change.row : change.row.id
     const [old, own] = [before, now].map(value => rowsOf(value)?.find(({ id }) => id === row))
     if (!old || !own) return !old === !own
+    // A cell that the user typed in an added row is lost when the row goes
+    if (change.kind === 'insert') return sameValue(old, own)
     return change.kind !== 'cell' || sameValue(old[change.cell], own[change.cell])
 }
 
@@ -472,6 +474,29 @@ export function noteFailed(
         save.state === 'failed' ? { ...save, changes: save.changes.flatMap(withLost) } : save
     )
     return receive({ ...state, saves }, draft, state.live, computedOf, now)
+}
+
+/**
+ * The server refused a save of an earlier visit to the record. This visit can have started from its values, because the
+ * store showed them. The server never had them, so it is no change of another person when they go.
+ */
+export function noteEarlierFailed(
+    state: LiveDraft,
+    draft: FormValues,
+    earlier: Save,
+    computedOf: ComputedCells,
+    now: number
+): Merged {
+    const failed: Save = { ...earlier, state: 'failed', at: now }
+    const untouched = earlier.changes.filter(c => isUntouched(c, state.base, draft))
+    const next: LiveDraft = {
+        ...state,
+        base: withoutUnanswered([failed], state.base),
+        origin: withoutUnanswered([failed], state.origin),
+        saves: [failed, ...state.saves],
+    }
+    const values = withoutUnanswered([{ ...failed, changes: untouched }], draft)
+    return receive(next, values, next.live, computedOf, now)
 }
 
 /** What another person did to a field that the user changed too. */

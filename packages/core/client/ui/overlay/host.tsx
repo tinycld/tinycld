@@ -15,12 +15,14 @@ import { createPortal } from 'react-dom'
 import { Platform, StyleSheet, View, type ViewInstance } from 'react-native'
 import { useCarriedValues, withCarriedValues } from './carried-contexts'
 import { useErrorRelay } from './error-relay'
+import { FocusPark } from './focus-holder'
 import {
     applyInertSiblings,
     clearInertSiblings,
     inertExemptionEpoch,
     subscribeInertExemptions,
 } from './inert-siblings'
+import { contentUser, keepUntilBlur, staysUntilBlur } from './kept-content'
 import { useIsModalLayerOpen } from './layer-stack'
 
 /**
@@ -34,10 +36,10 @@ import { useIsModalLayerOpen } from './layer-stack'
  * the root host, and only for what the user must see and press above each
  * layer: the messages and the notice of the connection.
  *
- * Popovers and menus on native use an RN `Modal` instead of a host (see
- * PopoverLayer): a full-screen, status-bar-translucent Modal shares
- * `measureInWindow`'s coordinate space and stacks above every host, also above
- * the notices.
+ * Popovers and menus on native use an RN `Modal` (see PopoverLayer): a
+ * full-screen, status-bar-translucent Modal shares `measureInWindow`'s
+ * coordinate space and stacks above every host, also above the notices. On
+ * Android that Modal is in the root host, only to go after its blur.
  */
 export type OverlayHostName = 'root' | 'sheet' | 'notices'
 
@@ -50,7 +52,8 @@ interface HostActions {
     registerHost: (host: OverlayHostName, node: HTMLElement | null) => void
     unregisterHost: (host: OverlayHostName) => void
     mount: (host: OverlayHostName, id: string, node: ReactNode) => void
-    unmount: (host: OverlayHostName, id: string) => void
+    /** `user`: the `contentUser()` of the last content. */
+    unmount: (host: OverlayHostName, id: string, user: number) => void
     /** Notes where a portal for the `sheet` host is, from its first passive effect until the answer is called. */
     settle: (host: OverlayHostName, id: string) => () => void
 }
@@ -97,9 +100,25 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     // passive effects of its commit, so a portal that mounts together with the
     // host is not in it yet, and goes to the host.
     const inRoot = useRef(new Set<string>())
+    // Android: the items whose portal is gone, until the blur of their field is sent
+    const leaving = useRef(new Map<string, { host: OverlayHostName; stay: () => void }>())
 
-    const actions = useMemo<HostActions>(
-        () => ({
+    const actions = useMemo<HostActions>(() => {
+        const removeItem = (host: OverlayHostName, id: string) =>
+            setItems(prev => {
+                const list = prev[host]
+                if (!list?.some(item => item.id === id)) return prev
+                return { ...prev, [host]: list.filter(item => item.id !== id) }
+            })
+        // StrictMode mounts a portal two times, and a portal can go to another host. Its content must not be there twice.
+        const comeBack = (host: OverlayHostName, id: string) => {
+            const left = leaving.current.get(id)
+            if (!left) return
+            left.stay()
+            leaving.current.delete(id)
+            if (left.host !== host) removeItem(left.host, id)
+        }
+        return {
             registerHost: (host, node) => {
                 setHosts(prev => (prev[host] ? prev : { ...prev, [host]: true }))
                 if (host === 'sheet' && inRoot.current.size > 0) {
@@ -123,6 +142,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
                 })
             },
             mount: (host, id, node) => {
+                comeBack(host, id)
                 setItems(prev => {
                     const list = prev[host] ?? []
                     const existing = list.find(item => item.id === id)
@@ -135,12 +155,13 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
                     return { ...prev, [host]: next }
                 })
             },
-            unmount: (host, id) => {
-                setItems(prev => {
-                    const list = prev[host]
-                    if (!list?.some(item => item.id === id)) return prev
-                    return { ...prev, [host]: list.filter(item => item.id !== id) }
+            unmount: (host, id, user) => {
+                if (!staysUntilBlur(user)) return removeItem(host, id)
+                const stay = keepUntilBlur(() => {
+                    leaving.current.delete(id)
+                    removeItem(host, id)
                 })
+                leaving.current.set(id, { host, stay })
             },
             settle: (host, id) => {
                 if (host === 'sheet') {
@@ -153,9 +174,8 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
                     setKeptInRoot(prev => without(prev, id))
                 }
             },
-        }),
-        []
-    )
+        }
+    }, [])
     const state = useMemo<HostState>(
         () => ({ hosts, domNodes, inSheet, keptInRoot }),
         [hosts, domNodes, inSheet, keptInRoot]
@@ -166,6 +186,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
             <StateContext.Provider value={state}>
                 <ItemsContext.Provider value={items}>
                     <ModalInertGate domNodes={domNodes} />
+                    <FocusPark />
                     {children}
                     <OverlayHost name="root" />
                     {/* The last one: native draws in the order of the tree */}
@@ -348,13 +369,15 @@ export function PlacedPortal({ place, children }: { place: OverlayPlace; childre
     }, [settle, wanted, resolvedHost, id])
 
     // Re-published on every render so the host shows the latest children.
+    const user = useRef(0)
     useLayoutEffect(() => {
         if (Platform.OS === 'web') return
+        user.current = contentUser()
         mount(resolvedHost, id, relayErrors(withCarriedValues(carriedValues, children)))
     })
     useLayoutEffect(() => {
         if (Platform.OS === 'web') return
-        return () => unmount(resolvedHost, id)
+        return () => unmount(resolvedHost, id, user.current)
     }, [unmount, resolvedHost, id])
 
     if (Platform.OS !== 'web') return null

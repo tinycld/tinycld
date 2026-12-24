@@ -145,6 +145,29 @@ it('a save with no answer for minutes makes no change of a value that another pe
     expect(await page.save()).toEqual(NOTHING)
 })
 
+it('a new row stays with its newer cell when the server refuses it after the user left and came back', async () => {
+    const added = line('n', 'bolt')
+    const withLines = (lines: TableRow[]) => ({ ...first, lines })
+    const page = open()
+    act(() => page.now().form.setValue('lines', [line('a', 'gear'), added], { shouldDirty: true }))
+    const sent = await page.save()
+    if (!sent) throw new Error('nothing was sent')
+    const optimistic = withLines([line('a', 'gear'), added])
+    page.go(optimistic)
+    page.go(next)
+    page.go(optimistic)
+    const typed = [line('a', 'gear'), line('n', 'nut')]
+    act(() => page.now().form.setValue('lines', typed, { shouldDirty: true }))
+    act(() => page.now().onError(new Error('No'), sent))
+    page.go(first)
+    expect(page.now().form.getValues('lines')).toEqual(typed)
+    expect(page.shows('Another person')).toBe(false)
+    const again = await page.save()
+    expect(again?.tableWrites.lines?.insert.map(({ row }) => row)).toMatchObject([
+        { id: 'n', item: 'nut' },
+    ])
+})
+
 it('a new value that the user takes away before the answer of its save is a change', async () => {
     const page = open({ ...first, record: { ...first.record, fields: {} } })
     const set = (value: unknown) =>

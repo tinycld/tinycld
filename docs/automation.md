@@ -213,6 +213,10 @@ the load of the server code, so you see it at the first start.
 | The records of one collection in one write that rules wait for. A record counts one time for each trigger that has a rule | 2,000. Write at most 1,000: see "A large write" in `CONVERSION.md` |
 | The runs in the history of a rule | 200 |
 | Failures in a row before a rule goes off | 20 |
+| The `uid` of an action | 64 characters |
+| The value of a `secret` param | 4,096 characters |
+| A row of `core/labels` | `name`: 60 characters, `color`: 32 |
+| A row of `core/label_assignments` | `record_id`: 26 characters, the length of an id. `collection`: 130 |
 
 ## The labels of the classifier
 
