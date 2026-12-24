@@ -1,3 +1,4 @@
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useIsInOverlayDrawer } from '@tinycld/core/client/ui/drawer/overlay-context'
@@ -281,6 +282,11 @@ function SheetRoot({
     const reachesBottom = side === 'bottom' || fillsHost
     const padsBottomInset = reachesBottom && !rendersInSheetHost
     const paddingBottom = padsBottomInset ? insets.bottom : 0
+    // At the sides, the two hosts reach the screen edge. The exception is the
+    // left side of the sheet host beside the rail, which takes that inset: a
+    // phone that turned below an open sheet.
+    const isMobile = useBreakpoint() === 'mobile'
+    const paddingLeft = rendersInSheetHost && !isMobile ? 0 : insets.left
     // A percentage of the absolute-filled host, on web and native alike.
     const hostShare = `${maxHeightPercent * 100}%` as const
     // While the keyboard covers part of the host, the cap is the room left
@@ -374,6 +380,8 @@ function SheetRoot({
                                         backgroundColor: surfaceBg,
                                         paddingTop,
                                         paddingBottom,
+                                        paddingLeft,
+                                        paddingRight: insets.right,
                                     },
                                     sheetStyle,
                                 ]}
