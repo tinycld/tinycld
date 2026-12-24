@@ -21,7 +21,8 @@ vi.mock('one', () => ({
         String(error).includes('Failed to fetch dynamically imported module'),
     router: { push: () => {}, replace: () => {} },
     useActiveParams: () => ({}),
-    useFocusEffect: () => {},
+    // It never runs the callback. A test can take that from the calls, and give the focus itself.
+    useFocusEffect: vi.fn(),
     useNavigationContainerRef: () => ({ addListener: () => () => {}, isReady: () => false }),
     usePathname: () => '/',
     useSafeAreaInsets: vi.fn(() => ({ top: 0, right: 0, bottom: 0, left: 0 })),

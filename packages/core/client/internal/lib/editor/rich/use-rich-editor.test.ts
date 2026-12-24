@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render } from '@testing-library/react'
+import { DropZone } from '@tinycld/core/client/components/DropZone'
 import { useLayoutEffect } from 'react'
 import { afterEach, expect, test } from 'vitest'
 import * as Y from 'yjs'
@@ -92,6 +93,31 @@ test('the text has the color of the theme', () => {
     if (!dom) throw new Error('no editor')
     document.documentElement.style.setProperty('--color-foreground', 'green')
     expect(getComputedStyle(dom).color).toBe('green')
+})
+
+/** Drags over the editor in a zone. The drop is in `drop-zone.spec.ts`, because this page has no layout. */
+function dragOverEditor(options: UseRichEditorOptions, types: string[], itemType: string) {
+    const zone = { label: 'Drop here', isEnabled: true, onDrop: () => {} }
+    const view = render(h(DropZone, zone, h(Host, { initialContent: '<p>one</p>', ...options })))
+    const event = new Event('dragover', { bubbles: true, cancelable: true })
+    const items = [{ kind: 'file', type: itemType }]
+    Object.defineProperty(event, 'dataTransfer', { value: { types, items, dropEffect: 'move' } })
+    act(() => {
+        liveEditor()?.view.dom.dispatchEvent(event)
+    })
+    const isZoneShown = view.queryByText('Drop here') !== null
+    cleanup()
+    return { isZoneShown, isTaken: event.defaultPrevented }
+}
+
+test('a drag of files that the editor does not take is for the zone around it', () => {
+    const onImageDrop = () => {}
+    const forZone = { isZoneShown: true, isTaken: true }
+    expect(dragOverEditor({}, ['Files'], 'image/png')).toEqual(forZone)
+    expect(dragOverEditor({ onImageDrop }, ['Files'], 'application/pdf')).toEqual(forZone)
+    const forEditor = { isZoneShown: false, isTaken: true }
+    expect(dragOverEditor({ onImageDrop }, ['Files'], 'image/png')).toEqual(forEditor)
+    expect(dragOverEditor({}, ['text/plain'], 'text/plain')).toEqual(forEditor)
 })
 
 // The Markdown writer of Tiptap damages this one

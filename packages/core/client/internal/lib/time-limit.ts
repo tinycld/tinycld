@@ -1,3 +1,12 @@
+/** For work that takes no signal. At the limit it rejects, and the work goes on with nobody that waits for it. */
+export function inTime<T>(work: Promise<T>, ms: number, errorAtLimit: () => Error): Promise<T> {
+    let timer: ReturnType<typeof setTimeout>
+    const limit = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(errorAtLimit()), ms)
+    })
+    return Promise.race([work, limit]).finally(() => clearTimeout(timer))
+}
+
 interface TimeLimit {
     ms: number
     /** The caller can abort the work. At the limit this signal stays as it is: it can be for the next try too. */

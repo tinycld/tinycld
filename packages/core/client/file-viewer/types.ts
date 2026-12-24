@@ -24,6 +24,8 @@ export interface PreviewProps {
     onClose: () => void
     onNext?: () => void
     onPrevious?: () => void
+    /** In the place of `downloadFile`, for a viewer that has a download button of its own. */
+    onDownload?: () => void | Promise<void>
 }
 
 export interface ThumbnailProps {
@@ -32,7 +34,6 @@ export interface ThumbnailProps {
 }
 
 export interface PreviewRegistryEntry {
-    thumbnail?: ComponentType<ThumbnailProps>
     preview: ComponentType<PreviewProps>
     /** The CSS for the HTML that the server makes of this type, for a place that shows it with no `preview`. */
     htmlCss?: string
@@ -41,6 +42,30 @@ export interface PreviewRegistryEntry {
 /** The editor of a package for a shared document. The page of the share gives the mount. */
 export interface ShareEditorEntry {
     component: ComponentType<{ mount: EditorMount }>
+}
+
+/**
+ * The path of the route of a package that makes HTML of a file, with its query, such as `/api/pkg/widgets/render/7`. The
+ * options are those of the caller of `useRenderedHtml`. Never put a token in it.
+ */
+export type RenderedHtmlAddress = (
+    source: FilePreviewSource,
+    options: Record<string, string>
+) => string
+
+/** The viewers and the editors of core and of all packages, as `usePreviews` gives them. */
+export interface Previews {
+    /**
+     * The viewer of a type. The full type wins over the group, and the group over `*`. Each viewer of a package wins over
+     * the ones of core. A place that shows a file keeps the viewer until the file changes: an entry that loads late gives
+     * another one.
+     */
+    previewFor: (mimeType: string) => PreviewRegistryEntry
+    /**
+     * The editor of a type, or undefined. A place keeps it until the file changes, as with `previewFor`: another editor
+     * would throw away what the user types.
+     */
+    shareEditorFor: (mimeType: string) => ShareEditorEntry | undefined
 }
 
 export interface PreviewActionContext {
@@ -57,7 +82,25 @@ export interface PreviewAction {
     label: string
     /** True while the action runs: the button is then disabled. */
     isPending?: boolean
-    /** The files that have the button. With none, each file has it. */
+    /** The files that have the button. With none, each file has it. The type is in lower case, with no parameters. */
     isApplicable?: (source: FilePreviewSource) => boolean
     onPress: (source: FilePreviewSource, context: PreviewActionContext) => void
+}
+
+/** A module that loads when a file needs it, with a component as its default export: `() => import('./CsvPreview')`. */
+export type LoadPart<Props extends object> = () => Promise<{ default: ComponentType<Props> }>
+
+/**
+ * The default export of an entry of the slot `core.previews`: what a package shows of its files. The module of the entry
+ * loads before the first preview of any file, so it is small and has the parts only as `load`.
+ */
+export interface PreviewContribution {
+    /** By the type (`text/csv`), the group (`image/*`), or `*` for all. */
+    previews?: Record<string, { load: LoadPart<PreviewProps>; htmlCss?: string }>
+    /** By the full type. */
+    shareEditors?: Record<string, { load: LoadPart<{ mount: EditorMount }> }>
+    /** By the full type. `useRenderedHtml` and `fetchRenderedHtml` ask this address. */
+    renderedHtml?: Record<string, RenderedHtmlAddress>
+    /** By an id with the name of the package, such as `widgets.open`. Each function is a hook, as `registerPreviewAction` says. */
+    actions?: Record<string, () => PreviewAction>
 }

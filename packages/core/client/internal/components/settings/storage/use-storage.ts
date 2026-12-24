@@ -1,21 +1,20 @@
 import { newId } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
 import { and, eq, isNull } from '@tanstack/db'
-import { materialize, useLiveQuery } from '@tanstack/react-db'
+import { useLiveQuery } from '@tanstack/react-db'
 import { explained } from '@tinycld/core/client/internal/lib/refusals'
 import {
     type FormErrorHandler,
     handleMutationErrorsWithForm,
 } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
-import { useUsers } from '@tinycld/core/client/lib/use-users'
 import schema from '@tinycld/core/schema'
 import type { StorageLimitValues } from '@tinycld/core/shared/internal/lib/quota/storage-form'
 import {
     isStorageLimit,
     STORAGE_LIMIT,
 } from '@tinycld/core/shared/internal/lib/quota/storage-limit'
-import { sumBytes, usersByUse } from '@tinycld/core/shared/internal/lib/quota/storage-use'
+import { sumBytes } from '@tinycld/core/shared/internal/lib/quota/storage-use'
 
 const useSettings = () => usePackage('core').collection(schema.settings)
 const useCounters = () => usePackage('core').collection(schema.storage_usage)
@@ -43,42 +42,27 @@ export function useStorageLimit() {
     return { rowId: row?.id, limit, isInvalid, isReady, isError: isLoadingError || isCrashed }
 }
 
-/** The users who are not deleted, with the bytes of each one in all packages. */
-export function useUseByUser() {
-    const users = useUsers()
-    const counters = useCounters()
-    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery({
-        queryKey: ['storage-use-by-user'],
-        query: q =>
-            q
-                .from({ user: users })
-                .where(({ user }) => eq(user.deleted, false))
-                .select(({ user }) => ({
-                    id: user.id,
-                    name: user.name,
-                    email: user.email,
-                    disabled: user.disabled,
-                    usage: materialize(
-                        q
-                            .from({ counter: counters })
-                            .where(({ counter }) => eq(counter.user, user.id))
-                            .select(({ counter }) => ({ id: counter.id, bytes: counter.bytes }))
-                    ),
-                })),
-    })
-    return { users: usersByUse(data ?? []), isReady, isError: isLoadingError || isCrashed }
-}
-
-export type UserUse = ReturnType<typeof useUseByUser>['users'][number]
-
-/** The bytes of the organization. Not the sum of the users: a total also counts shared data and the data of who left. */
+/**
+ * The bytes of the organization. Not the sum of the users: a total also counts shared data and the data of who left.
+ * `totals` is another text after each change of the total of a package, and undefined until the first one is there.
+ */
 export function useTotalUse() {
     const counters = useCounters()
     const { data, isReady, isLoadingError, isCrashed } = useLiveQuery({
         queryKey: ['storage-total'],
         query: q => q.from({ counter: counters }).where(({ counter }) => isNull(counter.user)),
     })
-    return { bytes: sumBytes(data ?? []), isReady, isError: isLoadingError || isCrashed }
+    const rows = data ?? []
+    const totals = rows
+        .map(row => `${row.package} ${row.bytes}`)
+        .sort()
+        .join('\n')
+    return {
+        bytes: sumBytes(rows),
+        totals: isReady ? totals : undefined,
+        isReady,
+        isError: isLoadingError || isCrashed,
+    }
 }
 
 const TEXTS = {
