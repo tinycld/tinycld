@@ -6,6 +6,7 @@ import { type AccountStep, useAccountStep } from '@tinycld/core/client/lib/auth'
 import { useDb } from '@tinycld/core/client/lib/data-context'
 import { isSessionEnd } from '@tinycld/core/client/lib/errors'
 import { useUsers } from '@tinycld/core/client/lib/use-users'
+import { type MemberActions, memberActions } from '@tinycld/core/shared/internal/lib/member-actions'
 import { isRole, ROLE_ORDER } from '@tinycld/core/shared/lib/roles'
 import { useCallback, useEffect } from 'react'
 
@@ -94,13 +95,13 @@ function stateOf(row: MemberRow, answer: AdminUser | undefined): MemberState | n
     return answer.state
 }
 
-/** Reads the states again. For after an action that can change a state and no row. */
+/**
+ * Reads the states again. For after an action that can change a state and no row. The promise ends when the answer is there,
+ * and also when the read failed.
+ */
 export function useRefreshMemberStates() {
     const queryClient = useQueryClient()
-    return useCallback(
-        () => void queryClient.invalidateQueries({ queryKey: STATES_KEY }),
-        [queryClient]
-    )
+    return useCallback(() => queryClient.invalidateQueries({ queryKey: STATES_KEY }), [queryClient])
 }
 
 /**
@@ -110,6 +111,7 @@ export function useRefreshMemberStates() {
  * `users` does not say who has an open invite, so the state comes from the server in an answer that is not live. The hook
  * reads it again when a row changes, and each minute while an invite is open. `state` is null while it is not known: show
  * nothing then, and `retry` when `statesFailed` is true. With `hasStates` too, the states are those of an earlier read.
+ * `isSuperuser` and `mfaEnrolled` come in the same answer, and `mfaEnrolled` is null after a read that failed.
  */
 export function useMembers() {
     const accountStep = useAccountStep()
@@ -124,11 +126,17 @@ export function useMembers() {
     const { data: states, refetch } = query
 
     const sorted = [...(rows ?? [])].sort(compareMembers)
-    const members = sorted.map(row => ({
-        ...row,
-        isSelf: row.id === userId,
-        state: stateOf(row, states?.get(row.id)),
-    }))
+    const members = sorted.map(row => {
+        const answer = states?.get(row.id)
+        return {
+            ...row,
+            isSelf: row.id === userId,
+            state: stateOf(row, answer),
+            isSuperuser: answer?.superuser ?? null,
+            /** The person has two-step verification. No live field tells a change, so an old answer is no fact. */
+            mfaEnrolled: query.isError ? null : (answer?.mfaEnrolled ?? null),
+        }
+    })
 
     // One read for each set of changes: a row that the answer never explains must not start reads with no end
     const oldRows = states ? sorted.filter(row => isOld(row, states.get(row.id))) : []
@@ -154,3 +162,18 @@ export function useMembers() {
 }
 
 export type Member = ReturnType<typeof useMembers>['members'][number]
+
+/**
+ * What the signed-in user can do with `member`, or null while the server did not tell who is a superuser. The roles are
+ * live, so an action goes away at once when one of the two persons gets another role.
+ */
+export function actionsOn(member: Member, members: readonly Member[]): MemberActions | null {
+    const me = members.find(({ isSelf }) => isSelf)
+    if (me === undefined || me.isSuperuser === null || member.isSuperuser === null) return null
+    const owners = members.filter(({ role, state }) => role === 'owner' && state === 'active')
+    return memberActions(
+        { id: me.id, role: me.role, isSuperuser: me.isSuperuser },
+        { ...member, isSuperuser: member.isSuperuser },
+        owners.length
+    )
+}

@@ -61,6 +61,28 @@ export function useGroupMembers(groupId: string) {
 
 export type GroupMember = ReturnType<typeof useGroupMembers>['members'][number]
 
+/** The groups of one person, by name. */
+export function useGroupsOfMember(userId: string) {
+    const memberships = useMemberships()
+    const groups = useUserGroups()
+    const { data } = useLiveQuery(q =>
+        q
+            .from({ membership: memberships })
+            .where(({ membership }) => eq(membership.user, userId))
+            .select(({ membership }) => ({
+                group: materialize(
+                    q
+                        .from({ group: groups })
+                        .where(({ group }) => eq(group.id, membership.group_id))
+                        .findOne()
+                ),
+            }))
+    )
+    return (data ?? [])
+        .flatMap(({ group }) => (group ? [{ id: group.id, name: group.name }] : []))
+        .sort((a, b) => a.name.localeCompare(b.name))
+}
+
 // The name is the only unique field, and the error names it
 const NAME_IN_USE = 'Another group has this name'
 

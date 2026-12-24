@@ -2,6 +2,7 @@ import {
     formatBytes,
     formatDate,
     formatRelativeDate,
+    formatTime,
     formatTimeAgo,
 } from '@tinycld/core/shared/lib/format-utils'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -14,8 +15,17 @@ describe('formatDate', () => {
 
     it('returns empty string for an empty date field', () => {
         expect(formatDate(null)).toBe('')
+        expect(formatTime(null)).toBe('')
         expect(formatRelativeDate(null)).toBe('')
         expect(formatTimeAgo(null)).toBe('')
+    })
+})
+
+describe('formatTime', () => {
+    it('gives the time with no day', () => {
+        const text = formatTime(new Date(2020, 0, 2, 9, 5).getTime())
+        expect(text).toMatch(/9:05/)
+        expect(text).not.toMatch(/2020/)
     })
 })
 

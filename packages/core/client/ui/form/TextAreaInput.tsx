@@ -50,6 +50,8 @@ export type TextAreaInputProps<T extends FieldValues = Record<string, unknown>> 
     errorId?: string
     numberOfLines?: number
     wrapperProps?: ViewProps
+    /** Called with the new text after the form has it, as in TextInput. */
+    onValueChange?: (value: string) => void
 }
 
 export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
@@ -65,6 +67,7 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
         control,
         numberOfLines = 4,
         wrapperProps = {},
+        onValueChange,
         testID,
         accessibilityLabel,
         ...inputProps
@@ -92,7 +95,10 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
                 multiline
                 numberOfLines={numberOfLines}
                 value={field.value || ''}
-                onChangeText={field.onChange}
+                onChangeText={value => {
+                    field.onChange(value)
+                    onValueChange?.(value)
+                }}
                 onBlur={field.onBlur}
                 accessibilityLabel={accessibilityLabel ?? label}
                 {...invalidA11y(hasError, hasError && !hideError ? ownErrorId : errorId)}

@@ -416,6 +416,29 @@ G22 stays open. The interim of the app: 50 ms after the move, call `requestFocus
 
 **Not run:** the action `Edit: <name>` with a screen reader, an image with a signed address, a document that two users edit, a release binary, and a real phone.
 
+**A second run, on iOS only**, on the same date and simulator, with the copy of the text on the device. Maestro typed the text. Not run on Android.
+
+| Test | Result on iOS |
+|---|---|
+| The first press opens the keyboard, and the text arrives | yes |
+| The process of the app is stopped in an open edit, and the app starts again | the saved text shows with the row "You have text that is not saved.", and "Continue" gives the text back with the keyboard open |
+| A key, then at once the home screen, then the process is stopped | the last key is in the text |
+| Three texts that are not saved: two records and a reply | each is there after the start |
+| A sign-out in an open edit, and a sign-in as another user, then as the first one | no text and no row |
+| A save, and a new start of the app | the saved text, and no row |
+| Type in note 1, move to note 2, type, and move back | all texts are there |
+| Text after "Apply" of the link dialog | goes into the link |
+| A Reply button moves the editor while the keyboard is open | the text arrives in the reply |
+| A sheet opens over the edit and closes again | the editor does not move, the keyboard stays, and the text arrives |
+| The phone turns to the wide layout and back | the editor does not move, and the text arrives |
+| The page of a feature with an image node in the line | the image is in the line, the text arrives, and the Markdown is `one ![Cat](…) two` |
+| A message is on its way, the process stops, and the app starts again | the closed box has the row "You have a message that was perhaps not sent.", and "Continue" gives the message back |
+| `dropSurfaceDraft` of an open edit, and then another text takes the editor | no text and no row, also after a new start |
+
+On iOS, a restart of the JavaScript (`DevSettings.reload()`) in the middle of typing kept the last text; the same on Android, and a real update of the app with an open edit, did not run.
+
+**`One.Storage` removes a value later from its file.** `removeItem` adds a line to `storage.log`, and the old bytes stay in the file of the app until the storage writes the file again, when it is full. After the sign-out, no function of the app gave the texts back, but their bytes were still in the file. Other apps cannot read it.
+
 **For the code of the editor on Android:**
 
 - Android does not open the keyboard for a page in which the user did not press before. The first press is on the read view, so a hidden text input takes the focus first and opens the keyboard.
@@ -434,6 +457,29 @@ These packages import the npm name: `@react-navigation/elements`, `@react-naviga
 - **Do not add `react-native-safe-area-context` to `dependencies` or `devDependencies`.** The build then takes the npm copy again, and One links its native code.
 - `useSafeAreaInsets` of `one` gives the insets below a `Stack`.
 - Not run: `Tabs`, the toast.
+
+## Screen reader and overlays
+
+**Not done on a device.** The unit test `front-layer.test.ts` proves which views get `aria-hidden`. It does not prove what TalkBack and VoiceOver do with it. Do each step on Android with TalkBack and on iOS with VoiceOver, in the layout of a phone. Swipe right from the first element to the last one, and write down each element.
+
+| Step | The screen reader must reach | iOS | Android |
+|---|---|---|---|
+| No overlay, in the labels of the settings | the page and the tab bar | not done | not done |
+| "More" in the tab bar (a sheet) | only the sheet, and not the tab bar below it | not done | not done |
+| "New label" (a sheet with a field). The field has the focus | only the sheet | not done | not done |
+| A member of a group, then its remove button (a sheet above a drawer) | only the sheet | not done | not done |
+| Cancel in that sheet | only the drawer | not done | not done |
+| Close the drawer | the page and the tab bar again | not done | not done |
+| A menu that opens from a dialog or a drawer | only the menu | not done | not done |
+| A dialog, with the server stopped, so that the notice of the connection shows | the dialog and the notice | not done | not done |
+| A save in a dialog that fails with a message | the dialog and the message, with its button to close it | not done | not done |
+| The sidebar of a package, open | only the sidebar | not done | not done |
+| A tablet: a dialog in the center, then a drawer | only the dialog, only the drawer. Not the rail | not done | not done |
+
+Also look for two faults that a test cannot show:
+
+- An editor in the page keeps its text and its caret when a dialog opens and closes above it.
+- After an overlay closes, the focus of the screen reader is not lost at the top of the screen.
 
 ## Gestures
 

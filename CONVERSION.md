@@ -295,7 +295,7 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 | `useRouter()`, `router` of `expo-router` | `router` of `one`: `push`, `replace`, `navigate`, `back` |
 | `usePathname`, `useSegments`, `useGlobalSearchParams` | `useUrl()` of `@tinycld/core/client/lib/use-url`. Lint refuses the hooks of `one` |
 | `useLocalSearchParams` for the parameters of its own route | `useParams` of `one` |
-| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known |
+| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known. It sends the user on one time for each visit, and loads a file that did not come again. Do not use `router.replace` in an effect: it closes the overlay that the user opened, and it moves a user who chose another page while the file of the target was on its way or failed |
 | `<Link asChild>` around a `Pressable` | `PressableLink` of `@tinycld/core/client/components/PressableLink`. With `<Link asChild>`, the browser loads the whole app again |
 | `<Link>` with text | `Link` of `one` |
 | `orgHref('<package>')`, `/a/<package>` as text | `packageHref('<package>')` |
@@ -700,7 +700,8 @@ resetOnUserChange(useDraftStore)
     - The author of an old record shows by the kept name. Do not add `deleted` to that query.
     - A rule permits roles by name (`owner`, `admin`, `member`). Never write "not `guest`": `''` is not `guest` either.
     - Server code cannot delete a row of `users` (`user_delete_refused`). Use the admin API.
-    - The rows of your package that have a relation to the user stay, also with `onDelete: 'cascade'`, and no hook runs (G78).
+    - The rows of your package that have a relation to the user stay, also with `onDelete: 'cascade'`. No hook runs in the transaction of the delete (G78).
+    - Core sends the user no more notifications, and deletes the unread ones.
 - **What offboard may delete.** The owner decided this (2026-12-23): the row of a deleted user stays, so that all work keeps the name of its person.
     - Never delete or change a row that says who did something: an author, a creator, an actor of the audit log, a mention, the creator of a label, a past membership in a history. It keeps the id, and the UI reads the name from `users`. So never give such a field to a new owner.
     - What the user owns (a mailbox, a project, a calendar) goes to a new owner, or stays as it is. Offboard does not delete it. When a row has an owner and an author, give them two fields.
@@ -1621,24 +1622,129 @@ provideWebhookSource('acme-orders', {
 - **The log has a line for a source with no secret, for a bad signature, for a wrong time and for a 429,** each at most one time in an hour for each source.
 - **These stop the load:** a second source with the same name (the old code took the last one), a name with other characters than letters, digits and `-`, a part of `external` that is missing or not in it, a header with a wrong name, `Authorization` or `Cookie` as a header (no route sees them), and a call after the load.
 
-**The classifier.** A package that classified with `classifier.Classify` calls `@tinycld/core/server/classifier` in a job. `docs/classifier.md` has an example of the job, the codes and the limits. This is not a registry: core gives its engine to the module at the load, and the package calls the functions of the module.
+**The classifier.** Core calls the provider in its own job. A package gives the texts and takes the result through `provideClassification`, a registry of form (b), and asks with `requestClassification`. The manifest of the package names no host and needs no `capabilities` for it. `docs/classifier.md` has the steps, the limits, the cost and the codes.
+
+The example is an order that many users share. `widgets/order_members` has a row for each user of an order (`order_id`, `user`, `label`, `archived`), and the read rule of `widgets/orders` asks it. In `packages/widgets/server/classify.ts`:
+
+```ts
+import { db, hooks } from 'ferrobase:server'
+import {
+    autoActionThreshold,
+    provideClassification,
+    requestClassification,
+} from '@tinycld/core/server/classifier'
+
+provideClassification('widgets', {
+    async options({ id }) {
+        const [settings] = await db.find('widgets/settings', { where: { user: { _eq: id } }, limit: 1 })
+        // The package acts by itself only for a user who chose it
+        return { needsFull: settings?.archives ?? false }
+    },
+
+    async evidence({ collection, recordId, users }, { stage }) {
+        // A package that asks for two collections reads the one that `collection` names
+        if (collection !== 'widgets/orders') return []
+        const readers: string[] = []
+        for (const user of users) {
+            if (await db.as(user).get('widgets/orders', recordId)) readers.push(user.id)
+        }
+        const order = readers.length > 0 && (await db.get('widgets/orders', recordId))
+        if (!order) return []
+        // One group: the texts are the same for each reader, so they share one request
+        return [
+            {
+                users: readers,
+                // `null` is an error here. An empty text is not sent
+                metadata: { from: order.customer ?? '', subject: order.title ?? '' },
+                body: stage === 'full' ? order.notes : null,
+            },
+        ]
+    },
+
+    // It can run two times with one result. The second run writes the same values
+    async onResult({ recordId, user, result, preview }) {
+        if (result.error !== null || preview) return
+        const [mine] = await db.find('widgets/order_members', {
+            where: { order_id: { _eq: recordId }, user: { _eq: user.id } },
+            limit: 1,
+        })
+        if (mine === undefined) return
+        const { option, confidence, argmaxMismatch } = result
+        const [settings] = await db.find('widgets/settings', { where: { user: { _eq: user.id } }, limit: 1 })
+        const isSure = confidence >= (await autoActionThreshold(db)) && !argmaxMismatch
+        const archives = (settings?.archives ?? false) && option.autoAction && isSure
+        await db.as(user).update('widgets/order_members', mine.id, {
+            label: option.label,
+            ...(archives && { archived: true }),
+        })
+        return archives ? 'label_archive' : 'label'
+    },
+})
+
+// In the transaction of the new order: with no order there is no request
+hooks.beforeCommit('widgets/orders', async ({ changes, db: tx }) => {
+    for (const { operation, record } of changes) {
+        if (operation !== 'create' || !record) continue
+        const members = await tx.find('widgets/order_members', { where: { order_id: { _eq: record.id } } })
+        const users = members.map(({ user }) => user)
+        // A call takes 50 users at most
+        for (let start = 0; start < users.length; start += 50) {
+            await requestClassification(tx, {
+                app: 'widgets',
+                collection: 'widgets/orders',
+                recordId: record.id,
+                users: users.slice(start, start + 50),
+            })
+        }
+    }
+})
+```
 
 | Old | New |
 |---|---|
 | `classifier.Available(app)` | `await classifierAvailable()` |
-| `classifier.Classify(ctx, app, req)` | `startClassify(request)` one time, then `classifyStep(state)` in each run of the job |
-| `Request.FullEvidence`, a function | `body`, a text. Read it before `startClassify` |
-| `Request.NeedsFull`, a function | `needsFull: true`. Core then does what the function of mail did: it compares the confidence of a label with `autoAction` with the threshold |
+| `classifier.Classify(ctx, app, req)` in a job of the package | `requestClassification(tx, { app, collection, recordId, users })`. Core has the job |
+| `Request.Labels` | Nothing. Core reads `core/classifier_labels`: the rows of the user, else those of the organization. `options` can choose one of the two with `labels` |
+| `Request.Metadata` | `metadata` of a group of `evidence` |
+| `Request.FullEvidence`, a function | `body` of a group. Core calls `evidence` again with `stage: 'full'` when it needs the text |
+| `Request.NeedsFull`, a function | `needsFull: true` of `options`. Core then does what the function of mail did: it compares the confidence of a label with `autoAction` with the threshold. The default is false |
+| The code after `Classify` | `onResult`, one time for each user |
 | `classifier.ErrorCode(err)` | `error` of the result |
-| `classifier.SaveRow(app, row)` | `saveClassification(tx, input)`, which gets the full result |
+| `classifier.SaveRow(app, row)` | Nothing. Core saves a row for each user before `onResult`. The old `applied_action` is the text that `onResult` gives |
 | `LoadConfig(app).AutoActionThreshold` | `await autoActionThreshold(db)` |
 | `POST /api/classifier/verify`, `GET /api/classifier/status` | The functions `core.classifierVerify` and `core.classifierStatus` |
 | `classifier.api_key` of the settings | The secret `classifierApiKey` of core. Only the operator sets it, so the form for the key goes away |
 | `classifier.status` of the settings | `state` of `core.classifierStatus`. No client writes it |
 
-- **The manifest of the package needs `capabilities: { fetch: ['openrouter.ai'] }`.** The server checks a `fetch` for the package of the job, also when code of core makes it. Without the capability, each result is `unavailable`, and the log has `capability_missing`. A server with another `classifierEndpoint` needs the host of that address in the list.
-- **One step is one request at most.** The old call made up to four requests in one run, and a job has only 10 s.
+- **A shared mailbox (the mail lane).** Give all the members in one call, or in calls of 50 when there are more. Members of one call with the same labels, the same `needsFull` and the same texts share one request, as in the old code. Core compares the bytes of the requests, so no user gets a result from a text that this user may not read. Put the members with the same facts in one group of `evidence`. A fact about one member, such as "is in the contacts", splits the group, and each part costs a request.
+- **The cost of a shared request** counts one time in the budget and in the spend of the month. Each row has an equal part of it in `cost_usd`. The old code gave the full cost to the first row.
+- **A person gets 200 results in an hour and 1,000 in a day.** Each user that a request serves counts one, because an incoming mail has no person who caused it, and nobody must use up the limit of another. A user above the limit gets the error `too_many`, and the others are served. So a backfill of old records must go slowly: `too_many` is not tried again.
+- **`evidence` runs before each request,** so it reads the access of now. A user in no group gets no request and no result. It must not write, and it must not put the texts in a payload, a row or a log.
+- **`onResult` can run two times** for one result, and at most 5 times when it throws. So it must be safe to repeat. An error for one user does not stop the others.
+- **`onResult` must look if the label is still there,** such as before it writes `option.label` in a relation. A person can remove the label while the request waits, and the result still names it.
+- **An automatic action needs four things:** `preview` false, `autoAction` of the label, a confidence from `autoActionThreshold(db)`, and `argmaxMismatch` false. The old field was `ArgmaxMismatch`. When it is true, the answer contradicts itself, and a package must not act by itself.
+- **The functions run in a job of core with the `ferrobase:server` of the package.** `db`, `kv` and `jobs` are those of the package. But a `fetch` in them uses the grant of core, `fetch: ['*']`, which is each public host, and the manifest of the package does not show it. A job of the package uses the grant of the package.
+- **Where to call `requestClassification`:** in a `beforeCommit` hook (as in the example) or a `before` hook with the `db` of the hook, in `db.transaction` of a job or an `after` hook, or in `ctx.admin.db.transaction` of a route. A `before` hook has 100 ms for each record, and the `beforeCommit` hooks of a collection have 100 ms for all the records of a write together. So ask for 20 records at most in one write. For a backfill, use a job with a transaction for each record.
+- **`collection` must be one of the package,** or `requestClassification` throws. Core cannot know which package calls it: `app` is what the caller says. The packages trust each other.
+- **A text of `metadata` must not be `null`.** Give an empty text, which is not sent.
+- **An error of `options` or `evidence` is tried again,** five times in all, in 2.5 minutes. Then the result is `package_failed`, or the first answer in the second stage. An error of `options` is only for its user.
+- **A record that changes while its request waits** is not classified again. A second `requestClassification` for the same record and user starts nothing until the result is there.
+- **The registry of `evidence` stops the load** for a second source of one package, a wrong name, a part that is no function, and a call after the load.
 - **A setting is a JSON number.** The old code also took a number in a text. Now a text gives the default.
+
+The screens of a package that classifies:
+
+| Old | New |
+|---|---|
+| `<TaxonomyEditor>` of `@tinycld/core/components/classifier/TaxonomyEditor` | The same component and props, from `@tinycld/core/client/components/classifier/TaxonomyEditor`. It needs a screen that scrolls |
+| `useTaxonomy(app, scope)` with `save.mutate({ rows })` | `save.mutate({ rows, loaded })`. `loaded` has the rows that the form started from, so the save keeps what another person changed. A row that another person removed comes back only when the user changed it. With a third argument `{ setError, getValues }`, the form gets the refusals |
+| A row `{ name, assignWhen, autoAction }` | It also has `id`. A new row gets `newId()`. A row of a `TaxonomyPreset` has none |
+| `useClassifierAvailable()`, a boolean | `{ available, isKnown }`. Show no state while `isKnown` is false |
+| One label is enough | At least two: the server does not start a classification with one |
+
+- **`app` is the name of the package,** the same text as in `provideClassification` and `requestClassification`.
+- **Show `scope="org"` only to an owner or an admin.** The server refuses each other user, and the editor then shows the refusal only after the save.
+- **A label with the same name is used again,** in the same scope and with any case. A new name of a row does not change the name of its label.
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
@@ -2788,7 +2894,7 @@ onCommit={text => {
 }}
 ```
 
-- **Clear the draft** in `onCommit`, before the save, and in `onCancel`, as above. A cancel does not call `onRelease`, so without `onCancel` the text that the user dropped shows again. Call `dropSurfaceDraft(surfaceId)` only when the record is deleted, and never in `onCommit`: it also removes a text whose save still runs, and a refused text then does not come back. A sign-out drops each draft and each text that is not saved.
+- **Clear the draft** in `onCommit`, before the save, and in `onCancel`, as above. A cancel does not call `onRelease`, so without `onCancel` the text that the user dropped shows again. Call `dropSurfaceDraft(surfaceId)` only when the record is deleted, and never in `onCommit`: it also removes a text whose save still runs, and a refused text then does not come back. An open edit of that surface saves nothing at its end. A sign-out drops each draft and each text that is not saved, also the copies on the device.
 - **Escape** drops what the user typed in this edit. A text that the server refused before stays for the next edit. The open list of a trigger closes first, and so does a dialog around the editor. Return true from `editorOptions.onEscape` to keep the edit open.
 - **The toolbar must not move the text.** When the text moves at the start of the edit, the caret does not go where the user pressed. Put the toolbar below the text, or use `renderHeader` of `useLazyEditor` with a row that has the same height in both states. Give the read view the font size and the line height of the editor: `editorScaleFor`.
 - **`accessibilityLabel`** names the editor and the button that starts the edit.
@@ -2799,6 +2905,18 @@ onCommit={text => {
 | `onCommit` that returns nothing | It returns the promise of `mutateAsync` |
 | `useWarmEditor`, `useEditorSingleton`, `EditorSingletonProvider` | `LazyEditor` or `useLazyEditor`. The root of the app has the provider |
 | The role `button` on the read view | The button `Edit: <name>` beside the text |
+| `header`, `body` and `handle` of `useLazyEditor` | The same, and `draftNotice` for the place below `body` |
+
+**A text that is not saved** comes back after a reload of the page and after a new start of the app. The surface does this itself:
+
+- The device gets a copy 1 s after the last change, 5 s after the first one at the latest, and when the user leaves the page or the app. The copy goes away when the server took the save, when the user cancels, and at a sign-out. After 30 days it goes too.
+- **A record** shows its saved text and, below it, the row "You have text that is not saved." with "Continue" and "Discard". When the saved text changed in the meantime, the row says that, and it stays in the edit with "Use the saved text". `LazyEditor` shows the row. **A caller of `useLazyEditor` must show it:** it is `draftNotice`, and its place is below `body`.
+- **A reply** gets its last text back from `useDraft`, with no row. A row shows for an older version (see below) and for two other texts: a message whose answer did not come ("You have a message that was perhaps not sent."), and a text that Markdown cannot hold. So a reply box needs `draftNotice` too. When the box has a newer text, the message comes back after that text is sent.
+- **When the device does not take the last text,** because it is too long or the storage is full, the older copy stays and gets a mark. The row then says "You have an older version of text that is not saved." with "Continue" and "Discard", also in a reply box and in a surface that is open from the start. In an open surface, "Discard" is a cancel, so it calls `onCancel`. Until the user selects "Continue", types or saves, the surface does not save the older version, also not with `commitOnDisplace`: a leave puts it back with its mark. The next copy that the device takes has no mark. The mark needs no more space, so a full `localStorage` takes it. When the storage takes nothing at all, for example because the disk of a phone is full, the older copy stays with no mark, and it looks like the last text.
+- **The copy belongs to `surfaceId`.** So the id must be the same after a reload. An id from `useId` or `newId()` never finds its text again.
+- A save that the page did not see the end of counts as not saved. A message can then go out two times, if the user sends it again.
+- A shared document (`collab`) has no copy, because the server has each character. A text whose HTML has more than 200 K characters gets no new copy. A copy also has the Markdown and the saved text, so it can be some times longer. All copies of a user on one server together have 2 M characters, all parts counted: the oldest go first. During an impersonation there are none.
+- A test finds the row and its buttons with `editor-draft`, `editor-draft-continue`, `editor-draft-discard` and `editor-draft-use-saved`.
 
 **On native**, the editor is a web view that moves from surface to surface. The code of a surface is the same.
 
@@ -2831,8 +2949,6 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 - Give the way to draw a stored file with `imageNodeView`, or with `addNodeView` of the node. Without it, the address of a stored file loads no picture.
 - Read the Markdown with `getEditorMarkdown(editor)` of the same module, and not with `editor.getMarkdown()`: that one changes some texts.
 - An image does not keep a link or a mark around it: `[![a](/b)](/c)` and `**![a](/b)**` load as an image only, and the next save writes `![a](/b)`. The image of core does the same.
-
-**Not there yet:** on the web, a reload of the page drops an open edit.
 
 ## Date and number fields
 
@@ -2881,7 +2997,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | A demo user gets the notification in the app, but no push. Today a demo user gets the push too, because core has no function that knows a demo user. The place is `sendOne` in `packages/core/server/internal/notify/push.ts` | Lane 1e, after `isDemoUser` of lane 1a |
 | An invite of a demo user sends no mail. Today it does. The places are the two calls with `sendMail: true`, in `packages/core/client/lib/members/use-invite-member.ts` and `packages/core/client/internal/components/members/use-invite-link.ts` | Lane 1a, after `isDemoUser` |
 | The updates of the native app on Android: the trial of a good update, a bad update and `ferrobase ota rollback`, and the hand checks of the settings. The steps are in "The updates of the app" in `docs/v1/native-trial.md`. On iOS they ran | The next native run on Android |
-| **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Also a change of only the connection does this: `reopenStaleDb` closes the `Db` of the same user, so each screen starts again, and a name in Settings, then Profile, that is typed or waits for its save is lost with no message. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once | Open: the owner decides |
+| **Open question for the owner, for the web and native together.** When the server changes to a new version, the app starts again at once (native) or the page loads again (web), and a text that is not saved is lost. Only a text of the text editor comes back (see "Text editor"). Also a change of only the connection does this: `reopenStaleDb` closes the `Db` of the same user, so each screen starts again, and a name in Settings, then Profile, that is typed or waits for its save is lost with no message. Another way is possible: `onStale` shows a notice, and the app calls `checkAfterStale()` later (a button, or when the app goes to the back). Its limits: a refused connection takes no write, so the user can only copy the text. And the app learns only in that call that an update failed on this device. The native app also tries again by itself after a failed check. Such a later try can start the app again, or open the connection again and start each screen again, while the user copies text. Until the owner decides, both platforms start again at once | Open: the owner decides |
 | Passkeys, the list of sign-in methods, change of the password | Lane 1a |
 | **Settings → Storage** loads all users and shows a row for each one, with no pages. Above 10,000 users the server refuses the query, and the list shows only an error. Owed: the server sorts and pages the list | Lane 1f, in its third part, before the lane ends |
 | A proof for a user who has no password: `useReauth` asks them to sign in again. A new sign-in with the other service in the dialog needs the screens of the sign-in methods | Later, with the list of sign-in methods |

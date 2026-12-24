@@ -1,7 +1,6 @@
-// The requests of a classification, each with its place in the budget of the month.
+// The requests to the provider, each with its place in the budget of the month.
 
-import { type Db, db, kv, log, type WriteOptions } from 'ferrobase:server'
-import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
+import { type Db, kv, log, type Tx, type WriteOptions } from 'ferrobase:server'
 import {
     costOf,
     type Decision,
@@ -9,127 +8,99 @@ import {
     readAnswer,
     USD_PER_TOKEN,
 } from '@tinycld/core/server/internal/classifier/answer'
-import {
-    correctPlace,
-    type Place,
-    takePlace,
-} from '@tinycld/core/server/internal/classifier/budget'
+import { correctPlace, takePlace } from '@tinycld/core/server/internal/classifier/budget'
 import {
     type Connection,
-    connect,
     endPause,
     pause,
     readEndpoint,
     readKey,
 } from '@tinycld/core/server/internal/classifier/connection'
-import type { ClassifierEngine } from '@tinycld/core/server/internal/classifier/entries'
 import {
     byteLength,
     type Evidence,
     payloadOf,
 } from '@tinycld/core/server/internal/classifier/payload'
 import { ask } from '@tinycld/core/server/internal/classifier/provider'
-import { readClassifierSettings } from '@tinycld/core/server/internal/classifier/settings'
-import {
-    afterAnswer,
-    type ClassifyError,
-    endWithout,
-} from '@tinycld/core/server/internal/classifier/steps'
+import type { RequestError } from '@tinycld/core/server/internal/classifier/steps'
 import { allowRequest } from '@tinycld/core/server/rate-limit'
 
-interface Caller {
+/** The estimate is close to a real cost, so a larger factor is a mistake of the provider or a new price. */
+const MOST_ESTIMATES = 100
+
+/** Such a cost can use the budget of the month, and then nothing else says why each request is refused. */
+function logHighCost(costUsd: number, estimate: number) {
+    if (costUsd <= estimate * MOST_ESTIMATES) return
+    log.warn('classifier.cost', 'the provider gave a cost far above the estimate', {
+        costUsd,
+        estimate,
+    })
+}
+
+function logFailure(status: number, { error, pause: paused }: Failure) {
+    log.warn('classifier.request', 'a request to the provider failed', {
+        status,
+        error,
+        ...(paused && { paused }),
+    })
+}
+
+interface RequestContext {
+    labels: Evidence['labels']
+    /** Null: the request does not ask for the budget. */
+    budgetUsd: number | null
+    limitMs: number
+    /** With full authority, outside a transaction. */
     db: Db
-    /**
-     * The options of a transaction. In a job, each has a new key: a job that runs again makes a new request, which must be
-     * counted too, and the stored answer of the first run would hide it. Such a transaction also takes no number, so
-     * the writes of the package keep theirs.
-     */
-    options(): WriteOptions | undefined
+    /** Of the transaction that takes the place. */
+    options?: WriteOptions
 }
 
-const ofJob: Caller = { db, options: () => ({ key: `classifier-${crypto.randomUUID()}` }) }
-
-interface Settled {
-    place: Place
-    costUsd: number | null
-    failure: Failure | null
-}
-
-/** A failure here must not lose the answer, which has its cost. The estimate then stays. */
-async function settle({ db, options }: Caller, { place, costUsd, failure }: Settled) {
-    if (costUsd === null && !failure?.pause) return
-    try {
-        await db.transaction(async tx => {
-            if (costUsd !== null) await correctPlace(tx, place, costUsd)
-            if (failure?.pause) await pause(failure.pause)
-        }, options())
-    } catch (error) {
-        log.error('classifier.settle', 'the result of a request was not written', {
-            pause: failure?.pause,
-            ...kindOfError(error),
-        })
-    }
-}
-
-interface Asked {
+export interface Asked {
     answer: Decision | Failure
     costUsd: number
+    /** False when the server may not reach the provider. */
+    wasSent: boolean
+    /** Writes the real cost and a pause. Until then, the estimate has its place in the budget. */
+    settle(tx: Tx): Promise<void>
 }
 
 /** One request, or null when the budget has no room for it. It throws only when the database fails before the request. */
-async function askInBudget(
+export async function askInBudget(
     connection: Connection,
     payload: string,
-    labels: Evidence['labels'],
-    budgetUsd: number | null,
-    caller: Caller
+    { labels, budgetUsd, limitMs, db, options }: RequestContext
 ): Promise<Asked | null> {
     const estimate = (byteLength(payload) / 4) * USD_PER_TOKEN
-    const place = await caller.db.transaction(
-        tx => takePlace(tx, estimate, budgetUsd),
-        caller.options()
-    )
+    const place = await db.transaction(tx => takePlace(tx, estimate, budgetUsd), options)
     if (place === null) return null
-    const http = await ask(connection, payload)
+    const http = await ask(connection, payload, limitMs)
     if (http === 'refused') {
-        await settle(caller, { place, costUsd: 0, failure: null })
-        return { answer: { error: 'unavailable' }, costUsd: 0 }
+        const settle = (tx: Tx) => correctPlace(tx, place, 0)
+        return { answer: { error: 'unavailable' }, costUsd: 0, wasSent: false, settle }
     }
     if (http === 'lost') {
-        return { answer: { error: 'transport_error', retryAfterMs: 0 }, costUsd: estimate }
+        const answer = { error: 'transport_error', retryAfterMs: 0 } as const
+        return { answer, costUsd: estimate, wasSent: true, settle: async () => {} }
     }
     const answer = readAnswer(http, labels)
     const costUsd = costOf(http)
     const failure = 'error' in answer ? answer : null
-    await settle(caller, { place, costUsd, failure })
-    if (failure !== null) {
-        const { error, pause: paused } = failure
-        log.warn('classifier.request', 'a request to the provider failed', {
-            status: http.status,
-            error,
-            ...(paused && { paused }),
-        })
+    if (costUsd !== null) logHighCost(costUsd, estimate)
+    if (failure !== null) logFailure(http.status, failure)
+    return {
+        answer,
+        costUsd: costUsd ?? estimate,
+        wasSent: true,
+        async settle(tx) {
+            if (costUsd !== null) await correctPlace(tx, place, costUsd)
+            if (failure?.pause) await pause(failure.pause)
+        },
     }
-    return { answer, costUsd: costUsd ?? estimate }
-}
-
-export const engine: ClassifierEngine = {
-    isAvailable: async () => (await connect()) !== null,
-    async step(state) {
-        const { evidence, stage } = state
-        const connection = await connect()
-        if (connection === null) return endWithout(state, 'unavailable')
-        if (evidence === null) return endWithout(state, 'payload_too_large')
-        const settings = await readClassifierSettings(db)
-        const payload = payloadOf(evidence, stage)
-        const { labels } = evidence
-        const asked = await askInBudget(connection, payload, labels, settings.budgetUsd, ofJob)
-        if (asked === null) return endWithout(state, 'budget_exceeded')
-        return afterAnswer(state, asked.answer, asked.costUsd, settings)
-    },
 }
 
 const VERIFY_LIMIT = { name: 'classifier-verify', limit: 10, windowMs: 60 * 60_000 }
+const VERIFY_TIME_MS = 8_000
 const VERIFY_EVIDENCE: Evidence = {
     labels: [
         { name: 'greeting', assignWhen: 'A short friendly hello.' },
@@ -139,7 +110,7 @@ const VERIFY_EVIDENCE: Evidence = {
     body: null,
 }
 
-export type VerifyError = ClassifyError | 'missing_key' | 'invalid_endpoint' | 'too_many_requests'
+export type VerifyError = RequestError | 'missing_key' | 'invalid_endpoint' | 'too_many_requests'
 
 /**
  * Makes one small request. Its success is the only end of a pause, so it asks for neither the pause nor the budget. Gives
@@ -152,11 +123,12 @@ export async function verify(db: Db): Promise<VerifyError | null> {
     if (key === null) return 'missing_key'
     // Each request has a cost
     if (!(await allowRequest({ db, kv }, VERIFY_LIMIT, 'organization'))) return 'too_many_requests'
-    const payload = payloadOf(VERIFY_EVIDENCE, 'metadata')
-    const caller = { db, options: () => undefined }
     const { labels } = VERIFY_EVIDENCE
-    const asked = await askInBudget({ endpoint, key }, payload, labels, null, caller)
+    const payload = payloadOf(VERIFY_EVIDENCE, 'metadata')
+    const context = { labels, budgetUsd: null, limitMs: VERIFY_TIME_MS, db }
+    const asked = await askInBudget({ endpoint, key }, payload, context)
     if (asked === null) return 'budget_exceeded'
+    await db.transaction(asked.settle)
     if ('error' in asked.answer) return asked.answer.error
     await endPause()
     return null

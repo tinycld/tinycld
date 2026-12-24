@@ -1,4 +1,11 @@
-export type AccessLevel = 'full' | 'readonly' | 'none'
+// A path with the extension: the test of `scripts/package-guards.mjs` loads this file in Node, with no alias
+import {
+    type AccessLevel,
+    defaultAccessOf,
+    hasEachPackage,
+} from '../../shared/internal/lib/package-access.ts'
+
+export type { AccessLevel }
 
 /**
  * The part of a `db` that finds the level: `db` of a guard, a hook or a job, or `ctx.admin.db`. With the rights of a
@@ -50,12 +57,12 @@ export async function packageAccessOf(
     // A db that may not see the level of this user does not see these fields either. So a hidden row is never `full`.
     if (account?.disabled !== false) return 'none'
     const { role } = account
-    if (role === 'owner' || role === 'admin') return 'full'
+    if (hasEachPackage(role)) return 'full'
     if (role !== 'member' && role !== 'guest') return 'none'
     const [row] = await db.find('core/org_pkg_access', {
         where: { user: { _eq: user.id }, pkg: { _eq: pkg } },
     })
-    return row?.access ?? (role === 'member' ? 'full' : 'none')
+    return row?.access ?? defaultAccessOf(role)
 }
 
 /**
