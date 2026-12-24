@@ -34,6 +34,7 @@ import { withoutComputedColumns } from './client-columns'
 import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
 import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
+import { showHiddenErrors } from './hidden-errors'
 import { copyValues, useLiveDraft } from './use-live-draft'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
 import { useTableErrors } from './use-table-errors'
@@ -240,9 +241,11 @@ export function useEditFromChoices(
         const ruled = { def: definition, host, ctx: context }
         const { state, sentOf } = settleRecord(ruled, draft, known)
         const sent = sentOf(draft)
-        // For a field that is not sent, a total reads the value that the server has. The live value can lack an answered save
-        const current = prepareValues(definition, host, { ...known, ...sent })
-        schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema)
+        // For a field that is not sent, a total and the schema of the record read the value that the server has. The live
+        // value can lack an answered save
+        const recordOf = (given: FormValues) => ({ ...known, ...sentOf(given) })
+        const current = prepareValues(definition, host, recordOf(draft))
+        schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema, recordOf)
         const computedKeys = computedKeysOf(definition, host)
         // Compared here and not read from react-hook-form, which knows nothing of a save on its way. A field that is
         // not sent stays dirty: when the rule shows it again, the user gets its error
@@ -251,7 +254,14 @@ export function useEditFromChoices(
         const dirtyKeys = definition.fields.map(f => f.key).filter(isToSend)
         // Only the dirty keys are validated: a field an admin tightened later must not
         // block an unrelated edit.
-        if (!(await isValid(typed, dirtyKeys))) return null
+        const isOk = await isValid(typed, dirtyKeys)
+        if (!live.hasLeft())
+            showHiddenErrors(
+                form,
+                definition.fields.filter(f => !state.fields[f.key]?.visible),
+                isOk ? [] : dirtyKeys
+            )
+        if (!isOk) return null
         const changed: FormValues = {}
         const written: FormValues = {}
         for (const key of dirtyKeys) {

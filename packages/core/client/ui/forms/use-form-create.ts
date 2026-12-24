@@ -130,11 +130,12 @@ export function useCreateFromChoices(
         const none = emptyTablesOf(definition, host)
         const ruled = { def: definition, host, ctx: context }
         const { state, sentOf } = settleRecord(ruled, form.getValues(), none)
-        schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema)
+        // A table that is not sent has no rows, and a total over it is 0
+        const recordOf = (values: FormValues) => ({ ...none, ...sentOf(values) })
+        schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema, recordOf)
         let out: SplitValues | null = null
         await form.handleSubmit(values => {
-            // A table that is not sent has no rows, and a total over it is 0
-            const complete = prepareValues(definition, host, { ...none, ...sentOf(values) })
+            const complete = prepareValues(definition, host, recordOf(values))
             const split = splitValues(host, definition, complete)
             out = withoutComputedColumns(host, split)
         })()
