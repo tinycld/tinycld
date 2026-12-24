@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
@@ -103,6 +103,32 @@ test('`check` is refused at its start while a dev server runs, and runs no step'
         message: /a dev server runs.*Stop the dev server, or run this in another lane\./,
     })
     assert.ok(!existsSync(join(app, LOCK_FILE)))
+})
+
+// The real `check.mjs`, on a copy of the scripts: `--package` asks for a package that is in packages/
+test('`check --package` is refused too while a dev server runs', t => {
+    const app = tempApp(t)
+    const own = join(import.meta.dirname, '..')
+    cpSync(join(own, 'scripts'), join(app, 'scripts'), { recursive: true })
+    cpSync(join(own, 'ferrobase-version.json'), join(app, 'ferrobase-version.json'))
+    for (const [from, to] of [
+        ['node_modules', join(app, 'node_modules')],
+        ['../ferrobase', join(app, '../ferrobase')],
+    ]) {
+        symlinkSync(join(own, from), to)
+    }
+    mkdirSync(join(app, 'packages/fruit'))
+    writeFileSync(join(app, 'packages/fruit/manifest.ts'), '')
+    mkdirSync(join(app, '.ferrobase'))
+    writeFileSync(join(app, DEV_PID_FILE), `${process.pid}\n`)
+
+    const run = spawnSync(process.execPath, ['scripts/check.mjs', '--package', 'fruit'], {
+        cwd: app,
+        encoding: 'utf8',
+    })
+    assert.match(run.stderr, /a dev server runs/)
+    assert.equal(run.stdout, '')
+    assert.equal(run.status, 1)
 })
 
 test('a signal ends `check` after the step that runs, and it lets go of the clone', async t => {

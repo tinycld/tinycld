@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test'
 import { changeAnswers } from './changed-answers'
 import { disableUser } from './harness/accounts'
 import { expect, test } from './harness/test'
-import { holdWrites } from './held-writes'
+import { holdWrites, watchSaves } from './held-writes'
 import {
     login,
     loginAs,
@@ -238,10 +238,13 @@ test('a save that is refused after the user left the screen gives a message ther
 const isOfMembers = (request: Record<string, unknown>) => request.collection === 'group_members'
 
 test('a group with too many members tells it, and offers no search', async ({ page }) => {
+    const saves = watchSaves(page)
     await login(page)
     await openGroups(page)
     await makeGroup(page, 'Everybody')
     await addPerson(page, TEST_COLLABORATOR_EMAIL)
+    // The member shows before the server has it
+    await expect.poll(() => saves.join()).toContain('"collection":"group_members"')
 
     const withMany = (groups: unknown) =>
         (groups as { key: string[] }[]).map(({ key }) => ({ key, values: { members: 10_001 } }))

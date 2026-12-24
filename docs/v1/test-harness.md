@@ -136,11 +136,10 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 
 | Lane | Specs | They wait for |
 |---|---|---|
-| Base, Task 21 | `keyboard-shortcuts`, `shortcut-button`, `leave-guard-replay` | The fixture packages, so G33 |
 | Base | `password-reset`: the mail goes out, and its link works | G27. `invite-links.spec.ts` covers the link itself, a bad token, and that the form gives the same answer for each address |
 | 1a org | `change-password`, `demo-lead`, `member-lifecycle`, `security-mfa`, `signup-flow` | The screens of the lane. A case that reads a mail: G27 |
 | 1a org | `admin-sign-in-help` is done in `member-drawer.spec.ts`, but a case that reads the mail of the reset link is not | G27 |
-| 1a org | `member-drawer.spec.ts`: a member with read-only access to a package writes, and the server refuses it. `use-package-access.test.ts` has the level that the drawer saves, and `org-pkgaccess.test.ts` has the refusal | The fixture packages, so G33 |
+| 1a org | `member-drawer.spec.ts`: a member with read-only access to a package writes, and the server refuses it. `use-package-access.test.ts` has the level that the drawer saves, and `org-pkgaccess.test.ts` has the refusal | A fixture package with a collection that package access controls. Lane 1a owns it |
 | A lane of a package with mailboxes | `invite-flow` is done, but one case went away: a person who accepts an invite gets a mailbox. Write it in the package (old text: `git show origin/main:tests/e2e/invite-flow.spec.ts`) | The package |
 | 1a org | The link in the mail that verifies or changes an email: no old spec. `email-links.spec.ts` covers the two pages with an unknown token, and with an answer of the spec | G27 |
 | 1a org | `password-reveal` (the form that changes the password), `admin-role-access` (what a member sees) | The settings screens |
@@ -228,7 +227,7 @@ The packages are `shortcutstub` (pages, with a guarded editor below `guard/`) an
 
 These cases had to wait for the fixture packages, and no spec has them yet:
 
-- A spec for each of `navigateToPackage`, `packageScreen`, `clickSidebarItem` and `openSettingsItem`.
+- A spec for each of `packageScreen`, `clickSidebarItem` and `openSettingsItem`.
 - A real settings screen of a package in `PackageSettingsScreen`.
 - The order of the apps on the Appearance screen, which shows only with two or more apps: a drag, and the steps by keyboard only (the order of the rail, the focus after each step, the order after a reload), at both sizes.
 - A hidden app, in two browsers and at both sizes. The owner clears the app in Settings → Apps. For a member with an open page, `nav-<name>` goes with no reload, and the page shows "This app is turned off." The links of its settings and its help go too. The owner shows the app again, and all of it comes back. Also: all apps hidden (the start page opens the settings), the card with the keyboard, and the order of the apps, which leaves a hidden app out and keeps its place.

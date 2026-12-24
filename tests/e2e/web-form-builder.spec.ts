@@ -2,6 +2,7 @@
 // test adds the fields that it needs.
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
+import { watchSaves } from './held-writes'
 import {
     clearSession,
     login,
@@ -372,6 +373,7 @@ test('renames and deletes forms; the default form cannot be deleted', async ({
 }) => {
     // A server of its own: the list is exactly what this test makes
     const server = await startSecondServer()
+    const saves = watchSaves(page)
     await login(page, { startAt: server.url })
     await openFormsSettings(page)
     await expect(formRow(page, 'Web form')).toContainText('Default')
@@ -440,6 +442,8 @@ test('renames and deletes forms; the default form cannot be deleted', async ({
     await page.mouse.move(from.x + from.width / 2, to.y + 4, { steps: 12 })
     await page.mouse.up()
     await expect.poll(() => formNames(page)).toEqual(['Job application', 'Web form'])
+    // The new order is the one write of this test with more than one row. It shows before the server has it.
+    await expect.poll(() => saves.some(save => JSON.parse(save).length > 1)).toBe(true)
     await page.reload()
     await expect.poll(() => formNames(page)).toEqual(['Job application', 'Web form'])
 })
