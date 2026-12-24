@@ -13,6 +13,7 @@ const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const ORGANIZATION = 'tinycld'
 const BRANCH = 'v1'
 const PAGE = 100
+const GITHUB = 'https://github.com/'
 
 // Gives the status and the body. A failed read must stop the run: a feature that is not cloned is not checked.
 async function readGitHub(path) {
@@ -26,10 +27,29 @@ async function readGitHub(path) {
     return { status: response.status, body: await response.json() }
 }
 
-function gitClone(repo, dir) {
-    const url = `https://github.com/${ORGANIZATION}/${repo}.git`
+/**
+ * The environment of git, with the token as a header that git sends to `host` only. GitHub can refuse a clone with no
+ * sign-in (403), also of a public repo. The environment keeps the token out of the command line and of `.git/config`.
+ */
+export function gitEnv(token, host = GITHUB) {
+    const { GITHUB_TOKEN: _, ...env } = childEnv()
+    if (!token) return env
+    const credentials = Buffer.from(`x-access-token:${token}`).toString('base64')
+    return {
+        ...env,
+        GIT_CONFIG_COUNT: '2',
+        GIT_CONFIG_KEY_0: `http.${host}.extraheader`,
+        GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${credentials}`,
+        // After a redirect, git sends the header to the new host too
+        GIT_CONFIG_KEY_1: 'http.followRedirects',
+        GIT_CONFIG_VALUE_1: 'false',
+    }
+}
+
+export function gitClone(repo, dir, host = GITHUB) {
+    const url = `${host}${ORGANIZATION}/${repo}.git`
     execFileSync('git', ['clone', '--quiet', '--depth', '1', '--branch', BRANCH, url, dir], {
-        env: childEnv(),
+        env: gitEnv(process.env.GITHUB_TOKEN, host),
         stdio: 'inherit',
     })
 }
