@@ -29,13 +29,15 @@ interface TriggerCardProps {
     trigger: CatalogTrigger | undefined
     /** The rule exists: another trigger would be another rule. */
     isLocked: boolean
+    /** The server has the rule, or can have it: a personal rule stays personal. */
+    isScopeFixed: boolean
     /** Shows only the triggers of this package, and those with no record, such as a schedule. */
     presetPkg?: string
 }
 
 /** The WHEN of the rule. */
 export function TriggerCard(props: TriggerCardProps) {
-    const { form, catalog, trigger, isLocked, presetPkg } = props
+    const { form, catalog, trigger, isLocked, isScopeFixed, presetPkg } = props
     const { draft, errors, setTriggerConfig } = form
     const { cron = '', form: formId } = draft.triggerConfig
     const { isAdmin } = useCurrentRole()
@@ -44,7 +46,7 @@ export function TriggerCard(props: TriggerCardProps) {
     const triggers = catalog.triggers
         .filter(({ pkg, synthetic }) => !presetPkg || pkg === presetPkg || synthetic !== undefined)
         // An admin can choose "Organization" above, and another person cannot
-        .filter(({ orgOnly }) => !orgOnly || !isPersonal || isAdmin)
+        .filter(({ orgOnly }) => !orgOnly || !isPersonal || (isAdmin && !isScopeFixed))
     return (
         <RuleCard title="WHEN">
             {/* One child of the card: the empty region of the notice must take no gap */}
@@ -61,6 +63,7 @@ export function TriggerCard(props: TriggerCardProps) {
                 <OrgOnlyNotice
                     isVisible={isPersonal && trigger?.orgOnly === true}
                     isLocked={isLocked}
+                    isScopeFixed={isScopeFixed}
                 />
             </View>
             <Problem text={problemAt(errors, 'trigger')} id={errorId} />
@@ -82,8 +85,9 @@ export function TriggerCard(props: TriggerCardProps) {
 
 interface OrgOnlyProps {
     isVisible: boolean
-    /** The rule exists, and its scope cannot change any more. */
+    /** The rule exists, and its trigger and its scope cannot change any more. */
     isLocked: boolean
+    isScopeFixed: boolean
 }
 
 function OrgOnlyNotice(props: OrgOnlyProps) {
@@ -94,11 +98,19 @@ function OrgOnlyNotice(props: OrgOnlyProps) {
     )
 }
 
-function OrgOnlyText({ isVisible, isLocked }: OrgOnlyProps) {
-    if (!isVisible) return null
-    const text = isLocked
-        ? 'This rule never runs: only a rule of the organization can use this trigger. Delete it. An owner or an admin can make a new one for the organization.'
-        : 'A personal rule with this trigger never runs. Make it a rule of the organization.'
+function orgOnlyAdvice({ isLocked, isScopeFixed }: OrgOnlyProps): string {
+    if (isLocked) {
+        return 'This rule never runs: only a rule of the organization can use this trigger. Delete it. An owner or an admin can make a new one for the organization.'
+    }
+    const problem = 'A personal rule with this trigger never runs.'
+    return isScopeFixed
+        ? `${problem} Pick another trigger.`
+        : `${problem} Make it a rule of the organization.`
+}
+
+function OrgOnlyText(props: OrgOnlyProps) {
+    if (!props.isVisible) return null
+    const text = orgOnlyAdvice(props)
     return (
         <Text className="mt-2.5 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning-soft-foreground">
             {text}

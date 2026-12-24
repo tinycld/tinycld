@@ -61,6 +61,7 @@
 @tinycld/core/client/lib/move-focus
 @tinycld/core/client/lib/mutations
 @tinycld/core/client/lib/nav-perf
+@tinycld/core/client/lib/new-record
 @tinycld/core/client/lib/org-routes
 @tinycld/core/client/lib/packages
 @tinycld/core/client/lib/query-errors
