@@ -1,5 +1,4 @@
 # Lane 1e
-@tinycld/core/lib/comments
 @tinycld/core/lib/editor/webview-bundler/build  the scripts build the page of `client/editor-page/`
 @tinycld/core/lib/event-sources/registry
 @tinycld/core/lib/event-sources/types
@@ -11,6 +10,3 @@
 @tinycld/core/lib/packages/server-notification-types  it goes away
 @tinycld/core/lib/realtime/client
 @tinycld/core/lib/realtime/use-realtime-room
-@tinycld/core/lib/stores/comments-drawer-store
-@tinycld/core/lib/use-mention-candidates
-@tinycld/core/ui/comments

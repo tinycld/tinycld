@@ -20,10 +20,11 @@ import {
     startNote,
     withName,
 } from './comment-steps'
-import { deleteUser } from './harness/accounts'
+import { authorizationOf, deleteUser } from './harness/accounts'
 import { expect, test } from './harness/test'
 import { holdWrites } from './held-writes'
 import { layoutSizeOf, PHONE } from './helpers'
+import { addNotes, notesOf } from './note-stub'
 
 const bell = (page: Page) => page.getByTestId('notification-bell')
 const notice = (page: Page) => page.getByTestId('notification-row')
@@ -64,6 +65,7 @@ for (const { layout, viewport } of [
         await expect(drawer(other.page)).toBeVisible()
         await other.page.setViewportSize(viewport)
         await expect(comments(other.page)).toContainText(`Please look, @${bea.name} today`)
+        await expect(comments(other.page)).toHaveAttribute('aria-current', 'true')
         await inDrawer(other.page, 'Reply').click()
         await expect(replyField(other.page)).toBeFocused()
         await replyField(other.page).fill('It is done')
@@ -84,7 +86,7 @@ test('the same notification opens its thread again after the drawer closed', asy
 }) => {
     const bea = await withName(server, await newMember(), 'Bea')
     const other = await openAs(browser, await newMember())
-    await startNote(other.page, await newMember())
+    await addNotes(other.page, ['Plan'])
     const text = await startComment(other.page)
     await mention(other.page, text, bea)
     await text.press('ControlOrMeta+Enter')
@@ -231,12 +233,21 @@ test('the list of people works with the keys, and a pasted token is only text', 
     ])
     await startNote(page, await newMember())
     await addComment(page, 'A point')
+    await addComment(page, 'The next thread')
     await openComments(page)
-    await inDrawer(page, 'Reply').click()
+    await inDrawer(page, 'Reply').first().click()
     const text = replyField(page)
     await text.pressSequentially(`Hi @${word}`)
     await expect(text).toHaveRole('combobox')
     await expect(people(page).getByRole('option')).toHaveCount(2)
+    // The list of people moves the next thread down, and does not go over it
+    await expect
+        .poll(async () => {
+            const list = await people(page).boundingBox()
+            const next = await commentWith(page, 'The next thread').boundingBox()
+            return list && next && next.y >= list.y + list.height
+        })
+        .toBe(true)
     await expect(person(page, ann.name)).toHaveAttribute('aria-selected', 'true')
     await text.press('ArrowDown')
     await expect(person(page, bea.name)).toHaveAttribute('aria-selected', 'true')
@@ -286,29 +297,31 @@ test('a deleted person keeps the name in a comment, and the search does not offe
     await expect(people(page)).toHaveCount(0)
 })
 
-test('500 comments show only the rows of the screen, on a phone', async ({ page, newMember }) => {
-    await startNote(page, await newMember())
-    const status = await page.evaluate(async () => {
-        const note = document.querySelector('[data-testid="notestub-note"]')?.getAttribute('id')
-        const answers: number[] = []
-        for (let first = 1; first <= 500; first += 50) {
-            const { status } = await fetch('/api/notestub/many-comments', {
-                method: 'POST',
-                body: JSON.stringify({ note, place: 'title', first, count: 50 }),
-            })
-            answers.push(status)
-        }
-        return answers
-    })
-    expect(new Set(status)).toEqual(new Set([200]))
+test('500 comments show only the rows of the screen, on a phone', async ({
+    page,
+    server,
+    newMember,
+}) => {
+    const member = await newMember()
+    await startNote(page, member)
+    const note = await notesOf(page).getAttribute('id')
+    const headers = await authorizationOf(server, member)
+    // Parts, because one transaction has a limit
+    for (let first = 1; first <= 500; first += 50) {
+        const answer = await fetch(`${server.url}/api/notestub/many-comments`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ note, place: 'title', first, count: 50 }),
+        })
+        expect(answer.status).toBe(200)
+    }
     await page.setViewportSize(PHONE)
     await openComments(page)
     await expect(filter(page, /^Open/)).toContainText('500')
     await expect(comments(page).first()).toContainText('Comment 1')
     expect(await comments(page).count()).toBeLessThan(60)
-    const box = await drawer(page).boundingBox()
-    if (box === null) throw new Error('the drawer has no box')
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    // It waits until the sheet is still
+    await comments(page).first().hover()
     await expect(async () => {
         await page.mouse.wheel(0, 20_000)
         await expect(commentWith(page, 'Comment 500')).toBeInViewport({ timeout: 200 })

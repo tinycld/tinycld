@@ -12,6 +12,7 @@ import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
+import { NoteComments, NoteRow } from '../client/NoteComments'
 import schema from '../schema'
 
 export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
@@ -70,11 +71,7 @@ function useMyNotes() {
 /** The notes of the user. The server refuses a note of a user with read-only access to this package. */
 function Notes() {
     const { notes, draft, setDraft, submit } = useMyNotes()
-    const rows = notes.map(({ id, title }) => (
-        <Text key={id} testID="notestub-note" className="text-foreground">
-            {title}
-        </Text>
-    ))
+    const rows = notes.map(({ id, title }) => <NoteRow key={id} id={id} title={title} />)
     return (
         <View className="gap-2">
             <PlainInput
@@ -120,6 +117,7 @@ export default function NoteStubLanding() {
             <Messages />
             <Notes />
             <ReplyBox />
+            <NoteComments />
         </View>
     )
 }
