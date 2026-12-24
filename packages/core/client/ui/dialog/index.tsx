@@ -23,10 +23,16 @@ import {
 import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on-navigate'
 import { useIsSheet } from '@tinycld/core/client/ui/overlay/use-is-sheet'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
+import {
+    centeredLiftFor,
+    keyboardCap,
+    useKeyboardCover,
+} from '@tinycld/core/client/ui/sheet/keyboard-cover'
 import { type ButtonShortcut, ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import { X } from 'lucide-react-native'
 import { createContext, type ReactNode, type RefObject, useContext, useState } from 'react'
 import {
+    Platform,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -35,7 +41,7 @@ import {
     View,
     type ViewInstance,
 } from 'react-native'
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
+import Animated, { FadeIn, FadeOut, useAnimatedStyle } from 'react-native-reanimated'
 
 /**
  * The centered surface: a title row with a close button, a body that scrolls
@@ -143,6 +149,10 @@ function sizeClass(size: DialogSize, placement: DialogPlacement, isMobile: boole
 /** The free part of the window above a dialog at the top. */
 const TOP_SPACE = 0.06
 
+/** The same parts of the height as `max-h-[90%]` and `max-h-[55%]` above, for the time that the keyboard shows. */
+const MAX_HEIGHT = 0.9
+const MAX_HEIGHT_AT_TOP = 0.55
+
 const BACKDROP_EXIT_MS = 150
 
 function DialogRoot({
@@ -210,6 +220,7 @@ function DialogRoot({
                 onClose={onClose}
                 isAbandoned={isAbandoned}
                 label={title}
+                size={size}
                 sizeClass={sizeClass(size, placement, isMobile)}
                 isAtTop={placement === 'top'}
                 testID={testID}
@@ -234,10 +245,41 @@ function DialogRoot({
     )
 }
 
+/**
+ * Keeps a centered dialog between the status bar and the soft keyboard: it rises and its body scrolls. On a phone on its
+ * side, the keyboard covers the lower half, and the lower field and the buttons were below it. A dialog at the top keeps
+ * its place. A `full` dialog does not use it.
+ */
+function useDialogKeyboard(size: DialogSize, isAtTop: boolean) {
+    const { top } = useDeviceInsets()
+    const { height } = useWindowDimensions()
+    const { hostRef, onHostLayout, overlap, cover } = useKeyboardCover(size !== 'full')
+    const lift = useAnimatedStyle(() => ({
+        transform: [{ translateY: isAtTop ? 0 : -centeredLiftFor(overlap.value, top) }],
+    }))
+    // A browser moves its own page for a keyboard
+    if (Platform.OS === 'web' || size === 'full') return NO_KEYBOARD
+
+    const cap = cover && {
+        maxHeight: keyboardCap({
+            side: 'bottom',
+            hostHeight: cover.hostHeight,
+            overlap: cover.overlap,
+            paddingBottom: 0,
+            topReserve: isAtTop ? top + height * TOP_SPACE : top,
+            maxHeightPercent: isAtTop ? MAX_HEIGHT_AT_TOP : MAX_HEIGHT,
+        }),
+    }
+    return { hostRef, onHostLayout, surfaceStyle: [cap, lift] }
+}
+
+const NO_KEYBOARD = { hostRef: undefined, onHostLayout: undefined, surfaceStyle: undefined }
+
 function DialogLayer({
     onClose,
     isAbandoned,
     label,
+    size,
     sizeClass,
     isAtTop,
     testID,
@@ -250,6 +292,7 @@ function DialogLayer({
     isAbandoned: boolean
     /** The dialog's accessible name: its title, also when a custom header replaces the title row. */
     label: string
+    size: DialogSize
     sizeClass: string
     isAtTop: boolean
     testID?: string
@@ -288,11 +331,14 @@ function DialogLayer({
     useBlurOnClose(!isAbandoned, surfaceNode)
     useHoldNativeFocusOut(isAbandoned, surfaceNode)
     const frontLayer = useFrontLayer(!isAbandoned, 'root')
+    const keyboard = useDialogKeyboard(size, isAtTop)
 
     return (
         <OverlayPortal>
             <LayerScope onEscape={onClose} isActive={!isAbandoned} isHidden={isAbandoned}>
                 <View
+                    ref={keyboard.hostRef}
+                    onLayout={keyboard.onHostLayout}
                     style={[StyleSheet.absoluteFill, place.style, isAbandoned && HIDDEN]}
                     className={`items-center ${place.className}`}
                     {...frontLayer}
@@ -347,6 +393,7 @@ function DialogLayer({
                         tabIndex={-1}
                         pointerEvents="auto"
                         className={`bg-background rounded-md overflow-hidden border border-border/80 shadow-hard-2 ${sizeClass}`}
+                        style={keyboard.surfaceStyle}
                     >
                         <AbandonedScope isAbandoned={isAbandoned}>
                             {header}
