@@ -19,8 +19,14 @@ or an answer to a client.
 To use another address, set `FERROBASE_PKG_CORE_CLASSIFIER_ENDPOINT`. It must be
 `https`, or `http` on the same machine, and it must have no user name. With
 another address the classifier is off, and the log names the setting one time in
-an hour. The key and the text of the records go to this address. Each package
-that classifies must also be permitted to reach its host (see below).
+an hour. The key and the text of the records go to this address. Only core calls
+it, so a package names no host in its manifest. For an address on the same
+machine, start the server with
+`--fetch-allow-cidr 127.0.0.1/32`: it refuses a request to a private address,
+and each result is then `unavailable`.
+
+A key that has a space, a line end or another wrong character in it is the same
+as no key. The log then names the secret one time in an hour.
 
 ## What costs money
 
@@ -32,17 +38,42 @@ Each request to the provider has a cost.
   enough.
 - A request that gets no answer, or the status 408, 409, 425, 429 or 5xx, is
   repeated one time. So a classification makes four requests at most.
+- Users of one record who have the same labels and may read the same texts share
+  each request. A mail in a mailbox of 20 people costs one request, and not 20.
+  Core compares the bytes of the requests, so no user gets a result that comes
+  from a text that this user may not read.
 - "Verify" in the settings makes one small request. It runs at most 10 times in
   an hour. It also runs when the budget is used.
-- A job that stops in the middle of a request makes the request again.
+- A job that stops in the middle of a request, or in the short write directly after
+  it, makes the request again. Both requests count. The save of the results is a
+  job of its own, and it makes no request when it runs again.
+
+**The cost of a shared request counts one time** in the budget and in the spend of
+the month. In the rows of `core/classifications`, `cost_usd` is an equal part for
+each user. So the sum of the rows is the cost, and no user pays more than another.
+A request whose users all lost their access has its cost only in the spend of the
+month.
+
+**The limit of a person** is 200 classifications in an hour and 1,000 in a day.
+The numbers are in `packages/core/server/internal/classifier/limits.ts`. Each user
+that a request serves counts one, also when many users share the request. The
+reason: an incoming mail has no person who caused it. So the limit is of the
+person who gets the result, and nobody can use up the limit of another person. A
+user above the limit gets the result `too_many`, with no request, and the others
+are served. A classification counts one time, also when it needs two requests or its
+job runs again. It does not count when no request was made, such as when the budget
+has no room.
 
 The spend of each month (UTC) is in `core/classifier_usage`. Before a request,
 the server adds its estimated cost, and it refuses the request when the sum is
 above the budget. After the answer, it puts the real cost in the place of the
-estimate. When no answer comes, the estimate stays.
+estimate. When no answer comes, the estimate stays. A cost of more than 100 times
+the estimate counts too, and the log has a warning with both numbers: such a cost
+can use the budget of the month.
 
-An owner or an admin sets these numbers. They are rows of `core/settings` with
-the `app` `core`. A wrong value gives the default.
+An owner or an admin sets these numbers in Settings, AI classification. This page
+also shows the state of the provider and the spend of the month. The numbers are
+rows of `core/settings` with the `app` `core`. A wrong value gives the default.
 
 | Name | Default | Values |
 |---|---|---|
@@ -61,105 +92,119 @@ classifier pauses, and makes no request.
 | 402 | `no_credits` | Add credits at the provider |
 | 403 | `access_denied` | Give the key access to the model |
 
-A pause has no end in time. Only a "Verify" that works ends it.
+A pause has no end in time. Only a "Verify" that works ends it. A request that
+started with the old key can still get its refusal after that "Verify", and the
+pause starts again. Then verify again.
 
 ## Classify a record of a package
 
-The module is `@tinycld/core/server/classifier`. One call of `classifyStep` makes
-one request at most, because a job has only 10 s. So the job enqueues itself for
-the next step.
+The module is `@tinycld/core/server/classifier`. The package asks for a
+classification, gives the texts, and gets the result. Core makes the requests in
+its own job, keeps the budget and saves the result. `CONVERSION.md`, "The
+classifier", has a full example.
 
-First, permit the request in the manifest of the package. The server checks the
-package of the job, and not core:
+1. **`provideClassification(app, source)`** at the top of the server entry gives
+   core the functions of the package. A second source of one package, a wrong name
+   and a call after the load are errors.
+2. **`requestClassification(tx, { app, collection, recordId, users })`** asks for
+   a result for each of the users, 1 to 50. The collection must be one of the
+   package. It writes in the transaction of the package, so a transaction that is
+   undone starts nothing. Give all the users of a record in one call: only they can
+   share a request. A record with more than 50 users needs a call, and so a request,
+   for each 50. Call it from one of these places:
+   - A `beforeCommit` hook, or a `before` hook, with the `db` of the hook. The hooks
+     have 100 ms: a `before` hook for one record, and the `beforeCommit` hooks of a
+     collection for all the records of a write together. So a write that asks in a
+     hook has 20 records at most.
+   - `db.transaction` in a job or an `after` hook, and `ctx.admin.db.transaction` in
+     a route. A transaction has 1 s.
+3. Core calls `source.options(user)` and `source.evidence(…)` before each request
+   to the provider.
+4. Core saves a row in `core/classifications` for each user, and then calls
+   `source.onResult(…)` for each user.
 
-```ts
-capabilities: { fetch: ['openrouter.ai'] },
-```
+The steps of core:
 
-Then define the job:
-
-```ts
-import { db, jobs } from 'ferrobase:server'
-import {
-    type ClassifyState,
-    classifierAvailable,
-    classifyStep,
-    saveClassification,
-    startClassify,
-} from '@tinycld/core/server/classifier'
-
-interface Payload {
-    order: string
-    user: string
-    /** Not there in the first run. */
-    state?: ClassifyState
-}
-
-async function startState(id: string, user: string): Promise<ClassifyState | null> {
-    const order = await db.get('widgets/orders', id)
-    const rows = await db.find('core/classifier_labels', {
-        where: { app: { _eq: 'widgets' }, scope: { _eq: user } },
-        orderBy: [{ field: 'position', direction: 'asc' }],
-    })
-    if (order === null || rows.length < 2) return null
-    return startClassify({
-        app: 'widgets',
-        labels: rows.map(row => ({
-            id: row.id,
-            label: row.label,
-            name: row.name,
-            assignWhen: row.assign_when,
-            autoAction: row.auto_action ?? false,
-        })),
-        metadata: { from: order.customer, subject: order.title },
-        body: order.notes ?? '',
-    })
-}
-
-jobs.define<Payload>('classify-order', async ({ payload }) => {
-    const { order, user } = payload
-    const state = payload.state ?? (await startState(order, user))
-    if (state === null) return
-    const step = await classifyStep(state)
-    if ('next' in step) {
-        const next = { order, user, state: step.next }
-        await jobs.enqueue('classify-order', next, { delay: step.delayMs })
-        return
-    }
-    const input = { app: 'widgets', collection: 'widgets/orders', recordId: order, user }
-    // Only some runs come here, so the write has its own key
-    await db.transaction(tx => saveClassification(tx, { ...input, result: step.done }), {
-        key: `classified-${order}`,
-    })
-})
-```
-
-Before you enqueue the first job, ask `classifierAvailable()`.
-
-- **The state** has the text of the record. Put it only in the payload of a job,
-  and never in a row or a log.
-- **`startClassify`** throws when there are fewer than two labels, or two labels
-  with one name. It cuts each text to its limit: 512 bytes for a field, 1,200 for
-  `snippet` and 5,000 for `body`.
-- **`needsFull: true`** is for a package that acts by itself. The second request
-  then also comes when the first answer is a label with `autoAction` and its
-  confidence is below `autoActionThreshold(db)`.
-- **The result** has `error: null` and the label, or a code in `error`. A problem
-  of the provider, the key or the budget never throws. When only the second
-  request fails, the result is the first answer.
-- **`saveClassification`** writes one row for each record and user, and replaces
-  an older one. When one result is for more users, give its `costUsd` to one of
-  them, and 0 to the others.
+- **The texts are in no payload, no row and no log.** Core asks for them again
+  before each request. A user for whom `evidence` then gives no text, because the
+  user may not read the record any more, gets no more requests and no result, and
+  the others go on. When nobody is left, core makes no request.
+- **A text must not be `null`.** An empty text is not sent. A `null` or a number in
+  `metadata` is an error of `evidence`. Only `body` can be `null`.
+- **The groups.** `evidence` gives the users who have the same texts together.
+  Core joins groups with the same texts, and splits them by the labels. When the
+  users of a job need different requests, each group goes on in its own job.
+- **The labels** are the rows of the user, else those of the organization when the
+  user has none. With `options`, the source can say `labels: 'personal'` or
+  `labels: 'org'`. With fewer than two labels there is no request and no result.
+- **`needsFull: true`** in `options` is for a user for whom the package acts by
+  itself. The second request, with the `body`, then also comes when the first
+  answer is a label with `autoAction` and its confidence is below
+  `autoActionThreshold(db)`. The default is false: the second request comes only
+  when the confidence is below the setting `full_evidence_threshold`.
+- **A request that waits.** A second request for the same record and user starts
+  nothing: the user gets one result. A request with no `preview` changes a preview
+  that waits into a real one. After a day, a new request replaces one that waits.
+- **A record that changes while its request waits** is not classified again, and the
+  package gets no sign of it. The result can come from the texts before the change.
+  When this is important, compare the record in `onResult`, and ask again from there.
+- **No classification is lost with no word.** A step that stops five times gives
+  `interrupted`. When the server cannot write this end too, a job at 3:57 (UTC) each
+  day gives `interrupted` to each request of more than a day. `onResult` runs for it.
+  After the server was off for a day, this can also end a request that still had a job.
+- **The users.** A guest, and a user who is off or deleted, gets nothing.
+- **The time.** `options` has 2 s, for all users of the step at one time. `options`
+  and `evidence` have 5 s together, and `onResult` has 5 s. A slow `evidence` leaves
+  less time for the provider: 1 s at least, and 7.5 s at most.
+- **An error of `options` or `evidence`** is tried again after 10, 20, 40 and 80 s.
+  An error of `options` is only for its user, and the others go on. An error of
+  `evidence` is for all the users of the call. After the fifth error the result is
+  `package_failed`. After an error in the second stage, the result is the first
+  answer: core made that request with texts that the user could read then. The log
+  has a line for each try, with the name of the package and the name of the error,
+  never its text.
+- **A `fetch` in the functions of the package** uses the grant of core, because a job
+  of core runs them. This grant is each public host, and the manifest of the package
+  does not show it. A job of the package uses the grant of the package.
+- **`onResult` can run two times** for one result, so it must be safe to repeat.
+  After an error it runs again, 5 times at most, and then the log has one line. An
+  error for one user does not stop the others, and the saved result stays. When a
+  newer result of the same record and user is saved, the older one is not given
+  any more.
+- **`applied_action`** of the row is what `onResult` gives: the name of what the
+  package did by itself, at most 64 characters of `A-Z a-z 0-9 _ . : -`. A later
+  run that gives nothing does not remove the name.
+- **`argmaxMismatch`** is true when the model chose a label that does not have its
+  highest probability. The answer contradicts itself, so a package must not act by
+  itself then, also with a high confidence.
+- **The result** has `error: null` and the label, or a code in `error`. When only
+  the second request fails, the result is the first answer.
+- **To classify many old records, go slowly.** A person gets 200 results in an
+  hour, and a request above this limit is not repeated later: its result is
+  `too_many`. So ask for fewer than 200 records of a user in each hour, and leave
+  room for the new ones. Do it in a job, with a transaction for each record.
+- **`classifierAvailable()`** says if there is a key and no pause. Without a check,
+  each request ends with `unavailable`.
+- **A client cannot ask.** No client reads or writes `core/classifier_requests`,
+  and a user reads only the own results.
+- **Core cannot know which package calls.** `app` is what the caller says, and the
+  packages of an app trust each other. A package that gives the name of another one
+  gets nothing: the functions and the result are those of the named package. But it
+  uses the budget and the limits of the users.
 
 The codes in `error`:
 
 | Code | Reason |
 |---|---|
-| `unavailable` | No key, a wrong address, a pause, or no permission to reach the provider |
+| `unavailable` | No key, a wrong address, a pause, or a server that may not reach the provider |
+| `too_many` | The user is above the limit of a person |
+| `package_failed` | `options` or `evidence` of the package failed, took too long, or gave a wrong form, five times |
+| `package_gone` | The package is not on this server any more |
+| `interrupted` | No run of a job came to its end |
 | `budget_exceeded` | The budget of the month has no room |
 | `payload_too_large` | The labels and the metadata have more than 29,000 bytes |
 | `authentication_failed`, `insufficient_credits`, `access_denied` | The status 401, 402 or 403. The classifier pauses |
 | `provider_unavailable` | The status 408, 409, 425, 429 or 5xx, two times |
 | `request_rejected` | Another status that is not 2xx |
-| `transport_error` | No answer in 8 s, or no connection, two times |
+| `transport_error` | No answer in the time, or no connection, two times |
 | `invalid_json`, `missing_answer`, `invalid_choice`, `invalid_confidence`, `invalid_probabilities` | The answer has a wrong form |

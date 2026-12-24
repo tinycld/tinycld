@@ -1573,24 +1573,129 @@ provideWebhookSource('acme-orders', {
 - **The log has a line for a source with no secret, for a bad signature, for a wrong time and for a 429,** each at most one time in an hour for each source.
 - **These stop the load:** a second source with the same name (the old code took the last one), a name with other characters than letters, digits and `-`, a part of `external` that is missing or not in it, a header with a wrong name, `Authorization` or `Cookie` as a header (no route sees them), and a call after the load.
 
-**The classifier.** A package that classified with `classifier.Classify` calls `@tinycld/core/server/classifier` in a job. `docs/classifier.md` has an example of the job, the codes and the limits. This is not a registry: core gives its engine to the module at the load, and the package calls the functions of the module.
+**The classifier.** Core calls the provider in its own job. A package gives the texts and takes the result through `provideClassification`, a registry of form (b), and asks with `requestClassification`. The manifest of the package names no host and needs no `capabilities` for it. `docs/classifier.md` has the steps, the limits, the cost and the codes.
+
+The example is an order that many users share. `widgets/order_members` has a row for each user of an order (`order_id`, `user`, `label`, `archived`), and the read rule of `widgets/orders` asks it. In `packages/widgets/server/classify.ts`:
+
+```ts
+import { db, hooks } from 'ferrobase:server'
+import {
+    autoActionThreshold,
+    provideClassification,
+    requestClassification,
+} from '@tinycld/core/server/classifier'
+
+provideClassification('widgets', {
+    async options({ id }) {
+        const [settings] = await db.find('widgets/settings', { where: { user: { _eq: id } }, limit: 1 })
+        // The package acts by itself only for a user who chose it
+        return { needsFull: settings?.archives ?? false }
+    },
+
+    async evidence({ collection, recordId, users }, { stage }) {
+        // A package that asks for two collections reads the one that `collection` names
+        if (collection !== 'widgets/orders') return []
+        const readers: string[] = []
+        for (const user of users) {
+            if (await db.as(user).get('widgets/orders', recordId)) readers.push(user.id)
+        }
+        const order = readers.length > 0 && (await db.get('widgets/orders', recordId))
+        if (!order) return []
+        // One group: the texts are the same for each reader, so they share one request
+        return [
+            {
+                users: readers,
+                // `null` is an error here. An empty text is not sent
+                metadata: { from: order.customer ?? '', subject: order.title ?? '' },
+                body: stage === 'full' ? order.notes : null,
+            },
+        ]
+    },
+
+    // It can run two times with one result. The second run writes the same values
+    async onResult({ recordId, user, result, preview }) {
+        if (result.error !== null || preview) return
+        const [mine] = await db.find('widgets/order_members', {
+            where: { order_id: { _eq: recordId }, user: { _eq: user.id } },
+            limit: 1,
+        })
+        if (mine === undefined) return
+        const { option, confidence, argmaxMismatch } = result
+        const [settings] = await db.find('widgets/settings', { where: { user: { _eq: user.id } }, limit: 1 })
+        const isSure = confidence >= (await autoActionThreshold(db)) && !argmaxMismatch
+        const archives = (settings?.archives ?? false) && option.autoAction && isSure
+        await db.as(user).update('widgets/order_members', mine.id, {
+            label: option.label,
+            ...(archives && { archived: true }),
+        })
+        return archives ? 'label_archive' : 'label'
+    },
+})
+
+// In the transaction of the new order: with no order there is no request
+hooks.beforeCommit('widgets/orders', async ({ changes, db: tx }) => {
+    for (const { operation, record } of changes) {
+        if (operation !== 'create' || !record) continue
+        const members = await tx.find('widgets/order_members', { where: { order_id: { _eq: record.id } } })
+        const users = members.map(({ user }) => user)
+        // A call takes 50 users at most
+        for (let start = 0; start < users.length; start += 50) {
+            await requestClassification(tx, {
+                app: 'widgets',
+                collection: 'widgets/orders',
+                recordId: record.id,
+                users: users.slice(start, start + 50),
+            })
+        }
+    }
+})
+```
 
 | Old | New |
 |---|---|
 | `classifier.Available(app)` | `await classifierAvailable()` |
-| `classifier.Classify(ctx, app, req)` | `startClassify(request)` one time, then `classifyStep(state)` in each run of the job |
-| `Request.FullEvidence`, a function | `body`, a text. Read it before `startClassify` |
-| `Request.NeedsFull`, a function | `needsFull: true`. Core then does what the function of mail did: it compares the confidence of a label with `autoAction` with the threshold |
+| `classifier.Classify(ctx, app, req)` in a job of the package | `requestClassification(tx, { app, collection, recordId, users })`. Core has the job |
+| `Request.Labels` | Nothing. Core reads `core/classifier_labels`: the rows of the user, else those of the organization. `options` can choose one of the two with `labels` |
+| `Request.Metadata` | `metadata` of a group of `evidence` |
+| `Request.FullEvidence`, a function | `body` of a group. Core calls `evidence` again with `stage: 'full'` when it needs the text |
+| `Request.NeedsFull`, a function | `needsFull: true` of `options`. Core then does what the function of mail did: it compares the confidence of a label with `autoAction` with the threshold. The default is false |
+| The code after `Classify` | `onResult`, one time for each user |
 | `classifier.ErrorCode(err)` | `error` of the result |
-| `classifier.SaveRow(app, row)` | `saveClassification(tx, input)`, which gets the full result |
+| `classifier.SaveRow(app, row)` | Nothing. Core saves a row for each user before `onResult`. The old `applied_action` is the text that `onResult` gives |
 | `LoadConfig(app).AutoActionThreshold` | `await autoActionThreshold(db)` |
 | `POST /api/classifier/verify`, `GET /api/classifier/status` | The functions `core.classifierVerify` and `core.classifierStatus` |
 | `classifier.api_key` of the settings | The secret `classifierApiKey` of core. Only the operator sets it, so the form for the key goes away |
 | `classifier.status` of the settings | `state` of `core.classifierStatus`. No client writes it |
 
-- **The manifest of the package needs `capabilities: { fetch: ['openrouter.ai'] }`.** The server checks a `fetch` for the package of the job, also when code of core makes it. Without the capability, each result is `unavailable`, and the log has `capability_missing`. A server with another `classifierEndpoint` needs the host of that address in the list.
-- **One step is one request at most.** The old call made up to four requests in one run, and a job has only 10 s.
+- **A shared mailbox (the mail lane).** Give all the members in one call, or in calls of 50 when there are more. Members of one call with the same labels, the same `needsFull` and the same texts share one request, as in the old code. Core compares the bytes of the requests, so no user gets a result from a text that this user may not read. Put the members with the same facts in one group of `evidence`. A fact about one member, such as "is in the contacts", splits the group, and each part costs a request.
+- **The cost of a shared request** counts one time in the budget and in the spend of the month. Each row has an equal part of it in `cost_usd`. The old code gave the full cost to the first row.
+- **A person gets 200 results in an hour and 1,000 in a day.** Each user that a request serves counts one, because an incoming mail has no person who caused it, and nobody must use up the limit of another. A user above the limit gets the error `too_many`, and the others are served. So a backfill of old records must go slowly: `too_many` is not tried again.
+- **`evidence` runs before each request,** so it reads the access of now. A user in no group gets no request and no result. It must not write, and it must not put the texts in a payload, a row or a log.
+- **`onResult` can run two times** for one result, and at most 5 times when it throws. So it must be safe to repeat. An error for one user does not stop the others.
+- **`onResult` must look if the label is still there,** such as before it writes `option.label` in a relation. A person can remove the label while the request waits, and the result still names it.
+- **An automatic action needs four things:** `preview` false, `autoAction` of the label, a confidence from `autoActionThreshold(db)`, and `argmaxMismatch` false. The old field was `ArgmaxMismatch`. When it is true, the answer contradicts itself, and a package must not act by itself.
+- **The functions run in a job of core with the `ferrobase:server` of the package.** `db`, `kv` and `jobs` are those of the package. But a `fetch` in them uses the grant of core, `fetch: ['*']`, which is each public host, and the manifest of the package does not show it. A job of the package uses the grant of the package.
+- **Where to call `requestClassification`:** in a `beforeCommit` hook (as in the example) or a `before` hook with the `db` of the hook, in `db.transaction` of a job or an `after` hook, or in `ctx.admin.db.transaction` of a route. A `before` hook has 100 ms for each record, and the `beforeCommit` hooks of a collection have 100 ms for all the records of a write together. So ask for 20 records at most in one write. For a backfill, use a job with a transaction for each record.
+- **`collection` must be one of the package,** or `requestClassification` throws. Core cannot know which package calls it: `app` is what the caller says. The packages trust each other.
+- **A text of `metadata` must not be `null`.** Give an empty text, which is not sent.
+- **An error of `options` or `evidence` is tried again,** five times in all, in 2.5 minutes. Then the result is `package_failed`, or the first answer in the second stage. An error of `options` is only for its user.
+- **A record that changes while its request waits** is not classified again. A second `requestClassification` for the same record and user starts nothing until the result is there.
+- **The registry of `evidence` stops the load** for a second source of one package, a wrong name, a part that is no function, and a call after the load.
 - **A setting is a JSON number.** The old code also took a number in a text. Now a text gives the default.
+
+The screens of a package that classifies:
+
+| Old | New |
+|---|---|
+| `<TaxonomyEditor>` of `@tinycld/core/components/classifier/TaxonomyEditor` | The same component and props, from `@tinycld/core/client/components/classifier/TaxonomyEditor`. It needs a screen that scrolls |
+| `useTaxonomy(app, scope)` with `save.mutate({ rows })` | `save.mutate({ rows, loaded })`. `loaded` has the rows that the form started from, so the save keeps what another person changed. A row that another person removed comes back only when the user changed it. With a third argument `{ setError, getValues }`, the form gets the refusals |
+| A row `{ name, assignWhen, autoAction }` | It also has `id`. A new row gets `newId()`. A row of a `TaxonomyPreset` has none |
+| `useClassifierAvailable()`, a boolean | `{ available, isKnown }`. Show no state while `isKnown` is false |
+| One label is enough | At least two: the server does not start a classification with one |
+
+- **`app` is the name of the package,** the same text as in `provideClassification` and `requestClassification`.
+- **Show `scope="org"` only to an owner or an admin.** The server refuses each other user, and the editor then shows the refusal only after the save.
+- **A label with the same name is used again,** in the same scope and with any case. A new name of a row does not change the name of its label.
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 

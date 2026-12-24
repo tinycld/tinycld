@@ -43,8 +43,9 @@ describe('a good answer', () => {
         })
     })
 
-    test('has the name of the asked model when the answer names none', () => {
-        for (const model of [undefined, '', 7]) {
+    test('has the name of the asked model when the answer gives no name of a model', () => {
+        const others = ['A text of the record', 'Bearer key', 'a\nb', '<b>', 'x'.repeat(201)]
+        for (const model of [undefined, '', 7, ...others]) {
             expect(read(answerOf(good, { model }))).toMatchObject({ model: '~typesafe/jev-latest' })
         }
     })

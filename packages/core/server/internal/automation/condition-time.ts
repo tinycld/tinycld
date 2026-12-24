@@ -29,16 +29,17 @@ export type ConditionTime = <T>(evaluate: (isLate: () => boolean) => T) => T
  *
  * `Date.now()` also moves during a search. On a test server it is the time of the system plus the time that
  * `server.clock` was moved, so only a test that moves the clock during an evaluation makes it late.
+ *
+ * `spent` has the time that is used. A caller gives it when a next job goes on with the same time.
  */
-export function conditionTime(limit: number): ConditionTime {
-    let used = 0
+export function conditionTime(limit: number, spent = { ms: 0 }): ConditionTime {
     return evaluate => {
-        if (used >= limit) throw new TooSlowError()
+        if (spent.ms >= limit) throw new TooSlowError()
         const start = Date.now()
         try {
-            return evaluate(() => used + Date.now() - start >= limit)
+            return evaluate(() => spent.ms + Date.now() - start >= limit)
         } finally {
-            used += Date.now() - start
+            spent.ms += Date.now() - start
         }
     }
 }

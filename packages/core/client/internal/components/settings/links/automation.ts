@@ -1,3 +1,12 @@
 import type { CoreSettingsLink } from '@tinycld/core/client/internal/components/settings/links/link'
+import { Sparkles } from 'lucide-react-native'
 
-export const automationSettingsLinks: readonly CoreSettingsLink[] = []
+export const automationSettingsLinks: readonly CoreSettingsLink[] = [
+    {
+        id: 'ai-classification',
+        path: 'ai-classification',
+        label: 'AI classification',
+        icon: Sparkles,
+        group: 'Organization',
+    },
+]
