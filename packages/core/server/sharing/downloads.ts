@@ -1,20 +1,30 @@
 // The limits of the public routes of share links: of requests, and of the downloads of one link.
 
 import type { RateRule } from '@tinycld/core/server/rate-limit'
+import type { ShareLimits } from '@tinycld/core/server/sharing/request'
 
 const MINUTE = 60 * 1000
 
 /**
- * Rules for `allowRequest`. The key of `link` and `attachment` is the token of the link, from the checked link: a wrong
- * token must not get an entry in `kv`. Never use the token of a session as the key: a visitor can open many sessions, and
- * each one would have its own count. So all visitors of a link share these counts. A route knows the network of the client
- * (`ctx.client.network`), and lane 1f adds a limit for each one. The key of `code` is the email.
+ * `perVisitor` is the limit of one network on one link. Its limit over all links is 2 times that, and the limit of one
+ * link over all networks is 10 times that.
+ */
+const shareLimits = (name: string, perVisitor: number): ShareLimits => ({
+    network: { name: `${name}-network`, limit: 2 * perVisitor, windowMs: MINUTE },
+    visitor: { name, limit: perVisitor, windowMs: MINUTE },
+    link: { name: `${name}-all`, limit: 10 * perVisitor, windowMs: MINUTE },
+})
+
+/**
+ * `link` is for the openings and the changes together, and `attachment` for the files: both are for `answerShareRequest`.
+ * `code` is a rule for `allowRequest`, with the email as the key. Use it in a route that `answerShareRequest` runs with
+ * `link`, so that it has the limit of the network too.
  */
 export const SHARE_LIMITS = {
-    link: { name: 'share-link', limit: 60, windowMs: MINUTE },
+    link: shareLimits('share-link', 60),
+    attachment: shareLimits('share-attachment', 600),
     code: { name: 'share-code', limit: 10, windowMs: MINUTE },
-    attachment: { name: 'share-attachment', limit: 600, windowMs: MINUTE },
-} satisfies Record<string, RateRule>
+} satisfies Record<string, ShareLimits | RateRule>
 
 /** The counters of one link, which the package keeps in the row of the link. */
 export interface DownloadCounters {

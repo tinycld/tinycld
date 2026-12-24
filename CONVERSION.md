@@ -1957,7 +1957,6 @@ const share_links = collection({
 ```ts
 import { type Db, files, kv, type ReadDb, reject, routes, rpc, tokens } from 'ferrobase:server'
 import { eq } from '@ferrobase/client/filter'
-import { allowRequest, type RateRule, tooManyRequests } from '@tinycld/core/server/rate-limit'
 import {
     countDownload,
     downloadLimitReached,
@@ -1969,9 +1968,8 @@ import {
     type FindShareLink,
     newShareToken,
     resolveShareLink,
-    type ShareLink,
 } from '@tinycld/core/server/sharing/link'
-import { shareRefusal } from '@tinycld/core/server/sharing/refusal'
+import { answerShareRequest } from '@tinycld/core/server/sharing/request'
 import {
     checkShareSession,
     openShareSession,
@@ -2053,29 +2051,6 @@ const countOne = (db: Db, token: string) =>
         return true
     })
 
-/**
- * Checks the link or the session, then the limit of requests, then runs the route. `check` throws for a wrong token. The
- * key of the limit is the token of the checked link, so a wrong token gets no entry in `kv`, and a new session gets no
- * new count.
- */
-async function guarded<T extends { link: ShareLink }>(
-    db: Db,
-    rule: RateRule,
-    check: () => Promise<T>,
-    run: (checked: T) => Promise<Response>
-): Promise<Response> {
-    try {
-        const checked = await check()
-        const isAllowed = await allowRequest({ db, kv }, rule, checked.link.token)
-        if (!isAllowed) return tooManyRequests(rule.windowMs)
-        return await run(checked)
-    } catch (error) {
-        const refusal = shareRefusal(error)
-        if (refusal === null) throw error
-        return refusal
-    }
-}
-
 /** Null for a body that is not JSON, which zod then refuses. An error here would be a 500, and a line in the error log. */
 const bodyOf = (request: Request): Promise<unknown> => request.json().catch(() => null)
 
@@ -2088,7 +2063,8 @@ routes.post(
         const { db } = ctx.admin
         const { data } = openArgs.safeParse(await bodyOf(request))
         const check = async () => ({ link: await resolveShareLink(data?.token ?? '', findIn(db)) })
-        return guarded(db, SHARE_LIMITS.link, check, async ({ link }) => {
+        const server = { db, kv, client: ctx.client }
+        return answerShareRequest(server, SHARE_LIMITS.link, check, async ({ link }) => {
             const photo = await db.get('widgets/photos', link.target)
             if (photo === null) return notFound()
             const session = await openShareSession({ tokens }, SCOPE, link, data?.visitorId)
@@ -2106,7 +2082,8 @@ routes.post(
         const { db } = ctx.admin
         const session = shareTokenOf(request) ?? ''
         const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
-        return guarded(db, SHARE_LIMITS.link, check, async ({ role, link }) => {
+        const server = { db, kv, client: ctx.client }
+        return answerShareRequest(server, SHARE_LIMITS.link, check, async ({ role, link }) => {
             if (!canEdit(role)) return new Response('Forbidden', { status: 403 })
             const { data } = titleArgs.safeParse(await bodyOf(request))
             if (!data) return new Response('Bad request', { status: 400 })
@@ -2123,8 +2100,9 @@ routes.get(
         const { db } = ctx.admin
         const session = shareTokenOf(request) ?? ''
         const check = () => checkShareSession({ tokens }, SCOPE, session, findIn(db))
-        // The order: the session, the limit of requests, the count, the bytes
-        return guarded(db, SHARE_LIMITS.attachment, check, async ({ link }) => {
+        const server = { db, kv, client: ctx.client }
+        // The order: the limits and the session, the count, the bytes
+        return answerShareRequest(server, SHARE_LIMITS.attachment, check, async ({ link }) => {
             const photo = await db.get('widgets/photos', link.target)
             if (photo === null) return notFound()
             if (startsDownload(request) && !(await countOne(db, link.token))) {
@@ -2143,7 +2121,8 @@ routes.get(
 | `sharelink.ResolveLink` | `resolveShareLink`, with a function of the package that finds the row |
 | `sharelink.MintSession` | `openShareSession` |
 | `sharelink.VerifyAndResolve` | `checkShareSession` |
-| `sharelink.HTTPStatus` | `shareRefusal`: 401 `invalid_token`, 404 `link_not_found`, 410 `link_gone` |
+| `sharelink.HTTPStatus` | `answerShareRequest` gives the answer: 401 `invalid_token`, 404 `link_not_found`, 410 `link_gone`. A route that does not use it calls `shareRefusal` |
+| The limits for one address | `SHARE_LIMITS` in `answerShareRequest`, for each network: see below |
 | `X-Share-Token` with the token of the link | `X-Share-Token` with the `sessionToken` of the session |
 | `sharequota.RegisterMetered` and its `Meter` | `countDownload` in a transaction of the package, before the bytes. At the limit: 429 `download_limit` of `downloadLimitReached()` |
 
@@ -2163,9 +2142,21 @@ hooks.offboard(async ({ user, to, db }) => {
   `find` with no `limit` gives every row. It never gives a part: above 10,000 rows it throws `too_many_rows`, and then the delete is refused.
 
 - **Check the session in each request,** before each read and each write. The check reads the link again, so a session ends when the link is revoked, ends, gets another target or permits less.
-- **The order in a route:** the link or the session, the limit of requests, the count of downloads, the bytes. The check of a link is a check of its shape and one indexed read. The count is not in the transaction of `allowRequest`, and `files` does not work in a transaction.
-- **The key of the limit is the token of the checked link, never the session.** A visitor can open many sessions, and each one would have its own count. A wrong token gets the refusal of the link and never writes to `kv`. No limit applies to wrong tokens, but a token of 64 random characters cannot be guessed, so the data is safe.
-- **All visitors of a link share its limits:** 60 requests for each minute for the openings and the changes together, and 600 for the files. In the old app, the limits are for one address. The pin has the network of a visitor, `ctx.client.network` (G19), and lane 1f adds the limit for each network. `ctx.client` can be null.
+- **The order in a route:** the limit of the network, the link or the session, the limits of the link, the count of downloads, the bytes. `answerShareRequest` does the first three. The check of a link is a check of its shape and one indexed read. `files` does not work in a transaction.
+- **The limits of one minute,** from `SHARE_LIMITS`. The network is one IPv4 address, or a /64 of IPv6 (`ctx.client.network`):
+
+| Limit | Openings and changes together (`link`) | Files (`attachment`) |
+|---|---|---|
+| One network, over all links of the package, before the check of the link | 120 | 1,200 |
+| One network on one link | 60 | 600 |
+| One link, over all networks | 600 | 6,000 |
+
+- The first limit stops a flood of wrong tokens, also of one that finds nothing. The second one is the reason that one visitor cannot lock out the others. The third one is against many networks. A request that the second one refuses takes nothing of the third one.
+- **People behind one address share the first two limits,** such as an office. The 61st opening or change of one link in a minute gets 429, no matter who sends it.
+- **With no known network** (`ctx.client` is null), only the limit of one visitor applies, and all visitors of the link share it. The server does not know the network when the request has no address. Behind a proxy that is not in `--trusted-proxy`, all visitors have the network of the proxy, and one of them can then lock out the others.
+- **Keep no address.** The network of a visitor is only in the keys of `kv.limit`, and the server deletes them after the window. Write it to no log and no row.
+- **The key has the token of the checked link, never the session.** A visitor can open many sessions, and each one would have its own count.
+- **A code by email** has the limit `SHARE_LIMITS.code`, with the email as the key of `allowRequest`. Call it in a route that `answerShareRequest` runs with `SHARE_LIMITS.link`, so that the limits of the network and the link apply too.
 - **Each GET of the file counts as a download,** also one with a `Range`, because the answer is always the full file until G63. HEAD does not count. A download that is cut has counted too.
 - **Interim until G63: the app on Android refuses a shared file over 8 MB.** The answer has no ranges, and a large one ends the app there. The user sees "This file is too large to download on this device. Open it on a computer."
 - **Use `session.role`, not `session.link.role`.** The first is the role that the visitor got. The second is the role of the link now, which can be higher.

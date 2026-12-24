@@ -12,14 +12,22 @@ const today = '2027-01-15'
 const NO_LIMITS = { lifetime: 0, perDay: 0 }
 const fresh: DownloadCounters = { count: 0, dayCount: 0, day: '' }
 
-test('the limits of requests are those of the old server, each with a name of its own', () => {
+test('a visitor has the limits of the old server, and each rule has a name of its own', () => {
     const minute = { windowMs: 60_000 }
-    expect(SHARE_LIMITS).toMatchObject({
-        link: { limit: 60, ...minute },
-        code: { limit: 10, ...minute },
-        attachment: { limit: 600, ...minute },
+    const { link, attachment, code } = SHARE_LIMITS
+    expect(link).toMatchObject({
+        network: { limit: 120, ...minute },
+        visitor: { limit: 60, ...minute },
+        link: { limit: 600, ...minute },
     })
-    expect(new Set(Object.values(SHARE_LIMITS).map(({ name }) => name)).size).toBe(3)
+    expect(attachment).toMatchObject({
+        network: { limit: 1_200, ...minute },
+        visitor: { limit: 600, ...minute },
+        link: { limit: 6_000, ...minute },
+    })
+    expect(code).toMatchObject({ limit: 10, ...minute })
+    const rules = [...Object.values(link), ...Object.values(attachment), code]
+    expect(new Set(rules.map(({ name }) => name)).size).toBe(7)
 })
 
 describe('`countDownload`', () => {

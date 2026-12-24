@@ -167,7 +167,7 @@ The pin `6fcd7676` has these. The lane does the work, and removes the row.
 | The same | The test "of 1,000 records in one write is not too much for the hook" of `packages/core/server/internal/automation/engine.test.ts` must pass on a busy machine. At `b2088dee` it got `hook_timeout` at a load of about 370 on 14 cores. The limit is CPU time at this pin. Run the test under such a load at `6fcd7676`: this is not done | 1d |
 | The same | Write the owed test in "Save of a form" of `docs/v1/forms-speed.md` | 1b |
 | The same | Measure the audit log for a write of 500 and of 1,000 records, in CPU time. Then correct "A write of many records" in "Go hook to TS hook" of `CONVERSION.md` | 1a |
-| G19: `ctx.client` | Add the limits for each network to the web forms (Task 16). The other lanes in the row of G19 do the same for their routes | 1b, and the lanes of the row |
+| G19: `ctx.client` | Add the limits for each network to the web forms (Task 16). The other lanes in the row of G19 do the same for their routes. The share links have them: `drive` and `boards` use `answerShareRequest` of "Share links" in `CONVERSION.md` | 1b, and the lanes of the row |
 | G62: `hooks.beforeSeat` | Core refuses a seat in the hook, and a guest uses no seat. See "Seats" in `CONVERSION.md` | 1a |
 | G82: the native audit of records | Decide if it replaces the hook of `packages/core/server/audit/`. See "The native audit of records" in `CONVERSION.md` | 1a |
 | G68 and G71: the sign-in events | See "Sign-in events" in `CONVERSION.md` | 1a |
